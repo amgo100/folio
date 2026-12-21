@@ -41,12 +41,14 @@ use std::borrow::Cow;
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree,
-    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, Registered, Registry, Target,
-    Value as Plain,
+    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, QualifiedName, Registered,
+    Registry, Target, Value as Plain,
 };
 use folio_syntax::{DiagSpan, FileId};
 
-use crate::db::{BuildMode, Db, FileKind, Project, data_file, report_read, source_file};
+use crate::db::{
+    BuildMode, Db, FileKind, Project, component_host, data_file, report_read, source_file,
+};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Array, Dict, Value};
 use crate::project::{
@@ -244,6 +246,7 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
     }
     check_formatting(db, project, &out);
     check_bindings(db, project, &out);
+    check_uses(db, project, &out);
     // Locks of components the project no longer declares.
     let manifest = project.manifest(db);
     for locked in &project.lockfile(db).components {
@@ -661,6 +664,109 @@ fn check_bindings(db: &dyn Db, project: Project, packages: &[Package]) {
                     forms.join(" or ")
                 )),
             );
+        }
+    }
+}
+
+/// Checks what each package names of other components (`package.uses`,
+/// D-1338-1): the project declares every component a package uses, and the
+/// elements of others that a lint or a counter names are elements of
+/// components it uses.
+fn check_uses(db: &dyn Db, project: Project, packages: &[Package]) {
+    let manifest = project.manifest(db);
+    let registry = project.components(db);
+    let components: Vec<&Registered> = registry
+        .components()
+        .filter(|c| manifest.components.is_enabled(c.name().as_str()))
+        .chain(packages.iter().map(|p| &p.registered))
+        .collect();
+    for package in packages {
+        let name = &package.manifest.name.v;
+        let own = package.namespace();
+        let report = |diagnostic| diag::report(db, prefixed(name, diagnostic));
+        let mut used: Vec<&Registered> = Vec::new();
+        let mut missing: Vec<Name> = Vec::new();
+        for uses in &package.manifest.uses {
+            if uses.v == *name {
+                report(Diagnostic::error(uses.span, "a package cannot use itself"));
+                continue;
+            }
+            match components.iter().find(|c| c.name() == &uses.v) {
+                Some(component) => used.push(component),
+                None => {
+                    missing.push(uses.v.namespace());
+                    let declare = match crate::project::is_first_party(&uses.v) {
+                        true => eco_format!("add `{} = {{}}` to `[components]`", uses.v),
+                        false => eco_format!("declare `{}` in `[components]` too", uses.v),
+                    };
+                    report(
+                        Diagnostic::error(
+                            uses.span,
+                            eco_format!("it uses `{}`, which the project does not declare", uses.v),
+                        )
+                        .with_hint(eco_format!("{declare} in `folio.toml`")),
+                    );
+                }
+            }
+        }
+        // The schema of an element the package names, where it is another
+        // component's; reported at `span` where there is none.
+        let element = |named: &QualifiedName, span: DiagSpan| {
+            let namespace = named.namespace.as_ref().filter(|n| **n != own)?;
+            if missing.contains(namespace) {
+                return None;
+            }
+            let Some(component) = used.iter().find(|c| c.manifest.namespace() == *namespace) else {
+                report(
+                    Diagnostic::error(
+                        span,
+                        eco_format!("`{named}` is not an element of this package"),
+                    )
+                    .with_hint(eco_format!(
+                        "to name elements of `{namespace}`, list it under `[package]`: `uses = \
+                         [\"{namespace}\"]`"
+                    )),
+                );
+                return None;
+            };
+            let schema = component.element(named.name.as_str());
+            if schema.is_none() {
+                report(Diagnostic::error(
+                    span,
+                    eco_format!(
+                        "component `{}` has no element `{}`",
+                        component.name(),
+                        named.name
+                    ),
+                ));
+            }
+            schema
+        };
+        for lint in &package.manifest.lints {
+            for named in &lint.elements {
+                let Some(schema) = element(&named.v, named.span) else {
+                    continue;
+                };
+                for field in lint.reads.iter().flatten() {
+                    if schema.field(field.v.as_str()).is_none()
+                        && !folio_component::UNIVERSAL_FIELDS.contains(&field.v.as_str())
+                    {
+                        report(Diagnostic::error(
+                            field.span,
+                            eco_format!("`{}` has no field `{}`", named.v, field.v),
+                        ));
+                    }
+                }
+            }
+        }
+        for decl in &package.registered.declarations.elements {
+            let Some(counter) = &decl.counter else {
+                continue;
+            };
+            let within = counter.within.iter().map(|w| &w.element);
+            for named in within.chain(&counter.scope) {
+                element(named, package.manifest.entry.span);
+            }
         }
     }
 }
@@ -1159,7 +1265,16 @@ fn read_package(
     for lint in &manifest.lints {
         let mut schemas = Vec::new();
         for element in &lint.elements {
-            match declarations.elements.iter().find(|e| e.name == element.v) {
+            // Another component's element is checked with every component
+            // known ([`check_uses`]).
+            if !is_own(&element.v, &name.namespace()) {
+                continue;
+            }
+            match declarations
+                .elements
+                .iter()
+                .find(|e| e.name == element.v.name)
+            {
                 Some(schema) => schemas.push(schema),
                 None => {
                     diag::report(
@@ -1173,9 +1288,6 @@ fn read_package(
                     lints_ok = false;
                 }
             }
-        }
-        if schemas.len() != lint.elements.len() {
-            continue;
         }
         match &lint.reads {
             None => reads = None,
@@ -1352,14 +1464,30 @@ pub fn is_package(db: &dyn Db, project: Project, component: &Registered) -> bool
         .any(|p| p.registered.name() == component.name())
 }
 
+/// Whether a component is a package that uses the component `name`
+/// (`package.uses`, D-1338-1), whose elements its lints then read too.
+pub(crate) fn is_used(
+    db: &dyn Db,
+    project: Project,
+    component: &Registered,
+    name: &ComponentName,
+) -> bool {
+    packages(db, project)
+        .iter()
+        .filter(|p| p.registered.name() == component.name())
+        .any(|p| p.manifest.uses.iter().any(|used| used.v == *name))
+}
+
 /// Runs the lints of the package with namespace `namespace` over a view of
 /// its instances (SPEC §3.2, D-1148-1): for each lint, the function it
 /// names, of the package's entry file, is called with each instance of its
 /// element, in document order, as a dictionary: the instance's fields by
-/// name, `element` (its element's name, unqualified), `label` (its label,
+/// name, `element` (its element's name, unqualified, or qualified for one of
+/// a component the package uses, `exam.part`; D-1338-1), `label` (its label,
 /// or `none`), and each of its parts (its body,
 /// slots and content fields) as `none` when it holds no content and as an
-/// array of the package's instances inside it otherwise, each such a
+/// array of the instances inside it, of the package and the components it
+/// uses, otherwise, each such a
 /// dictionary too. The function returns `none`, a message, or an array of
 /// messages, where a message is a string (a warning) or a dictionary with
 /// `message` and optionally `severity` (`"warning"` or `"error"`),
@@ -1382,13 +1510,22 @@ pub fn lint(
     for lint in &package.manifest.lints {
         let instances: Vec<&Instance> = view
             .iter()
-            .filter(|i| lint.elements.iter().any(|e| i.name.name == e.v))
+            .filter(|i| {
+                let namespace = i.name.namespace.as_ref();
+                lint.elements.iter().any(|e| {
+                    i.name.name == e.v.name
+                        && namespace.is_some_and(|n| match &e.v.namespace {
+                            Some(named) => named == n,
+                            None => n == &package.namespace(),
+                        })
+                })
+            })
             .collect();
         if instances.is_empty() {
             continue;
         }
         for instance in instances {
-            let arg = instance_value(instance);
+            let arg = instance_value(instance, namespace);
             let result = crate::eval::call_package_function(
                 db,
                 project,
@@ -1409,8 +1546,12 @@ pub fn lint(
                     break;
                 }
             };
-            let schema = package.registered.element(instance.name.name.as_str());
-            match messages(lint, instance, &value, schema) {
+            let schema = component_host(db, project).as_ref().and_then(|host| {
+                host.components()
+                    .find(|c| instance.name.namespace == Some(c.manifest.namespace()))?
+                    .element(instance.name.name.as_str())
+            });
+            match messages(lint, instance, namespace, &value, schema) {
                 Ok(found) => out.extend(found),
                 Err(message) => {
                     diag::report(
@@ -1467,7 +1608,7 @@ pub fn aggregate(
     let arg = Value::Array(
         view.roots
             .iter()
-            .map(|root| instance_numbered(root, &mut index))
+            .map(|root| instance_numbered(root, namespace, &mut index))
             .collect::<Array>(),
     );
     let report = |message: EcoString| {
@@ -1519,6 +1660,7 @@ pub fn aggregate(
 fn messages(
     lint: &PackageLint,
     instance: &Instance,
+    namespace: &Name,
     value: &Value,
     schema: Option<&folio_component::ElementSchema>,
 ) -> Result<Vec<LintDiagnostic>, EcoString> {
@@ -1585,7 +1727,7 @@ fn messages(
                                     item.repr()
                                 ));
                             };
-                            let Some(place) = instance_in(instance, at) else {
+                            let Some(place) = instance_in(instance, namespace, at) else {
                                 return Err(
                                     "`at` in `related` is not an instance inside the one checked"
                                         .into(),
@@ -1641,14 +1783,19 @@ fn messages(
 /// The instance, `instance` or one inside it, whose dictionary `value`
 /// ([`instance_value`]) is, by its `index` and `element`: where a lint's
 /// related place is.
-fn instance_in<'a>(instance: &'a Instance, value: &Value) -> Option<&'a Instance> {
+fn instance_in<'a>(
+    instance: &'a Instance,
+    namespace: &Name,
+    value: &Value,
+) -> Option<&'a Instance> {
     let mut index = 0;
-    instance_found(instance, value, &mut index)
+    instance_found(instance, namespace, value, &mut index)
 }
 
 /// [`instance_in`] from the instance numbered `index`.
 fn instance_found<'a>(
     instance: &'a Instance,
+    namespace: &Name,
     value: &Value,
     index: &mut i64,
 ) -> Option<&'a Instance> {
@@ -1660,22 +1807,40 @@ fn instance_found<'a>(
     // By its number and element alone: a whole dictionary need not equal
     // itself (a NaN field).
     if dict.get("index") == Some(&Value::Int(own))
-        && dict.get("element") == Some(&Value::Str(instance.name.name.as_str().into()))
+        && dict.get("element") == Some(&Value::Str(element_key(instance, namespace)))
     {
         return Some(instance);
     }
     instance
         .children()
-        .find_map(|child| instance_found(child, value, index))
+        .find_map(|child| instance_found(child, namespace, value, index))
 }
 
-/// An instance as the dictionary a lint function receives.
-fn instance_value(instance: &Instance) -> Value {
-    instance_numbered(instance, &mut 0)
+/// The name of an instance's element as a function of the package with
+/// namespace `namespace` reads it: unqualified for one of its own, and
+/// qualified for one of a component it uses (`exam.part`; D-1338-1).
+fn element_key(instance: &Instance, namespace: &Name) -> EcoString {
+    if is_own(&instance.name, namespace) {
+        instance.name.name.as_str().into()
+    } else {
+        eco_format!("{}", instance.name)
+    }
+}
+
+/// Whether a name, in a manifest or of an instance, is of an element of
+/// the package with namespace `namespace`.
+fn is_own(name: &QualifiedName, namespace: &Name) -> bool {
+    name.namespace.as_ref().is_none_or(|n| n == namespace)
+}
+
+/// An instance as the dictionary a lint function of the package with
+/// namespace `namespace` receives.
+fn instance_value(instance: &Instance, namespace: &Name) -> Value {
+    instance_numbered(instance, namespace, &mut 0)
 }
 
 /// [`instance_value`], numbering the instances from `index` on.
-fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
+fn instance_numbered(instance: &Instance, namespace: &Name, index: &mut i64) -> Value {
     let own = *index;
     *index += 1;
     let mut dict = Dict::new();
@@ -1689,18 +1854,18 @@ fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
             Value::Array(
                 part.children
                     .iter()
-                    .map(|child| instance_numbered(child, index))
+                    .map(|child| instance_numbered(child, namespace, index))
                     .collect::<Array>(),
             )
         };
         dict.insert(part.name.as_str().into(), value);
     }
-    // The element's name, unqualified: an aggregate's instances are of
+    // The element's name ([`element_key`]): an aggregate's instances are of
     // several elements. No field of a package's element is named
     // `element` ([`read_package`]).
     dict.insert(
         "element".into(),
-        Value::Str(instance.name.name.as_str().into()),
+        Value::Str(element_key(instance, namespace)),
     );
     // Its number in document order within the instance the function was
     // given, which is 0: what tells look-alike instances apart (D-1588-2).

@@ -1,0 +1,21 @@
+version = 1
+
+[[component]]
+name = "@school/scheme"
+version = "1.0.0"
+hash = "sha256:ddb1f556c17aaf78bff79738af38ba7f1a45f901402b7d51d9ce8041ded9247b"
+
+[bindings.elements]
+"answer" = "exam"
+"level" = "@school/scheme"
+"mark" = "exam"
+"markscheme-note" = "exam"
+"part" = "exam"
+"point" = "@school/scheme"
+"points" = "@school/scheme"
+"question" = "exam"
+"route" = "@school/scheme"
+"total-marks" = "exam"
+
+[bindings.properties]
+"unit-form" = "units"

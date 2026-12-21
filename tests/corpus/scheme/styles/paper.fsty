@@ -1,0 +1,6 @@
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; }
+@target pptx { doc { font-size: 12pt; } }
+// Word sets the points as tables, which a box around the answer would not
+// hold.
+@target docx { answer { template: none; } }

@@ -362,10 +362,19 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
         let namespace = component.manifest.namespace();
         let mut spans = HashMap::new();
         let lint_reads = &component.declarations.lint_reads;
+        let used: Vec<&Registered> = host
+            .components()
+            .filter(|c| crate::package::is_used(db, project, component, c.name()))
+            .collect();
+        let shown = |uses: &crate::model::Uses| {
+            uses.namespace(&namespace)
+                || used.iter().any(|c| uses.namespace(&c.manifest.namespace()))
+        };
         let view = match uses {
-            Some(uses) if !uses.namespace(&namespace) => InstanceTree::new(Vec::new()),
+            Some(uses) if !shown(&uses) => InstanceTree::new(Vec::new()),
             _ => view(
                 component,
+                &used,
                 root,
                 &|field| lint_reads.reads(field),
                 &mut spans,
@@ -490,8 +499,9 @@ impl ContentFinder {
 
 /// What walking the document tree for one component needs.
 struct Cx<'a> {
-    component: &'a Registered,
-    namespace: &'a Name,
+    /// The component, then those it uses (D-1338-1), with their
+    /// namespaces.
+    components: Vec<(Name, &'a Registered)>,
     /// The span of each instance, to report diagnostics at.
     spans: &'a mut HashMap<Location, Span>,
     /// Which fields the view holds (SPEC §3.5): those the call reads.
@@ -502,16 +512,18 @@ struct Cx<'a> {
 
 /// The view of a component's instances in a tree (SPEC §3.2), holding only
 /// the fields `reads` accepts, and the span of each instance in `spans`.
+/// The instances of the components in `used`, which a package builds on
+/// (D-1338-1), are in it as the component's own are.
 pub(crate) fn view(
     component: &Registered,
+    used: &[&Registered],
     root: &Element,
     reads: &dyn Fn(&str) -> bool,
     spans: &mut HashMap<Location, Span>,
 ) -> InstanceTree {
-    let namespace = component.manifest.namespace();
+    let components = std::iter::once(component).chain(used.iter().copied());
     let mut cx = Cx {
-        component,
-        namespace: &namespace,
+        components: components.map(|c| (c.manifest.namespace(), c)).collect(),
         spans,
         reads,
         content: ContentFinder::default(),
@@ -523,17 +535,22 @@ impl Cx<'_> {
     /// The component's instances in an element: the element itself if it
     /// is one, else those in its fields, in their order.
     fn in_element(&mut self, element: &Element) -> Vec<Instance> {
-        if element.name.namespace.as_ref() == Some(self.namespace) {
+        let namespace = element.name.namespace.as_ref();
+        let owner = self
+            .components
+            .iter()
+            .find(|(n, _)| Some(n) == namespace)
+            .map(|(_, component)| *component);
+        if let Some(component) = owner {
             // An aggregate's element shows its value; it is not one of the
             // instances the aggregate reads (D-72-1).
-            if self
-                .component
+            if component
                 .aggregate_decl(element.name.name.as_str())
                 .is_some()
             {
                 return Vec::new();
             }
-            return vec![self.instance(element)];
+            return vec![self.instance(element, component)];
         }
         let mut out = Vec::new();
         for (key, value) in element.fields.iter() {
@@ -580,7 +597,7 @@ impl Cx<'_> {
     /// not content as plain values, and a part for each field that holds
     /// content. Every slot and content field its schema declares has a
     /// part, empty when the call left it out.
-    fn instance(&mut self, element: &Element) -> Instance {
+    fn instance(&mut self, element: &Element, component: &Registered) -> Instance {
         self.spans.insert(element.location, element.span);
         let mut out = Instance::new(element.name.clone(), element.location);
         out.label = element.label.clone();
@@ -608,7 +625,7 @@ impl Cx<'_> {
                 }
             }
         }
-        if let Some(schema) = self.component.element(element.name.name.as_str()) {
+        if let Some(schema) = component.element(element.name.name.as_str()) {
             for declared in content_parts(schema) {
                 if !parts.iter().any(|p| p.name == declared) {
                     parts.push(Part::new(declared, []));

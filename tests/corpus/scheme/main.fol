@@ -1,0 +1,45 @@
+#doc(title: [Energy stores], subject: "Year 12 physics")
+
+= Questions
+
+#question[
+  A stone of mass #qty(0.20, "kg") falls from rest through #qty(5.0, "m").
+
+  #part(marks: 3)[
+    Show that its speed is about #qty(10, "m s^-1").
+    #answer(lines: 4)[
+      #points[
+        #route(title: "By energy")[
+          #point(type: "method")[Equates $1/2 m v^2$ and $m g h$.] <mp:equates>
+          #point(type: "method")[Rearranges for $v$, after @mp:equates.]
+          #point(type: "accuracy")[Gives #qty(9.9, "m s^-1").]
+        ]
+        #route(title: "By motion")[
+          #point(type: "method", marks: 2)[Uses $v^2 = u^2 + 2 a s$ with $u = 0$.]
+          #point(type: "accuracy")[Gives #qty(9.9, "m s^-1").]
+        ]
+      ]
+    ]
+  ]
+  #part(marks: 2)[
+    Give two reasons why the measured speed is lower.
+    #answer(lines: 2)[
+      #points(any: 2)[
+        #point[Air resistance does work on the stone.]
+        #point[The height is measured to the wrong point of the stone.]
+        #point[The timer starts before the stone is let go.]
+      ]
+    ]
+  ]
+]
+
+#question(marks: 6)[
+  Discuss how energy is stored and transferred as a ball bounces.
+  #answer(lines: 8)[
+    #points[
+      #level(from: 5, to: 6)[Links each transfer to a force that does work.]
+      #level(from: 3, to: 4)[Names the stores and most of the transfers.]
+      #level(from: 1, to: 2)[Names some of the stores.]
+    ]
+  ]
+]
