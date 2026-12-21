@@ -70,7 +70,7 @@ fn backgrounds(style: &str, text: &str) -> Vec<(Abs, Abs)> {
 }
 
 /// A part indented by 20mm, and a chip whose box is drawn.
-const PART: &str = "part { padding: 0 5mm 0 20mm; }\nchip { background: #eee; }\n";
+const PART: &str = "part { padding: 0pt 5mm 0pt 20mm; }\nchip { background: #eee; }\n";
 
 const TEXT: &str = "#part[\n  Before.\n\n  #chip[Chip]\n\n  After.\n]\n";
 
@@ -152,10 +152,10 @@ fn texts(fragment: &Fragment, at: Point, out: &mut Vec<(String, f64, f64)>) {
 fn in_a_cell_the_body_is_the_cell() {
     let text = "#grid(column-tracks: (1fr, 1fr))[\n  #cell[\n    #part[\n      #chip[Chip]\n    ]\n  ]\n  #cell[Beside]\n]\n";
     let style = "grid { column-gap: 0pt; } cell { padding: 0pt; border: none; }\n";
-    near(
-        &boxes(&format!("{style}chip {{ align-box: body; }}"), text),
-        &[(0.0, 59.0)],
-    );
+    // The grid's rules are as wide as the body.
+    let mut found = boxes(&format!("{style}chip {{ align-box: body; }}"), text);
+    found.retain(|(_, width)| *width < 100.0);
+    near(&found, &[(0.0, 59.0)]);
 }
 
 #[test]

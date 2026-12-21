@@ -10,7 +10,7 @@ styles = ["styles/sheet.fsty"]
 # on the part's, beside the same figure centred in the part; one with a
 # width; one in a table's cell; and one in a column.
 [variants.sheet]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 [components]
 multicol = {}

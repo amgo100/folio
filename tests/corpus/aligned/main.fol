@@ -1,13 +1,18 @@
 #element question() {
   kind: block
   body: blocks
-  counter: question
+  counter: auto
 }
 
 #element part() {
   kind: block
   body: blocks
-  counter: part
+  counter: within question
+}
+
+#element source() {
+  kind: block
+  body: inline
 }
 
 #let slope(width) = draw(width: width)[
@@ -41,7 +46,7 @@
 
     At the body's end:
 
-    #paragraph(class: "end")[Adapted from the 2024 paper.]
+    #source[Adapted from the 2024 paper.]
   ]
 ]
 
