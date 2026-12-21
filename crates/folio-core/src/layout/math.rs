@@ -445,6 +445,7 @@ pub(super) fn laid_image(
     indent: Abs,
 ) -> LaidImage {
     let size = image_size(image, line, indent);
+    let (view, view_size, radii) = image_view(image, size);
     let metrics = ObjectMetrics {
         width: size.width,
         ascent: size.height,
@@ -453,7 +454,11 @@ pub(super) fn laid_image(
         binds: false,
         after: None,
     };
-    let item = FragmentItem::Image(ImageBox::new(size, image.loaded.image.clone(), location));
+    let item = FragmentItem::Image(
+        ImageBox::new(size, image.loaded.image.clone(), location)
+            .with_view(view, view_size)
+            .with_radii(radii),
+    );
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
     LaidImage {
         metrics,
@@ -581,7 +586,7 @@ pub(super) fn scaled(fragment: &Fragment, k: f64) -> Fragment {
                     object.size = size(object.size);
                     object.baseline = object.baseline * k;
                 }
-                FragmentItem::Image(image) => image.size = size(image.size),
+                FragmentItem::Image(image) => *image = image.clone().scaled(k),
                 _ => {}
             }
             (point(*at), item)
@@ -608,12 +613,86 @@ pub(super) fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     }
     .max(Abs::zero())
     .min(max);
-    let height = if natural.width > Abs::zero() {
-        natural.height * (width.to_pt() / natural.width.to_pt())
-    } else {
-        natural.height
+    // Its box's own shape (`aspect-ratio`, #1633), else the image's.
+    let height = match aspect(&image.fit[0]) {
+        Some(aspect) => width / aspect,
+        None if natural.width > Abs::zero() => {
+            natural.height * (width.to_pt() / natural.width.to_pt())
+        }
+        None => natural.height,
     };
     Size::new(width, height.max(Abs::zero()).min(max))
+}
+
+/// An image's box's width over its height, where `aspect-ratio` gives
+/// one greater than zero.
+fn aspect(value: &Value) -> Option<f64> {
+    let ratio = match value {
+        Value::Ratio(r) => r.get(),
+        value => crate::style::number(value)?,
+    };
+    (ratio.is_finite() && ratio > 0.0).then_some(ratio)
+}
+
+/// Where an image is drawn in its box `size` large, and the box's
+/// corners that clip it (SPEC §7.2, #1633): the whole image's top-left
+/// corner from the box's and its size, as `object-fit` scales it
+/// (stretched to the box with `fill`, whole inside it with `contain`,
+/// covering it with `cover`) and `object-position` places it in the room
+/// the box leaves along each axis (centred where it says nothing); and
+/// the box's `border-radius`, fitted to it.
+pub(super) fn image_view(image: &TextImage, size: Size) -> (Point, Size, [Abs; 4]) {
+    let natural = image.loaded.size;
+    let fit = match &image.fit[1] {
+        Value::Keyword(k) => k.as_str(),
+        _ => "fill",
+    };
+    let view_size = match fit {
+        "contain" | "cover" if natural.width > Abs::zero() && natural.height > Abs::zero() => {
+            let (kx, ky) = (
+                size.width.to_pt() / natural.width.to_pt(),
+                size.height.to_pt() / natural.height.to_pt(),
+            );
+            let k = match fit {
+                "contain" => kx.min(ky),
+                _ => kx.max(ky),
+            };
+            Size::new(natural.width * k, natural.height * k)
+        }
+        _ => size,
+    };
+    // Along one axis: a ratio of the room left, a length from the start,
+    // or a keyword.
+    let place = |value: Option<&Value>, room: Abs| match value {
+        Some(Value::Ratio(r)) => room * r.get(),
+        Some(Value::Length(length)) => *length,
+        Some(Value::Keyword(k)) => match k.as_str() {
+            "left" | "top" => Abs::zero(),
+            "right" | "bottom" => room,
+            _ => room / 2.0,
+        },
+        _ => room / 2.0,
+    };
+    let (across, down) = match &image.fit[2] {
+        Value::Array(items) => (items.first(), items.get(1)),
+        // One keyword of the vertical axis places the image down the box.
+        value @ Value::Keyword(k) if matches!(k.as_str(), "top" | "bottom") => (None, Some(value)),
+        Value::Auto => (None, None),
+        value => (Some(value), None),
+    };
+    let view = Point::new(
+        place(across, size.width - view_size.width),
+        place(down, size.height - view_size.height),
+    );
+    let radius = super::master::radii(Some(&image.fit[3]));
+    let side = size.width.min(size.height).max(Abs::zero());
+    let radii = folio_draw::fit_radii(
+        size.width.to_pt(),
+        size.height.to_pt(),
+        radius.map(|r| r.resolve(side).to_pt()),
+    )
+    .map(Abs::pt);
+    (view, view_size, radii)
 }
 
 /// The face of a `math-font` chain (SPEC §8.2): the first family the

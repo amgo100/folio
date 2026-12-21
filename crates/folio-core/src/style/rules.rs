@@ -188,9 +188,24 @@ pub struct Cascade {
     /// The declarations whose values use tokens, by their span: those a
     /// token set for a subtree may change there ([`TokenUse`]).
     pub(super) token_uses: Arc<HashMap<UseKey, TokenUse>>,
-    /// The render templates whose values use tokens, by their span: those
-    /// a token set for a subtree may change there ([`ScopedTemplate`]).
-    pub(super) scoped_templates: Arc<HashMap<Span, ScopedTemplate>>,
+    /// The render templates whose values use tokens, by their
+    /// [`TemplateKey`]: those a token set for a subtree may change there
+    /// ([`ScopedTemplate`]).
+    pub(super) scoped_templates: Arc<HashMap<TemplateKey, ScopedTemplate>>,
+}
+
+/// What a render template whose values use tokens is found by: its span,
+/// with its element and name, since components' default sheets can share
+/// spans with each other (#1662).
+pub(super) type TemplateKey = (Span, QualifiedName, Option<Name>);
+
+/// The [`TemplateKey`] of a compiled template.
+pub(super) fn template_key(template: &Template) -> TemplateKey {
+    (
+        template.span,
+        template.element.clone(),
+        template.name.clone(),
+    )
 }
 
 /// A render template whose values use tokens, which the style walk
@@ -668,7 +683,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         {
             if has_token(render.to_untyped()) {
                 scoped_templates.insert(
-                    compiled.span,
+                    template_key(&compiled),
                     ScopedTemplate {
                         node: render.to_untyped().clone(),
                         file: pending.file.clone(),
@@ -699,7 +714,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         if let Some(compiled) = compiled {
             if has_token(render.to_untyped()) {
                 scoped_templates.insert(
-                    compiled.span,
+                    template_key(&compiled),
                     ScopedTemplate {
                         node: render.to_untyped().clone(),
                         file: values.file.clone(),
@@ -2047,7 +2062,10 @@ impl<'a> Compiler<'a> {
         // A page's header and footer take `content` and the text and
         // paragraph properties; their boxes are not drawn.
         if is_furniture(&selector.steps)
-            && matches!(applies, Applies::Blocks | Applies::Width | Applies::Boxes)
+            && matches!(
+                applies,
+                Applies::Blocks | Applies::Width | Applies::ImageFit | Applies::Boxes
+            )
             && !(matches!(applies, Applies::Blocks | Applies::Boxes)
                 && is_furniture_piece(&selector.steps)
                 && PIECE_BOX.contains(&property))
@@ -2079,6 +2097,14 @@ impl<'a> Compiler<'a> {
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
+                }
+                _ => None,
+            },
+            Applies::ImageFit => match &subject.name {
+                Some(NodeName::Element(element))
+                    if !(element.namespace.is_none() && element.name.as_str() == "image") =>
+                {
+                    Some(Inapplicable::NotImage(vec![element.clone()]))
                 }
                 _ => None,
             },
@@ -3586,6 +3612,8 @@ enum Inapplicable {
     Inline(Vec<QualifiedName>),
     /// `width` on inline elements other than an image or a drawing.
     Width(Vec<QualifiedName>),
+    /// A property of an image's box on elements other than an image.
+    NotImage(Vec<QualifiedName>),
 }
 
 impl Inapplicable {
@@ -3596,7 +3624,9 @@ impl Inapplicable {
     /// Adds the names of another reason of the same kind.
     fn merge(&mut self, other: Self) {
         match (self, other) {
-            (Self::Inline(names), Self::Inline(more)) | (Self::Width(names), Self::Width(more)) => {
+            (Self::Inline(names), Self::Inline(more))
+            | (Self::Width(names), Self::Width(more))
+            | (Self::NotImage(names), Self::NotImage(more)) => {
                 for name in more {
                     if !names.contains(&name) {
                         names.push(name);
@@ -3729,6 +3759,18 @@ impl Inapplicable {
                     "`width` sizes blocks, images, drawings and the slides of a handout; \
                      inline content is as wide as its text",
                 )
+            }
+            Self::NotImage(elements) => {
+                let names = list(elements);
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`{}` applies only to images, not to {names}, {}",
+                        property.name,
+                        effect(&names)
+                    ),
+                )
+                .with_hint("it shapes an image's box and how the image fills it")
             }
         }
     }
