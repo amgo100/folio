@@ -1390,10 +1390,7 @@ impl Collector<'_> {
     /// formatted number, or its values as `1.1` would show them where it
     /// has no `numbering`. `None` for an element without a counter.
     fn counter_text(&self, element: &Element) -> Option<EcoString> {
-        let number = self
-            .resolution
-            .number(crate::resolve::Target::element(element.location))?;
-        Some(number.shown())
+        self.resolution.counter_text(element.location)
     }
 
     /// Adds the pieces of an inline element's template to the paragraph

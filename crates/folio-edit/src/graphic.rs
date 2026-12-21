@@ -601,13 +601,7 @@ pub fn repeats(root: &SyntaxNode, range: Range<usize>) -> bool {
         return false;
     };
     loop {
-        if matches!(
-            node.kind(),
-            SyntaxKind::Closure
-                | SyntaxKind::ForLoop
-                | SyntaxKind::WhileLoop
-                | SyntaxKind::LetBinding
-        ) {
+        if crate::repeats(&node) {
             return true;
         }
         match node.parent() {

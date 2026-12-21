@@ -374,7 +374,7 @@ fn run_at<'a>(
     text: &str,
 ) -> Result<(Run, LinkedNode<'a>), EditError> {
     let Row { row, grid } = row_at(root, at)?;
-    if repeated(&row, &grid) || is_separator(&row, text) {
+    if repeated(&row) || is_separator(&row, text) {
         return Err(EditError::NotInTable(at));
     }
     let parent = row.parent().ok_or(EditError::NotInTable(at))?.clone();

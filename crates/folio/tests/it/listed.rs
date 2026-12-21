@@ -256,3 +256,85 @@ fn a_slide_shows_the_list() {
             .all(|(severity, _)| *severity != Severity::Error)
     );
 }
+
+/// Outside a group, a computed field counts what the variant hides, as the
+/// question's own total does.
+#[test]
+fn a_computed_field_is_the_one_the_element_shows() {
+    let manifest = MANIFEST.split("[numbering-groups").next().unwrap();
+    let world = world_with(
+        manifest,
+        "#list-of(question)[#field(\"total\")]\n\n\
+         #question[\n#part(marks: 2)[A.]\n#part(marks: 1, class: \"scheme-only\")[B.]\n]\n",
+    );
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(found[0], "3", "{found:?}");
+    assert!(
+        found.contains(&"(Total for Question 1: 3 marks)".to_owned()),
+        "{found:?}"
+    );
+}
+
+/// The entries' functions are defined in the body only, so a list's
+/// target may have one of their names.
+#[test]
+fn an_element_may_be_named_as_an_entrys_function() {
+    let world = world(
+        "#element term(word: str) { kind: block }\n\n#list-of(term)[#field(\"word\")]\n\n\
+         #term(word: \"ohm\")[Unit.]\n",
+    );
+    assert_eq!(paragraphs(&world, Target::Pdf, "exam")[0], "ohm");
+}
+
+/// A heading an entry makes is listed with what it shows.
+#[test]
+fn an_outline_lists_the_headings_of_entries() {
+    let world = world(
+        "#outline(heading)\n\n#list-of(question)[= #term() #counter()]\n\n\
+         #question(marks: 3)[A.]\n",
+    );
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(&found[..2], ["Question 1, 1", "Question 1"], "{found:?}");
+}
+
+/// Content in an array is not shown, as what a variant hides in it is not
+/// left out.
+#[test]
+fn content_in_an_array_is_not_shown() {
+    let world = world(
+        "#element task(hints: array(content)) { kind: block }\n\n\
+         #list-of(task)[Hints: #field(\"hints\")]\n\n\
+         #task(hints: ([Easy], [#in-variant(\"markscheme\")[answer 42]]))[A.]\n",
+    );
+    assert!(!paragraphs(&world, Target::Pdf, "exam")[0].contains("42"));
+    let found = diagnostics(&world, Target::Pdf, "exam");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("holds content"), "{found:?}");
+}
+
+/// What pages decide is written again as they are known: page-number
+/// references in a field, and footnotes numbered per page.
+#[test]
+fn values_follow_the_pages() {
+    let mut world = world(
+        "#list-of(figure)[#field(\"caption\")]\n\n#list-of(footnote)[Note #counter()]\n\n\
+         A#footnote[One.] b#footnote[Two.].\n\n\
+         #figure(caption: [See #ref(<sec>, form: \"page\")])[A.]\n\n\
+         #heading(class: \"new\")[Next] <sec>\n\nC#footnote[Three.].\n",
+    );
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{STYLE}page {{ counter-reset: footnote; }}\n\
+                 .new {{ break-before: page; }}\n"
+            ),
+        )
+        .unwrap();
+    let text = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(
+        &text[..4],
+        ["See page~2", "Note 1", "Note 2", "Note 1"],
+        "{text:?}"
+    );
+}

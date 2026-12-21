@@ -646,6 +646,47 @@ pub fn show(value: &Plain, marker: char) -> Option<EcoString> {
     })
 }
 
+/// Whether a value that is not content holds some, in an array or a
+/// dictionary. An entry shows none of it, as Select leaves out what a
+/// variant hides only in the fields that are content.
+pub(super) fn holds_content(value: &Value) -> bool {
+    match value {
+        Value::Content(_) | Value::Args(_) => true,
+        Value::Array(items) => items.iter().any(holds_content),
+        Value::Dict(dict) => dict.iter().any(|(_, value)| holds_content(value)),
+        Value::Call(_, args) => args.iter().any(holds_content),
+        _ => false,
+    }
+}
+
+/// Whether content holds a reference.
+pub(super) fn holds_reference(content: &crate::eval::Content) -> bool {
+    content.nodes().iter().any(|node| match node {
+        Node::Element(element) => {
+            builtin(element, "ref")
+                || element.fields.iter().any(|(_, value)| match value {
+                    Value::Content(content) => holds_reference(content),
+                    _ => false,
+                })
+        }
+        Node::Slot(slot) => holds_reference(&slot.body),
+        _ => false,
+    })
+}
+
+/// The warning for a field that holds content in an array or dictionary,
+/// which an entry of a list does not show.
+pub(super) fn content_in_value(query: Span, name: &QualifiedName, field: &str) -> Diagnostic {
+    Diagnostic::warning(
+        query,
+        eco_format!(
+            "`{field}` of a `{name}` holds content in an array or dictionary, so this shows \
+             nothing"
+        ),
+    )
+    .with_hint("list a field that is content, a string or a number")
+}
+
 /// A field's value as an entry of a list shows it, but for content: a
 /// number as a total shows it, a string as it is, a date in the long form
 /// of the text's language, and any other value as a script shows it.

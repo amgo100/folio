@@ -85,6 +85,7 @@ use folio_component::{
     CounterDecl, ElementKind, Location, Name, QualifiedName, Registered, Value as StyleValue,
     Within,
 };
+use folio_math::NumberFormat;
 use folio_syntax::Span;
 use folio_text::Lang;
 
@@ -258,6 +259,9 @@ pub struct Resolution {
     /// The references whose supplements hold references, whose text is
     /// written again as those change ([`Resolution::set_pages`], #495).
     nested: EcoVec<Nested>,
+    /// What entries of lists show that a layout pass may change, whose text
+    /// is written again with the pages ([`Resolution::set_pages`]).
+    paged_values: EcoVec<PagedValue>,
     index: Index,
 }
 
@@ -268,7 +272,7 @@ struct Nested {
     index: usize,
     /// The supplement as written, and the number format it is written in.
     content: Content,
-    format: folio_math::NumberFormat,
+    format: NumberFormat,
     /// The supplement's text as the reference's text shows it now.
     text: EcoString,
 }
@@ -343,6 +347,30 @@ impl Hash for Resolution {
         self.reference_elements.hash(state);
         self.nested.hash(state);
     }
+}
+
+/// An element of an entry of a list (D-1328-1) whose text pages change.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct PagedValue {
+    /// Its query, by its place in [`Resolution::queries`].
+    query: usize,
+    source: PagedSource,
+}
+
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+enum PagedSource {
+    /// The number of a footnote, which its page may give.
+    Counter(Location),
+    /// Content that holds references, whose text may give a page.
+    Content(Content, NumberFormat),
+}
+
+/// Text as the pieces of a value; none for empty text.
+fn text_pieces(text: EcoString) -> EcoVec<TitlePiece> {
+    (!text.is_empty())
+        .then_some(TitlePiece::Text(text))
+        .into_iter()
+        .collect()
 }
 
 impl Number {
@@ -512,7 +540,33 @@ impl Resolution {
                 };
             }
         }
+        for value in std::mem::take(&mut self.paged_values) {
+            let pieces = match &value.source {
+                PagedSource::Counter(target) => {
+                    text_pieces(self.counter_text(*target).unwrap_or_default())
+                }
+                PagedSource::Content(content, number) => {
+                    let shown = |element: &Element| shown_text(self, element);
+                    let reader = query::TitleReader {
+                        shown: &shown,
+                        number: *number,
+                    };
+                    query::read(content.nodes(), &reader)
+                        .pieces
+                        .into_iter()
+                        .collect()
+                }
+            };
+            self.queries.make_mut()[value.query].result = QueryResult::Value(pieces);
+            self.paged_values.push(value);
+        }
         self.pages = numbers;
+    }
+
+    /// The number of an element instance as a template's `counter()` shows
+    /// it; `None` for one without a counter.
+    pub fn counter_text(&self, location: Location) -> Option<EcoString> {
+        self.number(Target::element(location)).map(Number::shown)
     }
 
     /// Writes the supplements that hold references again, from the last to
@@ -1061,7 +1115,7 @@ struct PendingRef {
     span: Span,
     /// The supplement as written, with the number format of the
     /// reference's language.
-    written: Option<(Content, folio_math::NumberFormat)>,
+    written: Option<(Content, NumberFormat)>,
     /// The supplement's text ([`supplement_text`]), once references
     /// resolve.
     supplement: Option<EcoString>,
@@ -1763,27 +1817,25 @@ impl Walk<'_> {
     }
 
     /// What an element of an entry of a list shows of the instance the
-    /// entry is for, `element`.
+    /// entry is for: `element` as the variant shows it, and `written` as
+    /// it was before Select, which computed fields are computed from. Also
+    /// gives what a layout pass may change it from.
     fn list_value(
         &mut self,
-        element: &Element,
+        (element, written): (&Element, &Element),
         span: Span,
         show: &query::ListValue,
-        number: folio_math::NumberFormat,
+        number: NumberFormat,
         lang: &Lang,
-    ) -> EcoVec<TitlePiece> {
-        let text = |text: EcoString| -> EcoVec<TitlePiece> {
-            (!text.is_empty())
-                .then_some(TitlePiece::Text(text))
-                .into_iter()
-                .collect()
-        };
+    ) -> (EcoVec<TitlePiece>, Option<PagedSource>) {
         let field = match show {
             query::ListValue::Counter => {
-                let number = self.out.number(Target::element(element.location));
-                return text(number.map(Number::shown).unwrap_or_default());
+                let text = self.out.counter_text(element.location).unwrap_or_default();
+                let paged = is_builtin(&element.name, "footnote")
+                    .then_some(PagedSource::Counter(element.location));
+                return (text_pieces(text), paged);
             }
-            query::ListValue::Term(word) => return text(word.clone()),
+            query::ListValue::Term(word) => return (text_pieces(word.clone()), None),
             query::ListValue::Field(field) => field,
         };
         let project = self.build.project(self.db);
@@ -1792,7 +1844,7 @@ impl Walk<'_> {
             None => {
                 let computed = Name::new(field.as_str())
                     .map(|name| {
-                        crate::aggregate::computed_fields(self.db, self.build, element, &[name])
+                        crate::aggregate::computed_fields(self.db, self.build, written, &[name])
                     })
                     .unwrap_or_default();
                 match computed.into_iter().next() {
@@ -1818,13 +1870,21 @@ impl Walk<'_> {
                                 ),
                             );
                         }
-                        return EcoVec::new();
+                        return Default::default();
                     }
                 }
             }
         };
         let Value::Content(content) = &value else {
-            return text(query::show_value(&value, number.decimal_marker, lang));
+            if query::holds_content(&value) {
+                self.report_once(
+                    eco_format!("list-field:{span:?}"),
+                    query::content_in_value(span, &element.name, field),
+                );
+                return Default::default();
+            }
+            let text = query::show_value(&value, number.decimal_marker, lang);
+            return (text_pieces(text), None);
         };
         let title = {
             let shown = |element: &Element| shown_text(&self.out, element);
@@ -1842,7 +1902,9 @@ impl Walk<'_> {
                 query::image_without_alt(image),
             );
         }
-        title.pieces.into_iter().collect()
+        let paged =
+            query::holds_reference(content).then(|| PagedSource::Content(content.clone(), number));
+        (title.pieces.into_iter().collect(), paged)
     }
 
     /// Takes the element of a component's aggregate (D-72-1), to resolve
@@ -1930,7 +1992,7 @@ impl Walk<'_> {
             .filter(|q| matches!(q.kind, query::Kind::Value { .. }))
             .map(|q| q.target.clone())
             .collect();
-        let mut listed: HashMap<EcoString, Vec<Location>> = HashMap::new();
+        let mut listed: HashMap<EcoString, Vec<&Element>> = HashMap::new();
         let mut in_root: HashMap<Location, &Element> = HashMap::new();
         if !wanted.is_empty()
             && let Some(doc) = document(
@@ -1940,21 +2002,52 @@ impl Walk<'_> {
                 self.build.version(self.db).clone(),
             )
         {
-            for (name, found) in listed::instances(&doc.root, &wanted) {
-                listed.insert(name, found.iter().map(|e| e.location).collect());
-            }
+            listed = listed::instances(&doc.root, &wanted);
             for name in &wanted {
                 for element in query::instances(root, name) {
                     in_root.insert(element.location, element);
                 }
             }
         }
+        // What entries show comes first, as a title of an outline may hold
+        // it: `#list-of(question)[= #term() #counter()]`.
+        let mut values: HashMap<Location, EcoVec<TitlePiece>> = HashMap::new();
+        for (i, q) in pending.iter().enumerate() {
+            let query::Kind::Value {
+                instance,
+                show,
+                number,
+                lang,
+            } = &q.kind
+            else {
+                continue;
+            };
+            // An instance the variant does not show has no entry but in
+            // content that is only measured.
+            let written = listed.get(&q.target).and_then(|list| list.get(*instance));
+            let pieces = match written.and_then(|w| Some((*in_root.get(&w.location)?, *w))) {
+                Some(pair) => {
+                    let (pieces, paged) = self.list_value(pair, q.span, show, *number, lang);
+                    self.out
+                        .paged_values
+                        .extend(paged.map(|source| PagedValue { query: i, source }));
+                    pieces
+                }
+                None => EcoVec::new(),
+            };
+            values.insert(q.location, pieces);
+        }
         let mut out = Vec::with_capacity(pending.len());
         for q in pending {
             let result = match &q.kind {
                 query::Kind::List { drop_stop, number } => {
                     let resolution = &self.out;
-                    let text = |element: &Element| shown_text(resolution, element);
+                    let text = |element: &Element| {
+                        values
+                            .get(&element.location)
+                            .map(|pieces| pieces_text(pieces))
+                            .or_else(|| shown_text(resolution, element))
+                    };
                     let reader = query::TitleReader {
                         shown: &text,
                         number: *number,
@@ -2003,22 +2096,8 @@ impl Walk<'_> {
                     }
                     QueryResult::List(entries)
                 }
-                query::Kind::Value {
-                    instance,
-                    show,
-                    number,
-                    lang,
-                } => {
-                    // An instance the variant does not show has no entry
-                    // but in content that is only measured.
-                    let element = listed
-                        .get(&q.target)
-                        .and_then(|list| list.get(*instance))
-                        .and_then(|location| in_root.get(location).copied());
-                    QueryResult::Value(match element {
-                        Some(element) => self.list_value(element, q.span, show, *number, lang),
-                        None => EcoVec::new(),
-                    })
+                query::Kind::Value { .. } => {
+                    QueryResult::Value(values.get(&q.location).cloned().unwrap_or_default())
                 }
                 query::Kind::Aggregate {
                     namespace,
@@ -2870,7 +2949,7 @@ pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool 
 /// `alt` text it shows nothing for.
 fn supplement_text(
     content: &Content,
-    format: folio_math::NumberFormat,
+    format: NumberFormat,
     texts: &HashMap<Location, EcoString>,
     resolution: &Resolution,
 ) -> (EcoString, Vec<Span>) {

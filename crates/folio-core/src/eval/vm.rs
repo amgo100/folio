@@ -166,9 +166,9 @@ pub(crate) struct Vm<'a> {
     /// that the pipe rows in the body of a `list-of` are the grid's rows,
     /// as a loop's are (SPEC §4.5, D-1328-1). [`Vm::call_args`] takes it.
     row_list: bool,
-    /// Whether the arguments [`Vm::args`] evaluates next are of such a
-    /// `list-of`, whose content block is markup of the grid's body.
-    list_rows: bool,
+    /// The call of `list-of` whose arguments [`Vm::args`] evaluates next:
+    /// whether it stands directly in a grid's body.
+    list_call: Option<bool>,
     /// Whether the arguments [`Vm::args`] evaluates next are a library
     /// function's, whose variables it reads without keeping them.
     peek_args: bool,
@@ -382,7 +382,7 @@ impl<'a> Vm<'a> {
             header_line: None,
             grid_call: false,
             row_list: false,
-            list_rows: false,
+            list_call: None,
             peek_args: false,
             top_items: false,
         }
@@ -2666,7 +2666,8 @@ impl<'a> Vm<'a> {
             return self.args(args, span, false);
         };
         if is_list_of(name) {
-            return self.list_args(args, span, rows);
+            self.list_call = Some(rows);
+            return self.args(args, span, true);
         }
         if grid::is_grid(name) {
             self.grid_call = true;
@@ -2685,18 +2686,17 @@ impl<'a> Vm<'a> {
         result
     }
 
-    /// Evaluates the arguments of `#list-of(question)[..]`. In its body,
-    /// `counter()`, `term()` and `field(..)` show the instance an entry is
-    /// for (SPEC §4.5, D-1328-1). Directly in a grid's body (`rows`), pipe
-    /// rows in it make cells.
-    fn list_args(&mut self, args: ast::Args<'_>, span: Span, rows: bool) -> EvalResult<Args> {
+    /// Evaluates the body of `#list-of(question)[..]`, where `counter()`,
+    /// `term()` and `field(..)` show the instance an entry is for (SPEC
+    /// §4.5, D-1328-1). Directly in a grid's body (`rows`), pipe rows in it
+    /// make cells.
+    fn list_body(&mut self, body: ast::Expr<'_>, rows: bool) -> EvalResult<Value> {
+        self.step(body.span())?;
         self.enter();
         for (name, func) in library::LIST_VALUES {
             self.define((*name).into(), library::native(name, *func));
         }
-        self.list_rows = rows;
-        let result = self.args(args, span, true);
-        self.list_rows = false;
+        let result = self.nest(|vm| vm.branch_body(body, rows));
         self.exit();
         result
     }
@@ -2707,7 +2707,7 @@ impl<'a> Vm<'a> {
         let grid = std::mem::replace(&mut self.grid_call, false);
         // Variables passed by name to a library function ([`Vm::native_call`]).
         let peek = std::mem::replace(&mut self.peek_args, false);
-        let list = std::mem::take(&mut self.list_rows);
+        let list = self.list_call.take();
         let mut header = None;
         let mut items = EcoVec::new();
         for arg in args.items() {
@@ -2724,13 +2724,12 @@ impl<'a> Vm<'a> {
                         spelling: None,
                     });
                 }
-                ast::Arg::Pos(expr @ ast::Expr::ContentBlock(_)) if list => {
-                    self.step(expr.span())?;
+                ast::Arg::Pos(expr @ ast::Expr::ContentBlock(_)) if let Some(rows) = list => {
                     items.push(Arg {
                         span: expr.span(),
                         name: None,
                         scope: None,
-                        value: self.nest(|vm| vm.branch_body(expr, true))?,
+                        value: self.list_body(expr, rows)?,
                         spelling: None,
                     });
                 }
@@ -2765,6 +2764,13 @@ impl<'a> Vm<'a> {
                             let (body, rows) = self.nest(|vm| vm.grid_body(block))?;
                             header = header.or(rows);
                             Value::Content(body)
+                        }
+                        expr @ ast::Expr::ContentBlock(_)
+                            if let Some(rows) = list
+                                && name == "body"
+                                && named.scope().is_none() =>
+                        {
+                            self.list_body(expr, rows)?
                         }
                         expr => self.expr(expr)?,
                     };

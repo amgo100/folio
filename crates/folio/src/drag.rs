@@ -242,13 +242,7 @@ fn start(files: &dyn Files, span: Span) -> Option<Place> {
     let node = source.find(span)?;
     let mut up = node.parent();
     while let Some(n) = up {
-        if matches!(
-            n.kind(),
-            SyntaxKind::ForLoop
-                | SyntaxKind::WhileLoop
-                | SyntaxKind::Closure
-                | SyntaxKind::LetBinding
-        ) {
+        if folio_edit::repeats(n) {
             return None;
         }
         up = n.parent();
