@@ -1,0 +1,65 @@
+#element question() {
+  kind: block
+  body: blocks
+  counter: question
+}
+
+#element part() {
+  kind: block
+  body: blocks
+  counter: part
+}
+
+#let slope(width) = draw(width: width)[
+  #path((0, 0), (6, 0), (6, 2), (0, 0))
+  #label((3, 1.4))[slope]
+]
+
+#figure(class: "band")[The body's width.]
+
+#question[
+  A block rests on a slope.
+
+  #part[
+    Name the forces on the block in the figure, which stands in the middle of the part.
+
+    #figure(caption: [In the part's width])[#slope(40mm)]
+  ]
+
+  #part[
+    Name the forces on the block in the figure, which stands in the middle of the page.
+
+    #figure(class: "wide", caption: [In the body's width])[#slope(40mm)]
+
+    The text after the figure goes on in the part.
+  ]
+
+  #part[
+    Half of the body's width, in the middle:
+
+    #figure(class: "half")[A framed note.]
+
+    At the body's end:
+
+    #paragraph(class: "end")[Adapted from the 2024 paper.]
+  ]
+]
+
+#grid(column-tracks: (1fr, 1fr))[
+  #cell[
+    - An item
+
+      #figure(class: "wide")[cell]
+  ]
+  #cell[Beside it, so that the figure's middle is the cell's and not the page's.]
+]
+
+#section(class: "cols")[
+  - An item in a column, whose figure stands in the middle of the column.
+
+    #figure(class: "wide")[column]
+
+  - Another item, long enough to take the text into the next column and to show the item's indent beside the figure.
+
+    #figure(class: "wide")[column]
+]

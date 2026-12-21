@@ -9,6 +9,7 @@
 
 mod affordance;
 mod aggregates;
+mod align_box;
 mod animate;
 mod answer_space;
 mod base_style;

@@ -128,7 +128,14 @@ impl<'a> Cx<'a> {
         if placed == super::backdrop::Placement::Anchored {
             self.backgrounds.insert(block.location);
         }
+        // One aligned in the body's box leaves the indents of the lists
+        // around it (D-1646-1).
+        let depth = self.depth;
+        if folio_core::layout::in_body(block, self.props) {
+            self.depth = 0;
+        }
         self.block_inner(block);
+        self.depth = depth;
         super::backdrop::note(self, block, start, placed);
         super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.

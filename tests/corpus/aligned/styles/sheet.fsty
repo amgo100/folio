@@ -1,0 +1,21 @@
+page {
+  page-size: A5;
+  margin-top: 16mm;
+  margin-bottom: 16mm;
+  margin-inner: 16mm;
+  margin-outer: 16mm;
+}
+
+doc { font: "Source Serif 4"; font-size: 10pt; }
+
+question { padding: 0 0 0 10mm; numbering: "1"; space-before: 8pt; }
+part { padding: 0 0 0 10mm; numbering: "(a)"; }
+
+figure { align: center; }
+.wide { align-box: body; }
+.half { align-box: body; width: 50%; border: 0.5pt solid #1f5fa8; padding: 2mm; }
+.end { align-box: body; align: end; }
+
+.band { border: 0.5pt solid #888888; }
+
+.cols { columns: 2; column-gap: 8mm; }

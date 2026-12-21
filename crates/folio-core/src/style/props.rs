@@ -753,6 +753,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
+    // SPEC §7.2 (D-1646-1): the box a block is as wide as and aligned in:
+    // its parent's content, or the body's, whatever insets lie between.
+    prop(
+        "align-box",
+        kw(&["parent", "body"]),
+        keyword("parent"),
+        Layout,
+    );
     // SPEC §6.3: sized blocks. The height a block's content box has at
     // least, and ruled lines after its content, as answer space has them:
     // `rule-lines` of them `rule-spacing` apart, each a rule of

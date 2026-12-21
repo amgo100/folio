@@ -678,26 +678,35 @@ impl BlockBox {
     /// The box of a block inside this one: its border box spans this
     /// one's content width.
     pub fn child(&self, style: &ComputedStyle, props: &Properties, span: Span) -> Arc<Self> {
-        let inset = self.inset();
-        let width = (self.width - inset.left - inset.right).max(Abs::pt(1.0));
-        Arc::new(Self::of(style, props, span, self.x + inset.left, width))
+        Self::within(self.content(), style, props, span)
     }
 
-    /// The box of a block inside this one whose `width` sizes it (SPEC
+    /// The box of a block in the width `at`, a content box's: where it
+    /// starts, from the left of the body, and how wide it is.
+    pub(super) fn within(
+        at: (Abs, Abs),
+        style: &ComputedStyle,
+        props: &Properties,
+        span: Span,
+    ) -> Arc<Self> {
+        Arc::new(Self::of(style, props, span, at.0, at.1))
+    }
+
+    /// The box of a block in the width `at`, whose `width` sizes it (SPEC
     /// §7.2, D-1632-1): its border box as wide as `width` asks, at most
-    /// this one's content width and at least a point, placed in that width
+    /// that width and at least a point, placed in it
     /// by its `align`. `fit` gives the width of its widest line with its
     /// padding and borders, its max-content width, in a width `available`
     /// wide, for `fit-content`; it is called for that alone.
-    pub(super) fn fitted_child(
-        &self,
+    pub(super) fn fitted_within(
+        at: (Abs, Abs),
         style: &ComputedStyle,
         props: &Properties,
         span: Span,
         asked: BlockWidth,
         fit: impl FnOnce(Abs) -> Abs,
     ) -> Arc<Self> {
-        let (x, available) = self.content();
+        let (x, available) = at;
         let width = match asked {
             BlockWidth::Fit => fit(available),
             BlockWidth::Length(length) => length,

@@ -138,7 +138,9 @@ pub(super) fn slots_with(
         measurer: Option<&'m mut Measurer<'p>>,
         grids: Vec<GridLayout>,
     }
-    fn walk(block: &TextBlock, boxed: &BlockBox, w: &mut Walk<'_, '_, '_>) {
+    // `body` is the content of the outermost box: the body's, a cell's or
+    // a note's.
+    fn walk(block: &TextBlock, boxed: &BlockBox, body: (Abs, Abs), w: &mut Walk<'_, '_, '_>) {
         let (offset, width) = boxed.content();
         if block.part.is_none()
             && let Some(&i) = w.displays.get(&block.location)
@@ -160,7 +162,7 @@ pub(super) fn slots_with(
                     }
                     TextFlow::Block(b) => {
                         let cell = BlockBox::of(&b.style, w.props, b.span, x, width);
-                        walk(b, &cell, w);
+                        walk(b, &cell, cell.content(), w);
                     }
                 }
             }
@@ -175,12 +177,19 @@ pub(super) fn slots_with(
                     }
                 }
                 TextFlow::Block(b) => {
-                    let child = child_box(boxed, b, w.props, w.pictures, |b, available| {
-                        w.measurer
-                            .as_deref_mut()
-                            .map_or(available, |m| m.block_measures(b, available).max)
-                    });
-                    walk(b, &child, w);
+                    let child = child_box(
+                        boxed.content(),
+                        body,
+                        b,
+                        w.props,
+                        w.pictures,
+                        |b, available| {
+                            w.measurer
+                                .as_deref_mut()
+                                .map_or(available, |m| m.block_measures(b, available).max)
+                        },
+                    );
+                    walk(b, &child, body, w);
                 }
             }
         }
@@ -206,34 +215,52 @@ pub(super) fn slots_with(
         widths: Vec::new(),
     };
     let root_box = BlockBox::of(&root.style, props, root.span, Abs::zero(), width);
-    walk(root, &root_box, &mut w);
+    walk(root, &root_box, root_box.content(), &mut w);
     // A footnote's block is as wide as the body (SPEC §7.8).
     for note in notes {
         let note_box = BlockBox::of(&note.style, props, note.span, Abs::zero(), width);
-        walk(note, &note_box, &mut w);
+        walk(note, &note_box, note_box.content(), &mut w);
     }
     (w.slots, w.widths, w.grids)
 }
 
-/// The box of `child`, a block inside the block whose box is `parent`: as
-/// wide as the parent's content, or as its `width` sizes it, placed by its
-/// `align` (SPEC §7.2, D-1632-1). The cells of a grid, margin notes and the
-/// blocks in `pictures`, whose `width` sizes what they show, take the
-/// parent's content width. `measure` gives a block's max-content width,
-/// with its padding and borders, in a width there is, for `fit-content`.
+/// The box of `child`, a block in a block whose content is `parent`: as
+/// wide as that content, or as its `width` sizes it, placed by its `align`
+/// (SPEC §7.2, D-1632-1); in `body` where its `align-box` says so
+/// (D-1646-1). Each is where the content starts, from the left of the body,
+/// and how wide it is. The cells of a grid, margin notes and the blocks in
+/// `pictures`, whose `width` sizes what they show, take the whole width.
+/// `measure` gives a block's max-content width, with its padding and
+/// borders, in a width there is, for `fit-content`.
 pub(super) fn child_box(
-    parent: &BlockBox,
+    parent: (Abs, Abs),
+    body: (Abs, Abs),
     child: &TextBlock,
     props: &Properties,
     pictures: &[Location],
     measure: impl FnOnce(&TextBlock, Abs) -> Abs,
 ) -> Arc<BlockBox> {
+    let at = if in_body(child, props) { body } else { parent };
     match asked_width(child, props, pictures) {
-        Some(asked) => parent.fitted_child(&child.style, props, child.span, asked, |available| {
-            measure(child, available)
-        }),
-        None => parent.child(&child.style, props, child.span),
+        Some(asked) => {
+            BlockBox::fitted_within(at, &child.style, props, child.span, asked, |available| {
+                measure(child, available)
+            })
+        }
+        None => BlockBox::within(at, &child.style, props, child.span),
     }
+}
+
+/// Whether `block` is as wide as the body and aligned in it, not in its
+/// parent's content (`align-box: body`, SPEC §7.2, D-1646-1). The cells of
+/// a grid stand in their tracks, and margin notes in their column.
+pub fn in_body(block: &TextBlock, props: &Properties) -> bool {
+    !matches!(block.table, Some(TableRole::Cell(_)))
+        && !block.margin
+        && matches!(
+            block.style.value(props, super::builtin(props, "align-box")),
+            Some(Value::Keyword(k)) if k.as_str() == "body"
+        )
 }
 
 /// How `width` sizes the box of `block` ([`child_box`]): `None` for a
@@ -1276,6 +1303,7 @@ impl Flow {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
+            frame: None,
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -2451,6 +2479,10 @@ struct Builder<'a> {
     /// gives them, which a layout container's child flow keeps as wide as
     /// its region ([`Builder::child_box`]).
     sized: usize,
+    /// In the flow of a block measured on its own, the content box of the
+    /// flow around it, which `align-box: body` stands for (D-1646-1); else
+    /// `None`, and it is the content of the outermost open block.
+    frame: Option<(Abs, Abs)>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -3024,6 +3056,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
+            frame: None,
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -3185,6 +3218,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
+            frame: None,
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -3281,7 +3315,8 @@ impl Builder<'_> {
         }
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
-        let sized = asked_width(block, self.props, &self.text.pictures).is_some();
+        let sized = asked_width(block, self.props, &self.text.pictures).is_some()
+            || in_body(block, self.props);
         self.sized += usize::from(sized);
         let clearing = block.element.namespace.is_none()
             && matches!(
@@ -3656,6 +3691,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
+            frame: None,
         };
         match child {
             TextFlow::Block(b) => {
@@ -3814,6 +3850,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
+            frame: None,
         };
         let content = self
             .shared
@@ -4145,6 +4182,13 @@ impl Builder<'_> {
             .fold(self.outer, |sum, i| sum + i.top + i.bottom)
     }
 
+    /// The content box that `align-box: body` stands for (SPEC §7.2,
+    /// D-1646-1): the body's, or in a cell, a note or a container's region
+    /// that one's.
+    fn frame(&self) -> Option<(Abs, Abs)> {
+        self.frame.or_else(|| Some(self.stack.first()?.0.content()))
+    }
+
     /// The box of `child`, a block inside the block whose box is `parent`,
     /// as [`child_box`] makes it. A layout container lays its child flow
     /// out in regions of widths the flow does not know, from blocks as
@@ -4154,7 +4198,12 @@ impl Builder<'_> {
     /// parent's content, its paragraphs broken in it ([`Builder::sized`],
     /// #1649).
     fn child_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
-        let plain = || parent.child(&child.style, self.props, child.span);
+        let body = self.frame().unwrap_or_else(|| parent.content());
+        let at = match in_body(child, self.props) {
+            true => body,
+            false => parent.content(),
+        };
+        let plain = || BlockBox::within(at, &child.style, self.props, child.span);
         let extended = self.stack.iter().any(|(b, _)| b.extend != Extend::None);
         if self.columns || extended {
             return plain();
@@ -4163,9 +4212,15 @@ impl Builder<'_> {
         if own.extend != Extend::None {
             return own;
         }
-        child_box(parent, child, self.props, &self.text.pictures, |b, w| {
-            self.max_content(b, w)
-        })
+        let pictures = &self.text.pictures;
+        child_box(
+            parent.content(),
+            body,
+            child,
+            self.props,
+            pictures,
+            |b, w| self.max_content(b, w),
+        )
     }
 
     /// The max-content width of `block`, with its padding and borders, in
@@ -4256,6 +4311,8 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
+            // Its place across the page changes no height.
+            frame: self.frame().map(|(_, width)| (Abs::zero(), width)),
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         match bare {
