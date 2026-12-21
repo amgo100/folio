@@ -127,7 +127,7 @@ pub use self::page::{
     handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
-    Align, BoxMetrics, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
+    Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
     ParagraphLayout, ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph,
     object_offsets,
 };
@@ -228,8 +228,10 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 /// into the text, in the order of the note's flow, but for those of its
 /// tables, whose cells are lines of bands (SPEC §7.4).
 pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
-    text.notes
-        .iter()
+    let mut notes: Vec<&TextBlock> = text.notes.iter().collect();
+    margin_blocks(&text.root, &mut notes);
+    notes
+        .into_iter()
         .map(|note| {
             let mut out = Vec::new();
             flow_paragraphs(note, &mut out);
@@ -238,13 +240,25 @@ pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
         .collect()
 }
 
+/// Adds to `out` the blocks in `block` that stand in the margin beside its
+/// flow (SPEC §7.6).
+fn margin_blocks<'a>(block: &'a TextBlock, out: &mut Vec<&'a TextBlock>) {
+    for child in &block.children {
+        match child {
+            TextFlow::Block(b) if b.margin => out.push(b),
+            TextFlow::Block(b) => margin_blocks(b, out),
+            TextFlow::Paragraph(_) => {}
+        }
+    }
+}
+
 /// The paragraphs of `block` in the order of its flow, but for those of
 /// its tables.
 fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
     for child in &block.children {
         match child {
             TextFlow::Paragraph(i) => out.push(*i),
-            TextFlow::Block(b) if b.table.is_none() => flow_paragraphs(b, out),
+            TextFlow::Block(b) if b.table.is_none() && !b.margin => flow_paragraphs(b, out),
             TextFlow::Block(_) => {}
         }
     }
@@ -268,6 +282,11 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
             walk(note, &mut out);
         }
     }
+    let mut blocks = Vec::new();
+    margin_blocks(&text.root, &mut blocks);
+    for block in blocks {
+        walk(block, &mut out);
+    }
     out
 }
 
@@ -277,7 +296,7 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
 /// floats and tables keep the body's width, as their blocks do.
 pub(super) fn extended_paragraphs(text: &Text, props: &Properties) -> HashSet<usize> {
     fn walk(block: &TextBlock, props: &Properties, extended: bool, out: &mut HashSet<usize>) {
-        if block.float {
+        if block.float || block.margin {
             return;
         }
         let extended = extended
@@ -699,9 +718,15 @@ const FALLBACK_ASCENT: f64 = 0.8;
 /// Its descent.
 const FALLBACK_DESCENT: f64 = 0.2;
 
-/// What the paragraph builder reads of a paragraph's style.
+/// What the paragraph builder reads of a paragraph's style, and of the
+/// markers that hang before it (SPEC §4.5), whose gutter its first line
+/// starts in, in place of its indent. Only text that runs left to right
+/// hangs them; in other text they are set in the first line.
 fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphStyle {
     let style = &paragraph.style;
+    let hang = paragraph.hang.filter(|h| {
+        paragraph.shaped.level.is_multiple_of(2) && h.end <= paragraph.shaped.text().len()
+    });
     let value = |name: &str| style.value(props, builtin(props, name));
     let align = match value("align") {
         Some(Value::Keyword(k)) if k.as_str() == "center" => Align::Center,
@@ -710,16 +735,21 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
     };
     ParagraphStyle {
         leading: length(style, props, "leading"),
-        indent: length(style, props, "indent"),
+        indent: match hang {
+            Some(hang) => -hang.gutter,
+            None => length(style, props, "indent"),
+        },
         align,
         justify: matches!(value("justify"), Some(Value::Bool(true))),
         protrusion: matches!(value("protrusion"), Some(Value::Bool(true))),
         font_size: length(style, props, "font-size"),
+        hang,
         hung_from: paragraph.hung_from,
     }
 }
 
 use self::master::length;
+pub use self::master::{HANGING_EMS, hanging};
 pub(crate) use self::master::{logical as logical_padding, padding as padding_of};
 
 /// The codes of the layout diagnostics (SPEC §7.9,

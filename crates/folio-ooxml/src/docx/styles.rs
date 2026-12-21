@@ -68,12 +68,13 @@ pub struct RunFormat {
     /// The fill behind the text (`w:shd`): the background of the inline
     /// element's box it is in (SPEC §7.2).
     pub shading: Option<Rgb>,
-    /// The border around the text (`w:bdr`): the border of the inline
-    /// element's box it is in. Word draws one around consecutive runs that
-    /// have the same.
-    pub border: Option<Border>,
     /// All capitals (`w:caps`): the text as written, shown in capitals.
     pub caps: Option<bool>,
+    /// The border around the text (`w:bdr`), with the space between it and
+    /// the text in points: the border of the inline element's box it is
+    /// in, or of a piece of page furniture (D-1331-1). Word draws one
+    /// around consecutive runs that have the same.
+    pub border: Option<FrameSide>,
 }
 
 impl RunFormat {
@@ -210,14 +211,16 @@ impl RunFormat {
             w.empty("w:sz", &[("w:val", &size)]);
             w.empty("w:szCs", &[("w:val", &size)]);
         }
-        if let Some(border) = self.border {
+        if let Some(side) = self.border {
+            let width = side.border.width.clamp(2, 96).to_string();
+            let space = side.space.min(31).to_string();
             w.empty(
                 "w:bdr",
                 &[
                     ("w:val", "single"),
-                    ("w:sz", &border.width.clamp(2, 96).to_string()),
-                    ("w:space", "0"),
-                    ("w:color", &border.color.hex()),
+                    ("w:sz", &width),
+                    ("w:space", &space),
+                    ("w:color", &side.border.color.hex()),
                 ],
             );
         }

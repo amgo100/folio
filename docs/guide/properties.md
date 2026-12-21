@@ -76,7 +76,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `border-bottom` | As `border-top` | `auto` | no | yes |
 | `border-left` | As `border-top` | `auto` | no | yes |
 | `background` | `none`, or a colour | `none` | no | yes |
-| `border-radius` | One radius for every corner, or a list of one to four, as in CSS (from the top-left corner, clockwise): `6pt`, `6pt 0pt`; each a length or a ratio of the box's shorter side (`50%` makes a pill), none negative. The background and borders follow the rounded corners; a block broken across pages rounds only the corners each page's part has, a table's corner cells take its corners, and an inline box (a pill) rounds the ends its line holds | `0pt` | no | yes in PDF and the preview; Word and PowerPoint draw square corners for now, except PowerPoint's shapes of inline boxes |
+| `border-radius` | One radius for every corner, or a list of one to four, as in CSS (from the top-left corner, clockwise): `6pt`, `6pt 0pt`; each a length or a ratio of the box's shorter side (`50%` makes a pill), none negative. The background and borders follow the rounded corners; a block broken across pages rounds only the corners each page's part has, a table's corner cells take its corners, and an inline box (a pill) rounds the ends its line holds. On an image it clips the image to its box's rounded corners | `0pt` | no | yes in PDF and the preview; Word and PowerPoint draw square corners for now, except PowerPoint's shapes of inline boxes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
 | `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` moves the content of a layout container, such as a column set, to its next region (the next column); in the page's own flow it falls where `auto` would |
@@ -85,6 +85,9 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `trailer` | A render template's items set at the end of the block's first paragraphs, after an em; `align-end(..)` flush right, on a line of its own where it does not fit: `align-end("[" field(marks) "]")` | `none` | no | yes |
 | `trailer-position` | `inside`, or `margin` to hang the trailer past the end of its line, an em into the margin, where it takes no room from the text | `inside` | no | yes |
 | `width` | `auto`, `fit-content`, a length, a ratio such as `60%`, or a number of line widths; above 0. A block's border box: `fit-content` as wide as its widest line, a length that wide, a ratio or number that part of its parent's content; never wider than its parent's content, and placed by its `align` (`.tab { width: fit-content; }`). In a column set, and in a block that `extend` widens, every block spans its parent. An image keeps its natural size with `fit-content`. A drawing's length is the width its geometry spans; its ratio or number is that part of its line's width for its whole box, labels and lines included, its geometry scaled to fit and its height keeping its shape. A handout's slide (`slide`) is a picture of the slide as wide as its lines with `auto` | `auto` | no | blocks, images, drawings and a handout's slides; a warning on other inline elements and a deck's slides, at a rule that names the element or else at the element |
+| `aspect-ratio` | `auto`, or a number above 0 (`1`, `4 / 3`): an image's box's width over its height; `auto` takes the image's own shape | `auto` | no | images only, in PDF and the preview; Word and PowerPoint keep the image's own shape for now |
+| `object-fit` | `fill`, `contain` or `cover`: how an image fills a box of another shape: stretched to it, whole inside it, or covering it and cropped by it | `fill` | no | images only; in PDF and the preview; Word and PowerPoint show the whole image at its own shape for now |
+| `object-position` | `auto`, or a place across the box and one down it (`left top`, `centre 25%`), each a ratio of the room the image leaves (`0%` the start, `100%` the end), a length from the start, or `left`, `centre`, `right`, `top`, `bottom`; one value places the image across, or down for `top` and `bottom`; `auto` centres it | `auto` | no | images only |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
@@ -108,7 +111,7 @@ Applies to numbered elements, outlines and figure lists. `counter-reset` applies
 | `numbering` | `none`, or a pattern string: `"1."`, `"(a)"`, `"i"`, `"1.1"` | `none` | no | yes |
 | `counter-reset` | `none`, a counter name such as `figure`, a component's counter as a string such as `"exam.question"`, or a list of them | `none` | no | yes |
 | `marker` | `auto` (the element's number), `none`, or a string set in its place, such as `"•"` | `auto` | no | yes |
-| `marker-position` | `auto`, `inside`, or `hanging` with a length | `auto` | no | `inside` only; `hanging` warns |
+| `marker-position` | `auto`, `inside`, or `hanging` with or without a length | `auto` | no | `hanging 18pt` hangs the marker in an 18pt gutter at the start of the element, its text after it; `hanging` alone is 1.5em |
 | `ref-format` | `auto` (word and number: *Figure 2*), `number` (the number alone) | `auto` | no | yes |
 | `title-stop` | `drop`, `keep`: whether outlines drop a full stop that ends a title | `drop` | no | yes |
 
@@ -142,11 +145,11 @@ Applies to blocks, and to containers such as column sets. A block widened with `
 
 ## Placement
 
-Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and `header-rule` to tables.
+Applies to blocks, floats and margin notes; `column-tracks`, `row-tracks`, `row-breakable` and `header-rule` to tables.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `placement` | Where a float goes: `auto` (where it stands when it fits there, else the top or foot of a page, else a page of floats), `here`, `top`, `bottom`, `page` (a page of floats alone), `wrap` (beside the text of its paragraph, which wraps around it), `margin` | `auto` | no | `margin` warns and is set `here` |
+| `placement` | Where a block, a float or a margin note goes: `auto` (what the element is declared as: a block in the text, a float as `float`, a note in the margin), `here` (in the text, where it is written), `float` (where it stands when it fits there, else the top or foot of a page, else a page of floats), `top`, `bottom`, `page` (a page of floats alone), `wrap` (beside the text of its paragraph, which wraps around it), `margin` (in the margin column) | `auto` | no | Word and PowerPoint place an element by what it is declared as |
 | `side` | The side of the body a `wrap` float stands against: `auto` (the outer side), `inner`, `outer`, `left`, `right`. On a one-sided document the outer side is the right | `auto` | no | yes |
 | `float-order` | `auto`, or a string: the float's class, whose floats keep their source order; `auto` is the element's name, so figures keep theirs | `auto` | no | yes |
 | `note-max-raise` | `auto` (as far as the top of the margin column), or a length: how far above its anchor line a margin note may move to make room for the notes after it | `auto` | no | yes |

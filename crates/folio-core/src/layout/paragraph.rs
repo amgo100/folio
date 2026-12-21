@@ -31,6 +31,23 @@ pub struct ParagraphStyle {
     /// paragraph's end, the text takes no width and does not break.
     /// Right-to-left text hangs nothing, for now.
     pub hung_from: Option<usize>,
+    /// The markers that hang before its first line (SPEC §4.5), whose
+    /// gutter replaces the first line's indent.
+    pub hang: Option<Hang>,
+}
+
+/// Markers that hang in a gutter before a paragraph's first line (SPEC
+/// §4.5, `marker-position: hanging`): the first line starts the gutter's
+/// width before the paragraph's other lines, its text after the markers
+/// starts where theirs does, or after the markers and the space that ends
+/// them where they are wider than the gutter (D-1332-3).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Hang {
+    /// Where the markers end in the paragraph's text, with the no-break
+    /// space after them.
+    pub end: usize,
+    /// How wide the gutter is.
+    pub gutter: Abs,
 }
 
 /// Where a line sits in its width.
@@ -383,14 +400,30 @@ impl Prepared {
                 .map_or(b.range.start, |(i, _)| i);
             advance[last.max(b.range.start)] += b.end.to_pt();
         }
+        // Hanging markers fill their gutter: the space that ends them
+        // reaches to its end, and no further where they are wider
+        // (SPEC §4.5, D-1332-3).
+        let hang = input
+            .style
+            .hang
+            .filter(|h| h.end > 0 && h.end <= len && text.is_char_boundary(h.end));
+        if let Some(h) = hang {
+            let width: f64 = advance[..h.end].iter().sum();
+            let last = text[..h.end]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i);
+            advance[last] += (h.gutter.to_pt() - width).max(0.0);
+        }
+        let fixed = hang.map_or(0, |h| h.end);
 
         // Hung text takes no width in its line.
-        let hang = input
+        let hung_from = input
             .style
             .hung_from
             .filter(|_| shaped.level.is_multiple_of(2));
-        if let Some(hang) = hang {
-            advance[hang.min(len)..].fill(0.0);
+        if let Some(from) = hung_from {
+            advance[from.min(len)..].fill(0.0);
         }
 
         // Running totals, with interword spaces as glue.
@@ -404,7 +437,9 @@ impl Prepared {
                 && at == i
             {
                 chars.next();
-                if is_interword(c) {
+                // The space after hanging markers neither stretches nor
+                // shrinks.
+                if is_interword(c) && i >= fixed {
                     running.stretch += advance[i] * STRETCH;
                     running.shrink += advance[i] * SHRINK;
                 }
@@ -484,8 +519,8 @@ impl Prepared {
         }
 
         // Hung text stays on the line it hangs from.
-        if let Some(hang) = hang {
-            candidates.retain(|c| c.offset <= hang || c.offset >= len);
+        if let Some(from) = hung_from {
+            candidates.retain(|c| c.offset <= from || c.offset >= len);
         }
 
         // An object that binds to the text it touches keeps it on its line.

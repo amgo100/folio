@@ -544,3 +544,35 @@ fn the_flow_ends_above_the_footnotes_separator_not_another_shape() {
     }
     assert_eq!(folio_core::layout::typing::flow_end(&shaped), Some(end));
 }
+
+#[test]
+fn typing_in_an_item_with_a_hanging_number_sets_the_full_compiles_page() {
+    let mut world = world(
+        "+ A ball is thrown upwards from the edge of a cliff and lands in the sea.\n\
+         + Two\n",
+    );
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}enum-item {{ marker-position: hanging 20pt; }}\n"),
+        )
+        .unwrap();
+    let mut typist = Typist::new(Target::Pdf, None);
+    assert!(typist.settle(&world).unwrap());
+    let mut at = find(&world, "lands");
+    for c in "softly ".chars() {
+        let mut buf = [0; 4];
+        let typed = edit(&mut world, &mut typist, at..at, c.encode_utf8(&mut buf));
+        at += c.len_utf8();
+        let page = typed.unwrap_or_else(|why| panic!("{c:?} took the full path: {why:?}"));
+        let full = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        if let Some(d) = difference(
+            &shown(&page.fragment),
+            &shown(&full.pages[page.index].fragment),
+            "",
+        ) {
+            panic!("after {c:?}, the fast page differs from the full compile's: {d}");
+        }
+        assert!(typist.settle(&world).unwrap());
+    }
+}
