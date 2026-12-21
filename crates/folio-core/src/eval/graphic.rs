@@ -375,8 +375,15 @@ pub(super) fn check(
         }
     }
     if let Some(Value::Length(unit)) = fields.get("unit") {
-        let (abs, em) = (unit.abs.to_pt(), unit.em.get());
-        if abs < 0.0 || em < 0.0 || (abs == 0.0 && em == 0.0) || abs > 1000.0 || em > 100.0 {
+        let (abs, em, rem) = (unit.abs.to_pt(), unit.em.get(), unit.rem.get());
+        if abs < 0.0
+            || em < 0.0
+            || rem < 0.0
+            || (abs == 0.0 && em == 0.0 && rem == 0.0)
+            || abs > 1000.0
+            || em > 100.0
+            || rem > 100.0
+        {
             bail!(
                 span,
                 "a drawing's `unit` is a positive length of at most 1000pt, such as `1cm`"

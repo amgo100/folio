@@ -414,6 +414,17 @@ pub fn len(pt: f64, em: f64) -> eval::Value {
     eval::Value::Length(Length {
         abs: Abs::pt(pt),
         em: Em::new(em),
+        ..Length::default()
+    })
+}
+
+#[allow(dead_code, reason = "for values base.fsty may hold")]
+#[doc(hidden)]
+pub fn len_rem(pt: f64, em: f64, rem: f64) -> eval::Value {
+    eval::Value::Length(Length {
+        abs: Abs::pt(pt),
+        em: Em::new(em),
+        rem: Em::new(rem),
     })
 }
 
@@ -650,7 +661,15 @@ fn value_code(value: &eval::Value) -> String {
         eval::Value::Bool(b) => format!("eval::Value::Bool({b})"),
         eval::Value::Int(n) => format!("eval::Value::Int({n})"),
         eval::Value::Float(f) => format!("float({:?})", f.get()),
-        eval::Value::Length(l) => format!("len({:?}, {:?})", l.abs.to_pt(), l.em.get()),
+        eval::Value::Length(l) if l.rem.is_zero() => {
+            format!("len({:?}, {:?})", l.abs.to_pt(), l.em.get())
+        }
+        eval::Value::Length(l) => format!(
+            "len_rem({:?}, {:?}, {:?})",
+            l.abs.to_pt(),
+            l.em.get(),
+            l.rem.get()
+        ),
         eval::Value::Fraction(f) => format!("fr({:?})", f.0.get()),
         eval::Value::Str(s) => format!("str({:?})", s.as_str()),
         eval::Value::Color(c) => format!("rgba({}, {}, {}, {})", c.r, c.g, c.b, c.a),

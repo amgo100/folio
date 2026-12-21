@@ -605,7 +605,7 @@ impl Collector<'_> {
         let style = &node.style;
         let unit = match element.field("unit") {
             Some(eval::Value::Length(length)) => {
-                length.abs + length.em.at(self.length(style, "font-size"))
+                length.at(self.length(style, "font-size"), style.root_size())
             }
             _ => Abs::cm(1.0),
         };
