@@ -149,8 +149,8 @@ pub fn border_paths<S: PartialEq>(
     }
     // Runs of sides joined to the next, each starting at a side not joined
     // to the one before it.
-    for start in 0..4 {
-        if sides[start].is_none() || joins((start + 3) % 4, start) {
+    for (start, side) in sides.iter().enumerate() {
+        if side.is_none() || joins((start + 3) % 4, start) {
             continue;
         }
         let mut path = BezPath::new();
