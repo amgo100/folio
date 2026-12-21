@@ -32,14 +32,12 @@ pub(crate) struct Piece {
 }
 
 /// The primitives of a frame on the pages of `master` as shapes, back to
-/// front: each in the box around what it draws, or with `whole` in the
-/// page's. `id` gives the provenance of a node and instance.
+/// front, each in the box around what it draws. `id` gives the provenance of a node and instance.
 pub(crate) fn pieces(
     db: &dyn Db,
     build: Build<'_>,
     frame: &Arc<PageFrame>,
     master: &PageMaster,
-    whole: bool,
     id: &mut dyn FnMut(Span, Location) -> ProvenanceId,
 ) -> Vec<Piece> {
     let fonts = folio_core::fonts::fonts(db, build.project(db));
@@ -68,9 +66,8 @@ pub(crate) fn pieces(
                 fragment: own,
             }
         };
-        let page = (Point::zero(), master.size);
         if let Some((resolved, origin)) = &piece.placed.drawing {
-            let Some((at, size)) = whole.then_some(page).or_else(|| extent(&piece.fragment)) else {
+            let Some((at, size)) = extent(&piece.fragment) else {
                 continue;
             };
             let drawing = crate::office_shapes::drawing(
@@ -96,7 +93,7 @@ pub(crate) fn pieces(
                 let source = folio_core::span_map::source_ref(piece.item.item.span);
                 behind.push(Point::zero(), FragmentItem::shape(shape.clone(), source));
             }
-            if let Some((at, size)) = whole.then_some(page).or_else(|| extent(&behind)) {
+            if let Some((at, size)) = extent(&behind) {
                 let place = |p: Point| (emu(p.x - at.x), emu(p.y - at.y));
                 let shapes: Vec<Item> = decorations
                     .iter()
@@ -118,13 +115,10 @@ pub(crate) fn pieces(
                 continue;
             }
             let text = label.text_box();
-            let (at, size) = match whole {
-                true => page,
-                false => (text.origin, text.size),
-            };
+            let (at, size) = (text.origin, text.size);
             let item = Item::Label(shapes::Label {
                 name: name.clone(),
-                at: (emu(text.origin.x - at.x), emu(text.origin.y - at.y)),
+                at: (0, 0),
                 width: emu(text.size.width),
                 height: emu(text.size.height),
                 pieces,

@@ -1266,6 +1266,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .unwrap_or_default();
     // The footer's text, in the theme's body font, and the master's
     // slide-number prompt, which the deck's fonts take too (#1075).
+    // The graphics of the masters' frames (SPEC §7.1, D-1637-4), and the
+    // faces their labels need.
+    let masters: Vec<Option<usize>> = std::iter::once(slides.master.as_ref())
+        .chain(others.iter().map(|(name, _)| Some(name)))
+        .map(|name| name.and_then(|name| sheet.named(name)))
+        .collect();
+    let frames = frames::frames(&mut cx, sheet, &masters, &layouts, scale, on_template);
+    let mut frame_text = Vec::new();
+    for shape in frames
+        .iter()
+        .flat_map(|f| f.master.iter().chain(f.layouts.iter().flatten()))
+    {
+        crate::docx::embed::labels(&shape.drawing.items, &mut frame_text);
+    }
     let footer_text = notes_font.as_deref().and_then(|family| {
         let text = footer_text(&footer)?;
         Some(crate::docx::embed::Extra {
@@ -1299,7 +1313,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 db,
                 build,
                 &slides,
-                cx.stepped.iter().chain(&footer_text),
+                cx.stepped.iter().chain(&footer_text).chain(&frame_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
@@ -1310,6 +1324,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             direct: std::mem::take(&mut cx.direct),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
+            frames,
         },
         provenance: cx.provenance,
         groups,
@@ -6471,6 +6486,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 
 pub(crate) mod coverage;
 mod flipbook;
+mod frames;
 mod motion;
 mod native;
 

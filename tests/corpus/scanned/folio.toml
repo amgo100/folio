@@ -20,5 +20,5 @@ targets = ["pdf", "docx"]
 styles = ["styles/paper.fsty"]
 
 [variants.slides]
-targets = ["pdf"]
+targets = ["pdf", "pptx"]
 styles = ["styles/slides.fsty"]
