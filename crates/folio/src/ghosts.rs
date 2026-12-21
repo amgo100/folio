@@ -86,6 +86,8 @@ struct Kept {
     sources: HashSet<SourceRef>,
     /// The source nodes of the nodes the variant shows.
     shown: HashSet<SourceRef>,
+    /// The instances of the nodes the variant shows.
+    instances: HashSet<Location>,
 }
 
 /// Collects the nodes in or under one of `roots`.
@@ -97,6 +99,7 @@ fn collect(node: &StyledNode, roots: &HashSet<Location>, inside: bool, out: &mut
             out.sources.insert(node.location.source);
         } else {
             out.shown.insert(node.location.source);
+            out.instances.insert(node.location);
         }
     }
     for child in &node.children {
@@ -105,13 +108,15 @@ fn collect(node: &StyledNode, roots: &HashSet<Location>, inside: bool, out: &mut
 }
 
 /// Fades what a fragment draws for the instances in `kept`: all of it
-/// where `faded`, or the fragment is one of them.
+/// where `faded`, or the fragment is one of them, but for what a shown
+/// element sets in it, as a run-in heading does in the paragraph it starts
+/// (SPEC §7.2).
 fn fade_fragment(fragment: &mut Fragment, kept: &Kept, faded: bool) {
     let own = Location {
         source: fragment.source,
         instance: fragment.instance,
     };
-    let faded = faded || kept.locations.contains(&own);
+    let faded = kept.locations.contains(&own) || faded && !kept.instances.contains(&own);
     let mut items = Vec::with_capacity(fragment.items.len());
     let mut changed = false;
     for (pos, item) in fragment.items.iter() {

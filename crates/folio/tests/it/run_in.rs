@@ -289,6 +289,154 @@ fn a_variant_that_hides_the_heading_or_the_paragraph_leaks_nothing() {
     }
 }
 
+/// The warning of an element that cannot run in, with its hint.
+fn refused(style: &str, text: &str, target: Target) -> String {
+    let found = diagnostics(&world(style, text), target);
+    let found: Vec<_> = found
+        .iter()
+        .filter(|d| d.message.contains("cannot run in"))
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    found[0].hints.join(" ")
+}
+
+#[test]
+fn an_element_with_what_a_line_cannot_hold_is_a_block() {
+    let run = "idea { display: run-in; }\n";
+    let text = "#idea[Idea]\n\nText.\n";
+    let hint = refused(
+        &format!("{run}idea {{ trailer: \"[3]\"; }}"),
+        text,
+        Target::Pdf,
+    );
+    assert!(hint.contains("trailer"), "{hint}");
+    let hint = refused(
+        &format!("{run}render idea {{ body: row(slot(), \"x\"); }}"),
+        text,
+        Target::Pdf,
+    );
+    assert!(hint.contains("places blocks"), "{hint}");
+    let hint = refused(
+        &format!(
+            "{run}render idea {{ backdrop: shape(rect((0%, 0%), (100%, 100%))); body: slot(); }}"
+        ),
+        text,
+        Target::Pdf,
+    );
+    assert!(hint.contains("backdrop"), "{hint}");
+    let hint = refused(
+        &format!("{run}page.wide {{ page-size: A4; }}\nidea {{ break-before: page(wide); }}"),
+        text,
+        Target::Pdf,
+    );
+    assert!(hint.contains("named master"), "{hint}");
+}
+
+#[test]
+fn a_slides_title_is_no_run_in() {
+    let hint = refused(
+        "heading { display: run-in; slide-role: title; }",
+        "#slide[\n  = Forces\n\n  A body.\n]\n",
+        Target::Pptx,
+    );
+    assert!(hint.contains("slide's title"), "{hint}");
+}
+
+#[test]
+fn a_heading_joins_only_a_paragraph_of_its_own_steps() {
+    let slide = |body: &str| format!("#slide[\n  = Title\n\n  {body}\n]\n");
+    let run = "heading[level=2] { display: run-in; }";
+    for target in [Target::Pdf, Target::Pptx] {
+        let hint = refused(run, &slide("== Inertia\n\n  #pause\n\n  A body."), target);
+        assert!(hint.contains("other steps"), "{hint}");
+    }
+    // Both after the pause.
+    let world = world(
+        run,
+        &slide("First.\n\n  #pause\n\n  == Inertia\n\n  A body."),
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf), []);
+    let pages = folio::deck_pages(&world, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .pages;
+    assert_eq!(pages.len(), 2);
+    assert!(!lines(&pages[0]).concat().contains("Inertia"));
+    assert!(lines(&pages[1]).contains(&"Inertia\u{2003}|A body.".to_owned()));
+}
+
+#[test]
+fn one_that_shows_nothing_leaves_the_separator_before_it() {
+    let world = world(
+        "heading, idea { display: run-in; font-size: 1em; run-in-separator: \" \"; }\nrender idea { body: \"\"; }",
+        "= Head\n\n#idea[Idea]\n\nText.\n",
+    );
+    let pages = pages(&world);
+    assert_eq!(lines(pages.last().unwrap()), ["Head |Text."]);
+}
+
+#[test]
+fn a_page_break_at_the_start_of_a_cell_breaks_before_its_row() {
+    let world = world(
+        "heading { display: run-in; break-before: page; }",
+        "#grid(column-tracks: (1fr,))[\n  #cell[First]\n  #cell[\n    = Head\n\n    Text.\n  ]\n]\n",
+    );
+    let pages = pages(&world);
+    assert_eq!(pages.len(), 2);
+    assert_eq!(lines(&pages[1]), ["Head\u{2003}|Text."]);
+}
+
+#[test]
+fn word_sets_it_in_a_paragraph_of_its_own() {
+    let world = world(RUN_IN, "= Inertia\n\nA body.\n");
+    let outline = folio::docx_outline::docx_outline(&world, None, None)
+        .unwrap()
+        .unwrap();
+    let text = format!("{outline:?}");
+    assert!(text.contains("Heading1"), "{text}");
+    assert!(!text.contains("InertiaA"), "{text}");
+}
+
+#[test]
+fn a_shown_heading_is_no_ghost_in_a_hidden_paragraph() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[variants.outline]\n\
+                    targets = [\"pdf\"]\n[variants.full]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    let sheet =
+        format!("{PAGE}{RUN_IN}@variant outline {{ heading + paragraph {{ display: none; }} }}\n");
+    world.set_source("styles/main.fsty", &sheet).unwrap();
+    world
+        .set_source("main.fol", "= Head\n\nHidden.\n\nLast.\n")
+        .unwrap();
+    let outline = folio::Name::new("outline").unwrap();
+    let ghosts = folio::ghosts::ghost_pages(&world, Target::Pdf, Some(&outline), None)
+        .unwrap()
+        .unwrap();
+    let mut found = Vec::new();
+    fills(&ghosts.pages.pages[0].fragment, &mut found);
+    let alpha = |text: &str| {
+        found
+            .iter()
+            .find(|(t, _)| t.contains(text))
+            .unwrap_or_else(|| panic!("{found:?}"))
+            .1
+            .clone()
+    };
+    assert_eq!(alpha("Head"), alpha("Last"));
+    assert_ne!(alpha("Hidden"), alpha("Last"));
+}
+
+fn fills(fragment: &Fragment, out: &mut Vec<(String, String)>) {
+    for (_, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => fills(group, out),
+            FragmentItem::Text(run) => out.push((run.text.to_string(), format!("{:?}", run.fill))),
+            _ => {}
+        }
+    }
+}
+
 /// The nodes of the first page's accessible mirror, by role, with all their
 /// text.
 struct Nodes(Vec<(String, String)>);

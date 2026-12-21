@@ -892,6 +892,9 @@ pub(super) enum Part {
     /// A block starts: its box, and the location of the element instance
     /// it is the box of.
     Open(Arc<BlockBox>, Location),
+    /// A run-in element starts, which has no box of its own (SPEC §7.2):
+    /// what it asks for before it.
+    RunIn(Arc<BlockBox>),
     /// A float left the flow here (SPEC §7.5): its index in the floats of
     /// the leaf after the boundary (or of the flow, after its last leaf),
     /// and the height it takes, zero in the flow. The page builder sets
@@ -1032,6 +1035,7 @@ impl Boundary {
                 }
                 Part::Close => f(part, y),
                 Part::Open(..) => opening.push(part),
+                Part::RunIn(_) => {}
                 Part::Float(_, h) => {
                     if *h != Abs::zero() {
                         settle(&mut y, &mut pending, &mut opening, &mut f);
@@ -1678,7 +1682,7 @@ pub(super) fn first_text(block: &TextBlock) -> Option<(usize, Option<Range<usize
 fn column_at_start(flow: &Flow) -> bool {
     flow.items.first().is_some_and(|first| {
         first.before.parts.iter().any(
-            |part| matches!(part, Part::Open(block, _) if block.break_before == BreakBefore::Column),
+            |part| matches!(part, Part::Open(block, _) | Part::RunIn(block) if block.break_before == BreakBefore::Column),
         )
     })
 }
@@ -1692,7 +1696,7 @@ fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
     // (`Builder::boundary`): a later odd or even page wins (#849).
     let mut own = None;
     for part in first.before.parts.iter() {
-        if let Part::Open(block, _) = part {
+        if let Part::Open(block, _) | Part::RunIn(block) = part {
             own = asks(&block.break_before, own);
         }
     }
@@ -1765,7 +1769,11 @@ fn column_block(item: &Item) -> Span {
         .iter()
         .rev()
         .find_map(|part| match part {
-            Part::Open(block, _) if block.break_before == BreakBefore::Column => Some(block.span),
+            Part::Open(block, _) | Part::RunIn(block)
+                if block.break_before == BreakBefore::Column =>
+            {
+                Some(block.span)
+            }
             _ => None,
         })
         .or(match &item.leaf {
@@ -1783,7 +1791,7 @@ fn forcing_block(item: &Item) -> Span {
         .iter()
         .rev()
         .find_map(|part| match part {
-            Part::Open(block, _)
+            Part::Open(block, _) | Part::RunIn(block)
                 if matches!(
                     block.break_before,
                     BreakBefore::Page | BreakBefore::OddPage | BreakBefore::EvenPage
@@ -4628,6 +4636,9 @@ impl Builder<'_> {
                 }
                 Event::RunIn(b) => {
                     out.parts.push(Part::Space(b.space_before));
+                    if b.break_before != BreakBefore::Auto {
+                        out.parts.push(Part::RunIn(b.clone()));
+                    }
                     if prev.is_some() {
                         self.break_before(&b.break_before, &mut out);
                     }

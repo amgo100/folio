@@ -71,6 +71,7 @@ use crate::eval::{self, Content, Element, Node};
 use crate::fonts::{Fonts, Request, fonts};
 use crate::image::{LoadedImage, load_image};
 use crate::locate::StyledChildren;
+use crate::pipeline::steps::ControlKind;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, UNRESOLVED};
 use crate::style::{
@@ -2112,7 +2113,11 @@ impl Collector<'_> {
             }
             return;
         }
-        let run_ins = std::mem::take(&mut self.run_ins);
+        // A paragraph that only pauses shows nothing for them to start.
+        let run_ins = match only_pauses(owner) {
+            true => Vec::new(),
+            false => std::mem::take(&mut self.run_ins),
+        };
         let mut builder = self.builder();
         let mut ahead = Vec::new();
         let taken: EcoVec<TextRunIn> = run_ins
@@ -2149,27 +2154,119 @@ impl Collector<'_> {
         if !self.asks_run_in(node) {
             return false;
         }
-        let next = elements[i + 1..]
-            .iter()
-            .find(|(e, n)| !(self.asks_run_in(n) && self.one_line(e, n)));
-        let hint = if !self.one_line(element, node) {
-            "only a heading or another block whose content is text in one paragraph can run in"
+        // Word sets it in a paragraph of its own, in the element's style.
+        if self.build.target(self.db) == Target::Docx {
+            return false;
+        }
+        // The first element after it that shows something and does not run
+        // in itself.
+        let next = elements[i + 1..].iter().find(|(e, n)| {
+            let joins = || self.asks_run_in(n) && self.no_run_in(e, n).is_none();
+            !(only_pauses(e) || joins() && self.share_steps(element, e))
+        });
+        let hint = if let Some(hint) = self.no_run_in(element, node) {
+            hint
         } else if next.is_some_and(|(e, n)| {
-            is_builtin(&e.name, "paragraph") && n.template.is_none() && self.one_line(e, n)
+            is_builtin(&e.name, "paragraph") && n.template.is_none() && self.one_line(e)
         }) {
-            return true;
+            if next.is_none_or(|(e, _)| self.share_steps(element, e)) {
+                return true;
+            }
+            "the paragraph after it appears on other steps of the slide than it does"
         } else {
             "write the paragraph it starts right after it, or leave out `display: run-in` for it"
         };
-        self.report_once(
-            eco_format!("run-in:{:?}", element.location),
-            Diagnostic::warning(
-                element.span,
-                "this element cannot run in to a paragraph, so it is set as a block of its own",
-            )
-            .with_hint(hint),
-        );
+        if self
+            .reported
+            .insert(eco_format!("run-in:{:?}", element.location))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    "this element cannot run in to a paragraph, so it is set as a block of its own",
+                )
+                .with_hint(hint),
+            );
+        }
         false
+    }
+
+    /// Why an element cannot run in to any paragraph, whatever follows it:
+    /// what would have no place in a line.
+    fn no_run_in(&self, element: &Element, node: &StyledNode) -> Option<&'static str> {
+        let fields = element.fields.iter();
+        let mut content = fields.filter(|(key, v)| {
+            *key != BODY && matches!(v, eval::Value::Content(_)) && node.template.is_none()
+        });
+        if !self.one_line(element) || content.next().is_some() {
+            return Some(
+                "only a heading or another block whose content is text in one paragraph can run in",
+            );
+        }
+        if node.trailer.is_some() {
+            return Some("it has a `trailer`, which stands at the end of a block");
+        }
+        if let Some(expansion) = &node.template {
+            if expansion.backdrop.is_some() {
+                return Some("its template draws a backdrop, which stands behind a block");
+            }
+            let header = expansion.header.iter().flat_map(|h| h.items.iter());
+            let body = expansion.body.iter().flatten();
+            if !header.chain(body).all(|piece| in_line(piece, element)) {
+                return Some("its template places blocks, which cannot stand in a line");
+            }
+        }
+        if matches!(
+            crate::layout::BlockBox::of(
+                &node.style,
+                self.props,
+                element.span,
+                Abs::zero(),
+                Abs::zero()
+            )
+            .break_before,
+            crate::layout::BreakBefore::Named(_)
+        ) {
+            return Some("only a block starts the pages of a named master");
+        }
+        // A slide's title goes to the title's place, not to a paragraph
+        // (SPEC §11.3).
+        let title = matches!(
+            node.style.value(self.props, builtin_id!("slide-role")),
+            Some(Value::Keyword(k)) if k.as_str() == "title"
+        );
+        if title && self.blocks.iter().any(|b| is_builtin(&b.element, "slide")) {
+            return Some("it is its slide's title (`slide-role: title`)");
+        }
+        None
+    }
+
+    /// Whether the steps of a slide show `a` and `b`, siblings, alike
+    /// (SPEC §10.1), so that one paragraph can hold both.
+    fn share_steps(&self, a: &Element, b: &Element) -> bool {
+        // A handout's slides are pictures, and what is on no slide has no
+        // steps.
+        if !self.blocks.iter().any(|b| is_builtin(&b.element, "slide")) {
+            return true;
+        }
+        let Some(slides) = crate::pipeline::sequence(self.db, self.build)
+            .as_ref()
+            .and_then(|sequenced| sequenced.slides.as_ref())
+        else {
+            return true;
+        };
+        let of = |element: &Element| -> Vec<_> {
+            let controls = slides.slides.iter().flat_map(|slide| &slide.controls);
+            controls
+                .filter(|control| {
+                    control.location == element.location
+                        && !matches!(control.kind, ControlKind::Alert | ControlKind::Pause)
+                })
+                .map(|control| &control.steps)
+                .collect()
+        };
+        of(a) == of(b)
     }
 
     /// Whether a style says `display: run-in`.
@@ -2180,19 +2277,13 @@ impl Collector<'_> {
         )
     }
 
-    /// Whether an element is a block that shows one paragraph's text: its
-    /// body, or what its template makes of it.
-    fn one_line(&self, element: &Element, node: &StyledNode) -> bool {
+    /// Whether an element is a block whose body is one paragraph's text.
+    fn one_line(&self, element: &Element) -> bool {
         element.kind == ElementKind::Block
             && !is_builtin(&element.name, "raw")
             && !self.is_generated(&element.name)
             && !self.spaces.keys().any(|(at, _)| *at == element.location)
             && matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
-            && (node.template.is_some()
-                || !element
-                    .fields
-                    .iter()
-                    .any(|(key, v)| key != BODY && matches!(v, eval::Value::Content(_))))
     }
 
     /// Collects the block of a run-in element, which holds nothing: its
@@ -2243,7 +2334,10 @@ impl Collector<'_> {
         // A closing quotation mark takes its form here, not from the
         // separator.
         out.flush_quote(None);
-        out.trim_space();
+        // Not into the separator of the one before it.
+        if out.text.len() > start {
+            out.trim_space();
+        }
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
             if crate::layout::draws_box(style, self.props) {
@@ -3649,6 +3743,45 @@ pub(crate) fn is_inline(content: &Content) -> bool {
         Node::Element(element) => matches!(element.kind, ElementKind::Inline | ElementKind::Note),
         _ => false,
     })
+}
+
+/// Whether `element` is a paragraph that holds pauses and nothing else
+/// (`#pause` on a line of its own, SPEC §10.1), which shows nothing.
+fn only_pauses(element: &Element) -> bool {
+    let Some(eval::Value::Content(content)) = element.field(BODY) else {
+        return false;
+    };
+    let mut pauses = false;
+    is_builtin(&element.name, "paragraph")
+        && content.nodes().iter().all(|node| match node {
+            Node::Space(_) => true,
+            Node::Element(e) if is_builtin(&e.name, "pause") => {
+                pauses = true;
+                true
+            }
+            _ => false,
+        })
+        && pauses
+}
+
+/// Whether what a template's piece places stands in a line of text, as the
+/// template of a run-in `element` places it (SPEC §7.2).
+fn in_line(piece: &TemplatePiece, element: &Element) -> bool {
+    let inline = |name: &Name| match element.field(name.as_str()) {
+        Some(eval::Value::Content(content)) => is_inline(content),
+        _ => true,
+    };
+    match piece {
+        TemplatePiece::Text { .. }
+        | TemplatePiece::Counter { .. }
+        | TemplatePiece::Image { .. }
+        | TemplatePiece::Drawing(_) => true,
+        TemplatePiece::Field { name, .. } => inline(name),
+        TemplatePiece::Slot {
+            name, only, except, ..
+        } => only.is_none() && except.is_empty() && inline(name),
+        TemplatePiece::Block(_) => false,
+    }
 }
 
 /// Whether `element` is a note that layout places by its anchor's page: a
