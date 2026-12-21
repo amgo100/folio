@@ -801,7 +801,7 @@ impl BlockBox {
 
     /// It on a page where its parent's content starts `dx` further right
     /// and is `dw` wider than in the flow (#1649): a block that `width`
-    /// sizes placed again in that content as [`Fit::place`] places it,
+    /// sizes placed again in that content as `Fit::place` places it,
     /// any other moved and widened with it.
     pub fn moved(self: &Arc<Self>, dx: Abs, dw: Abs) -> Arc<Self> {
         if dx == Abs::zero() && dw == Abs::zero() {
