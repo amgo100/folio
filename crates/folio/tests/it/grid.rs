@@ -1404,9 +1404,26 @@ fn fills(fragment: &Fragment, at: Point, out: &mut Vec<([f64; 4], Point)>) {
 /// of it (SPEC §7.2, D-1630-1).
 #[test]
 fn corner_cells_follow_a_whole_grids_ratio_radius() {
+    assert_corner_cell_follows_grid("");
+}
+
+/// So do they where `grid-snap: rows` makes the grid's rows whole lines
+/// of the baseline grid tall, taller than their cells (#1668).
+#[test]
+fn corner_cells_follow_a_snapped_grids_ratio_radius() {
+    assert_corner_cell_follows_grid(
+        "page { baseline-grid: 17pt; }\ngrid { grid-snap: rows; }\n",
+    );
+}
+
+/// Checks that the top-left cell of a wide grid with `border-radius: 50%`,
+/// styled further by `style`, is rounded as the grid's corner is.
+fn assert_corner_cell_follows_grid(style: &str) {
     let world = world(
-        "grid { background: #eeeeee; border: none; padding: 0pt; border-radius: 50%; }\n\
-         cell { background: #ff0000; padding: 2pt; }\n",
+        &format!(
+            "grid {{ background: #eeeeee; border: none; padding: 0pt; border-radius: 50%; }}\n\
+             cell {{ background: #ff0000; padding: 2pt; }}\n{style}"
+        ),
         "#grid(column-tracks: (1fr, 1fr))[\n  | A \\ A \\ A \\ A | B |\n  | C | D |\n]\n",
     );
     let pages = pages(&world);
