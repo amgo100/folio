@@ -84,7 +84,7 @@ pub use crate::variants::select::SpaceKind;
 pub use folio_text::Cache;
 
 mod draw;
-pub(crate) use self::draw::{GENERATED_WIDTH_CM, primitive_kind};
+pub(crate) use self::draw::{GENERATED_WIDTH_CM, look, primitive_kind};
 
 pub use self::draw::{
     BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,

@@ -215,13 +215,8 @@ impl<'a> Cx<'a> {
         }
         if own && let Some(TableRole::Grid { .. }) = &block.table {
             // A table's corners are square in Word ([`super::rounded`]).
-            let boxed = folio_core::layout::BlockBox::of(
-                &block.style,
-                self.props,
-                block.span,
-                Abs::zero(),
-                Abs::zero(),
-            );
+            let boxed =
+                folio_core::layout::BlockBox::for_office(&block.style, self.props, block.span);
             if super::rounded::rounds(&boxed) {
                 super::rounded::square(self, block);
             }
@@ -1748,7 +1743,7 @@ fn block_box(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> folio_core::layout::BlockBox {
-    folio_core::layout::BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero())
+    folio_core::layout::BlockBox::for_office(&block.style, props, block.span)
 }
 
 /// A stroke as a paragraph border: a solid line of its width and colour.

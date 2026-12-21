@@ -9,7 +9,7 @@ use folio_component::{
 
 use super::super::flow::{KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
-use super::super::master::{BlockBox, Radius};
+use super::super::master::{BlockBox, Radius, unseen};
 use super::super::math::from_bez;
 use super::super::set::set_line;
 use super::State;
@@ -903,6 +903,37 @@ pub(super) fn decorate(
     }
 }
 
+/// A block's fragment with its background and borders painted anew for a
+/// change of state (SPEC §3.5): as the box `is` draws them, in place of
+/// what `was`, its box as laid out, drew. `None` where the fragment does
+/// not start with what `was` draws, or nothing changes.
+pub(crate) fn redecorated(fragment: &Fragment, was: &BlockBox, is: &BlockBox) -> Option<Fragment> {
+    // Whether the block starts and ends on this slice, which its borders
+    // tell: the whole block first.
+    for (starts, ends) in [(true, true), (true, false), (false, true), (false, false)] {
+        let drawn = |block: &BlockBox| {
+            let mut box_alone = Fragment::new(fragment.size);
+            decorate(&mut box_alone, block, starts, ends, false);
+            box_alone.items
+        };
+        let old = drawn(was);
+        if !fragment.items.starts_with(&old) {
+            continue;
+        }
+        let new = drawn(is);
+        if old == new {
+            return None;
+        }
+        let mut out = fragment.clone();
+        out.items = new
+            .into_iter()
+            .chain(fragment.items[old.len()..].iter().cloned())
+            .collect();
+        return Some(out);
+    }
+    None
+}
+
 /// Draws a block's background and borders with square corners.
 fn square(fragment: &mut Fragment, block: &BlockBox, starts: bool, ends: bool) {
     let source = source_ref(block.span);
@@ -918,6 +949,9 @@ fn square(fragment: &mut Fragment, block: &BlockBox, starts: bool, ends: bool) {
     }
     let (w, h) = (size.width, size.height);
     let mut line = |stroke: &Stroke, from: Point, to: Point| {
+        if unseen(stroke) {
+            return;
+        }
         let mut path = Path::new();
         path.move_to(from);
         path.line_to(to);
@@ -987,7 +1021,9 @@ pub fn rounded_shapes(
         out.push(Shape::filled(path, paint.clone()));
     }
     let b = &block.border;
-    let side = |s: &Option<Stroke>, has: bool| -> Option<Stroke> { s.clone().filter(|_| has) };
+    let side = |s: &Option<Stroke>, has: bool| -> Option<Stroke> {
+        s.clone().filter(|s| has && !unseen(s))
+    };
     let strokes = [
         side(&b.top, starts),
         side(&b.right, true),

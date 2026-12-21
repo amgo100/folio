@@ -20,8 +20,8 @@ use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
 use crate::style::{
-    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, StyledNode,
-    TemplateDrawing, content_elements, styled_children,
+    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, Properties,
+    StyledNode, TemplateDrawing, content_elements, styled_children,
 };
 
 /// The width of a generated drawing, such as a plot, that `width` does not
@@ -231,6 +231,15 @@ pub struct DrawItem {
     /// `legend: true` holds it (SPEC §9.3): layout sets it in the legend's
     /// block, not at its own geometry.
     pub legend: Option<LegendSlot>,
+    /// The states of its dynamic element it is shown in (SPEC §10.5), by
+    /// name; empty for all of them.
+    pub states: EcoVec<EcoString>,
+    /// Whether the state the drawing shows is none of [`Self::states`]: it
+    /// draws nothing, but the drawing has room for it and its label, so
+    /// that a change of state moves nothing.
+    pub held_back: bool,
+    /// Its place in the palette (`:nth`), if it takes a colour of it.
+    pub nth: Option<usize>,
 }
 
 /// A primitive's place in a legend.
@@ -658,14 +667,18 @@ impl Collector<'_> {
         let generated = self.is_generated(&element.name);
         // A generated drawing, such as a plot, has a size of its own: its
         // geometry is in the units of its data (SPEC §13.3), two thirds as
-        // tall as it is wide unless `height` says otherwise.
+        // tall as it is wide unless `height` says otherwise, or as its
+        // geometry makes it where the generator draws to scale.
+        let to_scale = generated && self.to_scale(&element.name);
         let fraction = of_line.map(|of_line| LineFraction {
             of_line,
-            height: (generated && height.is_none()).then(|| Scalar::new(2.0 / 3.0)),
+            height: (generated && !to_scale && height.is_none()).then(|| Scalar::new(2.0 / 3.0)),
         });
         let width = if generated && fraction.is_none() {
             let width = width.unwrap_or(Abs::cm(GENERATED_WIDTH_CM));
-            height = Some(height.unwrap_or(width * (2.0 / 3.0)));
+            if !to_scale {
+                height = Some(height.unwrap_or(width * (2.0 / 3.0)));
+            }
             Some(width)
         } else {
             width
@@ -863,6 +876,21 @@ impl Collector<'_> {
             && crate::db::component_host(self.db, self.project)
                 .as_ref()
                 .is_some_and(|host| host.generates(name))
+    }
+
+    /// Whether the generator of an element draws to scale
+    /// (`GeneratorDecl::to_scale`).
+    fn to_scale(&self, name: &QualifiedName) -> bool {
+        crate::db::component_host(self.db, self.project)
+            .as_ref()
+            .and_then(|host| host.generator(name))
+            .is_some_and(|component| {
+                component
+                    .declarations
+                    .generators
+                    .iter()
+                    .any(|g| g.element == name.name && g.to_scale)
+            })
     }
 
     /// Whether `width` sizes an element: an image, a drawing, or a drawing
@@ -1080,6 +1108,7 @@ impl Collector<'_> {
             match child {
                 Some((_, style, place, hidden)) => {
                     item.look = self.look(&element, style, *place);
+                    item.nth = *place;
                     // Hidden with the child, it has no label either.
                     if *hidden {
                         item.hidden = true;
@@ -1275,6 +1304,12 @@ impl Collector<'_> {
             groups: groups.clone(),
             hidden,
             legend: None,
+            states: eval::state_names(element, eval::SHOWN_IN),
+            held_back: matches!(
+                element.field(eval::HELD_BACK),
+                Some(eval::Value::Bool(true))
+            ),
+            nth,
         })
     }
 
@@ -1431,174 +1466,17 @@ impl Collector<'_> {
         (self.pending.len() > before).then_some(before)
     }
 
-    /// The look of a primitive from its computed style; `nth` is its place
-    /// among its siblings, which picks its colour from a palette.
+    /// The look of a primitive from its computed style ([`look`]), with the
+    /// warnings about it.
     fn look(&mut self, element: &Element, style: &ComputedStyle, nth: Option<usize>) -> Look {
-        // `stroke`: a width, a colour and a dash style, or `none`.
-        let (mut width, mut color, mut dash_word, mut none) = (None, None, None, false);
-        let shorthand = self.value(style, "stroke").cloned();
-        let items: Vec<Value> = match shorthand {
-            Some(Value::Array(items)) => items.into_iter().collect(),
-            Some(other) => vec![other],
-            None => Vec::new(),
-        };
-        for item in items {
-            match item {
-                Value::Length(l) => width = Some(l),
-                Value::Color(c) => color = Some(c),
-                Value::Keyword(k) => dash_word = Some(k),
-                Value::None => none = true,
-                _ => {}
-            }
+        let mut problem = None;
+        let look = look(self.props, style, nth, &mut |message| {
+            problem = Some(message)
+        });
+        if let Some(message) = problem {
+            self.draw_warning(element.span, message);
         }
-        // The longhands win over the parts of `stroke`, but `stroke: none`
-        // draws no line whatever they say (SPEC §9.2).
-        if let Some(Value::Length(l)) = self.value(style, "stroke-width") {
-            width = Some(*l);
-        }
-        if let Some(Value::Color(c)) = self.value(style, "stroke-color") {
-            color = Some(*c);
-        }
-        let palette: Vec<Color> = match self.value(style, "palette") {
-            Some(Value::Color(c)) => vec![*c],
-            Some(Value::Array(list)) => list
-                .iter()
-                .filter_map(|v| match v {
-                    Value::Color(c) => Some(*c),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        let color = color
-            .or_else(|| nth.and_then(|n| palette.get(n % palette.len().max(1)).copied()))
-            .or_else(|| match self.value(style, "color") {
-                Some(Value::Color(c)) => Some(*c),
-                _ => None,
-            })
-            .unwrap_or(Color::BLACK);
-        let width = width.unwrap_or(Abs::pt(0.6)).max(Abs::zero());
-        let opacity = match self.value(style, "opacity") {
-            Some(Value::Ratio(r)) => r.get(),
-            Some(v) => number(v).unwrap_or(1.0),
-            None => 1.0,
-        }
-        .clamp(0.0, 1.0);
-        let fade = |c: Color| Color {
-            a: (f64::from(c.a) * opacity).round() as u8,
-            ..c
-        };
-        let stroke = (!none && width > Abs::zero()).then(|| (fade(color), width));
-        let mut cap = match self.value(style, "line-cap") {
-            Some(Value::Keyword(k)) if k.as_str() == "round" => LineCap::Round,
-            Some(Value::Keyword(k)) if k.as_str() == "square" => LineCap::Square,
-            _ => LineCap::Butt,
-        };
-        let join = match self.value(style, "line-join") {
-            Some(Value::Keyword(k)) if k.as_str() == "round" => LineJoin::Round,
-            Some(Value::Keyword(k)) if k.as_str() == "bevel" => LineJoin::Bevel,
-            _ => LineJoin::Miter,
-        };
-        let dash_value = self.value(style, "dash").cloned();
-        let dash: EcoVec<Abs> = match dash_value {
-            Some(Value::Array(list)) => list
-                .iter()
-                .filter_map(|v| match v {
-                    Value::Length(l) => Some((*l).max(Abs::zero())),
-                    _ => None,
-                })
-                .collect(),
-            Some(Value::Length(l)) => EcoVec::from([l, l]),
-            Some(Value::Keyword(k)) => dash_pattern(k.as_str(), width, &mut cap),
-            Some(Value::None) => EcoVec::new(),
-            _ => match &dash_word {
-                Some(word) => dash_pattern(word.as_str(), width, &mut cap),
-                None => EcoVec::new(),
-            },
-        };
-        // A pattern of nothing but zeros draws nothing (PDF forbids it).
-        let dash = if dash.iter().all(|d| *d <= Abs::zero()) {
-            EcoVec::new()
-        } else {
-            dash
-        };
-        let fill = match self.value(style, "fill") {
-            Some(Value::Color(c)) => Some(fade(*c)),
-            _ => None,
-        };
-        let hatch = match self.value(style, "hatch").cloned() {
-            None | Some(Value::None) => None,
-            Some(value) => {
-                let items: Vec<Value> = match value {
-                    Value::Array(items) => items.into_iter().collect(),
-                    other => vec![other],
-                };
-                let (mut angle, mut spacing, mut bad) = (None, None, false);
-                for item in items {
-                    match item {
-                        Value::Angle(a) => angle = Some(a),
-                        Value::Length(l) if l > Abs::zero() => spacing = Some(l),
-                        _ => bad = true,
-                    }
-                }
-                if bad || (angle.is_none() && spacing.is_none()) {
-                    self.draw_warning(
-                        element.span,
-                        "`hatch` is an angle and a distance between lines, such as \
-                         `45deg 3pt`, or `none`"
-                            .into(),
-                    );
-                    None
-                } else {
-                    Some((
-                        angle.unwrap_or(Scalar::new(std::f64::consts::FRAC_PI_4)),
-                        spacing.unwrap_or(Abs::pt(3.0)),
-                        fade(color),
-                    ))
-                }
-            }
-        };
-        // A size in `symbol` gives way to `symbol-size` where it is set, as
-        // the parts of `stroke` give way to its longhands.
-        let mut symbol_size = Abs::pt(4.0);
-        let symbol = match self.value(style, "symbol") {
-            Some(Value::Keyword(k)) => SymbolKind::from_name(k.as_str()),
-            Some(Value::Array(items)) => {
-                let mut kind = None;
-                for item in items {
-                    match item {
-                        Value::Keyword(k) => kind = SymbolKind::from_name(k.as_str()),
-                        Value::Length(l) => symbol_size = *l,
-                        _ => {}
-                    }
-                }
-                kind
-            }
-            _ => None,
-        };
-        if let Some(Value::Length(l)) = self.value(style, "symbol-size") {
-            symbol_size = *l;
-        }
-        let head_size = match self.value(style, "head-size") {
-            Some(Value::Length(l)) => Some(*l),
-            _ => None,
-        };
-        let head = head_spec(self.value(style, "head"), head_size);
-        let tail = head_spec(self.value(style, "tail"), head_size);
-        Look {
-            stroke,
-            color: fade(color),
-            dash,
-            cap,
-            join,
-            fill,
-            hatch,
-            symbol,
-            symbol_size,
-            head,
-            tail,
-            tick_length: self.length(style, "tick-length"),
-        }
+        look
     }
 
     /// Whether Select would keep `child` of a sampled state of an
@@ -1649,6 +1527,186 @@ impl Collector<'_> {
         if self.reported.insert(eco_format!("draw:{span:?}:{message}")) {
             diag::report(self.db, Diagnostic::warning(span, message));
         }
+    }
+}
+
+/// The look of a primitive from its computed style; `nth` is its place
+/// among its siblings, which picks its colour from a palette, and `warn`
+/// hears of a value it cannot read.
+pub(crate) fn look(
+    props: &Properties,
+    style: &ComputedStyle,
+    nth: Option<usize>,
+    warn: &mut dyn FnMut(EcoString),
+) -> Look {
+    let value = |name: &str| style.value(props, crate::style::builtin(props, name));
+    let length = |name: &str| match value(name) {
+        Some(Value::Length(l)) => *l,
+        _ => Abs::zero(),
+    };
+    // `stroke`: a width, a colour and a dash style, or `none`.
+    let (mut width, mut color, mut dash_word, mut none) = (None, None, None, false);
+    let shorthand = value("stroke").cloned();
+    let items: Vec<Value> = match shorthand {
+        Some(Value::Array(items)) => items.into_iter().collect(),
+        Some(other) => vec![other],
+        None => Vec::new(),
+    };
+    for item in items {
+        match item {
+            Value::Length(l) => width = Some(l),
+            Value::Color(c) => color = Some(c),
+            Value::Keyword(k) => dash_word = Some(k),
+            Value::None => none = true,
+            _ => {}
+        }
+    }
+    // The longhands win over the parts of `stroke`, but `stroke: none`
+    // draws no line whatever they say (SPEC §9.2).
+    if let Some(Value::Length(l)) = value("stroke-width") {
+        width = Some(*l);
+    }
+    if let Some(Value::Color(c)) = value("stroke-color") {
+        color = Some(*c);
+    }
+    let palette: Vec<Color> = match value("palette") {
+        Some(Value::Color(c)) => vec![*c],
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|v| match v {
+                Value::Color(c) => Some(*c),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let color = color
+        .or_else(|| nth.and_then(|n| palette.get(n % palette.len().max(1)).copied()))
+        .or_else(|| match value("color") {
+            Some(Value::Color(c)) => Some(*c),
+            _ => None,
+        })
+        .unwrap_or(Color::BLACK);
+    let width = width.unwrap_or(Abs::pt(0.6)).max(Abs::zero());
+    let opacity = match value("opacity") {
+        Some(Value::Ratio(r)) => r.get(),
+        Some(v) => number(v).unwrap_or(1.0),
+        None => 1.0,
+    }
+    .clamp(0.0, 1.0);
+    let fade = |c: Color| Color {
+        a: (f64::from(c.a) * opacity).round() as u8,
+        ..c
+    };
+    let stroke = (!none && width > Abs::zero()).then(|| (fade(color), width));
+    let mut cap = match value("line-cap") {
+        Some(Value::Keyword(k)) if k.as_str() == "round" => LineCap::Round,
+        Some(Value::Keyword(k)) if k.as_str() == "square" => LineCap::Square,
+        _ => LineCap::Butt,
+    };
+    let join = match value("line-join") {
+        Some(Value::Keyword(k)) if k.as_str() == "round" => LineJoin::Round,
+        Some(Value::Keyword(k)) if k.as_str() == "bevel" => LineJoin::Bevel,
+        _ => LineJoin::Miter,
+    };
+    let dash_value = value("dash").cloned();
+    let dash: EcoVec<Abs> = match dash_value {
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|v| match v {
+                Value::Length(l) => Some((*l).max(Abs::zero())),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Length(l)) => EcoVec::from([l, l]),
+        Some(Value::Keyword(k)) => dash_pattern(k.as_str(), width, &mut cap),
+        Some(Value::None) => EcoVec::new(),
+        _ => match &dash_word {
+            Some(word) => dash_pattern(word.as_str(), width, &mut cap),
+            None => EcoVec::new(),
+        },
+    };
+    // A pattern of nothing but zeros draws nothing (PDF forbids it).
+    let dash = if dash.iter().all(|d| *d <= Abs::zero()) {
+        EcoVec::new()
+    } else {
+        dash
+    };
+    let fill = match value("fill") {
+        Some(Value::Color(c)) => Some(fade(*c)),
+        _ => None,
+    };
+    let hatch = match value("hatch").cloned() {
+        None | Some(Value::None) => None,
+        Some(value) => {
+            let items: Vec<Value> = match value {
+                Value::Array(items) => items.into_iter().collect(),
+                other => vec![other],
+            };
+            let (mut angle, mut spacing, mut bad) = (None, None, false);
+            for item in items {
+                match item {
+                    Value::Angle(a) => angle = Some(a),
+                    Value::Length(l) if l > Abs::zero() => spacing = Some(l),
+                    _ => bad = true,
+                }
+            }
+            if bad || (angle.is_none() && spacing.is_none()) {
+                warn(
+                    "`hatch` is an angle and a distance between lines, such as \
+                     `45deg 3pt`, or `none`"
+                        .into(),
+                );
+                None
+            } else {
+                Some((
+                    angle.unwrap_or(Scalar::new(std::f64::consts::FRAC_PI_4)),
+                    spacing.unwrap_or(Abs::pt(3.0)),
+                    fade(color),
+                ))
+            }
+        }
+    };
+    // A size in `symbol` gives way to `symbol-size` where it is set, as
+    // the parts of `stroke` give way to its longhands.
+    let mut symbol_size = Abs::pt(4.0);
+    let symbol = match value("symbol") {
+        Some(Value::Keyword(k)) => SymbolKind::from_name(k.as_str()),
+        Some(Value::Array(items)) => {
+            let mut kind = None;
+            for item in items {
+                match item {
+                    Value::Keyword(k) => kind = SymbolKind::from_name(k.as_str()),
+                    Value::Length(l) => symbol_size = *l,
+                    _ => {}
+                }
+            }
+            kind
+        }
+        _ => None,
+    };
+    if let Some(Value::Length(l)) = value("symbol-size") {
+        symbol_size = *l;
+    }
+    let head_size = match value("head-size") {
+        Some(Value::Length(l)) => Some(*l),
+        _ => None,
+    };
+    let head = head_spec(value("head"), head_size);
+    let tail = head_spec(value("tail"), head_size);
+    Look {
+        stroke,
+        color: fade(color),
+        dash,
+        cap,
+        join,
+        fill,
+        hatch,
+        symbol,
+        symbol_size,
+        head,
+        tail,
+        tick_length: length("tick-length"),
     }
 }
 

@@ -27,8 +27,8 @@ mod draw;
 pub(super) use self::draw::{from_bez, shown_spans, state_items};
 
 pub(super) use self::draw::label_paragraphs;
-pub(crate) use self::draw::redraw;
 pub use self::draw::resolved;
+pub(crate) use self::draw::{ChangedLabel, redraw};
 pub use self::draw::{
     MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
 };

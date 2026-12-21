@@ -12,7 +12,10 @@
 //! the text it shows at its defaults, in the font and size of that text.
 //! Neither lays anything out: a dynamic element occupies the box layout
 //! reserved for it (§10.5, "No reflow"), so a view changes what is drawn
-//! in that box only.
+//! in that box only. What a graphic generator drew of the element, such as
+//! a timer's ring, its generator draws again for the view, with its
+//! primitives and its labels' text as they are then, in the units layout
+//! gave the drawing.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -83,6 +86,10 @@ pub struct Site {
     /// Its name in the accessible mirror (SPEC §10.6): the plain text of
     /// its `label` field, or its `name` without one.
     pub accessible_name: Option<EcoString>,
+    /// What a component draws of it, itself or an element its fallback
+    /// made: each as written in the document, with what its generator was
+    /// given, which a view draws again.
+    drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
 }
 
 /// The dynamic elements that a build's variant shows on its slides, in
@@ -106,6 +113,18 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
     };
     let styled = crate::pipeline::step_styled(db, build);
     let slide_of = slide_of(slides);
+    let drawn = crate::style::generated_drawings(db, build);
+    let written = if drawn.is_empty() {
+        None
+    } else {
+        crate::model::document(
+            db,
+            project,
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        )
+        .as_ref()
+    };
     let mut out = Vec::new();
     collect(root, None, &slide_of, &mut |element, slide| {
         let Some(namespace) = element.name.namespace.as_ref() else {
@@ -134,6 +153,17 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         }
         out.push(Site {
             slide,
+            drawings: drawn
+                .iter()
+                .filter(|site| held.contains(&site.location))
+                .filter_map(|site| {
+                    let written = super::animate::element_at(&written?.root, site.location)?;
+                    // Of its own component: another's drawing, such as a
+                    // plot in its caption, does not follow its view.
+                    (written.name.namespace == element.name.namespace)
+                        .then(|| (written.clone(), site.clone()))
+                })
+                .collect(),
             element: element.clone(),
             fields: crate::eval::instance_view(element),
             held,
@@ -369,7 +399,9 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// lays nothing out: a value's text that its reserved box was measured for
 /// fits the box. Where the element shows other text than its defaults'
 /// (a stylesheet's `fallback`), or that text is set in more than one run,
-/// its text is left as laid out. `None` where nothing changes.
+/// its text is left as laid out. What a generator drew of the element is
+/// drawn again for the view first ([`drawn_for`]). `None` where nothing
+/// changes.
 pub fn paint(
     db: &dyn Db,
     build: Build<'_>,
@@ -381,20 +413,35 @@ pub fn paint(
     let mut out: Option<Fragment> = None;
     // The states, by the stylesheet's state rules.
     let states: Vec<&str> = view.states.iter().map(|s| s.as_str()).collect();
-    if !states.is_empty()
-        && let Some(matched) = crate::style::state_styles(db, build)
-            .as_ref()
-            .and_then(|s| s.element(location))
-    {
-        let active = matched.active(&states);
-        if !active.is_empty()
-            && let Some(style) = crate::style::state_style(db, build, location, active).as_ref()
+    let matched = crate::style::state_styles(db, build)
+        .as_ref()
+        .and_then(|s| s.element(location));
+    let style = matched
+        .map(|matched| matched.active(&states))
+        .filter(|active| !active.is_empty())
+        .and_then(|active| crate::style::state_style(db, build, location, active).as_ref());
+    // What generators drew of it, drawn again for the view.
+    for (written, generated) in &site.drawings {
+        if let Some(items) = drawn_for(db, build, written, generated, view, style)
+            && let Some(drawn) = super::animate::replace(
+                out.as_ref().unwrap_or(fragment),
+                generated.location,
+                &items,
+            )
         {
-            let repainted = crate::style::repaint(fragment, matched, Some(style));
-            if repainted.fragment != *fragment {
-                out = Some(repainted.fragment);
-            }
+            out = Some(drawn);
         }
+    }
+    if let (Some(matched), Some(style)) = (matched, style) {
+        let base = out.as_ref().unwrap_or(fragment);
+        let repainted = crate::style::repaint(base, matched, Some(style));
+        if repainted.fragment != *base {
+            out = Some(repainted.fragment);
+        }
+    }
+    // Its text is its drawings' labels.
+    if !site.drawings.is_empty() {
+        return out;
     }
     // The text at the view's values.
     if let Some((old, new, case, lang)) = texts(db, build, site, view)
@@ -403,10 +450,8 @@ pub fn paint(
         let base = out.as_ref().unwrap_or(fragment);
         let fonts = crate::fonts::fonts(db, build.project(db));
         let shape = |run: &GlyphRun, text: &str| {
-            let face = fonts.faces().get(usize::try_from(run.font.0).ok()?)?;
-            let font = face.font()?;
-            let font = db.text_cache().font(font.data(), font.index())?;
-            Some(shape(&font, text, case, &lang))
+            let font = run_font(db, fonts, run)?;
+            Some(shape(&font, text, &EcoVec::new(), case, &lang))
         };
         let held: HashSet<Location> = site.held.iter().copied().collect();
         if let Some(changed) = retext(base, &held, location, &old, &new, &shape) {
@@ -414,6 +459,184 @@ pub fn paint(
         }
     }
     out
+}
+
+/// The font a run is set in.
+fn run_font(
+    db: &dyn Db,
+    fonts: &crate::fonts::Fonts,
+    run: &GlyphRun,
+) -> Option<folio_text::TextFont> {
+    let face = fonts.faces().get(usize::try_from(run.font.0).ok()?)?;
+    let font = face.font()?;
+    db.text_cache().font(font.data(), font.index())
+}
+
+/// What a generated drawing of a dynamic element draws for a view (SPEC
+/// §10.5), from the start of its baseline: its generator called with the
+/// view, each primitive where it then stands, shown in the view's states
+/// only and in its style in them (`style`), and each label with its text
+/// then, in the font, size and paint of the text layout set. `None` where
+/// the build's layout has no such drawing, or the generator draws other
+/// primitives than those laid out: it is then left as laid out.
+fn drawn_for(
+    db: &dyn Db,
+    build: Build<'_>,
+    written: &Element,
+    generated: &crate::style::GeneratedDrawing,
+    view: &View,
+    style: Option<&crate::style::StateStyle>,
+) -> Option<EcoVec<(Point, FragmentItem)>> {
+    let project = build.project(db);
+    let collected = crate::text::collect_text(db, build).as_ref()?;
+    let drawing = collected
+        .paragraphs
+        .iter()
+        .flat_map(|p| p.objects.iter())
+        .find(|o| o.location == generated.location)
+        .and_then(|o| o.drawing.as_deref())?;
+    let resolved = crate::layout::lines(db, build)
+        .as_ref()?
+        .maths
+        .drawing(generated.location)?;
+    let body = crate::eval::drawing_at_once(
+        db,
+        project,
+        generated.file.clone(),
+        Some((build.variant(db).clone(), build.version(db).clone())),
+        written,
+        &generated.inputs,
+        Some(view),
+    )?;
+    let mut now: HashMap<Location, &Element> = HashMap::new();
+    for element in crate::style::content_elements(&body) {
+        collect(element, None, &HashMap::new(), &mut |element, _| {
+            now.insert(element.location, element);
+        });
+    }
+    let same = drawing.items.iter().all(|item| {
+        now.get(&item.location)
+            .is_some_and(|e| e.name == item.element)
+    });
+    if !same {
+        return None;
+    }
+    let fonts = crate::fonts::fonts(db, project);
+    let mut labels = HashMap::new();
+    for item in &drawing.items {
+        let Some(label) = &item.label else {
+            continue;
+        };
+        let Some(Value::Content(text)) = now[&item.location].field(folio_component::BODY) else {
+            continue;
+        };
+        let paragraph = &collected.paragraphs.get(label.paragraph)?.paragraph;
+        let set = resolved
+            .labels
+            .iter()
+            .find(|l| l.paragraph == label.paragraph)?;
+        let shape = |run: &GlyphRun, text: &str| {
+            let font = run_font(db, fonts, run)?;
+            let segment = paragraph.segments.iter().find_map(|s| match &s.kind {
+                SegmentKind::Text { features, case, .. } => Some((features, *case, &s.lang)),
+                _ => None,
+            })?;
+            let lang = segment.2.clone().unwrap_or_else(Lang::english);
+            Some(shape(&font, text, segment.0, segment.1, &lang))
+        };
+        if let Some(changed) = relabelled(set, &paragraph.text, &text.plain_text(), &shape) {
+            labels.insert(label.paragraph, changed);
+        }
+    }
+    let props = &crate::pipeline::step_styled(db, build)?.properties;
+    Some(crate::layout::redraw(
+        drawing,
+        resolved,
+        &mut |item| {
+            let element = now[&item.location];
+            if let Some(kind) = crate::text::primitive_kind(element) {
+                item.kind = kind;
+            }
+            if !item.states.is_empty() {
+                item.held_back = matches!(
+                    element.field(crate::eval::HELD_BACK),
+                    Some(Value::Bool(true))
+                );
+            }
+            if let Some(style) = style.and_then(|s| s.style(item.location)) {
+                item.look = crate::text::look(props, style, item.nth, &mut |_| {});
+            }
+        },
+        &labels,
+    ))
+}
+
+/// A laid-out label with `new` in place of its text `old` ([`retext`]), its
+/// box as much wider as its text; `None` where the text is the same or
+/// cannot be set anew.
+fn relabelled(
+    label: &crate::layout::resolved::ResolvedLabel,
+    old: &str,
+    new: &str,
+    shape: &Shaper<'_>,
+) -> Option<crate::layout::ChangedLabel> {
+    if old == new {
+        return None;
+    }
+    // The runs of the label, each with the box around it and its end.
+    fn runs(
+        fragment: &Fragment,
+        around: Location,
+        x: Abs,
+        f: &mut impl FnMut(&GlyphRun, Location, Abs),
+    ) {
+        let around = match fragment.location() {
+            Location::DETACHED => around,
+            own => own,
+        };
+        for (at, item) in fragment.items.iter() {
+            match item {
+                FragmentItem::Group(inner) => runs(inner, around, x + at.x, f),
+                FragmentItem::Text(run) => f(run, around, x + at.x + run.width()),
+                _ => {}
+            }
+        }
+    }
+    let mut fragment = Fragment::new(label.size);
+    for (at, item) in &label.items {
+        fragment.push(*at, item.clone());
+    }
+    let mut held = HashSet::new();
+    let mut first = None;
+    runs(
+        &fragment,
+        Location::DETACHED,
+        Abs::zero(),
+        &mut |run, around, _| {
+            for i in 0..run.glyphs.len() {
+                let location = glyph_location(run, i, around);
+                first.get_or_insert(location);
+                held.insert(location);
+            }
+        },
+    );
+    let location = first?;
+    let end = |fragment: &Fragment| {
+        let mut end = Abs::zero();
+        runs(
+            fragment,
+            Location::DETACHED,
+            Abs::zero(),
+            &mut |_, _, at| end = end.max(at),
+        );
+        end
+    };
+    let changed = retext(&fragment, &held, location, old, new, shape)?;
+    let wider = end(&changed) - end(&fragment);
+    Some((
+        Size::new(label.size.width + wider, label.size.height),
+        changed.items,
+    ))
 }
 
 /// The text an element shows at its defaults and at a view's values, as
@@ -476,6 +699,7 @@ fn find_styled(node: &StyledNode, location: Location) -> Option<&StyledNode> {
 fn shape(
     font: &folio_text::TextFont,
     text: &str,
+    features: &EcoVec<folio_text::Feature>,
     case: folio_text::Case,
     lang: &Lang,
 ) -> (Vec<folio_text::Glyph>, u16) {
@@ -485,7 +709,7 @@ fn shape(
             range: 0..text.len(),
             kind: SegmentKind::Text {
                 font: Some(font.clone()),
-                features: EcoVec::new(),
+                features: features.clone(),
                 case,
             },
             // The language decides only the case mappings here.
@@ -502,6 +726,9 @@ fn shape(
     }
     (glyphs, font.units_per_em())
 }
+
+/// Shapes a text in the font of a run ([`shape`]).
+type Shaper<'a> = dyn Fn(&GlyphRun, &str) -> Option<(Vec<folio_text::Glyph>, u16)> + 'a;
 
 /// A glyph of the element's text on a fragment: the path to its run
 /// (the index of each item, through the groups that hold it), the glyph's
@@ -589,14 +816,13 @@ fn normal(c: char) -> Option<char> {
 /// `old`, as the text stage set it, and the changed characters must stand
 /// in one run. `None` where they do not, or the run's font has no glyph
 /// for a new character.
-#[allow(clippy::type_complexity)]
 fn retext(
     fragment: &Fragment,
     held: &HashSet<Location>,
     location: Location,
     old: &str,
     new: &str,
-    shape: &dyn Fn(&GlyphRun, &str) -> Option<(Vec<folio_text::Glyph>, u16)>,
+    shape: &Shaper<'_>,
 ) -> Option<Fragment> {
     let old: Vec<char> = old.chars().collect();
     let new: Vec<char> = new.chars().collect();

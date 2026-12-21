@@ -1,3 +1,21 @@
 // The countdown's default look (SPEC §13.4): figures of one width, so
 // that the reserved box measured at its longest time covers every value.
 countdown { font: "Source Code Pro", "New Computer Modern"; }
+// A timer (SPEC §13.4): a tinted panel as wide as its ring, whose arc turns
+// from blue to ink in the last minute. The panel keeps the room of every
+// line it may show, so that nothing moves when the time is up.
+timer { align: center; }
+timer-panel { width: fit-content; align: center; padding: 1.2em 1.6em 0.9em; background: #eaf1f8; border-radius: 0.65em; }
+timer-ring { width: 7.8em; align: center; }
+timer-track { stroke: 0.525em #ffffff; }
+timer-arc { stroke: 0.525em #1f5fa8; line-cap: round; }
+timer-arc:warning { stroke-color: #1a1a1a; }
+timer-figures { font-size: 2.1em; font-weight: 700; }
+timer-figures > label.up { font-size: 0.62em; }
+timer-total, timer-state { font-size: 0.8em; }
+timer-state { font-weight: 700; }
+// What comes after stands below the panel all along, and is boxed when the
+// time is up.
+timer-after { width: fit-content; align: center; font-size: 0.8em; padding: 0.4em 0.8em; border: 1.5pt #1a1a1a; border-color: none; border-radius: 0.5em; space-before: 0.6em; }
+timer-after > paragraph { space-before: 0pt; space-after: 0pt; }
+timer-after:expired { background: #ffffff; border-color: #1a1a1a; }

@@ -97,7 +97,8 @@ pub struct ResolvedItem {
     pub provenance: Provenance,
     /// Whether a variant hides it (`hidden`, `space`): it keeps its
     /// place in the drawing's size and draws nothing, label included
-    /// (§6.3).
+    /// (§6.3). A primitive that the state its dynamic element shows leaves
+    /// out (§10.5) is hidden too, with its label among the drawing's.
     pub hidden: bool,
 }
 

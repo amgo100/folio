@@ -89,13 +89,7 @@ pub(super) fn edges(cx: &Cx<'_>, block: &TextBlock) -> Option<[Edge; 4]> {
     if drawn.items.is_empty() || block.part.is_some() || !super::templates::bordered(cx, block) {
         return None;
     }
-    let boxed = folio_core::layout::BlockBox::of(
-        &block.style,
-        cx.props,
-        block.span,
-        Abs::zero(),
-        Abs::zero(),
-    );
+    let boxed = folio_core::layout::BlockBox::for_office(&block.style, cx.props, block.span);
     let own = &boxed.border;
     if own.top.is_some() || own.left.is_some() || own.bottom.is_some() || own.right.is_some() {
         return None;
@@ -353,13 +347,7 @@ pub(super) fn anchor(
         };
         // Each slice after the first is anchored after the one before.
         let mut after = range.start;
-        let boxed = folio_core::layout::BlockBox::of(
-            &block.style,
-            cx.props,
-            block.span,
-            Abs::zero(),
-            Abs::zero(),
-        );
+        let boxed = folio_core::layout::BlockBox::for_office(&block.style, cx.props, block.span);
         let thickness =
             |s: &Option<folio_component::Stroke>| s.as_ref().map_or(Abs::zero(), |s| s.thickness);
         let inset_top = thickness(&boxed.border.top) + boxed.padding.top;

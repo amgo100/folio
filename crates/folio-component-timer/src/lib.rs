@@ -1,5 +1,6 @@
 //! The timer component of Folio (SPEC §13.4): `#countdown`, a dynamic
-//! element (§10.5) that counts down on a live slide.
+//! element (§10.5) that counts down on a live slide, and `#timer`, the
+//! same as a ring that empties round the time left ([`ring`]).
 //!
 //! The countdown has a static half: its schema, its signature (the states
 //! `waiting`, `running`, `paused`, `warning` and `expired`, the published
@@ -15,15 +16,17 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ring;
+
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Control, Declarations,
-    ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, InsertCall,
-    InsertEntry, Instance, LocaleString, Name, PointerKind, PublishedValue, RuntimeBehaviour,
-    RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StateDecl, StaticFallback, Target,
-    Trigger, Value, ValueKind, View, published_value,
+    ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, GeneratorDecl, Graphic,
+    GraphicCx, InsertCall, InsertEntry, Instance, LocaleString, Name, PointerKind, PublishedValue,
+    RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StateDecl,
+    StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -71,55 +74,90 @@ impl Component for Timer {
         let mut declarations = Declarations::new();
         declarations.elements = schemas();
         declarations.stylesheet = Some(EcoString::from(SHEET));
-        declarations.runtime = EcoVec::from([RuntimeDecl::new(name(COUNTDOWN))]);
+        declarations.runtime = EcoVec::from([
+            RuntimeDecl::new(name(COUNTDOWN)),
+            RuntimeDecl::new(name(ring::TIMER)),
+        ]);
+        declarations.generators = EcoVec::from([GeneratorDecl::new(name(ring::RING)).to_scale()]);
         // The states of its signature, which stylesheets address as
-        // pseudo-classes (`countdown:warning`, SPEC §3.2, §13.4).
-        declarations.states = EcoVec::from([StateDecl::new(
-            name(COUNTDOWN),
-            STATES.iter().map(|state| name(state)),
-        )]);
+        // pseudo-classes (`countdown:warning`, SPEC §3.2, §13.4). A timer's
+        // parts are in its states with it (`timer-arc:warning`).
+        declarations.states = [COUNTDOWN, ring::TIMER]
+            .iter()
+            .chain(ring::PARTS)
+            .map(|element| StateDecl::new(name(element), STATES.iter().map(|state| name(state))))
+            .collect();
         // A minute's countdown in the insert menu, which the inspector
         // then changes.
-        declarations.insert_entries = EcoVec::from([InsertEntry::new(
-            name(COUNTDOWN),
-            name("insert-countdown"),
-            InsertCall::new(name(COUNTDOWN))
-                .field(name("duration"), "1min")
-                .empty_body(),
-        )]);
+        declarations.insert_entries = EcoVec::from([
+            InsertEntry::new(
+                name(COUNTDOWN),
+                name("insert-countdown"),
+                InsertCall::new(name(COUNTDOWN))
+                    .field(name("duration"), "1min")
+                    .empty_body(),
+            ),
+            InsertEntry::new(
+                name(ring::TIMER),
+                name("insert-timer"),
+                InsertCall::new(name(ring::TIMER))
+                    .field(name("duration"), "5min")
+                    .empty_body(),
+            ),
+        ]);
         declarations.locale_strings.extend([
             LocaleString::new("en", name("insert-countdown"), "Countdown"),
             LocaleString::new("pl", name("insert-countdown"), "Odliczanie"),
         ]);
+        declarations.locale_strings.extend(ring::words());
         declarations
     }
 
     fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
-        (element == COUNTDOWN).then_some(&Countdown as &dyn RuntimeBehaviour)
+        match element {
+            COUNTDOWN => Some(&Countdown),
+            ring::TIMER => Some(&ring::RingTimer),
+            _ => None,
+        }
+    }
+
+    fn generate(
+        &self,
+        element: &str,
+        instance: &Instance,
+        cx: &mut dyn GraphicCx,
+    ) -> Option<Graphic> {
+        (element == ring::RING).then(|| ring::draw(instance, cx.view()))
     }
 }
 
 /// The schemas of the component's elements.
 pub fn schemas() -> EcoVec<ElementSchema> {
     let mut countdown = ElementSchema::new(name(COUNTDOWN), ElementKind::Inline);
-    countdown.fields = EcoVec::from([
+    countdown.fields = fields(Value::None);
+    countdown.positional = EcoVec::from([name("duration")]);
+    // The static fallback, which the core writes when it evaluates an
+    // instance (SPEC §10.5).
+    countdown.body = Body::Content(ContentKind::Inline);
+    std::iter::once(countdown).chain(ring::schemas()).collect()
+}
+
+/// The fields of an element that counts down, which warns with `warn_at`
+/// left unless it says otherwise.
+fn fields(warn_at: Value) -> EcoVec<FieldDecl> {
+    EcoVec::from([
         FieldDecl::required(name("duration"), FieldType::Duration),
         // A start condition (SPEC §10.3): `on-step(n)`, `on-click`,
         // `on(<label>)` or `manual`; `none` starts it on a click.
         FieldDecl::with_default(name("start"), FieldType::Any, Value::None),
-        FieldDecl::with_default(name("warn-at"), FieldType::Duration, Value::None),
+        FieldDecl::with_default(name("warn-at"), FieldType::Duration, warn_at),
         FieldDecl::with_default(name("pausable"), FieldType::Bool, Value::Bool(true)),
         FieldDecl::with_default(
             name("retrigger"),
             FieldType::Choice(EcoVec::from(["restart".into(), "ignore".into()])),
             Value::Str("restart".into()),
         ),
-    ]);
-    countdown.positional = EcoVec::from([name("duration")]);
-    // The static fallback, which the core writes when it evaluates an
-    // instance (SPEC §10.5).
-    countdown.body = Body::Content(ContentKind::Inline);
-    EcoVec::from([countdown])
+    ])
 }
 
 /// A countdown's behaviour (SPEC §13.4).
@@ -268,32 +306,7 @@ impl Fields {
 
 impl RuntimeBehaviour for Countdown {
     fn signature(&self, fields: &Instance) -> RuntimeSignature {
-        let duration = duration(fields);
-        let mut signature = RuntimeSignature::new();
-        for state in STATES {
-            signature = signature.state(name(state));
-        }
-        signature
-            .value(
-                PublishedValue::new(
-                    name("remaining"),
-                    ValueKind::Duration,
-                    Value::Duration(duration.into()),
-                )
-                .range(0.0, duration),
-            )
-            .value(
-                PublishedValue::new(
-                    name("elapsed"),
-                    ValueKind::Duration,
-                    Value::Duration(0.0.into()),
-                )
-                .range(0.0, duration),
-            )
-            .control(!matches!(
-                fields.field("pausable"),
-                Some(Value::Bool(false))
-            ))
+        signature(fields)
     }
 
     fn fallback(&self, fields: &Instance, _: Target) -> StaticFallback {
@@ -301,20 +314,84 @@ impl RuntimeBehaviour for Countdown {
     }
 
     fn init(&self, _: &Instance) -> StateBlob {
-        let mut state = StateBlob::new();
-        Phase::Waiting.write(&mut state);
-        state
+        init()
     }
 
     fn on_event(&self, fields: &Instance, state: &mut StateBlob, event: &Event) {
-        let f = Fields::of(fields);
+        Fields::of(fields).on_event(state, event, TICK);
+    }
+
+    fn tick_rate(&self, _: &Instance, state: &StateBlob) -> Option<Duration> {
+        running(state).then_some(TICK)
+    }
+
+    fn view(&self, fields: &Instance, state: &StateBlob) -> View {
+        Fields::of(fields).view(state)
+    }
+
+    /// The time left: the clock shows `remaining` (SPEC §13.4).
+    fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
+        let remaining = match published_value(values, "remaining") {
+            Some(Value::Duration(seconds)) => seconds.get(),
+            _ => duration(fields),
+        };
+        Some(EcoVec::from([FallbackPiece::Text(clock(remaining))]))
+    }
+}
+
+/// The signature of an element that counts down.
+fn signature(fields: &Instance) -> RuntimeSignature {
+    let duration = duration(fields);
+    let mut signature = RuntimeSignature::new();
+    for state in STATES {
+        signature = signature.state(name(state));
+    }
+    signature
+        .value(
+            PublishedValue::new(
+                name("remaining"),
+                ValueKind::Duration,
+                Value::Duration(duration.into()),
+            )
+            .range(0.0, duration),
+        )
+        .value(
+            PublishedValue::new(
+                name("elapsed"),
+                ValueKind::Duration,
+                Value::Duration(0.0.into()),
+            )
+            .range(0.0, duration),
+        )
+        .control(!matches!(
+            fields.field("pausable"),
+            Some(Value::Bool(false))
+        ))
+}
+
+/// The state of an element that counts down before anything happens.
+fn init() -> StateBlob {
+    let mut state = StateBlob::new();
+    Phase::Waiting.write(&mut state);
+    state
+}
+
+/// Whether an element that counts down is running, and so asks for ticks.
+fn running(state: &StateBlob) -> bool {
+    matches!(Phase::read(state), Phase::Running { .. })
+}
+
+impl Fields {
+    /// Handles an event of an element that asks for a tick every `tick`
+    /// while it runs.
+    fn on_event(&self, state: &mut StateBlob, event: &Event, tick: Duration) {
         let phase = Phase::read(state);
         let next = match (event, phase) {
             // `on-step(n)` never restarts it while it runs or is paused,
             // whatever `retrigger` says (SPEC §10.5): a click pause is the
             // countdown's own, which the core does not see.
             (Event::Triggered(Trigger::Step(_)), phase) if phase.active() => phase,
-            (Event::Triggered(_), phase) if f.ignore && phase.active() => phase,
+            (Event::Triggered(_), phase) if self.ignore && phase.active() => phase,
             (Event::Triggered(_), _) => Phase::Running {
                 elapsed: Duration::ZERO,
                 last: None,
@@ -322,9 +399,9 @@ impl RuntimeBehaviour for Countdown {
             (Event::Tick(now), Phase::Running { elapsed, last }) => {
                 let elapsed = match last {
                     Some(last) => elapsed.saturating_add(now.since(last)),
-                    None => elapsed.saturating_add(TICK),
+                    None => elapsed.saturating_add(tick),
                 };
-                if elapsed >= f.duration {
+                if elapsed >= self.duration {
                     Phase::Expired
                 } else {
                     Phase::Running {
@@ -333,10 +410,10 @@ impl RuntimeBehaviour for Countdown {
                     }
                 }
             }
-            (Event::Control(Control::Pause), Phase::Running { elapsed, .. }) if f.pausable => {
+            (Event::Control(Control::Pause), Phase::Running { elapsed, .. }) if self.pausable => {
                 Phase::Paused { elapsed }
             }
-            (Event::Control(Control::Resume), Phase::Paused { elapsed }) if f.pausable => {
+            (Event::Control(Control::Resume), Phase::Paused { elapsed }) if self.pausable => {
                 Phase::Running {
                     elapsed,
                     last: None,
@@ -348,7 +425,7 @@ impl RuntimeBehaviour for Countdown {
                     ..
                 },
                 phase,
-            ) if f.pausable && !f.on_click => match phase {
+            ) if self.pausable && !self.on_click => match phase {
                 Phase::Running { elapsed, .. } => Phase::Paused { elapsed },
                 Phase::Paused { elapsed } => Phase::Running {
                     elapsed,
@@ -363,18 +440,14 @@ impl RuntimeBehaviour for Countdown {
         }
     }
 
-    fn tick_rate(&self, _: &Instance, state: &StateBlob) -> Option<Duration> {
-        matches!(Phase::read(state), Phase::Running { .. }).then_some(TICK)
-    }
-
-    fn view(&self, fields: &Instance, state: &StateBlob) -> View {
-        let f = Fields::of(fields);
+    /// What it shows and publishes in a state.
+    fn view(&self, state: &StateBlob) -> View {
         let phase = Phase::read(state);
-        let elapsed = f.elapsed(phase);
-        let remaining = f.duration - elapsed;
+        let elapsed = self.elapsed(phase);
+        let remaining = self.duration - elapsed;
         let state = match phase {
             Phase::Waiting => "waiting",
-            Phase::Running { .. } if f.warn_at.is_some_and(|w| remaining <= w) => "warning",
+            Phase::Running { .. } if self.warn_at.is_some_and(|w| remaining <= w) => "warning",
             Phase::Running { .. } => "running",
             Phase::Paused { .. } => "paused",
             Phase::Expired => "expired",
@@ -383,7 +456,7 @@ impl RuntimeBehaviour for Countdown {
         // starts, as the field gives them.
         let (remaining, elapsed) = match phase {
             Phase::Waiting => (
-                Value::Duration(duration(fields).into()),
+                Value::Duration(self.duration.as_secs_f64().into()),
                 Value::Duration(0.0.into()),
             ),
             _ => (
@@ -395,15 +468,6 @@ impl RuntimeBehaviour for Countdown {
             .state(name(state))
             .value(name("remaining"), remaining)
             .value(name("elapsed"), elapsed)
-    }
-
-    /// The time left: the clock shows `remaining` (SPEC §13.4).
-    fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
-        let remaining = match published_value(values, "remaining") {
-            Some(Value::Duration(seconds)) => seconds.get(),
-            _ => duration(fields),
-        };
-        Some(EcoVec::from([FallbackPiece::Text(clock(remaining))]))
     }
 }
 

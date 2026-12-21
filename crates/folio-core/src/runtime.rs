@@ -777,6 +777,11 @@ fn plain_pieces(
             FallbackPiece::Word(word) => {
                 out.push_str(crate::eval::fallback_word(*word, lang));
             }
+            FallbackPiece::Locale(key) => {
+                if let Some(word) = crate::eval::locale_word(db, project, element, lang, key) {
+                    out.push_str(&word);
+                }
+            }
             _ => {}
         }
     }

@@ -111,8 +111,8 @@ mod element;
 mod error;
 mod generate;
 pub(crate) use self::generate::{
-    DRAWN_FROM, DrawInputs, DrawKey, Drawn, Shown, drawing, drawing_at_once, drawn_from,
-    instance_children, is_wrapper, plain,
+    DRAWN_FROM, DrawInputs, DrawKey, Drawn, HELD_BACK, SHOWN_IN, Shown, drawing, drawing_at_once,
+    drawn_from, instance_children, is_wrapper, plain, state_names,
 };
 mod graphic;
 mod grid;
@@ -129,7 +129,7 @@ pub(crate) use self::live::{
     CHECK, MAX_CHECKS, PARTIAL, RENDERING, is_check, is_grid, live_body_at, region_params,
     rendering_shown,
 };
-pub(crate) use self::runtime::{PUBLISHED, TRIGGER, fallback_word};
+pub(crate) use self::runtime::{PUBLISHED, TRIGGER, fallback_word, locale_word};
 
 /// The static fallback a dynamic element's component gives it (SPEC
 /// §10.5), the same for every static target.

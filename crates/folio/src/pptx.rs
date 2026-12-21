@@ -2970,13 +2970,7 @@ impl Look {
     /// The look of a block's box, its colours as they show over `under`,
     /// the opaque colour beneath it.
     fn of(props: &Properties, block: &TextBlock, under: Rgb) -> Self {
-        let boxed = folio_core::layout::BlockBox::of(
-            &block.style,
-            props,
-            block.span,
-            Abs::zero(),
-            Abs::zero(),
-        );
+        let boxed = folio_core::layout::BlockBox::for_office(&block.style, props, block.span);
         // A translucent colour is written as it shows over what is under
         // it, so the text on it reads as it does in the PDF.
         let solid = |paint: &folio_component::Paint| match paint {

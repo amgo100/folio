@@ -336,6 +336,9 @@ pub fn resolve_backdrop(
                 groups: EcoVec::new(),
                 hidden: false,
                 legend: None,
+                states: EcoVec::new(),
+                held_back: false,
+                nth: None,
             })
         })
         .collect();
@@ -760,17 +763,24 @@ fn lay_out(
     (laid, problems)
 }
 
+/// A label of a drawing set anew: its size and what it draws from the
+/// top-left corner of its box.
+pub(crate) type ChangedLabel = (folio_component::Size, EcoVec<(Point, FragmentItem)>);
+
 /// A frame of a continuous animation's drawing (SPEC §10.3): `drawing`, as
-/// the text stage collected its final state, with each primitive whose
-/// geometry `kind` gives anew moved there, drawn in the units of the final
-/// state's layout `resolved` and with its labels as that layout set them,
-/// so that only where things stand changes. What it draws is placed from
+/// the text stage collected its final state, with each primitive as
+/// `change` makes it, drawn in the units of the final state's layout
+/// `resolved` and with its labels as that layout set them, but for those
+/// `labels` gives anew by their paragraphs, so that only what changes
+/// moves. A dynamic element's drawing is drawn for a view so too (SPEC
+/// §10.5). What it draws is placed from
 /// the start of the final state's baseline, so that the drawing's own
 /// origin stays where it is on the page, whatever the frame's extent.
 pub(crate) fn redraw(
     drawing: &TextDrawing,
     resolved: &ResolvedDrawing,
-    kind: &mut dyn FnMut(&DrawItem) -> Option<DrawKind>,
+    change: &mut dyn FnMut(&mut DrawItem),
+    labels: &HashMap<usize, ChangedLabel>,
 ) -> EcoVec<(Point, FragmentItem)> {
     let (ux, uy) = (resolved.unit[0].get(), resolved.unit[1].get());
     let mut frame = TextDrawing {
@@ -785,18 +795,20 @@ pub(crate) fn redraw(
         frame.fraction = None;
     }
     for item in frame.items.make_mut() {
-        if let Some(moved) = kind(item) {
-            item.kind = moved;
-        }
+        change(item);
     }
     let set: HashMap<usize, Alone> = resolved
         .labels
         .iter()
         .map(|label| {
+            let (size, items) = match labels.get(&label.paragraph) {
+                Some((size, items)) => (*size, items.clone()),
+                None => (label.size, label.items.clone()),
+            };
             let alone = Alone {
-                size: label.size,
+                size,
                 baseline: Abs::zero(),
-                items: label.items.clone(),
+                items,
             };
             (label.paragraph, alone)
         })
@@ -918,6 +930,13 @@ fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         }
     }
     for label in &resolved.labels {
+        if resolved
+            .items
+            .get(label.item)
+            .is_some_and(|item| item.hidden)
+        {
+            continue;
+        }
         for (at, item) in &label.items {
             items.push((label.origin + *at, item.clone()));
         }
@@ -1020,6 +1039,9 @@ fn resolve_in(
             label,
         )));
     }
+    // What is held back for another state of a dynamic element (SPEC §10.5)
+    // is out of the way of what is shown, as a hidden primitive is.
+    let away = |item: &DrawItem| item.hidden || item.held_back;
     // Labels avoid the drawing's lines (not its fills or hatching) and
     // each other (SPEC §9.3); a hidden primitive keeps its place, so its
     // marks count for the drawing's size but not as obstacles (§6.3).
@@ -1028,7 +1050,7 @@ fn resolve_in(
             .items
             .iter()
             .zip(worked)
-            .filter(move |(item, _)| item.hidden == hidden)
+            .filter(move |(item, _)| away(item) == hidden)
             .filter_map(|(_, w)| w.as_ref())
             .flat_map(|w| w.marks.iter())
             .cloned()
@@ -1077,11 +1099,33 @@ fn resolve_in(
             .items
             .iter()
             .zip(&worked)
-            .filter(|(item, _)| !item.hidden)
+            .filter(|(item, _)| !away(item))
             .flat_map(|(_, w)| w.marks.iter())
     };
-    let requests: Vec<LabelRequest> = labels.iter().map(|l| l.request.clone()).collect();
-    let placed = folio_draw::place_labels(&requests, &obstacles);
+    // A label held back stands on the side it prefers: the labels of
+    // different states may share a place.
+    let held_back = |l: &Pending| drawing.items[l.item].held_back;
+    let shown = |held: bool| {
+        labels
+            .iter()
+            .filter(move |l| held_back(l) == held)
+            .map(|l| l.request.clone())
+            .collect::<Vec<LabelRequest>>()
+    };
+    let mut avoiding = folio_draw::place_labels(&shown(false), &obstacles).into_iter();
+    let mut apart = shown(true)
+        .into_iter()
+        .flat_map(|request| folio_draw::place_labels(&[request], &[]));
+    let placed: Vec<folio_draw::Placed> = labels
+        .iter()
+        .filter_map(|l| {
+            if held_back(l) {
+                apart.next()
+            } else {
+                avoiding.next()
+            }
+        })
+        .collect();
     let mut bounds: Option<folio_draw::Rect> = None;
     let mut grow = |r: folio_draw::Rect| bounds = Some(bounds.map_or(r, |b| b.union(r)));
     for legend in &legends {
@@ -1099,7 +1143,7 @@ fn resolve_in(
         .items
         .iter()
         .zip(&worked)
-        .filter(|(item, _)| item.hidden)
+        .filter(|(item, _)| away(item))
         .flat_map(|(_, w)| w.marks.iter());
     for (mark, _, _) in visible().chain(hidden) {
         if let Some(r) = mark.bounds() {
@@ -1256,7 +1300,7 @@ fn resolve_in(
         index.push(items.len());
         items.push(resolve_item(
             w,
-            item.hidden,
+            away(item),
             item.groups.clone(),
             Provenance {
                 location: item.location,
@@ -1525,6 +1569,9 @@ fn legends(
             groups: of.groups.clone(),
             hidden: of.hidden,
             legend: None,
+            states: of.states.clone(),
+            held_back: of.held_back,
+            nth: None,
         };
         let pt = |x: f64, y: f64| {
             (
@@ -2470,6 +2517,9 @@ mod tests {
             groups: EcoVec::new(),
             hidden: false,
             legend: None,
+            states: EcoVec::new(),
+            held_back: false,
+            nth: None,
         }
     }
 
