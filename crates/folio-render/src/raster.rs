@@ -312,9 +312,17 @@ fn draw_list(
                     .entry(image.clone())
                     .or_insert_with(|| crate::image::decode(image, fonts.svg_fonts()));
                 if let Some(decoded) = decoded {
-                    let r = item.rect;
-                    let place = (r.x * scale, r.y * scale, r.width * scale, r.height * scale);
-                    crate::image::draw(&mut pixmap, decoded, place);
+                    match &item.clip {
+                        None => {
+                            let r = item.rect;
+                            let place =
+                                (r.x * scale, r.y * scale, r.width * scale, r.height * scale);
+                            crate::image::draw(&mut pixmap, decoded, place);
+                        }
+                        Some(clip) => {
+                            crate::image::draw_clipped(&mut pixmap, decoded, item.rect, clip, scale)
+                        }
+                    }
                 }
             }
             Command::Box(_) | Command::Unknown(_) => {}

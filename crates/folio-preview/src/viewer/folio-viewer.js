@@ -404,7 +404,17 @@ function command(tag, r) {
                 if (orientation < 1 || orientation > 8)
                     throw new DecodeError("an image's orientation is not 1 to 8");
             }
-            return { kind: "image", rect, format, bytes, key, known, orientation };
+            // How it is cropped and clipped, from a server that sends it, only
+            // where it does not fill its box as it is.
+            let clip = null;
+            if (key !== null && r.left() >= 1) {
+                if (r.u8() !== 1)
+                    throw new DecodeError("an image's clip flag is not 1");
+                const view = r.rect();
+                const radii = [r.f32(), r.f32(), r.f32(), r.f32()];
+                clip = { view, radii };
+            }
+            return { kind: "image", rect, format, bytes, key, known, orientation, clip };
         }
         default: return { kind: "unknown" }; // A command of a later version.
     }
@@ -1026,6 +1036,40 @@ const FRAME_THICKNESS = 0.5;
 /** A new, empty draw state. */
 const drawState = () => ({ missing: 0, approximate: 0, waiting: false, images: false });
 /**
+ * `radii`, top left first, fitted to a box `w` × `h` as CSS fits them: none
+ * negative, and all scaled down by one factor where two corners of a side
+ * would together be longer than it, as layout fits them.
+ */
+function fitRadii(w, h, radii) {
+    const r = [0, 1, 2, 3].map((i) => {
+        const v = radii[i] ?? 0;
+        return Number.isFinite(v) ? Math.max(v, 0) : 0;
+    });
+    const side = (length, a, b) => a + b > length && a + b > 0 ? Math.max(length, 0) / (a + b) : 1;
+    const f = Math.min(side(w, r[0], r[1]), side(h, r[1], r[2]), side(w, r[2], r[3]), side(h, r[3], r[0]));
+    return r.map((v) => v * f);
+}
+/**
+ * Clips to a box with rounded corners, its radii top left first, in points
+ * scaled by `scale`.
+ */
+function clipRounded(ctx, rect, radii, scale) {
+    const x = rect.x * scale, y = rect.y * scale, w = rect.width * scale, h = rect.height * scale;
+    const [tl, tr, br, bl] = fitRadii(w, h, radii.map((r) => r * scale));
+    ctx.beginPath();
+    ctx.moveTo(x + tl, y);
+    ctx.lineTo(x + w - tr, y);
+    ctx.arcTo(x + w, y, x + w, y + tr, tr);
+    ctx.lineTo(x + w, y + h - br);
+    ctx.arcTo(x + w, y + h, x + w - br, y + h, br);
+    ctx.lineTo(x + bl, y + h);
+    ctx.arcTo(x, y + h, x, y + h - bl, bl);
+    ctx.lineTo(x, y + tl);
+    ctx.arcTo(x, y, x + tl, y, tl);
+    ctx.closePath();
+    ctx.clip();
+}
+/**
  * Draws an image's stored pixels turned as `orientation` (an Exif value, 1
  * to 8) says, to fill the box at (x, y), w × h in canvas pixels.
  */
@@ -1155,10 +1199,14 @@ function drawList(ctx, list, scale, res) {
             if (source === undefined)
                 state.waiting = true;
             else if (source && item.rect.width > 0 && item.rect.height > 0) {
-                const { x, y, width: w, height: h } = item.rect;
+                const { x, y, width: w, height: h } = item.clip ? item.clip.view : item.rect;
                 ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.imageSmoothingEnabled = true;
                 ctx.imageSmoothingQuality = "high";
+                if (item.clip) {
+                    ctx.save();
+                    clipRounded(ctx, item.rect, item.clip.radii, scale);
+                }
                 try {
                     drawOriented(ctx, source, item.orientation, x * scale, y * scale, w * scale, h * scale);
                 }
@@ -1166,6 +1214,8 @@ function drawList(ctx, list, scale, res) {
                     // An image the browser cannot draw (an SVG without a size) is
                     // left out, and the rest of the page is drawn.
                 }
+                if (item.clip)
+                    ctx.restore();
             }
         }
         else if (item.kind === "glyphs") {
@@ -1726,5 +1776,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, clipRounded, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
 })();
