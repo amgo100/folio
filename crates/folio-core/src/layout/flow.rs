@@ -44,8 +44,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, Em, FragmentItem, Location, Mark, Name, Paint, Point, Size, SourceRef, Stroke,
-    Value,
+    Abs, Color, Em, FragmentItem, Location, Mark, Name, Paint, Point, Ratio, Size, SourceRef,
+    Stroke, Value,
 };
 
 // `pub(super)` while `layout::math` still names the hasher through this module.
@@ -59,7 +59,7 @@ use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
 use super::inline::InlineBox;
 use super::master::{
-    BlockBox, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Rules, Sides, length, stroke,
+    BlockBox, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius, Rules, Sides, length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
@@ -790,6 +790,11 @@ pub(super) struct BandCell {
     /// Whether its last row is the band's last, so that its box reaches
     /// the foot of the band wherever the band is broken.
     pub last: bool,
+    /// The radii its box takes at the grid's rounded corners, where it
+    /// stands in one (`border-radius`, SPEC §7.2): the grid's, less the
+    /// grid's border and padding, so that its background stays inside the
+    /// grid's rounded box. Zero at its other corners.
+    pub outer: [Radius; 4],
 }
 
 impl Leaf {
@@ -2077,6 +2082,7 @@ fn blank_band(
             top: cell.top,
             bottom: cell.bottom,
             last: cell.last,
+            outer: cell.outer,
         })
         .collect();
     let mut out = Band {
@@ -3401,6 +3407,7 @@ impl Builder<'_> {
                         top: total(&heights_of[..from]),
                         bottom: total(&heights_of[..=to]),
                         last: to + start == end,
+                        outer: outer_corners(boxed, layout, place),
                     }
                 })
                 .collect();
@@ -4797,6 +4804,59 @@ pub(super) fn glyphs(kind: &ItemKind) -> Option<(&EcoVec<Glyph>, u16)> {
 }
 
 /// A box without spaces, padding, borders or constraints, `width` wide at
+/// The radii a cell at `place` takes at the rounded corners of its grid,
+/// whose box is `grid` (`border-radius`, SPEC §7.2): each of the grid's
+/// corners that the cell stands in, its radius less the grid's border and
+/// padding on the wider of the corner's two sides, so that the cell's
+/// background follows the grid's inner edge there. A ratio is of the
+/// grid's width, as the grid's height is not known before it is broken,
+/// as a broken block takes it (D-1630-1).
+fn outer_corners(grid: &BlockBox, layout: &GridLayout, place: &Place) -> [Radius; 4] {
+    if grid.radius.iter().all(Radius::is_zero) {
+        return [Radius::default(); 4];
+    }
+    let columns = layout.columns.len();
+    let (top, left) = (place.row == 0, place.column == 0);
+    let bottom = place.row + place.rowspan >= layout.rows;
+    let right = place.column + place.colspan >= columns;
+    let inset = grid.inset();
+    let inner = |r: &Radius, across: Abs, down: Abs| Radius {
+        length: (r.resolve(grid.width) - across.max(down)).max(Abs::zero()),
+        ratio: Ratio::zero(),
+    };
+    let none = Radius::default();
+    // The grid's radii fitted across its width, as its slices fit them;
+    // down its height each is fitted by the cell's own box.
+    let resolved = grid.radius.map(|r| r.resolve(grid.width).to_pt());
+    let fitted = folio_draw::fit_radii(grid.width.to_pt(), f64::INFINITY, resolved);
+    let r = &fitted.map(|v| Radius {
+        length: Abs::pt(v),
+        ratio: Ratio::zero(),
+    });
+    [
+        if top && left {
+            inner(&r[0], inset.left, inset.top)
+        } else {
+            none
+        },
+        if top && right {
+            inner(&r[1], inset.right, inset.top)
+        } else {
+            none
+        },
+        if bottom && right {
+            inner(&r[2], inset.right, inset.bottom)
+        } else {
+            none
+        },
+        if bottom && left {
+            inner(&r[3], inset.left, inset.bottom)
+        } else {
+            none
+        },
+    ]
+}
+
 /// `x` from the left of the body: the cell of a paragraph that stands in a
 /// grid without a block of its own.
 fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
@@ -4809,6 +4869,7 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         padding: Sides::default(),
         border: Sides::default(),
         background: None,
+        radius: Default::default(),
         keep_with_next: false,
         keep_together: false,
         breakable: true,

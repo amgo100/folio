@@ -700,6 +700,17 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
+    // SPEC §7.2 (#1630): the radii of the border box's corners, one to
+    // four in CSS's order (top-left, top-right, bottom-right,
+    // bottom-left), each a length or a ratio of the box's shorter side
+    // (D-1630-1). Paint only: the block is laid out as with square
+    // corners.
+    prop(
+        "border-radius",
+        any_of([Length, Ratio, list(any_of([Length, Ratio]))]),
+        pt(0.0),
+        Paint,
+    );
     prop("keep-with-next", Bool, Value::Bool(false), Layout);
     prop("keep-together", Bool, Value::Bool(false), Layout);
     prop(
