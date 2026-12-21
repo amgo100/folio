@@ -850,6 +850,11 @@ pub(super) struct TokenDef {
     pub(super) origin: Origin,
 }
 
+/// The tokens that the rules an element matches set for its subtree, by
+/// name, with their values there (SPEC §5.1, D-1636-1): `slide.solo {
+/// $mode: $mode-solo; }`.
+pub type TokenScope = std::collections::BTreeMap<EcoString, Declared>;
+
 /// The tokens of a build, evaluated when first used.
 pub(super) struct Tokens {
     /// The definition of each name that wins in the build's own
@@ -870,6 +875,10 @@ pub(super) struct Tokens {
     /// The definitions in terms of themselves, by stylesheet and name,
     /// sorted ([`Self::cycles`]).
     cyclic: Vec<(ProjectPath, EcoString)>,
+    /// The names each definition uses, directly or through the definitions
+    /// it uses, by stylesheet and name, found when first asked
+    /// ([`Self::reach`]).
+    reached: RefCell<HashMap<(ProjectPath, EcoString), std::sync::Arc<std::collections::BTreeSet<EcoString>>>>,
 }
 
 impl Tokens {
@@ -893,6 +902,7 @@ impl Tokens {
             values: RefCell::default(),
             active: RefCell::default(),
             cyclic: Vec::new(),
+            reached: RefCell::default(),
         };
         // A token in a cycle has no value: [`Self::report_cycles`] reports
         // it where it is defined, so a use of it says nothing more. Most
@@ -974,6 +984,73 @@ impl Tokens {
         out
     }
 
+    /// Whether a stylesheet in which `cx` evaluates values sees a
+    /// definition of `name`.
+    pub(super) fn defines(&self, cx: &Values<'_>, name: &str) -> bool {
+        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
+        self.resolve(scope, name).is_some()
+    }
+
+    /// The token names a value written in `file` uses, directly or through
+    /// the definitions it names, each resolved as that file sees it: what
+    /// a token that a rule sets for a subtree changes there (D-1636-1).
+    pub(super) fn uses_in(
+        &self,
+        cx: &Values<'_>,
+        node: &SyntaxNode,
+        file: &ProjectPath,
+    ) -> std::collections::BTreeSet<EcoString> {
+        let mut out = std::collections::BTreeSet::new();
+        let scope = self.is_component_sheet(cx, file).then_some(file);
+        for name in token_names(node) {
+            if let Some(def) = self.resolve(scope, &name) {
+                out.extend(self.reach(cx, def, &name).iter().cloned());
+            }
+            out.insert(name);
+        }
+        out
+    }
+
+    /// The names a definition uses, directly or through the definitions
+    /// it uses (its own among them where it is in a cycle).
+    fn reach(
+        &self,
+        cx: &Values<'_>,
+        def: &TokenDef,
+        name: &str,
+    ) -> std::sync::Arc<std::collections::BTreeSet<EcoString>> {
+        let key = (def.file.clone(), EcoString::from(name));
+        if let Some(found) = self.reached.borrow().get(&key) {
+            return found.clone();
+        }
+        let mut out = std::collections::BTreeSet::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![(def.clone(), key.clone())];
+        while let Some((def, key)) = stack.pop() {
+            if !seen.insert(key) {
+                continue;
+            }
+            let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
+            let scope = scope.filter(|file| self.is_component_sheet(cx, file));
+            for value in def
+                .node
+                .cast::<ast::TokenDecl<'_>>()
+                .into_iter()
+                .flat_map(|decl| decl.values())
+            {
+                for used in token_names(value.to_untyped()) {
+                    if let Some(next) = self.resolve(scope, &used) {
+                        stack.push((next.clone(), (next.file.clone(), used.clone())));
+                    }
+                    out.insert(used);
+                }
+            }
+        }
+        let out = std::sync::Arc::new(out);
+        self.reached.borrow_mut().insert(key, out.clone());
+        out
+    }
+
     /// Reports each token defined in terms of itself where it is defined,
     /// whether or not a rule uses it (SPEC §5.1, #591).
     pub(super) fn report_cycles(&self, db: &dyn Db) {
@@ -1001,6 +1078,10 @@ impl Tokens {
     /// [`Self::get`], with an unknown token named as `prefix` writes it:
     /// `$` in a stylesheet, `tok.` in content (SPEC §5.4).
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
+        // A token a rule sets for the element's subtree (D-1636-1).
+        if let Some(value) = cx.scope.as_ref().and_then(|scope| scope.get(name)) {
+            return Ok(value.clone());
+        }
         let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
         let Some(def) = self.resolve(scope, name) else {
             // A rule that does not apply leaves the value out quietly: the
@@ -1020,6 +1101,33 @@ impl Tokens {
             return Err(error.into());
         };
         let key = (def.file.clone(), EcoString::from(name));
+        // A definition that uses a token the element's subtree sets is
+        // evaluated again there, quietly: its errors are the definition's,
+        // reported where it is evaluated for the whole build.
+        let scoped = cx.scope.as_ref().filter(|scope| {
+            let reach = self.reach(cx, def, name);
+            scope.keys().any(|set| reach.contains(set))
+        });
+        if let Some(scope) = scoped {
+            if self.active.borrow().contains(&key) {
+                return Err(Fail::Reported);
+            }
+            let decl = def
+                .node
+                .cast::<ast::TokenDecl<'_>>()
+                .expect("a token definition");
+            let inner = Values {
+                file: def.file.clone(),
+                applies: true,
+                sheet: cx.sheet_of(&def.file),
+                scope: Some(scope.clone()),
+                ..cx.clone()
+            };
+            self.active.borrow_mut().push(key);
+            let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
+            self.active.borrow_mut().pop();
+            return result.map_err(|_| Fail::Reported);
+        }
         if let Some(value) = self.values.borrow().get(&key) {
             return value.clone().ok_or(Fail::Reported);
         }
@@ -1044,6 +1152,7 @@ impl Tokens {
             applies: true,
             // The definition's errors name the sheet it is in.
             sheet: cx.sheet_of(&def.file),
+            scope: None,
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
@@ -1097,6 +1206,21 @@ impl Tokens {
             _ => Some(def),
         }
     }
+}
+
+/// The token names a syntax node writes, in order.
+fn token_names(node: &SyntaxNode) -> Vec<EcoString> {
+    fn walk(node: &SyntaxNode, out: &mut Vec<EcoString>) {
+        if let Some(token) = node.cast::<ast::TokenName<'_>>() {
+            out.push(token.get().into());
+        }
+        for child in node.children() {
+            walk(child, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, &mut out);
+    out
 }
 
 /// The name among `names` closest to `name`, if one is close.
@@ -1153,6 +1277,9 @@ pub(super) struct Values<'a> {
     /// stylesheet or one of its render templates, which what is reported
     /// about them names (#386, #777).
     pub(super) sheet: Option<crate::component::ComponentText>,
+    /// The tokens the element's subtree sets, where the values are
+    /// evaluated for one element (D-1636-1).
+    pub(super) scope: Option<std::sync::Arc<TokenScope>>,
 }
 
 impl<'a> Values<'a> {
@@ -1164,7 +1291,36 @@ impl<'a> Values<'a> {
             file,
             applies: true,
             sheet: None,
+            scope: None,
         }
+    }
+
+    /// The same, for an element in a subtree that sets tokens.
+    pub(super) fn in_scope(mut self, scope: Option<std::sync::Arc<TokenScope>>) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// Evaluates a declaration's value without reporting errors: its value
+    /// at an element whose subtree sets tokens it uses, whose errors the
+    /// declaration's evaluation for the whole build reports. `None` after
+    /// an error.
+    pub(super) fn declaration_quietly(&self, decl: ast::Declaration<'_>) -> Option<Declared> {
+        self.items(decl.groups(), decl.to_untyped().span()).ok()
+    }
+
+    /// Evaluates a token definition's value at an element without
+    /// reporting errors, which its evaluation for the whole build reports.
+    pub(super) fn token_value_quietly(&self, decl: ast::TokenDecl<'_>) -> Option<Declared> {
+        self.items([decl.values().collect()].into(), decl.to_untyped().span())
+            .ok()
+    }
+
+    /// Evaluates a token definition's value, reporting errors, at an
+    /// element ([`Self::in_scope`]).
+    pub(super) fn token_value(&self, decl: ast::TokenDecl<'_>) -> Option<Declared> {
+        let result = self.items([decl.values().collect()].into(), decl.to_untyped().span());
+        self.report(result)
     }
 
     /// The same, for the values of a component's default stylesheet or

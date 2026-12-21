@@ -182,6 +182,36 @@ pub struct Cascade {
     /// build's slide masters make, in the order of [`SlideSheet::masters`]
     /// (SPEC §11.3).
     pub(super) slide_placeholders: EcoVec<MasterRules>,
+    /// The tokens each rule sets for the subtree of what it matches, by
+    /// the rule's span (SPEC §5.1, D-1636-1).
+    pub(super) scoped_tokens: Arc<HashMap<Span, EcoVec<ScopedToken>>>,
+    /// The declarations whose values use tokens, by their span: those a
+    /// token set for a subtree may change there ([`TokenUse`]).
+    pub(super) token_uses: Arc<HashMap<Span, TokenUse>>,
+}
+
+/// A token that a rule sets for the subtree of the elements it matches:
+/// `slide.solo { $mode: $mode-solo; }` (SPEC §5.1, D-1636-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct ScopedToken {
+    /// Its name, without the `$`.
+    pub(super) name: EcoString,
+    /// The `TokenDecl` node.
+    pub(super) node: SyntaxNode,
+    /// The stylesheet it is in.
+    pub(super) file: ProjectPath,
+}
+
+/// A declaration whose value uses tokens, which the style walk evaluates
+/// again at an element whose subtree sets one of them (D-1636-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct TokenUse {
+    /// The `Declaration` node.
+    pub(super) node: SyntaxNode,
+    /// The stylesheet it is in.
+    pub(super) file: ProjectPath,
+    /// Whether the rule applies to the build.
+    pub(super) applies: bool,
 }
 
 impl Cascade {
@@ -395,6 +425,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        scoped_tokens: RefCell::default(),
+        token_uses: RefCell::default(),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -437,6 +469,13 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             pending.order,
             rule.span(),
         );
+        if pending.applies {
+            cx.scope_tokens(rule.span(), rule.tokens(), &values);
+        } else {
+            for token in rule.tokens() {
+                values.clone().applying(false).token_value(token);
+            }
+        }
         if pending.applies {
             cx.lint_rule(&compiled);
             rules.extend(compiled.rules);
@@ -624,7 +663,16 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 
     let reported = cx.reported.take();
     let width_reported = cx.width_reported.take();
+    let scoped_tokens = Arc::new(cx.scoped_tokens.take());
+    // Only declarations that a set token can reach are kept.
+    let token_uses = if scoped_tokens.is_empty() {
+        HashMap::new()
+    } else {
+        cx.token_uses.take()
+    };
     Cascade {
+        scoped_tokens,
+        token_uses: Arc::new(token_uses),
         properties,
         rules: rules.into_iter().collect(),
         step_rules: step_rules.into_iter().collect(),
@@ -641,6 +689,11 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         slide_placeholders,
         target_overlays: targeted,
     }
+}
+
+/// Whether a syntax node writes a token.
+fn has_token(node: &SyntaxNode) -> bool {
+    node.cast::<ast::TokenName<'_>>().is_some() || node.children().any(has_token)
 }
 
 /// The name that the rules of a slide master's `title` placeholder have as
@@ -687,6 +740,8 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        scoped_tokens: RefCell::default(),
+        token_uses: RefCell::default(),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -780,6 +835,8 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        scoped_tokens: RefCell::default(),
+        token_uses: RefCell::default(),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -842,6 +899,9 @@ fn sheet_items<'a>(
                     if decl.namespace().is_none() && Properties::is_office(decl.property().get()) {
                         refuse(decl.to_untyped().span(), "an Office property");
                     }
+                }
+                for token in rule.tokens() {
+                    refuse(token.to_untyped().span(), "a token set for a subtree");
                 }
                 let compiled = cx.compile_rule(
                     values,
@@ -1346,6 +1406,12 @@ pub(super) struct Compiler<'a> {
     /// of their own, each with its own compiler, and reports the first of
     /// each across the document.
     pub(super) held: RefCell<Option<Vec<(Once, Diagnostic)>>>,
+    /// The tokens each rule compiled sets for a subtree, by the rule's
+    /// span ([`Cascade::scoped_tokens`]).
+    pub(super) scoped_tokens: RefCell<HashMap<Span, EcoVec<ScopedToken>>>,
+    /// The declarations compiled whose values use tokens
+    /// ([`Cascade::token_uses`]).
+    pub(super) token_uses: RefCell<HashMap<Span, TokenUse>>,
 }
 
 /// What a diagnostic given once per build is given once for.
@@ -1387,6 +1453,48 @@ impl<'a> Compiler<'a> {
             width_reported: RefCell::new(cascade.width_reported.clone()),
             overrides_reported: RefCell::new(BTreeSet::new()),
             held: RefCell::new(None),
+            scoped_tokens: RefCell::default(),
+            token_uses: RefCell::default(),
+        }
+    }
+
+    /// Records the tokens a rule at `span` sets for the subtree of what it
+    /// matches (D-1636-1). A token the build does not define is an error,
+    /// as a use of it is: a rule sets a token's value for a subtree, and
+    /// the stylesheets give its value everywhere else.
+    pub(super) fn scope_tokens<'s>(
+        &self,
+        span: Span,
+        tokens: impl Iterator<Item = ast::TokenDecl<'s>>,
+        values: &Values<'_>,
+    ) {
+        let mut out = EcoVec::new();
+        for token in tokens {
+            if token.to_untyped().diagnosis().errors {
+                continue;
+            }
+            let name: EcoString = token.name().get().into();
+            if !values.tokens.defines(values, &name) {
+                self.report(Diagnostic::error(
+                    token.name().span(),
+                    eco_format!("unknown token `${name}`"),
+                ).with_hint(eco_format!(
+                    "define `${name}` at the top level of a stylesheet: a rule sets its value \
+                     for what it matches, and the definition gives it everywhere else"
+                )));
+                continue;
+            }
+            // Checked once for the whole build, where its errors are
+            // reported; the style walk evaluates it again at each element.
+            values.token_value(token);
+            out.push(ScopedToken {
+                name,
+                node: token.to_untyped().clone(),
+                file: values.file.clone(),
+            });
+        }
+        if !out.is_empty() {
+            self.scoped_tokens.borrow_mut().insert(span, out);
         }
     }
 
@@ -1988,6 +2096,16 @@ impl<'a> Compiler<'a> {
                         ),
                     );
                     continue;
+                }
+                if has_token(decl.to_untyped()) {
+                    self.token_uses.borrow_mut().insert(
+                        span,
+                        TokenUse {
+                            node: decl.to_untyped().clone(),
+                            file: values.file.clone(),
+                            applies: values.applies,
+                        },
+                    );
                 }
                 DeclValue::Value(value)
             };

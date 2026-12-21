@@ -1,0 +1,191 @@
+//! Tokens set for a subtree (SPEC §5.1, D-1636-1): a rule sets a token for
+//! the elements it matches and everything inside them, as CSS custom
+//! properties inherit, so one rule per slide mode recolours every
+//! component inside the slide. A token defined in terms of a set token
+//! follows it there. The Office theme keeps the global value.
+
+use std::io::{Cursor, Read};
+
+use folio::style::{NodeName, Styled, StyledNode};
+use folio::{Name, Target, World};
+use folio_component::{Color, Value};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                        lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                        [variants.notes]\ntargets = [\"pdf\", \"pptx\"]\n";
+
+fn project(sheet: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("styles/main.fsty", sheet).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+fn variant() -> Option<Name> {
+    Name::new("notes")
+}
+
+fn messages(world: &World) -> Vec<String> {
+    folio::compile(world, Target::Pdf, variant().as_ref())
+        .unwrap()
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect()
+}
+
+fn styled(world: &World) -> Styled {
+    let found = messages(world);
+    assert!(found.is_empty(), "{found:?}");
+    folio::styles(world, Target::Pdf, variant().as_ref())
+        .unwrap()
+        .unwrap()
+}
+
+fn is(node: &StyledNode, element: &str) -> bool {
+    matches!(&node.name, NodeName::Element(name) if name.to_string() == element)
+}
+
+/// A property of each node of an element, in document order.
+fn each(styled: &Styled, element: &str, property: &str) -> Vec<Option<Value>> {
+    styled
+        .nodes()
+        .into_iter()
+        .filter(|n| is(n, element))
+        .map(|n| styled.value(n, property).cloned())
+        .collect()
+}
+
+fn rgb(hex: u32) -> Option<Value> {
+    Some(Value::Color(Color::rgba(
+        (hex >> 16) as u8,
+        (hex >> 8) as u8,
+        hex as u8,
+        255,
+    )))
+}
+
+const MODES: &str = "$mode-listen: #2060c0;\n\
+                     $mode-solo: #c03020;\n\
+                     $mode: $mode-listen;\n\
+                     $mode-ink: $mode;\n\
+                     section.solo { $mode: $mode-solo; }\n\
+                     heading { color: $mode; }\n\
+                     strong { color: $mode-ink; }\n";
+
+const TEXT: &str = "= Listen\n\nA *word*.\n\n\
+                    #section(class: \"solo\")[= Solo\n\nA *word*.\n\n== Inside\n\nMore.]\n\n\
+                    = After\n\nA *word*.\n";
+
+#[test]
+fn a_rule_sets_a_token_for_its_subtree() {
+    let world = project(MODES, TEXT);
+    let styled = styled(&world);
+    // The solo section's headings, the nested one too, take its mode; the
+    // headings before and after it take the global one.
+    assert_eq!(
+        each(&styled, "heading", "color"),
+        [rgb(0x2060c0), rgb(0xc03020), rgb(0xc03020), rgb(0x2060c0)]
+    );
+    // A token defined in terms of the set one follows it (D-1636-1).
+    assert_eq!(
+        each(&styled, "strong", "color"),
+        [rgb(0x2060c0), rgb(0xc03020), rgb(0x2060c0)]
+    );
+}
+
+#[test]
+fn a_higher_rule_wins_and_an_inner_one_overrides() {
+    let sheet = format!(
+        "{MODES}$mode-talk: #20a040;\n\
+         section {{ $mode: $mode-talk; }}\n\
+         section.inner {{ $mode: $mode-listen; }}\n"
+    );
+    let text = "#section(class: \"solo\")[= Solo\n\n\
+                #section(class: \"inner\")[= Inner\n\nText.]]\n";
+    let world = project(&sheet, text);
+    let styled = styled(&world);
+    // `section.solo` outranks `section`; the inner section sets its own.
+    assert_eq!(
+        each(&styled, "heading", "color"),
+        [rgb(0xc03020), rgb(0x2060c0)]
+    );
+}
+
+#[test]
+fn a_set_token_takes_the_value_around_it() {
+    // `$gap: $gap * 2` doubles the gap around the element: no cycle.
+    let sheet = "$gap: 4pt;\nsection { $gap: $gap * 2; }\nparagraph { space-before: $gap; }\n";
+    let text = "Out.\n\n#section[= A\n\nOne.\n\n#section[= B\n\nTwo.]]\n";
+    let world = project(sheet, text);
+    let styled = styled(&world);
+    let pt = |v: f64| Some(Value::Length(folio::Abs::pt(v)));
+    assert_eq!(
+        each(&styled, "paragraph", "space-before"),
+        [pt(4.0), pt(8.0), pt(16.0)]
+    );
+}
+
+#[test]
+fn unknown_tokens_and_cycles_are_reported_as_before() {
+    let world = project("section { $nowhere: #ff0000; }\n", "#section[= A]\n");
+    let found = messages(&world);
+    assert!(
+        found.iter().any(|m| m == "unknown token `$nowhere`"),
+        "{found:?}"
+    );
+    let world = project(
+        "$mode: #ff0000;\nsection { $mode: $missing; }\n",
+        "#section[= A]\n",
+    );
+    let found = messages(&world);
+    assert!(
+        found.iter().any(|m| m == "unknown token `$missing`"),
+        "{found:?}"
+    );
+    let world = project(
+        "$a: $b;\n$b: $a;\nsection { $a: #ff0000; }\n",
+        "#section[= A]\n",
+    );
+    let found = messages(&world);
+    assert!(
+        found
+            .iter()
+            .any(|m| m == "token `$a` is defined in terms of itself"),
+        "{found:?}"
+    );
+    // A slide master and a rule in content set none.
+    let world = project(
+        "$mode: #ff0000;\n",
+        "#rule section { $mode: #00ff00; }\n\n#section[= A]\n",
+    );
+    let found = messages(&world);
+    assert!(
+        found
+            .iter()
+            .any(|m| m == "a scoped rule in content cannot set a token"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn the_office_theme_keeps_the_global_value() {
+    let sheet = format!("{MODES}@export theme {{ accent1: $mode; }}\n");
+    let world = project(&sheet, TEXT);
+    let styled = styled(&world);
+    assert_eq!(each(&styled, "heading", "color")[1], rgb(0xc03020));
+    let compiled = folio::compile(&world, Target::Pptx, variant().as_ref()).unwrap();
+    let bytes = compiled.output.expect("a PPTX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut theme = String::new();
+    archive
+        .by_name("ppt/theme/theme1.xml")
+        .unwrap()
+        .read_to_string(&mut theme)
+        .unwrap();
+    let accent = &theme[theme.find("<a:accent1>").expect("an accent1 slot")..];
+    assert!(
+        accent[..accent.find("</a:accent1>").unwrap()].contains("2060C0"),
+        "{accent}"
+    );
+}
