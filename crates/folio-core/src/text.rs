@@ -310,6 +310,32 @@ pub struct TextBlock {
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
     pub backdrop: Option<Arc<TextBackdrop>>,
+    /// For an element set at the start of the paragraph that follows it
+    /// (`display: run-in`, SPEC §7.2), where its text stands: its block
+    /// holds no paragraph of its own. `None` for any other block.
+    pub run_in: Option<RunInText>,
+}
+
+/// Where the text of a run-in element stands (SPEC §7.2).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct RunInText {
+    /// The paragraph it starts, as an index into [`Text::paragraphs`].
+    pub paragraph: usize,
+    /// The bytes of the paragraph's text that are the element's: its
+    /// marker and its content, without the separator after them.
+    pub range: Range<usize>,
+}
+
+/// The part of a paragraph that a run-in element takes (SPEC §7.2).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextRunIn {
+    /// The bytes of the paragraph's text it takes, its separator among
+    /// them.
+    pub range: Range<usize>,
+    /// Where its separator starts, the end of its own text.
+    pub separator: usize,
+    /// The element instance.
+    pub location: Location,
 }
 
 /// What a block is in a table (SPEC §7.4).
@@ -388,6 +414,10 @@ pub struct TextParagraph {
     /// a background, a border or padding around their text, outer boxes
     /// before the boxes inside them.
     pub boxes: EcoVec<TextBox>,
+    /// The run-in elements it starts with (`display: run-in`, SPEC §7.2),
+    /// in order: at the start of its text, but for the markers of the
+    /// elements around it.
+    pub run_ins: EcoVec<TextRunIn>,
 }
 
 /// The box of an inline element (SPEC §7.2): the bytes of its paragraph's
@@ -556,6 +586,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             notes: p.notes.clone(),
             trailer: p.trailer,
             boxes: p.boxes.clone(),
+            run_ins: p.run_ins.clone(),
         })
         .collect();
     Some(Text {
@@ -612,6 +643,8 @@ pub struct CollectedParagraph {
     pub trailer: Option<usize>,
     /// As [`TextParagraph::boxes`].
     pub boxes: EcoVec<TextBox>,
+    /// As [`TextParagraph::run_ins`].
+    pub run_ins: EcoVec<TextRunIn>,
     /// Where each `#pause` in it stands in its text, with the pause's
     /// instance (SPEC §10.1): a pause shows nothing, so the targets that
     /// show steps by hiding the text after it (PPTX's split slides) find
@@ -709,6 +742,7 @@ fn collector<'a>(
         measured: Vec::new(),
         pictures: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
+        run_ins: Vec::new(),
         animations: &styled.frames,
         states: None,
         in_state: false,
@@ -770,6 +804,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             notes: p.notes,
             trailer: p.trailer,
             boxes: p.boxes,
+            run_ins: p.run_ins,
         })
         .collect();
     Some(Text {
@@ -880,6 +915,9 @@ struct Collector<'a> {
     /// visits, by span, and the primitives drawn from one of them, which
     /// take its style where they stand outside it (SPEC §3.2, #1255).
     drawn_from: draw::DrawnFrom,
+    /// The run-in elements whose blocks are collected, waiting for the
+    /// paragraph that follows them, whose text they start (SPEC §7.2).
+    run_ins: Vec<(Element, StyledNode)>,
 }
 
 /// An element anchored in a paragraph whose content is blocks, and for a
@@ -992,6 +1030,7 @@ impl Collector<'_> {
             float,
             margin,
             backdrop: None,
+            run_in: None,
         });
     }
 
@@ -1206,6 +1245,7 @@ impl Collector<'_> {
                 float: false,
                 margin: false,
                 backdrop: None,
+                run_in: None,
             });
             self.pieces(element, node, &header.items, &header.style);
             self.close();
@@ -1572,6 +1612,7 @@ impl Collector<'_> {
             float: false,
             margin: false,
             backdrop: None,
+            run_in: None,
         });
         self.pieces(element, node, &block.children, &block.style);
         self.close();
@@ -1852,13 +1893,20 @@ impl Collector<'_> {
             self.content(content, style, element, kids);
             new_paragraph(self, at)
         } else {
-            let elements: Vec<&Element> = content_elements(content).collect();
+            let elements: Vec<(&Element, &StyledNode)> = content_elements(content)
+                .filter_map(|element| Some((element, kids.element(element)?)))
+                .collect();
+            let runs_in: Vec<bool> = (0..elements.len())
+                .map(|i| self.runs_in(&elements, i))
+                .collect();
             // A body that starts with another block takes the trailer in a
             // paragraph of its own before it, collected first so that
             // paragraphs keep document order.
             if elements
-                .first()
-                .is_some_and(|first| !is_builtin(&first.name, "paragraph"))
+                .iter()
+                .zip(&runs_in)
+                .find(|(_, runs_in)| !**runs_in)
+                .is_some_and(|((first, _), _)| !is_builtin(&first.name, "paragraph"))
             {
                 self.set_trailer(None, element, node, &trailer);
                 self.content(content, style, element, kids);
@@ -1866,10 +1914,11 @@ impl Collector<'_> {
             }
             let mut host = None;
             let mut leading = true;
-            for child in elements {
-                let Some(child_node) = kids.element(child) else {
+            for ((child, child_node), runs_in) in elements.into_iter().zip(runs_in) {
+                if runs_in {
+                    self.run_in(child, child_node);
                     continue;
-                };
+                }
                 let before = self.blocks.last().map_or(0, |b| b.children.len());
                 self.element(child, child_node);
                 if !leading {
@@ -2051,14 +2100,25 @@ impl Collector<'_> {
         kids: &mut StyledChildren<'a>,
     ) {
         if !is_inline(content) {
-            for element in content_elements(content) {
-                if let Some(node) = kids.element(element) {
+            let elements: Vec<(&Element, &StyledNode)> = content_elements(content)
+                .filter_map(|element| Some((element, kids.element(element)?)))
+                .collect();
+            for (i, (element, node)) in elements.iter().enumerate() {
+                if self.runs_in(&elements, i) {
+                    self.run_in(element, node);
+                } else {
                     self.element(element, node);
                 }
             }
             return;
         }
+        let run_ins = std::mem::take(&mut self.run_ins);
         let mut builder = self.builder();
+        let mut ahead = Vec::new();
+        let taken: EcoVec<TextRunIn> = run_ins
+            .iter()
+            .filter_map(|(element, node)| self.run_in_text(element, node, &mut builder, &mut ahead))
+            .collect();
         let mut anchored = Vec::new();
         self.inline(
             content,
@@ -2068,13 +2128,169 @@ impl Collector<'_> {
             &mut builder,
             &mut anchored,
         );
+        let index = self.pending.len();
         self.finish(builder, style, owner);
-        for (element, node, note) in anchored {
+        self.set_run_ins(index, taken);
+        for (element, node, note) in ahead.into_iter().chain(anchored) {
             match note {
                 Some(index) => self.note(element, node, index),
                 None => self.element(element, node),
             }
         }
+    }
+
+    /// Whether element `i` of the blocks `elements` is set at the start of
+    /// the paragraph that follows it (`display: run-in`, SPEC §7.2,
+    /// D-1643-1): it holds one paragraph's text, and what follows it, past
+    /// other run-in elements, is a paragraph. Warns of one that is not,
+    /// which is set as a block.
+    fn runs_in(&mut self, elements: &[(&Element, &StyledNode)], i: usize) -> bool {
+        let (element, node) = elements[i];
+        if !self.asks_run_in(node) {
+            return false;
+        }
+        let next = elements[i + 1..]
+            .iter()
+            .find(|(e, n)| !(self.asks_run_in(n) && self.one_line(e, n)));
+        let hint = if !self.one_line(element, node) {
+            "only a heading or another block whose content is text in one paragraph can run in"
+        } else if next.is_some_and(|(e, n)| {
+            is_builtin(&e.name, "paragraph") && n.template.is_none() && self.one_line(e, n)
+        }) {
+            return true;
+        } else {
+            "write the paragraph it starts right after it, or leave out `display: run-in` for it"
+        };
+        self.report_once(
+            eco_format!("run-in:{:?}", element.location),
+            Diagnostic::warning(
+                element.span,
+                "this element cannot run in to a paragraph, so it is set as a block of its own",
+            )
+            .with_hint(hint),
+        );
+        false
+    }
+
+    /// Whether a style says `display: run-in`.
+    fn asks_run_in(&self, node: &StyledNode) -> bool {
+        matches!(
+            node.style.value(self.props, builtin_id!("display")),
+            Some(Value::Keyword(k)) if k.as_str() == "run-in"
+        )
+    }
+
+    /// Whether an element is a block that shows one paragraph's text: its
+    /// body, or what its template makes of it.
+    fn one_line(&self, element: &Element, node: &StyledNode) -> bool {
+        element.kind == ElementKind::Block
+            && !is_builtin(&element.name, "raw")
+            && !self.is_generated(&element.name)
+            && !self.spaces.keys().any(|(at, _)| *at == element.location)
+            && matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+            && (node.template.is_some()
+                || !element
+                    .fields
+                    .iter()
+                    .any(|(key, v)| key != BODY && matches!(v, eval::Value::Content(_))))
+    }
+
+    /// Collects the block of a run-in element, which holds nothing: its
+    /// text waits for the paragraph after it ([`Self::run_in_text`]).
+    fn run_in(&mut self, element: &Element, node: &StyledNode) {
+        self.open(&node.style, element, None);
+        self.close();
+        self.run_ins.push((element.clone(), node.clone()));
+    }
+
+    /// Adds the text of a run-in element to the paragraph it starts (SPEC
+    /// §7.2): its marker, its content in its own style, and its separator.
+    /// `None` for one that shows nothing.
+    fn run_in_text<'a>(
+        &mut self,
+        element: &'a Element,
+        node: &'a StyledNode,
+        out: &mut Builder,
+        anchored: &mut Vec<Anchored<'a>>,
+    ) -> Option<TextRunIn> {
+        let style = &node.style;
+        let owner = self.own(element);
+        let outer = std::mem::replace(&mut out.within, element.location);
+        let start = out.text.len();
+        // An element shown with a template has no marker (SPEC §5.3).
+        if node.template.is_none()
+            && let Some(marker) = self.resolution.marker(element.location)
+            && marker.part.is_none()
+        {
+            out.push_part(&marker.text, style, element.span, TextSource::WHOLE, false);
+        }
+        let mut shown = false;
+        if let Some(expansion) = &node.template {
+            let placed = std::mem::take(&mut self.placed);
+            if let Some(header) = &expansion.header {
+                self.inline_pieces(element, node, &header.items, out, anchored);
+            }
+            if let Some(body) = &expansion.body {
+                self.inline_pieces(element, node, body, out, anchored);
+                shown = true;
+            }
+            self.placed = placed;
+        }
+        if !shown && let Some(eval::Value::Content(content)) = element.field(BODY) {
+            let mut kids = StyledChildren::new(node);
+            self.inline(content, style, element.span, &mut kids, out, anchored);
+        }
+        // A closing quotation mark takes its form here, not from the
+        // separator.
+        out.flush_quote(None);
+        out.trim_space();
+        let separator = out.text.len();
+        let taken = (separator > start).then(|| {
+            if crate::layout::draws_box(style, self.props) {
+                out.boxes.push(TextBox {
+                    range: start..separator,
+                    span: element.span,
+                    location: element.location,
+                    style: style.clone(),
+                });
+            }
+            if let Some(Value::Str(text)) = style.value(self.props, builtin_id!("run-in-separator"))
+            {
+                out.push_part(text, style, element.span, TextSource::WHOLE, false);
+            }
+            TextRunIn {
+                range: start..out.text.len(),
+                separator,
+                location: element.location,
+            }
+        });
+        out.within = outer;
+        self.owner = owner;
+        taken
+    }
+
+    /// Records the run-in elements that paragraph `index` starts with, in
+    /// it and in their blocks, the last that the open blocks hold.
+    fn set_run_ins(&mut self, index: usize, taken: EcoVec<TextRunIn>) {
+        if taken.is_empty() || index >= self.pending.len() {
+            return;
+        }
+        for run_in in &taken {
+            let block = self.blocks.iter_mut().rev().find_map(|block| {
+                let children = block.children.make_mut();
+                children.iter_mut().rev().find_map(|child| match child {
+                    TextFlow::Block(b) if b.location == run_in.location => Some(b),
+                    _ => None,
+                })
+            });
+            if let Some(block) = block {
+                block.run_in = Some(RunInText {
+                    paragraph: index,
+                    range: run_in.range.start..run_in.separator,
+                });
+            }
+        }
+        self.pending[index].run_ins = taken;
     }
 
     /// Collects the blocks of footnote `index` into a tree of their own,
@@ -2994,6 +3210,7 @@ impl Collector<'_> {
             trailer: None,
             pauses: builder.pauses.into_iter().collect(),
             boxes,
+            run_ins: EcoVec::new(),
         });
     }
 

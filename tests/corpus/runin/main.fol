@@ -1,0 +1,50 @@
+#doc(title: [Forces and motion], subject: "Topic notes with run-in headings")
+
+#element idea() {
+  kind: block
+  body: inline
+}
+
+#outline(heading)
+
+= Newton's laws <laws>
+
+== The first law
+
+=== Inertia <inertia>
+
+A body stays at rest, or keeps moving at a constant velocity, unless a resultant force acts on it.#sidenote[Friction hides this in everyday life.] The heavier the body, the harder it is to change how it moves.
+
+=== Equilibrium, where $sum F = 0$
+
+The forces on a body in equilibrium add up to zero. It may be at rest or moving at a constant velocity, so equilibrium does not mean rest.
+
+#idea[Terminal velocity]
+
+A falling body speeds up until the drag on it is as large as its weight. From then on its velocity is constant, though it is still falling.
+
+== The second law
+
+=== Resultant force <resultant>
+
+The rate of change of momentum of a body is proportional to the resultant force on it and has the same direction.
+
+==== A run-in heading that is long enough to break over the end of the first line it is set on
+
+The paragraph goes on right after it.
+
+- #idea[In a list]
+
+  The item's bullet comes first, then the title, then the text of the item.
+
+=== Units
+
+- A list cannot start with a heading, so this one is a block of its own.
+
+==== Two in one paragraph
+
+#idea[Both run in]
+
+The heading comes first, then the idea.
+
+As @inertia says, a body at rest stays at rest; @resultant gives the force that changes that.

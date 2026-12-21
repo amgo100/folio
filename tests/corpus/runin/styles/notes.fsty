@@ -1,0 +1,45 @@
+$accent: #a4562a;
+
+page {
+  page-size: A5;
+  margin-top: 16mm;
+  margin-bottom: 18mm;
+  margin-inner: 14mm;
+  margin-outer: 46mm;
+  margin-column: outer, width 28mm, gap 5mm;
+}
+
+page footer { content: last-mark(heading) "  ·  " page-number(); font-size: 8pt; align: center; }
+
+doc { font: "Source Serif 4"; font-size: 10pt; }
+
+heading[level=1] { numbering: "1."; }
+
+heading[level=3] {
+  display: run-in;
+  run-in-separator: ". ";
+  numbering: "1.1";
+  font-size: 1em;
+  font-weight: 700;
+  color: $accent;
+  space-before: 9pt;
+}
+
+heading[level=4] {
+  display: run-in;
+  font-size: 1em;
+  font-style: italic;
+  font-weight: normal;
+}
+
+idea {
+  display: run-in;
+  font-weight: 700;
+  space-before: 9pt;
+}
+
+render idea { body: shape(circle((0, 0), 0.24), class: "disc") " " slot(); }
+
+idea shape.disc { fill: $accent; stroke: none; }
+
+sidenote { font-size: 8pt; }

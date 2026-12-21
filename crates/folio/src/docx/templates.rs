@@ -236,7 +236,13 @@ fn inline_items(
 /// and a body. Returns whether it wrote the block; the caller writes it as
 /// any other block otherwise, its template's grids and rules through
 /// [`part`].
+///
+/// A run-in element is text of the paragraph it starts (SPEC §7.2), which
+/// shows it.
 pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> Option<Exported> {
+    if block.run_in.is_some() {
+        return None;
+    }
     let class = match cx.mapping(&block.location) {
         Some(Mapping::Template(class)) => Some(class),
         // An element the core defines, which has no mapping: its
