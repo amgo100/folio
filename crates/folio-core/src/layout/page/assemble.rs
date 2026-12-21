@@ -546,14 +546,19 @@ pub(super) fn lay_with(
     // parts laid but not yet drawn.
     let mut band_top: Option<Abs> = None;
     let mut waiting: Vec<usize> = Vec::new();
+    let mut top_of_read = y;
     for k in 0..end {
         let leaf = &run.leaves[k];
         // A leaf snapped to the baseline grid stands lower (SPEC §7.3).
         y += leaf.shift;
+        if run.is_main() {
+            beside(run, k, y, false, asm);
+        }
         if let Some(piece) = &leaf.piece {
             // A read of a band is drawn once its last part on the page is
             // reached, and what its parts anchor follows it.
             let top = *band_top.get_or_insert(y);
+            top_of_read = top;
             let ends = k + 1 == end
                 || run.leaves[k + 1]
                     .piece
@@ -683,6 +688,10 @@ pub(super) fn lay_with(
                 None => asm.baseline(y + object.size.height),
             }
         }
+        if run.is_main() {
+            let y = if leaf.piece.is_some() { top_of_read } else { y };
+            beside(run, k, y, true, asm);
+        }
         after(k, asm);
         y += leaf.height();
         if k + 1 < end {
@@ -693,6 +702,50 @@ pub(super) fn lay_with(
     let base = y;
     y += walk(end, end_walk, base, asm);
     y
+}
+
+/// Records the blocks that stand in the margin beside leaf `k` of `run`,
+/// whose top, or that of its read of a band, is at `y` (SPEC §7.6): those
+/// written before its flow's leaf where it starts it, or, for those
+/// `after`, those that end their parent's content after it where it ends
+/// it.
+fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
+    let leaf = &run.leaves[k];
+    let items = &run.flow.items;
+    let written = if after {
+        let ends = match run.leaves.get(k + 1) {
+            Some(next) => next.item != leaf.item,
+            None => leaf.item + 1 == items.len() && !run.broken(),
+        };
+        if !ends {
+            return;
+        }
+        items
+            .get(leaf.item + 1)
+            .map_or(&run.flow.beside, |next| &next.beside)
+    } else {
+        let starts = match (&leaf.line, &leaf.piece, &leaf.container) {
+            (Some((_, line)), ..) => *line == 0,
+            (_, Some(piece), _) => piece.fresh && piece.read == k,
+            (.., Some(laid)) => laid.from == State::START,
+            _ => true,
+        };
+        if !starts {
+            return;
+        }
+        &items[leaf.item].beside
+    };
+    for b in written.iter().filter(|b| b.after == after) {
+        let line = leaf
+            .line
+            .as_ref()
+            .filter(|_| b.note.margin.is_some_and(|m| !m.by_top));
+        let at = match line {
+            Some((paragraph, line)) => y + paragraph.layout.lines[*line].ascent,
+            None => y,
+        };
+        asm.margin.push((b.note.clone(), at));
+    }
 }
 
 /// Draws the cells of a read of a band through `piece`, its last part on

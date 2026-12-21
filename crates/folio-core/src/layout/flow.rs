@@ -137,6 +137,7 @@ pub(super) fn slots_with(
         widths: Vec<(usize, Abs)>,
         measurer: Option<&'m mut Measurer<'p>>,
         grids: Vec<GridLayout>,
+        width: Abs,
     }
     fn walk(block: &TextBlock, boxed: &BlockBox, w: &mut Walk<'_, '_, '_>) {
         let (offset, width) = boxed.content();
@@ -174,6 +175,12 @@ pub(super) fn slots_with(
                         *slot = LineSlot { offset, width };
                     }
                 }
+                // A block in the margin is laid out apart, as wide as the
+                // body until its column's width is known (SPEC §7.6).
+                TextFlow::Block(b) if b.margin => {
+                    let note = BlockBox::of(&b.style, w.props, b.span, Abs::zero(), w.width);
+                    walk(b, &note, w);
+                }
                 TextFlow::Block(b) => {
                     let child = child_box(boxed, b, w.props, w.pictures, |b, available| {
                         w.measurer
@@ -188,6 +195,7 @@ pub(super) fn slots_with(
     let mut w = Walk {
         measurer,
         grids: Vec::new(),
+        width,
         props,
         pictures,
         displays: maths
@@ -342,6 +350,10 @@ pub(super) struct Note {
 /// error (D-81-1).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) struct MarginRules {
+    /// Whether its top is level with the top of what it stands beside,
+    /// rather than its first baseline with the baseline there
+    /// ([`Beside`]).
+    pub by_top: bool,
     pub max_raise: Abs,
     pub min_width: Abs,
     /// Whether it is a margin figure, which is an error where it is
@@ -1080,6 +1092,9 @@ pub(super) struct Item {
     /// The floats anchored before it, which left the flow there (SPEC
     /// §7.5), in order.
     pub floats: EcoVec<Arc<Float>>,
+    /// The blocks written before it that stand in the margin (SPEC §7.6),
+    /// in order, each with the line it is level with.
+    pub beside: EcoVec<Beside>,
     /// Whether it is set below the `wrap` floats it meets rather than
     /// beside them (SPEC §7.7).
     pub clears: bool,
@@ -1177,6 +1192,58 @@ pub(super) struct Flow {
     pub marks: Vec<(usize, Mark)>,
     /// The floats anchored after the last leaf (SPEC §7.5).
     pub floats: EcoVec<Arc<Float>>,
+    /// The blocks written after the last leaf that stand in the margin
+    /// ([`Item::beside`]), level with it.
+    pub beside: EcoVec<Beside>,
+}
+
+/// A block that stands in the margin beside the flow it is written in
+/// (`placement: margin`, SPEC §7.6), between two leaves.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Beside {
+    /// Its content, set as a margin note's.
+    pub note: Arc<Note>,
+    /// Whether it ends its parent's content, and so is level with the last
+    /// line of the leaf before it rather than the first line after it.
+    pub after: bool,
+}
+
+impl Beside {
+    /// Sets how it stands level with the leaf beside it, whose line there
+    /// is of text alone where `plain`: by their baselines where both start
+    /// with text, else by their tops, as a picture's baseline is its foot.
+    fn level(&mut self, plain: bool) {
+        let text = self
+            .note
+            .flow
+            .items
+            .first()
+            .is_some_and(|item| plain_line(&item.leaf, false));
+        if (plain && text) || self.note.margin.is_none_or(|m| m.by_top) {
+            return;
+        }
+        let mut note = (*self.note).clone();
+        if let Some(rules) = &mut note.margin {
+            rules.by_top = true;
+        }
+        self.note = Arc::new(note);
+    }
+}
+
+/// Whether the first line of `leaf`, or its last where `last`, is a line
+/// of a paragraph that holds no picture or drawing.
+fn plain_line(leaf: &Leaf, last: bool) -> bool {
+    let Leaf::Paragraph(info) = leaf else {
+        return false;
+    };
+    let lines = &info.layout.lines;
+    let line = if last { lines.last() } else { lines.first() };
+    line.is_some_and(|line| {
+        !info
+            .objects
+            .iter()
+            .any(|o| (o.image.is_some() || o.drawing) && line.range.contains(&o.at))
+    })
 }
 
 impl Flow {
@@ -1274,6 +1341,7 @@ impl Flow {
             columns: false,
             masters: &masters,
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
         };
@@ -2229,6 +2297,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 stack: EcoVec::new(),
                 inside: Boundary::default(),
                 floats: EcoVec::new(),
+                beside: EcoVec::new(),
                 clears: false,
                 blank: None,
             }
@@ -2246,6 +2315,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
         spaces: EcoVec::new(),
         marks: Vec::new(),
         floats: EcoVec::new(),
+        beside: EcoVec::new(),
     }
 }
 
@@ -2441,6 +2511,9 @@ struct Builder<'a> {
     /// The floats that left the flow since the last leaf, anchored before
     /// the next ([`Item::floats`], [`Flow::floats`]).
     anchored: EcoVec<Arc<Float>>,
+    /// The blocks in the margin written since the last leaf
+    /// ([`Item::beside`], [`Flow::beside`]).
+    beside: EcoVec<Beside>,
     /// For each block open, whether the leaves in it clear `wrap` floats
     /// (SPEC §7.7): `Some(true)` for a heading, code, a table, display
     /// maths or a layout container with `wrap-clear: block`, `Some(false)`
@@ -2493,6 +2566,7 @@ pub(super) struct Segment {
     pending: Vec<Event>,
     prev: Option<Leaf>,
     anchored: EcoVec<Arc<Float>>,
+    beside: EcoVec<Beside>,
 }
 
 impl PartialEq for Segment {
@@ -2520,6 +2594,7 @@ struct SegmentKey {
     prev: Option<Leaf>,
     last: Option<EcoVec<(Arc<BlockBox>, Location)>>,
     anchored: EcoVec<Arc<Float>>,
+    beside: EcoVec<Beside>,
     paragraphs: Vec<(usize, Arc<ParagraphLayout>, LineSlot, TextParagraph)>,
     /// The inline formulas and images of those paragraphs, laid out.
     objects: Vec<Option<LaidObject>>,
@@ -2548,6 +2623,7 @@ impl SegmentKey {
         self.pending.len().hash(&mut hasher);
         self.prev.as_ref().map(Leaf::fingerprint).hash(&mut hasher);
         self.anchored.len().hash(&mut hasher);
+        self.beside.len().hash(&mut hasher);
         for (i, layout, slot, paragraph) in &self.paragraphs {
             i.hash(&mut hasher);
             (Arc::as_ptr(layout) as usize).hash(&mut hasher);
@@ -2746,6 +2822,7 @@ impl Builder<'_> {
             self.pending = segment.pending.clone();
             self.prev = segment.prev.clone();
             self.anchored = segment.anchored.clone();
+            self.beside = segment.beside.clone();
             return;
         }
         let base = self.items.len();
@@ -2776,6 +2853,7 @@ impl Builder<'_> {
             pending: self.pending.clone(),
             prev: self.prev.clone(),
             anchored: self.anchored.clone(),
+            beside: self.beside.clone(),
         };
         self.shared.keep_segment(segment, self.now);
     }
@@ -2798,6 +2876,7 @@ impl Builder<'_> {
             prev: self.prev.clone(),
             last: self.items.last().map(|item| item.stack.clone()),
             anchored: self.anchored.clone(),
+            beside: self.beside.clone(),
             paragraphs: reads
                 .paragraphs
                 .iter()
@@ -2937,6 +3016,7 @@ impl Builder<'_> {
             spaces: EcoVec::new(),
             marks: self.marks,
             floats: std::mem::take(&mut self.anchored),
+            beside: std::mem::take(&mut self.beside),
         };
         // Inner blocks first, so that an outer block measures the inner
         // ones grown.
@@ -3022,6 +3102,7 @@ impl Builder<'_> {
             columns: false,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
         };
@@ -3038,9 +3119,10 @@ impl Builder<'_> {
             (mark, _) => mark,
         };
         // A declared note is set as a sidenote is (#1334).
-        let figure =
-            block.element.namespace.is_none() && block.element.name.as_str() == "marginfigure";
+        let figure = block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
         let margin = block.margin.then(|| MarginRules {
+            by_top: false,
             figure,
             // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
             max_raise: match block
@@ -3093,6 +3175,7 @@ impl Builder<'_> {
         let mut place = match value("placement") {
             None | Some(Value::Auto) => FloatPlace::Auto,
             Some(Value::Keyword(k)) => match k.as_str() {
+                "float" => FloatPlace::Auto,
                 "top" => FloatPlace::Top,
                 "bottom" => FloatPlace::Bottom,
                 "page" => FloatPlace::Page,
@@ -3183,6 +3266,7 @@ impl Builder<'_> {
             columns: false,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
         };
@@ -3265,6 +3349,13 @@ impl Builder<'_> {
             }
             _ => boxed,
         };
+        // A block in the margin leaves the flow where it is written. The
+        // blocks of a note are the note's own.
+        if block.margin && !self.in_note {
+            let note = self.note(block, None);
+            self.beside.push(Beside { note, after: false });
+            return;
+        }
         if let Some(float) = self.float(block, &boxed) {
             self.pending.push(Event::Float(self.anchored.len()));
             self.anchored.push(float);
@@ -3383,6 +3474,9 @@ impl Builder<'_> {
             self.rules(block, &boxed, rules);
         }
         let min_height = boxed.min_height.min(self.room(None));
+        if self.items.len() > before {
+            self.end_beside();
+        }
         if self.items.len() == before {
             let size = self.sizes.block.and_then(|f| f(block));
             let leaf = match size {
@@ -3654,6 +3748,7 @@ impl Builder<'_> {
             columns: self.columns,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
         };
@@ -3686,6 +3781,7 @@ impl Builder<'_> {
             spaces: EcoVec::new(),
             marks: builder.marks,
             floats: EcoVec::new(),
+            beside: EcoVec::new(),
         };
         for fill in &builder.fills {
             flow.fill(fill);
@@ -3707,7 +3803,7 @@ impl Builder<'_> {
         for child in children {
             let TextFlow::Block(b) = child else { continue };
             // A float that leaves the flow adds no leaf to it.
-            if b.float && self.floats {
+            if (b.float && self.floats) || b.margin {
                 continue;
             }
             let boxed = BlockBox::of(&b.style, self.props, b.span, Abs::zero(), Abs::zero());
@@ -3812,6 +3908,7 @@ impl Builder<'_> {
             columns: true,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
         };
@@ -3856,6 +3953,7 @@ impl Builder<'_> {
         if builder.items.is_empty() {
             builder.leaf(Leaf::Empty, Origin::Empty);
         }
+        builder.end_beside();
         builder.stack.pop();
         builder.pending.push(Event::Close(content));
         let end = builder.boundary(None);
@@ -3873,6 +3971,7 @@ impl Builder<'_> {
             spaces: EcoVec::new(),
             marks: Vec::new(),
             floats: std::mem::take(&mut builder.anchored),
+            beside: std::mem::take(&mut builder.beside),
         };
         // The child flow's marks stay in it: a page sets those of the child
         // leaves it sets (SPEC §7.8, #1120).
@@ -4254,6 +4353,7 @@ impl Builder<'_> {
             columns: self.columns,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
         };
@@ -4573,6 +4673,19 @@ impl Builder<'_> {
         Some(info)
     }
 
+    /// Has the blocks in the margin that end their parent's content stand
+    /// beside the leaf before them.
+    fn end_beside(&mut self) {
+        if self.beside.iter().all(|b| b.after) {
+            return;
+        }
+        let plain = self.prev.as_ref().is_some_and(|l| plain_line(l, true));
+        for beside in self.beside.make_mut().iter_mut().filter(|b| !b.after) {
+            beside.level(plain);
+            beside.after = true;
+        }
+    }
+
     fn leaf(&mut self, leaf: Leaf, origin: Origin) {
         let before = self.boundary(Some(&leaf));
         let mut inside = Boundary::default();
@@ -4590,12 +4703,20 @@ impl Builder<'_> {
             Leaf::Empty => false,
             _ => named != Some(false),
         };
+        let mut beside = std::mem::take(&mut self.beside);
+        if beside.iter().any(|b| !b.after) {
+            let plain = plain_line(&leaf, false);
+            for b in beside.make_mut().iter_mut().filter(|b| !b.after) {
+                b.level(plain);
+            }
+        }
         self.items.push(Item {
             before,
             leaf: leaf.clone(),
             stack: self.stack.clone(),
             inside,
             floats: std::mem::take(&mut self.anchored),
+            beside,
             clears,
             blank: None,
         });
@@ -4777,10 +4898,11 @@ fn holds_container(flow: &Flow) -> bool {
     })
 }
 
-/// Moves the notes anchored in `flow`, through the cells of its grids, to
+/// Moves the notes anchored in `flow` or beside its leaves, through the cells of its grids, to
 /// `out` in the order of their anchors, so that the flow anchors none.
 fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
     for item in &mut flow.items {
+        out.extend(std::mem::take(&mut item.beside).into_iter().map(|b| b.note));
         match &mut item.leaf {
             Leaf::Paragraph(p) if !p.notes.is_empty() => {
                 out.extend(p.notes.iter().map(|a| a.note.clone()));
@@ -4814,6 +4936,7 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
             _ => {}
         }
     }
+    out.extend(std::mem::take(&mut flow.beside).into_iter().map(|b| b.note));
 }
 
 /// Adds the cost of a break inside block `b` to `out`.
