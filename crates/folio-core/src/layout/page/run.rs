@@ -513,7 +513,8 @@ impl<'a> Run<'a> {
         };
         let reach = self.reach(k);
         let page = self.page;
-        let width = (leaf.width + (page.width - page.body) + reach.total()).max(Abs::zero());
+        // As wide as its innermost block's content on the page (#1649).
+        let width = (leaf.width + self.placing(k, reach).dw()).max(Abs::zero());
         // The leaves of cells and notes are read whole, with no space left
         // to measure: a container there has the height of its content as
         // one column, and is set as one column if it breaks in it.
@@ -1034,14 +1035,15 @@ impl<'a> Run<'a> {
                 } else if leaf.item == from.item && from.line > 0 {
                     from.width
                 } else {
-                    // The paragraph keeps its extent on the next page.
+                    // The paragraph keeps its extent, and the width its
+                    // block has on this page, on the next (#1649).
                     let stack = self.flow.items[leaf.item].stack.iter().map(|(b, _)| b);
                     let reach = if self.main {
                         self.page.reach(stack).0
                     } else {
                         Reach::default()
                     };
-                    self.page.width + reach.total()
+                    self.page.body + self.placing(leaf.item, reach).dw()
                 };
                 // A paragraph wrapped around a float keeps the breaks of its
                 // lines in their slots (SPEC §7.7).
@@ -1107,6 +1109,18 @@ impl<'a> Run<'a> {
         reach
     }
 
+    /// How the page places the content of the innermost block of leaf `k`
+    /// of the flow against where the flow put it, its blocks reaching
+    /// `reach` into the margin column: moved and widened with the region
+    /// and the margin column, and placed again where `width` sizes it
+    /// (#1649).
+    fn placing(&self, k: usize, reach: Reach) -> Placing {
+        let page = self.page;
+        let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
+        let stack = self.flow.items[k].stack.iter().map(|(b, _)| b);
+        Placing::of(stack, page.width - page.body, reach, covers).1
+    }
+
     /// Adds the leaves of leaf `k` of the flow, from line `from` of its
     /// paragraph broken in a region `width` wide: the page's width, or for
     /// a paragraph that continues from the page before, the width it was
@@ -1115,22 +1129,13 @@ impl<'a> Run<'a> {
         let reach = self.reach(k);
         let page = self.page;
         let item = &self.flow.items[k];
-        // Its innermost block as the page places it: moved and widened
-        // with the region and the margin column, and placed again where
-        // `width` sizes it (#1649).
-        let at = if reach.is_zero() && page.width == page.body {
-            None
+        let at = self.placing(k, reach);
+        let width = if from == 0 {
+            page.body + at.dw()
         } else {
-            let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
-            let stack = item.stack.iter().map(|(b, _)| b);
-            let (_, at) = Placing::of(stack, page.width - page.body, reach, covers);
-            Some(at)
+            width
         };
-        let shift = at.map_or(Abs::zero(), Placing::dx);
-        let width = match at {
-            Some(at) if from == 0 => page.body + at.dw(),
-            _ => width,
-        };
+        let shift = at.dx();
         let empty = |before: &Boundary| Placed {
             before: before.clone(),
             item: k,

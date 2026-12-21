@@ -285,22 +285,32 @@ fn a_fitted_block_in_a_column_is_sized_and_placed_in_its_column() {
 /// The glyph runs on a page: where each starts and how wide it is, in page
 /// coordinates.
 fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Abs, Abs)>) {
+    for (x, _, width) in placed_runs(fragment, at) {
+        out.push((x, width));
+    }
+}
+
+/// The glyph runs on a page: where each starts, its baseline and how wide
+/// it is, in page coordinates.
+fn placed_runs(fragment: &Fragment, at: Point) -> Vec<(Abs, Abs, Abs)> {
+    let mut out = Vec::new();
     for (pos, item) in &fragment.items {
         let here = Point::new(at.x + pos.x, at.y + pos.y);
         match item {
-            FragmentItem::Group(group) => runs(group, here, out),
-            FragmentItem::Text(run) => {
-                out.push((here.x, run.width()));
-            }
+            FragmentItem::Group(group) => out.extend(placed_runs(group, here)),
+            FragmentItem::Text(run) => out.push((here.x, here.y, run.width())),
             _ => {}
         }
     }
+    out
 }
 
 #[test]
 fn a_sized_block_in_a_column_breaks_its_lines_at_its_own_width() {
     let style = format!("{COLUMNS}chip {{ width: 50%; align: end; }}\n");
-    let words = "momentum is conserved in every collision ".repeat(3);
+    // Long enough to continue in the second column, where its lines keep
+    // its width.
+    let words = "momentum is conserved in every collision ".repeat(12);
     let world = world(
         &style,
         &format!("#section(class: \"two\")[\n#chip[{words}]\n]\n"),
@@ -309,6 +319,29 @@ fn a_sized_block_in_a_column_breaks_its_lines_at_its_own_width() {
     let mut found = Vec::new();
     runs(&page.fragment, Point::zero(), &mut found);
     assert!(found.len() > 2, "{found:?}");
+    let second = left() + column() + Abs::mm(6.0);
+    // Its lines in the second column are broken at its width there, as in
+    // the first: the widest spans most of the half column, not a word.
+    let mut widest = Abs::zero();
+    let placed = placed_runs(&page.fragment, Point::zero());
+    for &(_, y, _) in placed.iter().filter(|&&(x, _, _)| x >= second) {
+        let line: Vec<_> = placed
+            .iter()
+            .filter(|&&(x, ry, _)| x >= second && ry == y)
+            .collect();
+        let start = line
+            .iter()
+            .map(|&&(x, _, _)| x)
+            .fold(Abs::pt(f64::MAX), Abs::min);
+        let end = line
+            .iter()
+            .map(|&&(x, _, w)| x + w)
+            .fold(Abs::zero(), Abs::max);
+        widest = widest.max(end - start);
+    }
+    assert!(widest > column() * 0.5 * 0.8, "{widest:?}");
+    assert!(found.iter().any(|&(x, _)| x < second), "{found:?}");
+    assert!(found.iter().any(|&(x, _)| x >= second), "{found:?}");
     for &(x, width) in &found {
         let start = column_at(x);
         // Each line in the right half of its column.
@@ -341,4 +374,32 @@ fn a_fitted_block_in_an_extended_block_is_placed_in_the_widened_width() {
         close(half.0, card.0) && close(half.1, card.1 * 0.5),
         "{found:?}"
     );
+}
+
+#[test]
+fn a_column_set_in_a_sized_block_in_an_extended_block_stays_in_its_box() {
+    let style = format!(
+        "{COLUMNS}page {{ margin-column: outer, width 30mm, gap 5mm; }}\n\
+         .wide {{ extend: outer; }}\ncard {{ width: 60mm; background: #eeeeee; }}\n"
+    );
+    let words = "momentum is conserved in every collision ".repeat(4);
+    let world = world(
+        &style,
+        &format!("#section(class: \"wide\")[\n#card[\n#section(class: \"two\")[{words}]\n]\n]\n"),
+    );
+    let page = first_page(&world);
+    let mut boxes = Vec::new();
+    shapes(&page.fragment, Point::zero(), &mut boxes);
+    assert_eq!(boxes.len(), 1, "{boxes:?}");
+    let (x0, width) = boxes[0];
+    assert!(close(width, Abs::mm(60.0)), "{boxes:?}");
+    let mut found = Vec::new();
+    runs(&page.fragment, Point::zero(), &mut found);
+    assert!(found.len() > 2, "{found:?}");
+    for &(x, w) in &found {
+        assert!(
+            x >= x0 - Abs::pt(0.01) && x + w <= x0 + width + Abs::pt(0.5),
+            "{boxes:?} {found:?}"
+        );
+    }
 }
