@@ -24,8 +24,8 @@ Who does what (decisions D-75-3, D-75-4 and D-75-5):
   session, agent or CI ever sees the key.
 - The **Linux and Windows** binaries are built in a Claude Code cloud
   session. Release 0.1 has no macOS binary (D-75-5); see
-  [Adding macOS back](#adding-macos-back). There is no hosted CI and no
-  Windows code signing.
+  [Adding macOS back](#adding-macos-back). Hosted CI builds no
+  release, and there is no Windows code signing.
 
 The tools are in `scripts/release/`, thin wrappers around `folio-release`
 (`crates/folio-release`), which builds from the checkout:
