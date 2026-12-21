@@ -46,9 +46,36 @@ pub enum Declared {
     List(EcoVec<Declared>),
 }
 
-/// Computes a declared value for an element with a font size: lengths
-/// become absolute, and the result is plain data.
+/// The font sizes relative lengths are computed at: the element's, which
+/// `em` is, and the root's, which `rem` is (SPEC §4.4, D-1635-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Sizes {
+    /// The element's font size.
+    pub font: Abs,
+    /// The root font size.
+    pub root: Abs,
+}
+
+impl Sizes {
+    /// The sizes of a root, whose font size is the root size too.
+    pub fn root(size: Abs) -> Self {
+        Self {
+            font: size,
+            root: size,
+        }
+    }
+}
+
+/// Computes a declared value for an element with a font size, which is
+/// the root size too: lengths become absolute, and the result is plain
+/// data. [`compute_sized`] takes the root size apart.
 pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
+    compute_sized(value, Sizes::root(font_size))
+}
+
+/// Computes a declared value for an element at its font sizes: lengths
+/// become absolute, and the result is plain data.
+pub fn compute_sized(value: &Declared, sizes: Sizes) -> Result<Value, EcoString> {
     Ok(match value {
         // A value nested deeper than any property reads is refused before
         // it is walked: content's values share their parts, so `a = (a,
@@ -60,18 +87,18 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
                  {MAX_NESTING} deep"
             ));
         }
-        Declared::Value(value) => plain(value, font_size)?,
+        Declared::Value(value) => plain(value, sizes)?,
         Declared::Keyword(word) => Value::Keyword(word.clone()),
         Declared::Call(name, args) => Value::Call(
             name.clone(),
             args.iter()
-                .map(|a| compute(a, font_size))
+                .map(|a| compute_sized(a, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         Declared::List(items) => Value::Array(
             items
                 .iter()
-                .map(|a| compute(a, font_size))
+                .map(|a| compute_sized(a, sizes))
                 .collect::<Result<_, _>>()?,
         ),
     })
@@ -84,7 +111,7 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
 const MAX_NESTING: u32 = 3;
 
 /// A value of the evaluator as plain data.
-fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
+fn plain(value: &eval::Value, sizes: Sizes) -> Result<Value, EcoString> {
     use eval::Value as V;
     Ok(match value {
         V::None => Value::None,
@@ -95,7 +122,9 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         // Added as floats, so that a sum that is not a number (`inf - inf`)
         // is not first made zero, as a length makes it.
         V::Length(length) => Value::Length(Abs::pt(bounded(finite(
-            length.abs.to_pt() + length.em.get() * font_size.to_pt(),
+            length.abs.to_pt()
+                + length.em.get() * sizes.font.to_pt()
+                + length.rem.get() * sizes.root.to_pt(),
             "length",
         )?)?)),
         V::Angle(angle) => Value::Angle(Scalar::new(finite(angle.0.get(), "angle")?)),
@@ -107,7 +136,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         V::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|v| plain(v, font_size))
+                .map(|v| plain(v, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         V::Dict(dict) => {
@@ -118,7 +147,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
                         "the key {key:?} is not a name, so it cannot be part of a property value"
                     ));
                 };
-                pairs.push((name, plain(v, font_size)?));
+                pairs.push((name, plain(v, sizes)?));
             }
             Value::Dict(pairs)
         }
@@ -127,7 +156,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         V::Call(name, args) => Value::Call(
             name.clone(),
             args.iter()
-                .map(|v| plain(v, font_size))
+                .map(|v| plain(v, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         // Resolved only as a whole value or an item of a list (SPEC §5.4).
@@ -334,12 +363,23 @@ pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
-/// The sign of a length wherever it applies: its absolute and em parts
-/// apart, since an em is the size of the element's font, which differs
-/// between elements. `None` for a value that is not a length.
+/// The sign of a length wherever it applies: its absolute and relative
+/// parts apart, since an em is the size of the element's font and a rem
+/// the root's, which differ between elements. The relative part is the
+/// lower of `em` and `rem` where one is negative, else the higher, so that
+/// it is negative where either is and zero only where both are. `None` for
+/// a value that is not a length.
 fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
     match declared {
-        Declared::Value(eval::Value::Length(l)) => Some((l.abs.to_pt(), l.em.get())),
+        Declared::Value(eval::Value::Length(l)) => {
+            let (em, rem) = (l.em.get(), l.rem.get());
+            let relative = if em < 0.0 || rem < 0.0 {
+                em.min(rem)
+            } else {
+                em.max(rem)
+            };
+            Some((l.abs.to_pt(), relative))
+        }
         _ => match computed {
             Value::Length(l) => Some((l.to_pt(), 0.0)),
             _ => None,
@@ -1709,6 +1749,33 @@ mod tests {
             compute(&em, Abs::pt(11.0)).unwrap(),
             Value::Length(Abs::pt(22.0))
         );
+        // `rem` is the root's font size, whatever the element's.
+        let mut mixed = eval::Length::rem(folio_component::Em::new(1.5));
+        mixed.em = folio_component::Em::new(1.0);
+        let mixed = Declared::Value(eval::Value::Length(mixed));
+        let sizes = Sizes {
+            font: Abs::pt(8.0),
+            root: Abs::pt(10.0),
+        };
+        assert_eq!(
+            compute_sized(&mixed, sizes).unwrap(),
+            Value::Length(Abs::pt(23.0))
+        );
+    }
+
+    /// A `rem` part counts in the sign checks as an `em` part does: a font
+    /// size of `1rem - 1em` may be negative, so it is refused.
+    #[test]
+    fn rem_lengths_are_checked_for_sign() {
+        let range = |declared: &Declared| {
+            let computed = check(declared, &PropertyType::Length, false).unwrap();
+            out_of_range("font-size", declared, &computed, false)
+        };
+        let mut length = eval::Length::rem(folio_component::Em::new(1.0));
+        length.em = folio_component::Em::new(-1.0);
+        assert!(range(&Declared::Value(eval::Value::Length(length))).is_some());
+        let rem = eval::Length::rem(folio_component::Em::new(1.2));
+        assert!(range(&Declared::Value(eval::Value::Length(rem))).is_none());
     }
 
     #[test]

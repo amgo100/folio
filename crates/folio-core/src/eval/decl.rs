@@ -748,8 +748,11 @@ impl Checker {
             ast::Expr::Numeric(v) => {
                 let (value, unit) = v.get();
                 match numeric(value, unit) {
-                    Value::Length(Length { abs, em }) if em.is_zero() => Constant::Length(abs),
-                    Value::Length(Length { em, .. }) => Constant::Em(em),
+                    Value::Length(length) if length.is_absolute() => Constant::Length(length.abs),
+                    // A component's constants have no root-relative length.
+                    Value::Length(Length { abs, em, rem }) if abs.is_zero() && rem.is_zero() => {
+                        Constant::Em(em)
+                    }
                     Value::Ratio(ratio) => Constant::Ratio(ratio),
                     Value::Angle(angle) => Constant::Angle(angle.0),
                     Value::Duration(duration) => Constant::Duration(duration.0),

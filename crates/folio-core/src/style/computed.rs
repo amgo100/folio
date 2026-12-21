@@ -24,7 +24,7 @@ use folio_syntax::SyntaxNode;
 
 use super::props::{GroupId, PropId, Properties};
 use super::rules::DeclValue;
-use super::value::{coerce, compute as compute_value};
+use super::value::{Sizes, coerce, compute_sized as compute_value};
 
 /// The computed value of a property.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -133,6 +133,9 @@ pub struct ComputedStyle(Arc<StyleData>);
 
 struct StyleData {
     groups: Vec<Arc<PropertyGroup>>,
+    /// The root font size, which `rem` lengths of the node's children are
+    /// relative to (SPEC §4.4, D-1635-1).
+    root: Abs,
     hash: u64,
     layout_hash: u64,
     /// What layout derives from the style alone, made the first time it
@@ -141,15 +144,20 @@ struct StyleData {
 }
 
 impl ComputedStyle {
-    fn new(groups: Vec<Arc<PropertyGroup>>) -> Self {
+    fn new(groups: Vec<Arc<PropertyGroup>>, root: Abs) -> Self {
         let mut all = DefaultHasher::new();
         let mut layout = DefaultHasher::new();
         for group in &groups {
             all.write_u64(group.hash);
             layout.write_u64(group.layout_hash);
         }
+        // Render templates resolve `rem` lengths at the root size, so it
+        // is part of both hashes.
+        root.hash(&mut all);
+        root.hash(&mut layout);
         Self(Arc::new(StyleData {
             groups,
+            root,
             hash: all.finish(),
             layout_hash: layout.finish(),
             derived: OnceLock::new(),
@@ -203,6 +211,13 @@ impl ComputedStyle {
         &self.0.groups
     }
 
+    /// The root font size, which `rem` lengths are relative to: the `doc`
+    /// element's font size, or on a slide on another slide master than the
+    /// deck's, that slide's (SPEC §4.4, D-1635-1).
+    pub fn root_size(&self) -> Abs {
+        self.0.root
+    }
+
     /// A hash of every value, cheap to read.
     pub fn hash_value(&self) -> u64 {
         self.0.hash
@@ -234,6 +249,7 @@ impl PartialEq for ComputedStyle {
     fn eq(&self, other: &Self) -> bool {
         self.ptr_eq(other)
             || (self.0.hash == other.0.hash
+                && self.0.root == other.0.root
                 && self
                     .0
                     .groups
@@ -454,6 +470,11 @@ pub(super) struct Styler<'a> {
     initial: ComputedStyle,
     /// The font size `initial` resolves `em` lengths at.
     initial_size: Abs,
+    /// The root size of styles computed without a parent
+    /// ([`Self::set_root`]).
+    root: Option<Abs>,
+    /// Whether the nodes computed now are roots ([`Self::set_rooting`]).
+    rooting: bool,
     font_size: PropId,
     /// `padding`, and the logical sides it outranks when declared with a
     /// higher priority (D-733-1).
@@ -511,6 +532,8 @@ impl<'a> Styler<'a> {
                 styles: HashSet::new(),
                 initial: prepared.initial.clone(),
                 initial_size: prepared.initial_size,
+                root: None,
+                rooting: false,
                 font_size,
                 padding,
                 kinds: prepared.kinds.clone(),
@@ -544,7 +567,9 @@ impl<'a> Styler<'a> {
             fresh: (Vec::new(), Vec::new()),
             groups: HashSet::new(),
             styles: HashSet::new(),
-            initial: ComputedStyle::new(Vec::new()),
+            initial: ComputedStyle::new(Vec::new(), Abs::pt(11.0)),
+            root: None,
+            rooting: false,
             initial_size: Abs::pt(11.0),
             font_size,
             padding,
@@ -583,7 +608,7 @@ impl<'a> Styler<'a> {
                 this.group(PropertyGroup::new(props, group, values))
             })
             .collect();
-        this.initial = this.style(groups);
+        this.initial = this.style(groups, size);
         lock(&this.interned).prepared = Some(Arc::new(Prepared {
             initial: this.initial.clone(),
             initial_size: this.initial_size,
@@ -618,8 +643,8 @@ impl<'a> Styler<'a> {
         group
     }
 
-    fn style(&mut self, groups: Vec<Arc<PropertyGroup>>) -> ComputedStyle {
-        let style = ComputedStyle::new(groups);
+    fn style(&mut self, groups: Vec<Arc<PropertyGroup>>, root: Abs) -> ComputedStyle {
+        let style = ComputedStyle::new(groups, root);
         if let Some(shared) = self.styles.get(&style) {
             return shared.clone();
         }
@@ -731,7 +756,19 @@ impl<'a> Styler<'a> {
         if !changed {
             return style.clone();
         }
-        self.style(groups)
+        self.style(groups, style.root_size())
+    }
+
+    /// Makes the nodes computed next roots of `rem` lengths, whatever
+    /// their parent, as a slide on another slide master than the deck's
+    /// is (D-1635-1), or ends that.
+    pub(super) fn set_rooting(&mut self, rooting: bool) {
+        self.rooting = rooting;
+    }
+
+    /// Whether the nodes computed now are roots ([`Self::set_rooting`]).
+    pub(super) fn rooting(&self) -> bool {
+        self.rooting
     }
 
     /// The style of a node with a parent's style and the declarations that
@@ -754,15 +791,37 @@ impl<'a> Styler<'a> {
         let base = parent.unwrap_or(&self.initial).clone();
 
         // The font size first: `em` lengths of the node are relative to it,
-        // and those of its font size to the parent's.
+        // and those of its font size to the parent's. `rem` lengths are
+        // relative to the parent's root size. A node without a parent is a
+        // root, unless the walk gives it a root size ([`Self::set_root`]),
+        // as for pages, and so is a node the walk makes one
+        // ([`Self::set_rooting`]): as in CSS, a root's font size takes
+        // `rem` at the root size around it (the initial size where there
+        // is none), and its other properties at its own font size.
         let parent_size = self.size_of(&base);
+        let parent_root = match parent {
+            Some(parent) => parent.root_size(),
+            None => self.root.unwrap_or(self.initial_size),
+        };
         let size = match cascaded.get(&self.font_size) {
-            Some((_, DeclValue::Value(value))) => match compute_value(value, parent_size) {
+            Some((_, DeclValue::Value(value))) => match compute_value(
+                value,
+                Sizes {
+                    font: parent_size,
+                    root: parent_root,
+                },
+            ) {
                 Ok(Value::Length(size)) => size,
                 _ => parent_size,
             },
             _ => parent_size,
         };
+        let root = if self.rooting || (parent.is_none() && self.root.is_none()) {
+            size
+        } else {
+            parent_root
+        };
+        let sizes = Sizes { font: size, root };
 
         // `padding` sets every side, so where it outranks `padding-start`
         // or `padding-end` it sets that side too, as CSS's physical and
@@ -770,7 +829,7 @@ impl<'a> Styler<'a> {
         // this font size sets nothing.
         let (padding, logical) = self.padding;
         if let Some(&(rank, decl)) = cascaded.get(&padding)
-            && self.fits_at(padding, decl, size)
+            && self.fits_at(padding, decl, sizes)
         {
             for side in logical {
                 if cascaded.get(&side).is_some_and(|&(other, _)| other < rank) {
@@ -820,7 +879,7 @@ impl<'a> Styler<'a> {
                         let Some(&(_, decl)) = cascaded.get(&id) else {
                             continue;
                         };
-                        let value = self.declared(id, decl, parent, size);
+                        let value = self.declared(id, decl, parent, sizes);
                         if values[slot] != value {
                             values.make_mut()[slot] = value;
                             changed = true;
@@ -837,29 +896,37 @@ impl<'a> Styler<'a> {
             let mut values = EcoVec::with_capacity(members.len());
             for &id in members {
                 values.push(match cascaded.get(&id) {
-                    Some(&(_, decl)) => self.declared(id, decl, parent, size),
+                    Some(&(_, decl)) => self.declared(id, decl, parent, sizes),
                     None => self.fallback(id, parent, size),
                 });
             }
             groups.push(self.group(PropertyGroup::new(props, group, values)));
         }
-        if groups
-            .iter()
-            .zip(base.groups())
-            .all(|(a, b)| Arc::ptr_eq(a, b))
+        if base.root_size() == root
+            && groups
+                .iter()
+                .zip(base.groups())
+                .all(|(a, b)| Arc::ptr_eq(a, b))
         {
             return base;
         }
-        self.style(groups)
+        self.style(groups, root)
+    }
+
+    /// Sets the root size of the styles computed without a parent, such
+    /// as the pages', to the document's (D-1635-1); `None` makes such a
+    /// style its own root.
+    pub(super) fn set_root(&mut self, root: Option<Abs>) {
+        self.root = root;
     }
 
     /// Whether a declaration computes to a value of its property at a font
     /// size, rather than falling back as if it were not declared.
-    fn fits_at(&self, id: PropId, decl: &DeclValue, size: Abs) -> bool {
+    fn fits_at(&self, id: PropId, decl: &DeclValue, sizes: Sizes) -> bool {
         let prop = self.props.get(id);
         match decl {
             DeclValue::Template(_) => true,
-            DeclValue::Value(value) => compute_value(value, size)
+            DeclValue::Value(value) => compute_value(value, sizes)
                 .is_ok_and(|v| prop.ty.accepts(&coerce(v, &prop.ty, true))),
         }
     }
@@ -873,13 +940,14 @@ impl<'a> Styler<'a> {
         id: PropId,
         decl: &DeclValue,
         parent: Option<&ComputedStyle>,
-        size: Abs,
+        sizes: Sizes,
     ) -> Computed {
         let prop = self.props.get(id);
+        let size = sizes.font;
         match decl {
             DeclValue::Template(node) => Computed::Template(node.clone()),
             DeclValue::Value(_) if id == self.font_size => Computed::Value(Value::Length(size)),
-            DeclValue::Value(value) => match compute_value(value, size) {
+            DeclValue::Value(value) => match compute_value(value, sizes) {
                 Ok(v) => {
                     let v = coerce(v, &prop.ty, true);
                     if prop.ty.accepts(&v) {
@@ -900,12 +968,14 @@ impl<'a> Styler<'a> {
     pub(super) fn fits(&self, id: PropId, decl: &DeclValue) -> bool {
         match decl {
             DeclValue::Template(_) => true,
-            DeclValue::Value(value) => compute_value(value, Abs::pt(11.0)).is_ok_and(|v| {
-                self.props
-                    .get(id)
-                    .ty
-                    .accepts(&coerce(v, &self.props.get(id).ty, true))
-            }),
+            DeclValue::Value(value) => {
+                compute_value(value, Sizes::root(Abs::pt(11.0))).is_ok_and(|v| {
+                    self.props
+                        .get(id)
+                        .ty
+                        .accepts(&coerce(v, &self.props.get(id).ty, true))
+                })
+            }
         }
     }
 

@@ -365,6 +365,22 @@ pub fn splice(
             return None;
         }
     }
+    // A box keeps its ends where the edit leaves them, and takes in what is
+    // typed inside it; an edit that one of its ends falls inside of is not
+    // typing.
+    let mut boxes = paragraph.boxes.clone();
+    for b in boxes.make_mut() {
+        let edge = |at: usize| {
+            if at >= range.end {
+                Some(moved(at))
+            } else if at > range.start {
+                None
+            } else {
+                Some(at)
+            }
+        };
+        b.range = edge(b.range.start)?..edge(b.range.end)?;
+    }
     Some(TextParagraph {
         shaped,
         style: paragraph.style.clone(),
@@ -377,6 +393,7 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
+        boxes,
     })
 }
 
@@ -567,6 +584,7 @@ fn info(
         notes: EcoVec::new(),
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
+        boxes: super::inline::boxes(paragraph, props),
     }
 }
 
