@@ -124,7 +124,9 @@ pub use self::element::{
 };
 pub use self::export::{ExportBlock, ExportInline};
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
-pub use self::furniture::{FurnitureDecl, Mark, PageView, RESERVED_FURNITURE};
+pub use self::furniture::{
+    FurnitureDecl, Mark, PAGE_COUNT_FURNITURE, PageView, RESERVED_FURNITURE, is_reserved_furniture,
+};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::graphic::{
     AxisTitle, AxisTitleForm, GeneratorDecl, Geometry, Graphic, GraphicCx, GraphicItem,
