@@ -9,9 +9,10 @@ use folio_component::{
     Abs, Em, FontId, Fragment, FragmentItem, Glyph, GlyphRun, Location, ObjectBox, Paint, Point,
     Size,
 };
-use folio_text::{Item, ItemKind, Paragraph, Segment};
+use folio_text::{Item, ItemKind, Paragraph, Segment, SegmentKind};
 
 use super::flow::{ParagraphInfo, em, glyphs};
+use super::inline::{self, LinePart};
 use crate::text::TextSource;
 
 /// Sets line `index` of a paragraph with its baseline at `baseline`, adding
@@ -31,6 +32,13 @@ pub(super) fn set_line(
     if index == 0 && !rtl {
         pen += info.indent;
     }
+    // The boxes of inline elements are drawn behind the line's text.
+    let first_item = out.len();
+    let mut frame = Frame {
+        parts: inline::line_parts(&info.boxes, line.range.start..line.content_end),
+        info,
+        pending: None,
+    };
     let mut runs = Runs {
         text,
         baseline,
@@ -80,7 +88,10 @@ pub(super) fn set_line(
             continue;
         }
         // A trailer that starts with this piece shifts it, whatever the
-        // piece draws.
+        // piece draws, after the boxes that end before it.
+        if trailer.is_some_and(|(at, _)| range.start >= at) {
+            pen = frame.settle(&mut runs, None, pen);
+        }
         if let Some((at, shift)) = trailer
             && range.start >= at
         {
@@ -109,8 +120,15 @@ pub(super) fn set_line(
                 if level % 2 == 1 {
                     at.reverse();
                 }
+                let rtl_run = level % 2 == 1;
                 for at in at {
+                    let chars = at..at + text[at..].chars().next().map_or(0, char::len_utf8);
+                    pen = frame.settle(&mut runs, Some(&chars), pen);
+                    pen = frame.open(&mut runs, &chars, rtl_run, pen);
+                    let from = pen;
                     pen = runs.object(info, at, tracking, pen);
+                    frame.covered(&chars, from, pen);
+                    frame.pending = Some((chars, rtl_run));
                 }
             }
             continue;
@@ -123,6 +141,7 @@ pub(super) fn set_line(
         };
         let size = paint.size;
         let segment = &segments[item.segment];
+        let rtl_run = level % 2 == 1;
         let mut last_cluster = None;
         for placed in line_glyphs(text, item, item_glyphs, units_per_em, segment, range) {
             let Placed {
@@ -131,6 +150,8 @@ pub(super) fn set_line(
                 end,
                 units_per_em,
             } = placed;
+            let chars = cluster..end.min(text.len());
+            pen = frame.settle(&mut runs, Some(&chars), pen);
             if let Some((at, shift)) = trailer
                 && cluster >= at
             {
@@ -159,6 +180,8 @@ pub(super) fn set_line(
                 source: info.source(cluster..end.min(text.len())),
             };
             let instance = instance(&info.sources, cluster..end.min(text.len()));
+            pen = frame.open(&mut runs, &chars, rtl_run, pen);
+            let from = pen;
             pen = runs.push(
                 Key {
                     face,
@@ -170,13 +193,128 @@ pub(super) fn set_line(
                 pen,
                 (glyph, cluster..end, instance),
             );
+            frame.covered(&chars, from, pen);
+            frame.pending = Some((chars, rtl_run));
         }
     }
 
+    // A hyphen at the right is drawn inside the boxes its line's last
+    // character is in, before their right sides.
     if let Some((shows, c)) = right {
-        runs.hyphen(info, segment_at(shows.end), shows, c, pen);
+        let from = pen;
+        pen = runs.hyphen(info, segment_at(shows.end), shows, c, pen);
+        let last = text[..line.content_end]
+            .char_indices()
+            .next_back()
+            .map_or(line.content_end, |(i, _)| i);
+        frame.covered(&(last..line.content_end), from, pen);
     }
+    frame.settle(&mut runs, None, pen);
     runs.flush();
+    if frame.parts.iter().any(|p| p.extent.is_some()) {
+        let reach = |range: Range<usize>| {
+            let mut up = Abs::zero();
+            let mut down = Abs::zero();
+            // Text reaches as far as its fonts, raised or lowered with it.
+            for (s, m) in segments.iter().zip(&info.metrics) {
+                if s.range.start < range.end
+                    && s.range.end > range.start
+                    && !matches!(s.kind, SegmentKind::Object)
+                {
+                    up = up.max(m.ascent);
+                    down = down.max(m.descent);
+                }
+            }
+            // An object, such as a formula or an image, as far as it does.
+            for object in info.objects.iter().filter(|o| range.contains(&o.at)) {
+                if let Some(m) = &object.metrics {
+                    up = up.max(m.ascent + m.shift);
+                    down = down.max(m.descent - m.shift);
+                }
+            }
+            (up, down)
+        };
+        let drawn = inline::draw(&info.boxes, &frame.parts, &reach, baseline);
+        out.splice(first_item..first_item, drawn);
+    }
+}
+
+/// The parts of the boxes of inline elements that a line holds, as the
+/// line is set (SPEC §7.2): the padding and borders of the sides they close
+/// move the pen, and how far each reaches across the line is kept for
+/// drawing it.
+struct Frame<'a> {
+    parts: Vec<LinePart>,
+    info: &'a ParagraphInfo,
+    /// The bytes of the text the last character or cluster set shows, and
+    /// whether it was in a run that goes right to left: the right sides of
+    /// the boxes it ends are added once the cluster's glyphs are all set.
+    pending: Option<(Range<usize>, bool)>,
+}
+
+impl Frame<'_> {
+    /// Adds the padding and borders of the left sides that the cluster
+    /// `chars` in a run that goes right to left where `rtl` starts, and
+    /// returns the pen after them: the sides of the boxes whose part on
+    /// the line starts there, or, right to left, ends there.
+    fn open(&mut self, runs: &mut Runs<'_>, chars: &Range<usize>, rtl: bool, pen: Abs) -> Abs {
+        let mut pen = pen;
+        for part in &mut self.parts {
+            let at_edge = if rtl {
+                part.closed_end && chars.start < part.range.end && part.range.end <= chars.end
+            } else {
+                part.closed_start && chars.start <= part.range.start && part.range.start < chars.end
+            };
+            if !at_edge || part.left {
+                continue;
+            }
+            let (left, _) = self.info.boxes[part.index].inset();
+            runs.flush();
+            part.take(pen, pen + left);
+            part.left = true;
+            pen += left;
+        }
+        pen
+    }
+
+    /// Widens the parts that hold the cluster `chars`, set from `from` to
+    /// `to`.
+    fn covered(&mut self, chars: &Range<usize>, from: Abs, to: Abs) {
+        for part in &mut self.parts {
+            if part.range.start < chars.end.max(chars.start + 1) && chars.start < part.range.end {
+                part.take(from, to);
+            }
+        }
+    }
+
+    /// Adds the right sides of the boxes the last cluster set ends, unless
+    /// `next` is that cluster still, and returns the pen after them.
+    fn settle(&mut self, runs: &mut Runs<'_>, next: Option<&Range<usize>>, pen: Abs) -> Abs {
+        let Some((chars, rtl)) = self.pending.take() else {
+            return pen;
+        };
+        if next.is_some_and(|n| n.start == chars.start) {
+            self.pending = Some((chars, rtl));
+            return pen;
+        }
+        let mut pen = pen;
+        for part in self.parts.iter_mut().rev() {
+            let at_edge = if rtl {
+                part.closed_start && chars.start <= part.range.start && part.range.start < chars.end
+            } else {
+                part.closed_end && chars.start < part.range.end && part.range.end <= chars.end
+            };
+            if !at_edge || part.right {
+                continue;
+            }
+            let (_, right) = self.info.boxes[part.index].inset();
+            runs.flush();
+            part.take(pen, pen + right);
+            part.right = true;
+            pen += right;
+        }
+        pen
+    }
 }
 
 /// A glyph of a line, in visual order, with the bytes of the paragraph's
