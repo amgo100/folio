@@ -698,6 +698,17 @@ fn hung_marks_stand_in_words_margin() {
     assert!(table.contains(&format!(
         "<w:right w:w=\"{over}\" w:type=\"dxa\"/></w:tcMar>"
     )));
+    // A question's total stands over a rule, its box's border.
+    let total = paragraphs
+        .iter()
+        .find(|p| text_of(p) == "(Total for Question 1 = 3 marks)")
+        .unwrap();
+    let style = total.split_once("<w:pStyle w:val=\"").unwrap().1;
+    let style = style_of(
+        built.part("word/styles.xml"),
+        &style[..style.find('"').unwrap()],
+    );
+    assert!(style.contains("<w:bottom w:val=\"single\""), "{style}");
     let reported = |target: Target| -> Vec<(bool, String)> {
         let key = BuildKey {
             variant: Some(variant.clone()),
