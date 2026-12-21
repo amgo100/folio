@@ -143,6 +143,7 @@ fn lowercase_written_changed_is_reported() {
     let (pptx, _) = compile(&lower, Target::Pptx);
     let slide = part(&pptx, "ppt/slides/slide1.xml");
     assert!(slide.contains(">misconception<"), "{slide}");
+}
 
 /// A capital the face lacks is an error, as a written letter it lacks is:
 /// the face is chosen by the written letters (D-1339-1).
