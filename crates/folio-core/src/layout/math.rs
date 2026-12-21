@@ -399,7 +399,11 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         {
             continue;
         }
-        let indent = super::paragraph_style(&paragraph.style, props).indent;
+        // Hanging markers' gutter takes no width from the line.
+        let indent = match paragraph.hang {
+            Some(_) => Abs::zero(),
+            None => super::master::length(&paragraph.style, props, "indent"),
+        };
         for object in &paragraph.objects {
             if let Some(slide) = &object.slide {
                 let picture = pictures.and_then(|p| p.get(object.location));
