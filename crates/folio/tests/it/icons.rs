@@ -78,10 +78,10 @@ fn items(world: &World, variant: &str) -> (Vec<(ImageBox, Point)>, Vec<(String, 
     (images, runs)
 }
 
-/// The colour an image's SVG root sets, if any.
+/// The colour an image's SVG root sets in its style, if any.
 fn root_color(image: &ImageBox) -> Option<String> {
     let text = std::str::from_utf8(image.image.bytes()).ok()?;
-    let start = text.find("color=\"")? + 7;
+    let start = text.find("color:")? + 6;
     let end = start + text[start..].find('"')?;
     Some(text[start..end].to_string())
 }
@@ -159,18 +159,22 @@ fn height_sizes_an_image_whose_width_does_not() {
     // `height` keeps the shape: 30pt high, 40pt wide.
     assert!((images[0].0.size.height.to_pt() - 30.0).abs() < 1e-6);
     assert!((images[0].0.size.width.to_pt() - 40.0).abs() < 1e-6);
-    // `width` wins over `height`.
+    // `width` wins over `height`, and a height of none is no height.
     assert!((images[1].0.size.width.to_pt() - 20.0).abs() < 1e-6);
     assert!((images[1].0.size.height.to_pt() - 15.0).abs() < 1e-6);
+    let w = world("#image(\"badge.svg\")\n", "image { height: 0pt; }\n");
+    let (images, _) = items(&w, "light");
+    assert!((images[0].0.size.width.to_pt() - 24.0).abs() < 1e-6);
 }
 
 #[test]
 fn an_icon_root_colour_is_replaced_not_doubled() {
-    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" color="#00ff00" width="10" height="10"><rect width="10" height="10" fill="currentColor"/></svg>"##;
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" style="color: #00ff00" width="10" height="10"><rect width="10" height="10" fill="currentColor"/></svg>"##;
     let mut w = world("A #icon(\"own.svg\") square.\n", "");
     w.set_file("own.svg", svg.as_bytes()).unwrap();
     let (images, _) = items(&w, "light");
     let text = std::str::from_utf8(images[0].0.image.bytes()).unwrap();
-    assert_eq!(text.matches("color=").count(), 1, "{text}");
+    assert_eq!(text.matches("color:").count(), 1, "{text}");
+    assert!(!text.contains("#00ff00"), "{text}");
     assert_eq!(root_color(&images[0].0).as_deref(), Some("#333333"));
 }

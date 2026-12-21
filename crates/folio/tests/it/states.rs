@@ -542,11 +542,11 @@ fn a_change_of_state_recolours_icons() {
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
     let mut before = Vec::new();
     images(&pages.pages[0].fragment, &mut before);
-    assert!(before[0].contains("color=\"#000000\""), "{before:?}");
+    assert!(before[0].contains("color:#000000"), "{before:?}");
     let painted = folio::repaint(&world, Target::Pdf, None, 0, lamp, &["on"])
         .unwrap()
         .unwrap();
     let mut after = Vec::new();
     images(&painted.fragment, &mut after);
-    assert!(after[0].contains("color=\"#d62728\""), "{after:?}");
+    assert!(after[0].contains("color:#d62728"), "{after:?}");
 }

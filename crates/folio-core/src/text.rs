@@ -2625,10 +2625,13 @@ impl Collector<'_> {
             .value(self.props, builtin_id!("width"))
             .cloned()
             .unwrap_or(Value::Auto);
-        // A `height` sizes an image whose `width` does not, keeping its
-        // shape: an icon is `1em` high (SPEC §7.2, #1642).
+        // A `height` above zero sizes an image whose `width` does not,
+        // keeping its shape: an icon is `1em` high (SPEC §7.2, #1642). A
+        // drawing takes no other `height` either.
         let width = match (&width, node.style.value(self.props, builtin_id!("height"))) {
-            (Value::Auto, Some(Value::Length(height))) if loaded.size.height > Abs::zero() => {
+            (Value::Auto, Some(Value::Length(height)))
+                if *height > Abs::zero() && loaded.size.height > Abs::zero() =>
+            {
                 Value::Length(
                     loaded.size.width * (height.to_pt() / loaded.size.height.to_pt()),
                 )
