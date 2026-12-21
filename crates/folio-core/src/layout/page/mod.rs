@@ -1006,12 +1006,8 @@ struct Aligning<'a> {
 /// The slides whose content a build aligns, if it has any. The build of the
 /// last step places its own, and so does a layout pass, which the last
 /// step's build is resolved after: where a slide's content stands on its
-/// page changes no page number. A PPTX build aligns none: its writer places
-/// text in its placeholders from their tops.
+/// page changes no page number.
 fn aligning<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<Aligning<'db>> {
-    if build.target(db) == folio_component::Target::Pptx {
-        return None;
-    }
     let slides = crate::pipeline::sequence(db, build)
         .as_ref()?
         .slides

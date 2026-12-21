@@ -283,6 +283,29 @@ pub struct TextBody {
     /// The columns PowerPoint sets it in (`numCol`, SPEC §13.2): `None`
     /// for one.
     pub columns: Option<TextColumns>,
+    /// Where it stands in a shape or cell taller than it (`align-content`,
+    /// SPEC §7.2): `None` where its placeholder or table style sets it, at
+    /// the top.
+    pub anchor: Option<Anchor>,
+}
+
+/// Where text stands in a shape or cell taller than it (`anchor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Anchor {
+    /// In the middle.
+    Middle,
+    /// At the foot.
+    Bottom,
+}
+
+impl Anchor {
+    /// Its attribute on `a:bodyPr` and `a:tcPr`.
+    fn attr(anchor: Option<Anchor>) -> Option<(&'static str, &'static str)> {
+        Some(match anchor? {
+            Anchor::Middle => ("anchor", "ctr"),
+            Anchor::Bottom => ("anchor", "b"),
+        })
+    }
 }
 
 /// The columns of a text body: equal columns with a gap between each
@@ -2714,13 +2737,14 @@ impl Deck {
     ) {
         w.start("p:txBody", &[]);
         let columns = TextColumns::attrs(body.columns);
-        let columns: Vec<(&str, &str)> = columns.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let mut attrs: Vec<(&str, &str)> = columns.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        attrs.extend(Anchor::attr(body.anchor));
         if autofit {
-            w.start("a:bodyPr", &columns);
+            w.start("a:bodyPr", &attrs);
             write_autofit(w, body.shrink);
             w.end("a:bodyPr");
         } else {
-            w.empty("a:bodyPr", &columns);
+            w.empty("a:bodyPr", &attrs);
         }
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, body, &self.language, &mut cx.log, false, fallback);
@@ -2758,6 +2782,7 @@ impl Deck {
         let mut attrs = vec![("wrap", "square")];
         attrs.extend(columns.iter().map(|(k, v)| (*k, v.as_str())));
         attrs.push(("rtlCol", "0"));
+        attrs.extend(Anchor::attr(body.anchor));
         w.start("a:bodyPr", &attrs);
         write_autofit(w, body.shrink);
         w.end("a:bodyPr");
@@ -2862,17 +2887,16 @@ impl Deck {
             w.end("p:spPr");
             w.start("p:txBody", &[]);
             let [l, t, r, b] = panel.insets.map(|i| i.max(0).to_string());
-            w.start(
-                "a:bodyPr",
-                &[
-                    ("wrap", "square"),
-                    ("lIns", &l),
-                    ("tIns", &t),
-                    ("rIns", &r),
-                    ("bIns", &b),
-                    ("rtlCol", "0"),
-                ],
-            );
+            let mut attrs = vec![
+                ("wrap", "square"),
+                ("lIns", l.as_str()),
+                ("tIns", &t),
+                ("rIns", &r),
+                ("bIns", &b),
+                ("rtlCol", "0"),
+            ];
+            attrs.extend(Anchor::attr(panel.body.anchor));
+            w.start("a:bodyPr", &attrs);
             w.empty("a:noAutofit", &[]);
             w.end("a:bodyPr");
             w.empty("a:lstStyle", &[]);
@@ -3089,7 +3113,8 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                w.empty("a:tcPr", &[]);
+                let anchor: Vec<_> = Anchor::attr(body.anchor).into_iter().collect();
+                w.empty("a:tcPr", &anchor);
                 w.end("a:tc");
             }
             w.end("a:tr");
