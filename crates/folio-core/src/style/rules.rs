@@ -1435,6 +1435,12 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
             .iter()
             .filter_map(|name| Name::new(name)),
     );
+    // The tiers of graph paper (SPEC §9.1).
+    out.extend(
+        crate::model::GRID_PAPER_TIERS
+            .iter()
+            .filter_map(|(name, _)| Name::new(name)),
+    );
     out
 }
 

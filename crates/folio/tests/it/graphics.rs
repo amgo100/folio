@@ -1702,3 +1702,139 @@ fn a_drawing_its_labels_keep_wider_than_its_part_warns() {
         .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
     assert!(x1 - x0 > 0.5, "{shapes:?}");
 }
+
+/// How far a shape's points reach across and up.
+fn reaches(d: &Drawn) -> (f64, f64) {
+    let ((x0, x1), (y0, y1)) = span(&d.points);
+    (x1 - x0, y1 - y0)
+}
+
+#[test]
+fn graph_paper_draws_its_tiers_at_their_printed_size() {
+    let mm = 72.0 / 25.4;
+    // Whatever scales the drawing, its squares keep their size.
+    let text = "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (5, 3))\n]\n";
+    for (style, w, h) in [("", 50.0, 30.0), ("draw { width: 100mm; }", 100.0, 60.0)] {
+        let world = world(style, text);
+        assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+        let (shapes, _) = drawn(&world);
+        // A path per tier, the heaviest last.
+        assert_eq!(shapes.len(), 3, "{shapes:?}");
+        let widths: Vec<bool> = [("0.3", 0), ("0.5", 1), ("0.8", 2)]
+            .iter()
+            .map(|(pt, i)| shapes[*i].stroke.contains(&format!("thickness: {pt}pt")))
+            .collect();
+        assert_eq!(widths, [true; 3], "{shapes:?}");
+        for shape in &shapes {
+            let (across, up) = reaches(shape);
+            assert!((across - w * mm).abs() < 0.01, "{across} {w}");
+            assert!((up - h * mm).abs() < 0.01, "{up} {h}");
+        }
+        // Two points a line, each line drawn once.
+        let lines: usize = shapes.iter().map(|s| s.points.len() / 2).sum();
+        assert_eq!(lines as f64, w / 2.0 + h / 2.0 + 2.0);
+    }
+}
+
+#[test]
+fn graph_paper_takes_tiers_and_styles() {
+    let count = |style: &str, args: &str| {
+        let world = world(
+            style,
+            &format!("#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 4){args})\n]\n"),
+        );
+        assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+        let (shapes, _) = drawn(&world);
+        shapes
+            .iter()
+            .map(|s| s.points.len() / 2)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(count("", ""), [32, 4, 6]);
+    // A tier it does not have, or that a rule hides, leaves its lines to
+    // the lighter ones.
+    assert_eq!(count("", ", medium: none"), [36, 6]);
+    assert_eq!(count("grid-paper > major { display: none; }", ""), [32, 10]);
+    assert_eq!(count("grid-paper > minor { stroke: none; }", ""), [4, 6]);
+    assert_eq!(count("", ", minor: 5mm, medium: none, major: none"), [18]);
+}
+
+#[test]
+fn graph_paper_that_cannot_be_drawn_says_why() {
+    let messages = |args: &str| {
+        let world = world(
+            "",
+            &format!("#draw(unit: 1cm)[\n  #grid-paper({args})\n]\n"),
+        );
+        diagnostics(&world)
+            .iter()
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert!(messages("(0, 0)").contains("a grid-paper needs two points, opposite corners"));
+    assert!(messages("(0, 0), (4, 4), minor: 0mm").contains("a positive length apart"));
+    assert!(messages("(0, 0), (4, 4), minor: 1em").contains("a positive length apart"));
+    assert!(messages("(0, 0), (4, 0.1)").contains("smaller than one of its squares"));
+    assert!(messages("(0, 0), (4, 4), minor: 0.001mm").contains("more than 2000 lines"));
+}
+
+#[test]
+fn graph_paper_is_an_answer_space_the_answer_is_drawn_on() {
+    // The paper has the blank sheet, the mark scheme the answer on it, in
+    // the same place and of the same size.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.key]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (8, 6))\n  \
+             #in-variant(\"key\")[#path((0, 0), (8, 6))]\n]\n",
+        )
+        .unwrap();
+    let shapes = |variant: &str| {
+        let variant = folio::Name::new(variant).unwrap();
+        let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).unwrap();
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
+        let pages = folio::pages(&world, Target::Pdf, Some(&variant))
+            .unwrap()
+            .unwrap();
+        let (mut shapes, mut runs) = (Vec::new(), Vec::new());
+        walk(
+            &pages.pages[0].fragment,
+            Point::zero(),
+            &mut shapes,
+            &mut runs,
+        );
+        shapes
+    };
+    let (exam, key) = (shapes("exam"), shapes("key"));
+    assert_eq!((exam.len(), key.len()), (3, 4));
+    for (a, b) in exam.iter().zip(&key) {
+        assert_eq!(a.points, b.points);
+    }
+}
+
+#[test]
+fn native_graph_paper_is_one_shape_per_tier() {
+    let world = world(
+        "draw { export-as: native; }",
+        "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 4))\n]\n",
+    );
+    let out = folio::compile(&world, Target::Docx, None).unwrap();
+    let bytes = out.output.expect("a document");
+    let xml = zip_part(&bytes, "word/document.xml");
+    for tier in ["minor", "medium", "major"] {
+        assert_eq!(
+            xml.matches(&format!(r#"name="grid-paper {tier}""#)).count(),
+            1,
+            "{tier}: {xml}"
+        );
+    }
+}

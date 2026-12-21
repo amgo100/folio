@@ -464,6 +464,25 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 side(),
             ])
             .build(),
+        // Graph paper between two corners: a grid of lines `minor`, `medium`
+        // and `major` apart at their printed size, whatever scales the
+        // drawing, or `none` for a tier it does not have (D-1337-1). Its
+        // tiers are styled as its parts of those names.
+        element("grid-paper", Block, true)
+            .fields(
+                [points("points")]
+                    .into_iter()
+                    .chain(GRID_PAPER_TIERS.map(|(tier, mm)| {
+                        FieldDecl::with_default(
+                            name(tier),
+                            FieldType::Length,
+                            Value::Length(folio_component::Abs::mm(mm)),
+                        )
+                        .with_layout_data(true)
+                    }))
+                    .chain([optional("label", FieldType::Content), side()]),
+            )
+            .build(),
         // Primitives drawn and styled together: properties set on a group
         // reach what it holds (SPEC §9.2). With `legend: true`, what it
         // holds are a legend's entries, each a group of a sample and a
@@ -480,7 +499,20 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
 });
 
 /// The graphic primitives of SPEC §9.1, which only a drawing draws.
-pub const GRAPHIC_PRIMITIVES: [&str; 6] = ["path", "shape", "arrow", "label", "axis", "group"];
+pub const GRAPHIC_PRIMITIVES: [&str; 7] = [
+    "path",
+    "shape",
+    "arrow",
+    "label",
+    "axis",
+    "grid-paper",
+    "group",
+];
+
+/// The tiers of a `grid-paper`, lightest first: the name of the field
+/// that gives each one's spacing, which is also the part that styles it,
+/// and the spacing by default, in millimetres.
+pub const GRID_PAPER_TIERS: [(&str, f64); 3] = [("minor", 2.0), ("medium", 10.0), ("major", 20.0)];
 
 /// A field of points: an array of points, each an array of two numbers.
 fn points(field: &str) -> FieldDecl {

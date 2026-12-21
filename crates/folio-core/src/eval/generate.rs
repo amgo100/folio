@@ -452,6 +452,10 @@ impl Vm<'_> {
                 fields.push(("points", points(at)));
                 "arrow"
             }
+            Primitive::GridPaper { from, to } => {
+                fields.push(("points", points(&[*from, *to])));
+                "grid-paper"
+            }
             Primitive::Group { items } => {
                 if depth >= MAX_GROUP_DEPTH {
                     self.warn(EvalError::warning(

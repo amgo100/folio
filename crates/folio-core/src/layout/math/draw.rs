@@ -18,7 +18,7 @@ use folio_draw::{
 pub mod resolved;
 
 use self::resolved::{
-    MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
+    GridTier, MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
     ResolvedItem, ResolvedKind, ResolvedLabel, ResolvedStroke, ResolvedStyle, ResolvedSymbol,
     ResolvedTick,
 };
@@ -962,6 +962,7 @@ enum Kind {
         to: folio_draw::Point,
         ticks: Vec<MarkedTick>,
     },
+    GridPaper(folio_draw::Point, folio_draw::Point),
 }
 
 /// A tick of an axis on the page.
@@ -1186,6 +1187,10 @@ fn resolve_in(
                 points: points(&ps),
             },
             Kind::Label(p) => ResolvedKind::Label { at: at(p) },
+            Kind::GridPaper(from, to) => ResolvedKind::GridPaper {
+                from: at(from),
+                to: at(to),
+            },
             Kind::Axis { from, to, ticks } => ResolvedKind::Axis {
                 from: at(from),
                 to: at(to),
@@ -1562,8 +1567,9 @@ fn legends(
                 let item = &drawing.items[index];
                 let (x0, x1) = (x, x + SAMPLE_WIDTH);
                 let kind = match &item.kind {
-                    // A shape is a swatch of its fill and line.
-                    DrawKind::Shape { .. } => {
+                    // A shape is a swatch of its fill and line, and so is
+                    // graph paper.
+                    DrawKind::Shape { .. } | DrawKind::GridPaper { .. } => {
                         let half = (height * 0.35).min(4.0);
                         DrawKind::Shape {
                             geometry: "rect".into(),
@@ -1592,7 +1598,7 @@ fn legends(
                 // no line keeps its one point's symbol; a shape's swatch
                 // has none.
                 let symbol = match &item.kind {
-                    DrawKind::Shape { .. } => {
+                    DrawKind::Shape { .. } | DrawKind::GridPaper { .. } => {
                         look.symbol = None;
                         None
                     }
@@ -1776,7 +1782,8 @@ fn page_height(drawing: &TextDrawing, ux: f64, uy: f64) -> f64 {
             }
             DrawKind::Path { points, .. }
             | DrawKind::Arrow { points }
-            | DrawKind::Axis { points, .. } => {
+            | DrawKind::Axis { points, .. }
+            | DrawKind::GridPaper { points, .. } => {
                 for (_, y) in points {
                     see(y.get(), 0.0);
                 }
@@ -1824,7 +1831,8 @@ fn extent(drawing: &TextDrawing, ratio: f64) -> (f64, f64) {
             }
             DrawKind::Path { points, .. }
             | DrawKind::Arrow { points }
-            | DrawKind::Axis { points, .. } => {
+            | DrawKind::Axis { points, .. }
+            | DrawKind::GridPaper { points, .. } => {
                 for (x, y) in points {
                     see(x.get(), y.get());
                 }
@@ -2140,6 +2148,68 @@ fn draw_item(
                 };
                 (outline, None, 1.0, kind)
             }
+            DrawKind::GridPaper { points, tiers } => {
+                let pts = to_points(points);
+                let (a, b) = match pts.as_slice() {
+                    [a, .., b] => (*a, *b),
+                    _ => (folio_draw::Point::ZERO, folio_draw::Point::ZERO),
+                };
+                let (from, to) = (frame.point(a.x, a.y), frame.point(b.x, b.y));
+                // Each tier's line; a tier that draws none leaves the lines
+                // it shares to a lighter one.
+                let lines = tiers.each_ref().map(|tier| {
+                    let (_, look) = tier.as_ref()?;
+                    line_of(look.as_deref()?)
+                });
+                let paper = folio_draw::GridPaper {
+                    from,
+                    to,
+                    spacings: tiers
+                        .each_ref()
+                        .map(|tier| tier.as_ref().map(|(spacing, _)| spacing.to_pt())),
+                    drawn: lines.each_ref().map(Option::is_some),
+                };
+                match paper.lines() {
+                    // Labels do not avoid it: it is the paper, not the
+                    // drawing (SPEC §9.3).
+                    Some(paths) => {
+                        let drawn = paths.iter().any(|path| !path.elements().is_empty());
+                        if !drawn && lines.iter().any(Option::is_some) {
+                            problems.push(Diagnostic::warning(
+                                item.span,
+                                "this graph paper is smaller than one of its squares, so \
+                                 nothing of it is drawn",
+                            ));
+                        }
+                        let roles = [GridTier::Minor, GridTier::Medium, GridTier::Major];
+                        for ((path, line), tier) in paths.into_iter().zip(lines).zip(roles) {
+                            if line.is_some() && !path.elements().is_empty() {
+                                push(
+                                    MarkRole::Grid(tier),
+                                    Mark {
+                                        path,
+                                        fill: None,
+                                        line,
+                                    },
+                                    false,
+                                );
+                            }
+                        }
+                    }
+                    None => problems.push(Diagnostic::warning(
+                        item.span,
+                        eco_format!(
+                            "this graph paper would take more than {} lines, so it is left out; \
+                             make its squares larger",
+                            folio_draw::MAX_GRID_LINES
+                        ),
+                    )),
+                }
+                // The paper's own `stroke` reaches its tiers by inheritance.
+                style.stroke = None;
+                let outline = Geometry::Rect(a, b).outline(frame);
+                (outline, None, -1.0, Kind::GridPaper(from, to))
+            }
         };
     let worked = |marks| Worked { kind, style, marks };
     let Some(DrawLabel {
@@ -2164,7 +2234,7 @@ fn draw_item(
     let preferred = side
         .or(kind_side)
         .unwrap_or_else(|| match (&item.kind, default_at) {
-            (DrawKind::Shape { .. }, _) => Side::Center,
+            (DrawKind::Shape { .. } | DrawKind::GridPaper { .. }, _) => Side::Center,
             // An axis's label stands beyond its end.
             (DrawKind::Axis { .. }, _) => beyond(direction),
             _ => beside(direction),

@@ -19,6 +19,7 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
+use crate::model::GRID_PAPER_TIERS;
 use crate::style::{
     Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, StyledNode,
     TemplateDrawing, content_elements, styled_children,
@@ -332,6 +333,15 @@ pub enum DrawKind {
         /// `None` where it shows nothing, as it does by default, or the
         /// axis has no minor ticks.
         minor_tick: Option<Box<Look>>,
+    },
+    /// Graph paper.
+    GridPaper {
+        /// Two opposite corners; its lines are counted from the first.
+        points: EcoVec<DrawPoint>,
+        /// Its tiers, lightest first: how far apart each one's lines are
+        /// on the page, and how they look, `None` where its part shows
+        /// nothing; `None` for a tier it does not have.
+        tiers: [Option<(Abs, Option<Box<Look>>)>; 3],
     },
 }
 
@@ -1164,6 +1174,18 @@ impl Collector<'_> {
             Some(eval::Value::Content(content)) => Some(("label", content)),
             _ => None,
         };
+        // The look of a part, such as an axis's ticks or a tier of graph
+        // paper (SPEC §9.1), of which one that shows nothing, or keeps only
+        // its space, draws no marks.
+        let part_look = |this: &mut Self, name: &str| {
+            let part = node.part(name)?;
+            let shown = match this.value(&part.style, "display") {
+                Some(Value::None) => false,
+                Some(Value::Keyword(k)) => !matches!(k.as_str(), "hidden" | "space"),
+                _ => true,
+            };
+            shown.then(|| Box::new(this.look(element, &part.style, nth)))
+        };
         let kind = match element.name.name.as_str() {
             "shape" | "path" | "arrow" => primitive_kind(element)?,
             "label" => {
@@ -1214,18 +1236,6 @@ impl Collector<'_> {
                     self.too_many_ticks(element.span);
                 }
                 let minor: EcoVec<Scalar> = minor.into_iter().map(Scalar::new).collect();
-                // Each kind of tick in the style of its part (SPEC §9.1),
-                // which a part that shows nothing, or keeps only its space,
-                // draws no marks of.
-                let part_look = |this: &mut Self, name: &str| {
-                    let part = node.part(name)?;
-                    let shown = match this.value(&part.style, "display") {
-                        Some(Value::None) => false,
-                        Some(Value::Keyword(k)) => !matches!(k.as_str(), "hidden" | "space"),
-                        _ => true,
-                    };
-                    shown.then(|| Box::new(this.look(element, &part.style, nth)))
-                };
                 let reach = node
                     .part(crate::style::TICK_PART)
                     .map_or(Abs::pt(2.0), |part| self.length(&part.style, "tick-length"));
@@ -1245,6 +1255,17 @@ impl Collector<'_> {
                     minor_tick,
                 }
             }
+            "grid-paper" => DrawKind::GridPaper {
+                points: points(element, "points"),
+                tiers: GRID_PAPER_TIERS.map(|(name, mm)| {
+                    let spacing = match element.field(name) {
+                        Some(eval::Value::Length(length)) => length.abs,
+                        Some(eval::Value::None) => return None,
+                        _ => Abs::mm(mm),
+                    };
+                    Some((spacing, part_look(self, name)))
+                }),
+            },
             _ => return None,
         };
         let look = self.look(element, &node.style, nth);
@@ -1674,7 +1695,8 @@ fn points(element: &Element, name: &str) -> EcoVec<DrawPoint> {
 /// What a `shape`, `path`, `arrow` or `label` primitive is and where, from
 /// its fields alone (SPEC §9.1): `None` for another element, or one whose
 /// geometry is not given. An axis, whose ticks are paragraphs of the
-/// build, is collected with its style.
+/// build, and graph paper, whose tiers are its parts, are collected with
+/// their styles.
 pub(crate) fn primitive_kind(element: &Element) -> Option<DrawKind> {
     let flag = |name: &str| matches!(element.field(name), Some(eval::Value::Bool(true)));
     Some(match element.name.name.as_str() {

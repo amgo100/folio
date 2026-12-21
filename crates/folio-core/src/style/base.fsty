@@ -103,6 +103,12 @@ marginfigure paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; j
 // They reach 1pt each side of it, half a tick's 2pt.
 axis > minor-tick { display: none; tick-length: 1pt; }
 
+// Graph paper (SPEC §9.1): light greys, each tier heavier than the last,
+// so that what is drawn on it stands out.
+grid-paper > minor { stroke: 0.3pt #c4c4c4; }
+grid-paper > medium { stroke: 0.5pt #a4a4a4; }
+grid-paper > major { stroke: 0.8pt #808080; }
+
 // Slides (SPEC §10.4): in a handout, each slide starts a page, its picture
 // at the top and its handout notes after it. A deck sets each slide on
 // pages of its slide master, whatever this asks.

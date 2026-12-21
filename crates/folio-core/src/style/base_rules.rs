@@ -7,7 +7,7 @@
 
 use super::*;
 
-pub(super) const ITEMS: u32 = 33;
+pub(super) const ITEMS: u32 = 36;
 
 #[rustfmt::skip]
 pub(super) fn rules(b: &mut Builder<'_>) {
@@ -52,5 +52,8 @@ pub(super) fn rules(b: &mut Builder<'_>) {
     b.rule(30, sel(vec![(None, compound(el("marginfigure"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 0.8))), ("space-before", val(len(0.0, 0.4)))]);
     b.rule(31, sel(vec![(None, compound(el("marginfigure"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("leading", val(len(0.0, 0.65))), ("space-before", val(len(0.0, 0.0))), ("space-after", val(len(0.0, 0.0))), ("justify", val(eval::Value::Bool(false)))]);
     b.rule(32, sel(vec![(None, compound(el("axis"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("minor-tick"), &[], None, vec![], vec![]))]), vec![("display", val(eval::Value::None)), ("tick-length", val(len(1.0, 0.0)))]);
-    b.rule(33, sel(vec![(None, compound(el("slide"), &[], None, vec![], vec![]))]), vec![("break-before", kw("page"))]);
+    b.rule(33, sel(vec![(None, compound(el("grid-paper"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("minor"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.3, 0.0)), val(rgba(196, 196, 196, 255))]))]);
+    b.rule(34, sel(vec![(None, compound(el("grid-paper"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("medium"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.5, 0.0)), val(rgba(164, 164, 164, 255))]))]);
+    b.rule(35, sel(vec![(None, compound(el("grid-paper"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("major"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.8, 0.0)), val(rgba(128, 128, 128, 255))]))]);
+    b.rule(36, sel(vec![(None, compound(el("slide"), &[], None, vec![], vec![]))]), vec![("break-before", kw("page"))]);
 }

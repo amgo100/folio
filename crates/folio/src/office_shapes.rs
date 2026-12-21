@@ -224,12 +224,13 @@ fn primitive(
             provenance,
         }));
     }
-    // Hatching, symbols and ticks, each a shape of the marks it draws.
+    // Hatching, symbols, ticks and the tiers of graph paper, each a shape of the marks it draws.
     for (mark, role) in marks() {
         let suffix = match role {
             MarkRole::Hatch => "hatching",
             MarkRole::Symbol => "symbol",
             MarkRole::Ticks => "ticks",
+            MarkRole::Grid(tier) => tier.name(),
             MarkRole::Fill | MarkRole::Line | MarkRole::Head | MarkRole::Tail => continue,
         };
         if let Some(shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {

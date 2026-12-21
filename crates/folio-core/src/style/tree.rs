@@ -35,7 +35,7 @@ use crate::db::{Build, Db, SourceFile};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
-use crate::model::document;
+use crate::model::{GRID_PAPER_TIERS, document};
 use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, master_name};
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
@@ -1318,22 +1318,30 @@ impl<'a> Walker<'a> {
             let owner = (span, location);
             children.push(self.vector_node(siblings, i, context, &style, &own, owner));
         }
-        // An axis's ticks, as its parts (SPEC §9.1).
-        if let Child::Element(element) = child
-            && element.name.namespace.is_none()
-            && element.name.name.as_str() == "axis"
-        {
+        // An axis's ticks and the tiers of graph paper, as their parts
+        // (SPEC §9.1).
+        let parts: &[&str] = match child {
+            Child::Element(element) if element.name.namespace.is_none() => {
+                match element.name.name.as_str() {
+                    "axis" => &[TICK_PART, MINOR_TICK_PART],
+                    "grid-paper" => &GRID_PAPER_TIERS.map(|(name, _)| name),
+                    _ => &[],
+                }
+            }
+            _ => &[],
+        };
+        if !parts.is_empty() {
             let owner = (span, location);
             let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
             let context = Some(ContextKey::new(self.db, view, context));
-            // The axis stands in the chain the scoped rules of content
+            // The primitive stands in the chain the scoped rules of content
             // match its parts against, as it does for its children.
             let scoped = !self.scoped.is_empty();
             if scoped {
                 let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
                 self.scoped_chain.push(view);
             }
-            for part in [TICK_PART, MINOR_TICK_PART] {
+            for part in parts {
                 children.push(self.virtual_part(part, context, &style, owner));
             }
             if scoped {

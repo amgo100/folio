@@ -26,3 +26,5 @@ draw.plot      { palette: $series; }
 path.points    { stroke: none; symbol: circle; symbol-size: 3.5pt; fill: $accent; }
 path.limit     { dash: dashed; stroke-width: 0.6pt; }
 shape.marker   { stroke-width: 0.8pt; label-side: right; }
+
+draw.paper grid-paper > major { stroke-color: $friction; }

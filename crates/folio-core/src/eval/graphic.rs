@@ -10,7 +10,7 @@
 //! instance.
 
 use ecow::{EcoString, eco_format};
-use folio_component::QualifiedName;
+use folio_component::{Abs, QualifiedName};
 use folio_syntax::Span;
 
 use super::error::{EvalError, EvalResult, Stop, StrResult, bail};
@@ -220,7 +220,7 @@ impl Vm<'_> {
 /// The arguments of a primitive call with its geometry spread into fields:
 /// a geometry function's value given to `shape` by position becomes its
 /// `geometry`, `points` and radii, and the points given by position to
-/// `path`, `arrow` and `axis` become their `points`.
+/// `path`, `arrow`, `axis` and `grid-paper` become their `points`.
 fn spread(name: &QualifiedName, args: Args) -> Args {
     {
         let mut items: Vec<Arg> = args.items.iter().cloned().collect();
@@ -248,7 +248,7 @@ fn spread(name: &QualifiedName, args: Args) -> Args {
                     }
                 }
             }
-            "path" | "arrow" | "axis" => {
+            "path" | "arrow" | "axis" | "grid-paper" => {
                 let given: Vec<usize> = items
                     .iter()
                     .enumerate()
@@ -390,12 +390,28 @@ pub(super) fn check(
             );
         }
     }
+    if name.name.as_str() == "grid-paper" {
+        for (tier, _) in crate::model::GRID_PAPER_TIERS {
+            if let Some(Value::Length(spacing)) = fields.get(tier)
+                && (spacing.em.get() != 0.0
+                    || spacing.rem.get() != 0.0
+                    || spacing.abs <= Abs::zero())
+            {
+                bail!(
+                    span,
+                    "the `{tier}` lines of graph paper are a positive length apart that no font \
+                     size changes, such as `2mm`, or `none`"
+                );
+            }
+        }
+    }
     let n = points.len();
     let need: Option<(bool, EcoString)> = match name.name.as_str() {
         "arrow" => Some((n >= 2, "two points or more".into())),
         // A path of one point shows its symbol.
         "path" => Some((n >= 1, "one point or more".into())),
         "axis" => Some((n == 2, "two points, its ends".into())),
+        "grid-paper" => Some((n == 2, "two points, opposite corners".into())),
         "shape" => match fields.get("geometry") {
             Some(Value::Str(kind)) => match kind.as_str() {
                 "rect" => Some((n == 2, "two corners".into())),

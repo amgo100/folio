@@ -318,6 +318,10 @@ fn outline(kind: &ResolvedKind) -> (Vec<Point>, bool) {
         ResolvedKind::Arrow { points } => (points.to_vec(), false),
         ResolvedKind::Label { at } => (vec![*at], false),
         ResolvedKind::Axis { from, to, .. } => (vec![*from, *to], false),
+        ResolvedKind::GridPaper { from: a, to: b } => (
+            vec![*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)],
+            true,
+        ),
     }
 }
 

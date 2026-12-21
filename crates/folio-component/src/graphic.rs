@@ -526,6 +526,15 @@ pub enum Primitive {
         /// The text.
         text: LabelText,
     },
+    /// Graph paper between two opposite corners (`grid-paper`), its lines
+    /// counted from the first: its tiers of the printed size the element
+    /// has by default, 2 mm, 10 mm and 20 mm, styled as its parts.
+    GridPaper {
+        /// The corner its lines are counted from.
+        from: GraphicPoint,
+        /// The corner across it.
+        to: GraphicPoint,
+    },
 }
 
 /// The geometry of a [`Primitive::Shape`] (SPEC §9.1), in the drawing's own

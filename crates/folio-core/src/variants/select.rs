@@ -1214,14 +1214,18 @@ fn replaced(element: &Element, body: Content) -> Element {
 /// The styled node of an element or part whose content a placeholder
 /// replaced: its own style, and none of the nodes of the content it held.
 /// The parts that hold the style of a formula's vectors, of a footnote's
-/// note and of an axis's ticks stay, as they are not content.
+/// note, of an axis's ticks and of graph paper's tiers stay, as they are
+/// not content.
 fn placeholder_node(node: &StyledNode) -> StyledNode {
     let children = node
         .children
         .iter()
         .filter(|child| {
             matches!(&child.name, NodeName::Part(name)
-                if [NOTE_PART, VECTOR_PART, TICK_PART, MINOR_TICK_PART].contains(&name.as_str()))
+                if [NOTE_PART, VECTOR_PART, TICK_PART, MINOR_TICK_PART].contains(&name.as_str())
+                    || crate::model::GRID_PAPER_TIERS
+                        .iter()
+                        .any(|(tier, _)| *tier == name.as_str()))
         })
         .cloned()
         .collect();
