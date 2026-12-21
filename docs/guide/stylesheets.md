@@ -254,6 +254,17 @@ page footer { content: "Page " page-number(); align: center; }
 
 The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field.
 
+A header or footer can set text at the start, the centre and the end of its line, each part styled on its own:
+
+```
+page header start { content: "Physics"; }
+page header center { content: field(doc.title); }
+page header end { content: piece("TEACHER COPY", class: "stamp"); }
+page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; color: #c00; }
+```
+
+`field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning.
+
 What Folio does not do yet, each with a warning:
 
 - `page:last` and `page:nth(2)`, which cannot match a page.
