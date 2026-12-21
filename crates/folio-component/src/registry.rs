@@ -14,7 +14,7 @@ use crate::component::{
 use crate::container::LayoutContainer;
 use crate::element::{BODY, Body, ElementKind, ElementSchema, LocaleString, UNIVERSAL_FIELDS};
 use crate::export::ExportBlock;
-use crate::furniture::{PageView, RESERVED_FURNITURE};
+use crate::furniture::{PageView, is_reserved_furniture};
 use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
 use crate::mapping::{Fallback, MAPPED_TARGETS};
@@ -594,7 +594,7 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
         eco_format!("page-furniture function `{name}` is declared twice")
     });
     for decl in &decls.furniture {
-        if RESERVED_FURNITURE.contains(&decl.name.as_str()) {
+        if is_reserved_furniture(decl.name.as_str()) {
             cx.error(eco_format!(
                 "page-furniture function `{}` has the name of a core `content` function",
                 decl.name
@@ -1955,6 +1955,7 @@ mod tests {
             FurnitureDecl::new(name("turn-over")),
             FurnitureDecl::new(name("turn-over")),
             FurnitureDecl::new(name("page-number")),
+            FurnitureDecl::new(name("page-count")),
         ]);
         let mut registry = Registry::new();
         let errors = messages(registry.register(Test(manifest("blocks"), declarations)));
@@ -1963,6 +1964,7 @@ mod tests {
             [
                 "page-furniture function `turn-over` is declared twice",
                 "page-furniture function `page-number` has the name of a core `content` function",
+                "page-furniture function `page-count` has the name of a core `content` function",
             ]
         );
     }

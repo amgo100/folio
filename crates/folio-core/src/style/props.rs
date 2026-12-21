@@ -540,7 +540,12 @@ fn kw(words: &[&str]) -> PropertyType {
 /// The type of `content`: `none`, or text and calls of the core's
 /// furniture functions and `functions`, alone or in a list.
 fn content_type(functions: &[Name]) -> PropertyType {
-    let mut names: EcoVec<Name> = EcoVec::from([n("page-number"), n("first-mark"), n("last-mark")]);
+    let mut names: EcoVec<Name> = EcoVec::from([
+        n("page-number"),
+        n("page-count"),
+        n("first-mark"),
+        n("last-mark"),
+    ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
     any_of([PropertyType::None, piece.clone(), list(piece)])
@@ -1030,7 +1035,8 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // What a page's header and footer print, and a `blank` page in its
-    // body (D-77-4): text, `page-number()`, running marks and the
+    // body (D-77-4): text, `page-number()`, `page-count()` (D-1330-1),
+    // running marks and the
     // furniture functions of the components in use (SPEC §7.8), which
     // [`Properties::new`] adds.
     prop("content", content_type(&[]), Value::None, Layout);
