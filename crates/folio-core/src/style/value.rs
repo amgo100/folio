@@ -534,6 +534,32 @@ fn out_of_range(
             }
             _ => None,
         },
+        // An image's box's width over its height (#1633).
+        "aspect-ratio" => match computed {
+            Value::Ratio(r) if r.get() <= 0.0 => {
+                Some("`aspect-ratio` must be greater than 0".into())
+            }
+            v @ (Value::Int(_) | Value::Number(_))
+                if number(v).is_some_and(|n| n <= 0.0) =>
+            {
+                Some("`aspect-ratio` must be greater than 0".into())
+            }
+            _ => None,
+        },
+        // Where an image stands across its box and down it (#1633).
+        "object-position" => match computed {
+            Value::Array(items) if items.is_empty() || items.len() > 2 => Some(eco_format!(
+                "`object-position` takes a place across the box and one down it, not {} values",
+                items.len()
+            )),
+            Value::Array(items)
+                if matches!(items.first(), Some(Value::Keyword(k)) if matches!(k.as_str(), "top" | "bottom"))
+                    || matches!(items.get(1), Some(Value::Keyword(k)) if matches!(k.as_str(), "left" | "right")) =>
+            {
+                Some("`object-position` takes the place across the box first: `left top`, not `top left`".into())
+            }
+            _ => None,
+        },
         // The box a dynamic element occupies (SPEC §10.5): a width and a
         // height, neither negative.
         "reserve" => match computed {
@@ -727,6 +753,8 @@ fn out_of_range(
                 Value::Call(_, args) if crate::component::furniture_namespace(args).is_some() => {
                     None
                 }
+                // A document field and a styled piece (D-1331-1).
+                Value::Call(name, _) if matches!(name.as_str(), "field" | "piece") => None,
                 Value::Call(name, args) if !args.is_empty() => {
                     Some(eco_format!("`{name}()` takes no arguments"))
                 }
@@ -1753,11 +1781,86 @@ impl<'a> Values<'a> {
         Ok(Some(Declared::Call(name, EcoVec::from([marker]))))
     }
 
+    /// `field(doc.<name>)`: a field of the document's `#doc` call, as its
+    /// plain text, which page furniture prints (D-1331-1).
+    fn doc_field(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
+        let mut args = call.args().items();
+        let (Some(ast::Arg::Pos(ast::Expr::FieldAccess(access))), None) =
+            (args.next(), args.next())
+        else {
+            return bail(
+                call.args().span(),
+                "`field(..)` names a field of the document, such as `field(doc.title)`",
+            );
+        };
+        if !matches!(access.target(), ast::Expr::Ident(of) if of.get() == "doc") {
+            return bail(
+                access.target().span(),
+                "`field(..)` names a field of the document, such as `field(doc.title)`",
+            );
+        }
+        let field = keyword(access.field().get(), access.field().span())?;
+        Ok(Declared::Call(
+            Name::new("field").expect("a name"),
+            EcoVec::from([Declared::Keyword(field)]),
+        ))
+    }
+
+    /// `piece(text, class: "..")`: text of page furniture that rules on
+    /// `page header piece.<class>` style (D-1331-1). The text and its
+    /// classes, separated by spaces, as two strings.
+    fn piece(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
+        let mut text = None;
+        let mut classes = None;
+        let wrong = || {
+            bail(
+                call.args().span(),
+                "`piece(..)` takes its text and its class: `piece(\"TEACHER COPY\", class: \"stamp\")`",
+            )
+        };
+        for arg in call.args().items() {
+            match arg {
+                ast::Arg::Pos(expr) if text.is_none() => match self.operand(expr)? {
+                    eval::Value::Str(t) => text = Some(t),
+                    _ => return wrong(),
+                },
+                ast::Arg::Named(named) if named.name().get() == "class" && classes.is_none() => {
+                    match self.operand(named.expr())? {
+                        eval::Value::Str(c) => classes = Some(c),
+                        _ => return wrong(),
+                    }
+                }
+                _ => return wrong(),
+            }
+        }
+        let Some(text) = text else {
+            return wrong();
+        };
+        let classes = classes.unwrap_or_default();
+        Ok(Declared::Call(
+            Name::new("piece").expect("a name"),
+            EcoVec::from([
+                Declared::Value(eval::Value::Str(text)),
+                Declared::Value(eval::Value::Str(classes)),
+            ]),
+        ))
+    }
+
     /// A call: of a function of the standard library, or a keyword with
     /// arguments.
     fn call(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
         let span = call.span();
         let callee = call.callee();
+        // Page furniture's document fields and styled pieces (SPEC §7.8,
+        // D-1331-1): `field(doc.title)`, `piece("TEACHER COPY", class:
+        // "stamp")`.
+        if let ast::Expr::Ident(ident) = callee {
+            match ident.get().as_str() {
+                "field" => return self.doc_field(call),
+                "piece" => return self.piece(call),
+                _ => {}
+            }
+        }
         // A page-furniture function qualified with its component:
         // `exam.turn-over()` (SPEC §3.2).
         if let ast::Expr::FieldAccess(access) = callee

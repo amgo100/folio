@@ -188,9 +188,24 @@ pub struct Cascade {
     /// The declarations whose values use tokens, by their span: those a
     /// token set for a subtree may change there ([`TokenUse`]).
     pub(super) token_uses: Arc<HashMap<UseKey, TokenUse>>,
-    /// The render templates whose values use tokens, by their span: those
-    /// a token set for a subtree may change there ([`ScopedTemplate`]).
-    pub(super) scoped_templates: Arc<HashMap<Span, ScopedTemplate>>,
+    /// The render templates whose values use tokens, by their
+    /// [`TemplateKey`]: those a token set for a subtree may change there
+    /// ([`ScopedTemplate`]).
+    pub(super) scoped_templates: Arc<HashMap<TemplateKey, ScopedTemplate>>,
+}
+
+/// What a render template whose values use tokens is found by: its span,
+/// with its element and name, since components' default sheets can share
+/// spans with each other (#1662).
+pub(super) type TemplateKey = (Span, QualifiedName, Option<Name>);
+
+/// The [`TemplateKey`] of a compiled template.
+pub(super) fn template_key(template: &Template) -> TemplateKey {
+    (
+        template.span,
+        template.element.clone(),
+        template.name.clone(),
+    )
 }
 
 /// A render template whose values use tokens, which the style walk
@@ -444,6 +459,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
@@ -667,7 +683,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         {
             if has_token(render.to_untyped()) {
                 scoped_templates.insert(
-                    compiled.span,
+                    template_key(&compiled),
                     ScopedTemplate {
                         node: render.to_untyped().clone(),
                         file: pending.file.clone(),
@@ -698,7 +714,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         if let Some(compiled) = compiled {
             if has_token(render.to_untyped()) {
                 scoped_templates.insert(
-                    compiled.span,
+                    template_key(&compiled),
                     ScopedTemplate {
                         node: render.to_untyped().clone(),
                         file: values.file.clone(),
@@ -816,6 +832,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
@@ -913,6 +930,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
@@ -1428,6 +1446,8 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     // The parts render templates make (SPEC §5.3).
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
     // A page's header and footer (SPEC §7.1).
+    // Their items and pieces are parts only in selectors that start at
+    // `page` (D-1331-1, `Compile::is_part`).
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
     // An axis's ticks (SPEC §9.1).
     out.extend(
@@ -1472,6 +1492,9 @@ pub(super) struct Compiler<'a> {
     /// rule being compiled: its unqualified names resolve there first, then
     /// to the built-in ones, never through the lockfile (SPEC §3.2).
     pub(super) own: RefCell<Option<Name>>,
+    /// Whether the selector being compiled starts at `page`, where the
+    /// items and pieces of headers and footers are parts (D-1331-1).
+    pub(super) in_page: Cell<bool>,
     /// The component's text whose rules or template are being compiled:
     /// its default stylesheet or one of its render templates, which what
     /// is reported about them names (#386, #777).
@@ -1542,6 +1565,7 @@ impl<'a> Compiler<'a> {
             },
             applies: Cell::new(true),
             own: RefCell::new(None),
+            in_page: Cell::new(false),
             sheet: RefCell::new(None),
             reported: RefCell::new(cascade.reported.clone()),
             width_reported: RefCell::new(cascade.width_reported.clone()),
@@ -1927,7 +1951,14 @@ impl<'a> Compiler<'a> {
         }
         let reasons: Vec<Option<Inapplicable>> = selectors
             .iter()
-            .map(|selector| self.inapplicable(applies, selector))
+            .map(|selector| {
+                // A core property, by its name; a component's by none.
+                let name = match &property.name.namespace {
+                    None => property.name.name.as_str(),
+                    Some(_) => "",
+                };
+                self.inapplicable(applies, name, selector)
+            })
             .collect();
         if reasons.iter().all(Option::is_none) || self.is_initial(property, value, false) {
             return false;
@@ -2006,7 +2037,12 @@ impl<'a> Compiler<'a> {
     }
 
     /// Why a property cannot apply to what a selector matches, if it cannot.
-    fn inapplicable(&self, applies: Applies, selector: &Selector) -> Option<Inapplicable> {
+    fn inapplicable(
+        &self,
+        applies: Applies,
+        property: &str,
+        selector: &Selector,
+    ) -> Option<Inapplicable> {
         let (_, subject) = selector.steps.last()?;
         let page = subject.name == Some(NodeName::Page);
         // A compound selector with `page` in it was left out (`selector`).
@@ -2026,7 +2062,13 @@ impl<'a> Compiler<'a> {
         // A page's header and footer take `content` and the text and
         // paragraph properties; their boxes are not drawn.
         if is_furniture(&selector.steps)
-            && matches!(applies, Applies::Blocks | Applies::Width | Applies::Boxes)
+            && matches!(
+                applies,
+                Applies::Blocks | Applies::Width | Applies::ImageFit | Applies::Boxes
+            )
+            && !(matches!(applies, Applies::Blocks | Applies::Boxes)
+                && is_furniture_piece(&selector.steps)
+                && PIECE_BOX.contains(&property))
         {
             return Some(Inapplicable::Furniture);
         }
@@ -2058,6 +2100,14 @@ impl<'a> Compiler<'a> {
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
+                }
+                _ => None,
+            },
+            Applies::ImageFit => match &subject.name {
+                Some(NodeName::Element(element))
+                    if !(element.namespace.is_none() && element.name.as_str() == "image") =>
+                {
+                    Some(Inapplicable::NotImage(vec![element.clone()]))
                 }
                 _ => None,
             },
@@ -2710,6 +2760,12 @@ impl<'a> Compiler<'a> {
         let mut step_spec = None;
         let mut states = EcoVec::new();
         let last = steps_ast.len().checked_sub(1)?;
+        self.in_page.set(
+            steps_ast
+                .first()
+                .and_then(|(_, c)| c.element())
+                .is_some_and(|ident| ident.get() == "page"),
+        );
         for (i, (combinator, compound)) in steps_ast.into_iter().enumerate() {
             let (compound, spec, named) = self.compound_in_states(values, compound, i == last)?;
             if spec.is_some() {
@@ -3018,6 +3074,14 @@ impl<'a> Compiler<'a> {
             .map_or(&[], |c| c.states(element.name.as_str()))
     }
 
+    /// Whether a name is a part in use: a part of every element, or the
+    /// item or piece of a header or footer in a selector that starts at
+    /// `page` (D-1331-1).
+    fn is_part(&self, name: &Name) -> bool {
+        self.parts.contains(name)
+            || (self.in_page.get() && FURNITURE_PARTS.contains(&name.as_str()))
+    }
+
     /// Whether a name, unqualified, names an element or part in use: the
     /// page, a built-in element, an element of a component in use or the
     /// project's own, or a part.
@@ -3089,7 +3153,7 @@ impl<'a> Compiler<'a> {
         }
         if own.is_some() {
             // A component's sheet never resolves through the lockfile.
-            if !self.parts.contains(&name) {
+            if !self.is_part(&name) {
                 self.warn(
                     span,
                     eco_format!("unknown element `{name}`; the rule matches nothing"),
@@ -3113,7 +3177,7 @@ impl<'a> Compiler<'a> {
             }
             _ => {}
         }
-        if !self.parts.contains(&name) {
+        if !self.is_part(&name) {
             let message = eco_format!("unknown element `{name}`; the rule matches nothing");
             // An element of a first-party component the project does not
             // declare (D-1557-1).
@@ -3450,23 +3514,76 @@ pub(super) fn page_view() -> NodeView {
     }
 }
 
-/// Whether a selector of two steps names a page's header or footer:
-/// `page header`, `page.landscape > footer`. The page's furniture is
-/// matched as a part of the page, and only so.
+/// Whether a selector names a page's header or footer, or an item or a
+/// piece of one: `page header`, `page.landscape > footer`, `page header
+/// start`, `page footer piece.stamp`, `page header end piece.stamp`
+/// (D-1331-1). The page's furniture is matched as parts of the page, and
+/// only so.
 pub(super) fn is_furniture(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
-    let [
-        (_, page),
-        (Some(ast::Combinator::Descendant | ast::Combinator::Child), part),
-    ] = steps
-    else {
+    let related = |c: &Option<ast::Combinator>| {
+        matches!(
+            c,
+            Some(ast::Combinator::Descendant | ast::Combinator::Child)
+        )
+    };
+    let named = |compound: &Compound, names: &[&str]| matches!(&compound.name, Some(NodeName::Part(name)) if names.contains(&name.as_str()));
+    let Some(((_, page), rest)) = steps.split_first() else {
         return false;
     };
-    page.name == Some(NodeName::Page)
-        && matches!(&part.name, Some(NodeName::Part(name)) if FURNITURE.contains(&name.as_str()))
+    if page.name != Some(NodeName::Page) || !rest.iter().all(|(c, _)| related(c)) {
+        return false;
+    }
+    match rest {
+        [(_, part)] => named(part, &FURNITURE),
+        [(_, part), (_, item)] => named(part, &FURNITURE) && named(item, &FURNITURE_PARTS),
+        [(_, part), (_, item), (_, piece)] => {
+            named(part, &FURNITURE)
+                && named(item, &FURNITURE_ITEMS)
+                && named(piece, &[FURNITURE_PIECE])
+        }
+        _ => false,
+    }
 }
 
 /// The parts of a page (SPEC §7.1).
 pub(crate) const FURNITURE: [&str; 2] = ["header", "footer"];
+
+/// The items of a header or footer, set at the start, the centre and the
+/// end of its line (SPEC §7.8, D-1331-1).
+pub(crate) const FURNITURE_ITEMS: [&str; 3] = ["start", "center", "end"];
+
+/// The part of a header or footer that `piece(..)` prints (D-1331-1).
+pub(crate) const FURNITURE_PIECE: &str = "piece";
+
+/// The parts inside a header or footer: its items and its pieces.
+const FURNITURE_PARTS: [&str; 4] = ["start", "center", "end", FURNITURE_PIECE];
+
+/// The box properties a piece of furniture takes (D-1331-1).
+const PIECE_BOX: [&str; 14] = [
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "padding-start",
+    "padding-end",
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "background",
+    "border-radius",
+];
+
+/// Whether a furniture selector's subject is a piece, which takes a box:
+/// padding, borders and a background (D-1331-1).
+fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+    is_furniture(steps)
+        && steps.last().is_some_and(
+            |(_, c)| matches!(&c.name, Some(NodeName::Part(name)) if name.as_str() == FURNITURE_PIECE),
+        )
+}
 
 /// A subject compound written out for a warning: its element's name, its
 /// first class or its label, in code.
@@ -3498,6 +3615,8 @@ enum Inapplicable {
     Inline(Vec<QualifiedName>),
     /// `width` on inline elements other than an image or a drawing.
     Width(Vec<QualifiedName>),
+    /// A property of an image's box on elements other than an image.
+    NotImage(Vec<QualifiedName>),
 }
 
 impl Inapplicable {
@@ -3508,7 +3627,9 @@ impl Inapplicable {
     /// Adds the names of another reason of the same kind.
     fn merge(&mut self, other: Self) {
         match (self, other) {
-            (Self::Inline(names), Self::Inline(more)) | (Self::Width(names), Self::Width(more)) => {
+            (Self::Inline(names), Self::Inline(more))
+            | (Self::Width(names), Self::Width(more))
+            | (Self::NotImage(names), Self::NotImage(more)) => {
                 for name in more {
                     if !names.contains(&name) {
                         names.push(name);
@@ -3641,6 +3762,18 @@ impl Inapplicable {
                     "`width` sizes blocks, images, drawings and the slides of a handout; \
                      inline content is as wide as its text",
                 )
+            }
+            Self::NotImage(elements) => {
+                let names = list(elements);
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`{}` applies only to images, not to {names}, {}",
+                        property.name,
+                        effect(&names)
+                    ),
+                )
+                .with_hint("it shapes an image's box and how the image fills it")
             }
         }
     }

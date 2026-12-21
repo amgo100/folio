@@ -82,6 +82,7 @@ pub(crate) fn write(
     let mut defs = String::new();
     let mut body = String::new();
     let mut defined: HashSet<(FontId, u16)> = HashSet::new();
+    let mut clips = 0usize;
     for item in &list.items {
         match &item.command {
             Command::Glyphs(run) => {
@@ -143,20 +144,34 @@ pub(crate) fn write(
             Command::Image(item) => {
                 let r = item.rect;
                 let uri = if style.standalone {
-                    let size = pixels(r.width, r.height, style.raster_scale);
+                    let whole = item.clip.map_or(r, |clip| clip.view);
+                    let size = pixels(whole.width, whole.height, style.raster_scale);
                     crate::image::raster_data_uri(&item.image, fonts.svg_fonts(), size)
                 } else {
                     crate::image::data_uri(&item.image, fonts.svg_fonts())
                 };
                 if let Some(uri) = uri {
+                    // A cropped or rounded image is drawn whole in its view,
+                    // clipped to its box.
+                    let (v, clip) = match &item.clip {
+                        Some(clip) => {
+                            let id = format!("c{clips}");
+                            clips += 1;
+                            let _ = write!(defs, "<clipPath id=\"{id}\"><path d=\"");
+                            rounded_data(&mut defs, r, clip.radii);
+                            defs.push_str("\"/></clipPath>");
+                            (clip.view, format!(" clip-path=\"url(#{id})\""))
+                        }
+                        None => (r, String::new()),
+                    };
                     let _ = write!(
                         body,
                         "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" \
-                         preserveAspectRatio=\"none\" {href}=\"{uri}\"/>",
-                        num(r.x),
-                        num(r.y),
-                        num(r.width),
-                        num(r.height),
+                         preserveAspectRatio=\"none\"{clip} {href}=\"{uri}\"/>",
+                        num(v.x),
+                        num(v.y),
+                        num(v.width),
+                        num(v.height),
                     );
                 }
             }
@@ -331,4 +346,43 @@ fn path(out: &mut String, shape: &PathShape) {
         }
     }
     out.push_str("/>");
+}
+
+/// The path data of a box with rounded corners, top left first, each an
+/// elliptical arc.
+fn rounded_data(out: &mut String, r: crate::Rect, radii: [f32; 4]) {
+    let [tl, tr, br, bl] = crate::image::fit_radii(r.width, r.height, radii);
+    let (x, y, w, h) = (r.x, r.y, r.width, r.height);
+    let _ = write!(out, "M{} {}H{}", num(x + tl), num(y), num(x + w - tr));
+    let _ = write!(
+        out,
+        "A{t} {t} 0 0 1 {} {}",
+        num(x + w),
+        num(y + tr),
+        t = num(tr)
+    );
+    let _ = write!(out, "V{}", num(y + h - br));
+    let _ = write!(
+        out,
+        "A{t} {t} 0 0 1 {} {}",
+        num(x + w - br),
+        num(y + h),
+        t = num(br)
+    );
+    let _ = write!(out, "H{}", num(x + bl));
+    let _ = write!(
+        out,
+        "A{t} {t} 0 0 1 {} {}",
+        num(x),
+        num(y + h - bl),
+        t = num(bl)
+    );
+    let _ = write!(out, "V{}", num(y + tl));
+    let _ = write!(
+        out,
+        "A{t} {t} 0 0 1 {} {}Z",
+        num(x + tl),
+        num(y),
+        t = num(tl)
+    );
 }
