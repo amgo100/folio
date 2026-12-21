@@ -464,9 +464,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
             "width" => Applies::Width,
-    /// Images alone: `aspect-ratio`, `object-fit` and `object-position`
-    /// (#1633).
-    ImageFit,
+            "aspect-ratio" | "object-fit" | "object-position" => Applies::ImageFit,
             // An inline element draws its box too (SPEC §7.2).
             "background"
             | "padding"
