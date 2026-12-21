@@ -468,12 +468,9 @@ fn token_references_in_content() {
         get(&markscheme, all(&markscheme, "figure")[0], "space-before"),
         pt(9.0)
     );
-    // The hint resolves like any other value; nothing lays figure widths
-    // out yet.
-    assert_eq!(
-        messages(&tokens),
-        ["`width` is not implemented yet for `figure`, so it has no effect"]
-    );
+    // The hint resolves like any other value, and sizes the figure's box
+    // (D-1632-1).
+    assert_eq!(messages(&tokens), [] as [&str; 0]);
 
     // An unknown token is an error at the element, in the build, named as
     // content writes it.
