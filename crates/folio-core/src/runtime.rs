@@ -655,7 +655,8 @@ pub(crate) fn is_dynamic(db: &dyn Db, project: Project, element: &Element) -> bo
 
 /// The texts a dynamic element shows at the extremes of its published
 /// values, its words in the document's language `lang`, as evaluation
-/// lowers them, and its numbers in the format `format` of its text, as
+/// lowers them, and its numbers in the format `format` of its text and its
+/// quantities in the form `keyword` chooses (D-1647-1), as
 /// plain text that the text stage measures for `reserve` (SPEC §10.5);
 /// `None` for an element that is not dynamic or whose text does not depend
 /// on its values. States change paint only (§3.5), so one rendering
@@ -666,6 +667,7 @@ pub(crate) fn renderings(
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
+    keyword: &dyn Fn(&str) -> Option<EcoString>,
 ) -> Option<Vec<EcoString>> {
     use folio_component::{Value as Plain, ValueKind};
     let namespace = element.name.namespace.as_ref()?;
@@ -735,7 +737,7 @@ pub(crate) fn renderings(
     let mut texts: Vec<EcoString> = Vec::new();
     for combination in &combinations {
         let pieces = behaviour.text(&view, combination)?;
-        let text = plain_pieces(&pieces, element, lang, format, db, project);
+        let text = plain_pieces(&pieces, element, lang, format, keyword, db, project);
         if !texts.contains(&text) {
             texts.push(text);
         }
@@ -750,6 +752,7 @@ fn plain_pieces(
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
+    keyword: &dyn Fn(&str) -> Option<EcoString>,
     db: &dyn Db,
     project: Project,
 ) -> EcoString {
@@ -770,6 +773,7 @@ fn plain_pieces(
                     *value,
                     unit.as_deref(),
                     format,
+                    keyword,
                 ) {
                     out.push_str(&text);
                 }
