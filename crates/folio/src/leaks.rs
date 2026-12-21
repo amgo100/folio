@@ -402,6 +402,55 @@ fn docx_drawings(
     }
 }
 
+/// Adds to [`Found::drawn`] the words a paragraph of a Word header or
+/// footer shows, of what `shown` says the variant shows: its runs, the
+/// labels of its drawings and the text of its text boxes (#1221), each
+/// drawing parted from the text around it.
+fn furniture_words(
+    paragraph: &folio_ooxml::docx::Paragraph,
+    shown: &dyn Fn(folio_ooxml::provenance::ProvenanceId) -> bool,
+    found: &mut Found<'_>,
+) {
+    use folio_ooxml::docx::{Block, Inline, RowMerge, drawing::Floated};
+    fn blocks(
+        of: &[Block],
+        shown: &dyn Fn(folio_ooxml::provenance::ProvenanceId) -> bool,
+        found: &mut Found<'_>,
+    ) {
+        for block in of {
+            match block {
+                Block::Paragraph(paragraph) => furniture_words(paragraph, shown, found),
+                Block::Table(table) => {
+                    let cells = table.rows.iter().flat_map(|row| &row.cells);
+                    for cell in cells.filter(|c| c.merge != RowMerge::Continue) {
+                        blocks(&cell.content, shown, found);
+                    }
+                }
+            }
+        }
+    }
+    for inline in &paragraph.content {
+        if let Inline::Run(run) = inline
+            && shown(run.provenance)
+        {
+            found.drawn.push_str(&run.text);
+            continue;
+        }
+        found.drawn.push(GAP);
+        match inline {
+            Inline::Drawing(drawing) => shown_drawing(&drawing.drawing, shown, false, found),
+            Inline::Anchored(anchored) => match &anchored.content {
+                Floated::Drawing(drawing) => shown_drawing(&drawing.drawing, shown, false, found),
+                Floated::TextBox(boxed) => blocks(boxed, shown, found),
+                Floated::Picture(_) => {}
+            },
+            _ => {}
+        }
+        found.drawn.push(GAP);
+    }
+    found.drawn.push(GAP);
+}
+
 /// Checks the text pieces the runs of an Office file hold
 /// ([`crate::pptx::Piece`]): a piece of a hidden node is a leak by
 /// provenance, in `what`, and the text of the variant shows is added to
@@ -1006,15 +1055,7 @@ fn check_docx(
                 .chain(&furniture.first)
                 .chain(&furniture.even);
             for paragraph in paragraphs {
-                for inline in &paragraph.content {
-                    match inline {
-                        folio_ooxml::docx::Inline::Run(run) if unhidden(run.provenance) => {
-                            found.drawn.push_str(&run.text)
-                        }
-                        _ => found.drawn.push(GAP),
-                    }
-                }
-                found.drawn.push(GAP);
+                furniture_words(paragraph, &unhidden, found);
             }
         }
     }

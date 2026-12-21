@@ -70,6 +70,7 @@ mod tables;
 mod templates;
 
 /// The columns of a block or page (SPEC §13.2), which PPTX reads too.
+pub(crate) use numbering::hanging_start;
 pub(crate) use sections::{columns_of, spans_columns};
 
 use std::collections::{HashMap, HashSet};
@@ -206,6 +207,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         page,
         sections: sections::Tracker::new(styled),
         omitted: Vec::new(),
+        reported_boxes: HashSet::new(),
         furniture_looks: Vec::new(),
         width: sections::body_width(styled),
         direct: Vec::new(),
@@ -572,6 +574,8 @@ struct Cx<'a> {
     sections: sections::Tracker<'a>,
     /// What Word cannot express, for the export report.
     omitted: Vec<folio_ooxml::docx::Omitted>,
+    /// The inline boxes whose dropped padding or border is reported.
+    reported_boxes: HashSet<(Span, Location)>,
     /// The looks of headers and footers given a style so far.
     furniture_looks: sections::Looks,
     /// The width between the margins, as layout has it.

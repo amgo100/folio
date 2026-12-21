@@ -17,8 +17,9 @@ The examples on this page are the projects in
 [`examples/markup`](examples/markup/): [`basics`](examples/markup/basics/),
 [`maths`](examples/markup/maths/), [`figures`](examples/markup/figures/),
 [`citations`](examples/markup/citations/),
-[`scripting`](examples/markup/scripting/) and
-[`tables`](examples/markup/tables/). The markup follows
+[`scripting`](examples/markup/scripting/),
+[`tables`](examples/markup/tables/) and
+[`placement`](examples/markup/placement/). The markup follows
 [Typst](https://typst.app)'s where Folio has no reason to differ. The full
 rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 
@@ -189,7 +190,8 @@ A project can declare notes of its own, such as hints:
 
 `#hint[...]` then stands in the margin column as a sidenote does, and your
 stylesheet gives it its look (`hint { .. }`). Like a sidenote, it needs a
-page with a margin column.
+page with a margin column, unless the stylesheet sets it in the text with
+`hint { placement: here; }`.
 
 ## Maths
 
@@ -334,6 +336,24 @@ the top or foot of a page, and `page` to a page of figures alone:
 
 ```fsty
 figure.wide { placement: page; }
+```
+
+`placement` works on your own blocks and margin notes too, so one source can
+set an equipment list in the margin of your notes and in the text of a
+worksheet. The stylesheet of the notes:
+
+```fsty
+/* Notes, on a page with a margin column. */
+page { margin-outer: 60mm; margin-column: outer, width 45mm; }
+
+equipment { placement: margin; }
+```
+
+and that of the worksheet:
+
+```fsty
+/* A worksheet, with everything in the text. */
+equipment, hint { placement: here; }
 ```
 
 A figure inside an exam question always stays with its question. See

@@ -275,3 +275,121 @@ fn tokens_set_where_no_subtree_takes_them_are_errors() {
         assert!(found.iter().any(|m| m == message), "{sheet}: {found:?}");
     }
 }
+
+/// A component with an element `item` and a render template for it whose
+/// header shows a token, the same length in every component.
+struct Marked {
+    namespace: &'static str,
+    parts: &'static str,
+}
+
+impl folio_component::Component for Marked {
+    fn manifest(&self) -> folio_component::ComponentManifest {
+        folio_component::ComponentManifest::new(
+            folio_component::ComponentName::new(self.namespace).unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> folio_component::Declarations {
+        let name = |n: &str| Name::new(n).unwrap();
+        let mut item =
+            folio_component::ElementSchema::new(name("item"), folio_component::ElementKind::Block);
+        item.body = folio_component::Body::Content(folio_component::ContentKind::Blocks);
+        let mut declarations = folio_component::Declarations::new();
+        declarations.elements = ecow::EcoVec::from([item]);
+        declarations.templates =
+            ecow::EcoVec::from([folio_component::TemplateDecl::new(name("item"), self.parts)]);
+        declarations
+    }
+}
+
+/// Two components' templates at the same place of their own text, both
+/// using tokens, each draw their own in a subtree that sets them (#1662).
+#[test]
+fn components_templates_at_the_same_place_stay_apart() {
+    let mut registry = folio::Registry::new();
+    registry
+        .register(Marked {
+            namespace: "alpha",
+            parts: "header: text($ma); body: slot();",
+        })
+        .unwrap();
+    registry
+        .register(Marked {
+            namespace: "beta",
+            parts: "header: text($mb); body: slot();",
+        })
+        .unwrap();
+    let manifest = format!(
+        "{MANIFEST}\n[components]\nalpha = {{ version = \"0.0.0\" }}\nbeta = {{ version = \"0.0.0\" }}\n"
+    );
+    let mut world = World::builder()
+        .components(registry)
+        .build(&manifest, None)
+        .unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "$ma: \"A-OUT\";\n$mb: \"B-OUT\";\nsection.solo { $ma: \"A-IN\"; $mb: \"B-IN\"; }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "= Before\n\n#alpha.item[x]\n\n#beta.item[y]\n\n\
+             #section(class: \"solo\")[= Solo\n\n#alpha.item[x]\n\n#beta.item[y]]\n",
+        )
+        .unwrap();
+    let found = messages(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let texts = texts(&world);
+    for mark in ["A-OUT", "B-OUT", "A-IN", "B-IN"] {
+        assert_eq!(
+            texts.iter().filter(|t| t.contains(mark)).count(),
+            1,
+            "{mark}: {texts:?}"
+        );
+    }
+}
+
+/// The `strong` colours each step of a deck's first slides restyles, in
+/// document order.
+fn step_colors(world: &World, step: usize) -> Vec<Vec<Option<Value>>> {
+    let steps = folio::steps(world, Target::Pdf, variant().as_ref())
+        .unwrap()
+        .unwrap();
+    let styled = folio::styles(world, Target::Pdf, variant().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    steps
+        .slides
+        .iter()
+        .map(|slide| {
+            slide.steps[step]
+                .restyled
+                .iter()
+                .map(|(_, style)| style.value(props, props.builtin("color")).cloned())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_step_rule_takes_the_token_its_slide_sets() {
+    // `:step` rules are applied by the walk that sets tokens for a
+    // subtree, so on a `.solo` slide the step's colour is the solo mode's
+    // (#1661).
+    let world = project(
+        "$mode: #2060c0;\nslide.solo { $mode: #c03020; }\nstrong:step(2) { color: $mode; }\n",
+        "#slide[A *word*. #pause\n\nMore.]\n\n#slide(class: \"solo\")[A *word*. #pause\n\nMore.]\n",
+    );
+    let found = messages(&world);
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(
+        step_colors(&world, 1),
+        [vec![rgb(0x2060c0)], vec![rgb(0xc03020)]]
+    );
+}

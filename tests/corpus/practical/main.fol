@@ -1,0 +1,57 @@
+#doc(title: [Period of a pendulum], subject: "A practical sheet in two layouts from one source")
+
+// A practical sheet whose layout its stylesheets choose (#966): what a
+// block, a note and a figure are declared as is where they go unless a
+// rule says otherwise.
+
+#element equipment() {
+  kind: block
+}
+
+#element recall() {
+  kind: note
+}
+
+= Measuring the period of a pendulum
+
+#equipment[
+  You need:
+  - a stand and clamp
+  - a bob on 1.5 m of thread
+  - a stopwatch
+]
+
+Clamp the thread so that the bob hangs freely, and measure the length from
+the clamp to the centre of the bob.#recall[The length of a pendulum ends at
+the centre of mass of its bob.] Pull the bob aside by a few degrees and let
+it go.
+
+#recall[For small swings, $T = 2 pi sqrt(l / g)$.]
+
+Time twenty swings, and divide by twenty for the period. Repeat for five
+lengths between 0.4 m and 1.4 m, as in @swing, and record each length with
+its period in a table.
+
+#figure(class: "small", caption: [The pendulum.])[
+  #draw(alt: "A bob on a thread that hangs from a clamp.")[
+    #path(points: ((0, 0), (3, 0)))
+    #path(points: ((1.5, 0), (2.2, -2.4)))
+    #shape(circle((2.2, -2.4), 0.2), class: "bob")
+  ]
+] <swing>
+
+== Analysis
+
+Plot the square of the period against the length, and draw the line of best
+fit through the points. Its gradient gives the acceleration of free fall.
+
+#equipment(class: "spares")[
+  For the plot:
+  - graph paper
+  - a sharp pencil and a ruler
+]
+
+= Improving the measurement
+
+Say which measurement adds most to the uncertainty of your result, and how
+you would make it smaller.

@@ -10,7 +10,7 @@ use folio_ooxml::content::{EMU_PER_PT, Picture};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
 };
-use folio_ooxml::docx::{Block, Docx, Inline, Paragraph, Run};
+use folio_ooxml::docx::{Block, Docx, Inline, PageSetup, Paragraph, Run, Section};
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
 
@@ -227,4 +227,78 @@ fn styles_only_text_boxes_name_are_written() {
         .unwrap();
     assert!(styles.contains(r#"w:styleId="Heading2""#), "{styles}");
     assert!(document(&bytes).contains("<wp:align>top</wp:align>"));
+}
+
+/// Pictures and anchored drawings in a header are written, each image
+/// related to the header's own part, stored once with the body's, and
+/// numbered before the body's drawings (#1221).
+#[test]
+fn headers_hold_drawings_of_their_own() {
+    let body = docx();
+    let anchored = body
+        .body
+        .iter()
+        .find_map(|block| match block {
+            Block::Paragraph(p) => p.content.iter().find_map(|i| match i {
+                Inline::Anchored(a) => Some(a.clone()),
+                _ => None,
+            }),
+            Block::Table(_) => None,
+        })
+        .expect("an anchored drawing");
+    let mut section = Section::new(PageSetup::default());
+    section.headers.default = vec![paragraph(vec![
+        Inline::Picture(picture("A logo", 20)),
+        Inline::Anchored(anchored),
+    ])];
+    let docx = Docx {
+        sections: vec![section],
+        ..body
+    };
+    let written = docx.write(&ZipOptions::default()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(written.bytes)).unwrap();
+    let mut read = |name: &str| {
+        let mut text = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    let header = read("word/header1.xml");
+    let rels = read("word/_rels/header1.xml.rels");
+    let document = read("word/document.xml");
+    // The logo and the figure's picture name relationships of the header's
+    // own part, both to the one stored image.
+    let embeds: Vec<&str> = header
+        .split("r:embed=\"")
+        .skip(1)
+        .map(|rest| rest.split('"').next().unwrap())
+        .collect();
+    assert_eq!(embeds.len(), 2, "{header}");
+    for id in embeds {
+        assert!(rels.contains(&format!("Id=\"{id}\"")), "{id}: {rels}");
+    }
+    assert!(rels.contains("image1.png") && !rels.contains("image2.png"));
+    assert!(header.contains("Figure 1: Forces on a ramp"), "{header}");
+    // Every drawing of the document has a number of its own.
+    let mut ids: Vec<String> = [&header, &document]
+        .iter()
+        .flat_map(|xml| xml.split("<wp:docPr id=\"").skip(1))
+        .map(|rest| rest.split('"').next().unwrap().to_owned())
+        .collect();
+    let all = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), all, "{ids:?}");
+    // They are logged for the leak check under the header's part.
+    assert!(written.provenance.entries().iter().any(|e| {
+        e.part == "/word/header1.xml"
+            && e.emitted
+                == Emitted::Picture {
+                    alt: "A logo".into(),
+                }
+            && e.provenance == ProvenanceId(20)
+    }));
 }
