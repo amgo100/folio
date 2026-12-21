@@ -154,7 +154,7 @@ impl Cells {
         if let Some((outline, header)) = self.rule {
             let foot = header
                 .iter()
-                .filter_map(|at| frame_at(at))
+                .filter_map(frame_at)
                 .map(|f| f.y + f.height)
                 .max();
             if let Some(foot) = foot {
