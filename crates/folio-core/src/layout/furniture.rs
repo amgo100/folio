@@ -148,7 +148,9 @@ impl Furnisher<'_, '_> {
                 ) else {
                     continue;
                 };
-                if runs.iter().all(|r| r.piece.is_none()) {
+                // A blank page's body prints its pieces as plain text:
+                // pieces are styled in headers and footers alone.
+                if region == Region::Body || runs.iter().all(|r| r.piece.is_none()) {
                     let text: EcoString = runs.iter().map(|r| r.text.clone()).collect();
                     let Some(text) = (self.furnish)(part_style, part, &text) else {
                         continue;

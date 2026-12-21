@@ -796,3 +796,15 @@ fn items_win_over_the_part_s_content() {
     assert!(runs.iter().any(|(_, t)| t.contains("End")), "{runs:?}");
     assert!(!runs.iter().any(|(_, t)| t.contains("Whole")), "{runs:?}");
 }
+
+/// The items and pieces are parts of headers and footers alone: elsewhere
+/// they name nothing, as an unknown part does (D-1331-1).
+#[test]
+fn items_are_parts_of_headers_and_footers_alone() {
+    let world = world("figure end { color: red; }\n", "Some text.\n");
+    let found = messages(&world);
+    assert!(
+        found.iter().any(|m| m.contains("unknown element `end`")),
+        "{found:?}"
+    );
+}

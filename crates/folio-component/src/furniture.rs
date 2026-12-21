@@ -24,10 +24,18 @@ pub const RESERVED_FURNITURE: [&str; 3] = ["page-number", "first-mark", "last-ma
 /// type of that list stays as interface version 1 published it.
 pub const PAGE_COUNT_FURNITURE: &str = "page-count";
 
+/// The names of the core's `content` functions that print the document's
+/// fields and pieces in boxes (D-1331-1), which a component's furniture
+/// function may not take either.
+pub const FIELD_FURNITURE: [&str; 2] = ["field", "piece"];
+
 /// Whether `name` is the name of one of the core's own `content`
-/// functions ([`RESERVED_FURNITURE`] and [`PAGE_COUNT_FURNITURE`]).
+/// functions ([`RESERVED_FURNITURE`], [`PAGE_COUNT_FURNITURE`] and
+/// [`FIELD_FURNITURE`]).
 pub fn is_reserved_furniture(name: &str) -> bool {
-    RESERVED_FURNITURE.contains(&name) || name == PAGE_COUNT_FURNITURE
+    RESERVED_FURNITURE.contains(&name)
+        || name == PAGE_COUNT_FURNITURE
+        || FIELD_FURNITURE.contains(&name)
 }
 
 /// A declaration of a page-furniture function (SPEC §3.2): the name a

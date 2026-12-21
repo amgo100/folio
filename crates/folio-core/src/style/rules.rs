@@ -390,6 +390,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
@@ -682,6 +683,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
@@ -775,6 +777,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
@@ -1281,14 +1284,10 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     }
     // The parts render templates make (SPEC §5.3).
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
-    // A page's header and footer (SPEC §7.1), and their items and pieces
-    // (D-1331-1).
-    out.extend(
-        FURNITURE
-            .iter()
-            .chain(&FURNITURE_PARTS)
-            .filter_map(|name| Name::new(name)),
-    );
+    // A page's header and footer (SPEC §7.1).
+    // Their items and pieces are parts only in selectors that start at
+    // `page` (D-1331-1, `Compile::is_part`).
+    out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
     // An axis's ticks (SPEC §9.1).
     out.extend(
         [super::TICK_PART, super::MINOR_TICK_PART]
@@ -1332,6 +1331,9 @@ pub(super) struct Compiler<'a> {
     /// rule being compiled: its unqualified names resolve there first, then
     /// to the built-in ones, never through the lockfile (SPEC §3.2).
     pub(super) own: RefCell<Option<Name>>,
+    /// Whether the selector being compiled starts at `page`, where the
+    /// items and pieces of headers and footers are parts (D-1331-1).
+    pub(super) in_page: Cell<bool>,
     /// The component's text whose rules or template are being compiled:
     /// its default stylesheet or one of its render templates, which what
     /// is reported about them names (#386, #777).
@@ -1388,6 +1390,7 @@ impl<'a> Compiler<'a> {
             },
             applies: Cell::new(true),
             own: RefCell::new(None),
+            in_page: Cell::new(false),
             sheet: RefCell::new(None),
             reported: RefCell::new(cascade.reported.clone()),
             width_reported: RefCell::new(cascade.width_reported.clone()),
@@ -2507,6 +2510,12 @@ impl<'a> Compiler<'a> {
         let mut step_spec = None;
         let mut states = EcoVec::new();
         let last = steps_ast.len().checked_sub(1)?;
+        self.in_page.set(
+            steps_ast
+                .first()
+                .and_then(|(_, c)| c.element())
+                .is_some_and(|ident| ident.get() == "page"),
+        );
         for (i, (combinator, compound)) in steps_ast.into_iter().enumerate() {
             let (compound, spec, named) = self.compound_in_states(values, compound, i == last)?;
             if spec.is_some() {
@@ -2815,6 +2824,14 @@ impl<'a> Compiler<'a> {
             .map_or(&[], |c| c.states(element.name.as_str()))
     }
 
+    /// Whether a name is a part in use: a part of every element, or the
+    /// item or piece of a header or footer in a selector that starts at
+    /// `page` (D-1331-1).
+    fn is_part(&self, name: &Name) -> bool {
+        self.parts.contains(name)
+            || (self.in_page.get() && FURNITURE_PARTS.contains(&name.as_str()))
+    }
+
     /// Whether a name, unqualified, names an element or part in use: the
     /// page, a built-in element, an element of a component in use or the
     /// project's own, or a part.
@@ -2886,7 +2903,7 @@ impl<'a> Compiler<'a> {
         }
         if own.is_some() {
             // A component's sheet never resolves through the lockfile.
-            if !self.parts.contains(&name) {
+            if !self.is_part(&name) {
                 self.warn(
                     span,
                     eco_format!("unknown element `{name}`; the rule matches nothing"),
@@ -2910,7 +2927,7 @@ impl<'a> Compiler<'a> {
             }
             _ => {}
         }
-        if !self.parts.contains(&name) {
+        if !self.is_part(&name) {
             let message = eco_format!("unknown element `{name}`; the rule matches nothing");
             // An element of a first-party component the project does not
             // declare (D-1557-1).
