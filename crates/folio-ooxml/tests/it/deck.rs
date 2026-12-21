@@ -1027,6 +1027,7 @@ fn a_group_of_panels_and_lines() {
                 frame: frame(100, 200, 1000, 800),
                 fill: Some(Color::Rgb(Rgb(0xE8, 0xEE, 0xF7))),
                 outline: None,
+                radii: [0; 4],
                 insets: [10, 300, 10, 10],
                 body: body(&["The body."], 0),
             },
@@ -1034,6 +1035,7 @@ fn a_group_of_panels_and_lines() {
                 frame: frame(100, 200, 1000, 250),
                 fill: Some(accent),
                 outline: Some(outline),
+                radii: [0; 4],
                 insets: [5, 5, 5, 5],
                 body: body(&["The header."], 0),
             },
@@ -1043,11 +1045,13 @@ fn a_group_of_panels_and_lines() {
                 from: (100, 200),
                 to: (100, 1000),
                 outline,
+                path: Vec::new(),
             },
             Line {
                 from: (100, 1000),
                 to: (1100, 200),
                 outline,
+                path: Vec::new(),
             },
         ],
         backdrop: None,
@@ -1091,4 +1095,74 @@ fn a_group_of_panels_and_lines() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), n, "{slide}");
+}
+
+/// Panels with rounded corners (SPEC §7.2, #1630): a custom geometry of
+/// quarter arcs whose text rectangle is the whole panel, as a preset
+/// `roundRect`'s is not, and a border round rounded corners an open path.
+#[test]
+fn rounded_panels() {
+    use folio_ooxml::deck::{Line, Outline, Panel};
+    use folio_ooxml::shapes::Segment;
+    let mut deck = deck();
+    let accent = Color::Rgb(Rgb(0x1F, 0x5F, 0xA8));
+    let outline = Outline {
+        color: accent,
+        width: 12_700,
+        dash: None,
+    };
+    deck.slides[0].shapes.push(Shape::Group {
+        frame: frame(0, 0, 2000, 1000),
+        name: "field".into(),
+        panels: vec![
+            Panel {
+                frame: frame(0, 0, 2000, 1000),
+                fill: Some(Color::Rgb(Rgb(0xE8, 0xEE, 0xF7))),
+                outline: None,
+                radii: [100; 4],
+                insets: [10; 4],
+                body: body(&["The body."], 0),
+            },
+            Panel {
+                frame: frame(0, 0, 2000, 250),
+                fill: Some(accent),
+                outline: None,
+                radii: [50, 50, 0, 0],
+                insets: [5; 4],
+                body: body(&["The tab."], 0),
+            },
+        ],
+        lines: vec![Line {
+            from: (0, 1000),
+            to: (0, 0),
+            outline,
+            path: vec![
+                Segment::Move((6, 1000)),
+                Segment::Line((6, 100)),
+                Segment::Cubic((6, 50), (50, 6), (100, 6)),
+            ],
+        }],
+        backdrop: None,
+    });
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    well_formed("ppt/slides/slide1.xml", slide.as_bytes());
+    assert!(!slide.contains("roundRect"), "{slide}");
+    assert!(
+        slide.contains(r#"<a:arcTo wR="100" hR="100" stAng="16200000" swAng="5400000"/>"#),
+        "{slide}"
+    );
+    assert_eq!(
+        slide
+            .matches(r#"<a:rect l="l" t="t" r="r" b="b"/>"#)
+            .count(),
+        2,
+        "{slide}"
+    );
+    // Four corners of the body, two of the tab.
+    assert_eq!(slide.matches("<a:arcTo ").count(), 6, "{slide}");
+    assert!(slide.contains("<a:cubicBezTo>"), "{slide}");
+    assert!(slide.contains(r#"fill="none""#), "{slide}");
+    assert_eq!(slide.matches("<p:cxnSp>").count(), 0, "{slide}");
 }

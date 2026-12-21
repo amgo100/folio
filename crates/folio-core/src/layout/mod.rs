@@ -112,7 +112,7 @@ pub(crate) use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Region, Rules, Sides,
+    Radius, Region, Rules, Sides,
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;
@@ -124,7 +124,7 @@ pub use self::math::{
 pub use self::page::{
     FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,
     Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages,
-    handout_slides, pages, pages_through, paginate, slide_starts, slide_step_pages,
+    handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
     Align, BoxMetrics, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
