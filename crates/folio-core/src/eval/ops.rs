@@ -131,6 +131,7 @@ pub(crate) fn neg(value: V) -> StrResult<V> {
         V::Length(v) => V::Length(Length {
             abs: -v.abs,
             em: -v.em,
+            rem: -v.rem,
         }),
         V::Angle(v) => V::Angle(Angle(Scalar::new(-v.0.get()))),
         V::Ratio(v) => V::Ratio(-v),
@@ -159,6 +160,7 @@ pub(crate) fn add(lhs: V, rhs: V) -> StrResult<V> {
         (V::Length(a), V::Length(b)) => V::Length(Length {
             abs: a.abs + b.abs,
             em: a.em + b.em,
+            rem: a.rem + b.rem,
         }),
         (V::Angle(a), V::Angle(b)) => V::Angle(Angle(Scalar::new(a.0.get() + b.0.get()))),
         (V::Ratio(a), V::Ratio(b)) => V::Ratio(a + b),
@@ -230,6 +232,7 @@ pub(crate) fn sub(lhs: V, rhs: V) -> StrResult<V> {
         (V::Length(a), V::Length(b)) => V::Length(Length {
             abs: a.abs - b.abs,
             em: a.em - b.em,
+            rem: a.rem - b.rem,
         }),
         (V::Angle(a), V::Angle(b)) => V::Angle(Angle(Scalar::new(a.0.get() - b.0.get()))),
         (V::Ratio(a), V::Ratio(b)) => V::Ratio(a - b),
@@ -256,6 +259,7 @@ fn scale(value: &V, by: f64) -> Option<V> {
         V::Length(v) => V::Length(Length {
             abs: v.abs * by,
             em: v.em * by,
+            rem: v.rem * by,
         }),
         V::Angle(v) => V::Angle(Angle(Scalar::new(v.0.get() * by))),
         V::Ratio(v) => V::Ratio(*v * by),
@@ -358,11 +362,18 @@ pub(crate) fn div(lhs: V, rhs: V) -> StrResult<V> {
         (a @ (V::Int(_) | V::Float(_)), b @ (V::Int(_) | V::Float(_))) => {
             float(number(&a).unwrap_or(0.0) / number(&b).unwrap_or(1.0))?
         }
-        (V::Length(a), V::Length(b)) if a.em.is_zero() && b.em.is_zero() => {
+        (V::Length(a), V::Length(b)) if a.is_absolute() && b.is_absolute() => {
             float(a.abs.to_pt() / b.abs.to_pt())?
         }
-        (V::Length(a), V::Length(b)) if a.abs.is_zero() && b.abs.is_zero() => {
+        (V::Length(a), V::Length(b))
+            if a.abs.is_zero() && b.abs.is_zero() && a.rem.is_zero() && b.rem.is_zero() =>
+        {
             float(a.em.get() / b.em.get())?
+        }
+        (V::Length(a), V::Length(b))
+            if a.abs.is_zero() && b.abs.is_zero() && a.em.is_zero() && b.em.is_zero() =>
+        {
+            float(a.rem.get() / b.rem.get())?
         }
         (V::Angle(a), V::Angle(b)) => float(a.0.get() / b.0.get())?,
         (V::Ratio(a), V::Ratio(b)) => float(a.get() / b.get())?,
@@ -379,7 +390,7 @@ fn is_zero(value: &V) -> bool {
     match value {
         V::Int(0) => true,
         V::Float(v) => v.get() == 0.0,
-        V::Length(v) => v.abs.is_zero() && v.em.is_zero(),
+        V::Length(v) => v.abs.is_zero() && v.is_absolute(),
         V::Angle(v) => v.0.get() == 0.0,
         V::Ratio(v) => v.is_zero(),
         V::Fraction(v) => v.get() == 0.0,
@@ -425,8 +436,9 @@ pub(crate) fn compare(lhs: &V, rhs: &V) -> StrResult<Ordering> {
         (a @ (V::Int(_) | V::Float(_)), b @ (V::Int(_) | V::Float(_))) => {
             Scalar::new(number(a).unwrap_or(0.0)).cmp(&Scalar::new(number(b).unwrap_or(0.0)))
         }
-        (V::Length(a), V::Length(b)) if a.em == b.em => a.abs.cmp(&b.abs),
-        (V::Length(a), V::Length(b)) if a.abs == b.abs => a.em.cmp(&b.em),
+        (V::Length(a), V::Length(b)) if a.em == b.em && a.rem == b.rem => a.abs.cmp(&b.abs),
+        (V::Length(a), V::Length(b)) if a.abs == b.abs && a.rem == b.rem => a.em.cmp(&b.em),
+        (V::Length(a), V::Length(b)) if a.abs == b.abs && a.em == b.em => a.rem.cmp(&b.rem),
         (V::Angle(a), V::Angle(b)) => a.cmp(b),
         (V::Ratio(a), V::Ratio(b)) => a.cmp(b),
         (V::Fraction(a), V::Fraction(b)) => a.cmp(b),

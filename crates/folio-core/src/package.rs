@@ -1726,14 +1726,8 @@ fn from_plain(value: &Plain) -> Value {
         Plain::Number(n) => Value::Float(*n),
         Plain::Str(s) => Value::Str(s.clone()),
         Plain::Keyword(k) => Value::Str(k.as_str().into()),
-        Plain::Length(abs) => Value::Length(Length {
-            abs: *abs,
-            em: folio_component::Em::new(0.0),
-        }),
-        Plain::Em(em) => Value::Length(Length {
-            abs: folio_component::Abs::pt(0.0),
-            em: *em,
-        }),
+        Plain::Length(abs) => Value::Length(Length::abs(*abs)),
+        Plain::Em(em) => Value::Length(Length::em(*em)),
         Plain::Ratio(r) => Value::Ratio(*r),
         Plain::Color(c) => Value::Color(*c),
         Plain::Duration(d) => Value::Duration(Duration(*d)),

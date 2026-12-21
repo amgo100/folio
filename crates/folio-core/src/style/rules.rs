@@ -1816,7 +1816,9 @@ impl<'a> Compiler<'a> {
         }
         // A page's header and footer take `content` and the text and
         // paragraph properties; their boxes are not drawn.
-        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Images) {
+        if is_furniture(&selector.steps)
+            && matches!(applies, Applies::Blocks | Applies::Images | Applies::Boxes)
+        {
             return Some(Inapplicable::Furniture);
         }
         match applies {
@@ -1845,7 +1847,7 @@ impl<'a> Compiler<'a> {
                 }
                 _ => None,
             },
-            Applies::Elements | Applies::Anywhere | Applies::Unjudged => None,
+            Applies::Elements | Applies::Boxes | Applies::Anywhere | Applies::Unjudged => None,
         }
     }
 

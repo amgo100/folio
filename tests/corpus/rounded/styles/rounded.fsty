@@ -1,0 +1,35 @@
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; justify: true; hyphenate: true; }
+heading { font-size: 13pt; space-before: 8pt; space-after: 5pt; keep-with-next: true; }
+paragraph { space-after: 3pt; }
+
+$field: #e8eef7;
+$ink: #1f5fa8;
+$radius-field: 6pt;
+$radius-tab: 3pt;
+
+// A tinted field with a border, all four corners alike.
+field { background: $field; border: 0.8pt solid $ink; border-radius: $radius-field; padding: 3mm 4mm; space-before: 6pt; space-after: 6pt; breakable: true; }
+// A border on one side only, rounded on the left.
+field.accent { border: none; border-left: 2pt solid $ink; border-radius: 0pt 0pt 0pt $radius-field; background: #f4f4f4; }
+field.accent { border-radius: $radius-field 0pt 0pt $radius-field; }
+// A pill: half the shorter side.
+field.tag { border-radius: 50%; padding: 1mm 4mm; background: $ink; color: #ffffff; border: none; }
+// Corners in CSS order: top-left and bottom-right, then top-right and
+// bottom-left.
+field.leaf { border-radius: 10pt 0pt; border: 0.5pt dashed $ink; background: none; }
+
+// A tab above its body: the header's top corners rounded, the body's
+// top-left corner square where the tab stands on it.
+example { background: $field; border-radius: 0pt $radius-field $radius-field $radius-field; padding: 2mm 4mm; space-before: 10pt; space-after: 6pt; }
+example header { background: $ink; color: #ffffff; border-radius: $radius-tab $radius-tab 0pt 0pt; padding: 1mm 3mm; }
+render example {
+  header: strong(term() " " counter());
+  body: slot();
+}
+
+// A table's rounded outer corners: its corner cells' backgrounds follow.
+grid { border: 0.6pt solid $ink; border-top: auto; border-bottom: auto; border-radius: $radius-field; space-before: 6pt; space-after: 8pt; }
+cell { padding: 2pt 4pt; border-bottom: 0.4pt solid #a0a0a0; justify: false; }
+grid > cell:first { background: $field; }
+grid > cell:nth-col(1) { background: $field; }
