@@ -952,6 +952,9 @@ struct Builder {
     quoted_pauses: Vec<usize>,
     /// A quotation mark whose form waits for the character after it.
     quote: Option<Quote>,
+    /// Where the paragraph's own text starts, after the run-in elements
+    /// before it: a quotation mark there opens (SPEC §7.2).
+    fresh: usize,
     /// The innermost inline element instance that text appended now is
     /// in, or [`Location::DETACHED`] for the paragraph's own element.
     within: Location,
@@ -2169,10 +2172,21 @@ impl Collector<'_> {
         } else if next.is_some_and(|(e, n)| {
             is_builtin(&e.name, "paragraph") && n.template.is_none() && self.one_line(e)
         }) {
-            if next.is_none_or(|(e, _)| self.share_steps(element, e)) {
+            // A slide's title or picture is taken out of its text (SPEC
+            // §11.3).
+            let taken = next.is_some_and(|(_, n)| {
+                !matches!(
+                    n.style.value(self.props, builtin_id!("slide-role")),
+                    None | Some(Value::None | Value::Auto)
+                )
+            });
+            if taken && self.on_slide() {
+                "the paragraph after it has a `slide-role`"
+            } else if next.is_none_or(|(e, _)| self.share_steps(element, e)) {
                 return true;
+            } else {
+                "the paragraph after it appears on other steps of the slide than it does"
             }
-            "the paragraph after it appears on other steps of the slide than it does"
         } else {
             "write the paragraph it starts right after it, or leave out `display: run-in` for it"
         };
@@ -2236,24 +2250,33 @@ impl Collector<'_> {
             node.style.value(self.props, builtin_id!("slide-role")),
             Some(Value::Keyword(k)) if k.as_str() == "title"
         );
-        if title && self.blocks.iter().any(|b| is_builtin(&b.element, "slide")) {
+        if title && self.on_slide() {
             return Some("it is its slide's title (`slide-role: title`)");
         }
         None
     }
 
+    /// The build's slides, if it is a deck.
+    fn slides(&self) -> Option<&crate::pipeline::slides::Slides> {
+        crate::pipeline::sequence(self.db, self.build)
+            .as_ref()?
+            .slides
+            .as_deref()
+    }
+
+    /// Whether what is collected now is on a slide: a `#slide`, or an
+    /// element its component makes one (SPEC §11.3).
+    fn on_slide(&self) -> bool {
+        self.slides().is_some_and(|slides| {
+            let mut starts = slides.slides.iter().map(|slide| slide.start);
+            starts.any(|start| self.blocks.iter().any(|b| b.location == start))
+        })
+    }
+
     /// Whether the steps of a slide show `a` and `b`, siblings, alike
     /// (SPEC §10.1), so that one paragraph can hold both.
     fn share_steps(&self, a: &Element, b: &Element) -> bool {
-        // A handout's slides are pictures, and what is on no slide has no
-        // steps.
-        if !self.blocks.iter().any(|b| is_builtin(&b.element, "slide")) {
-            return true;
-        }
-        let Some(slides) = crate::pipeline::sequence(self.db, self.build)
-            .as_ref()
-            .and_then(|sequenced| sequenced.slides.as_ref())
-        else {
+        let Some(slides) = self.slides().filter(|_| self.on_slide()) else {
             return true;
         };
         let of = |element: &Element| -> Vec<_> {
@@ -2358,6 +2381,7 @@ impl Collector<'_> {
                 location: element.location,
             }
         });
+        out.fresh = out.text.len();
         out.within = outer;
         self.owner = owner;
         taken
@@ -3707,7 +3731,10 @@ impl Builder {
         let Some(quote) = self.quote.take() else {
             return;
         };
-        let before = self.text.chars().next_back();
+        let before = match self.text.len() == self.fresh {
+            true => None,
+            false => self.text.chars().next_back(),
+        };
         let mark = quote.lang.quotes().mark(quote.double, before, after);
         let mut buf = [0; 4];
         self.push(mark.encode_utf8(&mut buf), &quote.style, quote.span);

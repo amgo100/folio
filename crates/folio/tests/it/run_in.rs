@@ -343,6 +343,41 @@ fn a_slides_title_is_no_run_in() {
 }
 
 #[test]
+fn a_paragraph_that_is_a_slides_picture_takes_no_run_in() {
+    let hint = refused(
+        "heading { display: run-in; } paragraph { slide-role: picture; }",
+        "#slide[\n  = Set-up\n\n  A body.\n]\n",
+        Target::Pptx,
+    );
+    assert!(hint.contains("slide-role"), "{hint}");
+}
+
+#[test]
+fn a_slide_a_component_declares_is_a_slide() {
+    let hint = refused(
+        "idea { display: run-in; }",
+        "#element card() {\n  kind: block\n  body: blocks\n  slide: true\n}\n\n\
+         #card[\n  #idea[Inertia]\n\n  #pause\n\n  A body.\n]\n",
+        Target::Pptx,
+    );
+    assert!(hint.contains("other steps"), "{hint}");
+}
+
+#[test]
+fn a_quotation_mark_after_the_heading_opens() {
+    for separator in ["", ".", ":"] {
+        let world = world(
+            &format!("heading {{ display: run-in; run-in-separator: \"{separator}\"; }}"),
+            "= Inertia\n\n\"At rest\" means still.\n",
+        );
+        assert_eq!(
+            lines(&pages(&world)[0]),
+            [format!("Inertia{separator}|“At rest” means still.")]
+        );
+    }
+}
+
+#[test]
 fn a_heading_joins_only_a_paragraph_of_its_own_steps() {
     let slide = |body: &str| format!("#slide[\n  = Title\n\n  {body}\n]\n");
     let run = "heading[level=2] { display: run-in; }";
