@@ -1128,7 +1128,7 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
     let ranges = slide_ranges(pages, slides);
     let mut pause_index = None;
     let mut out = HashMap::new();
-    for (slide, range) in slides.slides.iter().zip(&ranges) {
+    for (index, (slide, range)) in slides.slides.iter().zip(&ranges).enumerate() {
         let fragment = match pages.pages.get(range.start).filter(|_| !range.is_empty()) {
             Some(page) => {
                 let at = slide.steps;
@@ -1147,7 +1147,17 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
                     hide(&page.fragment, &hidden, &after_pause)
                 }
             }
-            None => Fragment::new(slides.size),
+            // A blank page of the slide's master, as the deck places it.
+            None => self::pages(db, deck)
+                .as_ref()
+                .and_then(|plain| {
+                    let range = slide_ranges(plain, slides).get(index)?.clone();
+                    plain.pages.get(range.start)
+                })
+                .map_or_else(
+                    || Fragment::new(slides.size),
+                    |page| page.emptied().fragment,
+                ),
         };
         out.insert(slide.start, fragment);
     }
@@ -1469,35 +1479,19 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
             // A slide of which the step lays nothing out is a blank page of
             // its master, as the plain build places it.
             if range.is_empty() {
-                let shown = slide_ranges(plain, &slides)
+                let mut page = slide_ranges(plain, &slides)
                     .get(s)
-                    .and_then(|range| plain.pages.get(range.start));
-                let master = shown.map_or(plain.master, |page| page.master);
-                let placed_regions = shown.map(|page| page.regions.clone()).unwrap_or_default();
-                let mut fragment = Fragment::new(master.size);
-                fill(&mut fragment, &master);
-                // The frame of its master, behind its body (SPEC §7.1).
-                if let Some(frame) = shown.and_then(assemble::frame_of) {
-                    assemble::insert_frame(&mut fragment, &master, frame.clone());
-                }
-                fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+                    .and_then(|range| plain.pages.get(range.start))
+                    .map_or_else(|| Page::empty(plain.master), Page::emptied);
                 if copy {
-                    for (_, item) in fragment.items.make_mut() {
+                    for (_, item) in page.fragment.items.make_mut() {
                         if let FragmentItem::Group(group) = item {
                             group.artifact = true;
                         }
                     }
                 }
-                hashes.push(page_hash(content_hash(&fragment), &master));
-                out.push(Page {
-                    fragment,
-                    lines: EcoVec::new(),
-                    contained: EcoVec::new(),
-                    master,
-                    baselines: EcoVec::new(),
-                    rebroken: EcoVec::new(),
-                    regions: placed_regions,
-                });
+                hashes.push(page_hash(content_hash(&page.fragment), &page.master));
+                out.push(page);
                 labels.push(label(at, None));
                 places.push(place);
                 continue;

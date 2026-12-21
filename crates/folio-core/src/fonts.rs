@@ -28,7 +28,7 @@
 //! revision shares them.
 
 use crate::style::builtin_id;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -945,10 +945,59 @@ pub(crate) fn check_label(
                 _ => {}
             }
         }
+        // Letters set in another case than written, as in `check_fonts`.
+        for (segment, info) in written.segments.iter().zip(&paragraph.segments) {
+            let (SegmentKind::Text { case, .. }, Some(face)) = (&segment.kind, info.face) else {
+                continue;
+            };
+            let Some(font) = fonts.faces[face].font() else {
+                continue;
+            };
+            if *case == folio_text::Case::AsWritten {
+                continue;
+            }
+            folio_text::case::map_range(
+                &written.text,
+                segment.range.clone(),
+                *case,
+                segment.lang.as_ref(),
+                |c, _| {
+                    if !ignorable(c) && !font.has_char(c) && !missing.contains(&c) {
+                        missing.push(c);
+                        tried = EcoVec::from([face]);
+                    }
+                },
+            );
+        }
         if !missing.is_empty() {
             report_missing(db, fonts, &tried, &missing, span);
         }
     }
+}
+
+/// The faces, as indices into [`Fonts::faces`], that the labels of the
+/// frames of a build's page masters are set in (SPEC §7.1), those of the
+/// slides a handout shows among them: no text of the document holds them.
+pub fn frame_faces(db: &dyn Db, build: Build<'_>) -> BTreeSet<usize> {
+    let mut out = BTreeSet::new();
+    for build in [build, build.deck_of_handout(db)] {
+        let Some(styled) = step_styled(db, build) else {
+            continue;
+        };
+        let frames = styled.masters.iter().filter_map(|m| m.frame.clone());
+        for frame in frames.collect::<HashSet<_>>() {
+            let key = crate::text::FrameKey::new(db, build, frame);
+            let Some(frame) = crate::text::text_frame(db, key) else {
+                continue;
+            };
+            let sets = frame.items.iter().filter_map(|item| item.label.as_ref());
+            for set in sets.filter_map(|label| label.set.as_ref()) {
+                let segments = set.paragraphs.iter().flat_map(|p| &p.segments);
+                out.extend(segments.filter_map(|s| s.face));
+            }
+        }
+    }
+    out
 }
 
 /// The source whose text a byte of a paragraph's text is, if any. The

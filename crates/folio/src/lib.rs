@@ -1703,6 +1703,31 @@ pub fn text_versioned(
     })
 }
 
+/// The faces, as indices into [`fonts`]' faces, that a build's page frames
+/// set their labels in (SPEC §7.1), which [`text_versioned`] does not hold.
+///
+/// # Errors
+///
+/// As [`text_versioned`].
+pub fn frame_faces(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<std::collections::BTreeSet<usize>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        folio_core::fonts::frame_faces(db, build)
+    })
+}
+
 /// [`pairing`] for a version: the version's variants pair with each other.
 fn version_pairing(world: &World, variant: Option<&Name>, version: &Name) -> EcoVec<Diagnostic> {
     let mut out = folio_core::variants::check_version_pairing(

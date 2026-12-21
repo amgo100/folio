@@ -61,41 +61,43 @@ fn with_package(lib: &str, sheet: &str) -> World {
     world
 }
 
+/// Adds the boxes of the shapes of a fragment at `at`, in millimetres.
+fn walk(fragment: &Fragment, at: Point, out: &mut Vec<[f64; 4]>) {
+    for (pos, item) in &fragment.items {
+        let origin = at + *pos;
+        match item {
+            FragmentItem::Group(group) => walk(group, origin, out),
+            FragmentItem::Shape { shape, .. } => {
+                let points: Vec<Point> = shape
+                    .path
+                    .0
+                    .iter()
+                    .flat_map(|i| match i {
+                        PathItem::MoveTo(p) | PathItem::LineTo(p) => vec![origin + *p],
+                        PathItem::CubicTo(_, _, p) => vec![origin + *p],
+                        PathItem::ClosePath => Vec::new(),
+                    })
+                    .collect();
+                let mm = |x: f64| (x * 25.4 / 72.0 * 10.0).round() / 10.0;
+                let of = |f: fn(f64, f64) -> f64, x: fn(&Point) -> f64| {
+                    mm(points.iter().map(x).reduce(f).expect("a path has points"))
+                };
+                let (x, y) = (|p: &Point| p.x.to_pt(), |p: &Point| p.y.to_pt());
+                out.push([
+                    of(f64::min, x),
+                    of(f64::min, y),
+                    of(f64::max, x),
+                    of(f64::max, y),
+                ]);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The boxes, in millimetres to a tenth, of the shapes a page's frame
 /// draws: the artifact before the page's body.
 fn shapes(page: &folio::Page) -> Vec<[f64; 4]> {
-    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<[f64; 4]>) {
-        for (pos, item) in &fragment.items {
-            let origin = at + *pos;
-            match item {
-                FragmentItem::Group(group) => walk(group, origin, out),
-                FragmentItem::Shape { shape, .. } => {
-                    let points: Vec<Point> = shape
-                        .path
-                        .0
-                        .iter()
-                        .flat_map(|i| match i {
-                            PathItem::MoveTo(p) | PathItem::LineTo(p) => vec![origin + *p],
-                            PathItem::CubicTo(_, _, p) => vec![origin + *p],
-                            PathItem::ClosePath => Vec::new(),
-                        })
-                        .collect();
-                    let mm = |x: f64| (x * 25.4 / 72.0 * 10.0).round() / 10.0;
-                    let of = |f: fn(f64, f64) -> f64, x: fn(&Point) -> f64| {
-                        mm(points.iter().map(x).reduce(f).expect("a path has points"))
-                    };
-                    let (x, y) = (|p: &Point| p.x.to_pt(), |p: &Point| p.y.to_pt());
-                    out.push([
-                        of(f64::min, x),
-                        of(f64::min, y),
-                        of(f64::max, x),
-                        of(f64::max, y),
-                    ]);
-                }
-                _ => {}
-            }
-        }
-    }
     let mut out = Vec::new();
     if let Some((at, FragmentItem::Group(frame))) = page.fragment.items.first()
         && frame.artifact
@@ -384,4 +386,43 @@ fn the_scanned_paper_reserves_its_regions() {
         .map(|r| r.name.as_str())
         .collect();
     assert_eq!(names, ["scan-frame", "page-code"]);
+}
+
+/// A slide that a step leaves empty still has its master's frame: on the
+/// PDF's step page, live, and in a handout's picture.
+#[test]
+fn an_empty_step_keeps_the_frame() {
+    let master = "slide-master \"m\" { slide-size: 200mm 100mm; \
+                    frame: shape(rect((0%, 100% - 3mm), (100%, 100%))); }";
+    let bar = [[0.0, 0.0, 200.0, 3.0]];
+    let deck = world(
+        "#slide[\n#pause\n\nText\n]",
+        &format!("doc {{ presentation: deck; }}\n{master}"),
+    );
+    let stepped = folio::deck_pages(&deck, Target::Pdf, variant("a").as_ref())
+        .unwrap()
+        .unwrap();
+    assert_eq!(stepped.pages.len(), 2);
+    for page in &stepped.pages {
+        assert_eq!(shapes(page), bar);
+    }
+    let slide = folio::live::slide(&deck, variant("a").as_ref(), 0)
+        .unwrap()
+        .unwrap();
+    for step in 1..=2 {
+        assert_eq!(shapes(&slide.at(step).pages[0]), bar, "live step {step}");
+    }
+
+    // The handout shows the last step, which lays nothing out.
+    let handout = world(
+        "#slide[#only(\"1\")[Text] #only(\"2\")[]]",
+        &format!("doc {{ presentation: handout; }}\n{master}"),
+    );
+    let made = folio::pages(&handout, Target::Pdf, variant("a").as_ref())
+        .unwrap()
+        .unwrap();
+    let page = &made.pages[0];
+    let mut drawn = Vec::new();
+    walk(&page.fragment, Point::zero(), &mut drawn);
+    assert!(!drawn.is_empty(), "the slide's picture has its frame");
 }

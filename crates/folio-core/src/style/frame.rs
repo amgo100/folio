@@ -10,8 +10,6 @@
 //! name the page alone, as its header and footer are (`page.scan frame
 //! shape.edge { .. }`), and inherit from the document.
 
-use std::sync::Arc;
-
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, Name};
 use folio_syntax::Span;
@@ -556,15 +554,9 @@ pub(super) fn is_frame(steps: &[(Option<ast::Combinator>, super::selector::Compo
             .all(|(_, compound)| compound.name != Some(NodeName::Page))
 }
 
-/// Compiled frames, by declaration, tokens in scope and page.
-pub(super) type Compiled = std::collections::HashMap<
-    (
-        folio_syntax::SyntaxNode,
-        Option<Arc<super::value::TokenScope>>,
-        FramePage,
-    ),
-    EcoVec<BoxGraphic>,
->;
+/// Compiled frames, by declaration and page.
+pub(super) type Compiled =
+    std::collections::HashMap<(folio_syntax::SyntaxNode, FramePage), EcoVec<BoxGraphic>>;
 
 /// A diagnostic of a call that names no frame function.
 pub(crate) fn unknown_function(

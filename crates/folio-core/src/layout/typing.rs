@@ -86,9 +86,11 @@ pub fn flow_end(page: &super::Page) -> Option<Abs> {
         .items
         .iter()
         .find_map(|(at, item)| match item {
-            // The body, at the master's body's place.
+            // The body, at the master's body's place, which the frame of
+            // the master may share, an artifact (SPEC §7.1).
             FragmentItem::Group(body)
-                if near(at.x, page.master.body.origin.x)
+                if !body.artifact
+                    && near(at.x, page.master.body.origin.x)
                     && near(at.y, page.master.body.origin.y) =>
             {
                 Some((*at, body))

@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use ecow::EcoVec;
 use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
@@ -1009,6 +1010,35 @@ pub(super) fn insert_frame(page: &mut Fragment, master: &PageMaster, frame: Frag
     let at = usize::from(master.background.is_some()).min(page.items.len());
     page.items
         .insert(at, (Point::zero(), FragmentItem::Group(frame)));
+}
+
+impl super::Page {
+    /// A page of the master of this one that shows nothing but what the
+    /// master puts on it: its background and its frame (SPEC §7.1).
+    pub fn emptied(&self) -> Self {
+        let mut page = Self::empty(self.master);
+        if let Some(frame) = frame_of(self) {
+            insert_frame(&mut page.fragment, &self.master, frame.clone());
+        }
+        page.regions = self.regions.clone();
+        page
+    }
+
+    /// A page of a master that shows nothing but its background.
+    pub fn empty(master: PageMaster) -> Self {
+        let mut fragment = Fragment::new(master.size);
+        super::fill(&mut fragment, &master);
+        fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+        Self {
+            fragment,
+            lines: EcoVec::new(),
+            contained: EcoVec::new(),
+            master,
+            baselines: EcoVec::new(),
+            rebroken: EcoVec::new(),
+            regions: EcoVec::new(),
+        }
+    }
 }
 
 /// The frame [`insert_frame`] put on a page, if it did: the artifact before

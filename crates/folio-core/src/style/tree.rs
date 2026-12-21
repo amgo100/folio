@@ -1666,10 +1666,9 @@ impl<'a> Walker<'a> {
             first,
             left,
         };
-        let scope = page.tokens().filter(|_| has_token(&declaration)).cloned();
-        let key = (declaration, scope, on);
+        let key = (declaration, on);
         if !self.frames.contains_key(&key) {
-            let (declaration, scope, _) = &key;
+            let (declaration, _) = &key;
             let (file, sheet) = match self.component_sheet_of(declaration) {
                 Some((namespace, sheet)) => (
                     ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
@@ -1678,12 +1677,8 @@ impl<'a> Walker<'a> {
                 ),
                 None => (self.file_of(declaration.span()), None),
             };
-            let mut values = Values::new(self.compiler.values, file)
-                .in_sheet(sheet)
-                .in_scope(scope.clone());
-            if scope.is_some() {
-                values = values.quietly();
-            }
+            // A page rule sets no tokens, so no scope is about it.
+            let values = Values::new(self.compiler.values, file).in_sheet(sheet);
             let compiled = template::Compile {
                 db: self.db,
                 values: &values,
