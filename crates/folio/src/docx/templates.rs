@@ -349,6 +349,10 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
     let props = cx.props;
     let mut dashed = None;
     for (i, block) in cx.enclosing.iter().enumerate().rev() {
+        // A run-in element's box is an inline element's.
+        if block.run_in.is_some() {
+            continue;
+        }
         // A table's cell, and an element exported as a table or a
         // picture, stand on their own: no frame around them reaches in.
         if block.table.is_some() {
@@ -359,10 +363,6 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
             && !framed_as_block(cx, block)
         {
             break;
-        }
-        // A run-in element's box is an inline element's.
-        if block.run_in.is_some() {
-            continue;
         }
         // A rule is drawn, not a frame.
         if block.part.as_ref().is_some_and(|p| p.as_str() == "rule") {

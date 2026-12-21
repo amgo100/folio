@@ -43,7 +43,7 @@ pub(super) struct State<'a> {
     /// Whether the paragraph written now goes on after a run-in element.
     pub(super) continues: bool,
     /// The drafts that run in to the paragraph written next.
-    pub(super) pending: Vec<(usize, Head)>,
+    pending: Vec<(usize, Head)>,
     /// The drafts that run in to the draft after them, once the paragraph
     /// at the end of their line is written.
     pub(super) heads: HashMap<usize, Head>,
@@ -178,7 +178,11 @@ pub(super) fn notes<'a>(
     cx.run_ins.waiting.push(paragraph);
     match cx.run_ins.open {
         Some(_) => Vec::new(),
-        None => std::mem::take(&mut cx.run_ins.waiting),
+        None => {
+            // Those whose paragraph is not written stand on their own.
+            cx.run_ins.pending.clear();
+            std::mem::take(&mut cx.run_ins.waiting)
+        }
     }
 }
 
@@ -198,17 +202,20 @@ pub(super) fn split(collected: &Collected) -> Option<(Collected, HashMap<usize, 
         // before the elements, the last with the last one's separator.
         let mut from = 0;
         for (i, run_in) in paragraph.run_ins.iter().enumerate() {
-            let mut add = |range: Range<usize>| {
+            let mut add = |range: Range<usize>, location: Location| {
                 let at = out.paragraphs.len();
                 parts.insert(at, (index, range.start));
-                out.paragraphs.push(part(paragraph, range));
+                out.paragraphs.push(CollectedParagraph {
+                    location,
+                    ..part(paragraph, range)
+                });
                 at
             };
             // The separator between two elements is neither's.
-            let between =
-                (i > 0 && from < run_in.range.start).then(|| add(from..run_in.range.start));
+            let between = (i > 0 && from < run_in.range.start)
+                .then(|| add(from..run_in.range.start, Location::DETACHED));
             let start = if i == 0 { 0 } else { run_in.range.start };
-            let head = add(start..run_in.separator);
+            let head = add(start..run_in.separator, run_in.location);
             heads.insert(run_in.location, (between, head));
             from = run_in.separator;
         }
@@ -449,6 +456,11 @@ pub(super) fn join(
         if let Some(line) = value(next, next_own, |f| f.line_exact) {
             format.line_exact = Some(line);
         }
+        // The stop of a trailer at the end of the line.
+        if next.end_tab.is_some() {
+            format.end_tab = next.end_tab;
+            format.end_tab_dots = next.end_tab_dots;
+        }
         if i > 0 && next.indent_start.is_some() && format.numbering.is_none() {
             format.indent_start = next.indent_start;
             format.hanging = next.hanging;
@@ -473,5 +485,16 @@ pub(super) fn join(
         next.page_break_before = next_own
             .is_some_and(|o| o.page_break_before == Some(true))
             .then_some(false);
+    }
+}
+
+/// Keeps the drafts at the end of `blocks` that run in to the one after
+/// them on its page too, which is kept with what follows it.
+pub(super) fn keep(blocks: &mut [(Option<usize>, Vec<Block>)]) {
+    for (_, written) in blocks.iter_mut().rev() {
+        match written.last_mut() {
+            Some(Block::Paragraph(p)) if p.run_in => p.format.keep_next = Some(true),
+            _ => break,
+        }
     }
 }

@@ -162,8 +162,6 @@ impl<'a> Cx<'a> {
         self.run_ins.continues = self.run_ins.laid(index).1 > 0;
         self.paragraph(&self.collected.paragraphs[index]);
         self.run_ins.continues = false;
-        // Those whose paragraph is not written stand on their own.
-        self.run_ins.pending.clear();
     }
 
     /// Whether the block written now stands in a block kept together
@@ -1950,12 +1948,14 @@ pub(super) fn finish(
     let made = cx.styles.make(&cx.defaults);
     let mut wanted = HashSet::new();
     let mut natives = Vec::new();
+    let mut laid = Vec::new();
     let mut spaces = false;
     let mut slides = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
         match item {
             Item::Laid { location, .. } => {
                 wanted.insert(*location);
+                laid.push(*location);
             }
             Item::Native(native) => {
                 wanted.insert(native.location);
@@ -1996,8 +1996,11 @@ pub(super) fn finish(
         false => None,
         true => folio_core::layout::lines(cx.db, pass()).as_ref(),
     };
-    // The drawings written as shapes, as the same layout pass resolved
-    // them (SPEC §9.4).
+    // A drawing that a template sets in a line has no box of its own on the
+    // page: its picture is of the drawing itself.
+    natives.extend(laid.into_iter().filter(|l| !boxes.contains_key(l)));
+    // The drawings written as shapes, and those, as the same layout pass
+    // resolved them (SPEC §9.4).
     let resolved: HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>> =
         match natives.is_empty() {
             true => HashMap::new(),
@@ -2179,8 +2182,10 @@ pub(super) fn finish(
                     provenance,
                     cropped,
                 } => {
+                    let own = resolved.get(&location).map(|r| drawn(r));
                     let picture = boxes
                         .get(&location)
+                        .or(own.as_ref())
                         .map(|f| match cropped {
                             true => drawing::crop_width(f),
                             false => f.clone(),
@@ -2233,11 +2238,7 @@ pub(super) fn finish(
                     // Its picture, of its box as layout laid the page out,
                     // or of the drawing itself where the page holds no box
                     // of its own, such as a template's drawing.
-                    let own = resolved.get(&location).map(|r| {
-                        let mut fragment = folio_component::Fragment::new(r.size);
-                        fragment.items.extend(folio_core::layout::drawing_items(r));
-                        fragment
-                    });
+                    let own = resolved.get(&location).map(|r| drawn(r));
                     let picture = boxes
                         .get(&location)
                         .or(own.as_ref())
@@ -2401,6 +2402,7 @@ pub(super) fn finish(
                     paragraph.format.keep_next = Some(true);
                 }
             }
+            super::run_in::keep(&mut blocks);
         }
         blocks.push((mark, body));
     }
@@ -2419,6 +2421,14 @@ pub(super) fn finish(
         made.styles,
         table_styles,
     )
+}
+
+/// A drawing as layout resolved it, in a box of its own.
+fn drawn(drawing: &folio_core::layout::resolved::ResolvedDrawing) -> folio_component::Fragment {
+    let mut fragment = folio_component::Fragment::new(drawing.size);
+    let items = folio_core::layout::drawing_items(drawing);
+    fragment.items.extend(items);
+    fragment
 }
 
 /// Keeps the text before each answer space of the body with it (#1072):
@@ -2478,13 +2488,7 @@ fn keep_with_answers(
         if let Some(Block::Paragraph(paragraph)) = blocks[draft].1.last_mut() {
             paragraph.format.keep_next = Some(true);
         }
-        // And the elements that run in to it.
-        for (_, written) in blocks[..draft].iter_mut().rev() {
-            match written.last_mut() {
-                Some(Block::Paragraph(p)) if p.run_in => p.format.keep_next = Some(true),
-                _ => break,
-            }
-        }
+        super::run_in::keep(&mut blocks[..draft]);
         cx.direct.push(folio_ooxml::docx::Direct {
             property: "keep-with-next".to_owned(),
             element: "answer".to_owned(),

@@ -89,7 +89,8 @@ pub(crate) fn hanging_start<'b>(
     blocks: impl Iterator<Item = &'b TextBlock>,
 ) -> folio_component::Abs {
     use folio_component::Abs;
-    let blocks: Vec<&TextBlock> = blocks.collect();
+    // A run-in element's box is an inline element's: it moves no paragraph.
+    let blocks: Vec<&TextBlock> = blocks.filter(|b| b.run_in.is_none()).collect();
     let list = |b: &TextBlock| {
         b.part.is_none()
             && ((b.element.namespace.is_none()

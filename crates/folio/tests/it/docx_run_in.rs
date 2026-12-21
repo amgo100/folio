@@ -323,3 +323,52 @@ fn a_line_kept_with_its_answer_space_is_kept_whole() {
         "{document}"
     );
 }
+
+#[test]
+fn a_drawing_its_template_places_is_a_picture_in_the_line() {
+    let sheet = "idea { display: run-in; } \
+                 render idea { body: shape(circle((0, 0), 0.24)) \" \" slot(); }";
+    let (document, messages) = compile(&world(sheet, "#idea[Title]\n\nText.\n"));
+    assert!(messages.is_empty(), "{messages:?}");
+    let all = paragraphs(&document);
+    assert!(all[0].0 && all[0].2.contains("<pic:pic"), "{document}");
+    assert_eq!(all[0].1, " Title");
+}
+
+#[test]
+fn a_trailers_stop_is_on_the_whole_line() {
+    let sheet = format!("{RUN_IN}paragraph {{ trailer: align-end(\"[3]\"); }}");
+    let (document, _) = compile(&world(&sheet, "= Head\n\nText.\n"));
+    let all = paragraphs(&document);
+    assert!(all[1].2.contains("<w:tabs>"), "{document}");
+    assert!(all[0].2.contains("<w:tabs>"), "{document}");
+}
+
+#[test]
+fn a_run_in_box_does_not_indent_a_hanging_item() {
+    let indent = |padding: &str| {
+        let sheet = format!(
+            "list {{ marker-position: hanging 18pt; }} list-item {{ marker-position: hanging 18pt; }} \
+             idea {{ display: run-in; background: #ffeeaa; {padding} }}"
+        );
+        let (document, _) = compile(&world(&sheet, "- #idea[Title]\n\n  Text.\n"));
+        let (_, rest) = document.split_once("<w:ind ").unwrap();
+        rest.split_once("/>").unwrap().0.to_owned()
+    };
+    assert_eq!(indent(""), indent("padding: 0pt 6pt;"));
+}
+
+#[test]
+fn margin_notes_of_a_line_of_several_stay_apart() {
+    let page = "page { page-size: A4; margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm; } \
+                heading, idea { display: run-in; }";
+    let text = "= Head\n\n#idea[Idea]\n\nText.#sidenote[One.]#sidenote[Two.]\n";
+    let (document, _) = compile(&world(page, text));
+    let offsets: Vec<&str> = document
+        .split(r#"<wp:positionV relativeFrom="paragraph"><wp:posOffset>"#)
+        .skip(1)
+        .map(|r| r.split_once('<').unwrap().0)
+        .collect();
+    assert_eq!(offsets.len(), 2, "{document}");
+    assert_ne!(offsets[0], offsets[1], "{document}");
+}
