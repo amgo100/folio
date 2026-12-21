@@ -471,9 +471,7 @@ fn declared_notes_and_margin_blocks_are_notes_in_pdf() {
     let notes = |style: &str| {
         let compiled = folio::compile(&world("", style, TEXT), Target::Pdf, None).unwrap();
         let output = compiled.output.expect("the build has no errors");
-        String::from_utf8_lossy(&output.bytes)
-            .matches("/S/Note")
-            .count()
+        String::from_utf8_lossy(&output).matches("/S/Note").count()
     };
     assert_eq!(notes(""), 1);
     assert_eq!(notes("recall { placement: here; }\n"), 1);
