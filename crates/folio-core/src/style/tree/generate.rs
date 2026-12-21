@@ -550,16 +550,13 @@ fn font_families(props: &Properties, style: &ComputedStyle) -> EcoVec<EcoString>
 /// The case a style sets letters in (`text-transform`, D-1339-1), with the
 /// language of its case mappings where it changes them: what a generator
 /// measures text in.
-fn text_case(
-    props: &Properties,
-    style: &ComputedStyle,
-) -> (folio_text::Case, Option<folio_text::Lang>) {
+fn text_case(props: &Properties, style: &ComputedStyle) -> (folio_text::Case, Option<Lang>) {
     let case = crate::text::case_of(style.value(props, builtin_id!("text-transform")));
     if case == folio_text::Case::AsWritten {
         return (case, None);
     }
     let lang = match style.value(props, builtin_id!("lang")) {
-        Some(folio_component::Value::Str(tag)) => folio_text::Lang::new(tag),
+        Some(folio_component::Value::Str(tag)) => Lang::new(tag),
         _ => None,
     };
     (case, lang)
