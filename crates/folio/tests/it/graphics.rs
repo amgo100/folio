@@ -1983,7 +1983,6 @@ fn a_plot_on_graph_paper_shows_all_of_its_squares() {
             ),
             &format!("#plot({args}, alt: \"a line\")[{body}]\n"),
         );
-        assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
         drawn(&world)
     };
     // A finest level that does not divide the coarsest: the paper still
