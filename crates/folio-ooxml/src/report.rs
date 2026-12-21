@@ -135,6 +135,19 @@ pub enum ReportItem {
         /// Where the first was met with a known source.
         first: Option<ProvenanceId>,
     },
+    /// An inline element's box a PowerPoint file draws as a shape where
+    /// Folio's layout sets it (SPEC §7.2, §11.3): its border, which a run
+    /// cannot have. Slide text does not break again unless it is edited,
+    /// so the shape stays behind its text until then. One per element,
+    /// with how many boxes.
+    Placed {
+        /// The element.
+        element: String,
+        /// How many boxes of it.
+        count: u32,
+        /// Where the first was met with a known source.
+        first: Option<ProvenanceId>,
+    },
     /// A font the file uses, which recipients need unless it is embedded.
     Font {
         /// The family.
@@ -448,24 +461,45 @@ impl ExportReport {
     /// Reports a decorated block whose Word frame is placed from Folio's
     /// pages ([`ReportItem::FromPages`]), counted per element.
     pub fn from_pages(&mut self, element: &str, at: Option<ProvenanceId>) {
-        let key = (5, element.to_owned(), String::new(), 0);
+        self.counted(5, element, at, |element, first| ReportItem::FromPages {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
+    /// Reports an inline box drawn as a shape where Folio's layout sets
+    /// it ([`ReportItem::Placed`]), counted per element.
+    pub fn placed(&mut self, element: &str, at: Option<ProvenanceId>) {
+        self.counted(7, element, at, |element, first| ReportItem::Placed {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
+    /// Counts an item of an element under `kind`, or adds the item `new`
+    /// makes.
+    fn counted(
+        &mut self,
+        kind: u8,
+        element: &str,
+        at: Option<ProvenanceId>,
+        new: impl FnOnce(String, Option<ProvenanceId>) -> ReportItem,
+    ) {
+        let key = (kind, element.to_owned(), String::new(), 0);
         match self.index.get(&key) {
             Some(&i) => {
-                if let ReportItem::FromPages { count, first, .. } = &mut self.items[i] {
+                if let ReportItem::FromPages { count, first, .. }
+                | ReportItem::Placed { count, first, .. } = &mut self.items[i]
+                {
                     *count += 1;
                     if first.is_none() {
                         *first = at;
                     }
                 }
             }
-            None => self.push(
-                key,
-                ReportItem::FromPages {
-                    element: element.to_owned(),
-                    count: 1,
-                    first: at,
-                },
-            ),
+            None => self.push(key, new(element.to_owned(), at)),
         }
     }
 

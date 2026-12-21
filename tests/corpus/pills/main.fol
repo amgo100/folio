@@ -1,0 +1,38 @@
+#doc(title: [Inline boxes], subject: "Year 12 physics")
+
+#element pill() {
+  kind: inline
+  body: inline
+}
+#element chip() {
+  kind: inline
+  body: inline
+}
+#element mark-src() {
+  kind: inline
+  body: inline
+}
+#element cloned() {
+  kind: inline
+  body: inline
+}
+
+#in-variant("notes")[
+= Inline boxes
+
+A level tag #pill[Higher] and a mode #chip[Core] sit in the line, and the words a datum comes from are #mark-src[highlighted in yellow, which may run across a line break when the highlighted passage is long enough to reach the end of the line] before the sentence ends.
+
+A cloned box #cloned[keeps its padding and borders on both sides of each part where the line breaks in the middle of it, as a long passage does] and a chip with a pill inside it, #chip[option #pill[A]], ends the paragraph.
+]
+
+#in-variant("deck")[
+#slide[
+= Inline boxes
+
+A level tag #pill[Higher] and a mode #chip[Core] sit in the line, and the words #mark-src[highlighted in yellow] stay in the text.
+
+#pause
+
+Later a pill #pill[Done] appears.
+]
+]
