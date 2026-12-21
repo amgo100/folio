@@ -654,3 +654,71 @@ fn a_table_in_a_stem_keeps_whole_with_the_first_part() {
         }
     }
 }
+
+/// `trailer-position: margin` in Word (D-1343-1): a part's marks stand at
+/// a tab stop past the text's end, with a negative right indent that
+/// reaches it, and the report lists it as direct formatting. PowerPoint
+/// keeps the marks in the slide's body, and its report says so.
+#[test]
+fn hung_marks_stand_in_words_margin() {
+    let world = project("classtest");
+    let variant = Name::new("test").unwrap();
+    let built = build(&world, "test");
+    let paragraphs = paragraphs(built.document());
+    let marks: Vec<&&str> = paragraphs
+        .iter()
+        .filter(|p| p.contains("<w:tab/>") && text_of(p).ends_with("(2)"))
+        .collect();
+    assert_eq!(marks.len(), 1);
+    let number = |after: &str| -> i32 {
+        let rest = marks[0].split_once(after).unwrap().1;
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    // A question is a table of its number and its text, 118 mm wide, the
+    // text 110 mm, and the marks hang an em (10pt) and their own width
+    // past it, as on Folio's page.
+    let twips = |mm: f64| (mm / 25.4 * 1440.0).round() as i32;
+    let width = twips(110.0);
+    let over = -number("w:right=\"");
+    let tab = number("<w:tab w:val=\"right\" w:pos=\"");
+    assert!((300..700).contains(&over), "{over}");
+    assert!((tab - width - over).abs() <= 1, "{tab} {width} {over}");
+    // A cell cuts off what reaches past it, so the text's cell is as much
+    // wider, its margin with it.
+    let document = built.document();
+    let start = document[..document.find(marks[0]).unwrap()]
+        .rfind("<w:tbl>")
+        .unwrap();
+    let table = &document[start..];
+    assert!(table[..200].contains(&format!("<w:tblW w:w=\"{}\"", twips(118.0) + over)));
+    assert!(table.contains(&format!(
+        "<w:tcW w:w=\"{}\" w:type=\"dxa\"/><w:tcMar>",
+        width + over
+    )));
+    assert!(table.contains(&format!(
+        "<w:right w:w=\"{over}\" w:type=\"dxa\"/></w:tcMar>"
+    )));
+    let reported = |target: Target| -> Vec<(bool, String)> {
+        let key = BuildKey {
+            variant: Some(variant.clone()),
+            version: None,
+            target,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        reports[0]
+            .items
+            .iter()
+            .filter_map(|item| match &item.item {
+                ReportItem::Direct {
+                    property, element, ..
+                } if property == "trailer-position" => Some((true, element.clone())),
+                ReportItem::Unsupported {
+                    property, element, ..
+                } if property == "trailer-position" => Some((false, element.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(reported(Target::Docx), [(true, "paragraph".to_owned())]);
+    assert_eq!(reported(Target::Pptx), [(false, "exam.part".to_owned())]);
+}

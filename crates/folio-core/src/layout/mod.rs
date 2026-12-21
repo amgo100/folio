@@ -699,6 +699,40 @@ const FALLBACK_ASCENT: f64 = 0.8;
 /// Its descent.
 const FALLBACK_DESCENT: f64 = 0.2;
 
+/// How far past the end of its line the hung text of the paragraph at
+/// `index` of the build's text reaches (`trailer-position: margin`, SPEC
+/// §5.1), its gap included: `None` where it hangs none. A Word file sets
+/// it there (§11.2).
+pub fn hung_width(db: &dyn Db, build: Build<'_>, index: usize) -> Option<Abs> {
+    let text = text(db, build).as_ref()?;
+    let paragraph = text.paragraphs.get(index)?;
+    let hang = paragraph.hang?;
+    let props = &step_styled(db, build)?.properties;
+    let mut width = 0.0;
+    for item in &paragraph.shaped.items {
+        let folio_text::ItemKind::Glyphs {
+            glyphs,
+            units_per_em,
+        } = &item.kind
+        else {
+            continue;
+        };
+        let style = &paragraph.segments[item.segment].style;
+        let scale = length(style, props, "font-size").to_pt() / f64::from(*units_per_em);
+        let hung = glyphs.iter().filter(|g| g.cluster as usize >= hang);
+        width += hung.map(|g| f64::from(g.x_advance) * scale).sum::<f64>();
+    }
+    let segments = paragraph.shaped.paragraph.segments.iter();
+    for (segment, style) in segments.zip(&paragraph.segments) {
+        let from = segment.range.start.max(hang).min(segment.range.end);
+        let count = paragraph.shaped.text()[from..segment.range.end]
+            .chars()
+            .count();
+        width += length(&style.style, props, "tracking").to_pt() * count as f64;
+    }
+    Some(Abs::pt(width))
+}
+
 /// What the paragraph builder reads of a paragraph's style.
 fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphStyle {
     let style = &paragraph.style;

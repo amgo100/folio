@@ -395,6 +395,11 @@ pub struct ParagraphFormat {
     /// Dot leaders before [`ParagraphFormat::end_tab`], as Word's
     /// contents entries have before their page numbers.
     pub end_tab_dots: bool,
+    /// How far past the end of its lines, in twentieths of a point, text
+    /// after the tab reaches that hangs in the margin (`trailer-position:
+    /// margin`, SPEC §5.1): a negative right indent, which lets the tab
+    /// stop at [`ParagraphFormat::end_tab`] stand there.
+    pub overhang: Option<u32>,
     /// The outline level, from 0, that makes a heading show in Word's
     /// navigation pane; 9 is body text, which a style based on a heading's
     /// says.
@@ -436,6 +441,7 @@ impl ParagraphFormat {
             (self.borders.is_some(), "border"),
             (self.shading.is_some(), "background"),
             (self.end_tab.is_some(), "align-end"),
+            (self.overhang.is_some(), "trailer-position"),
             (self.numbering.is_some(), "numbering"),
             (self.hyphenate.is_some(), "hyphenate"),
         ];
@@ -564,7 +570,11 @@ impl ParagraphFormat {
             }
             None => (self.indent_start, None),
         };
-        if start.is_some() || self.hanging.is_some() {
+        let end = match self.overhang {
+            Some(over) => Some(end.unwrap_or(0) - over.min(31_680) as i32),
+            None => end,
+        };
+        if start.is_some() || self.hanging.is_some() || self.overhang.is_some() {
             let left = start.map(|v| v.to_string());
             let right = end.map(|v| v.to_string());
             let hanging = self.hanging.map(|v| v.to_string());

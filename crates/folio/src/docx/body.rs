@@ -101,6 +101,23 @@ pub(super) struct Draft {
     pub(super) items: Vec<Item>,
 }
 
+/// Whether a trailer that hangs in the margin (`trailer-position: margin`,
+/// SPEC §5.1) has room beside what is written now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hang {
+    /// The page's margin beside the body.
+    Page,
+    /// A table's cell of content this wide, in twentieths of a point, at
+    /// the end of a table whose last column grows by what hangs in it:
+    /// a cell cuts off what reaches past it.
+    Cell(u32),
+    /// None: another cell, or a text box.
+    Never,
+}
+
+/// The cell or text box around another, for [`Cx::leave_cell`].
+pub(super) type Around = ((usize, usize, styles::CellEdges), Hang);
+
 /// The greatest height Word gives a line exactly (1,584pt), in
 /// twentieths of a point.
 const MAX_LINE: u32 = 31_680;
@@ -684,19 +701,20 @@ impl<'a> Cx<'a> {
     /// from now on and the spaces at whose edges meet what is around them
     /// as `edges` says, and returns the cell it is in, for
     /// [`Self::leave_cell`].
-    pub(super) fn enter_cell(
-        &mut self,
-        edges: styles::CellEdges,
-    ) -> (usize, usize, styles::CellEdges) {
+    pub(super) fn enter_cell(&mut self, edges: styles::CellEdges) -> Around {
         self.cells += 1;
         self.render.cells.push(self.drafts.len());
-        std::mem::replace(&mut self.cell, (self.enclosing.len(), self.cells, edges))
+        let cell = (self.enclosing.len(), self.cells, edges);
+        (
+            std::mem::replace(&mut self.cell, cell),
+            std::mem::replace(&mut self.hang, Hang::Never),
+        )
     }
 
     /// Ends a Word table cell, back in the cell `around`.
-    pub(super) fn leave_cell(&mut self, around: (usize, usize, styles::CellEdges)) {
+    pub(super) fn leave_cell(&mut self, around: Around) {
         self.render.cells.pop();
-        self.cell = around;
+        (self.cell, self.hang) = around;
     }
 
     /// Notes where a table starts, and returns the id of its mark's
@@ -748,6 +766,11 @@ impl<'a> Cx<'a> {
             start: &start,
         };
         let mut items = self.runs(&context, &mut format);
+        if paragraph.hang.is_some()
+            && let Some(tab) = format.end_tab
+        {
+            self.hang(at, tab, &mut format);
+        }
         // A list item's paragraph is written, its label all it shows.
         let written = !items.is_empty() || start.numbered;
         // References as fields, and the bookmarks they name (#108).
@@ -776,6 +799,14 @@ impl<'a> Cx<'a> {
             if format.indent_start.is_some() {
                 self.report_direct(
                     "padding-start",
+                    block,
+                    DirectReason::NoStyleEquivalent,
+                    provenance,
+                );
+            }
+            if format.overhang.is_some() {
+                self.report_direct(
+                    "trailer-position",
                     block,
                     DirectReason::NoStyleEquivalent,
                     provenance,
@@ -938,6 +969,45 @@ impl<'a> Cx<'a> {
             }
         }
         Some(pieces)
+    }
+
+    /// Hangs the trailer of the paragraph of the text stage at `index`
+    /// past the end of its lines, at `tab` from the margin (`trailer-position:
+    /// margin`, D-1343-1): a tab stop as far in the margin as the trailer
+    /// ends in Folio's layout, and a right indent that reaches it. Where
+    /// there is no room to hang it, in a cell inside a table or in a text
+    /// box, the trailer stands at the end of the line, and the report says
+    /// so.
+    fn hang(&mut self, index: Option<usize>, tab: u32, format: &mut ParagraphFormat) {
+        let room = match self.hang {
+            Hang::Page if self.note_style => None,
+            Hang::Page => Some(self.page.text_width()),
+            Hang::Cell(width) => Some(width),
+            Hang::Never => None,
+        };
+        let width = index.zip(room).and_then(|(index, room)| {
+            let settled = folio_core::pipeline::settle(self.db, self.build).clone();
+            let pass = self.build.pass_of(self.db, settled);
+            let hung = folio_core::layout::hung_width(self.db, pass, index)?;
+            Some((tab + twips(hung), room))
+        });
+        match width {
+            Some((end, room)) => {
+                format.end_tab = Some(end);
+                format.overhang = Some(end.saturating_sub(room));
+            }
+            None => {
+                let Some(block) = self.enclosing.last().copied() else {
+                    return;
+                };
+                let at = self.id(block.span, block.location);
+                self.omitted.push(folio_ooxml::docx::Omitted {
+                    property: "trailer-position".into(),
+                    element: block.element.to_string(),
+                    at: Some(at),
+                });
+            }
+        }
     }
 
     /// The runs of a paragraph, each with its complete formatting, which

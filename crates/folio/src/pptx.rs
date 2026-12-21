@@ -5179,6 +5179,17 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        // PowerPoint has no margin beside its text: a hung
+                        // trailer stays in the placeholder (D-1343-1).
+                        if paragraph.hang.is_some_and(|at| from <= at && at < to) {
+                            let element = self
+                                .element_name(location)
+                                .or_else(|| self.enclosing_names.last().cloned())
+                                .unwrap_or_default();
+                            self.render
+                                .unsupported
+                                .push(("trailer-position", element, id));
+                        }
                         if lowered {
                             let element = self
                                 .element_name(location)

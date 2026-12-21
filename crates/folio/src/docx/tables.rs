@@ -36,7 +36,7 @@ use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
 use super::Cx;
-use super::body::{Draft, Item};
+use super::body::{Draft, Hang, Item};
 use super::styles::{CellEdges, twips};
 
 /// What the tables of a document keep track of while it is written.
@@ -339,7 +339,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     {
         *last += room;
     }
-    let widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
+    let mut widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
     let breakable = matches!(
         value(props, &block.style, "row-breakable"),
         Some(Value::Bool(true))
@@ -358,6 +358,19 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
     let (width, depth) = (cx.width, cx.depth);
+    // Trailers may hang past the last column of a table that fills its
+    // place and draws nothing at its end, which would move with it: the
+    // column grows by as much as they reach (D-1343-1).
+    let plain = |look: &CellLook| {
+        let sides = [look.top, look.right, look.bottom];
+        sides.iter().all(Option::is_none) && look.fill.is_none()
+    };
+    let hangs = cx.hang != Hang::Never
+        && (header_rows == 0 || header_rule.is_none())
+        && plain(&grid_look)
+        && cells
+            .iter()
+            .all(|(_, place, look)| place.column + place.colspan < columns || plain(look));
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
             header: r < header_rows,
@@ -448,6 +461,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             // The blocks outside a cell give its paragraphs no spaces or
             // keeps.
             let around = cx.enter_cell(CellEdges::Dropped);
+            if hangs && c + span >= columns {
+                cx.hang = Hang::Cell(twips(cx.width));
+            }
             match child {
                 TextFlow::Block(cell) => {
                     let id = cx.id(cell.span, cell.location);
@@ -483,6 +499,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let id = cx.id(block.span, block.location);
         cx.report_direct("header-rule", block, DirectReason::NoStyleEquivalent, id);
     }
+    if hangs {
+        widen_for_hung(cx, &mut widths, &mut rows_out, look.margins);
+    }
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
@@ -491,6 +510,30 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         end: cx.drafts.len(),
         keep_next,
     });
+}
+
+/// Makes the last column of a table as much wider as the trailers hung in
+/// its cells reach past it (D-1343-1), and its cells' right margins with
+/// it, so that nothing else in them moves. `common` is the table style's
+/// margins.
+fn widen_for_hung(cx: &Cx<'_>, widths: &mut [u32], rows: &mut [RowDraft], common: Margins) {
+    let over = rows
+        .iter()
+        .filter_map(|row| row.cells.last())
+        .flat_map(|cell| &cx.drafts[cell.content.clone()])
+        .filter_map(|draft| draft.format.overhang)
+        .max()
+        .unwrap_or(0);
+    if over == 0 {
+        return;
+    }
+    if let Some(last) = widths.last_mut() {
+        *last += over;
+    }
+    for cell in rows.iter_mut().filter_map(|row| row.cells.last_mut()) {
+        cell.width += over;
+        cell.format.margins.get_or_insert(common).right += over;
+    }
 }
 
 /// The height of each of a grid's `rows` with `grid-snap: rows`, in
