@@ -892,6 +892,17 @@ fn furniture(
                         );
                     }
                 }
+                // Until Word writes it as a field (D-1330-1).
+                "page-count" => {
+                    omit(cx, "page-count", &element);
+                    if cx.warned.insert("page-count") {
+                        warn_unsupported(
+                            cx.db,
+                            cx.build,
+                            "Word leaves out `page-count()` in headers and footers for now",
+                        );
+                    }
+                }
                 function => {
                     omit(cx, function, &element);
                     if cx.warned.insert("furniture") {
