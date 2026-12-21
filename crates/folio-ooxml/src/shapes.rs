@@ -1339,6 +1339,7 @@ mod tests {
                 },
                 fill: None,
                 line: Some(line()),
+                text: None,
                 provenance: ProvenanceId(3),
             })],
             ..drawing
