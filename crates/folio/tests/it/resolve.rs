@@ -383,7 +383,7 @@ fn an_edit_renumbers_and_rewrites_references() {
 }
 
 #[test]
-fn hanging_markers_are_not_laid_out_yet() {
+fn hanging_markers_stay_in_their_paragraphs() {
     let world = world(
         "en",
         "enum { numbering: \"1.\"; }\n\
@@ -391,11 +391,9 @@ fn hanging_markers_are_not_laid_out_yet() {
          list-item { marker-position: inside; }\n",
         "+ One\n\n- Two\n",
     );
-    assert_eq!(
-        messages(&world),
-        ["`marker-position` is not implemented yet, so this declaration has no effect"]
-    );
-    // The marker stays in the line.
+    // Laid out, so nothing to warn of (SPEC §4.5, #1332).
+    assert!(messages(&world).is_empty(), "{:?}", messages(&world));
+    // The marker is the paragraph's text, which layout hangs.
     assert_eq!(paragraphs(&world), ["1.~One", "•~Two"]);
 }
 

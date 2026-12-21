@@ -161,6 +161,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     loaded,
                     width: Value::Auto,
                     alt: Some(alt.clone()),
+                    fit: std::array::from_fn(|_| Value::Auto),
                 };
                 let provenance = cx.id(owner.span, owner.location);
                 let line = cx.width;

@@ -176,20 +176,69 @@ impl ObjectBox {
     }
 }
 
-/// An image as layout places it: the image file, drawn to fill its box.
+/// An image as layout places it: the image file, drawn in its box.
+///
+/// Its box is `size` large. The whole image is drawn `view_size` large
+/// with its top-left corner `view` from the box's: the box itself where
+/// the image fills it, a larger rectangle that the box crops where it
+/// covers the box, a smaller one inside it where it is contained in it
+/// (`object-fit`, SPEC §7.2). The box clips what is drawn, its corners
+/// rounded by `radii` (`border-radius`): top-left, top-right,
+/// bottom-right, bottom-left.
 ///
 /// It is `#[non_exhaustive]`, so that a field added later breaks no code
 /// outside this crate: build one with [`ImageBox::new`] (D-587-1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub struct ImageBox {
-    /// The size it is drawn at.
+    /// The size of its box.
     pub size: Size,
     /// The image.
     pub image: Image,
     /// The element instance it shows (an `image`); its source is the
     /// element's node, as glyphs and shapes name theirs.
     pub location: Location,
+    /// Where the whole image's top-left corner is drawn, from the box's.
+    pub view: Point,
+    /// The size the whole image is drawn at.
+    pub view_size: Size,
+    /// The radii of the box's corners, which clip the image.
+    pub radii: [Abs; 4],
+}
+
+impl ImageBox {
+    /// Whether the image is drawn other than filling its square box: cropped,
+    /// set inside it or clipped to rounded corners.
+    pub fn clips(&self) -> bool {
+        self.view != Point::zero()
+            || self.view_size != self.size
+            || self.radii.iter().any(|r| *r != Abs::zero())
+    }
+
+    /// The image drawn `view_size` large at `view` in its box, as
+    /// `object-fit` places it.
+    pub fn with_view(mut self, view: Point, view_size: Size) -> Self {
+        self.view = view;
+        self.view_size = view_size;
+        self
+    }
+
+    /// The box's corners rounded by `radii`, which clip the image.
+    pub fn with_radii(mut self, radii: [Abs; 4]) -> Self {
+        self.radii = radii;
+        self
+    }
+
+    /// The box and the image drawn in it scaled by `k`, as a picture of
+    /// a slide or a box scaled whole is.
+    pub fn scaled(mut self, k: f64) -> Self {
+        let size = |s: Size| Size::new(s.width * k, s.height * k);
+        self.size = size(self.size);
+        self.view = Point::new(self.view.x * k, self.view.y * k);
+        self.view_size = size(self.view_size);
+        self.radii = self.radii.map(|r| r * k);
+        self
+    }
 }
 
 impl ImageBox {
@@ -199,6 +248,9 @@ impl ImageBox {
             size,
             image,
             location,
+            view: Point::zero(),
+            view_size: size,
+            radii: [Abs::zero(); 4],
         }
     }
 }
