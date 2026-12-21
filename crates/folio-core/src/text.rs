@@ -386,7 +386,7 @@ pub struct TextParagraph {
     pub trailer: Option<usize>,
     /// Where text that hangs past the end of its line starts: the gap
     /// before a trailer with `trailer-position: margin` (D-1343-1).
-    pub hang: Option<usize>,
+    pub hung_from: Option<usize>,
     /// The boxes of the inline elements in it that draw one (SPEC §7.2):
     /// a background, a border or padding around their text, outer boxes
     /// before the boxes inside them.
@@ -560,7 +560,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             objects: p.objects.clone(),
             notes: p.notes.clone(),
             trailer: p.trailer,
-            hang: p.hang,
+            hung_from: p.hung_from,
             boxes: p.boxes.clone(),
         })
         .collect();
@@ -616,8 +616,8 @@ pub struct CollectedParagraph {
     pub notes: EcoVec<TextAnchor>,
     /// As [`TextParagraph::trailer`].
     pub trailer: Option<usize>,
-    /// As [`TextParagraph::hang`].
-    pub hang: Option<usize>,
+    /// As [`TextParagraph::hung_from`].
+    pub hung_from: Option<usize>,
     /// As [`TextParagraph::boxes`].
     pub boxes: EcoVec<TextBox>,
     /// Where each `#pause` in it stands in its text, with the pause's
@@ -777,7 +777,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             objects: p.objects,
             notes: p.notes,
             trailer: p.trailer,
-            hang: p.hang,
+            hung_from: p.hung_from,
             boxes: p.boxes,
         })
         .collect();
@@ -1986,7 +1986,7 @@ impl Collector<'_> {
             self.finish_as(own, &node.style, element.span, element.location);
             if let Some(paragraph) = self.pending.get_mut(before) {
                 paragraph.trailer = flush.then_some(at);
-                paragraph.hang = hung.then_some(0);
+                paragraph.hung_from = hung.then_some(0);
             }
             return;
         };
@@ -2021,7 +2021,7 @@ impl Collector<'_> {
         // A paragraph that ends with two trailers sets the first flush,
         // and the second after it.
         paragraph.trailer = paragraph.trailer.or(flush.then_some(base + start));
-        paragraph.hang = paragraph.hang.or(hung.then_some(base));
+        paragraph.hung_from = paragraph.hung_from.or(hung.then_some(base));
     }
 
     /// The text of a trailer's pieces, with spaces that do not break, into
@@ -3038,7 +3038,7 @@ impl Collector<'_> {
             objects: builder.objects.into_iter().collect(),
             notes: builder.anchors.into_iter().collect(),
             trailer: None,
-            hang: None,
+            hung_from: None,
             pauses: builder.pauses.into_iter().collect(),
             boxes,
         });

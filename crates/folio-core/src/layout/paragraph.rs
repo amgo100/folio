@@ -30,7 +30,7 @@ pub struct ParagraphStyle {
     /// with `trailer-position: margin`, SPEC §5.1): from this byte to the
     /// paragraph's end, the text takes no width and does not break.
     /// Right-to-left text hangs nothing, for now.
-    pub hang: Option<usize>,
+    pub hung_from: Option<usize>,
 }
 
 /// Where a line sits in its width.
@@ -385,7 +385,10 @@ impl Prepared {
         }
 
         // Hung text takes no width in its line.
-        let hang = input.style.hang.filter(|_| shaped.level.is_multiple_of(2));
+        let hang = input
+            .style
+            .hung_from
+            .filter(|_| shaped.level.is_multiple_of(2));
         if let Some(hang) = hang {
             advance[hang.min(len)..].fill(0.0);
         }

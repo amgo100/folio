@@ -171,7 +171,9 @@ fn a_trailer_hangs_in_the_margin() {
         .map(|(p, _, _)| p.y)
         .fold(Abs::zero(), Abs::max);
     assert!((trailers[2].0.y - last_x).to_pt().abs() < 0.01, "{runs:?}");
-    let found = folio::compile(&hung, Target::Pdf, None).unwrap().diagnostics;
+    let found = folio::compile(&hung, Target::Pdf, None)
+        .unwrap()
+        .diagnostics;
     assert!(found.is_empty(), "{found:?}");
 }
 

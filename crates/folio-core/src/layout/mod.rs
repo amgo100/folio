@@ -715,7 +715,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         justify: matches!(value("justify"), Some(Value::Bool(true))),
         protrusion: matches!(value("protrusion"), Some(Value::Bool(true))),
         font_size: length(style, props, "font-size"),
-        hang: paragraph.hang,
+        hung_from: paragraph.hung_from,
     }
 }
 

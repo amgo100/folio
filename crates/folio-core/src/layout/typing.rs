@@ -398,8 +398,8 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
-        hang: paragraph
-            .hang
+        hung_from: paragraph
+            .hung_from
             .map(|t| if t >= range.end { moved(t) } else { t }),
         boxes,
     })
