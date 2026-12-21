@@ -589,6 +589,7 @@ impl MathFont {
                 kind: SegmentKind::Text {
                     font: Some(self.0.text.clone()),
                     features: list,
+                    case: folio_text::Case::AsWritten,
                 },
                 lang: None,
                 hyphenate: false,

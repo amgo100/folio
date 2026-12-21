@@ -324,3 +324,33 @@ fn a_rounded_box_broken_across_lines_rounds_only_its_closed_sides() {
     assert!(shapes.len() >= 4, "{shapes:?}");
     assert!(shapes.iter().filter(|c| **c).count() >= 4, "{shapes:?}");
 }
+
+/// A pill in capitals (`text-transform`, D-1339-1) is as wide as the
+/// capitals it shows: its box fits the cased text, and the text after it
+/// starts at the box's end.
+#[test]
+fn a_pill_in_capitals_fits_its_capitals() {
+    let sheet = "pill { background: #dde6ff; padding: 0pt 4pt; }\n";
+    let plain = drawn(&world("A tag #pill[Higher] in a line.\n", sheet), "a");
+    let upper = drawn(
+        &world(
+            "A tag #pill[Higher] in a line.\n",
+            &format!("{sheet}pill {{ text-transform: uppercase; }}\n"),
+        ),
+        "a",
+    );
+    let width = |d: &Drawn| {
+        let fill = d.shapes.iter().find(|s| s.4).expect("a background");
+        (fill.0, fill.2)
+    };
+    let (x0, x1) = width(&upper);
+    let (p0, p1) = width(&plain);
+    // The capitals are wider than the small letters.
+    assert!(x1 - x0 > p1 - p0 + 5.0, "{x0} {x1} {p0} {p1}");
+    // The text, still as written, starts inside the padding, and the text
+    // after the pill at its end.
+    let text = run(&upper, "Higher");
+    assert!((text.x.to_pt() - (x0 + 4.0)).abs() < 0.01, "{text:?} {x0}");
+    let after = run(&upper, "in a line");
+    assert!((after.x.to_pt() - x1).abs() < 0.01, "{after:?} {x1}");
+}

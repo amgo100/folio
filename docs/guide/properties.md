@@ -38,6 +38,7 @@ Applies to every element, inline or block. `font-size` applies to pages too: a p
 | `font-weight` | `normal`, `bold`, or a whole number from 1 to 1000, such as `700` | `400` | yes | yes |
 | `font-style` | `normal`, `italic`, `oblique` | `normal` | yes | yes |
 | `tracking` | A length added between letters | `0pt` | yes | yes |
+| `text-transform` | `none`, `uppercase` or `lowercase`: letters set in capitals or small letters, by the text's language, while the text stays as written for search, reading aloud and editing | `none` | yes | yes |
 | `baseline-shift` | A length: positive raises text, negative lowers it, and the line grows to fit | `0pt` | yes | yes |
 | `features` | `none`, or a list of OpenType feature settings: a tag of up to four characters such as `"smcp"`, a tag turned off (`"-liga"`) or with a value (`"ss01=2"`) | `none` | yes | yes |
 | `lang` | `auto`, or a BCP 47 language tag such as `"pl"` or `"en-GB"`, for hyphenation and quotation marks; a two-letter language that is not an ISO 639 code is a warning | `auto` (the project's `lang`) | yes | yes |
