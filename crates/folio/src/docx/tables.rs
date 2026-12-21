@@ -25,13 +25,15 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{BlockBox, GridLayout, GridSnap, Place, Sides};
+use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
-use folio_ooxml::docx::{Block, BuiltinStyle, Cell, ParagraphStyle, Row, RowMerge, Table};
+use folio_ooxml::docx::{
+    Block, BuiltinStyle, Cell, CellAlign, ParagraphStyle, Row, RowMerge, Table,
+};
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
@@ -139,6 +141,16 @@ impl CellLook {
             },
             fill: boxed.background.as_ref().map(paint),
         }
+    }
+}
+
+/// Where Word sets the content of a cell or of a block written as one, for
+/// its `align-content`.
+fn cell_align(cx: &Cx<'_>, block: &TextBlock) -> Option<CellAlign> {
+    match AlignContent::of(&block.style, cx.props).unwrap_or_default() {
+        AlignContent::Start => None,
+        AlignContent::Center => Some(CellAlign::Center),
+        AlignContent::End => Some(CellAlign::Bottom),
     }
 }
 
@@ -425,6 +437,13 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             if cell_look.fill != common.fill {
                 format.shading = Some(cell_look.fill);
                 direct.push("background");
+            }
+            // Its content in a row taller than it (SPEC §7.4, D-1634-2).
+            if let TextFlow::Block(cell) = child {
+                format.align = cell_align(cx, cell);
+                if format.align.is_some() {
+                    direct.push("align-content");
+                }
             }
             if place.row < r {
                 // A cell spanning from a row above: it continues there.
@@ -1036,6 +1055,19 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
     );
+    // A box taller than its content, which its `align-content` places
+    // (SPEC §7.2, D-1634-2): the body's row as tall, below its header.
+    let align = cell_align(cx, block);
+    let body_height = align.and(cx.aligned_box(block)).map(|laid| {
+        let header = header
+            .and_then(|_| super::rounded::part_box(laid, block.location))
+            .map_or(Abs::zero(), |(_, _, below)| below);
+        twips(laid.size.height - header)
+    });
+    if body_height.is_some() {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("align-content", block, DirectReason::NoStyleEquivalent, id);
+    }
     let (outer, depth) = (cx.width, cx.depth);
     let mut rows = Vec::with_capacity(2);
     let mut header_cell = 0;
@@ -1050,7 +1082,10 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             },
         )],
     };
-    for (first, format) in parts {
+    for (first, mut format) in parts {
+        if !first && body_height.is_some() {
+            format.align = align;
+        }
         let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
@@ -1100,7 +1135,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             header: false,
             cant_split: first || !breakable,
             keep_next: false,
-            min_height: None,
+            min_height: body_height.filter(|_| !first),
             cells: vec![CellDraft {
                 span: 1,
                 merge: RowMerge::None,

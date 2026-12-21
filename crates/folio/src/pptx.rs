@@ -36,8 +36,8 @@ use folio_component::{
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
-use folio_core::mapping::ComponentExports;
 use folio_core::layout::AlignContent;
+use folio_core::mapping::ComponentExports;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::steps::Effect;
 use folio_core::pipeline::{resolution, selected_root, sequence, step_styled};
@@ -956,6 +956,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             uneven.insert(a.group);
         }
     }
+    // The slides whose text stands where layout aligns it, for the export
+    // report.
+    let mut fixed: Vec<&Slide> = Vec::new();
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
@@ -1111,20 +1114,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // and its frame ends where its placeholder does.
         if placed_text {
             let foot = first_frame.y + first_frame.height + INSET_Y;
+            fixed.extend(slides.slides.get(group));
             for (out, ..) in &mut steps {
                 if let Some(at) = &mut out.body_frame {
                     at.height = at.height.min(foot - at.y);
                 }
             }
-        }
-        if placed_text && let Some(source) = slides.slides.get(group) {
-            let at = cx.id(source.span, source.start);
-            cx.direct.push(folio_ooxml::docx::Direct {
-                property: "align-content".to_owned(),
-                element: "slide".to_owned(),
-                reason: folio_ooxml::report::DirectReason::FixedPlace,
-                at,
-            });
         }
         let start = fitted.len();
         let owners_of: Vec<Vec<Location>> = steps.iter().map(|(_, o, _)| o.clone()).collect();
@@ -1191,6 +1186,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             planning,
             fitted: (fitted.len() - start) as u32,
             samples: 0,
+        });
+    }
+    for slide in fixed {
+        let at = cx.id(slide.span, slide.start);
+        cx.direct.push(folio_ooxml::docx::Direct {
+            property: "align-content".to_owned(),
+            element: "slide".to_owned(),
+            reason: folio_ooxml::report::DirectReason::FixedPlace,
+            at,
         });
     }
     // The motion paths of continuous animations (SPEC §10.3), on the
@@ -2290,6 +2294,7 @@ fn split(
             }
             if !paragraphs.is_empty() {
                 slide.body = Some(TextBody {
+                    anchor: None,
                     paragraphs,
                     shrink: None,
                     columns,

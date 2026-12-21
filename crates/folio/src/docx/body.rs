@@ -4,7 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use folio_component::{Abs, Location, Mapping, Point, Value};
+use folio_component::{Abs, Fragment, Location, Mapping, Point, Value};
+use folio_core::layout::AlignContent;
 use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
@@ -99,6 +100,18 @@ pub(super) struct Draft {
     pub(super) style: String,
     pub(super) format: ParagraphFormat,
     pub(super) items: Vec<Item>,
+}
+
+/// What a paragraph takes of the space an aligned block keeps around its
+/// content (`align-content`, SPEC §7.2, D-1634-2).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Room {
+    /// Added before it, in twentieths of a point; `None` takes away the
+    /// space it has there, as an exactly sized paragraph above keeps the
+    /// block's.
+    before: Option<u32>,
+    /// The same after it.
+    after: Option<u32>,
 }
 
 /// The greatest height Word gives a line exactly (1,584pt), in
@@ -314,6 +327,15 @@ impl<'a> Cx<'a> {
                 return;
             }
         }
+        let room = match exported {
+            Some(_) => None,
+            None => self.room_around(block),
+        };
+        let framed = room.is_some() && self.framed();
+        if let (Some((above, _)), true) = (room, framed) {
+            self.kept(above);
+        }
+        let first = self.drafts.len();
         let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
             self.depth = self.depth.saturating_add(1);
@@ -355,6 +377,9 @@ impl<'a> Cx<'a> {
         // A picture of the element shows them already.
         if exported != Some(super::templates::Exported::Picture) {
             self.sized(block, start);
+        }
+        if let Some((above, below)) = room {
+            self.keep_room(block, first, (above, below), framed);
         }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
@@ -569,6 +594,123 @@ impl<'a> Cx<'a> {
             DirectReason::NoStyleEquivalent,
             provenance,
         );
+    }
+
+    /// The box layout gives a block on its page where its `align-content`
+    /// moves its content in a `min-height` (SPEC §7.2); `None` where it
+    /// stays at the top or a page break divides the block.
+    pub(super) fn aligned_box(&mut self, block: &TextBlock) -> Option<&'a Fragment> {
+        let boxed = block_box(self.props, block);
+        if boxed.min_height <= Abs::zero() || boxed.align_content == AlignContent::Start {
+            return None;
+        }
+        // The last layout pass of the page-number fixpoint, which lays the
+        // build out for measurement (SPEC §2.3).
+        let settled = folio_core::pipeline::settle(self.db, self.build).clone();
+        let pass = self.build.pass_of(self.db, settled);
+        let pages = folio_core::layout::pages(self.db, pass).as_ref()?;
+        let (laid, count) = super::rounded::laid(pages, block.location)?;
+        (count <= 1).then_some(laid)
+    }
+
+    /// The space above and below the content of a block taller than it
+    /// whose `align-content` moves it ([`Self::aligned_box`]), as Folio's
+    /// layout sets it, in twentieths of a point.
+    fn room_around(&mut self, block: &TextBlock) -> Option<(u32, u32)> {
+        let laid = self.aligned_box(block)?;
+        // What it holds, from the top of the first to the foot of the last.
+        let mut content = laid.items.iter().filter_map(|(at, item)| match item {
+            folio_component::FragmentItem::Group(group) if !group.artifact => {
+                Some((at.y, at.y + group.size.height))
+            }
+            _ => None,
+        });
+        let first = content.next()?;
+        let (top, foot) = content.fold(first, |a, b| (a.0.min(b.0), a.1.max(b.1)));
+        let inset = block_box(self.props, block).inset();
+        let above = twips(top - inset.top);
+        let below = twips(laid.size.height - inset.bottom - foot);
+        (above > 0 || below > 0).then_some((above, below))
+    }
+
+    /// Whether the paragraphs written now stand in a frame of Word's
+    /// borders or fill ([`super::templates::frame`]), which space before
+    /// or after them stands outside of.
+    fn framed(&mut self) -> bool {
+        let mut format = ParagraphFormat::default();
+        super::templates::frame(self, &mut format);
+        format != ParagraphFormat::default()
+    }
+
+    /// Writes an empty paragraph `height` tall inside the frame written
+    /// now.
+    fn kept(&mut self, height: u32) {
+        if height == 0 {
+            return;
+        }
+        let line = height.clamp(20, MAX_LINE);
+        let flow = self.body_flow();
+        let style = self.styles.exact_paragraph(&self.defaults, flow);
+        super::grid::note(
+            self,
+            super::grid::Snap::new(super::grid::SnapKind::Part, line),
+        );
+        let mut format = ParagraphFormat {
+            line_exact: Some(line),
+            ..ParagraphFormat::default()
+        };
+        super::templates::frame(self, &mut format);
+        self.drafts.push(Draft {
+            style,
+            format,
+            items: Vec::new(),
+        });
+    }
+
+    /// Keeps the space around the content of an aligned block, whose
+    /// drafts start at `first`: spaces before and after them, or exactly
+    /// sized paragraphs in a `framed` block, the one above written already.
+    fn keep_room(
+        &mut self,
+        block: &TextBlock,
+        first: usize,
+        (above, below): (u32, u32),
+        framed: bool,
+    ) {
+        let Some(last) = self
+            .drafts
+            .len()
+            .checked_sub(1)
+            .filter(|last| *last >= first)
+        else {
+            return;
+        };
+        let taken = |height: u32| match (framed, height) {
+            (true, 0) => Some(0),
+            (true, _) => None,
+            (false, height) => Some(height),
+        };
+        let at = |room: &mut HashMap<usize, Room>, draft: usize, before: bool, height: u32| {
+            let entry = room.entry(draft).or_insert(Room {
+                before: Some(0),
+                after: Some(0),
+            });
+            let side = match before {
+                true => &mut entry.before,
+                false => &mut entry.after,
+            };
+            *side = match (*side, taken(height)) {
+                (Some(a), Some(b)) => Some(a + b),
+                _ => None,
+            };
+        };
+        at(&mut self.room, first, true, above);
+        at(&mut self.room, last, false, below);
+        if framed {
+            self.kept(below);
+        }
+        let provenance = self.id(block.span, block.location);
+        self.report_direct("align-content", block, DirectReason::FixedPlace, provenance);
     }
 
     /// Notes direct formatting of a property on a block's element.
@@ -1908,6 +2050,7 @@ pub(super) fn finish(
     // layout breaks is kept by its last cell alone, as Word keeps a table
     // whole by its rows and would move a long one to a page of its own.
     let mut kept: Option<(usize, bool)> = None;
+    let rooms = std::mem::take(&mut cx.room);
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -2205,6 +2348,22 @@ pub(super) fn finish(
             }
             if carried {
                 first.format.page_break_before = Some(true);
+            }
+            // The space an aligned block keeps around its content.
+            if let Some(room) = rooms.get(&index) {
+                let own = made.own_paragraph(&draft_style);
+                let of = |field: fn(&ParagraphFormat) -> Option<u32>| {
+                    field(&first.format)
+                        .or_else(|| own.and_then(field))
+                        .unwrap_or(0)
+                };
+                let (before, after) = (of(|f| f.space_before), of(|f| f.space_after));
+                if room.before != Some(0) {
+                    first.format.space_before = Some(room.before.map_or(0, |by| before + by));
+                }
+                if room.after != Some(0) {
+                    first.format.space_after = Some(room.after.map_or(0, |by| after + by));
+                }
             }
             // Reported with the paragraph's text ([`Cx::paragraph`]), or as
             // the ruled lines and kept space it is.

@@ -139,7 +139,10 @@ fn holds_unboxable(block: &TextBlock) -> bool {
 
 /// The box layout gives an instance on the pages, the first, with how
 /// many pages hold one of its boxes.
-fn laid(pages: &folio_core::layout::Pages, location: Location) -> Option<(&Fragment, usize)> {
+pub(super) fn laid(
+    pages: &folio_core::layout::Pages,
+    location: Location,
+) -> Option<(&Fragment, usize)> {
     fn find(fragment: &Fragment, location: Location) -> Option<&Fragment> {
         fragment.items.iter().find_map(|(_, item)| match item {
             FragmentItem::Group(group) if !group.artifact => match group.location() == location {
@@ -160,7 +163,7 @@ fn laid(pages: &folio_core::layout::Pages, location: Location) -> Option<(&Fragm
 /// template made, such as its header, which carries its location; with
 /// where it stands in the element's box and where the next box, the
 /// body's, starts.
-fn part_box(element: &Fragment, location: Location) -> Option<(Point, &Fragment, Abs)> {
+pub(super) fn part_box(element: &Fragment, location: Location) -> Option<(Point, &Fragment, Abs)> {
     let mut items = element.items.iter().filter_map(|(at, item)| match item {
         FragmentItem::Group(group) if !group.artifact => Some((*at, group)),
         _ => None,
