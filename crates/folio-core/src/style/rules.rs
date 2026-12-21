@@ -2051,7 +2051,10 @@ impl<'a> Compiler<'a> {
                 Some(NodeName::Element(element))
                     if self.always_inline(element)
                         && !(element.namespace.is_none()
-                            && matches!(element.name.as_str(), "image" | "icon" | "draw" | "slide"))
+                            && matches!(
+                                element.name.as_str(),
+                                "image" | "icon" | "draw" | "slide"
+                            ))
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))

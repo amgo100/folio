@@ -2632,9 +2632,7 @@ impl Collector<'_> {
             (Value::Auto, Some(Value::Length(height)))
                 if *height > Abs::zero() && loaded.size.height > Abs::zero() =>
             {
-                Value::Length(
-                    loaded.size.width * (height.to_pt() / loaded.size.height.to_pt()),
-                )
+                Value::Length(loaded.size.width * (height.to_pt() / loaded.size.height.to_pt()))
             }
             _ => width,
         };

@@ -74,7 +74,12 @@ fn items(world: &World, variant: &str) -> (Vec<(ImageBox, Point)>, Vec<(String, 
     );
     let pages = folio::pages(world, Target::Pdf, variant).unwrap().unwrap();
     let (mut images, mut runs) = (Vec::new(), Vec::new());
-    walk(&pages.pages[0].fragment, Point::zero(), &mut images, &mut runs);
+    walk(
+        &pages.pages[0].fragment,
+        Point::zero(),
+        &mut images,
+        &mut runs,
+    );
     (images, runs)
 }
 
@@ -95,13 +100,21 @@ fn an_icon_is_one_em_high_with_its_bottom_on_the_baseline() {
     };
     assert!((icon.size.height.to_pt() - 10.0).abs() < 1e-6, "{icon:?}");
     assert!((icon.size.width.to_pt() - 10.0).abs() < 1e-6, "{icon:?}");
-    let baseline = runs.iter().find(|(t, _)| t.starts_with("Allow")).unwrap().1.y;
+    let baseline = runs
+        .iter()
+        .find(|(t, _)| t.starts_with("Allow"))
+        .unwrap()
+        .1
+        .y;
     assert!(
         ((*at).y + icon.size.height - baseline).to_pt().abs() < 1e-6,
         "{at:?} {baseline:?}"
     );
     // In a heading, an em of the heading's font.
-    let w = world("= #icon(\"clock.svg\") Timing\n", "heading { font-size: 20pt; }\n");
+    let w = world(
+        "= #icon(\"clock.svg\") Timing\n",
+        "heading { font-size: 20pt; }\n",
+    );
     let (images, _) = items(&w, "light");
     assert!((images[0].0.size.height.to_pt() - 20.0).abs() < 1e-6);
 }

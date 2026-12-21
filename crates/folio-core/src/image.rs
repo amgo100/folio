@@ -400,7 +400,9 @@ pub fn recolour(image: &Image, color: folio_component::Color) -> Option<Image> {
     {
         Some(attribute) => {
             let range = attribute.range_value();
-            let written = source.get(range.clone())?;
+            // Read decoded, so that an entity's `;` divides nothing, and
+            // written back escaped.
+            let written = attribute.value();
             // The declarations other than `color`, then the text's.
             let mut kept: Vec<&str> = written
                 .split(';')
@@ -416,9 +418,17 @@ pub fn recolour(image: &Image, color: folio_component::Color) -> Option<Image> {
             if style == written {
                 return None;
             }
-            out.push_str(&source[..range.start]);
-            out.push_str(&style);
-            out.push_str(&source[range.end..]);
+            out.push_str(source.get(..range.start)?);
+            for c in style.chars() {
+                match c {
+                    '&' => out.push_str("&amp;"),
+                    '<' => out.push_str("&lt;"),
+                    '"' => out.push_str("&quot;"),
+                    '\'' => out.push_str("&apos;"),
+                    c => out.push(c),
+                }
+            }
+            out.push_str(source.get(range.end..)?);
         }
         None => {
             // After the root's tag name: `<svg`, or `<s:svg` with a prefix.
@@ -550,7 +560,9 @@ mod tests {
     #[test]
     fn recolour_sets_the_root_colour() {
         let red = folio_component::Color::rgb(0xd6, 0x27, 0x28);
-        let image = svg(r#"<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:rect fill="CurrentColor"/></s:svg>"#);
+        let image = svg(
+            r#"<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:rect fill="CurrentColor"/></s:svg>"#,
+        );
         let recoloured = recolour(&image, red).unwrap();
         assert_eq!(
             text(&recoloured),
@@ -561,11 +573,27 @@ mod tests {
         assert!(recolour(&svg(r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#), red).is_none());
         // A colour that is not opaque, in thousandths.
         let half = folio_component::Color { a: 128, ..red };
-        assert!(text(&recolour(&image, half).unwrap()).contains(r#"style="color:rgba(214,39,40,0.501)""#));
+        assert!(
+            text(&recolour(&image, half).unwrap())
+                .contains(r#"style="color:rgba(214,39,40,0.501)""#)
+        );
         // A root's own colour in its style gives way; its other
         // declarations stay.
-        let styled = svg(r#"<svg xmlns="http://www.w3.org/2000/svg" style="opacity: 0.5; COLOR: blue"><rect fill="currentColor"/></svg>"#);
-        assert!(text(&recolour(&styled, red).unwrap()).contains(r#"style="opacity: 0.5;color:#d62728""#));
+        let styled = svg(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" style="opacity: 0.5; COLOR: blue"><rect fill="currentColor"/></svg>"#,
+        );
+        assert!(
+            text(&recolour(&styled, red).unwrap())
+                .contains(r#"style="opacity: 0.5;color:#d62728""#)
+        );
+        // An entity in it stays one.
+        let quoted = svg(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" style="font-family:&quot;Foo&quot;;color:red"><rect fill="currentColor"/></svg>"#,
+        );
+        assert!(
+            text(&recolour(&quoted, red).unwrap())
+                .contains(r#"style="font-family:&quot;Foo&quot;;color:#d62728""#)
+        );
         // It still reads, in the size it had.
         let read = read_image(recoloured.bytes().clone()).unwrap();
         assert!(read.current_color);
