@@ -1156,8 +1156,9 @@ impl<'a> Cx<'a> {
     /// The fill and border of the inline boxes around a run's text (SPEC
     /// §7.2) as Word's run shading and run border, the innermost box's
     /// where boxes nest. A run has no padding and one border for all its
-    /// sides, so a box's padding, and a border whose sides differ or are
-    /// dashed, are left out and reported once per box (D-1631-2).
+    /// sides, so a box's padding, its rounded corners, and a border whose
+    /// sides differ or are dashed, are left out and reported once per box
+    /// (D-1631-2).
     fn inline_boxes(
         &mut self,
         paragraph: &CollectedParagraph,
@@ -1208,7 +1209,12 @@ impl<'a> Cx<'a> {
                 .map(|n| n.name.clone())
                 .unwrap_or_default();
             let at = self.id(inline.span, inline.location);
-            for (dropped, property) in [(padded, "padding"), (uneven, "border")] {
+            let round = laid.radius.iter().any(|r| !r.is_zero());
+            for (dropped, property) in [
+                (padded, "padding"),
+                (uneven, "border"),
+                (round, "border-radius"),
+            ] {
                 if dropped {
                     self.omitted.push(folio_ooxml::docx::Omitted {
                         property: property.into(),

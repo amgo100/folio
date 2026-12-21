@@ -2948,16 +2948,15 @@ struct InlineShape {
 }
 
 impl InlineShape {
-    /// The shape at `frame`, on a slide.
-    fn shape(&self, frame: Frame) -> Shape {
+    /// The shape of a part of the box on a slide: its frame, and the
+    /// outlines layout draws for it there, its fill and its borders, so
+    /// that only the sides the part closes are drawn and its corners are
+    /// rounded as layout rounds them (`border-radius`).
+    fn shape(&self, part: &InlinePart) -> Shape {
+        let frame = part.frame;
         let item = folio_ooxml::shapes::Item::Shape(folio_ooxml::shapes::Shape {
             name: self.name.clone(),
-            geometry: folio_ooxml::shapes::Geometry::Preset {
-                kind: folio_ooxml::shapes::Preset::Rect,
-                at: (0, 0),
-                width: frame.width,
-                height: frame.height,
-            },
+            geometry: folio_ooxml::shapes::Geometry::Custom(part.paths.clone()),
             fill: self.fill,
             line: Some(self.line.clone()),
             provenance: self.provenance,
@@ -2976,29 +2975,47 @@ impl InlineShape {
     }
 }
 
+/// A part of an inline box on one line of a page, as layout draws it.
+#[derive(Debug, Clone)]
+struct InlinePart {
+    /// Its page.
+    page: usize,
+    /// Where it is on the slide: the union of its shapes.
+    frame: Frame,
+    /// Its fill's outline, filled, and its borders, stroked, in EMU from
+    /// the frame's top-left corner.
+    paths: Vec<folio_ooxml::shapes::Path>,
+}
+
 /// The parts of inline boxes on a build's pages, by the node their
-/// shapes come from: each part's page and frame, the union of the shapes
-/// layout draws for it in one line (SPEC §7.2).
-type InlineParts = HashMap<SourceRef, Vec<(usize, Frame)>>;
+/// shapes come from (SPEC §7.2).
+type InlineParts = HashMap<SourceRef, Vec<InlinePart>>;
 
 /// The parts on `pages` of the inline boxes whose shapes come from the
-/// nodes in `wanted`, at the slide's `scale`.
+/// nodes in `wanted`, at the slide's `scale`. A part is the shapes of one
+/// line that touch: its fill and its sides.
 fn inline_parts(
     pages: &folio_core::layout::Pages,
     wanted: &HashSet<SourceRef>,
     scale: (f64, f64),
 ) -> InlineParts {
-    // The union of a part's shapes, in page coordinates.
-    type Union = (f64, f64, f64, f64);
+    /// A part's shapes with where each stands on the page, in points, and
+    /// the union of their points.
+    struct Found {
+        source: SourceRef,
+        page: usize,
+        shapes: Vec<(folio_component::Shape, (f64, f64))>,
+        union: (f64, f64, f64, f64),
+    }
     fn walk(
         fragment: &Fragment,
         origin: folio_component::Point,
         page: usize,
         wanted: &HashSet<SourceRef>,
-        out: &mut Vec<(SourceRef, usize, Union)>,
+        out: &mut Vec<Found>,
     ) {
-        // The parts of this fragment's own line, by source.
-        let mut own: Vec<(SourceRef, Union)> = Vec::new();
+        // The parts of this fragment's own line.
+        let mut own: Vec<Found> = Vec::new();
         for (at, item) in &fragment.items {
             match item {
                 FragmentItem::Group(group) => walk(group, origin + *at, page, wanted, out),
@@ -3008,22 +3025,27 @@ fn inline_parts(
                     };
                     let (dx, dy) = ((origin.x + at.x).to_pt(), (origin.y + at.y).to_pt());
                     let (x0, y0, x1, y1) = (x0 + dx, y0 + dy, x1 + dx, y1 + dy);
-                    // A part's shapes touch: its fill and its sides.
-                    match own
-                        .iter_mut()
-                        .rev()
-                        .find(|(s, u)| s == source && x0 <= u.2 + 0.01 && x1 >= u.0 - 0.01)
-                    {
-                        Some((_, u)) => {
-                            *u = (u.0.min(x0), u.1.min(y0), u.2.max(x1), u.3.max(y1));
+                    let touching = own.iter_mut().rev().find(|f| {
+                        f.source == *source && x0 <= f.union.2 + 0.01 && x1 >= f.union.0 - 0.01
+                    });
+                    match touching {
+                        Some(f) => {
+                            let u = f.union;
+                            f.union = (u.0.min(x0), u.1.min(y0), u.2.max(x1), u.3.max(y1));
+                            f.shapes.push((shape.clone(), (dx, dy)));
                         }
-                        None => own.push((*source, (x0, y0, x1, y1))),
+                        None => own.push(Found {
+                            source: *source,
+                            page,
+                            shapes: vec![(shape.clone(), (dx, dy))],
+                            union: (x0, y0, x1, y1),
+                        }),
                     }
                 }
                 _ => {}
             }
         }
-        out.extend(own.into_iter().map(|(s, u)| (s, page, u)));
+        out.extend(own);
     }
     let mut found = Vec::new();
     for (i, page) in pages.pages.iter().enumerate() {
@@ -3036,17 +3058,57 @@ fn inline_parts(
         );
     }
     let mut out: InlineParts = HashMap::new();
-    for (source, page, (x0, y0, x1, y1)) in found {
-        let parts = out.entry(source).or_default();
+    for part in found {
+        let parts = out.entry(part.source).or_default();
         // The parts on the first page the node is on: content written
         // twice is the same node.
-        if parts.first().is_some_and(|(p, _)| *p != page) {
+        if parts.first().is_some_and(|p| p.page != part.page) {
             continue;
         }
+        let (x0, y0, x1, y1) = part.union;
         let origin = folio_component::Point::new(Abs::pt(x0) * scale.0, Abs::pt(y0) * scale.1);
         let size =
             folio_component::Size::new(Abs::pt(x1 - x0) * scale.0, Abs::pt(y1 - y0) * scale.1);
-        parts.push((page, frame_of(origin, size)));
+        let emu = |x: f64, y: f64| -> folio_ooxml::shapes::Pt {
+            (
+                ((x - x0) * scale.0 * EMU_PER_PT).round() as i64,
+                ((y - y0) * scale.1 * EMU_PER_PT).round() as i64,
+            )
+        };
+        let paths = part
+            .shapes
+            .iter()
+            .map(|(shape, (dx, dy))| {
+                let at = |p: folio_component::Point| emu(p.x.to_pt() + dx, p.y.to_pt() + dy);
+                let segments = shape
+                    .path
+                    .0
+                    .iter()
+                    .map(|item| match *item {
+                        folio_component::PathItem::MoveTo(p) => {
+                            folio_ooxml::shapes::Segment::Move(at(p))
+                        }
+                        folio_component::PathItem::LineTo(p) => {
+                            folio_ooxml::shapes::Segment::Line(at(p))
+                        }
+                        folio_component::PathItem::CubicTo(a, b, p) => {
+                            folio_ooxml::shapes::Segment::Cubic(at(a), at(b), at(p))
+                        }
+                        folio_component::PathItem::ClosePath => folio_ooxml::shapes::Segment::Close,
+                    })
+                    .collect();
+                folio_ooxml::shapes::Path {
+                    segments,
+                    filled: shape.fill.is_some(),
+                    stroked: shape.stroke.is_some(),
+                }
+            })
+            .collect();
+        parts.push(InlinePart {
+            page: part.page,
+            frame: frame_of(origin, size),
+            paths,
+        });
     }
     out
 }
@@ -5145,6 +5207,14 @@ impl<'a> Cx<'a> {
                             provenance,
                         ));
                     }
+                    // A highlight has square corners.
+                    if first && laid.radius.iter().any(|r| !r.is_zero()) {
+                        self.render.unsupported.push((
+                            "border-radius",
+                            inline.element.to_string(),
+                            provenance,
+                        ));
+                    }
                 }
             }
         }
@@ -5630,8 +5700,8 @@ fn place(
         }
         // An inline box's parts, where its lines set them.
         if let FreeKind::Inline(boxed) = &item.kind {
-            for (_, frame) in inline.get(&boxed.source).into_iter().flatten() {
-                slide.behind.push(boxed.shape(*frame));
+            for part in inline.get(&boxed.source).into_iter().flatten() {
+                slide.behind.push(boxed.shape(part));
             }
         }
         placed
