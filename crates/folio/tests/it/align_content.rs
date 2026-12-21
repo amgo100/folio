@@ -116,6 +116,18 @@ fn a_block_stays_below_the_space_that_collapses_through_its_top() {
 }
 
 #[test]
+fn a_templates_header_stays_at_the_top() {
+    let style = "example { min-height: 200pt; padding: 5pt; }\n\
+                 render example { header: \"Header\"; body: slot(); }\n";
+    let text = "#element example() { kind: block\n body: blocks }\n\n\
+                #example[Inside]\n\nAfter\n";
+    assert_still(moves(style, "example", text, "Header"));
+    assert_still(moves(style, "example", text, "After"));
+    let (center, end) = moves(style, "example", text, "Inside");
+    assert!(center > 60.0 && end > center, "{center} {end}");
+}
+
+#[test]
 fn a_block_taller_than_its_min_height_stays() {
     let style = "figure { placement: here; min-height: 5pt; }\n";
     let text = "#figure[Inside]\n";

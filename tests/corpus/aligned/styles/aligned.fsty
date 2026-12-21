@@ -28,7 +28,7 @@ card, task {
 card.low { align-content: end; }
 card.plain { border: none; background: none; }
 
-task { min-height: 90pt; }
+task { min-height: 130pt; }
 
 // A header above a body, which is what is centred.
 task header { background: rgb("#1f5fa8"); color: rgb("#ffffff"); padding: 2pt 12pt; }
