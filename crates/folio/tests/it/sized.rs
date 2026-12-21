@@ -434,3 +434,218 @@ fn a_full_page_box_in_a_cell_fits_the_body() {
     );
     assert_eq!(pages(&world).pages.len(), 3);
 }
+
+/// Styles of a paper and its key (SPEC §6.3, D-1327-1): the paper leaves
+/// the answer out and shows its ruled lines, the key sets the answer on
+/// them.
+const ANSWER: &str = "figure.answer { rule-lines: 4; rule-spacing: 10mm; space-before: 6pt; \
+                      space-after: 9pt; }\n";
+const PAPER: &str = "figure.answer { display: space; }\n";
+const KEY: &str = "figure.answer { rule-position: under-text; }\n";
+
+/// The pages of a document whose answer is `answer`, with the paper's
+/// styles and with the key's.
+fn paper_and_key(style: &str, text: &str) -> (Pages, Pages) {
+    let of = |variant: &str| pages(&world(&format!("{ANSWER}{style}{variant}"), text));
+    (of(PAPER), of(KEY))
+}
+
+/// Asserts that every page of the key has the rules of the paper's, where
+/// the paper has them.
+fn assert_same_rules(paper: &Pages, key: &Pages) {
+    assert_eq!(paper.pages.len(), key.pages.len());
+    for (paper, key) in paper.pages.iter().zip(&key.pages) {
+        let (paper, key) = (page_shapes(paper), page_shapes(key));
+        assert_eq!(paper.len(), key.len(), "{paper:?} {key:?}");
+        for ((a, w), (b, v)) in paper.iter().zip(&key) {
+            assert!(
+                close(a.x, b.x) && close(a.y, b.y) && close(*w, *v),
+                "{paper:?} {key:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_answer_stands_on_the_papers_ruled_lines() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.\n",
+        prose(24)
+    );
+    let (paper, key) = paper_and_key("", &text);
+    assert_same_rules(&paper, &key);
+    let rules = page_shapes(&key.pages[0]);
+    assert_eq!(rules.len(), 4);
+    let lines = page_baselines(&key.pages[0]);
+    let (first, last) = (lines[0], lines[lines.len() - 1]);
+    // The text around the answer is where the paper has it.
+    assert_eq!(vec![first, last], page_baselines(&paper.pages[0]));
+    let answer = &lines[1..lines.len() - 1];
+    assert!(answer.len() >= 2, "{lines:?}");
+    // Each line stands just above its rule, all at one height.
+    for (line, (rule, _)) in answer.iter().zip(&rules) {
+        assert!(*line < rule.y && rule.y - *line < Abs::pt(6.0), "{lines:?}");
+        assert!(close(rule.y - *line, rules[0].0.y - answer[0]), "{lines:?}");
+    }
+}
+
+#[test]
+fn inline_formulas_keep_an_answer_on_the_papers_ruled_lines() {
+    let text = "#figure(class: \"answer\")[Then $v_1^2 = u^2 + 2 a s$ holds.\n\nSo $v = 3$.]\n";
+    let (paper, key) = paper_and_key("", text);
+    assert_same_rules(&paper, &key);
+}
+
+#[test]
+fn an_answer_longer_than_its_ruled_lines_adds_lines() {
+    let text = format!("#figure(class: \"answer\")[{}]\n", prose(90));
+    let (_, key) = paper_and_key("", &text);
+    let lines = page_baselines(&key.pages[0]);
+    assert!(lines.len() > 4, "{lines:?}");
+    let rules = page_shapes(&key.pages[0]);
+    assert_eq!(rules.len(), lines.len());
+    for pair in rules.windows(2) {
+        assert!(close(pair[1].0.y - pair[0].0.y, Abs::mm(10.0)), "{rules:?}");
+    }
+}
+
+#[test]
+fn an_answers_paragraphs_start_on_the_next_rule() {
+    // Whatever spaces, leading and rule spacing they have, and with lists.
+    let text =
+        "Question.\n\n#figure(class: \"answer\")[First.\n\nSecond.\n\n- Third.\n]\n\nAfter.\n";
+    let (paper, key) = paper_and_key(
+        "paragraph { space-before: 7pt; space-after: 5pt; leading: 1em; }\n\
+         list { space-before: 11pt; }\n",
+        text,
+    );
+    assert_same_rules(&paper, &key);
+    let lines = page_baselines(&key.pages[0]);
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    for i in 1..3 {
+        assert!(close(lines[i + 1] - lines[i], Abs::mm(10.0)), "{lines:?}");
+    }
+}
+
+#[test]
+fn text_takes_one_line_of_rules_as_far_apart_as_it_is_high() {
+    // The font's ascent and descent are taller than its size.
+    let text = "#figure(class: \"answer\")[First.\n\nSecond.]\n";
+    let (paper, key) = paper_and_key("figure.answer { rule-spacing: 11pt; }\n", text);
+    assert_same_rules(&paper, &key);
+    let lines = page_baselines(&key.pages[0]);
+    assert!(close(lines[1] - lines[0], Abs::pt(11.0)), "{lines:?}");
+}
+
+#[test]
+fn a_tall_formula_takes_whole_lines_with_no_rule_through_it() {
+    let text =
+        "#figure(class: \"answer\")[So\n$ s = (u^2 / 2) / (g / (1 + 1/2)) $\nis it.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key(
+        "figure.answer { rule-spacing: 7mm; rule-lines: 6; }\n",
+        text,
+    );
+    let (all, rules) = (page_shapes(&paper.pages[0]), page_shapes(&key.pages[0]));
+    assert_eq!(all.len(), 6);
+    // The rules under the formula's lines but its last are left out, so
+    // the block is as tall as the paper's.
+    let mut kept = 0;
+    let mut dropped = 0;
+    let across = all[0].1;
+    for (at, _) in &all {
+        if rules
+            .iter()
+            .any(|(p, w)| close(p.y, at.y) && close(*w, across))
+        {
+            kept += 1;
+        } else {
+            dropped += 1;
+        }
+    }
+    assert!(dropped >= 1 && kept + dropped == 6, "{rules:?}");
+    assert_eq!(
+        page_baselines(&paper.pages[0]).last(),
+        page_baselines(&key.pages[0]).last()
+    );
+}
+
+#[test]
+fn padding_inside_an_answer_keeps_the_text_after_it_on_the_rules() {
+    let text = "#figure(class: \"answer\")[First.\n\n#figure(class: \"box\")[Second.]\n\nThird.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key(
+        "figure.box { padding: 4pt; border: 1pt solid #ff0000; }\n",
+        text,
+    );
+    let lines = page_baselines(&key.pages[0]);
+    let all = page_shapes(&paper.pages[0]);
+    assert!(close(lines[1] - lines[0], Abs::mm(10.0)), "{lines:?}");
+    // The box's foot takes room on the third line, whose text stays on it.
+    assert!(close(lines[2] - lines[1], Abs::mm(10.0)), "{lines:?}");
+    assert_eq!(all.len(), 4);
+    assert_eq!(page_baselines(&paper.pages[0]).last(), lines.last());
+}
+
+#[test]
+fn a_figure_in_an_answer_stays_on_its_lines() {
+    let text =
+        "#figure(class: \"answer\")[First.\n\n#figure(class: \"box\")[]\n\nThird.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key("figure.box { placement: top; min-height: 12mm; }\n", text);
+    let lines = page_baselines(&key.pages[0]);
+    // Its height is made two whole lines.
+    assert!(close(lines[1] - lines[0], Abs::mm(30.0)), "{lines:?}");
+    assert_eq!(page_baselines(&paper.pages[0]).last(), lines.last());
+}
+
+#[test]
+fn an_answer_on_its_rules_breaks_where_the_paper_does() {
+    let mut before = String::new();
+    for _ in 0..5 {
+        before.push_str(&prose(60));
+        before.push_str("\n\n");
+    }
+    let text = format!(
+        "{before}#figure(class: \"answer\")[First.\n\n{}\n\nLast.]\n\nAfter.\n",
+        prose(40)
+    );
+    for style in [
+        "figure.answer { rule-lines: 12; }\n",
+        "figure.answer { rule-lines: 12; rule-breakable: true; }\n",
+        "figure.answer { rule-lines: 25; }\n",
+        "figure.answer { rule-lines: 25; rule-breakable: true; }\n",
+    ] {
+        let (paper, key) = paper_and_key(style, &text);
+        assert_eq!(rules_per_page(&paper), rules_per_page(&key), "{style}");
+        assert_same_rules(&paper, &key);
+    }
+}
+
+#[test]
+fn an_answer_on_its_rules_snaps_to_the_grid_as_the_paper_does() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.\n",
+        prose(18)
+    );
+    let (paper, key) = paper_and_key("page { baseline-grid: 13pt; }\n", &text);
+    assert_same_rules(&paper, &key);
+    assert_eq!(
+        page_baselines(&paper.pages[0]).last(),
+        page_baselines(&key.pages[0]).last()
+    );
+}
+
+#[test]
+fn rules_under_text_need_rule_lines_and_may_be_blank() {
+    let text = "#figure(class: \"answer\")[First.\n\nSecond.]\n";
+    let none = pages(&world(
+        "figure.answer { rule-position: under-text; }\n",
+        text,
+    ));
+    assert!(page_shapes(&none.pages[0]).is_empty());
+    let blank = pages(&world(
+        &format!("{ANSWER}{KEY}figure.answer {{ rule-stroke: none; }}\n"),
+        text,
+    ));
+    assert!(page_shapes(&blank.pages[0]).is_empty());
+    let lines = page_baselines(&blank.pages[0]);
+    assert!(close(lines[1] - lines[0], Abs::mm(10.0)), "{lines:?}");
+}

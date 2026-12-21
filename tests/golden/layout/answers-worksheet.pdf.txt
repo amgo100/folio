@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 419.53 × 595.28, 4 page(s)
+master 419.53 × 595.28, 5 page(s)
 page 1 419.53 × 595.28, 9 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 21.81..449.83
     box (0.00, 0.00) 334.49 × 453.51 main.fol:1:2 baselines 21.81..449.83
@@ -146,10 +146,10 @@ page 3 419.53 × 595.28, 6 line(s)
             text (0.00, 7.44) NewCMMath-Regular 11.00 w 14.06 3 glyph(s) "7.3"
             text (15.89, 7.44) NewCMMath-Regular 11.00 w 9.25 1 glyph(s) "m"
           text (305.69, 14.97) SourceSerif4-Regular 11.00 w 3.30 1 glyph(s) "."
-page 4 419.53 × 595.28, 1 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 199.95..199.95
-    box (0.00, 0.00) 334.49 × 298.65 main.fol:1:2 baselines 199.95..199.95
-      box (0.00, 0.00) 334.49 × 298.65 main.fol:29:1 baselines 199.95..199.95
+page 4 419.53 × 595.28, 3 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 199.95..343.85
+    box (0.00, 0.00) 334.49 × 347.54 main.fol:1:2 baselines 199.95..343.85
+      box (0.00, 0.00) 334.49 × 347.54 main.fol:29:1 baselines 199.95..343.85
         box (0.00, 0.00) 334.49 × 140.75 main.fol:43:2
           shape (0.00, 0.00) M(0.00, 0.25) L(334.49, 0.25) stroke #808080ff 0.50 Butt Miter main.fol:43:2
           shape (0.00, 0.00) M(0.00, 140.50) L(334.49, 140.50) stroke #808080ff 0.50 Butt Miter main.fol:43:2
@@ -163,3 +163,27 @@ page 4 419.53 × 595.28, 1 line(s)
           shape (0.00, 0.00) M(0.00, 88.19) L(334.49, 88.19) stroke #808080ff 0.50 Butt Miter main.fol:51:2
           shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 88.44) stroke #808080ff 0.50 Butt Miter main.fol:51:2
           shape (0.00, 0.00) M(334.24, 0.00) L(334.24, 88.44) stroke #808080ff 0.50 Butt Miter main.fol:51:2
+        box (0.00, 306.65) 334.49 × 40.89 main.fol:53:1 baselines 14.97..37.20
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 84.53 18 glyph(s) "A trolley of mass "
+          box (84.53, 7.34) 32.84 × 9.90 main.fol:53:20
+            text (0.00, 7.63) NewCMMath-Regular 11.00 w 19.56 4 glyph(s) "0.50"
+            text (21.39, 7.63) NewCMMath-Regular 11.00 w 11.45 2 glyph(s) "kg"
+          text (117.37, 14.97) SourceSerif4-Regular 11.00 w 110.23 25 glyph(s) " is pulled by a force of "
+          box (227.60, 7.46) 24.14 × 7.76 main.fol:53:61
+            text (0.00, 7.51) NewCMMath-Regular 11.00 w 14.06 3 glyph(s) "2.0"
+            text (15.89, 7.51) NewCMMath-Regular 11.00 w 8.25 1 glyph(s) "N"
+          text (251.74, 14.97) SourceSerif4-Regular 11.00 w 79.32 18 glyph(s) ". Calculate its ac"
+          text (331.06, 14.97) SourceSerif4-Regular 11.00 w 3.43 1 glyph(s) "-"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 232.94 46 glyph(s) "celeration, and state one assumption you make."
+page 5 419.53 × 595.28, 0 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 22.68..158.74
+    box (0.00, 0.00) 334.49 × 158.74 main.fol:1:2 baselines 22.68..158.74
+      box (0.00, 0.00) 334.49 × 158.74 main.fol:29:1 baselines 22.68..158.74
+        box (0.00, 0.00) 334.49 × 158.74 main.fol:55:2 baselines 22.68..158.74
+          shape (0.00, 22.43) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:55:2
+          shape (0.00, 45.10) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:55:2
+          shape (0.00, 67.78) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:55:2
+          shape (0.00, 90.46) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:55:2
+          shape (0.00, 113.14) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:55:2
+          shape (0.00, 135.81) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:55:2
+          shape (0.00, 158.49) M(0.00, 0.00) L(334.49, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:55:2

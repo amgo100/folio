@@ -12,3 +12,8 @@ units = {}
 # the answers it measures (SPEC §6.3, §6.4; #1012).
 [variants.worksheet]
 targets = ["pdf", "docx"]
+
+# Its key: the lined answers on the ruled lines of the worksheet (SPEC
+# §6.3, #1327).
+[variants.key]
+targets = ["pdf"]

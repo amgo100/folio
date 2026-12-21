@@ -590,6 +590,8 @@ fn info(
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
         boxes: super::inline::boxes(paragraph, props),
+        // No paragraph on ruled lines is set again ([`editable`]).
+        on_rules: None,
     }
 }
 

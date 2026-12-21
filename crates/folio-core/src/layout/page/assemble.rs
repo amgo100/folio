@@ -177,6 +177,28 @@ impl Assembler {
         })
     }
 
+    /// Draws the rule at the foot of a line that ends at `y`, across the
+    /// content of the innermost block of `stack` that sets its content on
+    /// its ruled lines, or else of the innermost block (SPEC §6.3).
+    fn rule(&mut self, stack: &[(Arc<BlockBox>, Location)], stroke: &Stroke, y: Abs) {
+        let depth = stack
+            .iter()
+            .rposition(|(b, _)| b.on_rules())
+            .map_or(stack.len(), |i| i + 1);
+        let Some(block) = self.innermost(&stack[..depth]) else {
+            return;
+        };
+        let (x, width) = block.content();
+        let width = (width + self.widen).max(Abs::zero());
+        let mut path = Path::new();
+        path.move_to(Point::new(Abs::zero(), Abs::zero()));
+        path.line_to(Point::new(width, Abs::zero()));
+        self.add(
+            Point::new(x, y - stroke.thickness / 2.0),
+            FragmentItem::shape(Shape::stroked(path, stroke.clone()), source_ref(block.span)),
+        );
+    }
+
     /// Ends the innermost block at `y`: where its box ends, or the foot of
     /// the page's content when it continues on the next page.
     fn close(&mut self, y: Abs, continues: bool) {
@@ -610,6 +632,12 @@ pub(super) fn lay_with(
             asm.add(Point::new(x, y), FragmentItem::Group(fragment.clone()));
         } else if let Some((paragraph, line)) = &leaf.line {
             let baseline = y + paragraph.layout.lines[*line].ascent;
+            // On the ruled lines of its block, with the rule at its foot
+            // (SPEC §6.3).
+            if let Some(stroke) = paragraph.on_rules.as_ref().and_then(|r| r.stroke.as_ref()) {
+                let stack = &run.flow.items[leaf.item].stack;
+                asm.rule(stack, stroke, y + leaf.height());
+            }
             let mut runs = Vec::new();
             set_line(paragraph, *line, baseline, &mut runs);
             for (pos, run) in runs {
@@ -641,19 +669,8 @@ pub(super) fn lay_with(
                 .map_or(Abs::zero(), |block| block.content().0);
             // A ruled line draws its rule at its foot, across its block's
             // content (SPEC §6.3).
-            if let (Some(stroke), Some(block)) = (&object.rule, &innermost) {
-                let width = (block.content().1 + asm.widen).max(Abs::zero());
-                let at = y + object.size.height - stroke.thickness / 2.0;
-                let mut path = Path::new();
-                path.move_to(Point::new(Abs::zero(), Abs::zero()));
-                path.line_to(Point::new(width, Abs::zero()));
-                asm.add(
-                    Point::new(x, at),
-                    FragmentItem::shape(
-                        Shape::stroked(path, stroke.clone()),
-                        source_ref(block.span),
-                    ),
-                );
+            if let Some(stroke) = &object.rule {
+                asm.rule(stack, stroke, y + object.size.height);
             }
             match &object.content {
                 // A display draws its glyphs and rules.

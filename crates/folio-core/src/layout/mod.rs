@@ -91,6 +91,7 @@ mod master;
 mod math;
 mod page;
 mod paragraph;
+mod ruled;
 mod set;
 pub mod typing;
 

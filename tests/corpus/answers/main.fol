@@ -49,3 +49,9 @@ The stone rises #qty(7.3, "m").]
 Explain why the stone takes as long to fall as to rise.
 
 #figure(class: "solution")[The acceleration is the same on the way up and on the way down, so the motion is symmetric.]
+
+A trolley of mass #qty(0.50, "kg") is pulled by a force of #qty(2.0, "N"). Calculate its acceleration, and state one assumption you make.
+
+#figure(class: "solution lined long")[Newton's second law gives the acceleration as the resultant force divided by the mass:
+$ a = F / m = 2.0 / 0.50 = 4.0 "m s"^(-2) $
+- There is no friction, so the pull is the resultant force.]

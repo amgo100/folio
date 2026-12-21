@@ -463,7 +463,7 @@ impl Extend {
 pub const MAX_RULE_LINES: usize = 15_000;
 
 /// Ruled lines of a block (SPEC §6.3): `rule-lines`, `rule-spacing`,
-/// `rule-stroke` and `rule-breakable`.
+/// `rule-stroke`, `rule-breakable` and `rule-position`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Rules {
     /// How many lines there are: at least one.
@@ -477,6 +477,9 @@ pub struct Rules {
     /// Whether a page break may fall between two lines; otherwise they
     /// stay on one page unless they cannot fit on any.
     pub breakable: bool,
+    /// Whether the block's content is set on them, its lines a `spacing`
+    /// apart (`rule-position: under-text`, D-1327-1), and not above them.
+    pub under_text: bool,
 }
 
 impl Rules {
@@ -500,6 +503,10 @@ impl Rules {
             spacing: length(style, props, "rule-spacing").max(Abs::pt(1.0)),
             stroke,
             breakable: matches!(value("rule-breakable"), Some(Value::Bool(true))),
+            under_text: matches!(
+                value("rule-position"),
+                Some(Value::Keyword(k)) if k.as_str() == "under-text"
+            ),
         })
     }
 }
@@ -538,6 +545,12 @@ impl BlockBox {
             width,
             ..Self::clone(&derived)
         }
+    }
+
+    /// Whether it sets its content on its ruled lines (`rule-position:
+    /// under-text`, SPEC §6.3).
+    pub(super) fn on_rules(&self) -> bool {
+        self.rules.as_ref().is_some_and(|r| r.under_text)
     }
 
     /// The box of a style, with no span and no width: what
