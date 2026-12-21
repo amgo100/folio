@@ -1932,6 +1932,9 @@ impl Compile<'_> {
     /// Reports a diagnostic, naming the component and the place when the
     /// template is a component's: its values know which (#777).
     fn report(&self, diagnostic: Diagnostic) {
+        if self.values.quiet {
+            return;
+        }
         let diagnostic = match &self.values.sheet {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,

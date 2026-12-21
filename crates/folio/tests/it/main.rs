@@ -127,6 +127,7 @@ mod rem;
 mod resolve;
 mod row_footnotes;
 mod rtl;
+mod scoped_tokens;
 mod script_dates;
 mod script_number_siblings;
 mod script_numbers;

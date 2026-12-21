@@ -74,8 +74,20 @@ pub fn map_range(
 
 /// `text` in `case`, in the language `lang`.
 pub fn transform(text: &str, case: Case, lang: Option<&Lang>) -> String {
-    let mut out = String::with_capacity(text.len());
-    map_range(text, 0..text.len(), case, lang, |m, _| out.push(m));
+    transform_range(text, 0..text.len(), case, lang)
+}
+
+/// The letters of `range` of `text` in `case`, with the text around the
+/// range deciding where its words end (a final sigma before a cut that
+/// falls inside a word stays `σ`).
+pub fn transform_range(
+    text: &str,
+    range: std::ops::Range<usize>,
+    case: Case,
+    lang: Option<&Lang>,
+) -> String {
+    let mut out = String::with_capacity(range.len());
+    map_range(text, range, case, lang, |m, _| out.push(m));
     out
 }
 
