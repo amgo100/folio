@@ -838,7 +838,7 @@ pub(crate) fn plain(value: &Value) -> Option<Plain> {
         Value::Int(i) => Plain::Int(*i),
         Value::Float(f) => Plain::Number(*f),
         Value::Str(s) | Value::Label(s) => Plain::Str(s.clone()),
-        Value::Length(length) if length.em.is_zero() => Plain::Length(length.abs),
+        Value::Length(length) if length.is_absolute() => Plain::Length(length.abs),
         Value::Ratio(ratio) => Plain::Ratio(*ratio),
         Value::Color(color) => Plain::Color(*color),
         Value::Duration(duration) => Plain::Duration(Scalar::new(duration.seconds())),
