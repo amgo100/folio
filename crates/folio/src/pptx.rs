@@ -200,6 +200,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         opened: HashMap::new(),
         enclosing: Vec::new(),
         enclosing_names: Vec::new(),
+        styled_root: &styled.root,
+        names: OnceCell::new(),
         direct: Vec::new(),
         title_part: None,
         title_font: None,
@@ -2657,6 +2659,11 @@ struct Cx<'a> {
     enclosing: Vec<Location>,
     /// Their elements' names, for the export report.
     enclosing_names: Vec<String>,
+    /// The styled tree, whose elements' names the export report reads.
+    styled_root: &'a folio_core::style::StyledNode,
+    /// Each element's name by its location, made the first time the
+    /// export report needs one.
+    names: OnceCell<HashMap<Location, String>>,
     /// What the slides hold as fixed text, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
     /// The part of a template that is the slide's title, which its body
@@ -3099,6 +3106,28 @@ impl<'a> Cx<'a> {
             exact: false,
             text: text.into(),
         });
+    }
+
+    /// The name of the element at `location`, for the export report.
+    fn element_name(&self, location: Location) -> Option<String> {
+        fn walk(node: &folio_core::style::StyledNode, out: &mut HashMap<Location, String>) {
+            if let folio_core::style::NodeName::Element(name) = &node.name
+                && node.location != Location::DETACHED
+            {
+                out.entry(node.location).or_insert_with(|| name.to_string());
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+        self.names
+            .get_or_init(|| {
+                let mut out = HashMap::new();
+                walk(self.styled_root, &mut out);
+                out
+            })
+            .get(&location)
+            .cloned()
     }
 
     /// The style of the element at `location` on the step being written:
@@ -4710,9 +4739,13 @@ impl<'a> Cx<'a> {
                         }
                         let id = self.id(paragraph.span, location);
                         if lowered {
+                            let element = self
+                                .element_name(location)
+                                .or_else(|| self.enclosing_names.last().cloned())
+                                .unwrap_or_default();
                             self.direct.push(folio_ooxml::docx::Direct {
                                 property: "text-transform".to_owned(),
-                                element: self.enclosing_names.last().cloned().unwrap_or_default(),
+                                element,
                                 reason: folio_ooxml::report::DirectReason::FixedText,
                                 at: id,
                             });

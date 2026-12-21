@@ -758,6 +758,7 @@ impl Default for Deck {
             template: None,
             fonts: Vec::new(),
             pictures: Vec::new(),
+            direct: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
         }

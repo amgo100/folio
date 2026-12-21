@@ -1114,9 +1114,10 @@ impl<'a> Cx<'a> {
                         let provenance = self.id(paragraph.span, location);
                         if lowered {
                             let element = self
-                                .enclosing
-                                .last()
-                                .map(|b| b.element.to_string())
+                                .inline
+                                .get(&location)
+                                .map(|n| n.name.clone())
+                                .or_else(|| self.enclosing.last().map(|b| b.element.to_string()))
                                 .unwrap_or_default();
                             self.direct.push(folio_ooxml::docx::Direct {
                                 property: "text-transform".to_owned(),
