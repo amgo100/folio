@@ -743,6 +743,17 @@ impl<'a> Cx<'a> {
         }
         // A list item's marker is its numbering, a figure's number a field.
         let start = super::numbering::start(self, paragraph, &mut format);
+        // Markers that hang (SPEC §4.5): the text starts where Folio's
+        // layout starts it in its list, and the first line the gutter
+        // before it, where Word sets the label and the tab after it.
+        if let Some(hang) = paragraph.hang
+            && !self.note_style
+        {
+            let left = super::hanging_start(self.props, self.enclosing.iter().copied());
+            let gutter = twips(hang.gutter) as i32;
+            format.indent_start = Some((twips(left) as i32).max(gutter));
+            format.hanging = Some(gutter);
+        }
         let context = RunContext {
             paragraph,
             mask,

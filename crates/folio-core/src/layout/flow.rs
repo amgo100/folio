@@ -4730,7 +4730,7 @@ impl Builder<'_> {
         };
         let reslotted = slot.width != self.slots[index].width;
         let mut input = input_with(paragraph, self.props, &mut self.metrics);
-        let style = paragraph_style(&paragraph.style, self.props);
+        let style = paragraph_style(paragraph, self.props);
         let mut objects: EcoVec<InlineObject> = EcoVec::new();
         let maths = self.sizes.maths;
         let hooked = self
@@ -5198,6 +5198,7 @@ pub(super) fn set_alone(
 ) -> Option<Alone> {
     let mut input = input_with(paragraph, props, metrics);
     input.style.indent = Abs::zero();
+    input.style.hang = None;
     input.style.justify = false;
     input.style.align = super::paragraph::Align::Start;
     let objects: EcoVec<InlineObject> = if paragraph.objects.iter().any(super::math::sized) {
