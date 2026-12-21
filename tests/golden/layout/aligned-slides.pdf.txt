@@ -39,10 +39,10 @@ page 4 960.00 × 540.00, 2 line(s)
           box (0.00, 431.38) 844.80 × 33.02 main.fol:40:3 baselines 26.50..26.50
             text (0.00, 26.50) SourceSans3-Regular 20.00 w 243.28 30 glyph(s) "Questions 1 to 4, for Tuesday."
 page 5 960.00 × 540.00, 6 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..395.95
-    box (0.00, 0.00) 844.80 × 409.47 main.fol:1:2 baselines 32.00..395.95
-      box (0.00, 0.00) 844.80 × 409.47 main.fol:43:2 baselines 32.00..395.95
-        box (0.00, 0.00) 844.80 × 409.47 main.fol:44:3 baselines 32.00..395.95
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..409.43
+    box (0.00, 0.00) 844.80 × 452.93 main.fol:1:2 baselines 32.00..409.43
+      box (0.00, 0.00) 844.80 × 452.93 main.fol:43:2 baselines 32.00..409.43
+        box (0.00, 0.00) 844.80 × 452.93 main.fol:44:3 baselines 32.00..409.43
           box (0.00, 0.00) 844.80 × 48.93 main.fol:44:3 baselines 32.00..32.00 keep penalty 10000
             text (0.00, 32.00) SourceSans3-Bold 32.00 w 80.42 5 glyph(s) "Cards"
           box (0.00, 64.93) 844.80 × 74.00 main.fol:46:4 baselines 43.74..43.74
@@ -64,16 +64,16 @@ page 5 960.00 × 540.00, 6 line(s)
           box (0.00, 228.93) 844.80 × 72.00 main.fol:50:4 baselines 42.74..42.74
             box (12.00, 16.24) 820.80 × 39.52 main.fol:50:25 baselines 26.50..26.50
               text (0.00, 26.50) SourceSans3-Regular 20.00 w 185.88 22 glyph(s) "The middle of a space."
-          box (0.00, 308.93) 844.80 × 100.54 main.fol:52:4 baselines 35.50..87.02
-            shape (0.00, 0.00) M(0.00, 0.00) L(844.80, 0.00) L(844.80, 100.54) L(0.00, 100.54) Z fill #e9f1faff NonZero main.fol:52:4
+          box (0.00, 308.93) 844.80 × 144.00 main.fol:52:4 baselines 35.50..100.50
+            shape (0.00, 0.00) M(0.00, 0.00) L(844.80, 0.00) L(844.80, 144.00) L(0.00, 144.00) Z fill #e9f1faff NonZero main.fol:52:4
             shape (0.00, 0.00) M(0.00, 0.50) L(844.80, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
-            shape (0.00, 0.00) M(0.00, 100.04) L(844.80, 100.04) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
-            shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 100.54) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
-            shape (0.00, 0.00) M(844.30, 0.00) L(844.30, 100.54) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
+            shape (0.00, 0.00) M(0.00, 143.50) L(844.80, 143.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
+            shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 144.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
+            shape (0.00, 0.00) M(844.30, 0.00) L(844.30, 144.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
             box (13.00, 7.00) 818.80 × 43.52 main.fol:52:4 baselines 28.50..28.50
               shape (0.00, 0.00) M(0.00, 0.00) L(818.80, 0.00) L(818.80, 43.52) L(0.00, 43.52) Z fill #1f5fa8ff NonZero main.fol:52:4
               text (12.00, 28.50) SourceSans3-Bold 20.00 w 40.20 4 glyph(s) fill #ffffffff "Task"
-            box (13.00, 60.52) 818.80 × 33.02 main.fol:52:9 baselines 26.50..26.50
+            box (13.00, 74.00) 818.80 × 39.52 main.fol:52:9 baselines 26.50..26.50
               text (0.00, 26.50) SourceSans3-Regular 20.00 w 313.74 37 glyph(s) "The middle of what is below a header."
 page 6 960.00 × 540.00, 11 line(s)
   box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..371.18
