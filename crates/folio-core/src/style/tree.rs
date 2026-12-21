@@ -950,7 +950,7 @@ struct Walker<'a> {
     memo: crate::hash::FastMap<MemoKey, (ComputedStyle, Option<Span>)>,
     /// The tokens set for the subtree of a node, by its parent's and the
     /// rules it matches that set tokens (D-1636-1).
-    scopes: HashMap<(Option<Arc<TokenScope>>, Vec<u32>), Arc<TokenScope>>,
+    scopes: HashMap<ScopeKey, Arc<TokenScope>>,
     /// The tokens each declaration that uses tokens uses, by its span.
     token_uses: HashMap<UseKey, Arc<BTreeSet<EcoString>>>,
     /// The values of declarations at nodes whose subtree sets tokens they
@@ -987,15 +987,7 @@ struct Walker<'a> {
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
     /// The `trailer` declarations compiled, by declaration, element and
     /// the component whose default sheet declares it, if one does.
-    trailers: HashMap<
-        (
-            SyntaxNode,
-            QualifiedName,
-            Option<Name>,
-            Option<Arc<TokenScope>>,
-        ),
-        Option<Arc<Template>>,
-    >,
+    trailers: HashMap<TrailerKey, Option<Arc<Template>>>,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
@@ -3530,6 +3522,17 @@ struct Written {
     span: Span,
 }
 
+/// The tokens set around a node and the rules it matches that set some.
+type ScopeKey = (Option<Arc<TokenScope>>, Vec<u32>);
+
+/// A trailer's declaration, its element, the component whose sheet holds
+/// it and the tokens set where it is compiled again.
+type TrailerKey = (
+    SyntaxNode,
+    QualifiedName,
+    Option<Name>,
+    Option<Arc<TokenScope>>,
+);
 /// The namespace of the component whose default stylesheet the cascade
 /// gives the path `folio-component-<namespace>.fsty`.
 fn component_of(file: &ProjectPath) -> Option<Name> {

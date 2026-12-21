@@ -1199,7 +1199,7 @@ impl Gather<'_> {
             );
             return;
         };
-        report_misplaced_tokens(self.db, &root, None);
+        report_misplaced_tokens(self.db, root, None);
         let items: Vec<_> = sheet.items().collect();
         self.items(path, &items, origin, true);
     }

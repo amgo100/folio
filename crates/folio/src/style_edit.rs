@@ -376,7 +376,7 @@ fn declarations(node: &LinkedNode<'_>) -> Vec<SheetDeclaration> {
             let property: EcoString = if decl.kind() == SyntaxKind::TokenDecl {
                 decl.children()
                     .find(|c| c.kind() == SyntaxKind::TokenName)
-                    .map(|name| name.get().full_text().into())
+                    .map(|name| name.get().full_text())
                     .unwrap_or_default()
             } else {
                 let typed = decl

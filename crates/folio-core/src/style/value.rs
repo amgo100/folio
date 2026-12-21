@@ -858,6 +858,9 @@ pub(super) struct TokenDef {
 /// itself keeps its own (D-385-1).
 pub type TokenScope = std::collections::BTreeMap<EcoString, (ProjectPath, Declared)>;
 
+/// The token names a definition uses, directly or through others.
+type Reach = std::sync::Arc<std::collections::BTreeSet<EcoString>>;
+
 /// The tokens of a build, evaluated when first used.
 pub(super) struct Tokens {
     /// The definition of each name that wins in the build's own
@@ -881,9 +884,7 @@ pub(super) struct Tokens {
     /// The names each definition uses, directly or through the definitions
     /// it uses, by stylesheet and name, found when first asked
     /// ([`Self::reach`]).
-    reached: RefCell<
-        HashMap<(ProjectPath, EcoString), std::sync::Arc<std::collections::BTreeSet<EcoString>>>,
-    >,
+    reached: RefCell<HashMap<(ProjectPath, EcoString), Reach>>,
 }
 
 impl Tokens {
@@ -1325,14 +1326,6 @@ impl<'a> Values<'a> {
     pub(super) fn quietly(mut self) -> Self {
         self.quiet = true;
         self
-    }
-
-    /// Evaluates a declaration's value without reporting errors: its value
-    /// at an element whose subtree sets tokens it uses, whose errors the
-    /// declaration's evaluation for the whole build reports. `None` after
-    /// an error.
-    pub(super) fn declaration_quietly(&self, decl: ast::Declaration<'_>) -> Option<Declared> {
-        self.items(decl.groups(), decl.to_untyped().span()).ok()
     }
 
     /// Evaluates a token definition's value at an element without
