@@ -616,7 +616,7 @@ struct Cx<'a> {
     framing: HashSet<Location>,
     /// The rounded blocks the walk writes in text boxes of their own, until
     /// it does ([`rounded`]).
-    boxes: HashMap<Location, rounded::Boxed>,
+    boxes: HashMap<Location, Box<rounded::Boxed>>,
     /// The rounded blocks whose corners are drawn behind their text, in a
     /// one-cell table without borders or fill ([`rounded`]).
     behind: HashSet<Location>,

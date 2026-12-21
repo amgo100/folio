@@ -33,7 +33,7 @@ use super::Cx;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Rounding {
     /// As a rounded text box holding its text, which Word grows.
-    TextBox(Boxed),
+    TextBox(Box<Boxed>),
     /// As shapes behind its text, from Folio's layout.
     Behind,
     /// Square, where Word anchors no drawing.
@@ -260,7 +260,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
             })
         }
     };
-    Some(Rounding::TextBox(Boxed { look, tab }))
+    Some(Rounding::TextBox(Box::new(Boxed { look, tab })))
 }
 
 /// Notes in the export report that Word draws a block's rounded corners
@@ -282,7 +282,7 @@ pub(super) fn square(cx: &mut Cx<'_>, block: &TextBlock) {
 /// header's in a second, its tab, in front of it. Its own spaces are kept
 /// outside the box, as Folio's layout keeps them outside its border, and
 /// its paragraphs' inside it, as in a table's cell.
-pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Boxed) {
+pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>) {
     cx.framing.insert(block.location);
     // What it holds stays in its box, as in a float's.
     cx.render.floats.open += 1;
