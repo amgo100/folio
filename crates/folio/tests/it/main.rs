@@ -111,6 +111,7 @@ mod overrides;
 mod package_pins;
 mod packages;
 mod page_frames;
+mod page_frames_office;
 mod page_refs;
 mod pages;
 mod pdf;
