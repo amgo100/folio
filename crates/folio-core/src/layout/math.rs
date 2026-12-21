@@ -397,7 +397,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         {
             continue;
         }
-        let indent = super::paragraph_style(&paragraph.style, props).indent;
+        let indent = super::length(&paragraph.style, props, "indent");
         for object in &paragraph.objects {
             if let Some(slide) = &object.slide {
                 let picture = pictures.and_then(|p| p.get(object.location));

@@ -398,6 +398,9 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
+        hang: paragraph
+            .hang
+            .map(|t| if t >= range.end { moved(t) } else { t }),
         boxes,
     })
 }
@@ -545,7 +548,7 @@ fn info(
 ) -> ParagraphInfo {
     let mut input = input_with(paragraph, props, metrics);
     input.objects = object_metrics(objects);
-    let style = paragraph_style(&paragraph.style, props);
+    let style = paragraph_style(paragraph, props);
     let layout = match lines {
         Lines::Given(layout) => layout,
         Lines::Broken(deadline) => cache.layout(

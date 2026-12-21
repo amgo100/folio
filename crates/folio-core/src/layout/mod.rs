@@ -639,7 +639,7 @@ fn input_with<'a>(
 ) -> ParagraphInput<'a> {
     ParagraphInput {
         shaped: &paragraph.shaped,
-        style: paragraph_style(&paragraph.style, props),
+        style: paragraph_style(paragraph, props),
         segments: paragraph
             .segments
             .iter()
@@ -700,7 +700,8 @@ const FALLBACK_ASCENT: f64 = 0.8;
 const FALLBACK_DESCENT: f64 = 0.2;
 
 /// What the paragraph builder reads of a paragraph's style.
-fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle {
+fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphStyle {
+    let style = &paragraph.style;
     let value = |name: &str| style.value(props, builtin(props, name));
     let align = match value("align") {
         Some(Value::Keyword(k)) if k.as_str() == "center" => Align::Center,
@@ -714,6 +715,7 @@ fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle 
         justify: matches!(value("justify"), Some(Value::Bool(true))),
         protrusion: matches!(value("protrusion"), Some(Value::Bool(true))),
         font_size: length(style, props, "font-size"),
+        hang: paragraph.hang,
     }
 }
 

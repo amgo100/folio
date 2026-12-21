@@ -26,6 +26,11 @@ pub struct ParagraphStyle {
     /// The paragraph's font size, which the stretch of ragged lines is
     /// measured in.
     pub font_size: Abs,
+    /// Where text that hangs past the end of its line starts (a trailer
+    /// with `trailer-position: margin`, SPEC §5.1): from this byte to the
+    /// paragraph's end, the text takes no width and does not break.
+    /// Right-to-left text hangs nothing, for now.
+    pub hang: Option<usize>,
 }
 
 /// Where a line sits in its width.
@@ -379,6 +384,12 @@ impl Prepared {
             advance[last.max(b.range.start)] += b.end.to_pt();
         }
 
+        // Hung text takes no width in its line.
+        let hang = input.style.hang.filter(|_| shaped.level % 2 == 0);
+        if let Some(hang) = hang {
+            advance[hang.min(len)..].fill(0.0);
+        }
+
         // Running totals, with interword spaces as glue.
         let mut totals = vec![Totals::default(); len + 1];
         let mut running = Totals::default();
@@ -467,6 +478,11 @@ impl Prepared {
                 protrude_end,
                 protrude_start,
             });
+        }
+
+        // Hung text stays on the line it hangs from.
+        if let Some(hang) = hang {
+            candidates.retain(|c| c.offset <= hang || c.offset >= len);
         }
 
         // An object that binds to the text it touches keeps it on its line.

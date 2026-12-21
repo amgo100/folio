@@ -4389,7 +4389,7 @@ impl Builder<'_> {
         };
         let reslotted = slot.width != self.slots[index].width;
         let mut input = input_with(paragraph, self.props, &mut self.metrics);
-        let style = paragraph_style(&paragraph.style, self.props);
+        let style = paragraph_style(paragraph, self.props);
         let mut objects: EcoVec<InlineObject> = EcoVec::new();
         let maths = self.sizes.maths;
         let hooked = self
