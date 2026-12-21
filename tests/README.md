@@ -1,8 +1,8 @@
 # Tests
 
 How Folio is tested (SPEC §14.1, §14.2): what lives where, what runs when,
-and how to update expected output. There is no hosted CI; every check runs
-from the scripts in `scripts/`.
+and how to update expected output. Every check runs from the scripts in
+`scripts/`, the per-PR gate on GitHub Actions too (Hosted CI, below).
 
 ## Layout
 
@@ -60,7 +60,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 
 | When | Command | What it checks |
 | --- | --- | --- |
-| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, the TypeScript packages (`npm run check` in the npm workspace of `packages/`: `tsc`, the viewer bundle check and each package's `node --test` suite, `npm ci` first when the lockfile changed), cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, the wasm32 check of `folio` (`tests/wasm` runs it, by hand), MSRV. |
+| On every pull request and every push to `main`, by hosted CI; locally to reproduce a failure | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, the TypeScript packages (`npm run check` in the npm workspace of `packages/`: `tsc`, the viewer bundle check and each package's `node --test` suite, `npm ci` first when the lockfile changed), cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, the wasm32 check of `folio` (`tests/wasm` runs it, by hand), MSRV. |
 | On main in each epic's profiling pass and at each milestone's close; on a branch when asked | `scripts/check.sh --full` | The same steps with every test in full (`FOLIO_TEST_FULL=1`). |
 | On a branch that is performance work or changes the incremental machinery (query boundaries, cache keys, what is memoised); on main at the end of each epic, with `--base <main at the epic's start>` | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks of the group `compile` against a base (by default where the branch started); fails above 3%. A regression is found by comparing the regressed benchmark's callgrind profiles at both ends, function by function, ranked by the growth in instructions. Needs Valgrind and `gungraun-runner`. |
 | When the gate runs on a branch that changes what every compile does past Style; on main at the end of each epic, with `--base <main at the epic's start>`; and at each milestone's close | `scripts/bench.sh --reference` | The same for the group `reference`: the full compiles of the reference document, which take long under Callgrind. |
@@ -71,6 +71,34 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 | After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
 | When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
 | At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the digests of `digests.txt` on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
+
+### Hosted CI
+
+`.github/workflows/ci.yml` runs the per-PR gate on GitHub Actions for every
+pull request, drafts included, as merged with `main`, and for every push to
+`main`. Each job runs one part of the gate through the same script, so a
+failure is reproduced locally by the command in the table:
+
+| Job | Command | Steps |
+| --- | --- | --- |
+| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces |
+| clippy and rustdoc | `scripts/check.sh --only lint` | clippy, rustdoc |
+| build and test | `scripts/check.sh --only test` | the TypeScript packages and Folio Studio, the build of every target, every test in its per-PR form, Studio in Electron and the browser tests in Chromium among them |
+| WebAssembly | `scripts/check.sh --only wasm` | the wasm32 builds, the module in Chromium against the native digests |
+| MSRV | `scripts/check.sh --only msrv` | `cargo check` with the `rust-version` of `Cargo.toml` |
+
+A pull request merges when every job passed on its head commit. A newer
+push to the pull request cancels the run of the one before. The jobs use
+the Rust version `RUST_TOOLCHAIN` names in the workflow; raise it there,
+with the lints a newer clippy brings fixed in the same pull request. Tests
+that are skipped where a tool is missing must run there, so the jobs fail
+when Playwright, its Chromium, Electron or `xvfb-run` is missing.
+
+Before a push, run `cargo fmt --all --check`, clippy on the crates you
+changed and the tests your change affects. CI has no Windows, macOS or
+aarch64 job and does not run the other rows of the table above: the full
+tests, the benchmarks, fuzzing, `tests/pdf/corpus.py` and
+`tests/office/check.py`. Run those locally when the table says so.
 
 ### Per-PR and full tests
 
@@ -220,8 +248,8 @@ since an edit inside an instance's markup gives it a new location; a
 
 ## Office checks
 
-There is no hosted CI and no Windows runner (SPEC §14.2, decision
-D-88-1), so the Office checks run in three places:
+Hosted CI runs only the normal test suite and has no Windows runner (SPEC
+§14.2, decision D-88-1), so the Office checks run in three places:
 
 - **Golden files**, in the normal test suite: `cargo test -p folio-testkit
   --test it golden::ooxml` normalises every DOCX and PPTX output of every
