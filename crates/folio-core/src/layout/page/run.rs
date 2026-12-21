@@ -1303,10 +1303,16 @@ impl<'a> Run<'a> {
         if info.layout.lines.is_empty() {
             return;
         }
+        // The text over a space keeps its lines on the space's, as wide as
+        // the block (SPEC §6.3), and nothing wraps beside a space without
+        // it either: its margin figures stay in the column in both.
+        let item = self.leaves[i].item;
+        if self.flow.items[item].stack.iter().any(|(b, _)| b.overlay) {
+            return;
+        }
         // A paragraph in a block that reaches into the margin column has no
         // column beside it to reach from: its margin figures are notes set
         // after the block (SPEC §7.6).
-        let item = self.leaves[i].item;
         if !self
             .page
             .reach(self.flow.items[item].stack.iter().map(|(b, _)| b))

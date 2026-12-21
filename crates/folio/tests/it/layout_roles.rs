@@ -181,7 +181,8 @@ fn a_margin_figure_with_bleed_leaves_an_answers_lines_alone() {
     let pages = answer("#figure(class: \"rig\")[Apparatus list.]\n\n");
     assert!(in_margin(find(&pages, "Apparatus").1));
     assert_eq!(body(&pages), body(&answer("")));
-    // Written before the answer, it reaches into the body beside it.
+    // Nor does one written before the answer, which stands where the
+    // paper's empty space does.
     let outside = |bleed: &str| {
         let pages = set(
             &format!(
@@ -191,9 +192,10 @@ fn a_margin_figure_with_bleed_leaves_an_answers_lines_alone() {
             "Before stands here.\n\n#figure(class: \"rig\")[Apparatus list.]\n\n\
              #figure(class: \"answer\")[First stands here.]\n",
         );
-        find(&pages, "Apparatus").1
+        assert!(in_margin(find(&pages, "Apparatus").1));
+        body(&pages)
     };
-    assert!(outside("bleed: body 20mm;").x < outside("").x);
+    assert_eq!(outside("bleed: body 20mm;"), outside(""));
 }
 
 #[test]

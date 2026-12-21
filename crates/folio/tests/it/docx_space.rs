@@ -452,10 +452,52 @@ fn an_empty_overlaid_answer_is_kept_with_its_question_on_one_page() {
         let question = paragraphs.iter().find(|p| p.contains("Find it.")).unwrap();
         assert!(question.contains("<w:keepNext/>"), "{style} {question}");
         // No line is taller than an A4 page (16,838 twips).
-        for line in exact_empty(&paragraphs) {
+        let lines = heights(&paragraphs);
+        assert!(lines.iter().all(|h| *h < 16_838), "{style} {lines:?}");
+    }
+}
+
+/// The heights of the empty exact lines, in twips.
+fn heights(paragraphs: &[&str]) -> Vec<u32> {
+    exact_empty(paragraphs)
+        .iter()
+        .map(|line| {
             let (_, height) = line.split_once("w:line=\"").unwrap();
-            let height: u32 = height.split('"').next().unwrap().parse().unwrap();
-            assert!(height < 16_838, "{style} {line}");
-        }
+            height.split('"').next().unwrap().parse().unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_breakable_overlaid_space_keeps_its_height_over_pages() {
+    let world = world(
+        "figure.answer { display: overlay; space-height: 400mm; space-breakable: true; }",
+        "Find it.\n\n#figure(class: \"answer\")[]\n",
+    );
+    let (document, _) = compile(&world);
+    let lines = heights(&paragraphs(&document));
+    assert!(lines.len() > 1, "{lines:?}");
+    // 400mm, to a twip.
+    assert!(lines.iter().sum::<u32>().abs_diff(22_677) <= 1, "{lines:?}");
+}
+
+#[test]
+fn an_answer_space_in_a_float_keeps_nothing_with_it() {
+    for display in ["space", "overlay"] {
+        let world = world(
+            &format!(
+                "figure.top {{ placement: top; }}\n\
+                 figure.answer {{ display: {display}; rule-lines: 4; }}"
+            ),
+            "Before it.\n\n#figure(class: \"top\")[#figure(class: \"answer\")[]]\n\n\
+             After it.\n",
+        );
+        let (document, _) = compile(&world);
+        let paragraphs = paragraphs(&document);
+        let before = paragraphs
+            .iter()
+            .find(|p| p.contains("Before it."))
+            .unwrap();
+        assert!(!before.contains("<w:keepNext/>"), "{display} {before}");
     }
 }

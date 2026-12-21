@@ -574,28 +574,46 @@ impl<'a> Cx<'a> {
         }
         let (borders, shading, frame) = self.frame(block);
         let provenance = self.id(block.span, block.location);
-        // No taller than the page, as layout sets it.
+        // No taller than the page, as layout sets it, or, where it may
+        // break, a line for each page it reaches.
         let page = self.page.text_height().saturating_sub(frame);
-        let line = twips(height).min(page).clamp(20, MAX_LINE);
-        let flow = self.body_flow();
-        let style = self.styles.exact_paragraph(&self.defaults, flow);
-        super::grid::note(
-            self,
-            super::grid::Snap::new(
-                super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
-                line + frame,
-            ),
-        );
-        self.drafts.push(Draft {
-            style,
-            format: ParagraphFormat {
-                line_exact: Some(line),
-                borders,
-                shading,
-                ..ParagraphFormat::default()
-            },
-            items: Vec::new(),
-        });
+        let page = page.clamp(20, MAX_LINE);
+        let breakable = space > Abs::zero()
+            && matches!(
+                block.style.value(props, props.builtin("space-breakable")),
+                Some(Value::Bool(true))
+            );
+        let mut left = twips(height).max(20);
+        loop {
+            let line = left.min(page);
+            left -= line;
+            let last = !breakable || left < 20;
+            let flow = self.body_flow();
+            let style = self.styles.exact_paragraph(&self.defaults, flow);
+            super::grid::note(
+                self,
+                super::grid::Snap::new(
+                    match last {
+                        true => super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                        false => super::grid::SnapKind::Part,
+                    },
+                    line + frame,
+                ),
+            );
+            self.drafts.push(Draft {
+                style,
+                format: ParagraphFormat {
+                    line_exact: Some(line),
+                    borders: borders.clone(),
+                    shading,
+                    ..ParagraphFormat::default()
+                },
+                items: Vec::new(),
+            });
+            if last {
+                break;
+            }
+        }
         self.report_direct(
             match space > boxed.min_height {
                 true => "space-height",
@@ -2440,6 +2458,10 @@ fn keep_with_answers(
         .collect();
     let is_text = |b: &Block| matches!(b, Block::Paragraph(p) if !p.content.is_empty());
     for (answer, floor, provenance) in answers {
+        // One in a float is kept with nothing in the body.
+        if off_flow(answer) {
+            continue;
+        }
         let mut kept = None;
         for draft in (floor..answer).rev() {
             let Some((mark, written)) = blocks.get(draft) else {
