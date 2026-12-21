@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn a_sheet_of_too_many_lines_is_none() {
         let mut sheet = paper(20.0, 20.0);
-        sheet.spacings[0] = 0.001;
+        sheet.spacings[0] = 0.0005;
         assert_eq!(sheet.lines(), None);
         sheet.spacings.clear();
         assert!(sheet.lines().is_some());
