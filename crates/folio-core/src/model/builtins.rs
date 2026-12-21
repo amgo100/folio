@@ -277,9 +277,24 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([FieldDecl::required(name("target"), FieldType::Element)])
             .positional(["target"])
             .build(),
+        // With a body, `#list-of(question)[| #counter() | #field("marks") |]`
+        // sets the body once for each instance (D-1328-1): the document
+        // model makes the entries ([`super::listed`]).
         element("list-of", Block, true)
             .fields([FieldDecl::required(name("target"), FieldType::Element)])
             .positional(["target"])
+            .body(content(Blocks))
+            .build(),
+        // What `counter()`, `term()` and `field(..)` show of an entry's
+        // instance in the body of a `list-of` (SPEC §4.5): only evaluation
+        // makes it, and the document model gives it its instance.
+        element(super::listed::LIST_VALUE, ElementKind::Inline, false)
+            .fields([
+                FieldDecl::required(name("show"), FieldType::Str),
+                optional("field", FieldType::Str),
+                optional("target", FieldType::Str),
+                optional("instance", FieldType::Int),
+            ])
             .build(),
         element("total", ElementKind::Inline, true)
             .fields([

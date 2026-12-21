@@ -57,6 +57,9 @@ pub fn reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
             .map(|q| &q.result)
         {
             Some(crate::resolve::QueryResult::Total(text)) => Some(text.clone()),
+            Some(crate::resolve::QueryResult::Value(pieces)) => {
+                Some(crate::resolve::query::pieces_text(pieces))
+            }
             _ => builtin("total").then(unresolved),
         }
     };

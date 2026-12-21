@@ -45,6 +45,10 @@ pub enum QueryResult {
     Total(EcoString),
     /// `#outline` and `#list-of`: the entries, in document order.
     List(EcoVec<Entry>),
+    /// `counter()`, `term()` or `field(..)` in the body of a `list-of`:
+    /// what it shows of its entry's instance, as text and formulas
+    /// (D-1328-1).
+    Value(EcoVec<TitlePiece>),
 }
 
 /// An entry of an outline or figure list.
@@ -97,15 +101,20 @@ impl Entry {
 
     /// The title's text, with its formulas as their readings.
     pub fn title_text(&self) -> EcoString {
-        let mut out = EcoString::new();
-        for piece in &self.title {
-            match piece {
-                TitlePiece::Text(text) => out.push_str(text),
-                TitlePiece::Formula { reading, .. } => out.push_str(reading),
-            }
-        }
-        out
+        pieces_text(&self.title)
     }
+}
+
+/// The text of pieces, with their formulas as their readings.
+pub fn pieces_text(pieces: &[TitlePiece]) -> EcoString {
+    let mut out = EcoString::new();
+    for piece in pieces {
+        match piece {
+            TitlePiece::Text(text) => out.push_str(text),
+            TitlePiece::Formula { reading, .. } => out.push_str(reading),
+        }
+    }
+    out
 }
 
 /// What a query asks for, as the walk found it.
@@ -127,6 +136,14 @@ pub(super) enum Kind {
         drop_stop: bool,
         number: NumberFormat,
     },
+    /// What an element in the body of a `list-of` shows of an instance:
+    /// the instance's number in document order ([`crate::model::listed`]).
+    Value {
+        instance: usize,
+        show: ListValue,
+        number: NumberFormat,
+        lang: folio_text::Lang,
+    },
     /// A total of a field, shown with a decimal marker.
     Total { field: EcoString, marker: char },
     /// A component's aggregate (D-72-1), shown with a decimal marker.
@@ -135,6 +152,16 @@ pub(super) enum Kind {
         name: Name,
         marker: char,
     },
+}
+
+/// What `counter()`, `term()` and `field(..)` show in the body of a
+/// `list-of` (D-1328-1).
+#[derive(Debug, Clone)]
+pub(super) enum ListValue {
+    Counter,
+    /// The element's word in the language of the text.
+    Term(EcoString),
+    Field(EcoString),
 }
 
 /// Whether an element is the one a query names. A query stores the
@@ -373,18 +400,11 @@ impl Pieces {
 /// without `alt` text that it shows nothing for.
 pub(super) fn plain_title(nodes: &[Node], reader: &TitleReader<'_>) -> (EcoString, Vec<Span>) {
     let title = read(nodes, reader);
-    let mut out = EcoString::new();
-    for piece in title.pieces {
-        match piece {
-            TitlePiece::Text(text) => out.push_str(&text),
-            TitlePiece::Formula { reading, .. } => out.push_str(&reading),
-        }
-    }
-    (out, title.no_alt)
+    (pieces_text(&title.pieces), title.no_alt)
 }
 
 /// The title that nodes show, with its white space collapsed and trimmed.
-fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
+pub(super) fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
     let mut pieces = Pieces::default();
     pieces.write(nodes, reader);
     let mut out = pieces.pieces;
@@ -626,6 +646,23 @@ pub fn show(value: &Plain, marker: char) -> Option<EcoString> {
     })
 }
 
+/// A field's value as an entry of a list shows it, but for content: a
+/// number as a total shows it, a string as it is, a date in the long form
+/// of the text's language, and any other value as a script shows it.
+/// Nothing for `none`.
+pub(super) fn show_value(value: &Value, marker: char, lang: &folio_text::Lang) -> EcoString {
+    match value {
+        Value::None => EcoString::new(),
+        Value::Str(text) => text.clone(),
+        Value::Int(n) => format(Sum::Int(*n), marker),
+        Value::Float(x) => format(Sum::Float(x.get()), marker),
+        Value::Date(date) => {
+            crate::locale::date_form(*date, lang, "long").unwrap_or_else(|| value.repr())
+        }
+        _ => value.repr(),
+    }
+}
+
 /// The warning for an image in the content an entry's title reads that
 /// has no `alt` text, so the title shows nothing for it.
 pub(super) fn image_without_alt(image: Span) -> Diagnostic {
@@ -678,11 +715,23 @@ pub(super) fn unknown_field(
     field: &str,
 ) -> Diagnostic {
     let fields: Vec<&str> = schema.fields.iter().map(|f| f.name.as_str()).collect();
+    no_field(query, name, &fields, field, "this total is 0")
+}
+
+/// The warning for a field that an element does not have, among `fields`,
+/// and what comes of it.
+pub(super) fn no_field(
+    query: Span,
+    name: &QualifiedName,
+    fields: &[&str],
+    field: &str,
+    effect: &str,
+) -> Diagnostic {
     let diagnostic = Diagnostic::warning(
         query,
-        eco_format!("`{name}` has no field `{field}`, so this total is 0"),
+        eco_format!("`{name}` has no field `{field}`, so {effect}"),
     );
-    match crate::project::suggest(field, &fields) {
+    match crate::project::suggest(field, fields) {
         Some(close) => diagnostic.with_hint(eco_format!("did you mean `{close}`?")),
         None if fields.is_empty() => diagnostic,
         None => {

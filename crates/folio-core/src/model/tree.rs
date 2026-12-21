@@ -80,8 +80,12 @@ pub fn document(
         top: false,
         unplaced: 0,
         slides: 0,
+        lists: 0,
     };
     let mut root = model.root(content, span);
+    if model.lists > 0 {
+        super::listed::expand(db, &mut root);
+    }
     let mut uses = Uses::default();
     locate(
         db,
@@ -146,8 +150,13 @@ fn scoped_document(
         top: false,
         unplaced: 0,
         slides: 0,
+        lists: 0,
     };
     let mut root = model.root(&content, span);
+    // The slide alone does not hold the instances its lists show.
+    if model.lists > 0 {
+        return without_slides(db, project, variant, version);
+    }
     let mut uses = Uses::default();
     locate(
         db,
@@ -366,6 +375,7 @@ fn without_slides(
         top: false,
         unplaced: 0,
         slides: 0,
+        lists: 0,
     };
     let root = model.root(&doc, span);
     Some(Document {
@@ -492,6 +502,9 @@ struct Model<'a> {
     /// How many `#slide` elements stand around the element being
     /// structured, for the check that `#speaker` stands in one.
     slides: usize,
+    /// How many lists with a body were structured, whose entries wait to
+    /// be made ([`super::listed`]).
+    lists: usize,
 }
 
 /// An element of evaluated content with its structure ([`Model::element`]),
@@ -511,11 +524,13 @@ fn model_element(db: &dyn Db, project: Project, element: Element) -> Modelled {
         top: false,
         unplaced: 0,
         slides: 0,
+        lists: 0,
     };
     let element = model.element(&element);
     Modelled {
         element,
         unplaced: model.unplaced,
+        lists: model.lists,
     }
 }
 
@@ -526,6 +541,8 @@ fn model_element(db: &dyn Db, project: Project, element: Element) -> Modelled {
 struct Modelled {
     element: Element,
     unplaced: usize,
+    /// How many lists with a body it holds ([`super::listed`]).
+    lists: usize,
 }
 
 /// A block of the document tree located on its own, from a fresh count
@@ -646,6 +663,7 @@ impl Model<'_> {
         let Some(schema) = schema(self.db, self.project, &element.name) else {
             return element;
         };
+        self.lists += usize::from(super::listed::is_listing(&element));
         match &schema.body {
             Body::None => {}
             Body::Content(kind) => {
@@ -799,6 +817,7 @@ impl Model<'_> {
                     let element = if top {
                         let modelled = model_element(self.db, self.project, element.clone());
                         self.unplaced += modelled.unplaced;
+                        self.lists += modelled.lists;
                         modelled.element.clone()
                     } else {
                         self.element(element)
@@ -1376,7 +1395,7 @@ fn locate(
 /// iteration's content is told apart from another iteration's, but passes
 /// `outer` on, so that what it holds does not depend on which element
 /// comes first.
-fn origins(element: &Element, outer: Origin) -> (Origin, Origin) {
+pub(super) fn origins(element: &Element, outer: Origin) -> (Origin, Origin) {
     match made_by(element) {
         Made::Evaluated => {
             let origin = outer.nested(element.origin);
@@ -1418,6 +1437,12 @@ fn first_origin(element: &Element) -> Origin {
             _ => None,
         })
         .unwrap_or(Origin::ROOT)
+}
+
+/// Whether the document model made an element: a paragraph, a list or a
+/// section.
+pub(super) fn is_model_made(element: &Element) -> bool {
+    made_by(element) != Made::Evaluated
 }
 
 /// What makes the elements of a name: the document model for its
@@ -1585,6 +1610,6 @@ fn is_blocks(content: &Content) -> bool {
 }
 
 /// Whether an element is the built-in one of a name.
-fn is_builtin_named(element: &Element, name: &str) -> bool {
+pub(super) fn is_builtin_named(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
 }

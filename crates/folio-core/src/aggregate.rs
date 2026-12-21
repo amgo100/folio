@@ -73,6 +73,23 @@ pub fn run_aggregate(
     component.aggregate(name.as_str(), &view)
 }
 
+/// The names of the fields a component computes for an element.
+pub(crate) fn computed_names<'db>(
+    db: &'db dyn Db,
+    project: Project,
+    element: &folio_component::QualifiedName,
+) -> Vec<&'db str> {
+    let Some(host) = component_host(db, project).as_ref() else {
+        return Vec::new();
+    };
+    host.components()
+        .filter(|c| Some(c.manifest.namespace()) == element.namespace)
+        .flat_map(|c| &c.declarations.computed_fields)
+        .filter(|decl| decl.element == element.name)
+        .map(|decl| decl.name.as_str())
+        .collect()
+}
+
 /// The computed fields among `reads` of an element of a component in use
 /// (SPEC §3.2, D-477-1), with the values the component gives them: what
 /// templates read with `field(..)` beside the fields the element was

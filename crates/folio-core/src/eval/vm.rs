@@ -162,6 +162,13 @@ pub(crate) struct Vm<'a> {
     /// Whether the call whose arguments are evaluated next is one of the
     /// built-in `grid`, whose content block is its body.
     grid_call: bool,
+    /// Whether the call evaluated next stands directly in a grid's body, so
+    /// that the pipe rows in the body of a `list-of` are the grid's rows,
+    /// as a loop's are (SPEC §4.5, D-1328-1). [`Vm::call_args`] takes it.
+    row_list: bool,
+    /// Whether the arguments [`Vm::args`] evaluates next are of such a
+    /// `list-of`, whose content block is markup of the grid's body.
+    list_rows: bool,
     /// Whether the arguments [`Vm::args`] evaluates next are a library
     /// function's, whose variables it reads without keeping them.
     peek_args: bool,
@@ -374,6 +381,8 @@ impl<'a> Vm<'a> {
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
             grid_call: false,
+            row_list: false,
+            list_rows: false,
             peek_args: false,
             top_items: false,
         }
@@ -1204,6 +1213,14 @@ impl<'a> Vm<'a> {
                     self.row_bodies = true;
                     let result = self.markup_expr(expr);
                     self.row_bodies = false;
+                    result
+                }
+                // A list of instances there, whose body's rows are the
+                // grid's, once for each instance.
+                ast::Expr::FuncCall(call) if rows && !callee_name(call).is_empty() => {
+                    self.row_list = true;
+                    let result = self.markup_expr(expr);
+                    self.row_list = false;
                     result
                 }
                 _ if top && self.item_on_its_own(expr) => self.memo_item(expr),
@@ -2644,9 +2661,13 @@ impl<'a> Vm<'a> {
         args: ast::Args<'_>,
         span: Span,
     ) -> EvalResult<Args> {
+        let rows = std::mem::take(&mut self.row_list);
         let Some(name) = callee.and_then(element_of) else {
             return self.args(args, span, false);
         };
+        if is_list_of(name) {
+            return self.list_args(args, span, rows);
+        }
         if grid::is_grid(name) {
             self.grid_call = true;
         }
@@ -2664,12 +2685,29 @@ impl<'a> Vm<'a> {
         result
     }
 
+    /// Evaluates the arguments of `#list-of(question)[..]`. In its body,
+    /// `counter()`, `term()` and `field(..)` show the instance an entry is
+    /// for (SPEC §4.5, D-1328-1). Directly in a grid's body (`rows`), pipe
+    /// rows in it make cells.
+    fn list_args(&mut self, args: ast::Args<'_>, span: Span, rows: bool) -> EvalResult<Args> {
+        self.enter();
+        for (name, func) in library::LIST_VALUES {
+            self.define((*name).into(), library::native(name, *func));
+        }
+        self.list_rows = rows;
+        let result = self.args(args, span, true);
+        self.list_rows = false;
+        self.exit();
+        result
+    }
+
     fn args(&mut self, args: ast::Args<'_>, span: Span, element: bool) -> EvalResult<Args> {
         // The content block of a grid call is its body, where pipe rows make
         // cells; the calls nested in its arguments are not grid calls.
         let grid = std::mem::replace(&mut self.grid_call, false);
         // Variables passed by name to a library function ([`Vm::native_call`]).
         let peek = std::mem::replace(&mut self.peek_args, false);
+        let list = std::mem::take(&mut self.list_rows);
         let mut header = None;
         let mut items = EcoVec::new();
         for arg in args.items() {
@@ -2683,6 +2721,16 @@ impl<'a> Vm<'a> {
                         name: None,
                         scope: None,
                         value: Value::Content(body),
+                        spelling: None,
+                    });
+                }
+                ast::Arg::Pos(expr @ ast::Expr::ContentBlock(_)) if list => {
+                    self.step(expr.span())?;
+                    items.push(Arg {
+                        span: expr.span(),
+                        name: None,
+                        scope: None,
+                        value: self.nest(|vm| vm.branch_body(expr, true))?,
                         spelling: None,
                     });
                 }
@@ -3727,6 +3775,11 @@ fn element_of(value: &Value) -> Option<&QualifiedName> {
         Value::Func(f) => func(f),
         _ => None,
     }
+}
+
+/// Whether an element is the built-in `list-of`.
+fn is_list_of(name: &QualifiedName) -> bool {
+    name.namespace.is_none() && name.name.as_str() == "list-of"
 }
 
 /// Whether an element is an inline formula, which a label cannot name

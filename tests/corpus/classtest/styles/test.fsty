@@ -1,0 +1,8 @@
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; }
+
+// The marks grid: a rule under each row, for a number written by hand.
+grid.marks-grid > cell { padding: 1.2mm 2mm; border-bottom: 0.4pt solid; }
+
+.bonus { display: none; }
+@variant markscheme { .bonus { display: auto; } }

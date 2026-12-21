@@ -645,6 +645,10 @@ fn elements(content: &Content) -> impl Iterator<Item = &Element> {
 /// The name of the element a number a script shows becomes (SPEC §4.4).
 const SCRIPT_NUMBER: &str = "script-number";
 
+/// The field that names the instance an entry of a list is for, which
+/// the document model gives it for its own use (D-1328-1).
+const LIST_ENTRY: &str = "list-entry";
+
 /// The element a date a script shows in markup is (#716).
 const SCRIPT_DATE: &str = "script-date";
 
@@ -841,7 +845,8 @@ impl Walk<'_> {
             .map(|(key, value)| (key.clone(), value))
             .chain(computed)
             .filter(|(key, value)| {
-                !matches!(key.as_str(), "body" | "class") && **value != eval::Value::None
+                !matches!(key.as_str(), "body" | "class" | LIST_ENTRY)
+                    && **value != eval::Value::None
             })
             .map(|(key, value)| {
                 let mut left = self.budget.get();
