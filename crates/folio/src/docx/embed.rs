@@ -125,7 +125,7 @@ fn extra(family: &str, bold: bool, italic: bool, caps: bool, text: &str) -> Extr
 }
 
 /// The runs of a drawing's labels.
-fn labels(items: &[shapes::Item], out: &mut Vec<Extra>) {
+pub(crate) fn labels(items: &[shapes::Item], out: &mut Vec<Extra>) {
     for item in items {
         match item {
             shapes::Item::Group(group) => labels(&group.items, out),

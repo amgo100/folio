@@ -735,6 +735,30 @@ pub struct Deck {
     /// masters. A slide names its master by [`DeckSlide::master`]. A
     /// template's deck writes none.
     pub others: Vec<Master>,
+    /// The graphics each master draws on its slides (SPEC §7.1, §11.3), in
+    /// the order of the masters; none where it holds none for a master. A
+    /// template's deck writes none.
+    pub frames: Vec<MasterFrames>,
+}
+
+/// The graphics a slide master draws on every slide, behind its
+/// placeholders.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct MasterFrames {
+    /// Those on the master itself.
+    pub master: Vec<FrameShape>,
+    /// Those on each of its layouts, in the order of [`Deck::layouts`],
+    /// where the layouts differ.
+    pub layouts: Vec<Vec<FrameShape>>,
+}
+
+/// A drawing on a master or layout, written as a named group of shapes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FrameShape {
+    /// The shapes, in a box of the drawing's size.
+    pub drawing: crate::shapes::Drawing,
+    /// Where the box is on the slide.
+    pub frame: Frame,
 }
 
 /// A section of a deck's slides (PowerPoint's `p14:section`).
@@ -796,6 +820,7 @@ impl Default for Deck {
             direct: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
+            frames: Vec::new(),
         }
     }
 }
@@ -1751,6 +1776,7 @@ impl Deck {
             )?;
             pkg.relate_package(rel_type::CORE_PROPERTIES, core);
         }
+        let mut log = ProvenanceLog::new();
         let (master_rels, theme, layout_parts) = match &self.template {
             Some(template) => {
                 let (rel, theme, layouts) = write_template(&mut pkg, presentation, template)?;
@@ -1772,12 +1798,19 @@ impl Deck {
                     )?;
                     let mut layout_parts = Vec::new();
                     let mut layout_rels = Vec::new();
-                    for layout in &layouts {
+                    for (l, layout) in layouts.iter().enumerate() {
                         layout_number += 1;
+                        let name = format!("/ppt/slideLayouts/slideLayout{layout_number}.xml");
+                        let frames = self.frames.get(m).and_then(|f| f.layouts.get(l));
+                        let mut log = Log {
+                            log: &mut log,
+                            part: name.clone(),
+                            paragraph: 0,
+                        };
                         let part = pkg.add_part(
-                            &format!("/ppt/slideLayouts/slideLayout{layout_number}.xml"),
+                            &name,
                             content_type::PPTX_SLIDE_LAYOUT,
-                            self.layout_xml(layout),
+                            self.layout_xml(layout, frames.map_or(&[], Vec::as_slice), &mut log),
                         )?;
                         layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
                         pkg.relate(part, rel_type::SLIDE_MASTER, master);
@@ -1794,9 +1827,14 @@ impl Deck {
                     master_rels
                         .push((pkg.relate(presentation, rel_type::SLIDE_MASTER, master), id));
                     pkg.relate(master, rel_type::THEME, theme);
+                    let mut log = Log {
+                        log: &mut log,
+                        part: format!("/ppt/slideMasters/slideMaster{}.xml", m + 1),
+                        paragraph: 0,
+                    };
                     pkg.set_data(
                         master,
-                        self.master_xml(master_style, &layouts, &layout_rels, id),
+                        self.master_xml(m, master_style, &layouts, &layout_rels, id, &mut log),
                     );
                     all_layouts.push(layout_parts);
                 }
@@ -1832,7 +1870,6 @@ impl Deck {
         };
 
         let mut media = Media::new("/ppt/media");
-        let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
         if self
             .footer
@@ -2121,12 +2158,43 @@ impl Deck {
         w.end("p:bg");
     }
 
+    /// Writes the graphics of a master or layout, behind its placeholders,
+    /// their ids counting from `id`.
+    fn write_frames(
+        &self,
+        w: &mut XmlWriter,
+        frames: &[FrameShape],
+        mut id: u32,
+        log: &mut Log<'_>,
+    ) {
+        for FrameShape { drawing, frame } in frames {
+            let count = crate::shapes::id_count(drawing) as u32;
+            let ids: Vec<u32> = (id + 1..=id + count).collect();
+            let placed = crate::shapes::Placed {
+                x: frame.x,
+                y: frame.y,
+                width: frame.width,
+                height: frame.height,
+            };
+            let mut host = DeckHost {
+                language: &self.language,
+                ids: ids.iter(),
+                log,
+            };
+            crate::shapes::write_slide_group(w, drawing, placed, id, &mut host, false);
+            id += count + 1;
+        }
+    }
+
+    /// The part of the `m`th master.
     fn master_xml(
         &self,
+        m: usize,
         master: &Master,
         layouts: &[Layout],
         layout_rels: &[RelId],
         id: u32,
+        log: &mut Log<'_>,
     ) -> Vec<u8> {
         let mut w = XmlWriter::new();
         start_part(&mut w, "p:sldMaster", &[]);
@@ -2134,6 +2202,10 @@ impl Deck {
         self.write_background(&mut w, master);
         w.start("p:spTree", &[]);
         w.raw(GROUP);
+        if let Some(frames) = self.frames.get(m) {
+            // After the ids of the placeholders below.
+            self.write_frames(&mut w, &frames.master, 6, log);
+        }
         let title = self.master_frame(layouts, &PlaceholderKind::Title);
         let body = self.master_frame(layouts, &PlaceholderKind::Body);
         write_placeholder_shape(
@@ -2203,7 +2275,7 @@ impl Deck {
         w.finish()
     }
 
-    fn layout_xml(&self, layout: &Layout) -> Vec<u8> {
+    fn layout_xml(&self, layout: &Layout, frames: &[FrameShape], log: &mut Log<'_>) -> Vec<u8> {
         let has = |kind: &PlaceholderKind| layout.placeholders.iter().any(|p| &p.kind == kind);
         let kind = match (has(&PlaceholderKind::Title), has(&PlaceholderKind::Body)) {
             (true, true) if layout.placeholders.len() == 2 => "obj",
@@ -2216,6 +2288,8 @@ impl Deck {
         w.start("p:cSld", &[("name", &layout.name)]);
         w.start("p:spTree", &[]);
         w.raw(GROUP);
+        // After the ids of the placeholders and footers below.
+        self.write_frames(&mut w, frames, layout.placeholders.len() as u32 + 4, log);
         let mut others = 0;
         let mut pictures = 0;
         for (i, placeholder) in layout.placeholders.iter().enumerate() {

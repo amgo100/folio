@@ -59,6 +59,7 @@ mod dotx;
 mod drawing;
 pub(crate) mod embed;
 mod fields;
+mod frames;
 mod grid;
 mod math;
 mod notes;
@@ -237,7 +238,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     cx.block(&collected.root);
     fields::finish(&mut cx);
 
-    let made = sections::make(&mut cx, styled);
+    let made = sections::make(&mut cx, styled, template.as_ref());
     let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);

@@ -1111,6 +1111,46 @@ pub fn slide_step_pages(
     )
 }
 
+/// The primitives of a page master's frame, each placed alone on the pages
+/// of `master` (SPEC §7.1): what Word's headers and PowerPoint's masters
+/// repeat (§11.2, §11.3). Empty where the frame draws nothing.
+pub fn frame_pieces(
+    db: &dyn Db,
+    build: Build<'_>,
+    frame: &Arc<crate::style::PageFrame>,
+    master: &PageMaster,
+) -> Vec<super::FramePiece> {
+    let Some(styled) = step_styled(db, build) else {
+        return Vec::new();
+    };
+    let key = crate::text::FrameKey::new(db, build, frame.clone());
+    let Some(text) = crate::text::text_frame(db, key) else {
+        return Vec::new();
+    };
+    let project = build.project(db);
+    let host = component_host(db, project);
+    let props = &styled.properties;
+    let cache = db.page_cache();
+    // Its labels are set already: it asks for no other furniture.
+    let furnish = |_: &ComputedStyle, _: Option<&Name>, _: &str| None;
+    Furnisher {
+        furnish: &furnish,
+        props,
+        fonts: fonts(db, project),
+        caches: Caches {
+            cache: db.layout_cache(),
+            shared: &cache.shared,
+            now: cache.now(),
+            containers: &Containers::new(host.as_ref(), props),
+        },
+        host: host.as_ref(),
+        call: None,
+        // A frame prints no fields.
+        doc: &[],
+    }
+    .frame_pieces(text, master)
+}
+
 /// The pictures of the slides of a handout (SPEC §10.4), by the location
 /// of each `#slide` element: the first page of the slide in the deck of
 /// the handout ([`Build::deck_of_handout`]) at the step a handout shows
