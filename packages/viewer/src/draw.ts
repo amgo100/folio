@@ -4,7 +4,7 @@ import { type Context2D } from "./canvas.js";
 import { css } from "./canvas.js";
 import { type GlyphCache, type GlyphMask, MAX_GLYPH_SIZE } from "./glyphs.js";
 import type { ImageSource, Images } from "./images.js";
-import type { DisplayList, GlyphsItem, PathItem } from "./wire.js";
+import type { DisplayList, GlyphsItem, PathItem, Rect } from "./wire.js";
 
 /** The thickness of an object's frame, in points (`FRAME_THICKNESS`). */
 export const FRAME_THICKNESS = 0.5;
@@ -17,6 +17,43 @@ export const drawState = (): DrawState => ({ missing: 0, approximate: 0, waiting
 
 /** What a list is drawn with. */
 export interface Resources { glyphs: GlyphCache; images: Images }
+
+/**
+ * `radii`, top left first, fitted to a box `w` × `h` as CSS fits them: none
+ * negative, and all scaled down by one factor where two corners of a side
+ * would together be longer than it, as layout fits them.
+ */
+function fitRadii(w: number, h: number, radii: readonly number[]): number[] {
+  const r = [0, 1, 2, 3].map((i) => {
+    const v = radii[i] ?? 0;
+    return Number.isFinite(v) ? Math.max(v, 0) : 0;
+  });
+  const side = (length: number, a: number, b: number) =>
+    a + b > length && a + b > 0 ? Math.max(length, 0) / (a + b) : 1;
+  const f = Math.min(side(w, r[0], r[1]), side(h, r[1], r[2]), side(w, r[2], r[3]), side(h, r[3], r[0]));
+  return r.map((v) => v * f);
+}
+
+/**
+ * Clips to a box with rounded corners, its radii top left first, in points
+ * scaled by `scale`.
+ */
+export function clipRounded(ctx: Context2D, rect: Rect, radii: readonly number[], scale: number): void {
+  const x = rect.x * scale, y = rect.y * scale, w = rect.width * scale, h = rect.height * scale;
+  const [tl, tr, br, bl] = fitRadii(w, h, radii.map((r) => r * scale));
+  ctx.beginPath();
+  ctx.moveTo(x + tl, y);
+  ctx.lineTo(x + w - tr, y);
+  ctx.arcTo(x + w, y, x + w, y + tr, tr);
+  ctx.lineTo(x + w, y + h - br);
+  ctx.arcTo(x + w, y + h, x + w - br, y + h, br);
+  ctx.lineTo(x + bl, y + h);
+  ctx.arcTo(x, y + h, x, y + h - bl, bl);
+  ctx.lineTo(x, y + tl);
+  ctx.arcTo(x, y, x + tl, y, tl);
+  ctx.closePath();
+  ctx.clip();
+}
 
 /**
  * Draws an image's stored pixels turned as `orientation` (an Exif value, 1
@@ -145,16 +182,21 @@ export function drawList(ctx: Context2D, list: DisplayList, scale: number, res: 
       const source = res.images.get(item);
       if (source === undefined) state.waiting = true;
       else if (source && item.rect.width > 0 && item.rect.height > 0) {
-        const { x, y, width: w, height: h } = item.rect;
+        const { x, y, width: w, height: h } = item.clip ? item.clip.view : item.rect;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
+        if (item.clip) {
+          ctx.save();
+          clipRounded(ctx, item.rect, item.clip.radii, scale);
+        }
         try {
           drawOriented(ctx, source, item.orientation, x * scale, y * scale, w * scale, h * scale);
         } catch {
           // An image the browser cannot draw (an SVG without a size) is
           // left out, and the rest of the page is drawn.
         }
+        if (item.clip) ctx.restore();
       }
     } else if (item.kind === "glyphs") {
       drawGlyphs(ctx, item, scale, state, res.glyphs);
