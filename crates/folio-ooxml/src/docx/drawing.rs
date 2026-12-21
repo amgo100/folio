@@ -53,8 +53,29 @@ pub struct Anchored {
     /// it: margin notes, which Folio has already set clear of each other
     /// and must stay in the margin, allow it (#1064, D-1101-1).
     pub overlap: bool,
+    /// The frame of a text box ([`Floated::TextBox`]): its fill, outline,
+    /// corners and inner margins; `None` for one without them. Other
+    /// drawings have none.
+    pub look: Option<Box<BoxLook>>,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+}
+
+/// The frame of a text box that draws one (#1630): a block's background,
+/// border and rounded corners, with its border and padding as the box's
+/// inner margins, so that the box grows with its text as Word sets it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BoxLook {
+    /// Its fill.
+    pub fill: Option<shapes::Rgba>,
+    /// Its outline, drawn inside the box's edges as Folio draws a border.
+    pub line: Option<shapes::Line>,
+    /// The radius of each corner in EMU: top-left, top-right,
+    /// bottom-right, bottom-left, fitted to the box as Folio's layout sets
+    /// it.
+    pub radii: [i64; 4],
+    /// Its inner margins in EMU: left, top, right, bottom.
+    pub insets: [i64; 4],
 }
 
 /// What an anchored drawing shows.
@@ -62,8 +83,9 @@ pub struct Anchored {
 pub enum Floated {
     /// A picture, at the drawing's size.
     Picture(Picture),
-    /// A text box of blocks, without a border, fill or inner margins,
-    /// which grows to fit them. Its paragraphs hold no anchored drawings.
+    /// A text box of blocks, without a border, fill or inner margins
+    /// unless its drawing's [`Anchored::look`] gives them, which grows to
+    /// fit them. Its paragraphs hold no anchored drawings.
     TextBox(Vec<Block>),
     /// A drawing as editable shapes (SPEC §9.4), its picture the fallback
     /// of applications that do not read Word's groups.
@@ -172,6 +194,9 @@ pub enum Wrap {
     /// Behind the text, which takes no notice of it (`wp:wrapNone` with
     /// `behindDoc`): a block's backdrop (SPEC §5.3).
     Behind,
+    /// In front of the text, which takes no notice of it (`wp:wrapNone`):
+    /// a rounded block's tab over the top of its text box (#1630).
+    Front,
 }
 
 /// The sides text takes beside a drawing wrapped square (`wrapText`).
@@ -302,7 +327,7 @@ pub fn write_anchor(
     match frame.wrap {
         Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
         Wrap::Square(text) => w.empty("wp:wrapSquare", &[("wrapText", text.as_str())]),
-        Wrap::Behind => w.empty("wp:wrapNone", &[]),
+        Wrap::Behind | Wrap::Front => w.empty("wp:wrapNone", &[]),
     }
     let id = id.to_string();
     w.empty(
@@ -428,6 +453,20 @@ pub fn write_text_box_graphic(
     height: i64,
     content: impl FnOnce(&mut XmlWriter),
 ) {
+    write_framed_text_box_graphic(w, width, height, None, content);
+}
+
+/// Writes a text box's `a:graphic` as [`write_text_box_graphic`] does,
+/// framed as `look` says where it gives a frame: filled, outlined inside
+/// its edges, its corners rounded, and its text inset by the frame's
+/// margins.
+pub fn write_framed_text_box_graphic(
+    w: &mut XmlWriter,
+    width: i64,
+    height: i64,
+    look: Option<&BoxLook>,
+    content: impl FnOnce(&mut XmlWriter),
+) {
     let cx = width.max(0).to_string();
     let cy = height.max(0).to_string();
     w.start("a:graphic", &[]);
@@ -439,29 +478,42 @@ pub fn write_text_box_graphic(
     w.empty("a:off", &[("x", "0"), ("y", "0")]);
     w.empty("a:ext", &[("cx", &cx), ("cy", &cy)]);
     w.end("a:xfrm");
-    w.start("a:prstGeom", &[("prst", "rect")]);
-    w.empty("a:avLst", &[]);
-    w.end("a:prstGeom");
-    w.empty("a:noFill", &[]);
-    w.start("a:ln", &[]);
-    w.empty("a:noFill", &[]);
-    w.end("a:ln");
+    match look {
+        Some(look) => {
+            let inset = look.line.as_ref().map_or(0, |l| l.width.max(0) / 2);
+            shapes::write_text_box_geometry(w, width, height, look.radii, inset);
+            shapes::write_fill(w, look.fill);
+            match &look.line {
+                Some(line) => shapes::write_plain_line(w, line),
+                None => shapes::write_no_line(w),
+            }
+        }
+        None => {
+            w.start("a:prstGeom", &[("prst", "rect")]);
+            w.empty("a:avLst", &[]);
+            w.end("a:prstGeom");
+            w.empty("a:noFill", &[]);
+            shapes::write_no_line(w);
+        }
+    }
     w.end("wps:spPr");
     w.start("wps:txbx", &[]);
     w.start("w:txbxContent", &[]);
     content(w);
     w.end("w:txbxContent");
     w.end("wps:txbx");
+    let [l, t, r, b] = look.map_or([0; 4], |look| look.insets.map(|v| v.max(0)));
+    let (l, t, r, b) = (l.to_string(), t.to_string(), r.to_string(), b.to_string());
     w.start(
         "wps:bodyPr",
         &[
             ("rot", "0"),
             ("vert", "horz"),
             ("wrap", "square"),
-            ("lIns", "0"),
-            ("tIns", "0"),
-            ("rIns", "0"),
-            ("bIns", "0"),
+            ("lIns", &l),
+            ("tIns", &t),
+            ("rIns", &r),
+            ("bIns", &b),
             ("anchor", "t"),
             ("anchorCtr", "0"),
         ],
@@ -644,7 +696,8 @@ pub(crate) fn write_anchored(
             w.start("mc:Choice", &[("Requires", "wps")]);
             w.start("w:drawing", &[]);
             write_anchor(w, &frame, id, |w| {
-                write_text_box_graphic(w, anchored.width, anchored.height, |w| {
+                let look = anchored.look.as_deref();
+                write_framed_text_box_graphic(w, anchored.width, anchored.height, look, |w| {
                     for block in blocks {
                         if written.is_ok() {
                             written = write_boxed_block(w, block, parts);
@@ -791,6 +844,7 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        caps: (font && look.caps).then_some(true),
         ..RunFormat::default()
     };
     for piece in &label.pieces {

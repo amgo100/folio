@@ -174,6 +174,14 @@ impl<'a> StyleRule<'a> {
     pub fn declarations(self) -> impl DoubleEndedIterator<Item = Declaration<'a>> {
         block_declarations(self.0)
     }
+
+    /// The tokens it sets for the subtree of what it matches (SPEC §5.1).
+    pub fn tokens(self) -> impl DoubleEndedIterator<Item = TokenDecl<'a>> {
+        self.0
+            .try_cast_first::<RuleBlock<'a>>()
+            .into_iter()
+            .flat_map(RuleBlock::tokens)
+    }
 }
 
 node! {
@@ -628,6 +636,12 @@ node! {
 impl<'a> RuleBlock<'a> {
     /// The declarations.
     pub fn declarations(self) -> impl DoubleEndedIterator<Item = Declaration<'a>> {
+        self.0.children().filter_map(SyntaxNode::cast)
+    }
+
+    /// The tokens it sets for the subtree of what its rule matches:
+    /// `$mode: $mode-solo;` (SPEC §5.1).
+    pub fn tokens(self) -> impl DoubleEndedIterator<Item = TokenDecl<'a>> {
         self.0.children().filter_map(SyntaxNode::cast)
     }
 }

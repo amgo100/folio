@@ -59,7 +59,8 @@ use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
 use super::inline::InlineBox;
 use super::master::{
-    BlockBox, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius, Rules, Sides, length, stroke,
+    BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius, Rules, Sides,
+    length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
@@ -107,13 +108,17 @@ pub(super) fn slots(
     width: Abs,
     count: usize,
     maths: &[TextMath],
+    pictures: &[Location],
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>) {
-    let (slots, widths, _) = slots_with(root, notes, props, width, count, maths, None);
+    let (slots, widths, _) = slots_with(root, notes, props, width, count, maths, pictures, None);
     (slots, widths)
 }
 
 /// The slots of [`slots`], with grids laid out by `measurer` where it is
-/// given, and the grids laid out.
+/// given, and the grids laid out. A block that `fit-content` sizes is as
+/// wide as `measurer` measures it, or as wide as it can be without one
+/// (D-1632-1).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn slots_with(
     root: &TextBlock,
     notes: &[TextBlock],
@@ -121,10 +126,12 @@ pub(super) fn slots_with(
     width: Abs,
     count: usize,
     maths: &[TextMath],
+    pictures: &[Location],
     measurer: Option<&mut Measurer<'_>>,
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>, Vec<GridLayout>) {
     struct Walk<'a, 'm, 'p> {
         props: &'a Properties,
+        pictures: &'a [Location],
         displays: HashMap<Location, usize>,
         slots: Vec<LineSlot>,
         widths: Vec<(usize, Abs)>,
@@ -167,7 +174,14 @@ pub(super) fn slots_with(
                         *slot = LineSlot { offset, width };
                     }
                 }
-                TextFlow::Block(b) => walk(b, &boxed.child(&b.style, w.props, b.span), w),
+                TextFlow::Block(b) => {
+                    let child = child_box(boxed, b, w.props, w.pictures, |b, available| {
+                        w.measurer
+                            .as_deref_mut()
+                            .map_or(available, |m| m.block_measures(b, available).max)
+                    });
+                    walk(b, &child, w);
+                }
             }
         }
     }
@@ -175,6 +189,7 @@ pub(super) fn slots_with(
         measurer,
         grids: Vec::new(),
         props,
+        pictures,
         displays: maths
             .iter()
             .enumerate()
@@ -198,6 +213,41 @@ pub(super) fn slots_with(
         walk(note, &note_box, &mut w);
     }
     (w.slots, w.widths, w.grids)
+}
+
+/// The box of `child`, a block inside the block whose box is `parent`: as
+/// wide as the parent's content, or as its `width` sizes it, placed by its
+/// `align` (SPEC §7.2, D-1632-1). The cells of a grid, margin notes and the
+/// blocks in `pictures`, whose `width` sizes what they show, take the
+/// parent's content width. `measure` gives a block's max-content width,
+/// with its padding and borders, in a width there is, for `fit-content`.
+pub(super) fn child_box(
+    parent: &BlockBox,
+    child: &TextBlock,
+    props: &Properties,
+    pictures: &[Location],
+    measure: impl FnOnce(&TextBlock, Abs) -> Abs,
+) -> Arc<BlockBox> {
+    match asked_width(child, props, pictures) {
+        Some(asked) => parent.fitted_child(&child.style, props, child.span, asked, |available| {
+            measure(child, available)
+        }),
+        None => parent.child(&child.style, props, child.span),
+    }
+}
+
+/// How `width` sizes the box of `block` ([`child_box`]): `None` for a
+/// block as wide as its parent's content.
+pub(super) fn asked_width(
+    block: &TextBlock,
+    props: &Properties,
+    pictures: &[Location],
+) -> Option<BlockWidth> {
+    match block.table {
+        Some(TableRole::Cell(_)) => None,
+        _ if block.margin => None,
+        _ => BlockWidth::of(&block.style, props).filter(|_| !pictures.contains(&block.location)),
+    }
 }
 
 /// A paragraph broken into lines, with what breaking it at another width
@@ -1222,6 +1272,7 @@ impl Flow {
             masters: &masters,
             anchored: EcoVec::new(),
             clears: Vec::new(),
+            sized: 0,
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -2364,6 +2415,11 @@ struct Builder<'a> {
     /// maths or a layout container with `wrap-clear: block`, `Some(false)`
     /// for one with `wrap-clear: none`, `None` for other blocks.
     clears: Vec<Option<bool>>,
+    /// How many of the blocks open ask for a width of their own (SPEC
+    /// §7.2, D-1632-1): their paragraphs are broken in the box the builder
+    /// gives them, which a layout container's child flow keeps as wide as
+    /// its region ([`Builder::child_box`]).
+    sized: usize,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -2931,6 +2987,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
+            sized: 0,
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -3091,6 +3148,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
+            sized: 0,
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -3181,6 +3239,8 @@ impl Builder<'_> {
         }
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
+        let sized = asked_width(block, self.props, &self.text.pictures).is_some();
+        self.sized += usize::from(sized);
         let clearing = block.element.namespace.is_none()
             && matches!(
                 block.element.name.as_str(),
@@ -3264,7 +3324,7 @@ impl Builder<'_> {
             match child {
                 TextFlow::Paragraph(i) => self.paragraph(*i),
                 TextFlow::Block(b) => {
-                    let child = boxed.child(&b.style, self.props, b.span);
+                    let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
                     if memoises {
                         self.segment(b, child);
@@ -3327,6 +3387,7 @@ impl Builder<'_> {
             });
         }
         self.stack.pop();
+        self.sized -= usize::from(sized);
         self.clears.pop();
         self.pending.push(Event::Close(boxed));
     }
@@ -3567,6 +3628,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
+            sized: 0,
         };
         match child {
             TextFlow::Block(b) => {
@@ -3724,6 +3786,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
+            sized: self.sized,
         };
         let content = self
             .shared
@@ -4055,6 +4118,75 @@ impl Builder<'_> {
             .fold(self.outer, |sum, i| sum + i.top + i.bottom)
     }
 
+    /// The box of `child`, a block inside the block whose box is `parent`,
+    /// as [`child_box`] makes it. A layout container lays its child flow
+    /// out in regions of widths the flow does not know, from blocks as
+    /// wide as the flow (SPEC §3.3), and a block that `extend` widens into
+    /// a margin column on the pages that have one widens the blocks inside
+    /// it (§7.1): in both, `width` sizes no block, which is as wide as its
+    /// parent's content, its paragraphs broken in it ([`Builder::sized`],
+    /// #1649).
+    fn child_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
+        let plain = || parent.child(&child.style, self.props, child.span);
+        let extended = self.stack.iter().any(|(b, _)| b.extend != Extend::None);
+        if self.columns || extended {
+            return plain();
+        }
+        let own = plain();
+        if own.extend != Extend::None {
+            return own;
+        }
+        child_box(parent, child, self.props, &self.text.pictures, |b, w| {
+            self.max_content(b, w)
+        })
+    }
+
+    /// The max-content width of `block`, with its padding and borders, in
+    /// a width `available` wide, which `fit-content` sizes it by (SPEC
+    /// §7.2, D-1632-1): measured as the lines query measures it, so that
+    /// its box is the one its paragraphs were broken in
+    /// ([`slots_with`]), the content that hidden content and space leave
+    /// out measured as the variant that shows it does (SPEC §6.3).
+    fn max_content(&self, block: &TextBlock, available: Abs) -> Abs {
+        let text = self.text;
+        let maths = self.sizes.maths;
+        let metrics = RefCell::new(FaceMetrics::new(self.fonts));
+        let paragraph = |i: usize| {
+            let paragraph = &text.paragraphs[i];
+            let mut input = input_with(paragraph, self.props, &mut metrics.borrow_mut());
+            input.objects = maths.metrics(&paragraph.objects);
+            super::paragraph_measures(paragraph, &input, self.cache)
+        };
+        let display = |location: Location| {
+            let i = text
+                .maths
+                .iter()
+                .position(|m| m.display && m.location == location)?;
+            Some(maths.display(i)?.math.width)
+        };
+        let mut measurer = Measurer {
+            props: self.props,
+            paragraph: &paragraph,
+            display: &display,
+            grids: HashMap::new(),
+            memo: Some((self.cache, &text.paragraphs[..], maths)),
+            containers: self.containers,
+            measured: HashMap::new(),
+            pictures: &text.pictures,
+        };
+        let spaces: HashMap<(Location, Option<Name>), &TextBlock> = text
+            .spaces
+            .iter()
+            .filter_map(|s| Some(((s.location, s.part.clone()), s.measure.as_ref()?)))
+            .collect();
+        if spaces.is_empty() {
+            measurer.block_measures(block, available).max
+        } else {
+            let shown = super::with_measured(block, &spaces);
+            measurer.block_measures(&shown, available).max
+        }
+    }
+
     /// The flow of `block` as a block `width` wide, built on its own to be
     /// measured and discarded (SPEC §6.3), with what `bare` leaves out of
     /// the box of `block` itself.
@@ -4096,6 +4228,7 @@ impl Builder<'_> {
             masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
+            sized: self.sized,
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         match bare {
@@ -4264,6 +4397,17 @@ impl Builder<'_> {
         if layout.lines.is_empty() {
             return None;
         }
+        // Inside a block that asks for a width, the box the builder gives
+        // the paragraph: the one it was broken in, but in a layout
+        // container's child flow, where it is broken again (D-1632-1).
+        let slot = match self.stack.last() {
+            Some((boxed, _)) if self.sized > 0 => {
+                let (offset, width) = boxed.content();
+                LineSlot { offset, width }
+            }
+            _ => self.slots[index],
+        };
+        let reslotted = slot.width != self.slots[index].width;
         let mut input = input_with(paragraph, self.props, &mut self.metrics);
         let style = paragraph_style(&paragraph.style, self.props);
         let mut objects: EcoVec<InlineObject> = EcoVec::new();
@@ -4302,9 +4446,14 @@ impl Builder<'_> {
         // The images of a cell's paragraph are sized in the cell's width,
         // which the sizing of images before shaping does not know (SPEC
         // §7.4).
-        let resized = self.in_cell && !hooked && objects.iter().any(|o| o.image.is_some());
+        // So are those of a paragraph in a block sized by `width`, which
+        // the sizing of images before breaking sees at its parent's width
+        // (D-1632-1).
+        let resized = (self.in_cell || reslotted || self.sized > 0)
+            && !hooked
+            && objects.iter().any(|o| o.image.is_some());
         if resized {
-            let width = self.slots[index].width;
+            let width = slot.width;
             objects = objects
                 .iter()
                 .map(|o| match &o.image {
@@ -4320,7 +4469,7 @@ impl Builder<'_> {
                 })
                 .collect();
         }
-        let layout = if !hooked && !resized {
+        let layout = if !hooked && !resized && !reslotted {
             layout
         } else {
             // Sized objects change the breaks the paragraph had without.
@@ -4329,7 +4478,7 @@ impl Builder<'_> {
                 &input,
                 &[LineSlot {
                     offset: Abs::zero(),
-                    width: self.slots[index].width,
+                    width: slot.width,
                 }],
                 None,
             )
@@ -4375,7 +4524,7 @@ impl Builder<'_> {
                 line_slots: EcoVec::new(),
                 shaped: paragraph.shaped.clone(),
                 layout,
-                slot: self.slots[index],
+                slot,
                 style,
                 metrics: input.segments,
                 leading: style.leading,

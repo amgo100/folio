@@ -24,7 +24,7 @@ use folio_syntax::SyntaxNode;
 
 use super::props::{GroupId, PropId, Properties};
 use super::rules::DeclValue;
-use super::value::{Sizes, coerce, compute_sized as compute_value};
+use super::value::{Sizes, TokenScope, coerce, compute_sized as compute_value};
 
 /// The computed value of a property.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -136,6 +136,8 @@ struct StyleData {
     /// The root font size, which `rem` lengths of the node's children are
     /// relative to (SPEC §4.4, D-1635-1).
     root: Abs,
+    /// The tokens set for the node's subtree (SPEC §5.1, D-1636-1).
+    scope: Option<Arc<TokenScope>>,
     hash: u64,
     layout_hash: u64,
     /// What layout derives from the style alone, made the first time it
@@ -144,7 +146,7 @@ struct StyleData {
 }
 
 impl ComputedStyle {
-    fn new(groups: Vec<Arc<PropertyGroup>>, root: Abs) -> Self {
+    fn new(groups: Vec<Arc<PropertyGroup>>, root: Abs, scope: Option<Arc<TokenScope>>) -> Self {
         let mut all = DefaultHasher::new();
         let mut layout = DefaultHasher::new();
         for group in &groups {
@@ -155,9 +157,14 @@ impl ComputedStyle {
         // is part of both hashes.
         root.hash(&mut all);
         root.hash(&mut layout);
+        // The tokens set for the subtree change what the templates of the
+        // nodes inside it draw.
+        scope.hash(&mut all);
+        scope.hash(&mut layout);
         Self(Arc::new(StyleData {
             groups,
             root,
+            scope,
             hash: all.finish(),
             layout_hash: layout.finish(),
             derived: OnceLock::new(),
@@ -218,6 +225,12 @@ impl ComputedStyle {
         self.0.root
     }
 
+    /// The tokens the rules around the node set for its subtree, by name,
+    /// with their values (SPEC §5.1, D-1636-1); `None` where none does.
+    pub fn tokens(&self) -> Option<&Arc<TokenScope>> {
+        self.0.scope.as_ref()
+    }
+
     /// A hash of every value, cheap to read.
     pub fn hash_value(&self) -> u64 {
         self.0.hash
@@ -250,6 +263,7 @@ impl PartialEq for ComputedStyle {
         self.ptr_eq(other)
             || (self.0.hash == other.0.hash
                 && self.0.root == other.0.root
+                && self.0.scope == other.0.scope
                 && self
                     .0
                     .groups
@@ -567,7 +581,7 @@ impl<'a> Styler<'a> {
             fresh: (Vec::new(), Vec::new()),
             groups: HashSet::new(),
             styles: HashSet::new(),
-            initial: ComputedStyle::new(Vec::new(), Abs::pt(11.0)),
+            initial: ComputedStyle::new(Vec::new(), Abs::pt(11.0), None),
             root: None,
             rooting: false,
             initial_size: Abs::pt(11.0),
@@ -608,7 +622,7 @@ impl<'a> Styler<'a> {
                 this.group(PropertyGroup::new(props, group, values))
             })
             .collect();
-        this.initial = this.style(groups, size);
+        this.initial = this.style(groups, size, None);
         lock(&this.interned).prepared = Some(Arc::new(Prepared {
             initial: this.initial.clone(),
             initial_size: this.initial_size,
@@ -643,8 +657,13 @@ impl<'a> Styler<'a> {
         group
     }
 
-    fn style(&mut self, groups: Vec<Arc<PropertyGroup>>, root: Abs) -> ComputedStyle {
-        let style = ComputedStyle::new(groups, root);
+    fn style(
+        &mut self,
+        groups: Vec<Arc<PropertyGroup>>,
+        root: Abs,
+        scope: Option<Arc<TokenScope>>,
+    ) -> ComputedStyle {
+        let style = ComputedStyle::new(groups, root, scope);
         if let Some(shared) = self.styles.get(&style) {
             return shared.clone();
         }
@@ -756,7 +775,7 @@ impl<'a> Styler<'a> {
         if !changed {
             return style.clone();
         }
-        self.style(groups, style.root_size())
+        self.style(groups, style.root_size(), style.0.scope.clone())
     }
 
     /// Makes the nodes computed next roots of `rem` lengths, whatever
@@ -780,6 +799,19 @@ impl<'a> Styler<'a> {
         &mut self,
         parent: Option<&ComputedStyle>,
         decls: impl IntoIterator<Item = (PropId, &'d DeclValue)>,
+    ) -> ComputedStyle {
+        let scope = parent.and_then(|p| p.0.scope.clone());
+        self.compute_in(parent, decls, scope)
+    }
+
+    /// [`Self::compute`] for a node whose subtree has the tokens `scope`
+    /// set, rather than its parent's (D-1636-1). The declarations' values
+    /// are those at the node already.
+    pub(super) fn compute_in<'d>(
+        &mut self,
+        parent: Option<&ComputedStyle>,
+        decls: impl IntoIterator<Item = (PropId, &'d DeclValue)>,
+        scope: Option<Arc<TokenScope>>,
     ) -> ComputedStyle {
         let props = self.props;
         // Each property's winning declaration, with its rank.
@@ -903,6 +935,7 @@ impl<'a> Styler<'a> {
             groups.push(self.group(PropertyGroup::new(props, group, values)));
         }
         if base.root_size() == root
+            && base.0.scope == scope
             && groups
                 .iter()
                 .zip(base.groups())
@@ -910,7 +943,7 @@ impl<'a> Styler<'a> {
         {
             return base;
         }
-        self.style(groups, root)
+        self.style(groups, root, scope)
     }
 
     /// Sets the root size of the styles computed without a parent, such
