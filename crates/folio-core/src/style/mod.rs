@@ -90,7 +90,7 @@ pub use self::state::{
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
-    LabelSource, OfficeClass, Piece, Template, UNREAD_LABEL,
+    LabelSource, LabelText, OfficeClass, Piece, Template, UNREAD_LABEL,
 };
 pub(crate) use self::tree::master_view;
 pub use self::tree::{

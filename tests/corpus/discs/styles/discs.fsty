@@ -1,0 +1,27 @@
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; justify: true; hyphenate: true; }
+heading { font-size: 13pt; space-before: 8pt; space-after: 5pt; keep-with-next: true; }
+
+$accent: #1f5fa8;
+
+// Each step a disc of its number beside its text; the number is read as
+// text too, at the start of the step, for a screen reader.
+step { space-before: 4pt; space-after: 4pt; numbering: "1"; }
+heading[level=1] { counter-reset: step; }
+render step {
+  body: row(
+    align-start(shape(circle((0, 0), 0.75), class: "disc", label: counter())),
+    space(4pt),
+    stack(strong("Step " counter() ". ") slot()),
+  );
+}
+step shape.disc { fill: $accent; stroke: 0.8pt $accent; }
+step shape.disc label { label-side: center; color: #ffffff; font-weight: bold; font-size: 8pt; }
+step.yours shape.disc { fill: none; }
+step.yours shape.disc label { color: $accent; }
+// The teacher's hint, left out of the worksheet with its space and its
+// number, so the steps after it are numbered as in the answers.
+step.hint { display: hidden; }
+@variant answers {
+  step.hint { display: block; }
+}
