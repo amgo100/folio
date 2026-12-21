@@ -326,9 +326,8 @@ impl Properties {
 /// feature, for a warning that the declaration has no effect (SPEC §7.9).
 /// Its initial value, and the placements of floats that layout makes
 /// (`here`, `top`, `bottom`, `page`), ask for nothing, nor does
-/// `marker-position: inside`, which is where the text stage sets every
-/// marker. Each entry goes with the work that reads the property: hanging
-/// markers with layout, and the others with pages and running elements
+/// `marker-position`, which layout reads (SPEC §4.5). Each entry goes with
+/// the work that reads the property: pages and running elements
 /// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
 /// and text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
@@ -342,22 +341,21 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     }
     // A column break moves a layout container's child flow to its next
     // region; in the page's own flow it falls where it would (SPEC §13.2).
-    if property.name.name.as_str() == "break-before" {
+    if matches!(
+        property.name.name.as_str(),
+        "break-before" | "marker-position"
+    ) {
         return None;
     }
     if let Some(value) = value
         && (*value == property.initial
             || (property.name.name.as_str() == "placement"
                 && matches!(value, Value::Keyword(k)
-                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page" | "wrap")))
-            || (property.name.name.as_str() == "marker-position"
-                && matches!(value, Value::Keyword(k) if k.as_str() == "inside")))
+                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page" | "wrap"))))
     {
         return None;
     }
     Some(match property.name.name.as_str() {
-        // Markers are set inside the first line until layout hangs them.
-        "marker-position" => "hanging markers",
         // SPEC §7.6, §7.7: margin floats and text wrap.
         "placement" => "floats in the margin",
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
@@ -814,7 +812,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // `inside` sets the marker in the first line; `hanging 8mm` hangs it
-    // before the text (not laid out yet).
+    // in a gutter before the text, `hanging` in one of 1.5em.
     prop(
         "marker-position",
         any_of([
