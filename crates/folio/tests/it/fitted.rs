@@ -435,3 +435,36 @@ fn a_grid_in_a_sized_block_in_a_column_moves_with_it() {
         );
     }
 }
+
+#[test]
+fn a_grid_in_a_sized_block_in_a_block_widened_to_the_left_moves_with_it() {
+    // Where the card's background starts, and how far into it the grid's
+    // text starts.
+    let card_and_grid = |extend: &str| {
+        let style = format!(
+            "page {{ margin-column: inner, width 30mm, gap 5mm; }}\n\
+             .wide {{ extend: {extend}; }}\n\
+             card {{ width: 60%; align: center; background: #eeeeee; }}\n"
+        );
+        let world = world(
+            &style,
+            "#section(class: \"wide\")[\n#card[\n#grid[\n| Mass | Speed |\n| 2 kg | 3 m/s |\n]\n]\n]\n",
+        );
+        let page = first_page(&world);
+        let mut boxes = Vec::new();
+        shapes(&page.fragment, Point::zero(), &mut boxes);
+        let mut found = Vec::new();
+        runs(&page.fragment, Point::zero(), &mut found);
+        let first = found
+            .iter()
+            .map(|&(x, _)| x)
+            .fold(Abs::pt(f64::MAX), Abs::min);
+        (boxes[0].0, first - boxes[0].0)
+    };
+    let (body_x, body_in) = card_and_grid("none");
+    let (wide_x, wide_in) = card_and_grid("inner");
+    // Centred in the width widened to the left, with its grid in the same
+    // place inside it.
+    assert!(wide_x < body_x, "{wide_x:?} {body_x:?}");
+    assert!(close(wide_in, body_in), "{wide_in:?} {body_in:?}");
+}

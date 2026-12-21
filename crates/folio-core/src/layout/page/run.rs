@@ -145,9 +145,9 @@ pub(in crate::layout) struct Placing {
     dx: Abs,
     /// How much wider it is.
     dw: Abs,
-    /// How much of `dx` comes from placing blocks that `width` sizes
-    /// again, which moves what the flow placed in them, such as a grid's
-    /// cells, with them.
+    /// How far the innermost block open that `width` sizes moved from
+    /// where the flow put it, if any: what the flow placed in it, such as
+    /// a grid's cells, moves with it.
     fitted: Abs,
     /// Whether a block open takes in the margin column.
     pub(in crate::layout) extended: bool,
@@ -174,12 +174,16 @@ impl Placing {
         covers: impl FnOnce(&BlockBox) -> bool,
     ) -> (Arc<BlockBox>, Self) {
         let mut placed = block.moved(self.dx, self.dw);
-        let fitted = self.fitted + (placed.x - (block.x + self.dx));
         let mut extended = self.extended;
         if !extended && covers(block) {
             placed = reach.widen(&placed);
             extended = true;
         }
+        let fitted = if block.fit.is_some() {
+            placed.x - block.x
+        } else {
+            self.fitted
+        };
         let inside = Self {
             dx: placed.x - block.x,
             dw: placed.width - block.width,
@@ -199,8 +203,8 @@ impl Placing {
         self.dx
     }
 
-    /// How much further right than in the flow the blocks that `width`
-    /// sizes, placed again, move the content.
+    /// How much further right than in the flow the innermost block that
+    /// `width` sizes stands, placed again.
     pub(in crate::layout) fn fitted(self) -> Abs {
         self.fitted
     }
