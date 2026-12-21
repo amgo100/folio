@@ -1648,8 +1648,8 @@ impl<'a> Values<'a> {
             .map_err(|m| EvalError::new(span, m).into())
     }
 
-    /// A call of a page-furniture function qualified with its component's
-    /// namespace (SPEC §3.2), as the call of its name with the argument
+    /// A call of a page-furniture function or a face (D-1641-1) qualified
+    /// with its component's namespace (SPEC §3.2), as the call of its name with the argument
     /// that records the namespace ([`crate::component::furniture_namespace`]),
     /// or `None` when `target` is no component's namespace, or the
     /// component declares no such function but has an element of that name.
@@ -1690,7 +1690,9 @@ impl<'a> Values<'a> {
             }
             let names: Vec<String> = components
                 .iter()
-                .filter(|c| !c.declarations.furniture.is_empty())
+                .filter(|c| {
+                    !c.declarations.furniture.is_empty() || !c.declarations.faces.is_empty()
+                })
                 .map(|c| c.manifest.namespace().to_string())
                 .collect();
             let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1711,6 +1713,7 @@ impl<'a> Values<'a> {
             .furniture
             .iter()
             .map(|f| f.name.as_str())
+            .chain(component.declarations.faces.iter().map(|f| f.name.as_str()))
             .collect();
         if !declared.contains(&function) && component.element(function).is_some() {
             return Ok(None);
@@ -1719,8 +1722,13 @@ impl<'a> Values<'a> {
             let mut error = EvalError::new(
                 field.span(),
                 eco_format!(
-                    "component `{}` declares no page-furniture function `{function}`",
-                    component.name()
+                    "component `{}` declares no page-furniture function{} `{function}`",
+                    component.name(),
+                    if component.declarations.faces.is_empty() {
+                        ""
+                    } else {
+                        " or face"
+                    }
                 ),
             );
             error = match crate::project::suggest(function, &declared) {

@@ -1,0 +1,16 @@
+version = 1
+
+[[component]]
+name = "@ahs/theme"
+version = "1.0.0"
+hash = "sha256:0b782f332a51650249ab9ed39743c1653749aede2a10ab409983d41906e4c8bf"
+
+[bindings.elements]
+"countdown" = "timer"
+"timer" = "timer"
+"timer-after" = "timer"
+"timer-arc" = "timer"
+"timer-face" = "timer"
+"timer-figures" = "timer"
+"timer-panel" = "timer"
+"timer-track" = "timer"

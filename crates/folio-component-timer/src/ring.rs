@@ -1,21 +1,22 @@
-//! The slide timer (SPEC §13.4, #1641): `#timer(6min)`, a ring that
-//! empties round the time left.
+//! The slide timer (SPEC §13.4, #1641): `#timer(6min)`, a panel with a
+//! drawing of the time left.
 //!
 //! A timer is a countdown ([`crate::Countdown`]) with another look. Its
-//! fallback is a panel holding a drawing, the ring, and below the panel
-//! the line `after` says what comes next in, all elements of their own
-//! that stylesheets address (`timer-arc`). The ring's generator ([`draw`])
-//! draws what every state shows, each part marked with its states, so that
-//! layout keeps room for all of them; the live runtime draws the ring
-//! again for each view, with the arc and the figures at the time left.
+//! fallback is a panel holding its face, a drawing, and below the panel the
+//! line `after` says what comes next in, all elements of their own in the
+//! timer's states, that stylesheets address (`timer-after:expired`). The
+//! face's generator ([`draw`]) draws a ring that empties round the
+//! figures; a stylesheet may have a package draw it another way
+//! (`timer-face { face: house.ring(); }`, D-1641-1). The live runtime draws
+//! the face again for each view, at the time left.
 
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, ContentKind, ElementKind, ElementSchema, Event, FallbackElement, FallbackPiece,
-    FieldDecl, FieldType, Geometry, Graphic, GraphicItem, Instance, LocaleString, Name, Primitive,
-    RuntimeBehaviour, RuntimeSignature, StateBlob, StaticFallback, Target, Value, View,
+    FieldDecl, FieldType, Geometry, Graphic, GraphicItem, Instance, LocaleString, Moment, Name,
+    Primitive, RuntimeBehaviour, RuntimeSignature, StateBlob, StaticFallback, Target, Value, View,
     published_value,
 };
 
@@ -23,37 +24,29 @@ use crate::{Fields, duration, fields, init, name, running, signature};
 
 /// The timer element.
 pub const TIMER: &str = "timer";
-/// The panel its fallback holds, with the ring.
+/// The panel its fallback holds, with the face.
 pub const PANEL: &str = "timer-panel";
-/// The drawing in the panel: the ring, the figures and the words.
-pub const RING: &str = "timer-ring";
+/// The drawing in the panel.
+pub const FACE: &str = "timer-face";
 /// The whole ring behind the arc.
 pub const TRACK: &str = "timer-track";
 /// The arc of the time left.
 pub const ARC: &str = "timer-arc";
-/// The figures inside the ring, and the words in their place at the end
-/// (a label of class `up`).
+/// The figures inside the ring.
 pub const FIGURES: &str = "timer-figures";
-/// The line of the whole time, *of 6 min*.
-pub const TOTAL: &str = "timer-total";
-/// The line of the state: *Last minute*, *Paused*, *Pens down*.
-pub const STATE: &str = "timer-state";
 /// The line below the panel that says what comes after.
 pub const AFTER: &str = "timer-after";
 
 /// The elements a timer is made of, each in the timer's states with it.
-pub const PARTS: &[&str] = &[PANEL, RING, TRACK, ARC, FIGURES, TOTAL, STATE, AFTER];
+pub const PARTS: &[&str] = &[PANEL, FACE, TRACK, ARC, FIGURES, AFTER];
 
 /// How often a running timer asks for a tick: 20 pictures a second, a step
 /// of the arc's end that the eye cannot see.
 pub const TICK: Duration = Duration::from_millis(50);
 
 /// The radius of the ring's line, in the drawing's units, of which the
-/// stylesheet's width of the ring holds two radii.
+/// stylesheet's width of the face holds two radii.
 const RADIUS: f64 = 52.0;
-/// The heights of the lines of words below the ring's centre.
-const TOTAL_AT: f64 = -66.0;
-const STATE_AT: f64 = -79.5;
 
 /// The states in which there is time left.
 const COUNTING: [&str; 4] = ["waiting", "running", "paused", "warning"];
@@ -62,32 +55,27 @@ const COUNTING: [&str; 4] = ["waiting", "running", "paused", "warning"];
 pub(crate) fn schemas() -> impl Iterator<Item = ElementSchema> {
     let mut timer = ElementSchema::new(name(TIMER), ElementKind::Block);
     timer.fields = fields(Value::Duration(60.0.into()));
-    timer.fields.extend([
-        // What it says at the end: *Pens down* in the document's language
-        // for `auto`, nothing for `none`.
-        FieldDecl::with_default(name("done"), FieldType::Any, Value::Auto),
-        FieldDecl::with_default(name("after"), FieldType::Content, Value::None),
-    ]);
+    timer.fields.push(FieldDecl::with_default(
+        name("after"),
+        FieldType::Content,
+        Value::None,
+    ));
     timer.positional = EcoVec::from([name("duration")]);
     timer.body = Body::Content(ContentKind::Blocks);
-
-    let mut ring = ElementSchema::new(name(RING), ElementKind::Block);
-    ring.fields = std::iter::once(FieldDecl::required(name("duration"), FieldType::Duration))
-        .chain(
-            ["total", "warning", "paused", "up", "done", "alt"]
-                .map(|field| FieldDecl::with_default(name(field), FieldType::Str, Value::None)),
-        )
-        .collect();
-    ring.body = Body::Content(ContentKind::Blocks);
 
     let block = |element: &str| {
         let mut schema = ElementSchema::new(name(element), ElementKind::Block);
         schema.body = Body::Content(ContentKind::Blocks);
         schema
     };
-    [timer, block(PANEL), ring]
+    let mut face = block(FACE);
+    face.fields = EcoVec::from([
+        FieldDecl::required(name("duration"), FieldType::Duration),
+        FieldDecl::with_default(name("alt"), FieldType::Str, Value::None),
+    ]);
+    [timer, block(PANEL), face]
         .into_iter()
-        .chain([TRACK, ARC, FIGURES, TOTAL, STATE, AFTER].map(block))
+        .chain([TRACK, ARC, FIGURES, AFTER].map(block))
 }
 
 /// The component's words for its timers.
@@ -95,12 +83,6 @@ pub(crate) fn words() -> impl Iterator<Item = LocaleString> {
     [
         ("insert-timer", "Timer", "Minutnik"),
         ("timer-name", "Timer:", "Minutnik:"),
-        ("timer-of", "of", "z"),
-        ("timer-last-minute", "Last minute", "Ostatnia minuta"),
-        ("timer-last", "Last", "Ostatnie"),
-        ("timer-paused", "Paused", "Pauza"),
-        ("timer-up", "Time’s up", "Koniec czasu"),
-        ("timer-done", "Pens down", "Odłóżcie długopisy"),
     ]
     .into_iter()
     .flat_map(|(key, en, pl)| {
@@ -114,7 +96,7 @@ pub(crate) fn words() -> impl Iterator<Item = LocaleString> {
 /// A timer's behaviour (SPEC §13.4): a countdown's, warning from its
 /// `warn-at` on where that is less than its duration.
 #[derive(Debug, Default, Copy, Clone)]
-pub struct RingTimer;
+pub struct SlideTimer;
 
 /// The fields of a timer: a timer no longer than its warning gives none.
 fn timer(fields: &Instance) -> Fields {
@@ -123,46 +105,23 @@ fn timer(fields: &Instance) -> Fields {
     f
 }
 
-impl RuntimeBehaviour for RingTimer {
+impl RuntimeBehaviour for SlideTimer {
     fn signature(&self, fields: &Instance) -> RuntimeSignature {
         signature(fields)
     }
 
     fn fallback(&self, fields: &Instance, _: Target) -> StaticFallback {
-        let word = |key: &str| FallbackPiece::Locale(name(key));
-        let text = |text: EcoString| FallbackPiece::Text(text);
-        let whole = amount(duration(fields));
-        let mut ring = FallbackElement::new(name(RING))
-            .field(name("duration"), Value::Duration(duration(fields).into()))
-            .text(
-                name("total"),
-                [word("timer-of"), text(eco_format!(" {whole}"))],
-            )
-            .text(name("paused"), [word("timer-paused")])
-            .text(name("up"), [word("timer-up")])
+        let whole = duration(fields);
+        let face = FallbackElement::new(name(FACE))
+            .field(name("duration"), Value::Duration(whole.into()))
             .text(
                 name("alt"),
-                [word("timer-name"), text(eco_format!(" {whole}"))],
-            );
-        ring = match timer(fields).warn_at {
-            Some(left) if left == Duration::from_secs(60) => {
-                ring.text(name("warning"), [word("timer-last-minute")])
-            }
-            Some(left) => ring.text(
-                name("warning"),
                 [
-                    word("timer-last"),
-                    text(eco_format!(" {}", amount(left.as_secs_f64()))),
+                    FallbackPiece::Locale(name("timer-name")),
+                    FallbackPiece::Text(eco_format!(" {}", amount(whole))),
                 ],
-            ),
-            None => ring,
-        };
-        ring = match fields.field("done") {
-            Some(Value::Auto) => ring.text(name("done"), [word("timer-done")]),
-            Some(Value::None) => ring,
-            _ => ring.text(name("done"), [FallbackPiece::Field(name("done"))]),
-        };
-        let panel = FallbackElement::new(name(PANEL)).body([FallbackPiece::Element(ring)]);
+            );
+        let panel = FallbackElement::new(name(PANEL)).body([FallbackPiece::Element(face)]);
         // Left out where the timer has no `after`.
         let after = FallbackElement::new(name(AFTER)).body([FallbackPiece::Field(name("after"))]);
         StaticFallback::new([panel, after].map(FallbackPiece::Element))
@@ -184,6 +143,10 @@ impl RuntimeBehaviour for RingTimer {
         timer(fields).view(state)
     }
 
+    fn schedule(&self, fields: &Instance) -> EcoVec<Moment> {
+        timer(fields).schedule()
+    }
+
     /// The time left, as the figures show it, for the accessible mirror.
     fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
         let left = match published_value(values, "remaining") {
@@ -194,10 +157,10 @@ impl RuntimeBehaviour for RingTimer {
     }
 }
 
-/// The ring's drawing for a view of its timer, or as the timer starts: the
-/// track, the arc of the time left, clockwise from the top, the figures or
-/// *Time's up* inside it, and the lines of words below it. Every view gives
-/// the same items; the core shows those of the view's states.
+/// The face's drawing for a view of its timer, or as the timer starts: the
+/// track, the arc of the time left, clockwise from the top, and the figures
+/// inside it. Every view gives the same items; the core shows those of the
+/// view's states.
 pub(crate) fn draw(instance: &Instance, view: Option<&View>) -> Graphic {
     let whole = duration(instance);
     let left = match view.and_then(|view| published_value(&view.values, "remaining")) {
@@ -205,14 +168,6 @@ pub(crate) fn draw(instance: &Instance, view: Option<&View>) -> Graphic {
         _ => whole,
     };
     let share = if whole > 0.0 { left / whole } else { 1.0 };
-    let states = |states: &[&str]| states.iter().map(|s| name(s)).collect::<Vec<_>>();
-    let word = |field: &str| match instance.field(field) {
-        Some(Value::Str(text)) if !text.trim().is_empty() => Some(text.clone()),
-        _ => None,
-    };
-    let label = |element: &str, y: f64, text: EcoString| {
-        GraphicItem::new(Primitive::Label { at: (0.0, y), text }).wrapped(name(element))
-    };
     let mut graphic = Graphic::new();
     graphic.push(
         GraphicItem::new(Primitive::Shape {
@@ -227,28 +182,15 @@ pub(crate) fn draw(instance: &Instance, view: Option<&View>) -> Graphic {
             smooth: true,
         })
         .wrapped(name(ARC))
-        .in_states(states(&COUNTING)),
+        .in_states(COUNTING.map(name)),
     );
-    graphic.push(label(FIGURES, 0.0, figures(left)).in_states(states(&COUNTING)));
-    if let Some(up) = word("up") {
-        graphic.push(
-            label(FIGURES, 0.0, up)
-                .class("up")
-                .in_states([name("expired")]),
-        );
-    }
-    if let Some(total) = word("total") {
-        graphic.push(label(TOTAL, TOTAL_AT, total));
-    }
-    for (field, state) in [
-        ("warning", "warning"),
-        ("paused", "paused"),
-        ("done", "expired"),
-    ] {
-        if let Some(text) = word(field) {
-            graphic.push(label(STATE, STATE_AT, text).in_states([name(state)]));
-        }
-    }
+    graphic.push(
+        GraphicItem::new(Primitive::Label {
+            at: (0.0, 0.0),
+            text: figures(left),
+        })
+        .wrapped(name(FIGURES)),
+    );
     graphic
 }
 

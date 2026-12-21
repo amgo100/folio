@@ -475,8 +475,9 @@ fn run_font(
 /// What a generated drawing of a dynamic element draws for a view (SPEC
 /// §10.5), from the start of its baseline: its generator called with the
 /// view, each primitive where it then stands, shown in the view's states
-/// only and in its style in them (`style`), and each label with its text
-/// then, in the font, size and paint of the text layout set. `None` where
+/// only and in its style in them (`style`), and each label that is text
+/// alone ([`label_text`]) with its text then, in the font, size and paint
+/// of the text layout set. `None` where
 /// the build's layout has no such drawing, or the generator draws other
 /// primitives than those laid out: it is then left as laid out.
 fn drawn_for(
@@ -522,6 +523,8 @@ fn drawn_for(
         return None;
     }
     let fonts = crate::fonts::fonts(db, project);
+    let styled = crate::pipeline::step_styled(db, build)?;
+    let props = &styled.properties;
     let mut labels = HashMap::new();
     for item in &drawing.items {
         let Some(label) = &item.label else {
@@ -544,11 +547,18 @@ fn drawn_for(
             let lang = segment.2.clone().unwrap_or_else(Lang::english);
             Some(shape(&font, text, segment.0, segment.1, &lang))
         };
-        if let Some(changed) = relabelled(set, &paragraph.text, &text.plain_text(), &shape) {
+        let (_, format) = language(
+            db,
+            project,
+            props,
+            find_styled(&styled.root, item.location),
+        );
+        if let Some(text) = label_text(text, &format)
+            && let Some(changed) = relabelled(set, &paragraph.text, &text, &shape)
+        {
             labels.insert(label.paragraph, changed);
         }
     }
-    let props = &crate::pipeline::step_styled(db, build)?.properties;
     Some(crate::layout::redraw(
         drawing,
         resolved,
@@ -569,6 +579,27 @@ fn drawn_for(
         },
         &labels,
     ))
+}
+
+/// The text of a label that is text alone: what it writes and the numbers
+/// a script shows in it, in the number format of its text. `None` for a
+/// label that holds anything else, which stays as laid out: an element may
+/// be content for other variants or one a stylesheet hides, which only the
+/// build's own stages leave out (SPEC §6.4), and a quotation mark is set
+/// by its neighbours.
+fn label_text(body: &crate::eval::Content, format: &folio_math::NumberFormat) -> Option<EcoString> {
+    let mut out = EcoString::new();
+    for node in body.nodes() {
+        match node {
+            Node::Text { text, .. } => out.push_str(text),
+            Node::Space(_) => out.push(' '),
+            Node::Element(element) => {
+                out.push_str(&crate::locale::number_text(&crate::eval::script_number(element)?, format));
+            }
+            _ => return None,
+        }
+    }
+    Some(out.trim().into())
 }
 
 /// A laid-out label with `new` in place of its text `old` ([`retext`]), its
@@ -657,9 +688,7 @@ fn texts(
         .components()
         .find(|c| Some(&c.manifest.namespace()) == element.name.namespace.as_ref())?
         .runtime(element.name.name.as_str())?;
-    let manifest_lang = project.manifest(db).project.lang.v.clone();
-    let language = manifest_lang.language();
-    let default_lang = Lang::new(manifest_lang.as_str()).unwrap_or_else(Lang::english);
+    let words = project.manifest(db).project.lang.v.language();
     // The number format of the element's text, from its computed style.
     let styled = crate::pipeline::step_styled(db, build)?;
     let props = &styled.properties;
@@ -667,11 +696,7 @@ fn texts(
     let value = |name: &str| {
         node.and_then(|node| node.style.value(props, crate::style::builtin(props, name)))
     };
-    let lang = match value("lang") {
-        Some(folio_component::Value::Str(tag)) => Lang::new(tag).unwrap_or(default_lang),
-        _ => default_lang,
-    };
-    let format = crate::locale::number_format(&lang, value("decimal-marker"));
+    let (lang, format) = language(db, project, props, node);
     let defaults = View::defaults(&behaviour.signature(&site.fields));
     let old = behaviour.text(&site.fields, &defaults.values)?;
     let new = behaviour.text(&site.fields, &view.values)?;
@@ -679,11 +704,32 @@ fn texts(
         node.and_then(|node| crate::variants::select::keyword_of(&node.style, props, property))
     };
     Some((
-        plain_pieces(&old, element, &language, &format, &keyword, db, project),
-        plain_pieces(&new, element, &language, &format, &keyword, db, project),
+        plain_pieces(&old, element, &words, &format, &keyword, db, project),
+        plain_pieces(&new, element, &words, &format, &keyword, db, project),
         crate::text::case_of(value("text-transform")),
         lang,
     ))
+}
+
+/// The language of a styled node's text, the project's where the node has
+/// none, and the number format of that text.
+fn language(
+    db: &dyn Db,
+    project: crate::db::Project,
+    props: &crate::style::Properties,
+    node: Option<&StyledNode>,
+) -> (Lang, folio_math::NumberFormat) {
+    let value =
+        |name: &str| node.and_then(|n| n.style.value(props, crate::style::builtin(props, name)));
+    let lang = match value("lang") {
+        Some(folio_component::Value::Str(tag)) => Lang::new(tag),
+        _ => None,
+    };
+    let lang = lang
+        .or_else(|| Lang::new(project.manifest(db).project.lang.v.as_str()))
+        .unwrap_or_else(Lang::english);
+    let format = crate::locale::number_format(&lang, value("decimal-marker"));
+    (lang, format)
 }
 
 /// The styled node of the element at `location`.

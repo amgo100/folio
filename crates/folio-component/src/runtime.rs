@@ -140,6 +140,18 @@ pub trait RuntimeBehaviour: Send + Sync + Debug {
         let _ = state;
         View::defaults(&self.signature(fields))
     }
+
+    /// The states the element passes through, each once, with what it
+    /// shows as it enters each and when (SPEC §10.5): first those it enters
+    /// by itself once it has started, in order, then those it enters by an
+    /// event alone. A face draws each of them when the element is laid out,
+    /// so that its box holds them all, and PowerPoint plays the first by
+    /// time. The default is none, for an element whose states follow no
+    /// clock.
+    fn schedule(&self, fields: &Instance) -> EcoVec<Moment> {
+        let _ = fields;
+        EcoVec::new()
+    }
 }
 
 /// The state of a dynamic element in a live presentation (SPEC §10.5):
@@ -349,6 +361,33 @@ pub enum Control {
     Pause,
     /// The slide was resumed.
     Resume,
+}
+
+/// A state that a dynamic element passes through ([`RuntimeBehaviour::schedule`]).
+///
+/// It is `#[non_exhaustive]`: build one with [`Moment::new`] or
+/// [`Moment::unscheduled`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Moment {
+    /// How long after it starts the element enters the state, when nothing
+    /// interrupts it; `None` for a state it enters by an event alone, such
+    /// as waiting or paused.
+    pub at: Option<Duration>,
+    /// What it shows and publishes as it enters the state.
+    pub view: View,
+}
+
+impl Moment {
+    /// A state entered `at` after the element starts.
+    pub fn new(at: Duration, view: View) -> Self {
+        Self { at: Some(at), view }
+    }
+
+    /// A state entered by an event alone.
+    pub fn unscheduled(view: View) -> Self {
+        Self { at: None, view }
+    }
 }
 
 /// What a dynamic element publishes in its current state (SPEC §10.5):

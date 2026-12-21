@@ -841,7 +841,9 @@ impl Walk<'_> {
             .map(|(key, value)| (key.clone(), value))
             .chain(computed)
             .filter(|(key, value)| {
-                !matches!(key.as_str(), "body" | "class") && **value != eval::Value::None
+                !matches!(key.as_str(), "body" | "class")
+                    && !eval::is_own_field(key)
+                    && **value != eval::Value::None
             })
             .map(|(key, value)| {
                 let mut left = self.budget.get();

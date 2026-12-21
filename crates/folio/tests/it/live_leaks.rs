@@ -200,3 +200,81 @@ fn samples_that_set_every_input_leak_nothing() {
         }
     }
 }
+
+#[test]
+fn what_a_face_writes_for_another_variant_is_not_sent() {
+    // The theme draws the timer (SPEC §10.5), and in the state for when
+    // the time is up it writes a line that only the answers show.
+    let manifest = MANIFEST.replace(
+        "[variants.lesson]",
+        "[components]\ntimer = {}\n\"@school/theme\" = { path = \"theme\" }\n\n[variants.lesson]",
+    );
+    let mut world = World::new(&manifest).unwrap();
+    let package = "[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\n\
+                   folio-component = \"1\"\nedition = \"2027\"\nstyle = \"theme.fsty\"\n\n\
+                   [faces.words]\nfunction = \"words\"\n";
+    world
+        .set_file("theme/folio-package.toml", package.as_bytes().to_vec())
+        .unwrap();
+    for (path, text) in [
+        (
+            "theme/lib.fol",
+            format!(
+                "#let words(t) = label((0, 0))[#if t.state == \"expired\" [Up \
+                 #in-variant(\"answers\")[{ANSWER}]] else [Work]]\n"
+            ),
+        ),
+        (
+            "theme/theme.fsty",
+            "timer.timer-face { face: words(); }\n".into(),
+        ),
+        ("deck.fsty", STYLE.into()),
+        (
+            "main.fol",
+            "#slide[\n#timer(2min, start: on-step(1))\n]\n".into(),
+        ),
+    ] {
+        world.set_source(path, &text).unwrap();
+    }
+    assert_eq!(live_leaks(&world, "lesson"), []);
+    assert_eq!(live_leaks(&world, "answers"), []);
+    let up = |variant: &str| {
+        let variant = Name::new(variant).unwrap();
+        let slide = folio::live::slide(&world, Some(&variant), 0)
+            .unwrap()
+            .unwrap();
+        let dynamics = folio::live::Dynamics::new(&world, Some(&variant), |_| {
+            Ok(Some(slide.clone().into()))
+        })
+        .unwrap();
+        let timer = &dynamics.elements()[0];
+        let over = timer.behaviour().get().schedule(timer.fields());
+        let over = over.iter().find(|m| m.view.is("expired"));
+        let page = dynamics
+            .paint(&world, &slide.at(1).pages[0], 0, 1, |_| {
+                over.map(|m| m.view.clone())
+            })
+            .unwrap()
+            .unwrap();
+        text(&page.fragment)
+    };
+    assert_eq!(up("lesson").trim(), "Up");
+    assert!(up("answers").contains("The ball lands"));
+}
+
+/// The text a page shows.
+fn text(fragment: &folio_component::Fragment) -> String {
+    use folio_component::FragmentItem;
+    let mut out = String::new();
+    for (_, item) in fragment.items.iter() {
+        match item {
+            FragmentItem::Group(inner) => out.push_str(&text(inner)),
+            FragmentItem::Text(run) => {
+                out.push_str(&run.text);
+                out.push(' ');
+            }
+            _ => {}
+        }
+    }
+    out
+}

@@ -110,10 +110,12 @@ mod decl;
 mod element;
 mod error;
 mod generate;
+pub use self::generate::is_own_field;
 pub(crate) use self::generate::{
     DRAWN_FROM, DrawInputs, DrawKey, Drawn, HELD_BACK, SHOWN_IN, Shown, drawing, drawing_at_once,
     drawn_from, instance_children, is_wrapper, plain, state_names,
 };
+mod face;
 mod graphic;
 mod grid;
 mod library;
@@ -125,6 +127,7 @@ pub(crate) use self::motion::{MotionKey, Sampled, drawings, sampled_motion};
 pub(crate) mod ops;
 mod runtime;
 
+pub(crate) use self::face::SUBJECT;
 pub(crate) use self::live::{
     CHECK, MAX_CHECKS, PARTIAL, RENDERING, is_check, is_grid, live_body_at, region_params,
     rendering_shown,

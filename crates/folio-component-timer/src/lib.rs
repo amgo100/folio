@@ -1,6 +1,7 @@
 //! The timer component of Folio (SPEC §13.4): `#countdown`, a dynamic
 //! element (§10.5) that counts down on a live slide, and `#timer`, the
-//! same as a ring that empties round the time left ([`ring`]).
+//! same with a drawing of the time left ([`ring`]), which a package may
+//! draw another way (`face`).
 //!
 //! The countdown has a static half: its schema, its signature (the states
 //! `waiting`, `running`, `paused`, `warning` and `expired`, the published
@@ -24,9 +25,9 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Control, Declarations,
     ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, GeneratorDecl, Graphic,
-    GraphicCx, InsertCall, InsertEntry, Instance, LocaleString, Name, PointerKind, PublishedValue,
-    RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StateDecl,
-    StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
+    GraphicCx, InsertCall, InsertEntry, Instance, LocaleString, Moment, Name, PointerKind,
+    PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob,
+    StateDecl, StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -78,7 +79,7 @@ impl Component for Timer {
             RuntimeDecl::new(name(COUNTDOWN)),
             RuntimeDecl::new(name(ring::TIMER)),
         ]);
-        declarations.generators = EcoVec::from([GeneratorDecl::new(name(ring::RING)).to_scale()]);
+        declarations.generators = EcoVec::from([GeneratorDecl::new(name(ring::FACE)).to_scale()]);
         // The states of its signature, which stylesheets address as
         // pseudo-classes (`countdown:warning`, SPEC §3.2, §13.4). A timer's
         // parts are in its states with it (`timer-arc:warning`).
@@ -116,7 +117,7 @@ impl Component for Timer {
     fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
         match element {
             COUNTDOWN => Some(&Countdown),
-            ring::TIMER => Some(&ring::RingTimer),
+            ring::TIMER => Some(&ring::SlideTimer),
             _ => None,
         }
     }
@@ -127,7 +128,7 @@ impl Component for Timer {
         instance: &Instance,
         cx: &mut dyn GraphicCx,
     ) -> Option<Graphic> {
-        (element == ring::RING).then(|| ring::draw(instance, cx.view()))
+        (element == ring::FACE).then(|| ring::draw(instance, cx.view()))
     }
 }
 
@@ -329,6 +330,10 @@ impl RuntimeBehaviour for Countdown {
         Fields::of(fields).view(state)
     }
 
+    fn schedule(&self, fields: &Instance) -> EcoVec<Moment> {
+        Fields::of(fields).schedule()
+    }
+
     /// The time left: the clock shows `remaining` (SPEC §13.4).
     fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
         let remaining = match published_value(values, "remaining") {
@@ -438,6 +443,45 @@ impl Fields {
         if next != phase {
             next.write(state);
         }
+    }
+
+    /// The states it passes through: running, warning with `warn-at` left
+    /// and expired by its clock, and waiting and paused by events alone. A
+    /// pause is shown at the start, since it may come at any time.
+    fn schedule(&self) -> EcoVec<Moment> {
+        let at = |elapsed: Duration, phase: Phase| {
+            let mut state = StateBlob::new();
+            phase.write(&mut state);
+            Moment::new(elapsed, self.view(&state))
+        };
+        let running = |elapsed| {
+            at(
+                elapsed,
+                Phase::Running {
+                    elapsed,
+                    last: None,
+                },
+            )
+        };
+        let warning = self
+            .warn_at
+            .map(|left| self.duration.saturating_sub(left))
+            .filter(|elapsed| *elapsed < self.duration);
+        let unscheduled = |phase: Phase| Moment::unscheduled(at(Duration::ZERO, phase).view);
+        // It is running from the start unless its warning starts with it,
+        // and expires at once where it has no time.
+        (!self.duration.is_zero() && warning != Some(Duration::ZERO))
+            .then(|| running(Duration::ZERO))
+            .into_iter()
+            .chain(warning.map(running))
+            .chain([
+                at(self.duration, Phase::Expired),
+                unscheduled(Phase::Waiting),
+                unscheduled(Phase::Paused {
+                    elapsed: Duration::ZERO,
+                }),
+            ])
+            .collect()
     }
 
     /// What it shows and publishes in a state.

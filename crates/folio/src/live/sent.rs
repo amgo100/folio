@@ -11,11 +11,13 @@
 //!   draws the final state's items, styled as layout styled them, with
 //!   only where primitives stand changed (SPEC §10.3), so the times
 //!   sampled stand for all of them;
-//! - each step's page painted for the views of its dynamic elements in
-//!   the state they start in ([`super::Dynamics::paint`], the `views`
-//!   message's binary page), and what the accessible mirror says of them:
-//!   their accessible names, the options of a choice, units and the
-//!   values they publish as text;
+//! - each step's page painted for the views of its dynamic elements
+//!   ([`super::Dynamics::paint`], the `views` message's binary page), in
+//!   the state they start in and in each state of their schedule
+//!   ([`folio_component::RuntimeBehaviour::schedule`]), whose drawing a
+//!   face makes, and what the accessible mirror says of them: their
+//!   accessible names, the options of a choice, units and the values they
+//!   publish as text;
 //! - the presenter view's `notes` message ([`super::outline`]): each
 //!   slide's title and speaker notes and the deck sections' headings.
 //!
@@ -112,9 +114,9 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
             }
         }
     }
-    // The dynamic elements, painted for the views they start with: each
-    // step's page painted for the elements it shows, together, as
-    // `Dynamics::paint` paints it.
+    // The dynamic elements, painted for the views they start with and for
+    // each state of their schedules: each step's page painted for the
+    // elements it shows, together, as `Dynamics::paint` paints it.
     let host = folio_core::db::component_host(db, build.project(db)).as_ref();
     let mut views = Vec::new();
     for site in folio_core::runtime::sites(db, build) {
@@ -141,14 +143,21 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
             sent.strings
                 .extend(value.unit.iter().map(|u| u.to_string()));
         }
-        let view = behaviour.view(&site.fields, &behaviour.init(&site.fields));
-        sent.strings
-            .extend(view.values.iter().filter_map(|(_, value)| text(value)));
-        views.push((site, view));
+        let mut shows = vec![behaviour.view(&site.fields, &behaviour.init(&site.fields))];
+        for moment in behaviour.schedule(&site.fields) {
+            if !shows.contains(&moment.view) {
+                shows.push(moment.view);
+            }
+        }
+        for view in &shows {
+            sent.strings
+                .extend(view.values.iter().filter_map(|(_, value)| text(value)));
+        }
+        views.push((site, shows));
     }
     for (index, slide) in laid.iter().enumerate() {
         let Some(slide) = slide else { continue };
-        let on: Vec<&(folio_core::runtime::Site, folio_component::View)> = views
+        let on: Vec<&(folio_core::runtime::Site, Vec<folio_component::View>)> = views
             .iter()
             .filter(|(site, _)| site.slide == index)
             .collect();
@@ -165,17 +174,26 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
                 .iter()
                 .filter(|(site, _)| folio_core::runtime::area(&first.fragment, site).is_some())
                 .collect();
+            // The elements' states are independent, so painting the first
+            // of each, the second of each and so on paints them all.
+            let states = shown.iter().map(|(_, views)| views.len()).max();
             for page in &layout.pages {
-                let mut painted: Option<Fragment> = None;
-                for (site, view) in &shown {
-                    let base = painted.as_ref().unwrap_or(&page.fragment);
-                    if let Some(next) = folio_core::runtime::paint(db, build, base, site, view) {
-                        painted = Some(next);
+                for state in 0..states.unwrap_or(0) {
+                    let mut painted: Option<Fragment> = None;
+                    for (site, views) in &shown {
+                        let Some(view) = views.get(state) else {
+                            continue;
+                        };
+                        let base = painted.as_ref().unwrap_or(&page.fragment);
+                        if let Some(next) = folio_core::runtime::paint(db, build, base, site, view)
+                        {
+                            painted = Some(next);
+                        }
                     }
-                }
-                if let Some(painted) = painted {
-                    sent.boxes
-                        .push((painted, "a slide painted for its dynamic elements"));
+                    if let Some(painted) = painted {
+                        sent.boxes
+                            .push((painted, "a slide painted for its dynamic elements"));
+                    }
                 }
             }
         }

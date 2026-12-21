@@ -43,6 +43,9 @@
 //! type = "int"
 //! function = "count-words"
 //!
+//! [faces.ring]                 # see `package_faces`
+//! function = "ring"
+//!
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
 //!
@@ -123,6 +126,9 @@ pub struct PackageManifest {
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
+    /// `[faces.<name>]`: the drawings of dynamic elements that a
+    /// stylesheet's `face` chooses (SPEC §10.5, D-1641-1).
+    pub faces: Vec<super::PackageFace>,
     /// `[mappings.<element>]`: the Office targets it maps its elements to
     /// itself and what they fall back to elsewhere.
     pub mappings: Vec<super::PackageMapping>,
@@ -208,6 +214,7 @@ impl PackageManifest {
                 "templates",
                 "computed",
                 "furniture",
+                "faces",
                 "mappings",
                 "studio",
             ],
@@ -281,6 +288,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
             .map(|table| super::package_furniture::read_furniture(&mut cx, &table))
             .unwrap_or_default();
+        let faces = root
+            .get("faces")
+            .and_then(|v| v.table(&mut cx, "`[faces]`".into()))
+            .map(|table| super::package_faces::read_faces(&mut cx, &table))
+            .unwrap_or_default();
         let mappings = root
             .get("mappings")
             .and_then(|v| v.table(&mut cx, "`[mappings]`".into()))
@@ -304,6 +316,7 @@ impl PackageManifest {
             manifest.templates = templates;
             manifest.computed = computed;
             manifest.furniture = furniture;
+            manifest.faces = faces;
             manifest.mappings = mappings;
             manifest.studio = studio;
             manifest
@@ -383,6 +396,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         templates: Vec::new(),
         computed: Vec::new(),
         furniture: Vec::new(),
+        faces: Vec::new(),
         mappings: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })

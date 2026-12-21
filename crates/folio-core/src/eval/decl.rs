@@ -1171,26 +1171,30 @@ pub(crate) fn call_package_function(
 ) -> Result<Value, Diagnostic> {
     call_package_function_with(db, project, entry, function, EcoVec::from([arg]))
 }
-
-/// [`call_package_function`] with the positional arguments `values`.
-pub(crate) fn call_package_function_with(
-    db: &dyn Db,
-    project: Project,
-    entry: &ProjectPath,
-    function: &str,
-    values: EcoVec<Value>,
-) -> Result<Value, Diagnostic> {
+/// Why a package's function gave no value.
+fn stopped(stop: &super::error::Stop, what: &str) -> Diagnostic {
     use super::error::Stop;
-    use super::{Arg, Args, Func, Mode};
-
     let detached = |message: EcoString| Diagnostic::error(Span::detached(), message);
-    let stopped = |stop: &Stop, what: &str| match stop {
+    match stop {
         Stop::Error(error) => (**error).clone().into(),
         Stop::NeedsVariant => detached(eco_format!(
             "{what} reads `variant` or `version`, which a package's lints and aggregates cannot"
         )),
         Stop::Reported => detached(eco_format!("{what} cannot be evaluated")),
-    };
+    }
+}
+
+/// The function `function` of a package's entry file, or why there is
+/// none.
+pub(super) fn package_closure(
+    db: &dyn Db,
+    project: Project,
+    entry: &ProjectPath,
+    function: &str,
+) -> Result<super::Closure, Diagnostic> {
+    use super::{Func, Mode};
+
+    let detached = |message: EcoString| Diagnostic::error(Span::detached(), message);
     let Some(file) = source_file(db, project, entry.clone()) else {
         return Err(detached(eco_format!("`{}` is missing", entry.as_str())));
     };
@@ -1202,24 +1206,33 @@ pub(crate) fn call_package_function_with(
         Ok(module) => module,
         Err(stop) => return Err(stopped(stop, "the package's entry file")),
     };
-    let closure = match module.scope().get(function) {
-        Some(Value::Func(Func::Closure(closure))) => closure.clone(),
-        Some(other) => {
-            return Err(detached(eco_format!(
-                "`{function}` in `{}` is {}, not a function",
-                entry.as_str(),
-                other.type_name()
-            ))
-            .with_hint("bind the function with `#let`, such as `#let check(it) = ..`"));
-        }
-        None => {
-            return Err(detached(eco_format!(
-                "`{}` defines no function `{function}`",
-                entry.as_str()
-            ))
-            .with_hint("define it at the top level of the package's entry file with `#let`"));
-        }
-    };
+    match module.scope().get(function) {
+        Some(Value::Func(Func::Closure(closure))) => Ok(closure.clone()),
+        Some(other) => Err(detached(eco_format!(
+            "`{function}` in `{}` is {}, not a function",
+            entry.as_str(),
+            other.type_name()
+        ))
+        .with_hint("bind the function with `#let`, such as `#let check(it) = ..`")),
+        None => Err(detached(eco_format!(
+            "`{}` defines no function `{function}`",
+            entry.as_str()
+        ))
+        .with_hint("define it at the top level of the package's entry file with `#let`")),
+    }
+}
+
+/// [`call_package_function`] with the positional arguments `values`.
+pub(crate) fn call_package_function_with(
+    db: &dyn Db,
+    project: Project,
+    entry: &ProjectPath,
+    function: &str,
+    values: EcoVec<Value>,
+) -> Result<Value, Diagnostic> {
+    use super::{Arg, Args, Mode};
+
+    let closure = package_closure(db, project, entry, function)?;
     let span = Span::detached();
     let args = Args::new(
         span,

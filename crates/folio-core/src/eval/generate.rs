@@ -79,6 +79,10 @@ pub(crate) struct DrawInputs {
     /// language whose case mappings set them, of the instance first, then
     /// of each child, in which text is measured.
     pub cases: EcoVec<(folio_text::Case, Option<folio_text::Lang>)>,
+    /// The face a stylesheet's `face` draws the instance with, where it is
+    /// the drawing of a dynamic element (SPEC §10.5): the package's
+    /// namespace and the face's name.
+    pub face: Option<(Name, Name)>,
 }
 
 /// What [`drawing`] keys on.
@@ -196,6 +200,15 @@ pub(crate) const SHOWN_IN: &str = "shown-in";
 /// the view it was drawn for. The core's own, as [`DRAWN_FROM`] is.
 pub(crate) const HELD_BACK: &str = "held-back";
 
+/// Whether a field is one the core gives elements for its own use, which no
+/// schema declares and no markup writes.
+pub fn is_own_field(name: &str) -> bool {
+    matches!(
+        name,
+        DRAWN_FROM | START_STATES | SHOWN_IN | HELD_BACK | super::face::SUBJECT
+    )
+}
+
 /// The names a field of the core's own lists.
 pub(crate) fn state_names(element: &Element, field: &str) -> EcoVec<EcoString> {
     match element.fields.get(field) {
@@ -262,6 +275,9 @@ impl Vm<'_> {
         let Some(namespace) = element.name.namespace.clone() else {
             return Ok(None);
         };
+        if let Some(face) = &inputs.face {
+            return self.face(element, face, shown);
+        }
         let span = element.span;
         let all = children(element, &namespace);
         // The children the view holds: those some variant shows, each by

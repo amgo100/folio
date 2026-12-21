@@ -277,23 +277,27 @@ impl Vm<'_> {
         let name = folio_component::QualifiedName::qualified(namespace, made.element.clone());
         let args = Args::new(span, args.into_iter().collect());
         let mut content = self.instantiate(&name, args, span)?;
-        // It starts in the states its dynamic element starts in.
-        let states = component_host(self.db, self.project)
-            .as_ref()
+        // It starts in the states its dynamic element starts in, and a
+        // drawing is given what a face reads (SPEC §10.5).
+        let host = component_host(self.db, self.project).as_ref();
+        let behaviour = host
             .and_then(|host| {
                 host.components()
                     .find(|c| Some(&c.manifest.namespace()) == owner.name.namespace.as_ref())
             })
-            .and_then(|c| c.runtime(owner.name.name.as_str()))
-            .map(|behaviour| {
-                let fields = flat(owner);
-                behaviour.view(&fields, &behaviour.init(&fields)).states
-            })
-            .unwrap_or_default();
-        if let Some(element) = content.last_element_mut() {
+            .and_then(|c| c.runtime(owner.name.name.as_str()));
+        if let (Some(behaviour), Some(element)) = (behaviour, content.last_element_mut()) {
+            let fields = flat(owner);
+            let start = behaviour.view(&fields, &behaviour.init(&fields));
             element
                 .fields
-                .insert(START_STATES.into(), state_list(&states));
+                .insert(START_STATES.into(), state_list(&start.states));
+            if host.is_some_and(|host| host.generates(&element.name)) {
+                element.fields.insert(
+                    super::face::SUBJECT.into(),
+                    super::face::subject(owner, &start, &behaviour.schedule(&fields)),
+                );
+            }
         }
         Ok(content)
     }

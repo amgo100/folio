@@ -174,6 +174,12 @@ fn check_instance(
         return;
     };
     check_views(&signature, &trace, &mut |m| fail(report, m));
+    match catch_unwind(AssertUnwindSafe(|| {
+        check_schedule(first, &signature, fields)
+    })) {
+        Ok(found) => found.into_iter().for_each(|m| fail(report, m)),
+        Err(_) => fail(report, "its schedule panics".into()),
+    }
     let drawings = catch_unwind(AssertUnwindSafe(|| {
         let mut found = Vec::new();
         check_drawings(
@@ -185,6 +191,76 @@ fn check_instance(
         Ok(found) => found.into_iter().for_each(|m| fail(report, m)),
         Err(_) => fail(report, "drawing one of its views panics".into()),
     }
+}
+
+/// The states an element says it passes through
+/// ([`RuntimeBehaviour::schedule`]) are its signature's, each once and in
+/// the order it enters them, and an element that is started and left alone
+/// is in each once its time has come.
+fn check_schedule(
+    behaviour: &dyn RuntimeBehaviour,
+    signature: &RuntimeSignature,
+    fields: &Instance,
+) -> Vec<EcoString> {
+    let mut found = Vec::new();
+    let schedule = behaviour.schedule(fields);
+    if schedule != behaviour.schedule(fields) {
+        found.push("its schedule differs from one call to the next".into());
+    }
+    for (i, moment) in schedule.iter().enumerate() {
+        let states = &moment.view.states;
+        if let Some(state) = states.iter().find(|s| !signature.states.contains(s)) {
+            found.push(eco_format!(
+                "its schedule names the state `{state}`, which its signature does not declare"
+            ));
+        }
+        if schedule[..i].iter().any(|m| m.view.states == *states) {
+            found.push(eco_format!(
+                "its schedule gives the states {states:?} twice"
+            ));
+        }
+        if let (Some(at), Some(before)) = (moment.at, i.checked_sub(1).map(|i| schedule[i].at))
+            && before.is_none_or(|before| before > at)
+        {
+            found.push(eco_format!(
+                "its schedule gives the states {states:?} out of the order it enters them in"
+            ));
+        }
+    }
+    // Started, then ticked at the times of the schedule, a little after
+    // each, as its ticks may lag.
+    let mut state = behaviour.init(fields);
+    behaviour.on_event(fields, &mut state, &Event::Triggered(Trigger::Presenter));
+    let mut now = SessionTime::ZERO;
+    behaviour.on_event(fields, &mut state, &Event::Tick(now));
+    for (i, moment) in schedule.iter().enumerate() {
+        let Some(at) = moment.at else {
+            break;
+        };
+        let lag = Duration::from_millis(1);
+        // A state shorter than the lag is passed by.
+        if schedule
+            .get(i + 1)
+            .and_then(|next| next.at)
+            .is_some_and(|next| next <= at + lag)
+        {
+            continue;
+        }
+        now = SessionTime::from_micros((at + lag).as_micros() as u64);
+        behaviour.on_event(fields, &mut state, &Event::Tick(now));
+        // An element that counts its first tick from its start is as much
+        // ahead of the clock, and may have entered the next state.
+        let shown = behaviour.view(fields, &state).states;
+        let next = schedule.get(i + 1).filter(|next| next.at.is_some());
+        if shown != moment.view.states && next.is_none_or(|next| shown != next.view.states) {
+            found.push(eco_format!(
+                "its schedule has it in the states {:?} {at:?} after it starts, but it is in \
+                 {shown:?}",
+                moment.view.states
+            ));
+        }
+    }
+    found
 }
 
 /// What a graphic generator draws for the dynamic element, itself or an

@@ -1266,6 +1266,12 @@ fn read_package(
         .iter()
         .map(|f| folio_component::FurnitureDecl::new(f.name.v.clone()))
         .collect();
+    // Its faces (D-1641-1).
+    declarations.faces = manifest
+        .faces
+        .iter()
+        .map(|f| folio_component::FaceDecl::new(f.name.v.clone()))
+        .collect();
     // Its computed fields (#1562).
     declarations.computed_fields =
         computed::declarations(db, name, &manifest, &declarations.elements)?;
