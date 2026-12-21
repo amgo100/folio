@@ -228,8 +228,10 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 /// into the text, in the order of the note's flow, but for those of its
 /// tables, whose cells are lines of bands (SPEC §7.4).
 pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
-    text.notes
-        .iter()
+    let mut notes: Vec<&TextBlock> = text.notes.iter().collect();
+    margin_blocks(&text.root, &mut notes);
+    notes
+        .into_iter()
         .map(|note| {
             let mut out = Vec::new();
             flow_paragraphs(note, &mut out);
@@ -238,13 +240,25 @@ pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
         .collect()
 }
 
+/// Adds to `out` the blocks in `block` that stand in the margin beside its
+/// flow (SPEC §7.6).
+fn margin_blocks<'a>(block: &'a TextBlock, out: &mut Vec<&'a TextBlock>) {
+    for child in &block.children {
+        match child {
+            TextFlow::Block(b) if b.margin => out.push(b),
+            TextFlow::Block(b) => margin_blocks(b, out),
+            TextFlow::Paragraph(_) => {}
+        }
+    }
+}
+
 /// The paragraphs of `block` in the order of its flow, but for those of
 /// its tables.
 fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
     for child in &block.children {
         match child {
             TextFlow::Paragraph(i) => out.push(*i),
-            TextFlow::Block(b) if b.table.is_none() => flow_paragraphs(b, out),
+            TextFlow::Block(b) if b.table.is_none() && !b.margin => flow_paragraphs(b, out),
             TextFlow::Block(_) => {}
         }
     }
@@ -268,6 +282,11 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
             walk(note, &mut out);
         }
     }
+    let mut blocks = Vec::new();
+    margin_blocks(&text.root, &mut blocks);
+    for block in blocks {
+        walk(block, &mut out);
+    }
     out
 }
 
@@ -277,7 +296,7 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
 /// floats and tables keep the body's width, as their blocks do.
 pub(super) fn extended_paragraphs(text: &Text, props: &Properties) -> HashSet<usize> {
     fn walk(block: &TextBlock, props: &Properties, extended: bool, out: &mut HashSet<usize>) {
-        if block.float {
+        if block.float || block.margin {
             return;
         }
         let extended = extended
