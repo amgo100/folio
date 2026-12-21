@@ -329,3 +329,15 @@ doc { citation-style: "apa"; }
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `citations.citation-style` | The name of a bundled citation style: `"ieee"`, `"apa"`, `"chicago-author-date"` … Read on `doc` | `"ieee"` | yes | yes |
+
+## Units
+
+The units component writes quantities and units (see [Markup](markup.md#quantities-and-units)). Its one property chooses how a unit's negative powers are written, so that one source can give papers in both forms.
+
+```
+@variant gcse { doc { unit-form: solidus; } }
+```
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `units.unit-form` | How a unit with negative powers is written: `power` (`m s⁻²`, `J kg⁻¹ K⁻¹`, `s⁻¹`) or `solidus` (`m/s²`, `J/(kg K)`, `1/s`), several factors after the slash in parentheses | `power` | yes | yes |
