@@ -1411,9 +1411,7 @@ fn corner_cells_follow_a_whole_grids_ratio_radius() {
 /// of the baseline grid tall, taller than their cells (#1668).
 #[test]
 fn corner_cells_follow_a_snapped_grids_ratio_radius() {
-    assert_corner_cell_follows_grid(
-        "page { baseline-grid: 17pt; }\ngrid { grid-snap: rows; }\n",
-    );
+    assert_corner_cell_follows_grid("page { baseline-grid: 17pt; }\ngrid { grid-snap: rows; }\n");
 }
 
 /// Checks that the top-left cell of a wide grid with `border-radius: 50%`,
