@@ -795,6 +795,7 @@ pub(super) fn hyphen_glyphs(
     let SegmentKind::Text {
         font: Some(font),
         features,
+        case,
     } = &segment.kind
     else {
         return None;
@@ -806,6 +807,7 @@ pub(super) fn hyphen_glyphs(
             kind: SegmentKind::Text {
                 font: Some(font.clone()),
                 features: features.clone(),
+                case: *case,
             },
             lang: segment.lang.clone(),
             hyphenate: false,
