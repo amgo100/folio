@@ -77,13 +77,16 @@ pub fn call_plain(pieces: &[folio_component::TextPiece]) -> ecow::EcoVec<folio_m
 /// component in use declares writes it (D-1584-1), or alone, as `num`
 /// does: what a dynamic element shows on a live slide (SPEC §10.5). Where
 /// no component declares `qty`, or it refuses the unit, the unit's text
-/// follows the number as written.
+/// follows the number as written. `keyword` gives the computed keyword of
+/// a component property by its qualified name, which chooses the answer's
+/// form as Select chooses a formula's (SPEC §8.4, D-1647-1).
 pub fn plain_quantity(
     db: &dyn Db,
     project: Project,
     value: f64,
     unit: Option<&str>,
     format: &folio_math::NumberFormat,
+    keyword: &dyn Fn(&str) -> Option<ecow::EcoString>,
 ) -> Option<ecow::EcoString> {
     use folio_component::{Decimal, MathArg, MathArgs, Measured, Name, QualifiedName, TextPiece};
     let number = if value.fract() == 0.0 && value.abs() < 1e15 {
@@ -113,7 +116,15 @@ pub fn plain_quantity(
                 components_cx(db, project),
             )?
             .ok()?;
-        output.plain
+        let namespace = resolved.component.manifest.namespace();
+        let form = output.forms.iter().find(|form| {
+            keyword(&format!("{namespace}.{}", form.property)).as_deref()
+                == Some(form.value.as_str())
+        });
+        match form {
+            Some(form) => form.output.plain.clone(),
+            None => output.plain,
+        }
     });
     let pieces = match from_component {
         Some(pieces) => pieces,

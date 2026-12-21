@@ -587,6 +587,13 @@ impl Select<'_> {
             );
             edits.parts.insert(NUMBERS.into(), None);
         }
+        // A formula's calls are set in the forms its style chooses: a unit
+        // with a solidus where `units.unit-form` is `solidus` (D-1647-1).
+        if let Some(formula) = call_forms(element, fields.as_ref(), node, self.props) {
+            fields
+                .get_or_insert_with(|| element.fields.clone())
+                .insert("tree".into(), Value::Math(formula));
+        }
         let Some(fields) = fields else {
             return Out::Same;
         };
@@ -1070,6 +1077,64 @@ fn text_content(text: EcoString) -> Content {
 /// as its body.
 fn placeholder(element: &Element, text: EcoString) -> Element {
     replaced(element, text_content(text))
+}
+
+/// The formula of a `math` element with each call that has other forms
+/// ([`folio_math::MathCall::forms`]) set in the form the element's
+/// computed style chooses: the form whose keyword property has its value,
+/// else the call's own (D-1647-1). `fields` are the element's fields as
+/// Select changed them, if it did. `None` for an element that is no
+/// formula, or one without such calls.
+fn call_forms(
+    element: &Element,
+    fields: Option<&crate::eval::Dict>,
+    node: &StyledNode,
+    props: &Properties,
+) -> Option<folio_math::Formula> {
+    if element.name.namespace.is_some() || element.name.name.as_str() != "math" {
+        return None;
+    }
+    let tree = match fields {
+        Some(fields) => fields.get("tree"),
+        None => element.field("tree"),
+    };
+    let Some(Value::Math(formula)) = tree else {
+        return None;
+    };
+    if !formula.has_forms() {
+        return None;
+    }
+    let mut values: HashMap<EcoString, Option<EcoString>> = HashMap::new();
+    let mut value_of = |property: &EcoString| -> Option<EcoString> {
+        values
+            .entry(property.clone())
+            .or_insert_with(|| keyword_of(&node.style, props, property))
+            .clone()
+    };
+    Some(formula.with_forms(|call| {
+        call.forms
+            .iter()
+            .position(|form| value_of(&form.property).as_ref() == Some(&form.value))
+    }))
+}
+
+/// The computed keyword of the component property `property`, qualified
+/// (`units.unit-form`), in `style`: the value that chooses a maths call's
+/// form (SPEC §8.4, D-1647-1).
+pub(crate) fn keyword_of(
+    style: &crate::style::ComputedStyle,
+    props: &Properties,
+    property: &str,
+) -> Option<EcoString> {
+    let (namespace, name) = property.split_once('.')?;
+    let name = QualifiedName {
+        namespace: Some(Name::new(namespace)?),
+        name: Name::new(name)?,
+    };
+    match style.value(props, props.find(&name)?)? {
+        folio_component::Value::Keyword(keyword) => Some(keyword.as_str().into()),
+        _ => None,
+    }
 }
 
 /// The field of a `math` element that holds a `script-number` element for

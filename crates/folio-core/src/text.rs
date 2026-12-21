@@ -403,6 +403,8 @@ pub struct TextBox {
     pub span: Span,
     /// The element instance.
     pub location: Location,
+    /// The element's name, which an Office file's shape of the box takes.
+    pub element: QualifiedName,
     /// The element's computed style, which its background, borders,
     /// padding and `box-decoration-break` are read from.
     pub style: ComputedStyle,
@@ -2227,6 +2229,7 @@ impl Collector<'_> {
                 range: start..out.text.len(),
                 span: element.span,
                 location: within,
+                element: element.name.clone(),
                 style: node.style.clone(),
             });
         }
@@ -2688,8 +2691,16 @@ impl Collector<'_> {
             style.value(self.props, builtin_id!("decimal-marker")),
         );
         let language = self.project.manifest(self.db).project.lang.v.language();
-        let mut texts =
-            crate::runtime::renderings(self.db, self.project, element, &language, &format)?;
+        let props = self.props;
+        let keyword = |property: &str| crate::variants::select::keyword_of(style, props, property);
+        let mut texts = crate::runtime::renderings(
+            self.db,
+            self.project,
+            element,
+            &language,
+            &format,
+            &keyword,
+        )?;
         if texts.is_empty() {
             return None;
         }
