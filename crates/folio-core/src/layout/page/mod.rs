@@ -4195,6 +4195,7 @@ mod tests {
             padding: Default::default(),
             border: Default::default(),
             background: None,
+            radius: Default::default(),
             keep_with_next: false,
             keep_together: false,
             breakable: true,
