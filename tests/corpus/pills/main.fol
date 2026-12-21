@@ -1,3 +1,5 @@
+#doc(title: [Inline boxes], subject: "Year 12 physics")
+
 #element pill() {
   kind: inline
   body: inline
