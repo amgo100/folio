@@ -1108,17 +1108,7 @@ fn call_forms(
     let mut value_of = |property: &EcoString| -> Option<EcoString> {
         values
             .entry(property.clone())
-            .or_insert_with(|| {
-                let (namespace, name) = property.split_once('.')?;
-                let name = QualifiedName {
-                    namespace: Some(Name::new(namespace)?),
-                    name: Name::new(name)?,
-                };
-                match node.style.value(props, props.find(&name)?)? {
-                    folio_component::Value::Keyword(keyword) => Some(keyword.as_str().into()),
-                    _ => None,
-                }
-            })
+            .or_insert_with(|| keyword_of(&node.style, props, property))
             .clone()
     };
     Some(formula.with_forms(|call| {
@@ -1126,6 +1116,25 @@ fn call_forms(
             .iter()
             .position(|form| value_of(&form.property).as_ref() == Some(&form.value))
     }))
+}
+
+/// The computed keyword of the component property `property`, qualified
+/// (`units.unit-form`), in `style`: the value that chooses a maths call's
+/// form (SPEC §8.4, D-1647-1).
+pub(crate) fn keyword_of(
+    style: &crate::style::ComputedStyle,
+    props: &Properties,
+    property: &str,
+) -> Option<EcoString> {
+    let (namespace, name) = property.split_once('.')?;
+    let name = QualifiedName {
+        namespace: Some(Name::new(namespace)?),
+        name: Name::new(name)?,
+    };
+    match style.value(props, props.find(&name)?)? {
+        folio_component::Value::Keyword(keyword) => Some(keyword.as_str().into()),
+        _ => None,
+    }
 }
 
 /// The field of a `math` element that holds a `script-number` element for

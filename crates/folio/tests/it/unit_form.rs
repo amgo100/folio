@@ -180,3 +180,81 @@ fn powerpoint_writes_linear_fractions() {
     let ial = slides("ial");
     assert!(!ial.contains("m:val=\"lin\""), "{ial}");
 }
+
+/// The text of a fragment's glyph runs, in drawing order.
+fn runs_text(fragment: &folio_component::Fragment, out: &mut String) {
+    for (_, item) in &fragment.items {
+        match item {
+            folio::FragmentItem::Group(group) => runs_text(group, out),
+            folio::FragmentItem::Text(run) => out.push_str(&run.text),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_sliders_unit_follows_the_form_on_a_live_slide() {
+    // A slider's caption writes its unit as `qty` does, in the form its
+    // text's `unit-form` chooses, at its defaults and at a value painted
+    // live.
+    let manifest = "\
+[components]
+units = {}
+inputs = {}
+
+[project]
+entry = \"main.fol\"
+edition = \"2027\"
+compiler = \"0.0.0\"
+styles = [\"main.fsty\"]
+
+[variants.ial]
+targets = [\"live\"]
+
+[variants.gcse]
+targets = [\"live\"]
+";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#slide[\n  #slider(\"speed\", label: [Speed], min: 10, max: 80, value: 45, unit: \"m s^-1\")\n]\n",
+        )
+        .unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    let painted = |name: &str| {
+        let name = variant(name);
+        let mut presentation = folio::live::Presentation::new(&world, Some(&name))
+            .unwrap()
+            .unwrap();
+        presentation.prepare_all(&world).unwrap();
+        let dynamics =
+            folio::live::Dynamics::new(&world, Some(&name), |i| Ok(presentation.slide(i).cloned()))
+                .unwrap();
+        let slide = presentation.slide(0).unwrap();
+        let page = &slide.at(0).pages[0];
+        let mut before = String::new();
+        runs_text(&page.fragment, &mut before);
+        let view = folio_component::View::new().value(
+            folio_component::Name::new("value").unwrap(),
+            folio_component::Value::Number(30.0.into()),
+        );
+        let after = dynamics
+            .paint(&world, page, 0, 0, |_| Some(view.clone()))
+            .unwrap()
+            .expect("a painted page");
+        let mut text = String::new();
+        runs_text(&after.fragment, &mut text);
+        (before, text)
+    };
+    // Runs are joined without their spaces: `45ms−1` is `45 m s⁻¹`.
+    let (before, after) = painted("ial");
+    assert!(before.contains("45ms−1"), "{before}");
+    assert!(after.contains("30ms−1"), "{after}");
+    let (before, after) = painted("gcse");
+    assert!(
+        before.contains("45m/s") && !before.contains('−'),
+        "{before}"
+    );
+    assert!(after.contains("30m/s") && !after.contains('−'), "{after}");
+}
