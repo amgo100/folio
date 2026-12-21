@@ -654,16 +654,15 @@ pub(crate) fn split(
         .iter()
         .map(|slide| (slide.start, slide.align_content))
         .collect();
-    let root = rewrite(
-        &styled.root,
+    let on = Rewriting {
         styled,
-        &holds,
-        &slide_of,
-        &masters,
-        &floats,
-        &aligned,
-        &mut restyler,
-    );
+        holds: &holds,
+        slide_of: &slide_of,
+        masters: &masters,
+        floats: &floats,
+        aligned: &aligned,
+    };
+    let root = rewrite(&styled.root, &on, &mut restyler);
     restyler.finish();
     let made = slide_masters(db, build);
     let mut all = styled.masters.clone();
@@ -1623,53 +1622,57 @@ fn role(styled: &Styled, node: &StyledNode) -> Option<SlideRole> {
     }
 }
 
+/// What [`rewrite`] reads of a build's slides.
+struct Rewriting<'a> {
+    styled: &'a Styled,
+    /// The nodes that hold slides.
+    holds: &'a HashSet<Key>,
+    /// The slide each node is, or holds the first of.
+    slide_of: &'a HashMap<Key, usize>,
+    /// The page master of each slide.
+    masters: &'a [EcoString],
+    /// The floats on the slides.
+    floats: &'a HashSet<Location>,
+    /// Where the content of each slide stands ([`Slide::align_content`]).
+    aligned: &'a HashMap<Location, AlignContent>,
+}
+
 /// `node` with each slide, and each node that holds one, on the master of
-/// its slide, each slide's content `aligned` as its slide records, and without the speaker notes, which the pages of slides
-/// leave out, nor what stands outside the slides: the children of a node
-/// that holds slides are only its slides and the nodes that hold them.
-fn rewrite(
-    node: &StyledNode,
-    styled: &Styled,
-    holds: &HashSet<Key>,
-    slide_of: &HashMap<Key, usize>,
-    masters: &[EcoString],
-    floats: &HashSet<Location>,
-    aligned: &HashMap<Location, AlignContent>,
-    restyler: &mut Restyler<'_>,
-) -> StyledNode {
+/// its slide, each slide's content aligned as its slide records, and
+/// without the speaker notes, which the pages of slides leave out, nor what
+/// stands outside the slides: the children of a node that holds slides are
+/// only its slides and the nodes that hold them.
+fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -> StyledNode {
     let key = (node.location, node.name.clone());
-    let mut style = match slide_of.get(&key) {
-        Some(&slide) => restyler.on_master(&node.style, &masters[slide]),
+    let mut style = match on.slide_of.get(&key) {
+        Some(&slide) => restyler.on_master(&node.style, &on.masters[slide]),
         None => node.style.clone(),
     };
     // A float stays on its slide: it is set where it is written.
-    if matches!(node.name, NodeName::Element(_)) && floats.contains(&node.location) {
+    if matches!(node.name, NodeName::Element(_)) && on.floats.contains(&node.location) {
         style = restyler.here(&style);
     }
     // A slide's `align-content: auto` is what `doc` says, resolved here.
     if matches!(node.name, NodeName::Element(_))
-        && let Some(&align) = aligned.get(&node.location)
-        && align != AlignContent::of(&style, &styled.properties).unwrap_or_default()
+        && let Some(&align) = on.aligned.get(&node.location)
+        && align != AlignContent::of(&style, &on.styled.properties).unwrap_or_default()
     {
         style = restyler.align_content(&style, align.name());
     }
-    let holder = holds.contains(&key);
+    let holder = on.holds.contains(&key);
     let children = node
         .children
         .iter()
         .filter(|child| {
             if holder {
-                slide_of.contains_key(&(child.location, child.name.clone()))
+                on.slide_of
+                    .contains_key(&(child.location, child.name.clone()))
             } else {
                 !(matches!(child.name, NodeName::Element(_))
-                    && role(styled, child) == Some(SlideRole::Notes))
+                    && role(on.styled, child) == Some(SlideRole::Notes))
             }
         })
-        .map(|child| {
-            rewrite(
-                child, styled, holds, slide_of, masters, floats, aligned, restyler,
-            )
-        })
+        .map(|child| rewrite(child, on, restyler))
         .collect();
     StyledNode {
         style,
