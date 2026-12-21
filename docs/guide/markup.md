@@ -189,7 +189,8 @@ A project can declare notes of its own, such as hints:
 
 `#hint[...]` then stands in the margin column as a sidenote does, and your
 stylesheet gives it its look (`hint { .. }`). Like a sidenote, it needs a
-page with a margin column.
+page with a margin column, unless the stylesheet sets it in the text with
+`hint { placement: here; }`.
 
 ## Maths
 
@@ -334,6 +335,18 @@ the top or foot of a page, and `page` to a page of figures alone:
 
 ```fsty
 figure.wide { placement: page; }
+```
+
+`placement` works on your own blocks and margin notes too, so one source can
+set an equipment list in the margin of your notes and in the text of a
+worksheet:
+
+```fsty
+/* notes, on a page with a margin column */
+equipment { placement: margin; }
+
+/* worksheet */
+equipment, hint { placement: here; }
 ```
 
 A figure inside an exam question always stays with its question. See

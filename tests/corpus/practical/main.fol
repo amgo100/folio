@@ -1,3 +1,5 @@
+#doc(title: [Period of a pendulum], subject: "A practical sheet in two layouts from one source")
+
 // A practical sheet whose layout its stylesheets choose (#966): what a
 // block, a note and a figure are declared as is where they go unless a
 // rule says otherwise.
