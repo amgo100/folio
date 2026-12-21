@@ -76,7 +76,7 @@ impl InlineBox {
 /// Whether an element of a style draws a box around its text when it
 /// stands in a line: whether it has a background, a border or padding
 /// (SPEC §7.2).
-pub(crate) fn draws_box(style: &ComputedStyle, props: &Properties) -> bool {
+pub fn draws_box(style: &ComputedStyle, props: &Properties) -> bool {
     let b = BlockBox::of(style, props, Span::detached(), Abs::zero(), Abs::zero());
     b.background.is_some()
         || [
@@ -281,7 +281,7 @@ pub(super) fn draw(
 /// ratio is of the part's shorter side where it is the whole box, and of
 /// its height, which every part shares, where a line break splits it, so
 /// that its corners are alike on each line (D-1631-3).
-fn rounded(
+pub(super) fn rounded(
     b: &InlineBox,
     part: &LinePart,
     (w, h): (Abs, Abs),

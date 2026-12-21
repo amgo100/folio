@@ -125,7 +125,8 @@ pub use self::element::{
 pub use self::export::{ExportBlock, ExportInline};
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::furniture::{
-    FurnitureDecl, Mark, PAGE_COUNT_FURNITURE, PageView, RESERVED_FURNITURE, is_reserved_furniture,
+    FIELD_FURNITURE, FurnitureDecl, Mark, PAGE_COUNT_FURNITURE, PageView, RESERVED_FURNITURE,
+    is_reserved_furniture,
 };
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::graphic::{
@@ -140,9 +141,9 @@ pub use self::mapping::{
     ExportClass, Fallback, MAPPED_TARGETS, Mapping, MappingDecl, MappingFacts, resolve_mapping,
 };
 pub use self::math::{
-    MAX_MATH_DEPTH, MAX_MATH_NODES, MathAlphabet, MathArg, MathArgs, MathError, MathFunctionDecl,
-    MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace, SpeechPiece, SymbolClass,
-    TextPiece, check_output as check_math_output, is_number_literal,
+    MAX_MATH_DEPTH, MAX_MATH_FORMS, MAX_MATH_NODES, MathAlphabet, MathArg, MathArgs, MathError,
+    MathForm, MathFunctionDecl, MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace,
+    SpeechPiece, SymbolClass, TextPiece, check_output as check_math_output, is_number_literal,
 };
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};
 pub use self::project_template::{

@@ -388,6 +388,10 @@ pub struct TextParagraph {
     /// a background, a border or padding around their text, outer boxes
     /// before the boxes inside them.
     pub boxes: EcoVec<TextBox>,
+    /// The markers it starts with that hang before its text (SPEC §4.5,
+    /// `marker-position: hanging`), or `None` where it starts with none
+    /// or they are set inside its first line.
+    pub hang: Option<crate::layout::Hang>,
 }
 
 /// The box of an inline element (SPEC §7.2): the bytes of its paragraph's
@@ -403,6 +407,8 @@ pub struct TextBox {
     pub span: Span,
     /// The element instance.
     pub location: Location,
+    /// The element's name, which an Office file's shape of the box takes.
+    pub element: QualifiedName,
     /// The element's computed style, which its background, borders,
     /// padding and `box-decoration-break` are read from.
     pub style: ComputedStyle,
@@ -560,6 +566,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             notes: p.notes.clone(),
             trailer: p.trailer,
             boxes: p.boxes.clone(),
+            hang: p.hang,
         })
         .collect();
     Some(Text {
@@ -616,6 +623,8 @@ pub struct CollectedParagraph {
     pub trailer: Option<usize>,
     /// As [`TextParagraph::boxes`].
     pub boxes: EcoVec<TextBox>,
+    /// As [`TextParagraph::hang`].
+    pub hang: Option<crate::layout::Hang>,
     /// Where each `#pause` in it stands in its text, with the pause's
     /// instance (SPEC §10.1): a pause shows nothing, so the targets that
     /// show steps by hiding the text after it (PPTX's split slides) find
@@ -774,6 +783,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             notes: p.notes,
             trailer: p.trailer,
             boxes: p.boxes,
+            hang: p.hang,
         })
         .collect();
     Some(Text {
@@ -923,6 +933,8 @@ struct Builder {
     /// The boxes of the inline elements that draw one, in the order they
     /// close.
     boxes: Vec<TextBox>,
+    /// The markers it starts with, where they hang (SPEC §4.5).
+    hang: Option<crate::layout::Hang>,
 }
 
 /// A quotation mark of markup, in a style and its language.
@@ -2233,6 +2245,7 @@ impl Collector<'_> {
                 range: start..out.text.len(),
                 span: element.span,
                 location: within,
+                element: element.name.clone(),
                 style: node.style.clone(),
             });
         }
@@ -2706,8 +2719,16 @@ impl Collector<'_> {
             style.value(self.props, builtin_id!("decimal-marker")),
         );
         let language = self.project.manifest(self.db).project.lang.v.language();
-        let mut texts =
-            crate::runtime::renderings(self.db, self.project, element, &language, &format)?;
+        let props = self.props;
+        let keyword = |property: &str| crate::variants::select::keyword_of(style, props, property);
+        let mut texts = crate::runtime::renderings(
+            self.db,
+            self.project,
+            element,
+            &language,
+            &format,
+            &keyword,
+        )?;
         if texts.is_empty() {
             return None;
         }
@@ -2951,8 +2972,14 @@ impl Collector<'_> {
     }
 
     /// A new paragraph, which starts with the markers waiting for one.
+    /// Where the innermost marker's element hangs its marker
+    /// (`marker-position: hanging`), they all hang in its gutter.
     fn builder(&mut self) -> Builder {
         let mut builder = Builder::default();
+        let gutter = self
+            .markers
+            .last()
+            .and_then(|m| crate::layout::hanging(&m.style, self.props));
         for marker in self.markers.drain(..) {
             builder.push_part(
                 &marker.text,
@@ -2961,6 +2988,14 @@ impl Collector<'_> {
                 TextSource::WHOLE,
                 false,
             );
+        }
+        if let Some(gutter) = gutter
+            && !builder.text.is_empty()
+        {
+            builder.hang = Some(crate::layout::Hang {
+                end: builder.text.len(),
+                gutter,
+            });
         }
         builder
     }
@@ -3012,6 +3047,7 @@ impl Collector<'_> {
             trailer: None,
             pauses: builder.pauses.into_iter().collect(),
             boxes,
+            hang: builder.hang,
         });
     }
 

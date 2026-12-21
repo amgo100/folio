@@ -3028,3 +3028,41 @@ fn the_body_starts_where_layout_sets_the_text_beside_a_drawing() {
     // And the line after the drawing keeps room for it.
     assert!(body.contains("<a:spcBef>"), "{body}");
 }
+
+#[test]
+fn a_footer_s_slide_count_is_text_beside_the_number() {
+    // D-1330-1: PowerPoint has no field for the slide count, so it is the
+    // deck's count as text, kept with the number, and the export report
+    // says so.
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: \"Slide \" slide-number() \" of \" page-count(); }",
+    );
+    let world = world(
+        &styles,
+        "== One\n\nText.\n\n== Two\n\nMore.\n\n== Three\n\nLast.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    let number = &slide[slide.find(r#"type="sldNum""#).unwrap()..];
+    let number = &number[..number.find("</p:sp>").unwrap()];
+    assert!(number.contains("<a:t>Slide </a:t>"), "{number}");
+    assert!(number.contains("slidenum"), "{number}");
+    assert!(number.contains(" of 3</a:t>"), "{number}");
+    let key = folio::BuildKey {
+        variant: Some(Name::new("slides").unwrap()),
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Direct { property, reason, .. }
+                if property == "page-count" && *reason == folio::DirectReason::FixedText
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}
