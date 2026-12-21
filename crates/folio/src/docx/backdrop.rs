@@ -191,7 +191,11 @@ pub(super) enum Placement {
 
 /// Where Word puts an element's backdrop ([`Placement`]).
 pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
-    if block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some() {
+    // A rounded block's corners drawn behind its text are a group as a
+    // backdrop is ([`super::rounded`]), whether or not it has one.
+    let rounded = block.part.is_none() && cx.behind.contains(&block.location);
+    if !rounded && (block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some())
+    {
         return Placement::None;
     }
     if cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
@@ -317,8 +321,16 @@ pub(super) fn anchor(
         drafts: range,
     } in decorated
     {
-        let Some(drawn) = block.backdrop.clone() else {
-            continue;
+        // A rounded block's corners are drawn behind its text with its
+        // backdrop, or alone ([`super::rounded`]).
+        let rounded = cx.behind.contains(&block.location);
+        let drawn = match block.backdrop.clone() {
+            Some(drawn) => drawn,
+            None if rounded => std::sync::Arc::new(folio_core::text::TextBackdrop {
+                items: ecow::EcoVec::new(),
+                slice: false,
+            }),
+            None => continue,
         };
         let Some(laid) = all.get(&block.location) else {
             skipped(cx, block);
@@ -327,7 +339,8 @@ pub(super) fn anchor(
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
-        let in_cell = super::templates::template_header(block).is_some()
+        // So is a rounded block drawn behind its text, with or without one.
+        let in_cell = (rounded || super::templates::template_header(block).is_some())
             && drafts
                 .get(range.start)
                 .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
@@ -426,8 +439,24 @@ pub(super) fn anchor(
             // kept as shapes and those a break cuts drawn as a picture of
             // their parts, which Word cannot cut.
             let fitted = if sliced { stacked } else { size };
-            let Some((mut resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, fitted)
-            else {
+            // A rounded block's own box as Folio draws it in the slice:
+            // its background and borders, and its header's.
+            let decorations = match rounded {
+                true => super::rounded::decorations(cx, block, slice, k == 0, k == last),
+                false => Vec::new(),
+            };
+            let resolved = match drawn.items.is_empty() {
+                true => None,
+                false => folio_core::layout::resolve_backdrop(&drawn, fitted),
+            };
+            let Some((mut resolved, origin)) = resolved.or_else(|| {
+                rounded.then(|| {
+                    (
+                        folio_core::layout::resolved::ResolvedDrawing::empty(),
+                        Point::zero(),
+                    )
+                })
+            }) else {
                 // A backdrop that draws nothing, over a background then
                 // drawn by none.
                 if boxed.background.is_some() {
@@ -492,7 +521,24 @@ pub(super) fn anchor(
             // The element's background, at the back of the group, as
             // Word draws a group behind the text below the text's shading
             // (SPEC §11.2): the slice's box filled.
-            if let Some(folio_component::Paint::Solid(color)) = &boxed.background {
+            // A rounded block's, as Folio draws it.
+            if rounded {
+                let at = |p: Point| -> folio_ooxml::shapes::Pt { (emu(p.x), emu(p.y)) };
+                let drawn: Vec<_> = decorations
+                    .iter()
+                    .filter_map(|(offset, shape)| {
+                        let at = |p: Point| at(p + *offset);
+                        crate::office_shapes::mark_shape(
+                            shape,
+                            format!("{} border", block.element.name),
+                            id,
+                            &at,
+                        )
+                    })
+                    .map(folio_ooxml::shapes::Item::Shape)
+                    .collect();
+                shapes.items.splice(0..0, drawn);
+            } else if let Some(folio_component::Paint::Solid(color)) = &boxed.background {
                 shapes.items.insert(
                     0,
                     folio_ooxml::shapes::Item::Shape(folio_ooxml::shapes::Shape {
@@ -519,7 +565,17 @@ pub(super) fn anchor(
                     slice: drawn.slice,
                 };
                 let mut fragment = Fragment::new(size);
-                if filled && let Some(paint) = &boxed.background {
+                if filled && rounded {
+                    for (offset, shape) in &decorations {
+                        fragment.push(
+                            *offset,
+                            FragmentItem::shape(
+                                shape.clone(),
+                                folio_core::span_map::source_ref(block.span),
+                            ),
+                        );
+                    }
+                } else if filled && let Some(paint) = &boxed.background {
                     fragment.push(
                         Point::zero(),
                         FragmentItem::shape(
@@ -686,6 +742,7 @@ fn anchored_at(
         name: name.to_owned(),
         alt: String::new(),
         overlap: true,
+        look: None,
         provenance,
     }
 }

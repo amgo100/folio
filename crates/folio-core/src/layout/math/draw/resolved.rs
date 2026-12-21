@@ -55,6 +55,22 @@ pub struct ResolvedDrawing {
     pub decorative: bool,
 }
 
+impl ResolvedDrawing {
+    /// A drawing of nothing, of no size and one point a unit, which
+    /// writers can add their own shapes to.
+    pub fn empty() -> Self {
+        Self {
+            size: Size::zero(),
+            offset: Point::zero(),
+            unit: [Scalar::new(1.0); 2],
+            items: EcoVec::new(),
+            labels: EcoVec::new(),
+            alt: None,
+            decorative: true,
+        }
+    }
+}
+
 /// A primitive of a resolved drawing.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct ResolvedItem {

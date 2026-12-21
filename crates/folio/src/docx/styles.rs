@@ -133,6 +133,12 @@ pub(super) fn run_format(
         Some(Value::Length(shift)) if shift.to_pt() < 0.0 => Some(VertAlign::Subscript),
         _ => None,
     };
+    // Word shows capitals itself; small letters are written so
+    // (D-1339-1).
+    let caps = match value("text-transform") {
+        Some(Value::Keyword(k)) => Some(k.as_str() == "uppercase"),
+        _ => None,
+    };
     RunFormat {
         style: None,
         font: family(props, style).map(|f| theme.font(&f)),
@@ -141,6 +147,7 @@ pub(super) fn run_format(
         bold,
         italic,
         vert,
+        caps,
     }
 }
 
@@ -309,7 +316,7 @@ fn builtin_named(name: &str) -> Option<BuiltinStyle> {
 
 /// The fields of a signature, as bits: those a content override sets
 /// are masked.
-pub(super) type Mask = u16;
+pub(super) type Mask = u32;
 
 const FONT: Mask = 1;
 const SIZE: Mask = 1 << 1;
@@ -327,6 +334,7 @@ const FRAME: Mask = 1 << 12;
 const SHADING: Mask = 1 << 13;
 const HYPHENATE: Mask = 1 << 14;
 const LEADING: Mask = 1 << 15;
+const CAPS: Mask = 1 << 16;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -351,6 +359,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "padding-start"
         | "padding-end" => FRAME,
         "background" => SHADING,
+        "text-transform" => CAPS,
         _ => 0,
     }
 }
@@ -438,6 +447,9 @@ fn masked_run(run: &RunFormat, mask: Mask, from: &RunFormat) -> RunFormat {
     if mask & VERT != 0 {
         out.vert = from.vert;
     }
+    if mask & CAPS != 0 {
+        out.caps = from.caps;
+    }
     out
 }
 
@@ -503,6 +515,10 @@ pub(super) fn run_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
             &Some(base.italic.unwrap_or(false)),
         ),
         vert: differs(&mine.vert, &base.vert),
+        caps: differs(
+            &Some(mine.caps.unwrap_or(false)),
+            &Some(base.caps.unwrap_or(false)),
+        ),
     }
 }
 
@@ -521,6 +537,7 @@ fn partial_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
         bold: set(&mine.bold, &base.bold),
         italic: set(&mine.italic, &base.italic),
         vert: None,
+        caps: set(&mine.caps, &base.caps),
     }
 }
 
@@ -565,6 +582,8 @@ fn in_styles(para: &RunFormat, character: Option<&RunFormat>) -> RunFormat {
         bold: toggle(para.bold, character.bold),
         italic: toggle(para.italic, character.italic),
         vert: character.vert.or(para.vert),
+        // `w:caps` toggles as bold does (ECMA-376 §17.7.3).
+        caps: toggle(para.caps, character.caps),
     }
 }
 
@@ -578,6 +597,7 @@ fn run_fields(run: &RunFormat) -> Vec<(&'static str, Mask)> {
         (run.bold.is_some(), "font-weight", BOLD),
         (run.italic.is_some(), "font-style", ITALIC),
         (run.vert.is_some(), "baseline-shift", VERT),
+        (run.caps.is_some(), "text-transform", CAPS),
     ] {
         if set {
             out.push((name, mask));

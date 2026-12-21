@@ -618,7 +618,10 @@ impl Collector<'_> {
         let mut of_line = None;
         let width = match self.value(style, "width") {
             Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
+            // As wide as its geometry and labels make it, as an image is
+            // as wide as its pixels (D-1632-1).
             Some(Value::Auto) | None => None,
+            Some(Value::Keyword(k)) if k.as_str() == "fit-content" => None,
             Some(Value::Ratio(r)) if r.get() > 0.0 => {
                 of_line = Some(Scalar::new(r.get()));
                 None
