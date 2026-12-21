@@ -774,27 +774,27 @@ pub(crate) fn split(
         }
     }
     // A slide that shows nothing shares the page of the next that does, so
-    // it takes that slide's master, whatever tokens or section it has.
+    // it takes that slide's master, whatever tokens, section or background
+    // either has.
     let mut next: Option<EcoString> = None;
     for i in (0..masters.len()).rev() {
         if shown[i] {
             next = Some(masters[i].clone());
-        } else if slides[i].scope.is_some() || framed {
-            if let Some(next) = &next {
-                masters[i] = next.clone();
-            }
+        } else if let Some(next) = &next {
+            masters[i] = next.clone();
         }
     }
 
     let mut restyler = Restyler::new(db, styled);
     let floats = find.floats;
+    let starts: HashSet<Location> = slides.iter().map(|s| s.start).collect();
     let root = rewrite(
         &styled.root,
         styled,
         &holds,
         &slide_of,
         &masters,
-        &floats,
+        (&floats, &starts),
         &mut restyler,
     );
     restyler.finish();
@@ -1788,7 +1788,7 @@ fn rewrite(
     holds: &HashSet<Key>,
     slide_of: &HashMap<Key, usize>,
     masters: &[EcoString],
-    floats: &HashSet<Location>,
+    (floats, starts): (&HashSet<Location>, &HashSet<Location>),
     restyler: &mut Restyler<'_>,
 ) -> StyledNode {
     let key = (node.location, node.name.clone());
@@ -1811,6 +1811,11 @@ fn rewrite(
     {
         style = restyler.here(&style);
     }
+    // Each slide marks its pages, so that they know it (D-1638-1): a
+    // section-header slide's heading and a slide a component declares too.
+    if matches!(node.name, NodeName::Element(_)) && starts.contains(&node.location) {
+        style = restyler.marked(&style);
+    }
     let holder = holds.contains(&key);
     let children = node
         .children
@@ -1823,7 +1828,17 @@ fn rewrite(
                     && role(styled, child) == Some(SlideRole::Notes))
             }
         })
-        .map(|child| rewrite(child, styled, holds, slide_of, masters, floats, restyler))
+        .map(|child| {
+            rewrite(
+                child,
+                styled,
+                holds,
+                slide_of,
+                masters,
+                (floats, starts),
+                restyler,
+            )
+        })
         .collect();
     StyledNode {
         style,

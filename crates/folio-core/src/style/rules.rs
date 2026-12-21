@@ -3338,7 +3338,10 @@ impl<'a> Compiler<'a> {
                     .map(|&(_, f)| EcoString::from(f)),
             );
         }
-        if known.contains(field) {
+        // A slide takes any field it says of itself (D-1638-1).
+        if known.contains(field)
+            || (element.namespace.is_none() && element.name.as_str() == "slide")
+        {
             return;
         }
         let mut diagnostic = Diagnostic::warning(
@@ -3567,7 +3570,8 @@ const PIECE_BOX: [&str; 14] = [
 ];
 
 /// The fields of slides that the stylesheets' headers and footers print
-/// with `field(slide.<name>)` (D-1638-1); `None` where one calls a
+/// with `field(slide.<name>)`, or that attribute tests on slides read
+/// (D-1638-1); `None` where one calls a
 /// component's furniture function, which is given every field of the slide,
 /// so that any may be read.
 pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>> {
@@ -3594,6 +3598,16 @@ pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>>
     }
     let content = super::builtin(&cascade.properties, "content");
     let mut out = HashSet::new();
+    // What attribute tests on slides read: `slide[mode="solo"]`.
+    for rule in &cascade.rules {
+        for (_, compound) in &rule.selector.steps {
+            if matches!(&compound.name, Some(NodeName::Element(e))
+                if e.namespace.is_none() && e.name.as_str() == "slide")
+            {
+                out.extend(compound.attrs.iter().map(|a| a.field.clone()));
+            }
+        }
+    }
     for rule in &cascade.rules {
         if !is_furniture(&rule.selector.steps) {
             continue;

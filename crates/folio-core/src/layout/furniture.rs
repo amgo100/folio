@@ -131,7 +131,11 @@ impl DeckSections {
     fn view(&self, page: &PageView) -> PageView {
         let mut section = None;
         let mut fields = EcoVec::new();
-        for mark in page.marks.iter().rev() {
+        // The marks the page sets first, then those carried to it: of a
+        // slide that goes on from the page before.
+        let set = page.marks.iter().rev().filter(|m| m.here);
+        let carried = page.marks.iter().rev().filter(|m| !m.here);
+        for mark in set.chain(carried) {
             if let Some(slide) = self.slides.iter().find(|s| s.start == mark.location) {
                 section = slide.section;
                 fields = slide.fields.clone();

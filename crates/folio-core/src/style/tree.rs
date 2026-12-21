@@ -998,7 +998,6 @@ impl<'a> Walker<'a> {
             trailers: HashMap::new(),
             frames: HashMap::new(),
             frame_deck: (None, EcoVec::new()),
-            frame_quiet: false,
             unknown_templates: HashSet::new(),
             cell_columns: HashMap::new(),
             columns_in_order: Vec::new(),
@@ -1266,9 +1265,6 @@ struct Walker<'a> {
     /// The deck section of the slide whose frame is drawn, and the deck's
     /// sections' titles (D-1638-2): none and empty but for a slide's.
     frame_deck: (Option<usize>, EcoVec<EcoString>),
-    /// Whether frames are compiled without reporting their errors, as for
-    /// a slide's masters made again in its tokens.
-    frame_quiet: bool,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
@@ -1954,15 +1950,12 @@ impl<'a> Walker<'a> {
                 None => (self.file_of(declaration.span()), None),
             };
             // A page rule sets no tokens; a slide's frame is drawn in
-            // those the slide sets (D-1638-1), quietly, since its errors
-            // are reported where the master's frame is compiled.
+            // those the slide sets (D-1638-1). Its errors are reported,
+            // those of a section's frame too: a build keeps each once.
             let (_, on) = &key;
-            let mut values = Values::new(self.compiler.values, file)
+            let values = Values::new(self.compiler.values, file)
                 .in_sheet(sheet)
                 .in_scope(on.scope.clone());
-            if self.frame_quiet {
-                values = values.quietly();
-            }
             let compiled = template::Compile {
                 db: self.db,
                 values: &values,
@@ -3815,7 +3808,6 @@ pub(crate) fn scoped_masters(
     let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
     walker.styler.set_root(Some(styled.root.style.root_size()));
     let mut out = Vec::with_capacity(requests.len());
-    walker.frame_quiet = true;
     for request in requests {
         let master = request.master;
         let root = match &request.scope {
@@ -3887,9 +3879,9 @@ impl<'a> Restyler<'a> {
 
     /// `style`, an element's on a step, with what the Sequence stage gave
     /// the element (`sequenced`, from `before`, the style stage's style):
-    /// the page master of its slide (`break-before`) and its float's place
-    /// (`placement`), where the Sequence stage changed them and the step
-    /// does not.
+    /// the page master of its slide (`break-before`), its float's place
+    /// (`placement`) and a slide's mark (`running-mark`), where the
+    /// Sequence stage changed them and the step does not.
     pub(crate) fn sequenced(
         &mut self,
         props: &Properties,
@@ -3897,17 +3889,36 @@ impl<'a> Restyler<'a> {
         sequenced: &ComputedStyle,
         before: &ComputedStyle,
     ) -> ComputedStyle {
-        let ids: Vec<_> = [builtin_id!("break-before"), builtin_id!("placement")]
-            .into_iter()
-            .filter(|&id| {
-                sequenced.get(props, id) != before.get(props, id)
-                    && style.get(props, id) == before.get(props, id)
-            })
-            .collect();
+        let ids: Vec<_> = [
+            builtin_id!("break-before"),
+            builtin_id!("placement"),
+            builtin_id!("running-mark"),
+        ]
+        .into_iter()
+        .filter(|&id| {
+            sequenced.get(props, id) != before.get(props, id)
+                && style.get(props, id) == before.get(props, id)
+        })
+        .collect();
         if ids.is_empty() {
             return style.clone();
         }
         self.styler.adopt(style, sequenced, &ids)
+    }
+
+    /// `style` with `running-mark: true`: a slide's, which marks its
+    /// pages (D-1638-1).
+    pub(crate) fn marked(&mut self, style: &ComputedStyle) -> ComputedStyle {
+        let key = (style.clone(), EcoString::from("running-mark: true"));
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("running-mark");
+        let value = DeclValue::Value(Declared::Value(Value::Bool(true)));
+        let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
     }
 
     /// `style` with `placement: here`: a float set where it is written

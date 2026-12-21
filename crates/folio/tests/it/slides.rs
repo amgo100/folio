@@ -949,6 +949,29 @@ fn a_slide_s_field_nothing_prints_is_warned_of() {
         .filter(|m| m.contains("is not printed"))
         .collect();
     assert_eq!(found, ["the slide's field `mode` is not printed"]);
+    // A field a selector tests is read, and is a field of the slide.
+    let deck = world(
+        "page header { content: field(slide.eyebrow); }\nslide[mode=\"solo\"] { color: #c03020; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| m.contains("is not printed") || m.contains("has no field"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// A slide a component declares reads no other slide's fields: it marks
+/// its own pages (D-1638-1).
+#[test]
+fn a_declared_slide_reads_no_other_slide_s_fields() {
+    let text = "#slide(eyebrow: [Intro])[Alpha.]\n\n#question(marks: 1)[First question.]\n";
+    let deck = world("page footer { content: field(slide.eyebrow); }\n", "", text);
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].contains("Intro"), "{shown:?}");
+    assert!(!shown[1].contains("Intro"), "{shown:?}");
 }
 
 /// A slide's field holds plain data or content, not a function.
