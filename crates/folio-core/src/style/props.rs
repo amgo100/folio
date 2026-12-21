@@ -420,8 +420,9 @@ pub(super) enum Applies {
     /// Blocks: elements, but not those that are always inline. The block
     /// group but `width`, and the extent group (`extend`).
     Blocks,
-    /// Images only, so far: `width`.
-    Images,
+    /// Blocks, images and drawings: `width` (SPEC §7.2, D-1632-1), which
+    /// sizes the box of a block and the picture of an image or drawing.
+    Width,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
     /// The document's pages as a whole, set in the `page` rule that has no
@@ -454,7 +455,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         }
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
-            "width" => Applies::Images,
+            "width" => Applies::Width,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
@@ -713,9 +714,12 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // (SPEC §7.8): `auto` for headings and sections alone.
     prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
+    // SPEC §7.2: an image's or drawing's width, and a block's border box
+    // (D-1632-1): `fit-content` as wide as its widest line, up to the
+    // width there is, a length, a ratio or a number of that width.
     prop(
         "width",
-        any_of([Auto, Length, Ratio, Number]),
+        any_of([Auto, Length, Ratio, Number, kw(&["fit-content"])]),
         Value::Auto,
         Layout,
     );

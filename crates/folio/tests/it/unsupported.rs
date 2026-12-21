@@ -67,7 +67,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
                  page:has(heading) { margin-top: 1cm; }\n\
                  figure { wrap-sides: both; }\n\
                  enum-item { marker-position: hanging 8mm; }\n\
-                 paragraph { width: 50%; }\n\
+                 strong { width: 50%; }\n\
                  figure { placement: margin; }\n\
                  figure.here { placement: here; }\n\
                  strong { template: \"bold\"; }\n";
@@ -103,10 +103,11 @@ fn lists_the_warnings_for_what_is_not_supported() {
             &not_implemented("marker-position"),
             "marker-position: hanging 8mm;",
         ),
-        // Only images read `width`: at a rule that names the element, at
-        // the declaration (#580).
+        // `width` sizes no inline element but images and drawings: at a
+        // rule that names the element, at the declaration (#580).
         warning(
-            "`width` is not implemented yet for `paragraph`, so this declaration has no effect",
+            "`width` does not apply to `strong`, which is inline, so this declaration has no \
+             effect",
             "width: 50%;",
         ),
         warning(&not_implemented("placement"), "placement: margin;"),
@@ -307,7 +308,7 @@ fn export_as_native_is_accepted() {
 #[test]
 fn a_plot_is_sized_by_width_without_a_warning() {
     let world = world(
-        "plot { width: 4cm; height: 2cm; }\nparagraph { width: 50%; }\n",
+        "plot { width: 4cm; height: 2cm; }\nstrong { width: 50%; }\n",
         "Text.\n\n#plot(x: (0, 4), y: (0, 20))[\n  #series(fn: t => 4.9 * t)\n]\n",
     );
     let compiled = compile(&world, Target::Pdf);
@@ -319,7 +320,8 @@ fn a_plot_is_sized_by_width_without_a_warning() {
     assert_eq!(
         width,
         [&warning(
-            "`width` is not implemented yet for `paragraph`, so this declaration has no effect",
+            "`width` does not apply to `strong`, which is inline, so this declaration has no \
+             effect",
             "width: 50%;",
         )],
         "{found:?}"
