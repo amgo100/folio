@@ -1,0 +1,21 @@
+#doc(title: [Worked example], subject: "Steps numbered in discs")
+
+#element step() {
+  kind: block
+  body: blocks
+  counter: auto
+}
+
+= Kinetic energy
+
+A car of mass $1200 "kg"$ speeds up from $10 "m/s"$ to $20 "m/s"$. Find the work done on it.
+
+#step[Write down the kinetic energy at the start: $E_1 = 1/2 dot 1200 dot 10^2 = 60 "kJ"$.]
+
+#step[Write down the kinetic energy at the end: $E_2 = 1/2 dot 1200 dot 20^2 = 240 "kJ"$.]
+
+#step(class: "hint")[The work done on a body is the change in its kinetic energy.]
+
+#step(class: "yours")[The work done is the change in kinetic energy: $W = E_2 - E_1 = 180 "kJ"$.]
+
+#step(class: "yours")[Check the units: $"kg" dot "m"^2 / "s"^2 = "J"$.]

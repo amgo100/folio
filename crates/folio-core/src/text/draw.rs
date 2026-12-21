@@ -20,7 +20,7 @@ use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
 use crate::style::{
-    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, StyledNode,
+    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, LabelText, NodeName, StyledNode,
     TemplateDrawing, content_elements, styled_children,
 };
 
@@ -728,9 +728,25 @@ impl Collector<'_> {
             // Its label's text as content: a `label` primitive's body, or
             // any other's `label` with the style of its part (SPEC §5.3,
             // §9.3, D-960-1).
-            if let Some((text, style)) = &drawn.label {
+            // The element's number or marker, which Resolve gave, is set
+            // here: the Style stage drew the label before numbers were
+            // counted (D-1644-1). An element without one draws no label.
+            let label = drawn.label.as_ref().and_then(|(text, style)| {
+                let text = match text {
+                    LabelText::Text(text) => text.clone(),
+                    LabelText::Number => self.counter_text(element)?,
+                    LabelText::Marker => self
+                        .resolution
+                        .marker(element.location)?
+                        .text
+                        .trim_end_matches(['\u{a0}', ' '])
+                        .into(),
+                };
+                Some((text, style))
+            });
+            if let Some((text, style)) = label {
                 let content = Content::node(eval::Node::Text {
-                    text: text.clone(),
+                    text,
                     span: drawn.span,
                 });
                 if drawn.name.as_str() == "label" {

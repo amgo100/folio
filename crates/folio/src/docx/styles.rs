@@ -37,7 +37,7 @@ use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
 use folio_fonts::{FontStyle, FontVariant};
 use folio_ooxml::docx::{
-    Align, BuiltinStyle, Color, Defaults, FontRef, ParagraphBorders, ParagraphFormat,
+    Align, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders, ParagraphFormat,
     ParagraphStyle, RunFormat, VertAlign,
 };
 use folio_ooxml::report::DirectReason;
@@ -147,10 +147,45 @@ pub(super) fn run_format(
         bold,
         italic,
         vert,
-        caps,
-        // Only a piece of furniture draws one (D-1331-1).
+        shading: None,
         border: None,
+        caps,
     }
+}
+
+/// The run shading and run border that the box of an inline element of a
+/// style gives its text in Word (SPEC §7.2, §11.2): its background, and
+/// its border where it has one. A run has one border for all its sides,
+/// the first side the box has.
+pub(super) fn box_format(
+    props: &Properties,
+    style: &ComputedStyle,
+) -> (Option<Rgb>, Option<FrameSide>) {
+    let block = folio_core::layout::BlockBox::of(
+        style,
+        props,
+        folio_syntax::Span::detached(),
+        Abs::zero(),
+        Abs::zero(),
+    );
+    let shading = block
+        .background
+        .as_ref()
+        .map(|folio_component::Paint::Solid(c)| Rgb(c.r, c.g, c.b));
+    let border = [
+        &block.border.top,
+        &block.border.left,
+        &block.border.bottom,
+        &block.border.right,
+    ]
+    .into_iter()
+    .flatten()
+    .next()
+    .map(|stroke| FrameSide {
+        border: super::body::stroke_border(stroke),
+        space: 0,
+    });
+    (shading, border)
 }
 
 /// The paragraph formatting of a block's style: its space, alignment,
@@ -449,6 +484,12 @@ fn masked_run(run: &RunFormat, mask: Mask, from: &RunFormat) -> RunFormat {
     if mask & VERT != 0 {
         out.vert = from.vert;
     }
+    if mask & SHADING != 0 {
+        out.shading = from.shading;
+    }
+    if mask & FRAME != 0 {
+        out.border = from.border;
+    }
     if mask & CAPS != 0 {
         out.caps = from.caps;
     }
@@ -517,11 +558,12 @@ pub(super) fn run_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
             &Some(base.italic.unwrap_or(false)),
         ),
         vert: differs(&mine.vert, &base.vert),
+        shading: differs(&mine.shading, &base.shading),
+        border: differs(&mine.border, &base.border),
         caps: differs(
             &Some(mine.caps.unwrap_or(false)),
             &Some(base.caps.unwrap_or(false)),
         ),
-        border: differs(&mine.border, &base.border),
     }
 }
 
@@ -540,9 +582,9 @@ fn partial_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
         bold: set(&mine.bold, &base.bold),
         italic: set(&mine.italic, &base.italic),
         vert: None,
-        caps: set(&mine.caps, &base.caps),
-        // A piece's border, in its character style (D-1331-1).
+        shading: set(&mine.shading, &base.shading),
         border: set(&mine.border, &base.border),
+        caps: set(&mine.caps, &base.caps),
     }
 }
 
@@ -587,9 +629,10 @@ fn in_styles(para: &RunFormat, character: Option<&RunFormat>) -> RunFormat {
         bold: toggle(para.bold, character.bold),
         italic: toggle(para.italic, character.italic),
         vert: character.vert.or(para.vert),
+        shading: character.shading.or(para.shading),
+        border: character.border.or(para.border),
         // `w:caps` toggles as bold does (ECMA-376 §17.7.3).
         caps: toggle(para.caps, character.caps),
-        border: character.border.or(para.border),
     }
 }
 
@@ -603,6 +646,8 @@ fn run_fields(run: &RunFormat) -> Vec<(&'static str, Mask)> {
         (run.bold.is_some(), "font-weight", BOLD),
         (run.italic.is_some(), "font-style", ITALIC),
         (run.vert.is_some(), "baseline-shift", VERT),
+        (run.shading.is_some(), "background", SHADING),
+        (run.border.is_some(), "border", FRAME),
         (run.caps.is_some(), "text-transform", CAPS),
     ] {
         if set {

@@ -65,10 +65,15 @@ pub struct RunFormat {
     pub italic: Option<bool>,
     /// Superscript or subscript.
     pub vert: Option<VertAlign>,
+    /// The fill behind the text (`w:shd`): the background of the inline
+    /// element's box it is in (SPEC §7.2).
+    pub shading: Option<Rgb>,
     /// All capitals (`w:caps`): the text as written, shown in capitals.
     pub caps: Option<bool>,
-    /// A border around the run (`w:bdr`), with the space between it and
-    /// the text in points: a piece of page furniture's box (D-1331-1).
+    /// The border around the text (`w:bdr`), with the space between it and
+    /// the text in points: the border of the inline element's box it is
+    /// in, or of a piece of page furniture (D-1331-1). Word draws one
+    /// around consecutive runs that have the same.
     pub border: Option<FrameSide>,
 }
 
@@ -88,8 +93,9 @@ impl RunFormat {
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             vert: self.vert.or(base.vert),
-            caps: self.caps.or(base.caps),
+            shading: self.shading.or(base.shading),
             border: self.border.or(base.border),
+            caps: self.caps.or(base.caps),
         }
     }
 
@@ -116,8 +122,9 @@ impl RunFormat {
             bold: flag(self.bold, base.bold),
             italic: flag(self.italic, base.italic),
             vert: differs(&self.vert, &base.vert),
-            caps: flag(self.caps, base.caps),
+            shading: differs(&self.shading, &base.shading),
             border: differs(&self.border, &base.border),
+            caps: flag(self.caps, base.caps),
         }
     }
 
@@ -143,11 +150,14 @@ impl RunFormat {
         if self.vert.is_some() {
             out.push("baseline-shift");
         }
-        if self.caps.is_some() {
-            out.push("text-transform");
-        }
         if self.border.is_some() {
             out.push("border");
+        }
+        if self.shading.is_some() {
+            out.push("background");
+        }
+        if self.caps.is_some() {
+            out.push("text-transform");
         }
         out
     }
@@ -211,6 +221,16 @@ impl RunFormat {
                     ("w:sz", &width),
                     ("w:space", &space),
                     ("w:color", &side.border.color.hex()),
+                ],
+            );
+        }
+        if let Some(fill) = self.shading {
+            w.empty(
+                "w:shd",
+                &[
+                    ("w:val", "clear"),
+                    ("w:color", "auto"),
+                    ("w:fill", &fill.hex()),
                 ],
             );
         }
