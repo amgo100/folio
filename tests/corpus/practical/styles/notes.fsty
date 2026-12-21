@@ -1,0 +1,9 @@
+/* Topic notes: a margin column beside the text. */
+page {
+  margin-inner: 12mm;
+  margin-outer: 50mm;
+  margin-column: outer, width 40mm;
+}
+
+equipment, figure.small { placement: margin; }
+equipment { font-size: 0.9em; }
