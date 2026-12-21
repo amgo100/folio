@@ -324,12 +324,8 @@ impl Properties {
 /// What a built-in property would do that no stage does yet, when a
 /// declaration sets it to `value` (`None` for a render template): the
 /// feature, for a warning that the declaration has no effect (SPEC §7.9).
-/// Its initial value asks for nothing, nor does
-/// `marker-position: inside`, which is where the text stage sets every
-/// marker. Each entry goes with the work that reads the property: hanging
-/// markers with layout, and the others with pages and running elements
-/// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
-/// and text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
+/// Its initial value asks for nothing. Each entry goes with the work that
+/// reads the property: text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
 /// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
 /// only Office files, whose writers read them. Nor is `width`: images read
@@ -341,19 +337,16 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     }
     // A column break moves a layout container's child flow to its next
     // region; in the page's own flow it falls where it would (SPEC §13.2).
-    if property.name.name.as_str() == "break-before" {
+    if matches!(
+        property.name.name.as_str(),
+        "break-before" | "marker-position"
+    ) {
         return None;
     }
-    if let Some(value) = value
-        && (*value == property.initial
-            || (property.name.name.as_str() == "marker-position"
-                && matches!(value, Value::Keyword(k) if k.as_str() == "inside")))
-    {
+    if value == Some(&property.initial) {
         return None;
     }
     Some(match property.name.name.as_str() {
-        // Markers are set inside the first line until layout hangs them.
-        "marker-position" => "hanging markers",
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
         // one side, beside the top of the anchor's paragraph.
         "wrap-shape" => "text that wraps around a figure's outline",
@@ -540,6 +533,9 @@ fn content_type(functions: &[Name]) -> PropertyType {
         n("page-count"),
         n("first-mark"),
         n("last-mark"),
+        // The document's fields and pieces in boxes (D-1331-1).
+        n("field"),
+        n("piece"),
     ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
@@ -805,7 +801,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // `inside` sets the marker in the first line; `hanging 8mm` hangs it
-    // before the text (not laid out yet).
+    // in a gutter before the text, `hanging` in one of 1.5em.
     prop(
         "marker-position",
         any_of([

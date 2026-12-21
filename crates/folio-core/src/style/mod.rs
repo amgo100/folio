@@ -91,12 +91,12 @@ pub use self::template::{
 };
 pub(crate) use self::tree::master_view;
 pub use self::tree::{
-    AnimationStates, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART, Styled, StyledNode,
-    TICK_PART, VECTOR_PART, cell_columns, font_declaration, font_declarations, generated_drawings,
-    pre_pass, slide_masters, styles,
+    AnimationStates, FurnitureParts, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART,
+    PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns, font_declaration,
+    font_declarations, generated_drawings, pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
-    Child, Restyler, content_elements, plain_view, styled_children, styled_with_steps,
+    Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
 };
 pub(crate) use self::value::number;
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};

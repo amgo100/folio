@@ -553,6 +553,7 @@ pub(super) fn anchor(
                             color.r, color.g, color.b,
                         ))),
                         line: None,
+                        text: None,
                         provenance: id,
                     }),
                 );

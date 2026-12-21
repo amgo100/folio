@@ -9,12 +9,13 @@ styles = ["styles/discs.fsty"]
 # each step's number, which Resolve gives, is the label of a circle its
 # template draws, filled for the worked steps and outlined for the
 # student's, numbered alike in the worksheet and its answers, a numbering
-# group. PDF alone until the Word and PowerPoint mappings of #1644 come.
+# group. In Word each disc is an ellipse with its number as its own
+# text (`export-as: native`).
 [variants.worksheet]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 [variants.answers]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 [numbering-groups.sheet]
 variants = ["worksheet", "answers"]
