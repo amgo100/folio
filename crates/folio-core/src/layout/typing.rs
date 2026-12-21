@@ -184,7 +184,11 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
         } || !matches!(
             value("rule-lines"),
             None | Some(folio_component::Value::None)
-        );
+        )
+        // A line more or less moves aligned content, above it too, and a
+        // whole slide's (SPEC §7.2).
+        || super::master::AlignContent::of(&block.style, props).unwrap_or_default()
+            != super::master::AlignContent::Start;
         // A block as wide as its widest line is as wide as its text makes
         // it (D-1632-1): a word more or less moves its edges.
         let fitted = matches!(value("width"),

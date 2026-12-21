@@ -40,6 +40,11 @@ pub struct PageMaster {
     /// slide's background (SPEC §11.3), which only the masters of slides
     /// have ([`crate::style::MasterStyle::background`]).
     pub background: Option<Color>,
+    /// The top and the foot of the `body` area of a slide's layout, from
+    /// the top of the page's body, between which `align-content` places
+    /// the slide's content (SPEC §11.3): the whole body where it is `None`
+    /// ([`crate::style::MasterStyle::body_area`]).
+    pub body_area: Option<(Abs, Abs)>,
 }
 
 /// A master's baseline grid (SPEC §7.3): `baseline-grid` and
@@ -245,6 +250,7 @@ impl PageMaster {
                 _ => None,
             },
             background: None,
+            body_area: None,
         };
         (master, clamped)
     }
@@ -377,6 +383,12 @@ pub struct BlockBox {
     /// The height its content box has at least (`min-height`): a block
     /// whose content is shorter grows at its foot (SPEC §6.3).
     pub min_height: Abs,
+    /// Where its content stands in a box taller than it (`align-content`,
+    /// SPEC §7.2).
+    pub align_content: AlignContent,
+    /// Whether it is its slide's title (`slide-role: title`, SPEC §11.3),
+    /// which stays where it is as the content after it is aligned.
+    pub slide_title: bool,
     /// The ruled lines set after its content, as answer space has them
     /// (SPEC §6.3), if any.
     pub rules: Option<Rules>,
@@ -393,6 +405,52 @@ pub struct BlockBox {
     /// Its template's backdrop (SPEC §5.3), drawn in each slice's border
     /// box after its background and borders, behind its content.
     pub backdrop: Option<Arc<crate::text::TextBackdrop>>,
+}
+
+/// Where a block's content stands in a box taller than it
+/// (`align-content`, SPEC §7.2, D-1634-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum AlignContent {
+    /// At its top (`start`, and `auto`).
+    #[default]
+    Start,
+    /// Half of the height left above it and half below (`center`).
+    Center,
+    /// At its foot (`end`).
+    End,
+}
+
+impl AlignContent {
+    /// The value of `align-content` in `style`; `None` for `auto`.
+    pub fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
+        match style.value(props, super::builtin(props, "align-content")) {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "start" => Some(Self::Start),
+                "center" => Some(Self::Center),
+                "end" => Some(Self::End),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Its keyword.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+        }
+    }
+
+    /// The part of the height left that goes above the content.
+    pub fn above(self, left: Abs) -> Abs {
+        match self {
+            Self::Start => Abs::zero(),
+            Self::Center => left / 2.0,
+            Self::End => left,
+        }
+    }
 }
 
 /// How a block's lines meet the page's baseline grid (`grid-snap`, SPEC
@@ -595,6 +653,11 @@ impl BlockBox {
                 _ => BreakBefore::Auto,
             },
             min_height: length(style, props, "min-height").max(Abs::zero()),
+            align_content: AlignContent::of(style, props).unwrap_or_default(),
+            slide_title: matches!(
+                value("slide-role"),
+                Some(Value::Keyword(k)) if k.as_str() == "title"
+            ),
             rules: Rules::of(style, props),
             grid_snap: match value("grid-snap") {
                 Some(Value::None) => GridSnap::None,
@@ -630,6 +693,14 @@ impl BlockBox {
                 _ => Extend::None,
             },
         }
+    }
+
+    /// Whether it is the box of a slide (SPEC §11.3): of the block that
+    /// asks for the page master the Sequence stage makes for it
+    /// ([`crate::pipeline::slides::master_name`]). The boxes around a slide
+    /// ask for it too, so a slide's is the innermost.
+    pub fn is_slide(&self) -> bool {
+        matches!(&self.break_before, BreakBefore::Named(name) if name.starts_with("_slide-"))
     }
 
     /// The radii of the corners of a slice of its border box `size` large
@@ -968,6 +1039,7 @@ mod tests {
             grid: None,
             note_grid: None,
             background: None,
+            body_area: None,
         }
     }
 
@@ -1096,6 +1168,8 @@ mod tests {
             breakable: true,
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),
+            align_content: AlignContent::Start,
+            slide_title: false,
             rules: None,
             extend: Extend::None,
             grid_snap: GridSnap::Auto,

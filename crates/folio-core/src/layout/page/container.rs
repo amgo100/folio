@@ -553,6 +553,7 @@ impl Cx<'_> {
             container_floats: self.edges,
             column_breaks: self.columns,
             until,
+            align: None,
         };
         let (out, run, read, _) = layout_page(&page);
         // The leaves the region's layout read, with the boundary after the

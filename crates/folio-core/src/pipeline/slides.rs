@@ -48,6 +48,7 @@ use super::steps::{ControlKind, Counter, Effect, Effects, StepControl};
 use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
+use crate::layout::AlignContent;
 use crate::project::ProjectPath;
 use crate::style::{
     Child, Decl, MasterStyle, NodeName, Restyler, Styled, StyledNode, slide_masters,
@@ -199,6 +200,19 @@ impl SlideLayout {
             Size::new(size.width * (x1 - x0), size.height * (y1 - y0)),
         ))
     }
+
+    /// The top and the foot of its `body` area, from the top of
+    /// [`Self::content`]: where `align-content` places a slide's content
+    /// (D-1634-1). `None` for a layout without one.
+    pub fn body_area(&self, size: Size) -> Option<(Abs, Abs)> {
+        let area = self
+            .areas
+            .iter()
+            .rev()
+            .find(|a| a.name.as_str() == "body")?;
+        let top = size.height * area.y.get() - self.content(size)?.origin.y;
+        Some((top, top + size.height * area.height.get()))
+    }
 }
 
 /// An area of a slide layout: `title: area(5%, 5%, 90%, 15%)`, its left
@@ -345,6 +359,11 @@ pub struct Slide {
     /// Its own background (SPEC §11.3): the computed `slide-background` of
     /// the `#slide` element, over its master's `background`.
     pub background: Option<folio_component::Color>,
+    /// Where its content stands in its layout's `body` area (SPEC §11.3,
+    /// D-1634-1): the computed `align-content` of the `#slide` element, or
+    /// that of `doc` where it is `auto`. A section-header slide holds a
+    /// title alone, which stays at its place.
+    pub align_content: AlignContent,
 }
 
 /// A deck section (SPEC §11.3, D-1014-3): a heading outside the slides and
@@ -631,6 +650,10 @@ pub(crate) fn split(
 
     let mut restyler = Restyler::new(db, styled);
     let floats = find.floats;
+    let aligned: HashMap<Location, AlignContent> = slides
+        .iter()
+        .map(|slide| (slide.start, slide.align_content))
+        .collect();
     let root = rewrite(
         &styled.root,
         styled,
@@ -638,6 +661,7 @@ pub(crate) fn split(
         &slide_of,
         &masters,
         &floats,
+        &aligned,
         &mut restyler,
     );
     restyler.finish();
@@ -1408,6 +1432,9 @@ impl Plan<'_> {
                 transition: None,
                 master: slide_master(self.styled, node),
                 background: slide_background(self.styled, node),
+                align_content: AlignContent::of(&node.style, &self.styled.properties)
+                    .or_else(|| AlignContent::of(&self.styled.root.style, &self.styled.properties))
+                    .unwrap_or_default(),
             });
             // What a slide's pages show: anything other than speaker notes.
             self.shown.push(node.children.iter().any(|child| {
@@ -1481,6 +1508,7 @@ impl Plan<'_> {
                     // `#slide` element gives.
                     master: slide_master(self.styled, node),
                     background: slide_background(self.styled, node),
+                    align_content: AlignContent::Start,
                 });
                 // Its title is the heading, whatever the heading's
                 // `slide-role`, which makes it no picture or speaker note.
@@ -1596,7 +1624,7 @@ fn role(styled: &Styled, node: &StyledNode) -> Option<SlideRole> {
 }
 
 /// `node` with each slide, and each node that holds one, on the master of
-/// its slide, and without the speaker notes, which the pages of slides
+/// its slide, each slide's content `aligned` as its slide records, and without the speaker notes, which the pages of slides
 /// leave out, nor what stands outside the slides: the children of a node
 /// that holds slides are only its slides and the nodes that hold them.
 fn rewrite(
@@ -1606,6 +1634,7 @@ fn rewrite(
     slide_of: &HashMap<Key, usize>,
     masters: &[EcoString],
     floats: &HashSet<Location>,
+    aligned: &HashMap<Location, AlignContent>,
     restyler: &mut Restyler<'_>,
 ) -> StyledNode {
     let key = (node.location, node.name.clone());
@@ -1616,6 +1645,13 @@ fn rewrite(
     // A float stays on its slide: it is set where it is written.
     if matches!(node.name, NodeName::Element(_)) && floats.contains(&node.location) {
         style = restyler.here(&style);
+    }
+    // A slide's `align-content: auto` is what `doc` says, resolved here.
+    if matches!(node.name, NodeName::Element(_))
+        && let Some(&align) = aligned.get(&node.location)
+        && align != AlignContent::of(&style, &styled.properties).unwrap_or_default()
+    {
+        style = restyler.align_content(&style, align.name());
     }
     let holder = holds.contains(&key);
     let children = node
@@ -1629,7 +1665,11 @@ fn rewrite(
                     && role(styled, child) == Some(SlideRole::Notes))
             }
         })
-        .map(|child| rewrite(child, styled, holds, slide_of, masters, floats, restyler))
+        .map(|child| {
+            rewrite(
+                child, styled, holds, slide_of, masters, floats, aligned, restyler,
+            )
+        })
         .collect();
     StyledNode {
         style,
