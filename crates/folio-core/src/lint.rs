@@ -371,7 +371,7 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
                 || used.iter().any(|c| uses.namespace(&c.manifest.namespace()))
         };
         let view = match uses {
-            Some(uses) if !shown(&uses) => InstanceTree::new(Vec::new()),
+            Some(uses) if !shown(uses) => InstanceTree::new(Vec::new()),
             _ => view(
                 component,
                 &used,
