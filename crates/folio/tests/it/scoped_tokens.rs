@@ -275,3 +275,43 @@ fn tokens_set_where_no_subtree_takes_them_are_errors() {
         assert!(found.iter().any(|m| m == message), "{sheet}: {found:?}");
     }
 }
+
+/// The `strong` colours each step of a deck's first slides restyles, in
+/// document order.
+fn step_colors(world: &World, step: usize) -> Vec<Vec<Option<Value>>> {
+    let steps = folio::steps(world, Target::Pdf, variant().as_ref())
+        .unwrap()
+        .unwrap();
+    let styled = folio::styles(world, Target::Pdf, variant().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    steps
+        .slides
+        .iter()
+        .map(|slide| {
+            slide.steps[step]
+                .restyled
+                .iter()
+                .map(|(_, style)| style.value(props, props.builtin("color")).cloned())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_step_rule_takes_the_token_its_slide_sets() {
+    // `:step` rules are applied by the walk that sets tokens for a
+    // subtree, so on a `.solo` slide the step's colour is the solo mode's
+    // (#1661).
+    let world = project(
+        "$mode: #2060c0;\nslide.solo { $mode: #c03020; }\nstrong:step(2) { color: $mode; }\n",
+        "#slide[A *word*. #pause\n\nMore.]\n\n#slide(class: \"solo\")[A *word*. #pause\n\nMore.]\n",
+    );
+    let found = messages(&world);
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(
+        step_colors(&world, 1),
+        [vec![rgb(0x2060c0)], vec![rgb(0xc03020)]]
+    );
+}

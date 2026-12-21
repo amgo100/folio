@@ -733,3 +733,96 @@ fn lines_are_reported_at_the_width_of_the_body_they_are_set_in() {
         "{landscape}pt, {portrait}pt"
     );
 }
+
+/// A header's items at the start, the centre and the end of its line, with
+/// the document's title and a piece in a box (SPEC §7.8, D-1331-1).
+#[test]
+fn header_items_sit_at_the_start_the_centre_and_the_end() {
+    let style = "page header start { content: \"Physics\"; }\n\
+                 page header center { content: field(doc.title); }\n\
+                 page header end { content: \"Page \" page-number() \" \" \
+                 piece(\"TEACHER COPY\", class: \"stamp\"); }\n\
+                 page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; \
+                 color: #c00; }\n";
+    let world = world(style, "#doc(title: [Forces])\n\nSome text.\n");
+    let found: Vec<String> = messages(&world)
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let runs = page_runs(page);
+    let top = page.master.region(Region::Header);
+    // In the header: the title is also the document's heading.
+    let at = |text: &str| {
+        runs.iter()
+            .find(|(p, t)| t.contains(text) && p.y < top.origin.y + top.size.height)
+            .map(|(p, _)| *p)
+            .unwrap_or_else(|| panic!("{text}: {runs:?}"))
+    };
+    let (start, centre, end, stamp) = (at("Physics"), at("Forces"), at("Page"), at("TEACHER"));
+    for p in [start, centre, end, stamp] {
+        assert!(p.y > top.origin.y, "{p:?}");
+    }
+    // On one baseline, in order across the line.
+    assert!(close(start.y, centre.y) && close(centre.y, end.y) && close(end.y, stamp.y));
+    assert!(
+        start.x < centre.x && centre.x < end.x && end.x < stamp.x,
+        "{runs:?}"
+    );
+    // The start at the margin, the centre about the middle.
+    let body = page.master.region(Region::Body);
+    assert!(close(start.x, body.origin.x), "{start:?}");
+    let middle = body.origin.x + body.size.width / 2.0;
+    assert!((centre.x - middle).to_pt().abs() < 30.0, "{centre:?}");
+    // The stamp's box, a group beside its text, drawn before it.
+    assert!(stamp.x + Abs::pt(1.0) < body.origin.x + body.size.width);
+}
+
+/// Items take the place of the part's own `content`, which is then not
+/// printed, with a warning (D-1331-1).
+#[test]
+fn items_win_over_the_part_s_content() {
+    let style = "page header { content: \"Whole\"; }\n\
+                 page header end { content: \"End\"; }\n";
+    let first = world(style, "Some text.\n");
+    let found = messages(&first);
+    assert!(
+        found.iter().any(|m| m.contains("`content` is not printed")),
+        "{found:?}"
+    );
+    let runs = page_runs(&pages(&first).pages[0]);
+    assert!(runs.iter().any(|(_, t)| t.contains("End")), "{runs:?}");
+    assert!(!runs.iter().any(|(_, t)| t.contains("Whole")), "{runs:?}");
+    // Nor where the items print nothing on a page: before any section.
+    let style = "page header { content: \"Whole\"; }\n\
+                 page header end { content: first-mark(section); }\n";
+    let runs = page_runs(&pages(&world(style, "Some text.\n")).pages[0]);
+    assert!(!runs.iter().any(|(_, t)| t.contains("Whole")), "{runs:?}");
+}
+
+/// The document's title as one line in furniture: its forced breaks are
+/// spaces (D-1331-1).
+#[test]
+fn a_field_is_one_line() {
+    let style = "page header center { content: field(doc.title); }\n";
+    let world = world(style, "#doc(title: [Forces \\ and motion])\n\nSome text.\n");
+    let runs = page_runs(&pages(&world).pages[0]);
+    assert!(
+        runs.iter().any(|(_, t)| t.contains("Forces and motion")),
+        "{runs:?}"
+    );
+}
+
+/// The items and pieces are parts of headers and footers alone: elsewhere
+/// they name nothing, as an unknown part does (D-1331-1).
+#[test]
+fn items_are_parts_of_headers_and_footers_alone() {
+    let world = world("figure end { color: red; }\n", "Some text.\n");
+    let found = messages(&world);
+    assert!(
+        found.iter().any(|m| m.contains("unknown element `end`")),
+        "{found:?}"
+    );
+}

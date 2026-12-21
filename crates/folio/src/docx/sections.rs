@@ -556,6 +556,29 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         // it lays pages out.
         let numbers = [1, 1, 2];
         let mut drafts = [None; 6];
+        // The items of headers and footers, which Word does not write yet
+        // (D-1331-1).
+        for m in [right, first, left] {
+            for (part, items) in [("header", &m.parts.header), ("footer", &m.parts.footer)] {
+                for (item, style) in ["start", "center", "end"].iter().zip(items) {
+                    let prints = !matches!(
+                        style.value(cx.props, cx.props.builtin("content")),
+                        None | Some(Value::None)
+                    );
+                    if prints {
+                        omit(cx, "content", &format!("page {part} {item}"));
+                        if cx.warned.insert("furniture-items") {
+                            warn_unsupported(
+                                cx.db,
+                                cx.build,
+                                "Word leaves out the items of headers and footers, \
+                                 `field(..)` and `piece(..)` for now",
+                            );
+                        }
+                    }
+                }
+            }
+        }
         for (at, part) in [(0, "header"), (3, "footer")] {
             let of = |m: &MasterStyle| match part {
                 "header" => m.header.clone(),
@@ -899,6 +922,18 @@ fn furniture(
                             }));
                         }
                         None => omit(cx, function, &element),
+                    }
+                }
+                // Until Word writes them (D-1331-1).
+                function @ ("field" | "piece") => {
+                    omit(cx, function, &element);
+                    if cx.warned.insert("furniture-items") {
+                        warn_unsupported(
+                            cx.db,
+                            cx.build,
+                            "Word leaves out the items of headers and footers, `field(..)` \
+                             and `piece(..)` for now",
+                        );
                     }
                 }
                 function => {

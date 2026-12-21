@@ -567,7 +567,7 @@ pub fn step_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<steps::StepStyle
     // same siblings with `:step` as without it, those a variant hides
     // included (SPEC §10.2, #914).
     // What generators draw is part of it (§3.2).
-    let drawn = crate::style::styles(db, build)
+    let drawn = styles(db, build)
         .as_ref()
         .and_then(|styled| styled.document.as_deref());
     let root = match drawn {

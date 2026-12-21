@@ -20,7 +20,7 @@ use folio_component::{
 };
 
 use super::computed::ComputedStyle;
-use super::rules::{Decl, StateRule, cascade};
+use super::rules::{StateRule, cascade};
 use super::selector::{Needs, NodeName, NodeView, Role};
 use super::tree::{Child, StyledNode, cell_columns, plain_view, styled_with_steps, styles};
 use crate::db::{Build, Db};
@@ -234,17 +234,24 @@ pub fn state_style(
 ) -> Option<StateStyle> {
     let matched = state_styles(db, build).as_ref()?.element(element)?;
     let names: Vec<&str> = states.iter().map(Name::as_str).collect();
-    let decls: HashMap<Location, EcoVec<Decl>> = std::iter::once((element, &matched.rules))
-        .chain(matched.parts.iter().map(|p| (p.location, &p.rules)))
-        .filter_map(|(location, rules)| {
-            let decls: EcoVec<Decl> = rules
-                .iter()
-                .filter(|rule| rule.states.iter().all(|s| names.contains(&s.as_str())))
-                .flat_map(|rule| rule.rule.declarations.iter().cloned())
-                .collect();
-            (!decls.is_empty()).then_some((location, decls))
-        })
-        .collect();
+    let decls: HashMap<Location, EcoVec<super::tree::StepDecl>> =
+        std::iter::once((element, &matched.rules))
+            .chain(matched.parts.iter().map(|p| (p.location, &p.rules)))
+            .filter_map(|(location, rules)| {
+                let decls: EcoVec<super::tree::StepDecl> = rules
+                    .iter()
+                    .filter(|rule| rule.states.iter().all(|s| names.contains(&s.as_str())))
+                    .flat_map(|rule| {
+                        let order = rule.rule.priority.order;
+                        rule.rule
+                            .declarations
+                            .iter()
+                            .map(move |d| (Some(order), d.clone()))
+                    })
+                    .collect();
+                (!decls.is_empty()).then_some((location, decls))
+            })
+            .collect();
     if decls.is_empty() {
         return None;
     }

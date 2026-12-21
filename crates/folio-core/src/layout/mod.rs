@@ -108,7 +108,7 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
-pub(crate) use self::inline::draws_box;
+pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
@@ -128,7 +128,7 @@ pub use self::page::{
     handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
-    Align, BoxMetrics, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
+    Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
     ParagraphLayout, ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph,
     object_offsets,
 };
@@ -640,7 +640,7 @@ fn input_with<'a>(
 ) -> ParagraphInput<'a> {
     ParagraphInput {
         shaped: &paragraph.shaped,
-        style: paragraph_style(&paragraph.style, props),
+        style: paragraph_style(paragraph, props),
         segments: paragraph
             .segments
             .iter()
@@ -700,8 +700,15 @@ const FALLBACK_ASCENT: f64 = 0.8;
 /// Its descent.
 const FALLBACK_DESCENT: f64 = 0.2;
 
-/// What the paragraph builder reads of a paragraph's style.
-fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle {
+/// What the paragraph builder reads of a paragraph's style, and of the
+/// markers that hang before it (SPEC §4.5), whose gutter its first line
+/// starts in, in place of its indent. Only text that runs left to right
+/// hangs them; in other text they are set in the first line.
+fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphStyle {
+    let style = &paragraph.style;
+    let hang = paragraph.hang.filter(|h| {
+        paragraph.shaped.level.is_multiple_of(2) && h.end <= paragraph.shaped.text().len()
+    });
     let value = |name: &str| style.value(props, builtin(props, name));
     let align = match value("align") {
         Some(Value::Keyword(k)) if k.as_str() == "center" => Align::Center,
@@ -710,15 +717,20 @@ fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle 
     };
     ParagraphStyle {
         leading: length(style, props, "leading"),
-        indent: length(style, props, "indent"),
+        indent: match hang {
+            Some(hang) => -hang.gutter,
+            None => length(style, props, "indent"),
+        },
         align,
         justify: matches!(value("justify"), Some(Value::Bool(true))),
         protrusion: matches!(value("protrusion"), Some(Value::Bool(true))),
         font_size: length(style, props, "font-size"),
+        hang,
     }
 }
 
 use self::master::length;
+pub use self::master::{HANGING_EMS, hanging};
 pub(crate) use self::master::{logical as logical_padding, padding as padding_of};
 
 /// The codes of the layout diagnostics (SPEC §7.9,
