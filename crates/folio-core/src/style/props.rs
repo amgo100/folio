@@ -418,10 +418,15 @@ pub(super) enum Applies {
     /// Elements, not pages.
     Elements,
     /// Blocks: elements, but not those that are always inline. The block
-    /// group but `width`, and the extent group (`extend`).
+    /// group but `width` and the box properties ([`Self::Boxes`]), and the
+    /// extent group (`extend`).
     Blocks,
     /// Images only, so far: `width`.
     Images,
+    /// Elements, inline ones too, whose box they draw (SPEC §7.2):
+    /// `padding`, the borders, `background` and `box-decoration-break`.
+    /// Not a page's header or footer, whose box is not drawn.
+    Boxes,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
     /// The document's pages as a whole, set in the `page` rule that has no
@@ -465,7 +470,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
             | "border-right"
             | "border-bottom"
             | "border-left"
-            | "box-decoration-break" => Applies::Elements,
+            | "box-decoration-break" => Applies::Boxes,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
