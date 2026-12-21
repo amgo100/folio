@@ -186,6 +186,12 @@ pub(crate) const DRAWN_FROM: &str = "drawn-from";
 /// It is the core's own, as [`DRAWN_FROM`] is.
 pub(crate) const DRAWN_UNIT: &str = "drawn-unit";
 
+/// Whether a field is one the core keeps on a drawn element for itself, which
+/// lists of an element's fields leave out.
+pub fn is_core_field(name: &str) -> bool {
+    matches!(name, DRAWN_FROM | DRAWN_UNIT)
+}
+
 /// The value of [`DRAWN_FROM`] for a child: its instance, exactly.
 pub(crate) fn drawn_from(location: Location) -> Value {
     Value::Array(
