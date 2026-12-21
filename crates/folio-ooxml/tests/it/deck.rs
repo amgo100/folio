@@ -240,6 +240,8 @@ fn deck() -> Deck {
         template: None,
         fonts: Vec::new(),
         pictures: Vec::new(),
+        placed: Vec::new(),
+        unsupported: Vec::new(),
         direct: Vec::new(),
         grids: Vec::new(),
         // The title slide in an unnamed section of its own, the others in

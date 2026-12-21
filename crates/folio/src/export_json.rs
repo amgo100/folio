@@ -154,6 +154,13 @@ enum ItemEntry {
         ungrouped: bool,
         location: Option<Location>,
     },
+    /// An inline box a PowerPoint file draws as a shape where Folio's
+    /// layout sets it.
+    Placed {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
     /// A font the file uses.
     Font { family: String, embedded: bool },
     /// How PowerPoint plays a slide's steps and animations (#127).
@@ -255,6 +262,11 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             },
             holds: holds.clone(),
             ungrouped: *ungrouped,
+            location: item_location(world, item),
+        },
+        ReportItem::Placed { element, count, .. } => ItemEntry::Placed {
+            element: element.clone(),
+            count: *count,
             location: item_location(world, item),
         },
         ReportItem::Font {

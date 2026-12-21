@@ -521,7 +521,7 @@ pub(crate) fn style(
     let mut restyler = Restyler::new(db, styled);
     let mut layouts: Vec<Vec<LayoutKey>> = vec![Vec::new(); slides.slides.len()];
     for step in 1..=highest {
-        let mut decls: HashMap<Location, EcoVec<Decl>> = HashMap::new();
+        let mut decls: HashMap<Location, EcoVec<crate::style::StepDecl>> = HashMap::new();
         // An `#alert` on its steps shows the state its emphasis leaves it
         // in (SPEC §10.2, §10.4), below the `:step` rules.
         for slide in slides.slides.iter().filter(|s| s.steps >= step) {
@@ -532,7 +532,10 @@ pub(crate) fn style(
                 {
                     let emphasis = emphasis_decls(effect, control.span);
                     if !emphasis.is_empty() {
-                        decls.entry(control.location).or_default().extend(emphasis);
+                        decls
+                            .entry(control.location)
+                            .or_default()
+                            .extend(emphasis.into_iter().map(|d| (None, d)));
                     }
                 }
             }
@@ -553,11 +556,16 @@ pub(crate) fn style(
                 continue;
             }
             active.sort_by_key(|rule| rule.rule.priority);
-            decls.entry(*location).or_default().extend(
-                active
-                    .iter()
-                    .flat_map(|rule| rule.rule.declarations.iter().cloned()),
-            );
+            decls
+                .entry(*location)
+                .or_default()
+                .extend(active.iter().flat_map(|rule| {
+                    let order = rule.rule.priority.order;
+                    rule.rule
+                        .declarations
+                        .iter()
+                        .map(move |d| (Some(order), d.clone()))
+                }));
         }
         let restyled_root = if decls.is_empty() {
             None

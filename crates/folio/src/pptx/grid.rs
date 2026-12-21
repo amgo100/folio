@@ -53,6 +53,8 @@ struct CellText {
     owners: Vec<Location>,
     /// The blocks of the cell inside list items.
     listed: HashSet<Location>,
+    /// Whether the boxes of inline elements stand on its lines.
+    lined: bool,
     /// What stands in the cell but not in its text.
     elsewhere: Vec<Location>,
     /// How far below the top of the cell it starts, in EMU, once layout is
@@ -200,12 +202,14 @@ impl Cells {
 /// cells: each cell's from where its first block starts, each later
 /// block's from where its own does, below what stands between them, as
 /// the slide's body keeps room for it (D-1432-1). Gives the grids that
-/// layout broke across pages, with no room on their slide.
+/// layout broke across pages, with no room on their slide. Text with
+/// shapes on its lines has them as far apart as layout does (`pitches`).
 pub(super) fn settle(
     free: &mut [Free],
     measured: Measured<'_>,
     scale: (f64, f64),
     pad: &dyn Fn(Location) -> [i64; 4],
+    pitches: &HashMap<Location, u32>,
 ) -> Vec<Span> {
     let mut broken = Vec::new();
     for item in free {
@@ -249,6 +253,14 @@ pub(super) fn settle(
                     blocks.push((i, *owner, top, f.y + f.height));
                 }
             }
+            if text.lined {
+                // Not where a formula may make a line taller.
+                for (paragraph, owner) in text.body.paragraphs.iter_mut().zip(&text.owners) {
+                    if paragraph.math.is_empty() {
+                        paragraph.line_spacing = pitches.get(owner).copied();
+                    }
+                }
+            }
             text.sides = sides.map(|(left, right)| {
                 let x = |v: i64| (v.max(0) as f64 * scale.0).round() as i64;
                 (x(left - whole.x), x(whole.x + whole.width - right))
@@ -275,7 +287,11 @@ pub(super) fn settle(
                     .map(|(_, _, f)| ((f.y + f.height).min(end) - f.y.max(*top)).max(0))
                     .sum();
                 let height = (end - top - within).max(0) as f64;
-                let height = height * measured.tighter.get(owner).copied().unwrap_or(1.0);
+                let tighter = match text.lined {
+                    true => 1.0,
+                    false => measured.tighter.get(owner).copied().unwrap_or(1.0),
+                };
+                let height = height * tighter;
                 reached = Some(reached.map_or(*top, |r: i64| r.max(*top)) + height as i64);
             }
         }
@@ -389,11 +405,23 @@ impl<'a> Cx<'a> {
             return name(block);
         }
         block.children.iter().find_map(|child| match child {
-            TextFlow::Paragraph(index) => self.collected.paragraphs[*index]
-                .objects
-                .iter()
-                .find(|o| o.image.is_some() || o.drawing.is_some())
-                .map(|o| o.element.name.to_string()),
+            TextFlow::Paragraph(index) => {
+                let paragraph = &self.collected.paragraphs[*index];
+                let placed = paragraph
+                    .objects
+                    .iter()
+                    .find(|o| o.image.is_some() || o.drawing.is_some())
+                    .map(|o| o.element.name.to_string());
+                // An inline element's box with a border is a shape.
+                placed.or_else(|| {
+                    let boxed = paragraph.boxes.iter().find(|b| {
+                        let style = &b.style;
+                        let look = Look::styled(self.props, style, b.span, self.under);
+                        look.borders.iter().any(Option::is_some)
+                    });
+                    boxed.map(|b| b.element.name.to_string())
+                })
+            }
             TextFlow::Block(b) => self.beyond_text(b),
         })
     }
@@ -524,25 +552,28 @@ impl<'a> Cx<'a> {
                     paragraph.align = alignment(self.props, style);
                 }
             }
-            // The backdrops of the cell and of what it holds stand below
-            // its text.
+            // The backdrops of the cell and of what it holds, and the boxes
+            // of inline elements, stand below its text.
+            let lined = inside.iter().any(|f| matches!(f.kind, FreeKind::Inline(_)));
             let (below, inside): (Vec<Free>, Vec<Free>) = inside
                 .into_iter()
-                .partition(|f| matches!(f.kind, FreeKind::Backdrop(_)));
+                .partition(|f| matches!(f.kind, FreeKind::Backdrop(_) | FreeKind::Inline(_)));
             let below: Vec<Free> = below
                 .into_iter()
-                .map(|f| match f.kind {
-                    FreeKind::Backdrop(b) => Free {
-                        location: f.location,
-                        kind: FreeKind::Over(b),
+                .map(|f| Free {
+                    location: f.location,
+                    kind: match f.kind {
+                        FreeKind::Backdrop(b) => FreeKind::Over(b),
+                        FreeKind::Inline(b) => FreeKind::OverInline(b),
+                        kind => kind,
                     },
-                    kind => Free { kind, ..f },
                 })
                 .collect();
             // Text a step hides whole is a shape that is not there yet.
             let hidden = body.paragraphs.iter().all(|p| p.hidden);
             let text = (!hidden).then(|| CellText {
                 body,
+                lined,
                 listed: {
                     let mut listed = HashSet::new();
                     in_lists(cell, false, &mut listed);

@@ -1,7 +1,7 @@
 //! The export report (SPEC §2.5, §5.5, §11.2): what a DOCX or PPTX file
 //! could not say as Office says it.
 //!
-//! A writer collects seven kinds of item: properties with no Office
+//! A writer collects eight kinds of item: properties with no Office
 //! equivalent, which the file leaves out; direct formatting it had to use;
 //! drawings asked for as shapes and written as pictures, with why; block
 //! decorations a Word file draws as Folio's pages set them; grids a
@@ -10,7 +10,7 @@
 //! document's styles landed (the mapping report of SPEC §11.2): defined
 //! by Folio, or reused from the document's Word template. Items are kept
 //! once each, in the order first reported, so the report is the same on
-//! every run. An eighth kind, how PowerPoint plays a slide's steps and
+//! every run. A ninth kind, how PowerPoint plays a slide's steps and
 //! animations ([`Coverage`], SPEC §11.3), the `folio` crate adds to a
 //! PPTX build's report from the deck it gives the writer.
 
@@ -148,6 +148,19 @@ pub enum ReportItem {
         /// no effect on a part of a group.
         ungrouped: bool,
         /// Where it comes from.
+        first: Option<ProvenanceId>,
+    },
+    /// An inline element's box a PowerPoint file draws as a shape where
+    /// Folio's layout sets it (SPEC §7.2, §11.3): its border, which a run
+    /// cannot have. Slide text does not break again unless it is edited,
+    /// so the shape stays behind its text until then. One per element,
+    /// with how many boxes.
+    Placed {
+        /// The element.
+        element: String,
+        /// How many boxes of it.
+        count: u32,
+        /// Where the first was met with a known source.
         first: Option<ProvenanceId>,
     },
     /// A font the file uses, which recipients need unless it is embedded.
@@ -463,24 +476,45 @@ impl ExportReport {
     /// Reports a decorated block whose Word frame is placed from Folio's
     /// pages ([`ReportItem::FromPages`]), counted per element.
     pub fn from_pages(&mut self, element: &str, at: Option<ProvenanceId>) {
-        let key = (5, element.to_owned(), String::new(), 0);
+        self.counted(5, element, at, |element, first| ReportItem::FromPages {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
+    /// Reports an inline box drawn as a shape where Folio's layout sets
+    /// it ([`ReportItem::Placed`]), counted per element.
+    pub fn placed(&mut self, element: &str, at: Option<ProvenanceId>) {
+        self.counted(7, element, at, |element, first| ReportItem::Placed {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
+    /// Counts an item of an element under `kind`, or adds the item `new`
+    /// makes.
+    fn counted(
+        &mut self,
+        kind: u8,
+        element: &str,
+        at: Option<ProvenanceId>,
+        new: impl FnOnce(String, Option<ProvenanceId>) -> ReportItem,
+    ) {
+        let key = (kind, element.to_owned(), String::new(), 0);
         match self.index.get(&key) {
             Some(&i) => {
-                if let ReportItem::FromPages { count, first, .. } = &mut self.items[i] {
+                if let ReportItem::FromPages { count, first, .. }
+                | ReportItem::Placed { count, first, .. } = &mut self.items[i]
+                {
                     *count += 1;
                     if first.is_none() {
                         *first = at;
                     }
                 }
             }
-            None => self.push(
-                key,
-                ReportItem::FromPages {
-                    element: element.to_owned(),
-                    count: 1,
-                    first: at,
-                },
-            ),
+            None => self.push(key, new(element.to_owned(), at)),
         }
     }
 

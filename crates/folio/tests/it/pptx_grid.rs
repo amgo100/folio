@@ -322,3 +322,23 @@ fn a_slides_picture_in_a_cell_stands_above_its_box() {
         "{slide}"
     );
 }
+
+#[test]
+fn an_inline_box_in_a_cell_stands_below_its_text() {
+    let mut world = world(
+        "pill { background: #fff4d6; border: 1pt solid #d9822b; padding: 0pt 4pt; }",
+        "",
+    );
+    let text = "#element pill() {\n  kind: inline\n  body: inline\n}\n\n\
+                #slide[\n  == Grids\n\n  #grid[\n    #cell[Do it #pill[now], please.]\n    \
+                #cell[Beside.]\n  ]\n]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (slides, _, grids) = build(&world);
+    let slide = &slides[0];
+    assert_eq!(grids, [(Some("pill".to_owned()), false)]);
+    let pill = slide.find("Folio: pill").expect(slide);
+    assert!(slide.find("E8EEF7").unwrap() < pill, "{slide}");
+    assert!(slide.find("please").unwrap() > pill, "{slide}");
+    // Its lines as far apart as layout sets them, to meet the shape.
+    assert!(slide.contains("<a:spcPts"), "{slide}");
+}
