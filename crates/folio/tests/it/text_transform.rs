@@ -179,3 +179,57 @@ fn a_capital_the_face_lacks_is_reported() {
         "{letter}: {messages:?}"
     );
 }
+
+/// A formula is set as written in capitalised text, in Word as in the PDF
+/// (D-1339-1): Word's All Caps is turned off on its runs.
+#[test]
+fn formulas_in_capitals_stay_as_written_in_word() {
+    // Capitals from the document's defaults, which the formula's runs
+    // would take.
+    let upper = world(
+        "doc { text-transform: uppercase; }\n",
+        "Speed $v$ is a scalar.\n",
+    );
+    let (docx, _) = compile(&upper, Target::Docx);
+    let document = part(&docx, "word/document.xml");
+    let math = &document[document.find("<m:oMath").expect("a formula")..];
+    let math = &math[..math.find("</m:oMath>").unwrap()];
+    assert!(math.contains(r#"<w:caps w:val="0"/>"#), "{document}");
+}
+
+/// A header in `lowercase` is written changed in Word, and reported.
+#[test]
+fn a_lowercase_header_is_written_changed() {
+    let lower = world(
+        "page header { content: \"PHYSICS PAPER 1\"; text-transform: lowercase; }\n",
+        "Text.\n",
+    );
+    let (docx, _) = compile(&lower, Target::Docx);
+    let headers: String = (1..=3)
+        .filter_map(|n| {
+            let mut archive = zip::ZipArchive::new(Cursor::new(docx.clone())).ok()?;
+            let mut file = archive.by_name(&format!("word/header{n}.xml")).ok()?;
+            let mut data = String::new();
+            file.read_to_string(&mut data).ok()?;
+            Some(data)
+        })
+        .collect();
+    assert!(headers.contains(">physics paper 1<"), "{headers}");
+    let key = folio::BuildKey {
+        variant: Some(notes()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&lower, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Direct { property, element, reason, .. }
+                if property == "text-transform"
+                    && element == "page header"
+                    && *reason == folio::DirectReason::FixedText
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}

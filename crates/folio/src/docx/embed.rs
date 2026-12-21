@@ -301,12 +301,32 @@ impl<'a> Gathered<'a> {
                 continue;
             }
             let range = segment.range.clone();
-            let chars = string.get(range.clone()).unwrap_or_default().chars();
+            let mut chars: Vec<char> = string
+                .get(range.clone())
+                .unwrap_or_default()
+                .chars()
+                .collect();
+            // Office shows transformed letters: capitals it sets itself
+            // and small letters written so (D-1339-1). Both are embedded.
+            if let SegmentKind::Text { case, .. } = &segment.kind
+                && *case != folio_text::Case::AsWritten
+                && string.get(range.clone()).is_some()
+            {
+                folio_text::case::map_range(
+                    string,
+                    range.clone(),
+                    *case,
+                    segment.lang.as_ref(),
+                    |c, _| chars.push(c),
+                );
+            }
             match family.faces.iter_mut().find(|(f, ..)| *f == face) {
                 Some((_, set, _)) => set.extend(chars),
-                None => family
-                    .faces
-                    .push((face, chars.collect(), span_at(paragraph, range.start))),
+                None => family.faces.push((
+                    face,
+                    chars.into_iter().collect(),
+                    span_at(paragraph, range.start),
+                )),
             }
         }
     }
