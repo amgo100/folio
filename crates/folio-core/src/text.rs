@@ -2370,6 +2370,7 @@ impl Collector<'_> {
                     range: start..separator,
                     span: element.span,
                     location: element.location,
+                    element: element.name.clone(),
                     style: style.clone(),
                 });
             }
