@@ -753,6 +753,18 @@ pub(crate) fn doc_metadata(
     )
 }
 
+/// A field of a build's `#doc` as plain text on one line, as the variant
+/// shows it: what `field(doc.<name>)` prints in page furniture (D-1331-1).
+pub(crate) fn doc_field(db: &dyn Db, build: Build<'_>, name: &str) -> Option<EcoString> {
+    let root = selected_root(db, build)?;
+    let text = match root.field(name)? {
+        Value::Content(content) => field_reading(db, build, content),
+        Value::Str(text) => text.clone(),
+        _ => return None,
+    };
+    clean(text)
+}
+
 /// A file an Office writer wrote for a build, or `None` when the document
 /// could not be styled or the writer failed, with the build's export
 /// report (SPEC §2.5, §11.2): what the file could not say as Office says
@@ -1341,15 +1353,17 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         role = Role::Group;
     }
     // A note a component or the project declares is a note, as a sidenote
-    // is (#1334).
-    if block.margin && block.element.namespace.is_some() {
+    // is (#1334), wherever its `placement` sets it, and so is a declared
+    // block set in the margin (#966).
+    if (block.margin || block.note) && block.element.namespace.is_some() {
         role = Role::Note;
     }
     // The node of its span, as its boxes name it, with its instance.
     let mut tag = Tag::new(role, located(block.span, block.location));
     // A float may be drawn out of reading order (SPEC §7.5, #791); its
     // parts, such as its caption, are drawn inside its box.
-    tag.float = block.float && block.part.is_none();
+    // So is a block in the margin beside its flow (SPEC §7.6).
+    tag.float = (block.float || (block.margin && !in_note)) && block.part.is_none();
     match role {
         Role::Heading => tag.text = block_text(block, text),
         // A space shows no formula, though it shares its location with the
