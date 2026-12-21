@@ -325,6 +325,7 @@ impl PartialEq for Resolution {
             && self.reference_lists == other.reference_lists
             && self.reference_elements == other.reference_elements
             && self.nested == other.nested
+            && self.paged_values == other.paged_values
     }
 }
 
@@ -346,6 +347,7 @@ impl Hash for Resolution {
         self.reference_lists.hash(state);
         self.reference_elements.hash(state);
         self.nested.hash(state);
+        self.paged_values.hash(state);
     }
 }
 
