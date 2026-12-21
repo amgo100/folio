@@ -838,7 +838,7 @@
           </a:xfrm>
         </p:spPr>
         <p:txBody>
-          <a:bodyPr>
+          <a:bodyPr anchor="t">
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>

@@ -32,7 +32,6 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
           <w:pgMar w:bottom="864" w:footer="192" w:gutter="0" w:header="84" w:left="1152" w:right="1152" w:top="648"/>
@@ -51,24 +50,17 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A body keeps its velocity while no resultant force acts.</w:t>
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Force is the rate of change of momentum.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -81,7 +73,6 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -102,7 +93,6 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -123,9 +113,12 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
-        <w:spacing w:after="365" w:before="405"/>
+        <w:pStyle w:val="Normal2"/>
+        <w:keepNext/>
+        <w:spacing w:line="205" w:lineRule="exact"/>
       </w:pPr>
+    </w:p>
+    <w:p>
       <w:r>
         <w:t xml:space="preserve">The middle of a card.</w:t>
       </w:r>
@@ -133,7 +126,19 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:spacing w:before="610"/>
+        <w:spacing w:line="205" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+        <w:keepNext/>
+        <w:spacing w:line="410" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The foot of a card.</w:t>
@@ -141,12 +146,21 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
-        <w:spacing w:after="365" w:before="405"/>
+        <w:pStyle w:val="Normal2"/>
+        <w:keepNext/>
+        <w:spacing w:line="205" w:lineRule="exact"/>
       </w:pPr>
+    </w:p>
+    <w:p>
       <w:r>
         <w:t xml:space="preserve">The middle of a space.</w:t>
       </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:spacing w:line="205" w:lineRule="exact"/>
+      </w:pPr>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -174,7 +188,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal4"/>
+              <w:pStyle w:val="Normal5"/>
               <w:keepNext/>
             </w:pPr>
             <w:r>
@@ -189,7 +203,7 @@
       </w:tr>
       <w:tr>
         <w:trPr>
-          <w:trHeight w:hRule="atLeast" w:val="1400"/>
+          <w:trHeight w:hRule="atLeast" w:val="1870"/>
         </w:trPr>
         <w:tc>
           <w:tcPr>
@@ -203,9 +217,6 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal2"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The middle of what is below a header.</w:t>
             </w:r>
@@ -252,6 +263,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
             </w:r>
@@ -263,6 +277,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Unit</w:t>
             </w:r>
@@ -274,6 +291,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Meaning</w:t>
             </w:r>
@@ -291,6 +311,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Force</w:t>
             </w:r>
@@ -302,6 +325,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">newton</w:t>
             </w:r>
@@ -313,6 +339,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The force that gives a mass of one kilogram an acceleration of one metre per second squared.</w:t>
             </w:r>
@@ -337,6 +366,9 @@
             <w:vAlign w:val="bottom"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">dyne</w:t>
             </w:r>
@@ -348,6 +380,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The same in grams and centimetres, a hundred thousandth of a newton, met in older books.</w:t>
             </w:r>
@@ -398,6 +433,9 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="120" w:before="200"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -412,7 +450,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320" w:line="1109" w:lineRule="atLeast"/>
+      <w:spacing w:after="320" w:before="0" w:line="1109" w:lineRule="atLeast"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -437,7 +475,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120" w:before="200"/>
+      <w:spacing w:after="0" w:before="160"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -446,7 +484,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="160" w:before="200"/>
+      <w:spacing w:after="160" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
@@ -457,9 +495,27 @@
     <w:pPr>
       <w:spacing w:after="160"/>
     </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160" w:before="0"/>
+    </w:pPr>
     <w:rPr>
       <w:color w:val="FFFFFF"/>
     </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
     <w:name w:val="Folio Table"/>
