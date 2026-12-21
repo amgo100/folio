@@ -1,0 +1,16 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/handout.fsty"]
+
+# A handout whose spacing, boxes and page margins are measured in `rem`,
+# the document's font size (SPEC §4.4, D-1635-1), and a large-print copy
+# whose overlay changes that size alone (#1635).
+[variants.standard]
+targets = ["pdf"]
+
+[variants.large]
+targets = ["pdf"]
+styles = ["styles/large.fsty"]

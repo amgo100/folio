@@ -832,6 +832,35 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
                 }
             }
         }
+        // Letters set in another case than written (D-1339-1) are shaped
+        // in the face the written letters chose, which may lack them.
+        for (segment, info) in segments.iter().zip(&paragraph.segments) {
+            let (SegmentKind::Text { case, .. }, Some(face)) = (&segment.kind, info.face) else {
+                continue;
+            };
+            if *case == folio_text::Case::AsWritten {
+                continue;
+            }
+            let Some(font) = fonts.faces[face].font() else {
+                continue;
+            };
+            let chain = &chains[&Request::of(&info.style, props)];
+            let range = segment.range.clone();
+            folio_text::case::map_range(string, range, *case, segment.lang.as_ref(), |c, at| {
+                if ignorable(c) || font.has_char(c) {
+                    return;
+                }
+                let at = source_span(paragraph, at).unwrap_or(paragraph.span);
+                let group = *groups.entry((chain.clone(), at)).or_insert_with(|| {
+                    missing.push((chain.clone(), at, Vec::new()));
+                    missing.len() - 1
+                });
+                let chars = &mut missing[group].2;
+                if !chars.contains(&c) {
+                    chars.push(c);
+                }
+            });
+        }
         for (chain, span, chars) in missing {
             report_missing(db, fonts, &chain, &chars, span);
         }

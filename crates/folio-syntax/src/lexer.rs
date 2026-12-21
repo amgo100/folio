@@ -1166,9 +1166,8 @@ impl Lexer<'_> {
 
         let mut suffix_result = match suffix {
             "" => Ok(None),
-            "pt" | "mm" | "cm" | "in" | "deg" | "rad" | "em" | "fr" | "%" | "ms" | "s" | "min" => {
-                Ok(Some(()))
-            }
+            "pt" | "mm" | "cm" | "in" | "deg" | "rad" | "em" | "rem" | "fr" | "%" | "ms" | "s"
+            | "min" => Ok(Some(())),
             _ => Err(eco_format!("invalid number suffix: `{suffix}`")),
         };
 
