@@ -380,6 +380,15 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Notes that the drafts written next are the answer space of `block`,
+    /// which the text before it is kept with ([`keep_with_answers`]).
+    fn answer(&mut self, block: &TextBlock) {
+        let at = self.drafts.len();
+        let floor = self.render.cells.last().copied().unwrap_or(0);
+        let provenance = self.id(block.span, block.location);
+        self.render.answers.push((at, floor, provenance));
+    }
+
     /// The space a block keeps (SPEC §6.3): an answer space's ruled lines
     /// as paragraphs of their height with a rule below; else a space as
     /// tall as layout makes it, framed as an answer space's box is, and
@@ -388,10 +397,7 @@ impl<'a> Cx<'a> {
     fn space(&mut self, block: &TextBlock, kind: SpaceKind) {
         match kind {
             SpaceKind::Sized => {
-                let at = self.drafts.len();
-                let floor = self.render.cells.last().copied().unwrap_or(0);
-                let provenance = self.id(block.span, block.location);
-                self.render.answers.push((at, floor, provenance));
+                self.answer(block);
             }
             SpaceKind::Hidden => {
                 self.render.hidden.insert(self.drafts.len());
@@ -556,6 +562,9 @@ impl<'a> Cx<'a> {
             });
             return;
         }
+        if boxed.overlay && lost.is_some() {
+            self.answer(block);
+        }
         if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {
             return;
         }
@@ -565,7 +574,9 @@ impl<'a> Cx<'a> {
         }
         let (borders, shading, frame) = self.frame(block);
         let provenance = self.id(block.span, block.location);
-        let line = twips(height).clamp(20, MAX_LINE);
+        // No taller than the page, as layout sets it.
+        let page = self.page.text_height().saturating_sub(frame);
+        let line = twips(height).min(page).clamp(20, MAX_LINE);
         let flow = self.body_flow();
         let style = self.styles.exact_paragraph(&self.defaults, flow);
         super::grid::note(
@@ -586,7 +597,10 @@ impl<'a> Cx<'a> {
             items: Vec::new(),
         });
         self.report_direct(
-            "min-height",
+            match space > boxed.min_height {
+                true => "space-height",
+                false => "min-height",
+            },
             block,
             DirectReason::NoStyleEquivalent,
             provenance,

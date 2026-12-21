@@ -170,17 +170,30 @@ fn a_margin_block_that_ends_an_answer_stands_beside_its_last_line() {
 fn a_margin_figure_with_bleed_leaves_an_answers_lines_alone() {
     let answer = |inside: &str| {
         set(
-            "equipment { placement: margin; bleed: body 20mm; }\n\
-             figure { display: overlay; rule-lines: 6; }\n",
+            "figure.rig { placement: margin; bleed: body 20mm; }\n\
+             figure.answer { display: overlay; rule-lines: 6; }\n",
             &format!(
-                "Before stands here.\n\n#figure[{inside}First stands here.\n\n\
+                "Before stands here.\n\n#figure(class: \"answer\")[{inside}First stands here.\n\n\
                  Last stands here.]\n\nAfter stands here.\n"
             ),
         )
     };
-    let pages = answer("#equipment[Apparatus list.]\n\n");
+    let pages = answer("#figure(class: \"rig\")[Apparatus list.]\n\n");
     assert!(in_margin(find(&pages, "Apparatus").1));
     assert_eq!(body(&pages), body(&answer("")));
+    // Written before the answer, it reaches into the body beside it.
+    let outside = |bleed: &str| {
+        let pages = set(
+            &format!(
+                "figure.rig {{ placement: margin; {bleed} }}\n\
+                 figure.answer {{ display: overlay; rule-lines: 6; }}\n"
+            ),
+            "Before stands here.\n\n#figure(class: \"rig\")[Apparatus list.]\n\n\
+             #figure(class: \"answer\")[First stands here.]\n",
+        );
+        find(&pages, "Apparatus").1
+    };
+    assert!(outside("bleed: body 20mm;").x < outside("").x);
 }
 
 #[test]

@@ -3114,6 +3114,9 @@ impl Builder<'_> {
         // A declared note is set as a sidenote is (#1334).
         let figure = block.element.namespace.is_none()
             && matches!(block.element.name.as_str(), "marginfigure" | "figure");
+        // The text over a space keeps its lines on the space's, as wide as
+        // the block (SPEC §6.3): a margin figure in it stays in the column.
+        let bleeds = figure && !self.stack.iter().any(|(b, _)| b.overlay);
         let margin = block.margin.then(|| MarginRules {
             by_top: false,
             figure,
@@ -3130,7 +3133,7 @@ impl Builder<'_> {
                 .style
                 .value(self.props, super::builtin(self.props, "bleed"))
             {
-                Some(Value::Array(items)) if figure => match items.as_slice() {
+                Some(Value::Array(items)) if bleeds => match items.as_slice() {
                     [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
                         (*l).clamp(Abs::zero(), self.width / 2.0)
                     }

@@ -8,7 +8,7 @@
 
 use std::io::{Cursor, Read};
 
-use folio::{Name, Target, World};
+use folio::{BuildKey, Name, ReportItem, Target, World};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -421,12 +421,41 @@ fn an_overlaid_answer_without_lines_keeps_or_reports_its_space() {
             "figure.answer { display: overlay; space-height: 60mm; }",
             &format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n"),
         );
-        let (document, report) = compile(&world);
-        (
-            exact_empty(&paragraphs(&document)).len(),
-            format!("{report:?}"),
-        )
+        let (document, _) = compile(&world);
+        let key = BuildKey {
+            variant: Some(Name::new("paper").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let omitted = reports[0].items.iter().any(|item| {
+            matches!(
+                &item.item,
+                ReportItem::Unsupported { property, .. } if property == "space-height"
+            )
+        });
+        (exact_empty(&paragraphs(&document)).len(), omitted)
     };
     assert_eq!(of(""), (1, false));
     assert_eq!(of("It is 4."), (0, true));
+}
+
+#[test]
+fn an_empty_overlaid_answer_is_kept_with_its_question_on_one_page() {
+    for style in ["rule-lines: 4;", "space-height: 400mm;"] {
+        let world = world(
+            &format!("figure.answer {{ display: overlay; {style} }}"),
+            "Find it.\n\n#figure(class: \"answer\")[]\n",
+        );
+        let (document, _) = compile(&world);
+        let paragraphs = paragraphs(&document);
+        let question = paragraphs.iter().find(|p| p.contains("Find it.")).unwrap();
+        assert!(question.contains("<w:keepNext/>"), "{style} {question}");
+        // No line is taller than an A4 page (16,838 twips).
+        for line in exact_empty(&paragraphs) {
+            let (_, height) = line.split_once("w:line=\"").unwrap();
+            let height: u32 = height.split('"').next().unwrap().parse().unwrap();
+            assert!(height < 16_838, "{style} {line}");
+        }
+    }
 }
