@@ -1262,7 +1262,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The master's footer (SPEC §11.3).
     let footer = master_decl
         .filter(|_| template.is_none())
-        .map(|m| footer(db, build, m))
+        .map(|m| footer(db, build, m, deck_slides.len()))
         .unwrap_or_default();
     // The footer's text, in the theme's body font, and the master's
     // slide-number prompt, which the deck's fonts take too (#1075).
@@ -1429,7 +1429,9 @@ fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
     let mut text = String::from("\u{2039}#\u{203a}");
     for piece in pieces {
         match piece {
-            FooterPiece::Text(t) | FooterPiece::Field(t) => text.push_str(t),
+            FooterPiece::Text(t) | FooterPiece::Field(t) | FooterPiece::Count(t) => {
+                text.push_str(t)
+            }
             _ => {}
         }
     }
@@ -1440,10 +1442,16 @@ fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
 /// `content` holds, `footer { content: field(doc.title) " · "
 /// slide-number(); }`: text, the document's title or subject
 /// (`field(doc.title)`, `field(doc.subject)`), and the slide's number
-/// (`slide-number()`, or `page-number()`, which a slide's page number is).
+/// (`slide-number()`, or `page-number()`, which a slide's page number is),
+/// and the deck's `slide_count` as text (`page-count()`, D-1330-1).
 /// `content: none`, or no footer, gives none; anything else is left out
 /// with a warning.
-fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiece> {
+fn footer(
+    db: &dyn Db,
+    build: Build<'_>,
+    master: &SlideMaster,
+    slide_count: usize,
+) -> Vec<FooterPiece> {
     use folio_syntax::ast::{self, AstNode};
     let Some(rule) = master
         .placeholder("footer")
@@ -1483,8 +1491,8 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
     let unsupported = |span: Span| {
         warn(
             span,
-            "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)` and \
-             `slide-number()`, so this is left out of it",
+            "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)`, \
+             `slide-number()` and `page-count()`, so this is left out of it",
         );
     };
     let mut groups = content.groups().into_iter();
@@ -1525,6 +1533,9 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                         );
                     }
                     "slide-number" | "page-number" => out.push(FooterPiece::SlideNumber),
+                    // PowerPoint has no field for the slide count, so it is
+                    // written as text (D-1330-1).
+                    "page-count" => out.push(FooterPiece::Count(slide_count.to_string())),
                     "field" => {
                         let field = call.args().items().next().and_then(|arg| match arg {
                             ast::Arg::Pos(ast::Expr::FieldAccess(access)) => {
