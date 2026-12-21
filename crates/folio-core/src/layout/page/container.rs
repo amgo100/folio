@@ -980,6 +980,7 @@ mod tests {
             spaces: EcoVec::new(),
             marks: Vec::new(),
             floats: EcoVec::new(),
+            rooms: EcoVec::new(),
         }
     }
 

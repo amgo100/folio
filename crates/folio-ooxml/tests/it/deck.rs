@@ -47,6 +47,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .collect(),
         shrink: None,
         columns: None,
+        anchor: None,
     }
 }
 
@@ -208,6 +209,7 @@ fn deck() -> Deck {
                 line_reduction: 10_000,
             }),
             columns: None,
+            anchor: None,
         },
     });
     // A slide of a layout with no body: its body goes in a text box.

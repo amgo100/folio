@@ -2038,7 +2038,7 @@ pub(super) fn finish(
     cx: &mut Cx<'_>,
 ) -> (
     Vec<Block>,
-    Vec<folio_component::Fragment>,
+    Vec<Fragment>,
     Vec<folio_ooxml::docx::ParagraphStyle>,
     Vec<folio_ooxml::docx::TableStyle>,
 ) {
@@ -2329,7 +2329,7 @@ pub(super) fn finish(
                     // or of the drawing itself where the page holds no box
                     // of its own, such as a template's drawing.
                     let own = resolved.get(&location).map(|r| {
-                        let mut fragment = folio_component::Fragment::new(r.size);
+                        let mut fragment = Fragment::new(r.size);
                         fragment.items.extend(folio_core::layout::drawing_items(r));
                         fragment
                     });
