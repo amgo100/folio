@@ -142,6 +142,10 @@ pub struct PageView {
     /// In a deck, the titles of its outermost sections, in order; empty
     /// for a document that is not a deck or a deck without sections.
     pub sections: EcoVec<EcoString>,
+    /// In a deck, the named fields of the `#slide` the page shows
+    /// (D-1638-1), by name: content as its plain text, text, numbers,
+    /// booleans and arrays of them.
+    pub slide: EcoVec<(EcoString, crate::Value)>,
 }
 
 impl PageView {
@@ -156,6 +160,7 @@ impl PageView {
             open: EcoVec::new(),
             section: None,
             sections: EcoVec::new(),
+            slide: EcoVec::new(),
         }
     }
 
@@ -184,6 +189,18 @@ impl PageView {
         self.section = section;
         self.sections = sections;
         self
+    }
+
+    /// The same view, of a page of a slide whose named fields are `slide`
+    /// (D-1638-1).
+    pub fn with_slide(mut self, slide: EcoVec<(EcoString, crate::Value)>) -> Self {
+        self.slide = slide;
+        self
+    }
+
+    /// The named field `name` of the slide the page shows (D-1638-1).
+    pub fn slide_field(&self, name: &str) -> Option<&crate::Value> {
+        self.slide.iter().find(|(n, _)| n == name).map(|(_, v)| v)
     }
 
     /// Whether the page breaks the element instance of `mark`: it

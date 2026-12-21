@@ -2694,7 +2694,54 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
             EcoString::from(words.join(" "))
         })
         .collect();
-    Some(super::furniture::DeckSections::new(slides, &titles))
+    // Each slide's named fields (D-1638-1), content as its text.
+    let starts: HashSet<Location> = slides.slides.iter().map(|s| s.start).collect();
+    let elements: HashMap<Location, &crate::eval::Element> =
+        crate::mapping::elements_at(root, &starts)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    let fields = |start: Location| -> EcoVec<(EcoString, Value)> {
+        let Some(element) = elements.get(&start) else {
+            return EcoVec::new();
+        };
+        element
+            .fields
+            .iter()
+            .filter(|(name, _)| !matches!(name.as_str(), "body" | "class" | "override"))
+            .filter_map(|(name, value)| Some((name.clone(), slide_value(db, build, value)?)))
+            .collect()
+    };
+    Some(super::furniture::DeckSections::new(
+        slides, &titles, &fields,
+    ))
+}
+
+/// A slide's field as furniture and packages read it (D-1638-1): content
+/// as its text on one line.
+fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Option<Value> {
+    use crate::eval::Value as V;
+    Some(match value {
+        V::Content(content) => {
+            let text = crate::model::reading(db, build, content);
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            Value::Str(EcoString::from(words.join(" ")))
+        }
+        V::Str(text) => Value::Str(text.clone()),
+        V::Int(n) => Value::Int(*n),
+        V::Float(n) => Value::Number(*n),
+        V::Bool(b) => Value::Bool(*b),
+        V::Array(items) => Value::Array(
+            items
+                .iter()
+                .filter_map(|item| slide_value(db, build, item))
+                .collect(),
+        ),
+        _ => return None,
+    })
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the

@@ -187,6 +187,11 @@ impl Vm<'_> {
                 } else {
                     fields.insert(key, value);
                 }
+            } else if is_builtin(name, "slide") {
+                // What a slide says of itself (D-1638-1): any named field
+                // of plain data or content, which its header, footer and
+                // packages' furniture read (`field(slide.eyebrow)`).
+                fields.insert(key, slide_field(name, &field, value, arg_span)?);
             } else if is_builtin(name, STYLED) {
                 // The fields of `styled` are style properties (SPEC §4.2,
                 // §5.4, D-341-3): stored as given, and checked against
@@ -999,6 +1004,45 @@ fn check_steps(steps: &str) -> StrResult<()> {
         Err(eco_format!(
             "`{steps}` is not a step specification; write steps such as `\"3\"`, `\"2-4\"`, \
              `\"2-\"` or `\"1,3-4\"`"
+        ))
+    }
+}
+
+/// A named field of a `#slide` (D-1638-1): content, text, a number, a
+/// boolean, or an array of them; anything else is an error.
+fn slide_field(
+    element: &QualifiedName,
+    field: &str,
+    value: Value,
+    span: Span,
+) -> Result<Value, EvalError> {
+    fn plain(value: &Value) -> bool {
+        matches!(
+            value,
+            Value::None
+                | Value::Content(_)
+                | Value::Str(_)
+                | Value::Int(_)
+                | Value::Float(_)
+                | Value::Bool(_)
+        )
+    }
+    let fits = match &value {
+        Value::Array(items) => items.iter().all(plain),
+        other => plain(other),
+    };
+    if fits {
+        Ok(value)
+    } else {
+        Err(field_error(
+            element,
+            field,
+            eco_format!(
+                "a slide's field holds content, text, a number, a boolean or an array of \
+                 them, not {}",
+                a_type(value.type_name())
+            ),
+            span,
         ))
     }
 }

@@ -854,3 +854,45 @@ fn furniture_counts_deck_sections() {
         "{shown:?}"
     );
 }
+
+/// A slide's named fields are what its header and footer print with
+/// `field(slide.<name>)`, a piece's text included; an array's items are
+/// joined by commas (D-1638-1).
+#[test]
+fn furniture_prints_the_slide_s_fields() {
+    let text = "#slide(eyebrow: [Worked example], mode: \"solo\", keywords: (\"momentum\", \"impulse\"))[Alpha.]\n\n\
+                #slide(eyebrow: [Practice])[Beta.]\n";
+    let deck = world(
+        "page header { content: field(slide.eyebrow) \" \" piece(field(slide.mode), class: \"chip\"); }\n\
+         page footer { content: field(slide.keywords); }\n\
+         page header piece.chip { border: 0.5pt solid #000000; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].contains("Worked example"), "{shown:?}");
+    assert!(shown[0].contains("solo"), "{shown:?}");
+    assert!(shown[0].contains("momentum, impulse"), "{shown:?}");
+    assert!(shown[1].contains("Practice"), "{shown:?}");
+    assert!(
+        !shown[1].contains("solo") && !shown[1].contains("momentum"),
+        "{shown:?}"
+    );
+}
+
+/// A slide's field holds plain data or content, not a function.
+#[test]
+fn a_slide_s_field_is_plain_data() {
+    let deck = world("", "", "#slide(eyebrow: x => x)[Alpha.]\n");
+    let found = messages(&deck, "slides");
+    assert!(
+        found.iter().any(|m| m.contains("a slide's field holds")),
+        "{found:?}"
+    );
+}

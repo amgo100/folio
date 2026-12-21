@@ -54,19 +54,36 @@ pub(super) struct Furnisher<'a, 'f> {
 /// The deck sections of a deck as its furniture reads them (#1638): the
 /// titles of its outermost sections, and the section each slide is in.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct DeckSections {
+pub(crate) struct DeckSections {
     /// The titles of the deck's outermost sections, in order: the text of
     /// each heading, empty for one without text.
-    pub titles: EcoVec<EcoString>,
-    /// Each slide's `#slide` element and the number, from 1, of the
-    /// outermost section it is in, `None` for a slide before the first.
-    pub slides: Vec<(folio_component::Location, Option<usize>)>,
+    pub(crate) titles: EcoVec<EcoString>,
+    /// Each slide's `#slide` element, the number, from 1, of the
+    /// outermost section it is in, `None` for a slide before the first,
+    /// and its named fields (D-1638-1).
+    pub(crate) slides: Vec<DeckSlide>,
+}
+
+/// A slide as its furniture reads it (#1638).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct DeckSlide {
+    /// Its `#slide` element.
+    pub(crate) start: folio_component::Location,
+    /// The number, from 1, of the outermost deck section it is in.
+    pub(crate) section: Option<usize>,
+    /// Its named fields (D-1638-1).
+    pub(crate) fields: EcoVec<(EcoString, Value)>,
 }
 
 impl DeckSections {
     /// The deck sections of `slides`, whose sections' headings read as
-    /// `titles`, one per section, in order.
-    pub fn new(slides: &crate::pipeline::slides::Slides, titles: &[EcoString]) -> Self {
+    /// `titles`, one per section, in order, and whose slides have the
+    /// named fields `fields` by their `#slide` element.
+    pub(crate) fn new(
+        slides: &crate::pipeline::slides::Slides,
+        titles: &[EcoString],
+        fields: &dyn Fn(folio_component::Location) -> EcoVec<(EcoString, Value)>,
+    ) -> Self {
         // The outermost sections: those of the deck's highest level.
         let top = slides.sections.iter().map(|s| s.level).min();
         let outer: Vec<usize> = (0..slides.sections.len())
@@ -87,7 +104,11 @@ impl DeckSections {
                         .rposition(|&i| slides.sections[i].first <= index)
                         .map(|n| n + 1)
                 });
-                (slide.start, section)
+                DeckSlide {
+                    start: slide.start,
+                    section,
+                    fields: fields(slide.start),
+                }
             })
             .collect();
         Self { titles, slides }
@@ -96,13 +117,12 @@ impl DeckSections {
     /// `page` with the section of its slide: the last slide whose mark it
     /// reads.
     fn view(&self, page: &PageView) -> PageView {
-        let section = page.last_mark("slide").and_then(|mark| {
-            self.slides
-                .iter()
-                .find(|(start, _)| *start == mark.location)
-                .and_then(|(_, section)| *section)
-        });
-        page.clone().with_sections(section, self.titles.clone())
+        let slide = page
+            .last_mark("slide")
+            .and_then(|mark| self.slides.iter().find(|s| s.start == mark.location));
+        page.clone()
+            .with_sections(slide.and_then(|s| s.section), self.titles.clone())
+            .with_slide(slide.map(|s| s.fields.clone()).unwrap_or_default())
     }
 }
 
@@ -508,16 +528,20 @@ fn content(
                     None => out.push_str(crate::resolve::UNRESOLVED),
                 },
                 "field" => {
-                    if let Some(Value::Keyword(field)) = args.first()
-                        && let Some((_, text)) = doc.iter().find(|(n, _)| n == field.as_str())
-                    {
-                        out.push_str(text);
+                    if let Some(text) = field_text(args, page, doc) {
+                        out.push_str(&text);
                     }
                 }
                 "piece" => {
-                    let (Some(Value::Str(text)), classes) = (args.first(), args.get(1)) else {
-                        continue;
+                    // Its text, or a field's (D-1638-1).
+                    let text = match args.first() {
+                        Some(Value::Str(text)) => text.clone(),
+                        Some(Value::Call(name, inner)) if name.as_str() == "field" => {
+                            field_text(inner, page, doc).unwrap_or_default()
+                        }
+                        _ => continue,
                     };
+                    let classes = args.get(1);
                     if !out.is_empty() {
                         runs.push(Run {
                             text: std::mem::take(&mut out),
@@ -594,6 +618,44 @@ fn content(
     }
     runs.retain(|r| !r.text.is_empty());
     (!runs.is_empty()).then_some(runs)
+}
+
+/// The text of `field(doc.<name>)` (D-1331-1) or `field(slide.<name>)`
+/// (D-1638-1) on `page`, whose arguments are `args`: the document's
+/// field, or the field of the slide the page shows, an array's items
+/// joined by commas; `None` where it has none.
+fn field_text(
+    args: &[Value],
+    page: &PageView,
+    doc: &[(EcoString, EcoString)],
+) -> Option<EcoString> {
+    let Some(Value::Keyword(field)) = args.first() else {
+        return None;
+    };
+    match args.get(1) {
+        Some(Value::Keyword(of)) if of.as_str() == "slide" => {
+            slide_text(page.slide_field(field.as_str())?)
+        }
+        _ => doc
+            .iter()
+            .find(|(n, _)| n == field.as_str())
+            .map(|(_, text)| text.clone()),
+    }
+}
+
+/// A slide's field as furniture prints it (D-1638-1).
+pub(crate) fn slide_text(value: &Value) -> Option<EcoString> {
+    Some(match value {
+        Value::Str(text) => text.clone(),
+        Value::Int(n) => eco_format!("{n}"),
+        Value::Number(n) => eco_format!("{}", n.get()),
+        Value::Bool(b) => eco_format!("{b}"),
+        Value::Array(items) => {
+            let parts: Vec<EcoString> = items.iter().filter_map(slide_text).collect();
+            EcoString::from(parts.join(", "))
+        }
+        _ => return None,
+    })
 }
 
 /// Draws a piece's background and borders around its box (D-1331-1).
