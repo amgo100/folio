@@ -48,6 +48,10 @@ pub(super) struct Furnisher<'a, 'f> {
     pub doc: &'a [(EcoString, EcoString)],
 }
 
+/// Furniture set on one line: its items from the top-left of the line's
+/// box, and how wide and tall the line is.
+type SetRow = (Vec<(Point, FragmentItem)>, Abs, Abs);
+
 /// A run of furniture text: plain, or a piece of the classes
 /// `piece(..)` gives it (D-1331-1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,7 +216,7 @@ impl Furnisher<'_, '_> {
         parts: &FurnitureParts,
         footer: bool,
         item: Option<usize>,
-    ) -> Option<(Vec<(Point, FragmentItem)>, Abs, Abs)> {
+    ) -> Option<SetRow> {
         // Each run set alone: its items from its left edge and the top of
         // its box, its width, its baseline and its height.
         struct Set {
