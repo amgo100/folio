@@ -138,16 +138,23 @@ fn a_page_selector_that_cannot_match() {
 
 #[test]
 fn block_properties_on_inline_elements() {
-    let sheet = "strong { background: #ffff00; }\n\
-                 strong { border: 1pt solid; padding: 2pt; }\n\
+    let sheet = "strong { keep-together: true; }\n\
+                 strong { space-after: 1pt; breakable: false; }\n\
                  emph { space-before: 1cm; min-height: 2cm; }\n";
     let messages = messages_in(MAIN, sheet);
     assert_eq!(messages.len(), 5, "{messages:#?}");
     assert_eq!(
         messages[0],
-        "`background` does not apply to `strong`, which is inline, so this declaration has no effect"
+        "`keep-together` does not apply to `strong`, which is inline, so this declaration has no effect"
     );
     assert!(messages[4].starts_with("`min-height` does not apply to `emph`"));
+    // An inline element draws its box (SPEC §7.2, #1631): its background,
+    // borders and padding apply.
+    let messages = messages_of(
+        "strong { background: #ffff00; border: 1pt solid; padding: 2pt; \
+         padding-start: 1pt; border-left: none; box-decoration-break: clone; }\n",
+    );
+    assert!(messages.is_empty(), "{messages:#?}");
     // Elements that may be blocks are not judged by their name: a display
     // formula, a raw block, a styled block.
     let messages =
@@ -162,7 +169,7 @@ fn messages_of(sheet: &str) -> Vec<String> {
 #[test]
 fn initial_values_and_text_properties_are_not_reported() {
     let messages = messages_of(
-        "strong { background: none; space-before: 0pt; color: #ff0000; }\n\
+        "strong { keep-together: false; space-before: 0pt; color: #ff0000; }\n\
          doc { font-size: 12pt; }\npage { page-size: A5; }\n",
     );
     assert!(messages.is_empty(), "{messages:#?}");
@@ -172,21 +179,21 @@ fn initial_values_and_text_properties_are_not_reported() {
 fn once_per_rule() {
     // A selector list shares its declarations: one warning each, naming
     // every subject it cannot apply to.
-    let messages = messages_of("strong, emph { background: #ffff00; }\n");
+    let messages = messages_of("strong, emph { keep-together: true; }\n");
     assert_eq!(
         messages,
         [
-            "`background` does not apply to `strong` and `emph`, which are inline, \
+            "`keep-together` does not apply to `strong` and `emph`, which are inline, \
              so this declaration has no effect"
         ]
     );
     // A rule that the property applies to in one selector and not in the
     // other is still reported: the declaration is lost on `strong`.
-    let messages = messages_of("heading, strong { background: #ffff00; }\n");
+    let messages = messages_of("heading, strong { keep-together: true; }\n");
     assert_eq!(
         messages,
         [
-            "`background` does not apply to `strong`, which is inline, so it has no effect on `strong`"
+            "`keep-together` does not apply to `strong`, which is inline, so it has no effect on `strong`"
         ]
     );
     let messages = messages_of("page, doc { page-size: A5; }\n");
@@ -252,18 +259,13 @@ fn local_overrides() {
     // A block property on an inline instance, and a page property on an
     // element, in content.
     let messages = messages_in(
-        "A #styled(background: rgb(\"ffff00\"))[highlighted] word.\n\n\
+        "A #styled(keep-together: true)[kept] word.\n\n\
          #styled(page-size: \"A5\")[Text]\n",
         "",
     );
-    // The raw colour is a lint of its own.
-    let messages: Vec<_> = messages
-        .into_iter()
-        .filter(|m| !m.starts_with("a raw colour"))
-        .collect();
     assert_eq!(messages.len(), 2, "{messages:#?}");
     assert!(
-        messages[0].starts_with("`background` does not apply to `styled`, which is inline"),
+        messages[0].starts_with("`keep-together` does not apply to `styled`, which is inline"),
         "{messages:#?}"
     );
     assert!(
