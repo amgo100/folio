@@ -1511,7 +1511,11 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
-        Bullet::Inherit if !paragraph.tabs.is_empty() || paragraph.space_before.is_some() => {
+        Bullet::Inherit
+            if !paragraph.tabs.is_empty()
+                || paragraph.space_before.is_some()
+                || paragraph.line_spacing.is_some() =>
+        {
             w.start("a:pPr", &attrs);
             space(w);
             write_tabs(w, paragraph);

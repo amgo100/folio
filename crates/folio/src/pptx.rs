@@ -822,6 +822,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // is left out of the pictures with its space kept, and its alerts and
     // `:step` rules apply. Only those slides' steps are laid out.
     let mut step_boxes: HashMap<(usize, u32), Boxes> = HashMap::new();
+    let mut step_inline: HashMap<(usize, u32), InlineParts> = HashMap::new();
     // And their text's blocks, so that each step's body starts below that
     // step's own pictures (D-907-1, #1274).
     let mut step_extents: HashMap<(usize, u32), Extents> = HashMap::new();
@@ -863,6 +864,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 (made.group, made.step),
                 self::boxes(&on, &wanted, &HashSet::new(), scale).0,
             );
+            // And the inline boxes on the step's pages, all of them this
+            // slide's.
+            if !inline_wanted.is_empty() {
+                step_inline.insert(
+                    (made.group, made.step),
+                    inline_parts(&on, &inline_wanted, scale),
+                );
+            }
             // Measured on the step build's own pages, before what the
             // step hides is left out of them: a picture it hides keeps its
             // space there, as on its PDF step page.
@@ -1037,7 +1046,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                             {
                                 paragraph.space_before = Some(space_points(space, scale));
                             }
-                            paragraph.line_spacing = pitches.get(owner).copied();
+                            // Not where a formula may make a line taller,
+                            // which an exact spacing would not let it be.
+                            if paragraph.math.is_empty() {
+                                paragraph.line_spacing = pitches.get(owner).copied();
+                            }
                         }
                     }
                 }
@@ -1049,7 +1062,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 body_frame,
                 (&boxes, step_boxes.get(&(group, step))),
                 (&drawings, step),
-                &inline,
+                match step_inline.get(&(group, step)) {
+                    Some(parts) => (parts, None),
+                    // The slide's page of the build's own layout.
+                    None => (
+                        &inline,
+                        owners
+                            .iter()
+                            .find_map(|o| extents.get(o)?.first().map(|(page, _)| *page)),
+                    ),
+                },
                 scale,
                 &mut cx.render,
             );
@@ -3060,11 +3082,6 @@ fn inline_parts(
     let mut out: InlineParts = HashMap::new();
     for part in found {
         let parts = out.entry(part.source).or_default();
-        // The parts on the first page the node is on: content written
-        // twice is the same node.
-        if parts.first().is_some_and(|p| p.page != part.page) {
-            continue;
-        }
         let (x0, y0, x1, y1) = part.union;
         let origin = folio_component::Point::new(Abs::pt(x0) * scale.0, Abs::pt(y0) * scale.1);
         let size =
@@ -5052,6 +5069,21 @@ impl<'a> Cx<'a> {
                             .filter(|(at, _)| *at == to && before(to) == from)
                             .map(|(_, inset)| *inset)
                             .sum();
+                        // A box that starts the paragraph's text has no
+                        // character before it: a zero-width space takes
+                        // its left side.
+                        if runs.is_empty()
+                            && let Some((_, left)) = insets.iter().find(|(at, _)| *at == from)
+                        {
+                            let mut side = style.clone();
+                            side.highlight = None;
+                            side.spacing = Some(side.spacing.unwrap_or(0) + left);
+                            runs.push(DeckRun {
+                                text: "\u{200B}".into(),
+                                style: diff(&side, base),
+                                provenance: id,
+                            });
+                        }
                         if inset != 0 {
                             style.spacing = Some(style.spacing.unwrap_or(0) + inset);
                         }
@@ -5131,12 +5163,14 @@ impl<'a> Cx<'a> {
         let mut highlights = Vec::new();
         let mut insets = Vec::new();
         for inline in &paragraph.boxes {
-            if !matches!(self.shown(inline.location), Shown::Visible(_)) {
+            let shown = self.shown(inline.location);
+            if shown == Shown::Absent {
                 continue;
             }
-            if paused_from.is_some_and(|at| inline.range.start >= at) {
-                continue;
-            }
+            // Text a step hides keeps its place, its box's sides too, but
+            // the box is drawn from the step that shows it.
+            let hidden =
+                shown == Shown::Hidden || paused_from.is_some_and(|at| inline.range.start >= at);
             let laid = folio_core::layout::BlockBox::of(
                 &inline.style,
                 self.props,
@@ -5155,11 +5189,12 @@ impl<'a> Cx<'a> {
             .next();
             let fill = laid.background.as_ref();
             let provenance = self.id(inline.span, inline.location);
-            let first = self
-                .render
-                .reported_boxes
-                .insert((inline.span, inline.location));
-            if first && border.is_some() {
+            let first = !hidden
+                && self
+                    .render
+                    .reported_boxes
+                    .insert((inline.span, inline.location));
+            if first && !hidden && border.is_some() {
                 self.render
                     .placed
                     .push((inline.element.to_string(), provenance));
@@ -5173,12 +5208,15 @@ impl<'a> Cx<'a> {
                     side(laid.padding.left, &laid.border.left),
                     side(laid.padding.right, &laid.border.right),
                 );
-                if left != 0 && inline.range.start > 0 {
+                if left != 0 {
                     insets.push((inline.range.start, left));
                 }
                 if right != 0 {
                     insets.push((inline.range.end, right));
                 }
+            }
+            if hidden {
+                continue;
             }
             match border {
                 Some(stroke) => free.push(Free {
@@ -5194,6 +5232,19 @@ impl<'a> Cx<'a> {
                 None => {
                     if let Some(folio_component::Paint::Solid(c)) = fill {
                         highlights.push((inline.range.clone(), rgb_color(*c)));
+                        // Office Math in a slide's text takes no highlight.
+                        let text = &paragraph.paragraph.text;
+                        if first
+                            && text
+                                .get(inline.range.clone())
+                                .is_some_and(|t| t.contains(folio_text::OBJECT))
+                        {
+                            self.render.unsupported.push((
+                                "background",
+                                "math".to_owned(),
+                                provenance,
+                            ));
+                        }
                     }
                     let padding = laid.padding;
                     if first
@@ -5664,7 +5715,7 @@ fn place(
     body: Frame,
     (boxes, stepped): (&Boxes, Option<&Boxes>),
     (drawings, step): (&Drawings, u32),
-    inline: &InlineParts,
+    (inline, page): (&InlineParts, Option<usize>),
     scale: (f64, f64),
     render: &mut Render<'_>,
 ) -> native::Placed {
@@ -5691,6 +5742,7 @@ fn place(
     let (backdrops, free): (Vec<Free>, Vec<Free>) = free
         .into_iter()
         .partition(|f| matches!(f.kind, FreeKind::Backdrop(_) | FreeKind::Inline(_)));
+    let mut drawn_inline: HashSet<SourceRef> = HashSet::new();
     for item in backdrops {
         if let FreeKind::Backdrop(backdrop) = &item.kind
             && let Some((origin, size, fragment)) = boxes.get(&item.location)
@@ -5698,9 +5750,17 @@ fn place(
         {
             slide.behind.push(shape);
         }
-        // An inline box's parts, where its lines set them.
-        if let FreeKind::Inline(boxed) = &item.kind {
-            for part in inline.get(&boxed.source).into_iter().flatten() {
+        // An inline box's parts on the slide's page, where its lines set
+        // them; once for content written twice, whose parts share a node.
+        if let FreeKind::Inline(boxed) = &item.kind
+            && drawn_inline.insert(boxed.source)
+        {
+            for part in inline
+                .get(&boxed.source)
+                .into_iter()
+                .flatten()
+                .filter(|p| page.is_none_or(|page| p.page == page))
+            {
                 slide.behind.push(boxed.shape(part));
             }
         }

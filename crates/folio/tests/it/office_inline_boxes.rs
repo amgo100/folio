@@ -160,3 +160,33 @@ fn a_box_a_variant_hides_reaches_no_office_file() {
         assert!(found.is_empty(), "{found:?}");
     }
 }
+
+#[test]
+fn a_pill_that_starts_a_paragraph_keeps_its_left_side_in_powerpoint() {
+    let world = world("pptx", "#slide[\n#pill[Higher] starts the line.\n]\n");
+    let slide = parts(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    // A zero-width space spaced by the pill's left padding and border,
+    // 4.75pt, before its text.
+    assert!(
+        slide.contains("spc=\"475\"/><a:t>\u{200B}</a:t>"),
+        "{slide}"
+    );
+}
+
+#[test]
+fn pills_written_by_one_helper_are_drawn_once_each_on_their_own_slides() {
+    let text = "#let tag(x) = pill[#x]\n\
+                #slide[\nOne #tag[A] and #tag[B] here.\n]\n\
+                #slide[\nTwo #tag[C] there.\n]\n";
+    let world = world("pptx", text);
+    let first = parts(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    let second = parts(&world, Target::Pptx, "ppt/slides/slide2.xml");
+    // Two shapes on the first slide and one on the second, each a group
+    // and its shape.
+    assert_eq!(first.matches("name=\"Folio: pill\"").count(), 4, "{first}");
+    assert_eq!(
+        second.matches("name=\"Folio: pill\"").count(),
+        2,
+        "{second}"
+    );
+}

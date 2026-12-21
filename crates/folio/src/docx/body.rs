@@ -988,7 +988,13 @@ impl<'a> Cx<'a> {
                                     items.push(Item::Inline(mark));
                                 }
                             }
-                            self.inline_math(chunk.formula, &style.style, context, &mut items);
+                            self.inline_math(
+                                chunk.formula,
+                                object.at,
+                                &style.style,
+                                context,
+                                &mut items,
+                            );
                             for &comment in &covering {
                                 for mark in self.comments.end(comment) {
                                     items.push(Item::Inline(mark));
@@ -1232,6 +1238,7 @@ impl<'a> Cx<'a> {
     fn inline_math(
         &mut self,
         formula: usize,
+        at: usize,
         style: &ComputedStyle,
         context: &RunContext<'_>,
         items: &mut Vec<Item>,
@@ -1239,7 +1246,12 @@ impl<'a> Cx<'a> {
         let math = &self.collected.maths[formula];
         let provenance = self.id(math.span, math.location);
         let location = math.location;
-        let run = styles::run_format(self.props, style, &self.refs);
+        let mut run = styles::run_format(self.props, style, &self.refs);
+        // The boxes around it: its runs, of a quantity's text or of
+        // Office Math, take their shading and border as text does (SPEC
+        // §7.2, D-1631-2).
+        self.inline_boxes(context.paragraph, at..at + 1, &mut run);
+        let math = &self.collected.maths[formula];
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
