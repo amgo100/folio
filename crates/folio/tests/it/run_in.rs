@@ -528,3 +528,30 @@ fn lefts(fragment: &Fragment, x: Abs, out: &mut Vec<Abs>) {
         }
     }
 }
+
+#[test]
+fn an_inline_box_at_the_end_of_the_heading_stops_before_the_separator() {
+    let boxes = |heading: &str| {
+        let world = world(
+            &format!("{RUN_IN}strong {{ background: #eeeeee; }}"),
+            &format!("= Head {heading}\n\nText.\n"),
+        );
+        let mut out = Vec::new();
+        shapes(&pages(&world)[0].fragment, &mut out);
+        out
+    };
+    let plain = boxes("#strong[box]");
+    assert_eq!(plain.len(), 1);
+    assert_eq!(plain, boxes("#strong[box ]"));
+}
+
+/// The outline of each shape of a fragment.
+fn shapes(fragment: &Fragment, out: &mut Vec<String>) {
+    for (_, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => shapes(group, out),
+            FragmentItem::Shape { shape, .. } => out.push(format!("{:?}", shape.path)),
+            _ => {}
+        }
+    }
+}

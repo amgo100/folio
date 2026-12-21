@@ -2372,6 +2372,11 @@ impl Collector<'_> {
         // Not into the separator of the one before it.
         if out.text.len() > start {
             out.trim_space();
+            // Nor do the boxes in it hold the space that left.
+            let end = out.text.len();
+            for held in &mut out.boxes {
+                held.range = held.range.start.min(end)..held.range.end.min(end);
+            }
         }
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
