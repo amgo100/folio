@@ -1347,8 +1347,13 @@ impl Flow {
     /// `align-content` says, some or all of it at the top of its content
     /// (SPEC §7.2, D-1634-1). Its content is measured
     /// with its paragraphs broken as the flow holds them, at the body's
-    /// width, so a region of another width keeps the space found there.
+    /// width, so a region of another width keeps the space found there. A
+    /// slide the page builder aligns takes the height of its area instead.
     fn fill(&mut self, fill: &Fill) {
+        let boxed = self.fill_box(fill);
+        if boxed.is_slide() && boxed.align_content != AlignContent::Start {
+            return;
+        }
         let measured = self.content_height(fill);
         if measured >= fill.min {
             return;
@@ -1373,25 +1378,37 @@ impl Flow {
     /// part `at` of the boundary after its last leaf, to its top, as far as
     /// the block's `align-content` asks. The spaces at the edges of the
     /// content go, as they do at the edges of a page and of a cell, so that
-    /// what is placed is what shows. A slide's own box is aligned by the
-    /// page builder.
+    /// what is placed is what shows.
     fn align(&mut self, fill: &Fill, at: usize) {
         let boxed = self.fill_box(fill);
         let align = boxed.align_content;
-        if align == AlignContent::Start || boxed.is_slide() {
+        if align == AlignContent::Start {
             return;
         }
-        let first = &self.items[fill.first];
-        let skip = fill.depth + first.before.opens() - first.stack.len();
+        let from = fill.first + fill.header;
+        if from >= fill.end {
+            return;
+        }
         let inset = boxed.inset().top;
-        let before = &mut self.items[fill.first].before;
-        let Some(mut top) = lower(before, skip, Abs::zero()) else {
+        let first = &self.items[from];
+        let skip = fill.depth + first.before.opens();
+        let top = match fill.header {
+            0 => content_top(&first.before, skip - first.stack.len()),
+            // After the box of the header.
+            _ => (first.before.parts.iter())
+                .rposition(|part| matches!(part, Part::Close))
+                .map(|close| close + 1),
+        };
+        let Some(mut top) = top else {
             return;
         };
+        let before = &mut self.items[from].before;
+        before.parts.insert(top, Part::Solid(Abs::zero()));
         let space = settle_edge(before.parts.make_mut()[top + 1..].iter_mut());
         // Without padding or a border, the space at the top stands above
         // the block's box, which stays where it is.
         if inset == Abs::zero()
+            && fill.header == 0
             && let Some(open) = before.parts[..top]
                 .iter()
                 .rposition(|part| matches!(part, Part::Open(..)))
@@ -1404,7 +1421,7 @@ impl Flow {
         foot[at] = Part::Solid(Abs::zero());
         let left = fill.min - self.content_height(fill);
         let above = align.above(left);
-        self.items[fill.first].before.parts.make_mut()[top] = Part::Solid(above);
+        self.items[from].before.parts.make_mut()[top] = Part::Solid(above);
         self.boundary_mut(fill.end).parts.make_mut()[at] = Part::Solid(left - above);
     }
 
@@ -1818,16 +1835,6 @@ fn forcing_block(item: &Item) -> Span {
         .unwrap_or_else(Span::detached)
 }
 
-/// Puts solid space `by` tall at the top of the content of the block that
-/// starts `skip`th in `before`, below its padding and border: what the
-/// block holds stands lower, and the block's box stays. The place of the
-/// space among the boundary's parts, if such a block starts there.
-fn lower(before: &mut Boundary, skip: usize, by: Abs) -> Option<usize> {
-    let at = content_top(before, skip)?;
-    before.parts.insert(at, Part::Solid(by));
-    Some(at)
-}
-
 /// Settles what stands at an edge of a block's content, `parts` from the
 /// edge inwards up to the first that takes room whatever stands around it:
 /// spaces go, and half the leading of the line there stays, even at the
@@ -1872,7 +1879,9 @@ fn align_cell(flow: &mut Flow, height: Abs, rows: Abs) {
     if above.to_pt() <= 1e-6 {
         return;
     }
-    lower(&mut item.before, 0, above);
+    if let Some(top) = content_top(&item.before, 0) {
+        item.before.parts.insert(top, Part::Solid(above));
+    }
 }
 
 /// How tall a flow is, unbroken, from the top of its outermost box to the
@@ -2663,6 +2672,9 @@ struct Fill {
     first: usize,
     /// The leaf after its last.
     end: usize,
+    /// How many of its first leaves are the header its render template
+    /// made, which stays at its top as `align-content` moves the rest.
+    header: usize,
     /// Its index in the stacks of its leaves.
     depth: usize,
     /// The height its content box has at least.
@@ -3410,6 +3422,7 @@ impl Builder<'_> {
             }
         }
         let memoises = self.memoises();
+        let mut header = 0;
         for child in block
             .children
             .iter()
@@ -3424,6 +3437,14 @@ impl Builder<'_> {
                         self.segment(b, child);
                     } else {
                         self.block(b, child);
+                    }
+                    // The header its template made, which carries its span.
+                    if b.span == block.span
+                        && b.part
+                            .as_ref()
+                            .is_some_and(|p| p.as_str() == crate::style::HEADER_PART)
+                    {
+                        header = self.items.len() - before;
                     }
                 }
             }
@@ -3476,6 +3497,7 @@ impl Builder<'_> {
             self.fills.push(Fill {
                 first: before,
                 end: self.items.len(),
+                header,
                 depth: self.stack.len() - 1,
                 min: min_height,
             });

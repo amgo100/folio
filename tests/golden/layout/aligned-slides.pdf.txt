@@ -1,101 +1,115 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 6 page(s)
 page 1 960.00 × 540.00, 2 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:1 baselines 38.50..285.39
-    box (0.00, 0.00) 844.80 × 291.91 main.fol:1:1 baselines 38.50..285.39
-      box (0.00, 0.00) 844.80 × 291.91 main.fol:1:2 baselines 38.50..285.39
-        box (0.00, 0.00) 844.80 × 291.91 main.fol:2:3 baselines 38.50..285.39
-          box (0.00, 0.00) 844.80 × 55.43 main.fol:2:3 baselines 38.50..38.50 keep penalty 10000
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 38.50..285.39
+    box (0.00, 0.00) 844.80 × 291.91 main.fol:1:2 baselines 38.50..285.39
+      box (0.00, 0.00) 844.80 × 291.91 main.fol:15:2 baselines 38.50..285.39
+        box (0.00, 0.00) 844.80 × 291.91 main.fol:16:3 baselines 38.50..285.39
+          box (0.00, 0.00) 844.80 × 55.43 main.fol:16:3 baselines 38.50..38.50 keep penalty 10000
             text (0.00, 38.50) SourceSans3-Bold 32.00 w 217.60 16 glyph(s) "What is a force?"
-          box (0.00, 258.89) 844.80 × 33.02 main.fol:4:3 baselines 26.50..26.50
+          box (0.00, 258.89) 844.80 × 33.02 main.fol:18:3 baselines 26.50..26.50
             text (0.00, 26.50) SourceSans3-Regular 20.00 w 412.30 51 glyph(s) "A push or a pull that one object exerts on another."
 page 2 960.00 × 540.00, 4 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:1 baselines 32.00..339.91
-    box (0.00, 0.00) 844.80 × 346.43 main.fol:1:1 baselines 32.00..339.91
-      box (0.00, 0.00) 844.80 × 346.43 main.fol:7:2 baselines 32.00..339.91
-        box (0.00, 0.00) 844.80 × 346.43 main.fol:8:3 baselines 32.00..339.91
-          box (0.00, 0.00) 844.80 × 48.93 main.fol:8:3 baselines 32.00..32.00 keep penalty 10000
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..339.91
+    box (0.00, 0.00) 844.80 × 346.43 main.fol:1:2 baselines 32.00..339.91
+      box (0.00, 0.00) 844.80 × 346.43 main.fol:21:2 baselines 32.00..339.91
+        box (0.00, 0.00) 844.80 × 346.43 main.fol:22:3 baselines 32.00..339.91
+          box (0.00, 0.00) 844.80 × 48.93 main.fol:22:3 baselines 32.00..32.00 keep penalty 10000
             text (0.00, 32.00) SourceSans3-Bold 32.00 w 153.06 10 glyph(s) "Three laws"
-          box (0.00, 204.37) 844.80 × 39.52 main.fol:10:3 baselines 26.50..26.50
+          box (0.00, 204.37) 844.80 × 39.52 main.fol:24:3 baselines 26.50..26.50
             text (0.00, 26.50) SourceSans3-Regular 20.00 w 446.08 56 glyph(s) "A body keeps its velocity while no resultant force acts."
-          box (0.00, 253.89) 844.80 × 0.00 main.fol:12:4
-          box (0.00, 263.89) 844.80 × 39.52 main.fol:14:3 baselines 26.50..26.50
+          box (0.00, 253.89) 844.80 × 0.00 main.fol:26:4
+          box (0.00, 263.89) 844.80 × 39.52 main.fol:28:3 baselines 26.50..26.50
             text (0.00, 26.50) SourceSans3-Regular 20.00 w 345.48 40 glyph(s) "Force is the rate of change of momentum."
-          box (0.00, 313.41) 844.80 × 33.02 main.fol:16:4 baselines 26.50..26.50
+          box (0.00, 313.41) 844.80 × 33.02 main.fol:30:4 baselines 26.50..26.50
             text (0.00, 26.50) SourceSans3-Regular 20.00 w 343.88 41 glyph(s) "Forces come in pairs, equal and opposite."
 page 3 960.00 × 540.00, 1 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:1 baselines 282.14..282.14
-    box (0.00, 0.00) 844.80 × 288.66 main.fol:1:1 baselines 282.14..282.14
-      box (0.00, 0.00) 844.80 × 288.66 main.fol:19:2 baselines 282.14..282.14
-        box (0.00, 262.14) 844.80 × 26.52 main.fol:20:3 baselines 20.00..20.00
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 282.14..282.14
+    box (0.00, 0.00) 844.80 × 288.66 main.fol:1:2 baselines 282.14..282.14
+      box (0.00, 0.00) 844.80 × 288.66 main.fol:33:2 baselines 282.14..282.14
+        box (0.00, 262.14) 844.80 × 26.52 main.fol:34:3 baselines 20.00..20.00
           text (0.00, 20.00) SourceSans3-Regular 20.00 w 205.20 24 glyph(s) "Quiet work: ten minutes."
 page 4 960.00 × 540.00, 2 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:1 baselines 32.00..457.88
-    box (0.00, 0.00) 844.80 × 464.40 main.fol:1:1 baselines 32.00..457.88
-      box (0.00, 0.00) 844.80 × 464.40 main.fol:23:2 baselines 32.00..457.88
-        box (0.00, 0.00) 844.80 × 464.40 main.fol:24:3 baselines 32.00..457.88
-          box (0.00, 0.00) 844.80 × 48.93 main.fol:24:3 baselines 32.00..32.00 keep penalty 10000
-            text (0.00, 32.00) SourceSans3-Bold 32.00 w 155.74 8 glyph(s) "Homework"
-          box (0.00, 431.38) 844.80 × 33.02 main.fol:26:3 baselines 26.50..26.50
-            text (0.00, 26.50) SourceSans3-Regular 20.00 w 243.28 30 glyph(s) "Questions 1 to 4, for Tuesday."
-page 5 960.00 × 540.00, 3 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:1 baselines 32.00..282.91
-    box (0.00, 0.00) 844.80 × 304.93 main.fol:1:1 baselines 32.00..282.91
-      box (0.00, 0.00) 844.80 × 304.93 main.fol:29:2 baselines 32.00..282.91
-        box (0.00, 0.00) 844.80 × 304.93 main.fol:30:3 baselines 32.00..282.91
-          box (0.00, 0.00) 844.80 × 48.93 main.fol:30:3 baselines 32.00..32.00 keep penalty 10000
-            text (0.00, 32.00) SourceSans3-Bold 32.00 w 80.42 5 glyph(s) "Cards"
-          box (0.00, 68.93) 844.80 × 108.00 main.fol:32:4 baselines 60.74..60.74
-            shape (0.00, 0.00) M(0.00, 0.00) L(844.80, 0.00) L(844.80, 108.00) L(0.00, 108.00) Z fill #e9f1faff NonZero main.fol:32:4
-            shape (0.00, 0.00) M(0.00, 0.50) L(844.80, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:32:4
-            shape (0.00, 0.00) M(0.00, 107.50) L(844.80, 107.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:32:4
-            shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 108.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:32:4
-            shape (0.00, 0.00) M(844.30, 0.00) L(844.30, 108.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:32:4
-            box (13.00, 34.24) 818.80 × 39.52 main.fol:32:26 baselines 26.50..26.50
-              text (321.99, 26.50) SourceSans3-Regular 20.00 w 174.82 21 glyph(s) "The middle of a card."
-          box (0.00, 196.93) 844.80 × 108.00 main.fol:34:4 baselines 85.98..85.98
-            shape (0.00, 0.00) M(0.00, 0.00) L(844.80, 0.00) L(844.80, 108.00) L(0.00, 108.00) Z fill #e9f1faff NonZero main.fol:34:4
-            shape (0.00, 0.00) M(0.00, 0.50) L(844.80, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:34:4
-            shape (0.00, 0.00) M(0.00, 107.50) L(844.80, 107.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:34:4
-            shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 108.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:34:4
-            shape (0.00, 0.00) M(844.30, 0.00) L(844.30, 108.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:34:4
-            box (13.00, 59.48) 818.80 × 39.52 main.fol:34:30 baselines 26.50..26.50
-              text (334.48, 26.50) SourceSans3-Regular 20.00 w 149.84 19 glyph(s) "The foot of a card."
-page 6 960.00 × 540.00, 11 line(s)
-  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:1 baselines 32.00..371.18
-    box (0.00, 0.00) 844.80 × 390.00 main.fol:1:1 baselines 32.00..371.18
-      box (0.00, 0.00) 844.80 × 390.00 main.fol:37:2 baselines 32.00..371.18
-        box (0.00, 0.00) 844.80 × 390.00 main.fol:38:3 baselines 32.00..371.18
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..457.88
+    box (0.00, 0.00) 844.80 × 464.40 main.fol:1:2 baselines 32.00..457.88
+      box (0.00, 0.00) 844.80 × 464.40 main.fol:37:2 baselines 32.00..457.88
+        box (0.00, 0.00) 844.80 × 464.40 main.fol:38:3 baselines 32.00..457.88
           box (0.00, 0.00) 844.80 × 48.93 main.fol:38:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 155.74 8 glyph(s) "Homework"
+          box (0.00, 431.38) 844.80 × 33.02 main.fol:40:3 baselines 26.50..26.50
+            text (0.00, 26.50) SourceSans3-Regular 20.00 w 243.28 30 glyph(s) "Questions 1 to 4, for Tuesday."
+page 5 960.00 × 540.00, 6 line(s)
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..409.43
+    box (0.00, 0.00) 844.80 × 452.93 main.fol:1:2 baselines 32.00..409.43
+      box (0.00, 0.00) 844.80 × 452.93 main.fol:43:2 baselines 32.00..409.43
+        box (0.00, 0.00) 844.80 × 452.93 main.fol:44:3 baselines 32.00..409.43
+          box (0.00, 0.00) 844.80 × 48.93 main.fol:44:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 80.42 5 glyph(s) "Cards"
+          box (0.00, 64.93) 844.80 × 74.00 main.fol:46:4 baselines 43.74..43.74
+            shape (0.00, 0.00) M(0.00, 0.00) L(844.80, 0.00) L(844.80, 74.00) L(0.00, 74.00) Z fill #e9f1faff NonZero main.fol:46:4
+            shape (0.00, 0.00) M(0.00, 0.50) L(844.80, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:46:4
+            shape (0.00, 0.00) M(0.00, 73.50) L(844.80, 73.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:46:4
+            shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 74.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:46:4
+            shape (0.00, 0.00) M(844.30, 0.00) L(844.30, 74.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:46:4
+            box (13.00, 17.24) 818.80 × 39.52 main.fol:46:9 baselines 26.50..26.50
+              text (0.00, 26.50) SourceSans3-Regular 20.00 w 174.82 21 glyph(s) "The middle of a card."
+          box (0.00, 146.93) 844.80 × 74.00 main.fol:48:4 baselines 53.98..53.98
+            shape (0.00, 0.00) M(0.00, 0.00) L(844.80, 0.00) L(844.80, 74.00) L(0.00, 74.00) Z fill #e9f1faff NonZero main.fol:48:4
+            shape (0.00, 0.00) M(0.00, 0.50) L(844.80, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:48:4
+            shape (0.00, 0.00) M(0.00, 73.50) L(844.80, 73.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:48:4
+            shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 74.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:48:4
+            shape (0.00, 0.00) M(844.30, 0.00) L(844.30, 74.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:48:4
+            box (13.00, 27.48) 818.80 × 39.52 main.fol:48:23 baselines 26.50..26.50
+              text (0.00, 26.50) SourceSans3-Regular 20.00 w 149.84 19 glyph(s) "The foot of a card."
+          box (0.00, 228.93) 844.80 × 72.00 main.fol:50:4 baselines 42.74..42.74
+            box (12.00, 16.24) 820.80 × 39.52 main.fol:50:25 baselines 26.50..26.50
+              text (0.00, 26.50) SourceSans3-Regular 20.00 w 185.88 22 glyph(s) "The middle of a space."
+          box (0.00, 308.93) 844.80 × 144.00 main.fol:52:4 baselines 35.50..100.50
+            shape (0.00, 0.00) M(0.00, 0.00) L(844.80, 0.00) L(844.80, 144.00) L(0.00, 144.00) Z fill #e9f1faff NonZero main.fol:52:4
+            shape (0.00, 0.00) M(0.00, 0.50) L(844.80, 0.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
+            shape (0.00, 0.00) M(0.00, 143.50) L(844.80, 143.50) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
+            shape (0.00, 0.00) M(0.50, 0.00) L(0.50, 144.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
+            shape (0.00, 0.00) M(844.30, 0.00) L(844.30, 144.00) stroke #1f5fa8ff 1.00 Butt Miter main.fol:52:4
+            box (13.00, 7.00) 818.80 × 43.52 main.fol:52:4 baselines 28.50..28.50
+              shape (0.00, 0.00) M(0.00, 0.00) L(818.80, 0.00) L(818.80, 43.52) L(0.00, 43.52) Z fill #1f5fa8ff NonZero main.fol:52:4
+              text (12.00, 28.50) SourceSans3-Bold 20.00 w 40.20 4 glyph(s) fill #ffffffff "Task"
+            box (13.00, 74.00) 818.80 × 39.52 main.fol:52:9 baselines 26.50..26.50
+              text (0.00, 26.50) SourceSans3-Regular 20.00 w 313.74 37 glyph(s) "The middle of what is below a header."
+page 6 960.00 × 540.00, 11 line(s)
+  box (57.60, 32.40) 844.80 × 464.40 main.fol:1:2 baselines 32.00..371.18
+    box (0.00, 0.00) 844.80 × 390.00 main.fol:1:2 baselines 32.00..371.18
+      box (0.00, 0.00) 844.80 × 390.00 main.fol:55:2 baselines 32.00..371.18
+        box (0.00, 0.00) 844.80 × 390.00 main.fol:56:3 baselines 32.00..371.18
+          box (0.00, 0.00) 844.80 × 48.93 main.fol:56:3 baselines 32.00..32.00 keep penalty 10000
             text (0.00, 32.00) SourceSans3-Bold 32.00 w 74.53 5 glyph(s) "Units"
-          box (0.00, 160.80) 844.80 × 229.20 main.fol:40:4 baselines 32.30..210.38
-            shape (0.00, 0.00) M(0.00, 0.40) L(844.80, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:40:4
-            shape (0.00, 0.00) M(0.00, 228.80) L(844.80, 228.80) stroke #000000ff 0.80 Butt Miter main.fol:40:4
-            box (0.00, 0.80) 211.20 × 49.52 main.fol:41:7 baselines 31.50..31.50
-              box (10.00, 5.00) 191.20 × 39.52 main.fol:41:7 baselines 26.50..26.50
+          box (0.00, 160.80) 844.80 × 229.20 main.fol:58:4 baselines 32.30..210.38
+            shape (0.00, 0.00) M(0.00, 0.40) L(844.80, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:58:4
+            shape (0.00, 0.00) M(0.00, 228.80) L(844.80, 228.80) stroke #000000ff 0.80 Butt Miter main.fol:58:4
+            box (0.00, 0.80) 211.20 × 49.52 main.fol:59:7 baselines 31.50..31.50
+              box (10.00, 5.00) 191.20 × 39.52 main.fol:59:7 baselines 26.50..26.50
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 72.96 8 glyph(s) "Quantity"
-            box (211.20, 0.80) 211.20 × 49.52 main.fol:41:18 baselines 31.50..31.50
-              box (10.00, 5.00) 191.20 × 39.52 main.fol:41:18 baselines 26.50..26.50
+            box (211.20, 0.80) 211.20 × 49.52 main.fol:59:18 baselines 31.50..31.50
+              box (10.00, 5.00) 191.20 × 39.52 main.fol:59:18 baselines 26.50..26.50
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 35.52 4 glyph(s) "Unit"
-            box (422.40, 0.80) 422.40 × 49.52 main.fol:41:25 baselines 31.50..31.50
-              box (10.00, 5.00) 402.40 × 39.52 main.fol:41:25 baselines 26.50..26.50
+            box (422.40, 0.80) 422.40 × 49.52 main.fol:59:25 baselines 31.50..31.50
+              box (10.00, 5.00) 402.40 × 39.52 main.fol:59:25 baselines 26.50..26.50
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 71.14 7 glyph(s) "Meaning"
-            shape (0.00, 50.12) M(0.00, 0.00) L(844.80, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:40:4
-            box (0.00, 50.32) 211.20 × 178.08 main.fol:43:6 baselines 95.78..95.78
-              box (10.00, 69.28) 191.20 × 39.52 main.fol:43:23 baselines 26.50..26.50
+            shape (0.00, 50.12) M(0.00, 0.00) L(844.80, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:58:4
+            box (0.00, 50.32) 211.20 × 178.08 main.fol:61:6 baselines 95.78..95.78
+              box (10.00, 69.28) 191.20 × 39.52 main.fol:61:23 baselines 26.50..26.50
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 45.80 5 glyph(s) "Force"
-            box (211.20, 50.32) 211.20 × 89.04 main.fol:44:6 baselines 51.26..51.26
-              box (10.00, 24.76) 191.20 × 39.52 main.fol:44:11 baselines 26.50..26.50
+            box (211.20, 50.32) 211.20 × 89.04 main.fol:62:6 baselines 51.26..51.26
+              box (10.00, 24.76) 191.20 × 39.52 main.fol:62:11 baselines 26.50..26.50
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 63.60 6 glyph(s) "newton"
-            box (422.40, 50.32) 422.40 × 89.04 main.fol:45:6 baselines 31.50..71.02
-              box (10.00, 5.00) 402.40 × 79.04 main.fol:45:11 baselines 26.50..66.02
+            box (422.40, 50.32) 422.40 × 89.04 main.fol:63:6 baselines 31.50..71.02
+              box (10.00, 5.00) 402.40 × 79.04 main.fol:63:11 baselines 26.50..66.02
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 396.18 49 glyph(s) "The force that gives a mass of one kilogram an ac"
                 text (396.18, 26.50) SourceSans3-Regular 20.00 w 6.22 1 glyph(s) "-"
                 text (0.00, 66.02) SourceSans3-Regular 20.00 w 366.48 43 glyph(s) "celeration of one metre per second squared."
-            box (211.20, 139.36) 211.20 × 89.04 main.fol:47:6 baselines 71.02..71.02
-              box (10.00, 44.52) 191.20 × 39.52 main.fol:47:25 baselines 26.50..26.50
+            box (211.20, 139.36) 211.20 × 89.04 main.fol:65:6 baselines 71.02..71.02
+              box (10.00, 44.52) 191.20 × 39.52 main.fol:65:25 baselines 26.50..26.50
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 41.30 4 glyph(s) "dyne"
-            box (422.40, 139.36) 422.40 × 89.04 main.fol:48:6 baselines 31.50..71.02
-              box (10.00, 5.00) 402.40 × 79.04 main.fol:48:11 baselines 26.50..66.02
+            box (422.40, 139.36) 422.40 × 89.04 main.fol:66:6 baselines 31.50..71.02
+              box (10.00, 5.00) 402.40 × 79.04 main.fol:66:11 baselines 26.50..66.02
                 text (0.00, 26.50) SourceSans3-Regular 20.00 w 402.40 44 glyph(s) "The same in grams and centimetres, a hundred"
                 text (0.00, 66.02) SourceSans3-Regular 20.00 w 369.66 43 glyph(s) "thousandth of a newton, met in older books."

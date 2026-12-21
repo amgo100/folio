@@ -352,7 +352,17 @@ impl Docx {
         template: Option<&DocxTemplate>,
     ) -> Result<Vec<u8>, Error> {
         let sections = &self.kept_sections()[..];
-        let refs = sections::add_parts(pkg, document, sections, self.even_and_odd, log)?;
+        let mut media = Media::new("/word/media");
+        let mut drawing_id = 0u32;
+        let refs = sections::add_parts(
+            pkg,
+            document,
+            sections,
+            self.even_and_odd,
+            &mut media,
+            &mut drawing_id,
+            log,
+        )?;
         // The template's headers and footers, where the sections have none.
         let furniture = match template {
             Some(template) => {
@@ -366,8 +376,6 @@ impl Docx {
                 .find(|&s| sections[s].from == block + 1)
                 .map(|s| s - 1)
         };
-        let mut media = Media::new("/word/media");
-        let mut drawing_id = 0u32;
         let mut w = XmlWriter::new();
         w.start(
             "w:document",

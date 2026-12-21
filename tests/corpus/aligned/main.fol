@@ -1,3 +1,17 @@
+#doc(title: [Content in taller boxes], subject: "Year 12 physics")
+
+#element card() {
+  kind: block
+  body: blocks
+}
+
+#element task() {
+  kind: block
+  body: blocks
+  ref-key: "task"
+  words: (en: "Task")
+}
+
 #slide[
   = What is a force?
 
@@ -29,9 +43,13 @@
 #slide(class: "top")[
   = Cards
 
-  #figure(class: "card")[The middle of a card.]
+  #card[The middle of a card.]
 
-  #figure(class: "card low")[The foot of a card.]
+  #card(class: "low")[The foot of a card.]
+
+  #card(class: "plain")[The middle of a space.]
+
+  #task[The middle of what is below a header.]
 ]
 
 #slide[

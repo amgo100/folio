@@ -116,6 +116,18 @@ fn a_block_stays_below_the_space_that_collapses_through_its_top() {
 }
 
 #[test]
+fn a_templates_header_stays_at_the_top() {
+    let style = "example { min-height: 200pt; padding: 5pt; }\n\
+                 render example { header: \"Header\"; body: slot(); }\n";
+    let text = "#element example() { kind: block\n body: blocks }\n\n\
+                #example[Inside]\n\nAfter\n";
+    assert_still(moves(style, "example", text, "Header"));
+    assert_still(moves(style, "example", text, "After"));
+    let (center, end) = moves(style, "example", text, "Inside");
+    assert!(center > 60.0 && end > center, "{center} {end}");
+}
+
+#[test]
 fn a_block_taller_than_its_min_height_stays() {
     let style = "figure { placement: here; min-height: 5pt; }\n";
     let text = "#figure[Inside]\n";
@@ -187,6 +199,28 @@ fn a_slide_without_a_title_places_all_of_it() {
     let (second, _) = moves(DECK, "slide", text, "Second");
     assert!(first > 80.0, "{first}");
     assert_close(first, second);
+}
+
+#[test]
+fn a_slide_of_a_least_height_places_its_content_in_its_area() {
+    let text = "#slide[\n  Content\n]\n";
+    let tall = format!("{DECK}slide {{ min-height: 200pt; }}\n");
+    assert_eq!(
+        moves(&tall, "slide", text, "Content"),
+        moves(DECK, "slide", text, "Content")
+    );
+}
+
+#[test]
+fn a_wrapped_titles_space_counts_once() {
+    let text = "#slide[\n  #figure[= Title]\n\n  Content\n]\n";
+    let style = format!(
+        "{DECK}figure {{ placement: here; space-before: 0pt; space-after: 0pt; }}\n\
+         heading {{ space-after: 30pt; }}\nparagraph {{ space-before: 30pt; }}\n"
+    );
+    let (center, end) = moves(&style, "slide", text, "Content");
+    assert!(center > 50.0, "{center}");
+    assert_close(end, 2.0 * center);
 }
 
 #[test]

@@ -11,19 +11,31 @@ slide-layout "Content" {
 }
 
 heading { slide-role: title; font-size: 32pt; space-before: 0pt; }
+paragraph { space-after: 6pt; }
 
 slide.foot { align-content: end; }
 slide.top { align-content: start; }
 
-figure.card {
-  placement: here;
-  min-height: 90pt;
+card, task {
+  min-height: 60pt;
   align-content: center;
-  padding: 8pt 12pt;
+  padding: 6pt 12pt;
   border: 1pt solid rgb("#1f5fa8");
   background: rgb("#e9f1fa");
+  space-before: 8pt;
+  space-after: 8pt;
 }
-figure.low { align-content: end; }
+card.low { align-content: end; }
+card.plain { border: none; background: none; }
+
+task { min-height: 130pt; }
+
+// A header above a body, which is what is centred.
+task header { background: rgb("#1f5fa8"); color: rgb("#ffffff"); padding: 2pt 12pt; }
+render task {
+  header: strong(term());
+  body: slot();
+}
 
 grid { column-tracks: 1fr 1fr 2fr; }
 cell { align-content: center; }
