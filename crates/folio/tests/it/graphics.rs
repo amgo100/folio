@@ -1838,3 +1838,58 @@ fn native_graph_paper_is_one_shape_per_tier() {
         );
     }
 }
+
+#[test]
+fn a_plot_with_square_puts_its_ticks_on_the_paper() {
+    let plot = |args: &str| {
+        format!(
+            "#plot(x: (0, 4), y: (0, 18){args}, alt: \"a line\")[\n  \
+             #series(fn: t => 4 * t, domain: (0, 4))\n]\n"
+        )
+    };
+    let style = "plot { width: 30mm; } plot grid-paper { display: block; } \
+                 series { display: none; } plot axis { stroke: none; }";
+    let mm = 72.0 / 25.4;
+    // The paper is 4 squares by the 4 that hold 18, whatever `width` says,
+    // each 20 mm.
+    let squared = world(style, &plot(", square: (1, 5)"));
+    assert!(
+        diagnostics(&squared).is_empty(),
+        "{:?}",
+        diagnostics(&squared)
+    );
+    let (shapes, _) = drawn(&squared);
+    assert_eq!(shapes.len(), 3, "{shapes:?}");
+    let (across, up) = reaches(&shapes[2]);
+    assert!((across - 80.0 * mm).abs() < 0.01, "{across}");
+    assert!((up - 80.0 * mm).abs() < 0.01, "{up}");
+    // Its ticks stand on the major lines.
+    let ticked = world(
+        &format!("{style} plot axis > tick {{ stroke: 1pt #ff0000; }}"),
+        &plot(", square: (1, 5)"),
+    );
+    let (shapes, _) = drawn(&ticked);
+    let major: Vec<f64> = shapes[2].points.iter().map(|p| p.0).collect();
+    let ticks: Vec<f64> = shapes[3]
+        .points
+        .chunks(2)
+        .filter(|p| (p[0].0 - p[1].0).abs() < 1e-6)
+        .map(|p| p[0].0)
+        .collect();
+    assert_eq!(ticks.len(), 5, "{shapes:?}");
+    for x in ticks {
+        assert!(major.iter().any(|m| (m - x).abs() < 0.01), "{x}: {major:?}");
+    }
+    // Without it the plot is as wide as `width` says.
+    let plain = world(style, &plot(""));
+    let (shapes, _) = drawn(&plain);
+    assert!(shapes.iter().all(|s| reaches(s).0 < 30.0 * mm + 0.01));
+    // No plot shows the paper until a rule does.
+    let hidden = world("", &plot(", square: (1, 5)"));
+    let (shapes, _) = drawn(&hidden);
+    assert!(
+        shapes
+            .iter()
+            .all(|s| !s.stroke.contains("thickness: 0.3pt"))
+    );
+}

@@ -271,6 +271,11 @@ pub struct Graphic {
     /// What the generator could not draw, each a warning at the instance
     /// or at one of its children.
     pub problems: EcoVec<GraphicProblem>,
+    /// How long a unit along `x` and one along `y` are on the page, for a
+    /// graphic drawn to a scale of its own, such as a plot whose values
+    /// fall on the squares of graph paper: `width`, `height` and `aspect`
+    /// do not size it (SPEC §9.2). `None`, the default, for one they size.
+    pub unit: Option<(Abs, Abs)>,
 }
 
 impl Graphic {
@@ -282,6 +287,12 @@ impl Graphic {
     /// Adds a primitive.
     pub fn push(&mut self, item: GraphicItem) {
         self.items.push(item);
+    }
+
+    /// Draws it to a scale of its own: a unit along `x` is `x` long on the
+    /// page and one along `y` is `y` long, both above zero.
+    pub fn set_unit(&mut self, x: Abs, y: Abs) {
+        self.unit = Some((x, y));
     }
 
     /// Reports a problem at child `within`, or at the instance.

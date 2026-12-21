@@ -18,3 +18,6 @@ series.spring-data { stroke: none; symbol: circle 2.5pt; }
 .oscillation { axis-style: crossing; }
 .oscillation axis > tick { tick-length: 3pt; }
 .oscillation gridline { display: none; }
+.graph-paper grid-paper { display: block; }
+.graph-paper gridline { display: none; }
+.graph-paper axis { stroke: 1pt #1a1a1a; }

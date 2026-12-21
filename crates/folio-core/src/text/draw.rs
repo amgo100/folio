@@ -693,6 +693,19 @@ impl Collector<'_> {
             }
             None => Scalar::new(1.0),
         };
+        // A generated drawing with a scale of its own is not sized by
+        // `width`, `height` or `aspect` (SPEC §9.2).
+        let scale = match element.field(eval::DRAWN_UNIT) {
+            Some(eval::Value::Array(units)) => match units.as_slice() {
+                [eval::Value::Length(x), eval::Value::Length(y)] => Some((x.abs, y.abs)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let (unit, width, height, fraction, aspect) = match scale {
+            Some((x, y)) => (x, None, None, None, Scalar::new(y.to_pt() / x.to_pt())),
+            None => (unit, width, height, fraction, aspect),
+        };
         TextDrawing {
             unit,
             width,

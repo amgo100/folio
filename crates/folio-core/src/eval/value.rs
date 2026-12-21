@@ -883,6 +883,16 @@ pub struct Length {
     pub rem: Em,
 }
 
+impl From<Abs> for Length {
+    fn from(abs: Abs) -> Self {
+        Self {
+            abs,
+            em: Em::zero(),
+            rem: Em::zero(),
+        }
+    }
+}
+
 impl Length {
     /// An absolute length.
     pub fn abs(abs: Abs) -> Self {
