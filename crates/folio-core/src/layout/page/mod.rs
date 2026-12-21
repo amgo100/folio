@@ -744,6 +744,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     };
     let host = component_host(db, project);
     let doc = doc_fields(db, build);
+    let deck = deck_sections(db, build);
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
@@ -765,6 +766,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", project.manifest(db).project.lang.v),
         doc: &doc,
+        deck: deck.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -2489,6 +2491,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     let host = component_host(db, build.project(db));
     let project = build.project(db);
     let doc = doc_fields(db, build);
+    let deck = deck_sections(db, build);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
@@ -2506,6 +2509,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
         doc: &doc,
+        deck: deck.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -2554,6 +2558,7 @@ pub fn paginate(
         call_furniture: None,
         lang: EcoString::new(),
         doc: &[],
+        deck: None,
     };
     build_pages(
         &input,
@@ -2631,6 +2636,9 @@ struct Input<'a> {
     /// The fields of the document's `#doc` call as plain text, which
     /// `field(doc.<name>)` prints (D-1331-1).
     doc: &'a [(EcoString, EcoString)],
+    /// The deck sections of a deck, which `section-number()` and
+    /// `section-count()` print (#1638).
+    deck: Option<&'a super::furniture::DeckSections>,
 }
 
 /// The fields of the document's `#doc` call as the variant shows them, as
@@ -2656,6 +2664,37 @@ fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
             Some((name.clone(), EcoString::from(words.join(" "))))
         })
         .collect()
+}
+
+/// The deck sections of a build of slides as its furniture reads them
+/// (#1638): `None` for a document.
+fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::DeckSections> {
+    let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    let root = crate::pipeline::selected_root(db, build)?;
+    let wanted: HashSet<Location> = slides.sections.iter().map(|s| s.heading).collect();
+    let headings: HashMap<Location, &crate::eval::Element> =
+        crate::mapping::elements_at(root, &wanted)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    // Each heading's text on one line, as `field(doc.title)` reads.
+    let titles: Vec<EcoString> = slides
+        .sections
+        .iter()
+        .map(|section| {
+            let text = match headings.get(&section.heading).and_then(|h| h.field("body")) {
+                Some(crate::eval::Value::Content(body)) => crate::model::reading(db, build, body),
+                _ => EcoString::new(),
+            };
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            EcoString::from(words.join(" "))
+        })
+        .collect();
+    Some(super::furniture::DeckSections::new(slides, &titles))
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -2689,6 +2728,7 @@ fn build_pages(
         host,
         call_furniture,
         doc,
+        deck,
         ..
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
@@ -2729,6 +2769,7 @@ fn build_pages(
         host,
         call: call_furniture,
         doc,
+        deck,
     });
     // The frames of the masters placed, each once for its pages (SPEC
     // §7.1): what it draws with its hash, and the boxes it reserves.

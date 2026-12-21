@@ -252,7 +252,7 @@ page:first header { content: none; }
 page footer { content: "Page " page-number(); align: center; }
 ```
 
-The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field.
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field. In a deck, `section-number()` is the number of the deck section the slide is in and `section-count()` how many sections the deck has, so `"Part " section-number() " of " section-count()` prints *Part 2 of 3*.
 
 A header or footer can set text at the start, the centre and the end of its line, each part styled on its own:
 

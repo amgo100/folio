@@ -46,6 +46,64 @@ pub(super) struct Furnisher<'a, 'f> {
     /// The fields of the document's `#doc` call as plain text, by name,
     /// which `field(doc.<name>)` prints (D-1331-1).
     pub doc: &'a [(EcoString, EcoString)],
+    /// The deck sections of a deck, which `section-number()` and
+    /// `section-count()` read (#1638); `None` for a document.
+    pub deck: Option<&'a DeckSections>,
+}
+
+/// The deck sections of a deck as its furniture reads them (#1638): the
+/// titles of its outermost sections, and the section each slide is in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct DeckSections {
+    /// The titles of the deck's outermost sections, in order: the text of
+    /// each heading, empty for one without text.
+    pub titles: EcoVec<EcoString>,
+    /// Each slide's `#slide` element and the number, from 1, of the
+    /// outermost section it is in, `None` for a slide before the first.
+    pub slides: Vec<(folio_component::Location, Option<usize>)>,
+}
+
+impl DeckSections {
+    /// The deck sections of `slides`, whose sections' headings read as
+    /// `titles`, one per section, in order.
+    pub fn new(slides: &crate::pipeline::slides::Slides, titles: &[EcoString]) -> Self {
+        // The outermost sections: those of the deck's highest level.
+        let top = slides.sections.iter().map(|s| s.level).min();
+        let outer: Vec<usize> = (0..slides.sections.len())
+            .filter(|&i| Some(slides.sections[i].level) == top)
+            .collect();
+        let titles = outer
+            .iter()
+            .map(|&i| titles.get(i).cloned().unwrap_or_default())
+            .collect();
+        let slides = slides
+            .slides
+            .iter()
+            .enumerate()
+            .map(|(index, slide)| {
+                let section = slide.section.and_then(|_| {
+                    outer
+                        .iter()
+                        .rposition(|&i| slides.sections[i].first <= index)
+                        .map(|n| n + 1)
+                });
+                (slide.start, section)
+            })
+            .collect();
+        Self { titles, slides }
+    }
+
+    /// `page` with the section of its slide: the last slide whose mark it
+    /// reads.
+    fn view(&self, page: &PageView) -> PageView {
+        let section = page.last_mark("slide").and_then(|mark| {
+            self.slides
+                .iter()
+                .find(|(start, _)| *start == mark.location)
+                .and_then(|(_, section)| *section)
+        });
+        page.clone().with_sections(section, self.titles.clone())
+    }
 }
 
 /// Furniture set on one line: its items from the top-left of the line's
@@ -75,6 +133,15 @@ impl Furnisher<'_, '_> {
         style: &MasterStyle,
         blank: bool,
     ) -> Option<Fragment> {
+        // In a deck, the page knows the section its slide is in (#1638).
+        let in_deck;
+        let page = match self.deck {
+            Some(deck) => {
+                in_deck = deck.view(page);
+                &in_deck
+            }
+            None => page,
+        };
         let mut group = Fragment::new(master.size);
         let header = Name::new("header").expect("a name");
         let footer = Name::new("footer").expect("a name");
@@ -423,6 +490,18 @@ fn content(
             Value::Str(text) => out.push_str(text),
             Value::Call(name, args) => match name.as_str() {
                 "page-number" => out.push_str(&eco_format!("{}", page.number)),
+                // In a deck (#1638): nothing on a page of no section, and
+                // in a document.
+                "section-number" => {
+                    if let Some(section) = page.section {
+                        out.push_str(&eco_format!("{section}"));
+                    }
+                }
+                "section-count" => {
+                    if !page.sections.is_empty() {
+                        out.push_str(&eco_format!("{}", page.sections.len()));
+                    }
+                }
                 // Where the pages are not all laid out (D-1330-1).
                 "page-count" => match count {
                     Some(count) => out.push_str(&eco_format!("{count}")),

@@ -547,6 +547,9 @@ fn content_type(functions: &[Name]) -> PropertyType {
         // The document's fields and pieces in boxes (D-1331-1).
         n("field"),
         n("piece"),
+        // A deck section's number and the deck's count of them (#1638).
+        n("section-number"),
+        n("section-count"),
     ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);

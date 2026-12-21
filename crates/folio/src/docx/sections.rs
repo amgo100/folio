@@ -1080,6 +1080,20 @@ fn write_furniture(
                     );
                     content.push(field("NUMPAGES", count));
                 }
+                // A deck section's number and count (#1638): a Word
+                // document has no slides, so they print nothing, as in a
+                // document's PDF; a handout's pages, whose slides are in
+                // sections, print them in PDF alone, which the export
+                // report lists.
+                function @ ("section-number" | "section-count") => {
+                    let sections = folio_core::pipeline::sequence(cx.db, cx.build)
+                        .as_ref()
+                        .and_then(|s| s.slides.as_ref())
+                        .is_some_and(|s| !s.sections.is_empty());
+                    if sections {
+                        omit(cx, function, element);
+                    }
+                }
                 // The document's title and subject as Word's fields of its
                 // properties, which Folio writes from the same `#doc`;
                 // other fields as text (D-1331-1).

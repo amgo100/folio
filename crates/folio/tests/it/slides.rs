@@ -810,3 +810,47 @@ fn page_references_in_a_deck_show_slides() {
         "{diagnostics:?}"
     );
 }
+
+/// Furniture prints the number of the deck section a slide is in, among
+/// the deck's outermost sections, and how many there are; nothing before
+/// the first (#1638).
+#[test]
+fn furniture_counts_deck_sections() {
+    let text = "#slide[Opening.]\n\n= Forces\n\n#slide[Alpha.]\n\n== Detail\n\n#slide[Beta.]\n\n\
+                = Energy\n\n#slide[Gamma.]\n\n= Waves\n\n#slide[Delta.]\n";
+    let deck = world(
+        "page footer { content: \"Part \" section-number() \" of \" section-count(); }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(
+        shown,
+        vec![
+            "Opening. Part  of 3",
+            "Alpha. Part 1 of 3",
+            "Beta. Part 1 of 3",
+            "Gamma. Part 2 of 3",
+            "Delta. Part 3 of 3",
+        ],
+        "{shown:?}"
+    );
+    // A document, which has no slides, prints neither.
+    let document = world(
+        "page footer { content: \"Part \" section-number() \" of \" section-count(); }\n",
+        "",
+        "= Forces\n\nAlpha.\n",
+    );
+    let shown = texts(&pages(&document, "notes"));
+    assert!(
+        shown
+            .iter()
+            .all(|t| !t.contains("Part 1") && !t.contains("of 1")),
+        "{shown:?}"
+    );
+}

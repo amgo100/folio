@@ -29,13 +29,19 @@ pub const PAGE_COUNT_FURNITURE: &str = "page-count";
 /// function may not take either.
 pub const FIELD_FURNITURE: [&str; 2] = ["field", "piece"];
 
+/// The names of the core's `content` functions that print the number of
+/// the deck section a slide is in and how many a deck has (#1638), which
+/// a component's furniture function may not take either.
+pub const SECTION_FURNITURE: [&str; 2] = ["section-number", "section-count"];
+
 /// Whether `name` is the name of one of the core's own `content`
-/// functions ([`RESERVED_FURNITURE`], [`PAGE_COUNT_FURNITURE`] and
-/// [`FIELD_FURNITURE`]).
+/// functions ([`RESERVED_FURNITURE`], [`PAGE_COUNT_FURNITURE`],
+/// [`FIELD_FURNITURE`] and [`SECTION_FURNITURE`]).
 pub fn is_reserved_furniture(name: &str) -> bool {
     RESERVED_FURNITURE.contains(&name)
         || name == PAGE_COUNT_FURNITURE
         || FIELD_FURNITURE.contains(&name)
+        || SECTION_FURNITURE.contains(&name)
 }
 
 /// A declaration of a page-furniture function (SPEC §3.2): the name a
@@ -129,6 +135,13 @@ pub struct PageView {
     /// The element instances that the page breaks: they start on it or
     /// before it and continue on the next page.
     pub open: EcoVec<Location>,
+    /// In a deck, the number, counted from 1, of the deck section the
+    /// page's slide is in, among the deck's outermost sections
+    /// ([`Self::sections`]); `None` for a page of no section (#1638).
+    pub section: Option<usize>,
+    /// In a deck, the titles of its outermost sections, in order; empty
+    /// for a document that is not a deck or a deck without sections.
+    pub sections: EcoVec<EcoString>,
 }
 
 impl PageView {
@@ -141,6 +154,8 @@ impl PageView {
             last: false,
             lang: EcoString::new(),
             open: EcoVec::new(),
+            section: None,
+            sections: EcoVec::new(),
         }
     }
 
@@ -159,6 +174,15 @@ impl PageView {
     /// The same view, with the element instances the page breaks.
     pub fn with_open(mut self, open: EcoVec<Location>) -> Self {
         self.open = open;
+        self
+    }
+
+    /// The same view, of a page in the deck section numbered `section`
+    /// (from 1) of a deck whose outermost sections have the titles
+    /// `sections` (#1638).
+    pub fn with_sections(mut self, section: Option<usize>, sections: EcoVec<EcoString>) -> Self {
+        self.section = section;
+        self.sections = sections;
         self
     }
 

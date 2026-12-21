@@ -105,5 +105,18 @@ fn page_value(page: &PageView) -> Value {
         })
         .collect();
     dict.insert("marks".into(), Value::Array(marks));
+    // In a deck (#1638): the number of the section the page's slide is
+    // in, `none` outside one, and the titles of the deck's sections.
+    dict.insert(
+        "section".into(),
+        page.section
+            .map_or(Value::None, |section| Value::Int(section as i64)),
+    );
+    let sections: Array = page
+        .sections
+        .iter()
+        .map(|title| Value::Str(title.clone()))
+        .collect();
+    dict.insert("sections".into(), Value::Array(sections));
     Value::Dict(dict)
 }

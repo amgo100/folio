@@ -1638,6 +1638,11 @@ fn mark_text(text: &str) -> EcoString {
     out
 }
 
+/// Whether `block` is the block of a `#slide`.
+fn is_slide(block: &TextBlock) -> bool {
+    block.element.namespace.is_none() && block.element.name.as_str() == "slide"
+}
+
 /// The first paragraph of `block`, in document order, as an index into the
 /// build's text.
 pub(super) fn first_paragraph(block: &TextBlock) -> Option<usize> {
@@ -2926,6 +2931,9 @@ impl Builder<'_> {
                         // A section whose first block is its heading; a
                         // written one without a heading sets none (§4.2).
                         "section" => crate::model::section_sets_mark(block),
+                        // A slide, so that its pages know it and the deck
+                        // section it is in (#1638).
+                        "slide" => true,
                         _ => false,
                     }
             }
@@ -2933,8 +2941,13 @@ impl Builder<'_> {
         if !sets {
             return None;
         }
-        let paragraph = self.text.paragraphs.get(first_paragraph(block)?)?;
-        let text = mark_text(&with_formulas(paragraph, &self.text.maths));
+        let first = first_paragraph(block).and_then(|i| self.text.paragraphs.get(i));
+        let text = match first {
+            Some(paragraph) => mark_text(&with_formulas(paragraph, &self.text.maths)),
+            // A slide without text still marks its pages.
+            None if is_slide(block) => EcoString::new(),
+            None => return None,
+        };
         Some(
             Mark::new(block.element.clone(), text, block.location, true)
                 .with_number(block.number.clone()),
