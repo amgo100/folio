@@ -408,6 +408,7 @@ fn blank(master: folio_core::layout::PageMaster) -> Page {
         master,
         baselines: Default::default(),
         rebroken: Default::default(),
+        regions: Default::default(),
     }
 }
 

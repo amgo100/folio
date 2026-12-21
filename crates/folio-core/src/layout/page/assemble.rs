@@ -9,7 +9,7 @@ use folio_component::{
 
 use super::super::flow::{KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
-use super::super::master::{BlockBox, Radius};
+use super::super::master::{BlockBox, PageMaster, Radius};
 use super::super::math::from_bez;
 use super::super::set::set_line;
 use super::State;
@@ -1001,4 +1001,25 @@ pub fn rounded_shapes(
         }
     }
     out
+}
+
+/// Puts the frame of a page's master on it (SPEC §7.1): behind all the
+/// page shows but its background, which [`fill`](super::fill) draws first.
+pub(super) fn insert_frame(page: &mut Fragment, master: &PageMaster, frame: Fragment) {
+    let at = usize::from(master.background.is_some()).min(page.items.len());
+    page.items
+        .insert(at, (Point::zero(), FragmentItem::Group(frame)));
+}
+
+/// The frame [`insert_frame`] put on a page, if it did: the artifact before
+/// the page's body.
+pub(super) fn frame_of(page: &super::Page) -> Option<&Fragment> {
+    page.fragment
+        .items
+        .iter()
+        .find_map(|(_, item)| match item {
+            FragmentItem::Group(group) => Some(group),
+            _ => None,
+        })
+        .filter(|group| group.artifact && group.size == page.master.size)
 }

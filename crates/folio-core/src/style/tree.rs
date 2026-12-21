@@ -135,6 +135,10 @@ pub struct MasterStyle {
     pub header: ComputedStyle,
     /// The style of its footer.
     pub footer: ComputedStyle,
+    /// What its pages draw behind all they show, after the background:
+    /// graphic primitives on the page (SPEC §7.1, D-1637-1), with their
+    /// styles, as the page's `frame` gives them.
+    pub frame: Option<Arc<super::PageFrame>>,
     /// The colour its pages are filled with, behind all they show: a
     /// slide's background (SPEC §11.3), on the masters of slides alone.
     pub background: Option<folio_component::Color>,
@@ -623,6 +627,10 @@ fn style_walk(
         })
         .collect();
     names.insert("blank".into());
+    let two_sided = matches!(
+        page.value(&cascade.properties, builtin_id!("sides")),
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "two"
+    );
     let mut masters = EcoVec::new();
     for name in std::iter::once(None).chain(names.iter().map(Some)) {
         for first in [false, true] {
@@ -650,6 +658,7 @@ fn style_walk(
                 };
                 let header = part("header");
                 let footer = part("footer");
+                let frame = walker.page_frame(&style, context, &root.style, first, left, two_sided);
                 masters.push(MasterStyle {
                     name: name.cloned(),
                     first,
@@ -657,6 +666,7 @@ fn style_walk(
                     page: style,
                     header,
                     footer,
+                    frame,
                     background: None,
                 });
             }
@@ -737,6 +747,7 @@ impl<'a> Walker<'a> {
             target: (!build.untargeted(db)).then(|| build.target(db)),
             expansions: HashMap::new(),
             trailers: HashMap::new(),
+            frames: HashMap::new(),
             unknown_templates: HashSet::new(),
             cell_columns: HashMap::new(),
             columns_in_order: Vec::new(),
@@ -988,6 +999,8 @@ struct Walker<'a> {
     /// The `trailer` declarations compiled, by declaration, element and
     /// the component whose default sheet declares it, if one does.
     trailers: HashMap<TrailerKey, Option<Arc<Template>>>,
+    /// The `frame` declarations of page masters compiled.
+    frames: super::frame::Compiled,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
@@ -1622,6 +1635,143 @@ impl<'a> Walker<'a> {
         let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx));
         self.expansions.insert(key, expansion.clone());
         Some(expansion)
+    }
+
+    /// The frame of a page master whose style is `page` (SPEC §7.1), seen
+    /// by what it draws as `context`, on the document's first page or
+    /// another, on the left or the right, mirrored there where the document
+    /// is `two_sided`: its primitives styled below the page's part `frame`,
+    /// by the rules that name the page alone, inheriting from `root`.
+    fn page_frame(
+        &mut self,
+        page: &ComputedStyle,
+        context: Option<ContextKey<'a>>,
+        root: &ComputedStyle,
+        first: bool,
+        left: bool,
+        two_sided: bool,
+    ) -> Option<Arc<super::PageFrame>> {
+        let props = &self.cascade.properties;
+        let Computed::Template(declaration) = page.get(props, builtin_id!("frame")) else {
+            return None;
+        };
+        let declaration = declaration.clone();
+        let master = crate::layout::PageMaster::of(page, props);
+        let on = super::FramePage {
+            master: if two_sided && left {
+                master.mirrored()
+            } else {
+                master
+            },
+            first,
+            left,
+        };
+        let scope = page.tokens().filter(|_| has_token(&declaration)).cloned();
+        let key = (declaration, scope, on);
+        if !self.frames.contains_key(&key) {
+            let (declaration, scope, _) = &key;
+            let (file, sheet) = match self.component_sheet_of(declaration) {
+                Some((namespace, sheet)) => (
+                    ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
+                        .expect("a valid project path"),
+                    Some(sheet),
+                ),
+                None => (self.file_of(declaration.span()), None),
+            };
+            let mut values = Values::new(self.compiler.values, file)
+                .in_sheet(sheet)
+                .in_scope(scope.clone());
+            if scope.is_some() {
+                values = values.quietly();
+            }
+            let compiled = template::Compile {
+                db: self.db,
+                values: &values,
+                schema: None,
+                applies: true,
+            }
+            .frame(declaration, on);
+            self.frames.insert(key.clone(), compiled);
+        }
+        let compiled = self.frames[&key].clone();
+        let part = NodeName::Part(Name::new(super::FRAME_PART).expect("an identifier"));
+        let (style, context) = self.frame_part(part, EcoVec::new(), context, root);
+        if template::displays_none(&style, &self.cascade.properties) {
+            return None;
+        }
+        let mut items = EcoVec::new();
+        self.frame_items(&compiled, context, &style, false, &mut items);
+        (!items.is_empty()).then(|| Arc::new(super::PageFrame { items }))
+    }
+
+    /// The style of a part or primitive of a page's frame under `parent`,
+    /// and the context of what it holds: only rules that name the page
+    /// reach it, as its header and footer.
+    fn frame_part(
+        &mut self,
+        name: NodeName,
+        classes: EcoVec<EcoString>,
+        context: Option<ContextKey<'a>>,
+        parent: &ComputedStyle,
+    ) -> (ComputedStyle, Option<ContextKey<'a>>) {
+        let mut view = super::rules::page_view();
+        view.subject.name = name;
+        view.subject.classes = classes;
+        let key = MatchKey::new(self.db, self.build, view.clone(), context);
+        let matched: EcoVec<u32> = match_node(self.db, key)
+            .iter()
+            .copied()
+            .filter(|&r| super::frame::is_frame(&self.cascade.rules[r as usize].selector.steps))
+            .collect();
+        let style = self.compute(Some(parent), &matched, &EcoVec::new());
+        (style, Some(ContextKey::new(self.db, view, context)))
+    }
+
+    /// The primitives of a page's frame styled under `parent`, a group's in
+    /// its place; `body` for those in a group placed in the body.
+    fn frame_items(
+        &mut self,
+        items: &[template::BoxGraphic],
+        context: Option<ContextKey<'a>>,
+        parent: &ComputedStyle,
+        body: bool,
+        out: &mut EcoVec<super::FrameDrawn>,
+    ) {
+        for (nth, graphic) in items.iter().enumerate() {
+            let name = NodeName::Element(QualifiedName::unqualified(graphic.name.clone()));
+            let (style, inner) = self.frame_part(name, graphic.classes.clone(), context, parent);
+            if template::displays_none(&style, &self.cascade.properties) {
+                continue;
+            }
+            let body = body || graphic.framed.body;
+            if matches!(graphic.geometry, template::BoxGeometry::Group) {
+                self.frame_items(&graphic.children, inner, &style, body, out);
+                continue;
+            }
+            let font = match style.value(&self.cascade.properties, builtin_id!("font-size")) {
+                Some(folio_component::Value::Length(size)) => *size,
+                _ => style.root_size(),
+            };
+            let sizes = super::Sizes {
+                font,
+                root: style.root_size(),
+            };
+            out.push(super::FrameDrawn {
+                name: graphic.name.clone(),
+                geometry: template::absolute(&graphic.geometry, sizes),
+                body,
+                region: graphic.framed.region.clone(),
+                label: graphic
+                    .framed
+                    .text
+                    .clone()
+                    .map(|text| (text, graphic.framed.turn)),
+                classes: graphic.classes.clone(),
+                style,
+                nth,
+                span: graphic.span,
+            });
+        }
     }
 
     /// The part that styles the vectors of the `math` element at child `i`
@@ -3298,10 +3448,19 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                 for first in [false, true] {
                     for left in [false, true] {
                         let view = master_view(None, first, left);
-                        let key = MatchKey::new(db, build, view, None);
+                        let key = MatchKey::new(db, build, view.clone(), None);
                         let matched = match_node(db, key).clone();
                         let page = walker.compute(None, &matched, &decls);
                         let default = styled.master(None, first, left);
+                        let context = Some(ContextKey::new(db, view, None));
+                        let frame = walker.page_frame(
+                            &page,
+                            context,
+                            &styled.root.style,
+                            first,
+                            left,
+                            false,
+                        );
                         out.push(MasterStyle {
                             name: Some(name.clone()),
                             first,
@@ -3309,6 +3468,7 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                             page,
                             header: default.header.clone(),
                             footer: default.footer.clone(),
+                            frame,
                             background,
                         });
                     }

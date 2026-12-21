@@ -998,6 +998,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // Pads the document with pages of the `blank` master to a multiple of
     // 2 or 4 pages.
     prop("page-count-multiple", Int, Value::Int(1), Layout);
+    // Graphic primitives drawn on every page of a master behind all it
+    // shows (SPEC §7.1, D-1637-1).
+    prop("frame", Template, Value::None, Paint);
     // SPEC §7.5: what a page gives its floats at the top and foot of its
     // body: at most `float-area-max` of the body's height, leaving the text
     // at least `text-area-min`, and at most `max-floats-top` at the top.

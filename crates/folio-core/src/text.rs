@@ -84,7 +84,11 @@ pub use crate::variants::select::SpaceKind;
 pub use folio_text::Cache;
 
 mod draw;
+mod frame;
 pub(crate) use self::draw::{GENERATED_WIDTH_CM, primitive_kind};
+
+pub(crate) use self::frame::{FrameKey, text_frame};
+pub use self::frame::{TextFrame, TextFrameItem, TextFrameLabel};
 
 pub use self::draw::{
     BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,

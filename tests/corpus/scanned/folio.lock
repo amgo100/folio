@@ -1,0 +1,6 @@
+version = 1
+
+[[component]]
+name = "@school/scan-paper"
+version = "1.0.0"
+hash = "sha256:e9c61c89f779af0ff2c3e1b7459cb062c17edf935a1d79d69de5233beb02fae0"

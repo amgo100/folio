@@ -1429,6 +1429,8 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
     // A page's header and footer (SPEC §7.1).
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
+    // A page's frame (SPEC §7.1).
+    out.extend(Name::new(super::FRAME_PART));
     // An axis's ticks (SPEC §9.1).
     out.extend(
         [super::TICK_PART, super::MINOR_TICK_PART]
@@ -2720,10 +2722,12 @@ impl<'a> Compiler<'a> {
         // A page stands alone: no element is its parent or child, so a
         // selector that relates it to another cannot match (SPEC §5.1),
         // but for its header and footer (`page footer`, `page:first >
-        // header`; §7.1).
+        // header`) and its frame and what that draws (`page frame
+        // shape.edge`; §7.1).
         if steps.len() > 1
             && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page))
             && !is_furniture(&steps)
+            && !super::frame::is_frame(&steps)
         {
             let message = "a page is not inside the document or around its elements, \
                            so this selector cannot match and the rule is ignored";

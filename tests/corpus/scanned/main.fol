@@ -1,0 +1,33 @@
+#doc(title: "Forces and motion")
+
+#section(class: "cover")[
+  = Forces and motion
+
+  Answer all questions in the space provided. The total mark for this paper is 20.
+]
+
+#section(class: "questions")[
+  = Questions
+
+  + A trolley of mass 1.2 kg runs down a ramp from rest. Describe how its speed changes.
+
+  + State what is meant by the resultant of two forces.
+
+  + A block rests on a rough table. Name the forces that act on it, and draw them.
+]
+
+#slide[
+  == Balanced forces
+
+  Two forces balance where they are equal in size and opposite in direction.
+
+  #pause
+
+  A body on which the forces balance keeps its velocity.
+]
+
+#slide[
+  == Resultant force
+
+  The resultant of the forces on a body gives its acceleration.
+]
