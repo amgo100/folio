@@ -444,8 +444,8 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// the font, size and paint of that text, from where that text starts. It
 /// lays nothing out: a value's text that its reserved box was measured for
 /// fits the box. `step` is the step of its slide the fragment shows, whose
-/// `:step` rules a drawing keeps (from 1). Where the element shows other text than its defaults'
-/// (a stylesheet's `fallback`), or that text is set in more than one run,
+/// `:step` rules hold under those of the states (from 1). Where the element
+/// shows other text than its defaults' (a stylesheet's `fallback`), or that text is set in more than one run,
 /// its text is left as laid out. What a generator drew of the element is
 /// drawn again for the view first ([`drawn_for`]). `None` where nothing
 /// changes.
@@ -458,6 +458,7 @@ pub fn paint(
     view: &View,
 ) -> Option<Fragment> {
     let location = site.element.location;
+    let stepped = build.base(db).with_step(db, step.max(1));
     let mut out: Option<Fragment> = None;
     // The states, by the stylesheet's state rules.
     let states: Vec<&str> = view.states.iter().map(|s| s.as_str()).collect();
@@ -467,10 +468,10 @@ pub fn paint(
     let style = matched
         .map(|matched| matched.active(&states))
         .filter(|active| !active.is_empty())
-        .and_then(|active| crate::style::state_style(db, build, location, active).as_ref());
+        .and_then(|active| crate::style::state_style(db, stepped, location, active).as_ref());
     // What generators drew of it, drawn again for the view.
     for (written, generated) in &site.drawings {
-        if let Some(items) = drawn_for(db, build, step, written, generated, view, style)
+        if let Some(items) = drawn_for(db, stepped, written, generated, view, style)
             && let Some(drawn) = super::animate::replace(
                 out.as_ref().unwrap_or(fragment),
                 generated.location,
@@ -521,7 +522,8 @@ fn run_font(
 }
 
 /// What a generated drawing of a dynamic element draws for a view (SPEC
-/// §10.5), from the start of its baseline: its generator called with the
+/// §10.5), from the start of its baseline, in `build`, that of its slide's
+/// step: its generator called with the
 /// view, each primitive where it then stands, shown in the view's states
 /// only and in its style in them (`style`), and each label that is text
 /// alone ([`label_text`]) with its text then, in the font, size and paint
@@ -531,32 +533,19 @@ fn run_font(
 fn drawn_for(
     db: &dyn Db,
     build: Build<'_>,
-    step: u32,
     written: &Element,
     generated: &crate::style::GeneratedDrawing,
     view: &View,
     style: Option<&crate::style::StateStyle>,
 ) -> Option<EcoVec<(Point, FragmentItem)>> {
     let project = build.project(db);
-    let drawing_of = |collected: &'_ crate::text::Collected| {
-        collected
-            .paragraphs
-            .iter()
-            .flat_map(|p| p.objects.iter())
-            .find(|o| o.location == generated.location)
-            .and_then(|o| o.drawing.clone())
-    };
-    // How each primitive looks at no step, which its look in the view's
-    // states is compared with: what the states change goes over the step.
-    let unstepped: HashMap<Location, crate::text::Look> = style
-        .and_then(|_| drawing_of(crate::text::collect_text(db, build).as_ref()?))
-        .into_iter()
-        .flat_map(|drawing| drawing.items.clone())
-        .map(|item| (item.location, item.look))
-        .collect();
-    let build = build.base(db).with_step(db, step.max(1));
     let collected = crate::text::collect_text(db, build).as_ref()?;
-    let drawing = drawing_of(collected)?;
+    let drawing = collected
+        .paragraphs
+        .iter()
+        .flat_map(|p| p.objects.iter())
+        .find(|o| o.location == generated.location)
+        .and_then(|o| o.drawing.as_deref())?;
     let resolved = crate::layout::lines(db, build)
         .as_ref()?
         .maths
@@ -616,7 +605,7 @@ fn drawn_for(
         }
     }
     Some(crate::layout::redraw(
-        &drawing,
+        drawing,
         resolved,
         &mut |item| {
             let element = now[&item.location];
@@ -628,11 +617,7 @@ fn drawn_for(
                 item.held_back = matches!(held_back, Some(Value::Bool(true)));
             }
             if let Some(style) = style.and_then(|s| s.style(item.location)) {
-                let look = crate::text::look(props, style, item.nth, &mut |_| {});
-                item.look = match unstepped.get(&item.location) {
-                    Some(was) => item.look.changed(was, look),
-                    None => look,
-                };
+                item.look = crate::text::look(props, style, item.nth, &mut |_| {});
             }
         },
         &labels,

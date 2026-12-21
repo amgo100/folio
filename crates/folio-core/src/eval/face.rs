@@ -293,8 +293,9 @@ fn primitives(content: Content, span: Span) -> Result<Content, EcoString> {
     Ok(out)
 }
 
-/// Marks each primitive with the states it is shown in, and whether the
-/// view it was drawn for is in none of them.
+/// Marks each primitive with the states it is shown in, all of them at once,
+/// as one name (a view in some of them draws other primitives), and whether
+/// the view it was drawn for is in others.
 fn mark(content: &mut Content, states: &EcoVec<EcoString>, held_back: bool) {
     for element in content.elements_mut() {
         if element.name.name.as_str() == "group" {
@@ -307,7 +308,7 @@ fn mark(content: &mut Content, states: &EcoVec<EcoString>, held_back: bool) {
         }
         element.fields.insert(
             SHOWN_IN.into(),
-            Value::Array(states.iter().cloned().map(Value::Str).collect()),
+            Value::Array(std::iter::once(Value::Str(states.join(" ").into())).collect()),
         );
         element
             .fields

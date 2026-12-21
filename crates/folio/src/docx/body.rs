@@ -1265,13 +1265,8 @@ impl<'a> Cx<'a> {
             if !self.reported_boxes.insert((inline.span, inline.location)) {
                 continue;
             }
-            let laid = folio_core::layout::BlockBox::of(
-                &inline.style,
-                self.props,
-                inline.span,
-                Abs::zero(),
-                Abs::zero(),
-            );
+            let laid =
+                folio_core::layout::BlockBox::for_office(&inline.style, self.props, inline.span);
             let padding = laid.padding;
             let padded = [padding.top, padding.right, padding.bottom, padding.left]
                 .into_iter()

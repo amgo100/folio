@@ -5363,13 +5363,8 @@ impl<'a> Cx<'a> {
             // the box is drawn from the step that shows it.
             let hidden =
                 shown == Shown::Hidden || paused_from.is_some_and(|at| inline.range.start >= at);
-            let laid = folio_core::layout::BlockBox::of(
-                &inline.style,
-                self.props,
-                inline.span,
-                Abs::zero(),
-                Abs::zero(),
-            );
+            let laid =
+                folio_core::layout::BlockBox::for_office(&inline.style, self.props, inline.span);
             let border = [
                 &laid.border.top,
                 &laid.border.left,

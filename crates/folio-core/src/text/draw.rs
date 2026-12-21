@@ -242,7 +242,7 @@ pub struct DrawItem {
     /// block, not at its own geometry.
     pub legend: Option<LegendSlot>,
     /// The states of its dynamic element it is shown in (SPEC §10.5), by
-    /// name; empty for all of them.
+    /// name, a face's those of a view as one name; empty for all of them.
     pub states: EcoVec<EcoString>,
     /// Whether the state the drawing shows is none of [`Self::states`]: it
     /// draws nothing, but the drawing has room for it and its label, so
@@ -409,36 +409,6 @@ pub struct Look {
     /// How far a tick reaches on each side of its axis: `tick-length`,
     /// read on an axis's parts `tick` and `minor-tick`.
     pub tick_length: Abs,
-}
-
-impl Look {
-    /// This look with what differs between `was` and `is` as `is` has it:
-    /// a step's look in a state of a dynamic element, whose rules change
-    /// the look it has at no step (SPEC §3.2, §10.2).
-    pub(crate) fn changed(&self, was: &Self, is: Self) -> Self {
-        fn of<T: Clone + PartialEq>(own: &T, was: &T, is: T) -> T {
-            if is == *was { own.clone() } else { is }
-        }
-        Self {
-            stroke: match (self.stroke, was.stroke, is.stroke) {
-                (Some(own), Some(was), Some(is)) => {
-                    Some((of(&own.0, &was.0, is.0), of(&own.1, &was.1, is.1)))
-                }
-                (own, was, is) => of(&own, &was, is),
-            },
-            color: of(&self.color, &was.color, is.color),
-            dash: of(&self.dash, &was.dash, is.dash),
-            cap: of(&self.cap, &was.cap, is.cap),
-            join: of(&self.join, &was.join, is.join),
-            fill: of(&self.fill, &was.fill, is.fill),
-            hatch: of(&self.hatch, &was.hatch, is.hatch),
-            symbol: of(&self.symbol, &was.symbol, is.symbol),
-            symbol_size: of(&self.symbol_size, &was.symbol_size, is.symbol_size),
-            head: of(&self.head, &was.head, is.head),
-            tail: of(&self.tail, &was.tail, is.tail),
-            tick_length: of(&self.tick_length, &was.tick_length, is.tick_length),
-        }
-    }
 }
 
 /// A head or tail as a style asks for it.

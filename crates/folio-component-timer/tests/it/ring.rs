@@ -491,31 +491,52 @@ fn a_frame_a_state_brings_out_is_drawn_once() {
     assert_eq!(green(painted(&world, &dynamics, &session)), 4);
 }
 
-#[test]
-fn a_step_keeps_its_look_of_the_ring() {
-    let world = styled(
-        "timer-arc:step(2) { stroke-color: #ff0000; }\n\
-         timer-arc:warning { line-cap: round; }",
-        "#slide[\n#timer(6min, start: on-step(1), warn-at: 1min)\n\n#pause\n\nMore.\n]\n",
-    );
+const STEPS: &str = "#slide[\n#timer(6min, start: on-step(1), warn-at: 1min, after: [Next])\n\n\
+                     #pause\n\nMore.\n]\n";
+
+/// Whether something is red on a step of [`STEPS`] some seconds after the
+/// timer starts.
+fn red_at(style: &str, step: u32, at: u64) -> bool {
+    let world = styled(style, STEPS);
     let dynamics = dynamics(&world);
     let laid = live::slide(&world, Some(&variant()), 0).unwrap().unwrap();
     let mut session = session(&dynamics);
-    let mut red = |step: u32, at: u64| {
-        seconds(&mut session, at);
-        let page = dynamics
-            .paint(&world, &laid.at(step).pages[0], 0, step, |id| {
-                session.runtime().view(id)
-            })
-            .unwrap()
-            .unwrap();
-        lines(&page.fragment).contains(&(255, 0, 0))
-    };
-    assert!(!red(1, 60));
-    assert!(red(2, 61));
-    // In a state whose rule says nothing of the colour, `timer-arc:warning`
-    // of the default sheet turns the arc to ink on every step.
-    assert!(!red(2, 330));
+    seconds(&mut session, at);
+    let page = &laid.at(step).pages[0];
+    let painted = dynamics
+        .paint(&world, page, 0, step, |id| session.runtime().view(id))
+        .unwrap();
+    format!("{:?}", painted.as_ref().unwrap_or(page).fragment).contains("r: 255, g: 0, b: 0")
+}
+
+#[test]
+fn a_step_keeps_its_look_of_the_ring() {
+    let arc = "timer-arc:step(2) { stroke-color: #ff0000; }\n\
+               timer-arc:warning { line-cap: round; }";
+    assert!(!red_at(arc, 1, 60));
+    assert!(red_at(arc, 2, 60));
+    // The default sheet's `timer-arc:warning` turns it to ink on every
+    // step, also where that is its colour in no state.
+    assert!(!red_at(arc, 2, 330));
+    let ink = "timer-arc { stroke-color: #1a1a1a; }\n\
+               timer-arc:step(2) { stroke-color: #ff0000; }";
+    assert!(red_at(ink, 2, 60));
+    assert!(!red_at(ink, 2, 330));
+}
+
+#[test]
+fn a_state_s_box_and_text_go_over_the_step_s() {
+    let boxed = "timer-after:step(2) { background: #eeeeee; }\n\
+                 timer-after { border: 1pt solid #1a1a1a; border-color: none; }\n\
+                 timer-after:expired { border-color: #ff0000; }";
+    assert!(!red_at(boxed, 2, 60));
+    assert!(red_at(boxed, 1, 361));
+    assert!(red_at(boxed, 2, 361));
+    let text = "timer-figures:step(2) { color: #0000ff; }\n\
+                timer-figures:warning { color: #ff0000; }";
+    assert!(!red_at(text, 2, 60));
+    assert!(red_at(text, 1, 330));
+    assert!(red_at(text, 2, 330));
 }
 
 #[test]
@@ -626,4 +647,65 @@ fn a_rule_sees_whether_a_timer_says_what_comes_next() {
     };
     assert!(red(", after: [Next: *question 3*]"));
     assert!(!red(""));
+}
+
+#[test]
+fn a_template_primitive_shows_nothing_for_what_the_timer_says_below() {
+    let world = styled(
+        "render timer { body: shape(circle((0, 0), 10), label: field(after)) slot(); }",
+        "#slide[\n#timer(6min, after: [Next])\n]\n",
+    );
+    let pages = folio::pages(&world, Target::Pdf, Some(&variant()))
+        .unwrap()
+        .unwrap();
+    let shown = texts(&pages.pages[0].fragment);
+    assert!(!shown.iter().any(|t| t.contains("()")), "{shown:?}");
+}
+
+#[test]
+fn a_label_of_a_later_state_is_clear_of_the_legend() {
+    // The legend stands above it, on the side the label prefers.
+    let world = world_of(
+        "en-GB",
+        "#slide[#timer(6min, start: on-step(1))]\n",
+        &[
+            ("folio-package.toml", MANIFEST_OF_RING.into()),
+            (
+                "lib.fol",
+                "#let ring(t) = {\n  shape(rect((-60, -30), (60, 30)))\n  \
+                 group(legend: true)[#path((0, 0), (10, 0), label: [Sample])]\n  \
+                 if t.state == \"expired\" { label((46, 22), label-side: \"above\")[Pens down] }\n}"
+                    .into(),
+            ),
+            (
+                "theme.fsty",
+                "timer.timer-face { face: ring(); width: 20em; }\n\
+                 timer.timer-face group { legend-position: top-right; }"
+                    .into(),
+            ),
+        ],
+    );
+    let dynamics = dynamics(&world);
+    let mut session = session(&dynamics);
+    seconds(&mut session, 361);
+    let page = painted(&world, &dynamics, &session);
+    // The boxes of the two texts, from the top left.
+    fn found(fragment: &Fragment, at: (f64, f64), out: &mut Vec<(f64, f64, f64)>) {
+        for (pos, item) in fragment.items.iter() {
+            let (x, y) = (at.0 + pos.x.to_pt(), at.1 + pos.y.to_pt());
+            match item {
+                FragmentItem::Group(inner) => found(inner, (x, y), out),
+                FragmentItem::Text(run) => {
+                    let width: f64 = run.glyphs.iter().map(|g| g.x_advance.get()).sum();
+                    out.push((x, y, width * run.size.to_pt()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut runs = Vec::new();
+    found(&page.fragment, (0.0, 0.0), &mut runs);
+    let [a, b] = runs[..] else { panic!("{runs:?}") };
+    let apart = (a.1 - b.1).abs() > 12.0 || a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0;
+    assert!(apart, "{runs:?}");
 }

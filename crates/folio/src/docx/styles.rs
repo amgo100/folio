@@ -161,13 +161,8 @@ pub(super) fn box_format(
     props: &Properties,
     style: &ComputedStyle,
 ) -> (Option<Rgb>, Option<Border>) {
-    let block = folio_core::layout::BlockBox::of(
-        style,
-        props,
-        folio_syntax::Span::detached(),
-        Abs::zero(),
-        Abs::zero(),
-    );
+    let span = folio_syntax::Span::detached();
+    let block = folio_core::layout::BlockBox::for_office(style, props, span);
     let shading = block
         .background
         .as_ref()

@@ -1087,6 +1087,7 @@ fn resolve_in(
         marks: marks_area,
     };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
+    let mut around_legends: Vec<(folio_draw::Point, folio_draw::Point, f64)> = Vec::new();
     for legend in &legends {
         let r = legend.rect;
         let corners = [
@@ -1096,11 +1097,12 @@ fn resolve_in(
             folio_draw::Point::new(r.x0, r.y1),
         ];
         for k in 0..4 {
-            obstacles.push((corners[k], corners[(k + 1) % 4], 0.0));
+            around_legends.push((corners[k], corners[(k + 1) % 4], 0.0));
         }
-        obstacles.push((corners[0], corners[2], 0.0));
-        obstacles.push((corners[1], corners[3], 0.0));
+        around_legends.push((corners[0], corners[2], 0.0));
+        around_legends.push((corners[1], corners[3], 0.0));
     }
+    obstacles.extend_from_slice(&around_legends);
     let worked: Vec<Worked> = worked
         .into_iter()
         .map(|w| w.expect("every primitive worked out"))
@@ -1156,6 +1158,7 @@ fn resolve_in(
                 .flat_map(|(_, w)| w.marks.iter())
                 .filter(|(_, avoid, _)| *avoid)
                 .flat_map(|(mark, _, _)| mark.obstacles())
+                .chain(around_legends.iter().copied())
                 .collect(),
         };
         let obstacles = if state.is_none() { &obstacles } else { &lines };

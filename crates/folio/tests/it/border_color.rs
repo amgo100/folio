@@ -133,3 +133,17 @@ fn a_colour_one_block_is_given_is_its_paragraph_s_own_in_word() {
     });
     assert!(direct, "{:?}", reports[0].items);
 }
+
+#[test]
+fn an_inline_box_without_a_line_has_none_in_word() {
+    let world = |color: &str| {
+        let mut world = world(&format!(
+            "color: #000000; }}\nstrong {{ background: #eeeeee; border: 1pt solid #ff0000; {color}"
+        ));
+        world.set_source("main.fol", "A *tag* here.\n").unwrap();
+        word_of(&world, &["word/document.xml"])
+    };
+    assert!(world("").contains("<w:bdr "));
+    let none = world("border-color: none;");
+    assert!(!none.contains("<w:bdr "), "{none}");
+}

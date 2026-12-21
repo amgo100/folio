@@ -220,8 +220,9 @@ pub fn state_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<StateStyles>> {
 /// states are among them applies, by priority, above the rules of the
 /// cascade and below the element's own declarations. The element is
 /// styled with its parts, which are in its states with it, every other
-/// element in no state. `None` where no rule
-/// applies, or the document could not be styled.
+/// element in no state. In the build of a step of a deck, the step's
+/// `:step` rules style it first, those of the states above them. `None`
+/// where no rule applies, or the document could not be styled.
 ///
 /// A query of its own, keyed by the element and its states, so that a
 /// change of state that comes back to states styled before runs nothing.
@@ -232,6 +233,8 @@ pub fn state_style(
     element: Location,
     states: EcoVec<Name>,
 ) -> Option<StateStyle> {
+    let step = build.step(db);
+    let build = build.base(db);
     let matched = state_styles(db, build).as_ref()?.element(element)?;
     let names: Vec<&str> = states.iter().map(Name::as_str).collect();
     let decls: HashMap<Location, EcoVec<super::tree::StepDecl>> =
@@ -260,9 +263,24 @@ pub fn state_style(
     targets.insert(element);
     let mut affected = HashSet::new();
     holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+    // The element as the step's rules style it, and with the states' over
+    // them.
+    let stepped = step
+        .map(|step| crate::pipeline::step_decls(db, build, step))
+        .unwrap_or_default();
+    let (was, decls) = if stepped.is_empty() {
+        (None, decls)
+    } else {
+        let mut both = stepped.clone();
+        for (location, decls) in decls {
+            both.entry(location).or_default().extend(decls);
+        }
+        let was = styled_with_steps(db, build, stepped, &base.root, affected.clone())?;
+        (Some(was), both)
+    };
     let root = styled_with_steps(db, build, decls, &base.root, affected)?;
     let mut before = HashMap::new();
-    find_nodes(&base.root, &targets, &mut before);
+    find_nodes(was.as_ref().unwrap_or(&base.root), &targets, &mut before);
     let mut after = HashMap::new();
     find_nodes(&root, &targets, &mut after);
     let (Some(was), Some(is)) = (before.get(&element), after.get(&element)) else {
