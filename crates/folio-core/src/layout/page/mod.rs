@@ -824,13 +824,15 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                      `margin-column`"
                         .into(),
                     "give the page a margin column, such as \
-                     `page { margin-outer: 45mm; margin-column: outer, width 32mm; }`",
+                     `page { margin-outer: 45mm; margin-column: outer, width 32mm; }`, or set \
+                     the note in the text with `placement: here`",
                 ),
                 Unplaced::Narrow => (
                     "this margin note does not fit its page's margin column, which is narrower \
                      than its `note-min-width`"
                         .into(),
-                    "widen the `margin-column`, or lower `note-min-width`",
+                    "widen the `margin-column`, lower `note-min-width`, or set the note in the text \
+                     with `placement: here`",
                 ),
                 Unplaced::Nested => (
                     "this margin note is inside another note, a table cell or a layout \
@@ -3954,6 +3956,10 @@ fn content_hash(fragment: &Fragment) -> u64 {
                     4u8.hash(h);
                     image.size.hash(h);
                     image.image.hash(h);
+                    // Its crop and corners (#1633).
+                    image.view.hash(h);
+                    image.view_size.hash(h);
+                    image.radii.hash(h);
                 }
                 // A kind of item added to the interface later must be hashed
                 // here, without its sources, before any stage makes it.

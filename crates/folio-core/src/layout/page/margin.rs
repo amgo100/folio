@@ -141,7 +141,13 @@ pub(super) fn place(
         };
         let mut laid = lay(note, column.size.width + bleed, body, caches, note_grid);
         laid.bleed = bleed;
-        let top = at.unwrap_or_else(|| (*baseline - laid.first).max(Abs::zero()));
+        let top = at.unwrap_or_else(|| {
+            if note.margin.is_some_and(|m| m.by_top) {
+                *baseline
+            } else {
+                (*baseline - laid.first).max(Abs::zero())
+            }
+        });
         let raise = note.margin.map_or(Abs::zero(), |m| m.max_raise);
         wanted.push((laid, top, raise, Some(*baseline)));
     }

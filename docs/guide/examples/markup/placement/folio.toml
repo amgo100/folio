@@ -1,0 +1,13 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+
+[variants.notes]
+targets = ["pdf"]
+styles = ["styles/notes.fsty"]
+
+[variants.worksheet]
+targets = ["pdf"]
+styles = ["styles/worksheet.fsty"]
