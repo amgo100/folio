@@ -175,9 +175,39 @@ impl Assembler {
     /// column (SPEC §3.3, §7.1), and placed again where `width` sizes it
     /// (#1649).
     fn innermost(&self, stack: &[(Arc<BlockBox>, Location)]) -> Option<Arc<BlockBox>> {
+        self.placed(stack).0
+    }
+
+    /// How the blocks inside the innermost of `stack` are placed, as
+    /// [`Self::innermost`] places it.
+    fn placing(&self, stack: &[(Arc<BlockBox>, Location)]) -> Placing {
+        self.placed(stack).1
+    }
+
+    fn placed(&self, stack: &[(Arc<BlockBox>, Location)]) -> (Option<Arc<BlockBox>>, Placing) {
         let (reach, outer) = self.extent.unwrap_or_default();
         let covers = |b: &BlockBox| self.extent.is_some() && b.extend.covers(outer);
-        Placing::of(stack.iter().map(|(b, _)| b), self.widen, reach, covers).0
+        Placing::of(stack.iter().map(|(b, _)| b), self.widen, reach, covers)
+    }
+
+    /// How many items the innermost open block, or the body, holds.
+    fn added(&self) -> usize {
+        self.open.last().map_or(self.items.len(), |o| o.items.len())
+    }
+
+    /// Moves the items added to the innermost open block, or the body,
+    /// since it held `mark`, `dx` to the right.
+    fn shift_since(&mut self, mark: usize, dx: Abs) {
+        if dx == Abs::zero() {
+            return;
+        }
+        let items = match self.open.last_mut() {
+            Some(open) => &mut open.items,
+            None => &mut self.items,
+        };
+        for (pos, _) in &mut items[mark..] {
+            pos.x += dx;
+        }
     }
 
     /// Ends the innermost block at `y`: where its box ends, or the foot of
@@ -563,6 +593,11 @@ pub(super) fn lay_with(
                     .as_ref()
                     .is_none_or(|next| next.read != piece.read);
             if ends {
+                // Moved with the blocks around it that `width` sizes,
+                // where the page places them again (#1649).
+                let stack = &run.flow.items[leaf.item].stack;
+                let shift = asm.placing(stack).fitted();
+                let mark = asm.added();
                 draw_band(run, piece, top, asm);
                 // A note moved past a keepout may stand level with a
                 // table's top, as with a line (SPEC §7.6).
@@ -570,6 +605,7 @@ pub(super) fn lay_with(
                     asm.lines.push(top);
                 }
                 draw_rule(piece, top, asm);
+                asm.shift_since(mark, shift);
                 band_top = None;
                 for waited in waiting.drain(..) {
                     after(waited, asm);

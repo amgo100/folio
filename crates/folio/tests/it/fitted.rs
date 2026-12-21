@@ -403,3 +403,35 @@ fn a_column_set_in_a_sized_block_in_an_extended_block_stays_in_its_box() {
         );
     }
 }
+
+#[test]
+fn a_grid_in_a_sized_block_in_a_column_moves_with_it() {
+    let style = format!("{COLUMNS}card {{ width: 60%; align: center; background: #eeeeee; }}\n");
+    let world = world(
+        &style,
+        "#section(class: \"two\")[\n#card[\n#grid[\n| Mass | Speed |\n| 2 kg | 3 m/s |\n]\n]\n]\n",
+    );
+    let page = first_page(&world);
+    let mut boxes = Vec::new();
+    shapes(&page.fragment, Point::zero(), &mut boxes);
+    // The card's backgrounds, centred in their columns.
+    let cards: Vec<_> = boxes
+        .iter()
+        .filter(|(_, w)| close(*w, column() * 0.6))
+        .collect();
+    assert!(!cards.is_empty(), "{boxes:?}");
+    for &&(x, _) in &cards {
+        assert!(close(x, column_at(x) + column() * 0.2), "{boxes:?}");
+    }
+    // The grid's text inside them.
+    let mut found = Vec::new();
+    runs(&page.fragment, Point::zero(), &mut found);
+    assert!(found.len() >= 4, "{found:?}");
+    for &(x, w) in &found {
+        let start = column_at(x) + column() * 0.2;
+        assert!(
+            x >= start - Abs::pt(0.01) && x + w <= start + column() * 0.6 + Abs::pt(0.5),
+            "{boxes:?} {found:?}"
+        );
+    }
+}
