@@ -47,7 +47,10 @@ fn world(main: &str, sheet: &str) -> World {
 
 /// The images and glyph runs of a variant's first page, each where it
 /// stands.
-fn items(world: &World, variant: &str) -> (Vec<(ImageBox, Point)>, Vec<(String, Point)>) {
+/// The images and the glyph runs of a page, each where it stands.
+type Items = (Vec<(ImageBox, Point)>, Vec<(String, Point)>);
+
+fn items(world: &World, variant: &str) -> Items {
     fn walk(
         fragment: &Fragment,
         at: Point,
@@ -107,7 +110,7 @@ fn an_icon_is_one_em_high_with_its_bottom_on_the_baseline() {
         .1
         .y;
     assert!(
-        ((*at).y + icon.size.height - baseline).to_pt().abs() < 1e-6,
+        (at.y + icon.size.height - baseline).to_pt().abs() < 1e-6,
         "{at:?} {baseline:?}"
     );
     // In a heading, an em of the heading's font.
