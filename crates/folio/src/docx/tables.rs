@@ -56,6 +56,11 @@ impl Tables {
     pub(super) fn end(&self, k: usize) -> Option<usize> {
         self.drafts.get(k)?.as_ref().map(|t| t.end)
     }
+
+    /// How many tables have been started.
+    pub(super) fn count(&self) -> usize {
+        self.drafts.len()
+    }
 }
 
 /// A table before its cells' blocks are made: each cell names the drafts
@@ -94,6 +99,9 @@ struct CellDraft {
     format: CellFormat,
     /// The drafts of its content.
     content: Range<usize>,
+    /// An empty cell beside a fitted tab, which holds a paragraph as low
+    /// as Word sets one, so that the tab's row is as tall as the tab.
+    low: bool,
 }
 
 /// A table style's look, without its id and name.
@@ -375,6 +383,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         while c < columns {
             let Some(k) = owners[c] else {
                 row.cells.push(CellDraft {
+                    low: false,
                     span: 1,
                     merge: RowMerge::None,
                     width: widths[c],
@@ -429,6 +438,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             if place.row < r {
                 // A cell spanning from a row above: it continues there.
                 row.cells.push(CellDraft {
+                    low: false,
                     span: span as u32,
                     merge: RowMerge::Continue,
                     width: cell_width,
@@ -464,6 +474,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             cx.leave_cell(around);
             (cx.width, cx.depth) = (width, depth);
             row.cells.push(CellDraft {
+                low: false,
                 span: span as u32,
                 merge: match place.rowspan > 1 {
                     true => RowMerge::Restart,
@@ -829,7 +840,11 @@ fn blocks(
                         merge: cell.merge,
                         width: cell.width,
                         format: cell.format,
-                        content: blocks(cell.content, made, tables, ids, marks, placed),
+                        content: if cell.low {
+                            vec![Block::Paragraph(super::body::low(false))]
+                        } else {
+                            blocks(cell.content, made, tables, ids, marks, placed)
+                        },
                     })
                     .collect(),
             })
@@ -933,6 +948,7 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
                 ..CellFormat::default()
             },
             content: content..content,
+            low: true,
         };
         let start = cell.content.start;
         let end = cell.content.end;
@@ -1206,6 +1222,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             keep_next: false,
             min_height: None,
             cells: vec![CellDraft {
+                low: false,
                 span: 1,
                 merge: RowMerge::None,
                 width,

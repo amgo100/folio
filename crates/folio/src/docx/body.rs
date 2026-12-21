@@ -112,6 +112,7 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
+        let tables = self.tables.count();
         // A block with rounded corners, which Word's frames cannot draw
         // ([`super::rounded`]): drawn behind its text as a backdrop is.
         match super::rounded::rounding(self, block) {
@@ -129,39 +130,37 @@ impl<'a> Cx<'a> {
             self.backgrounds.insert(block.location);
         }
         self.block_inner(block);
-        if self.fits(block) {
+        // A block written as a table, which Word sets as wide as its
+        // column, keeps its width there: its cells' paragraphs are not the
+        // block's to indent.
+        if self.fits(block) && self.tables.count() == tables {
             let id = self.id(block.span, block.location);
-            // In a table cell, Word's indents are from the cell's sides:
-            // the box takes the cell's width less what its `align` leaves.
+            // In a table cell, Word's indents are from the cell's content
+            // box: layout's box of the cell around the block, less its
+            // border and padding at the start.
             let cell = (self.cell.1 != 0).then(|| {
-                let end = matches!(
-                    block.style.value(self.props, self.props.builtin("align")),
-                    Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right")
-                );
-                let center = matches!(
-                    block.style.value(self.props, self.props.builtin("align")),
-                    Some(Value::Keyword(k)) if k.as_str() == "center"
-                );
-                // The cell's box, in which layout's box of a part of the
-                // same location as its element is found.
-                let within = self
-                    .enclosing
-                    .iter()
-                    .rev()
-                    .map(|b| b.location)
-                    .find(|l| *l != block.location)
-                    .unwrap_or(block.location);
-                (
-                    self.width,
-                    if center {
-                        1
-                    } else if end {
-                        2
-                    } else {
-                        0
-                    },
-                    within,
-                )
+                let around = self.enclosing.iter().rev().skip(1);
+                let within = around
+                    .clone()
+                    .find(|b| {
+                        b.part.as_ref().is_some_and(|p| p.as_str() == "cell")
+                            || b.element.name.as_str() == "cell"
+                    })
+                    .or_else(|| around.clone().find(|b| b.location != block.location));
+                match within {
+                    Some(cell) => {
+                        let inset = folio_core::layout::BlockBox::of(
+                            &cell.style,
+                            self.props,
+                            cell.span,
+                            Abs::zero(),
+                            Abs::zero(),
+                        )
+                        .inset();
+                        (self.width, cell.location, inset.left)
+                    }
+                    None => (self.width, block.location, Abs::zero()),
+                }
             });
             self.fitted.push(Fitted {
                 location: block.location,
@@ -195,6 +194,8 @@ impl<'a> Cx<'a> {
             && !self.collected.pictures.contains(&block.location)
             && !self.note_style
             && !super::notes::is_margin_note(block)
+            // Word's indents are from a column's sides, not the body's.
+            && super::sections::current_columns(self).is_none()
             && !(block.part.as_ref().is_some_and(|p| p.as_str() == "header")
                 && self.tabs.iter().any(|tab| tab.1 == block.location))
             && self.enclosing.iter().all(|b| {
@@ -3060,29 +3061,30 @@ fn starts_page(block: &Block, breaks: &dyn Fn(&Paragraph) -> bool) -> bool {
     }
 }
 
-/// The width of layout's first box of `location` inside the first box of
-/// `within`: a template part, which shares its element's location, in the
-/// cell of the element's template that holds it.
-fn inner_width(
+/// Where layout's first box of `location` stands inside the first box
+/// of `within`, from its left side, and how wide it is: a block in a table
+/// cell, measured in the cell's box, where a template part, which shares
+/// its element's location, is found inside its cell.
+fn inner_box(
     pages: &folio_core::layout::Pages,
     within: Location,
     location: Location,
-) -> Option<Abs> {
-    fn find(fragment: &Fragment, location: Location) -> Option<&Fragment> {
-        fragment.items.iter().find_map(|(_, item)| match item {
-            FragmentItem::Group(group) if group.location() == location => Some(group),
-            FragmentItem::Group(group) => find(group, location),
+) -> Option<(Abs, Abs)> {
+    fn find(fragment: &Fragment, location: Location, x: Abs) -> Option<(Abs, &Fragment)> {
+        fragment.items.iter().find_map(|(at, item)| match item {
+            FragmentItem::Group(group) if group.location() == location => Some((x + at.x, group)),
+            FragmentItem::Group(group) => find(group, location, x + at.x),
             _ => None,
         })
     }
     pages.pages.iter().find_map(|page| {
-        let outer = find(&page.fragment, within)?;
-        let inner = if within == location {
-            Some(outer)
+        let (_, outer) = find(&page.fragment, within, Abs::zero())?;
+        let (x, inner) = if within == location {
+            (Abs::zero(), outer)
         } else {
-            find(outer, location)
-        }?;
-        Some(inner.size.width)
+            find(outer, location, Abs::zero())?
+        };
+        Some((x, inner.size.width))
     })
 }
 
@@ -3094,9 +3096,10 @@ pub(super) struct Fitted {
     drafts: std::ops::Range<usize>,
     id: ProvenanceId,
     element: String,
-    /// In a table cell: the cell's content width, where `align` puts the
-    /// box in it (0 start, 1 centre, 2 end) and the block around it.
-    cell: Option<(Abs, u8, Location)>,
+    /// In a table cell: the cell's content width, the block around it
+    /// whose box layout's is measured in, and that block's border and
+    /// padding at the start.
+    cell: Option<(Abs, Location, Abs)>,
 }
 
 /// Indents the paragraphs of each block that `width` makes narrower than
@@ -3128,7 +3131,8 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             continue;
         };
         let (start, end) = match cell {
-            // From the body's sides, where layout sets the box.
+            // From the body's sides, where layout sets the box, which
+            // stands inside any list item's indent already.
             None => {
                 let body = pages.pages[place.page].master.body.size.width;
                 (
@@ -3136,17 +3140,13 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
                     twips(body - place.at.x - place.size.width).max(0),
                 )
             }
-            // From the cell's, by its `align`.
-            Some((width, align, within)) => {
-                let Some(size) = inner_width(pages, *within, *location) else {
+            // From the cell's content box.
+            Some((width, within, inset)) => {
+                let Some((offset, size)) = inner_box(pages, *within, *location) else {
                     continue;
                 };
-                let slack = twips(*width - size).max(0);
-                match align {
-                    1 => (slack / 2, slack - slack / 2),
-                    2 => (slack, 0),
-                    _ => (0, slack),
-                }
+                let start = twips(offset - *inset).max(0);
+                (start, (twips(*width - size) - start).max(0))
             }
         };
         if start == 0 && end == 0 {
@@ -3156,7 +3156,10 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             let Some(draft) = drafts.get_mut(index) else {
                 continue;
             };
-            draft.format.indent_start = Some(base[index].unwrap_or(0) + start);
+            draft.format.indent_start = Some(match cell {
+                None => start.max(base[index].unwrap_or(0)),
+                Some(_) => base[index].unwrap_or(0) + start,
+            });
             draft.format.indent_end = Some(end);
         }
         cx.direct.push(folio_ooxml::docx::Direct {

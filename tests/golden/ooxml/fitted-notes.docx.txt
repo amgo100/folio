@@ -86,7 +86,14 @@
               <w:right w:type="dxa" w:w="0"/>
             </w:tcMar>
           </w:tcPr>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
         </w:tc>
       </w:tr>
       <w:tr>
@@ -168,7 +175,14 @@
               <w:right w:type="dxa" w:w="0"/>
             </w:tcMar>
           </w:tcPr>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
         </w:tc>
       </w:tr>
       <w:tr>

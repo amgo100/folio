@@ -293,3 +293,49 @@ fn word_cuts_a_fitted_tab_and_indents_a_box_in_a_cell() {
     let ind = &before[before.rfind("<w:ind ").expect("an indent")..];
     assert!(ind.starts_with(r#"<w:ind w:left="0" w:right=""#), "{ind}");
 }
+
+/// Word's indents of a fitted block are measured where Word measures them
+/// (D-1632-1): a chip in a list item from the body, its item's indent
+/// counted once; none in a column set, whose columns Word measures from,
+/// nor for a block written as a table, which Word sets as wide as its
+/// column.
+#[test]
+fn word_indents_fitted_blocks_only_where_it_measures_them() {
+    let style = "chip { width: 50mm; background: #e0e0e0; }\n";
+    let listed = document(style, "- Energy\n\n  #chip[Kinetic energy]\n");
+    let at = listed.find("Kinetic energy").expect("the chip");
+    let before = &listed[..at];
+    let ind = &before[before.rfind("<w:ind ").expect("an indent")..];
+    // The item's text starts at 360 twentieths; the chip there, once.
+    let left: i32 = ind
+        .split(r#"w:left=""#)
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .and_then(|v| v.parse().ok())
+        .expect("a start indent");
+    assert!(left < 720, "{ind}");
+    let mut world = World::new(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n",
+    )
+    .unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{PAGE}{style}doc {{ columns: 2; }}\n"),
+        )
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("{DECLS}#chip[Kinetic energy]\n"))
+        .unwrap();
+    let docx = folio::compile(&world, Target::Docx, None).unwrap();
+    let columns = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
+    assert!(columns.contains("<w:cols "), "{columns}");
+    assert!(!columns.contains("<w:ind "), "{columns}");
+    let framed = document(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card { width: 60mm; align: center; }\n",
+        "#card[Momentum is conserved.]\n",
+    );
+    assert!(!framed.contains("<w:ind "), "{framed}");
+}
