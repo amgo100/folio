@@ -420,9 +420,11 @@ pub(super) enum Applies {
     /// Blocks: elements, but not those that are always inline. The block
     /// group but `width`, and the extent group (`extend`).
     Blocks,
-    /// Images only, so far: `width`, `aspect-ratio`, `object-fit` and
-    /// `object-position`.
+    /// Images and drawings, so far: `width`.
     Images,
+    /// Images alone: `aspect-ratio`, `object-fit` and `object-position`
+    /// (#1633).
+    ImageFit,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
     /// The document's pages as a whole, set in the `page` rule that has no
@@ -455,7 +457,8 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         }
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
-            "width" | "aspect-ratio" | "object-fit" | "object-position" => Applies::Images,
+            "width" => Applies::Images,
+            "aspect-ratio" | "object-fit" | "object-position" => Applies::ImageFit,
             // Blocks' corners and images' (#1633).
             "border-radius" => Applies::Elements,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {

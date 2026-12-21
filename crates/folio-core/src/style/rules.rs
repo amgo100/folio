@@ -1816,7 +1816,12 @@ impl<'a> Compiler<'a> {
         }
         // A page's header and footer take `content` and the text and
         // paragraph properties; their boxes are not drawn.
-        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Images) {
+        if is_furniture(&selector.steps)
+            && matches!(
+                applies,
+                Applies::Blocks | Applies::Images | Applies::ImageFit
+            )
+        {
             return Some(Inapplicable::Furniture);
         }
         match applies {
@@ -1842,6 +1847,14 @@ impl<'a> Compiler<'a> {
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
+                }
+                _ => None,
+            },
+            Applies::ImageFit => match &subject.name {
+                Some(NodeName::Element(element))
+                    if !(element.namespace.is_none() && element.name.as_str() == "image") =>
+                {
+                    Some(Inapplicable::NotImage(vec![element.clone()]))
                 }
                 _ => None,
             },
@@ -3244,6 +3257,8 @@ enum Inapplicable {
     Inline(Vec<QualifiedName>),
     /// `width` on elements other than an image or a drawing.
     Width(Vec<QualifiedName>),
+    /// A property of an image's box on elements other than an image.
+    NotImage(Vec<QualifiedName>),
 }
 
 impl Inapplicable {
@@ -3254,7 +3269,9 @@ impl Inapplicable {
     /// Adds the names of another reason of the same kind.
     fn merge(&mut self, other: Self) {
         match (self, other) {
-            (Self::Inline(names), Self::Inline(more)) | (Self::Width(names), Self::Width(more)) => {
+            (Self::Inline(names), Self::Inline(more))
+            | (Self::Width(names), Self::Width(more))
+            | (Self::NotImage(names), Self::NotImage(more)) => {
                 for name in more {
                     if !names.contains(&name) {
                         names.push(name);
@@ -3381,6 +3398,18 @@ impl Inapplicable {
                 .with_hint(
                     "only images, drawings and the slides of a handout are sized by `width` so far",
                 )
+            }
+            Self::NotImage(elements) => {
+                let names = list(elements);
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`{}` applies only to images, not to {names}, {}",
+                        property.name,
+                        effect(&names)
+                    ),
+                )
+                .with_hint("it shapes an image's box and how the image fills it")
             }
         }
     }

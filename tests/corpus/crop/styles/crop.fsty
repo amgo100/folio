@@ -1,0 +1,16 @@
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; }
+paragraph { space-after: 4pt; }
+
+// A square cut from the middle of the photograph, and the same cut round.
+image.square { aspect-ratio: 1; object-fit: cover; }
+image.round { aspect-ratio: 1; object-fit: cover; border-radius: 50%; }
+// The whole photograph in a square box, and stretched to fill one.
+image.whole { aspect-ratio: 1; object-fit: contain; }
+image.stretched { aspect-ratio: 1; object-fit: fill; }
+// A wide strip of the graph's left end.
+image.strip { aspect-ratio: 4; object-fit: cover; object-position: left centre; }
+// A banner across the photograph, 25% of the room from the top.
+image.banner { aspect-ratio: 3; object-fit: cover; object-position: centre 25%; border-radius: 6pt; }
+// A square cut from a vector figure, its corners rounded unequally.
+image.card { aspect-ratio: 1; object-fit: cover; object-position: 70% bottom; border-radius: 8pt 0pt; }
