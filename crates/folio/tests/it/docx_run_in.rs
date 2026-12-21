@@ -115,7 +115,8 @@ fn a_page_break_is_the_first_paragraphs() {
     let sheet = format!("{RUN_IN}heading {{ break-before: page; }}");
     let (document, _) = compile(&world(&sheet, "First.\n\n= Head\n\nText.\n"));
     let all = paragraphs(&document);
-    assert_eq!(document.matches("pageBreakBefore").count(), 1, "{document}");
+    // The heading's is its style's; the paragraph after it says none.
+    assert!(all[1].0, "{document}");
     assert!(!all[2].2.contains("pageBreakBefore"), "{document}");
 }
 

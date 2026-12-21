@@ -183,8 +183,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                             cx.block(part);
                         }
                         TextFlow::Paragraph(index) if own => {
-                            let paragraph = &cx.collected.paragraphs[*index];
-                            cx.paragraph(paragraph);
+                            cx.text(*index);
                         }
                         _ => {}
                     }
@@ -611,9 +610,8 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Block(part) if header.is_some_and(|h| std::ptr::eq(h, part)) => {}
             TextFlow::Block(part) => cx.block(part),
             TextFlow::Paragraph(index) => {
-                let paragraph = &cx.collected.paragraphs[*index];
                 cx.render.floats.next = Some(cx.run_ins.laid(*index).0);
-                cx.paragraph(paragraph);
+                cx.text(*index);
                 cx.render.floats.next = None;
             }
         }

@@ -157,13 +157,19 @@ impl<'a> Cx<'a> {
     /// Writes the paragraph of the text stage at `index`, in the flow of
     /// the block written now.
     fn indexed(&mut self, index: usize) {
-        let paragraph = &self.collected.paragraphs[index];
         let (laid, _) = self.run_ins.laid(index);
         self.render.floats.next = Some(laid);
         // The lines the two have together are the last part's.
         self.paragraph_at = Some(laid).filter(|_| !self.run_ins.open);
-        self.paragraph(paragraph);
+        self.text(index);
         self.render.floats.next = None;
+    }
+
+    /// Writes the paragraph of the text stage at `index`.
+    pub(super) fn text(&mut self, index: usize) {
+        self.run_ins.continues = self.run_ins.laid(index).1 > 0;
+        self.paragraph(&self.collected.paragraphs[index]);
+        self.run_ins.continues = false;
     }
 
     /// Whether the block written now stands in a block kept together
@@ -753,7 +759,7 @@ impl<'a> Cx<'a> {
 
     /// Writes a paragraph of the text stage, then the footnotes anchored
     /// in it.
-    pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
+    fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
         let at = self.paragraph_at.take();
         let (noted, mask) = self.style_of(paragraph);
         let mut format = ParagraphFormat::default();
@@ -1271,7 +1277,7 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        trim(&mut items);
+        trim(&mut items, self.run_ins.continues);
         items
     }
 
@@ -1786,8 +1792,9 @@ impl<'a> Cx<'a> {
 }
 
 /// A paragraph does not start or end with spaces, and one that only
-/// spaces are left of is no paragraph.
-fn trim(items: &mut Vec<Item>) {
+/// spaces are left of is no paragraph. One that `continues` the line of a
+/// run-in element starts with the element's separator.
+fn trim(items: &mut Vec<Item>, continues: bool) {
     let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
     // A comment's marks hold no text: what is at the edges is looked for
     // past them (SPEC §12.5).
@@ -1804,20 +1811,22 @@ fn trim(items: &mut Vec<Item>) {
         items.clear();
         return;
     }
-    loop {
-        let first = items.iter().position(|i| !mark(i));
-        match first {
-            Some(at) if blank(&items[at]) => {
-                items.remove(at);
+    if !continues {
+        loop {
+            let first = items.iter().position(|i| !mark(i));
+            match first {
+                Some(at) if blank(&items[at]) => {
+                    items.remove(at);
+                }
+                _ => break,
             }
-            _ => break,
         }
-    }
-    if let Some(Item::Inline(Inline::Run(first)) | Item::Styled { run: first, .. }) =
-        items.iter_mut().find(|i| !mark(i))
-    {
-        let trimmed = first.text.trim_start_matches(' ').to_owned();
-        first.text = trimmed;
+        if let Some(Item::Inline(Inline::Run(first)) | Item::Styled { run: first, .. }) =
+            items.iter_mut().find(|i| !mark(i))
+        {
+            let trimmed = first.text.trim_start_matches(' ').to_owned();
+            first.text = trimmed;
+        }
     }
     loop {
         let last = items.iter().rposition(|i| !mark(i));

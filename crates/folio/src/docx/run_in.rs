@@ -34,6 +34,8 @@ pub(super) struct State<'a> {
     parts: HashMap<usize, (usize, usize)>,
     /// Whether the paragraph written now is a run-in element's.
     pub(super) open: bool,
+    /// Whether the paragraph written now goes on after a run-in element.
+    pub(super) continues: bool,
     /// The drafts of run-in elements, each before the draft it runs in to,
     /// with their elements' names.
     pub(super) heads: HashMap<usize, String>,
