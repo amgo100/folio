@@ -277,6 +277,7 @@ impl Pptx {
                     w.end("p:nvPicPr");
                     w.start("p:blipFill", &[]);
                     write_blip(&mut w, &ids);
+                    crate::content::write_src_rect(&mut w, picture.clip.as_ref());
                     w.start("a:stretch", &[]);
                     w.empty("a:fillRect", &[]);
                     w.end("a:stretch");
@@ -291,9 +292,12 @@ impl Pptx {
                             height: picture.height,
                         },
                     );
-                    w.start("a:prstGeom", &[("prst", "rect")]);
-                    w.empty("a:avLst", &[]);
-                    w.end("a:prstGeom");
+                    crate::content::write_picture_geometry(
+                        &mut w,
+                        picture.width,
+                        picture.height,
+                        picture.clip.as_ref(),
+                    );
                     w.end("p:spPr");
                     w.end("p:pic");
                     log.record(

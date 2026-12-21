@@ -639,7 +639,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         } else {
                             free.push(Free {
                                 location,
-                                kind: FreeKind::Picture(picture),
+                                kind: FreeKind::Picture(picture, None),
                             });
                         }
                     }
@@ -2752,8 +2752,9 @@ enum FreeKind {
     /// A table, with the instance of each cell that starts at a row and
     /// column, to size its tracks as layout does.
     Table(Table, Vec<(usize, usize, Location)>),
-    /// A picture of an image.
-    Picture(DeckPicture),
+    /// A picture of an image, with the image where its box crops or
+    /// rounds it, which is fitted again to the box layout gives it (#1633).
+    Picture(DeckPicture, Option<Box<folio_core::text::TextImage>>),
     /// A display formula or a drawing, exported as a picture of its
     /// laid-out box (SPEC §9.4), with its reading or `alt` as its
     /// description; where layout has no box, its description as text.
@@ -2893,6 +2894,7 @@ impl Backdrop {
                 height: frame.height,
                 alt: String::new(),
                 provenance: self.id,
+                clip: None,
             },
         })
     }
@@ -4322,7 +4324,7 @@ impl<'a> Cx<'a> {
                     if let Some(picture) = self.picture(owner.span, owner.location, &text_image) {
                         free.push(Free {
                             location: owner.location,
-                            kind: FreeKind::Picture(picture),
+                            kind: FreeKind::Picture(picture, None),
                         });
                     }
                 }
@@ -4469,12 +4471,22 @@ impl<'a> Cx<'a> {
             },
         };
         let id = self.id(span, location);
+        // Its box's shape, as layout gives it (`aspect-ratio`), and how the
+        // box crops and rounds it (#1633); the frame it is fitted to is
+        // its laid-out box.
+        let shape = folio_core::layout::image_size(
+            image,
+            loaded.size.width.max(Abs::pt(1.0)),
+            Abs::zero(),
+        );
+        let (size, clip) = crate::office_shapes::picture_clip(image, shape);
         Some(DeckPicture {
             image: stored,
-            width: emu(loaded.size.width),
-            height: emu(loaded.size.height),
+            width: emu(size.width),
+            height: emu(size.height),
             alt: image.alt.as_deref().unwrap_or("").to_owned(),
             provenance: id,
+            clip,
         })
     }
 
@@ -4576,9 +4588,10 @@ impl<'a> Cx<'a> {
                         } else if let Some(image) = &object.image {
                             if let Some(picture) = self.picture(object.span, object.location, image)
                             {
+                                let image = picture.clip.map(|_| Box::new(image.clone()));
                                 free.push(Free {
                                     location: object.location,
-                                    kind: FreeKind::Picture(picture),
+                                    kind: FreeKind::Picture(picture, image),
                                 });
                             }
                         } else if let Some(chunk) = object.math
@@ -5424,8 +5437,24 @@ fn place(
             FreeKind::Backdrop(_) => {}
             // Made a picture above where not shapes.
             FreeKind::Native(_) => {}
-            FreeKind::Picture(picture) => {
+            FreeKind::Picture(mut picture, image) => {
+                // Cropped and rounded for the box layout gives it.
+                if let (Some(image), Some((frame, true, _))) = (&image, &laid) {
+                    let size = folio_component::Size::new(
+                        Abs::pt(frame.width as f64 / EMU_PER_PT),
+                        Abs::pt(frame.height as f64 / EMU_PER_PT),
+                    );
+                    let (size, clip) = crate::office_shapes::picture_clip(image, size);
+                    picture.width = emu(size.width);
+                    picture.height = emu(size.height);
+                    picture.clip = clip;
+                }
                 let frame = match laid {
+                    // A picture of another shape than its laid-out box, an
+                    // image `contain` fits whole (#1633), centred in it.
+                    Some((frame, true, _)) if !same_shape(&picture, frame) => {
+                        folio_ooxml::deck::fit(&picture, frame)
+                    }
                     Some((frame, true, _)) => frame,
                     Some((frame, false, _)) => folio_ooxml::deck::fit(&picture, frame),
                     None => folio_ooxml::deck::fit(&picture, cell),
@@ -5556,6 +5585,7 @@ fn place(
                                 height: frame.height,
                                 alt,
                                 provenance,
+                                clip: None,
                             },
                         },
                     ),
@@ -6034,4 +6064,14 @@ mod tests {
         let (_, exports) = deck(&world);
         assert_eq!(exports, 1);
     }
+}
+
+/// Whether a picture has its frame's shape, to within a thousandth.
+fn same_shape(picture: &DeckPicture, frame: Frame) -> bool {
+    let (pw, ph) = (i128::from(picture.width), i128::from(picture.height));
+    let (fw, fh) = (i128::from(frame.width), i128::from(frame.height));
+    if pw <= 0 || ph <= 0 || fw <= 0 || fh <= 0 {
+        return true;
+    }
+    (pw * fh - ph * fw).abs() * 1000 <= pw * fh
 }

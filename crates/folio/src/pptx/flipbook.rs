@@ -317,6 +317,7 @@ fn state_picture(
             height: frame.height,
             alt: alt.to_owned(),
             provenance: id,
+            clip: None,
         },
     })
 }

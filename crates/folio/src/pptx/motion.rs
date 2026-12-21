@@ -492,6 +492,7 @@ fn mover(
             height: at.height,
             alt,
             provenance: id,
+            clip: None,
         },
     })
 }

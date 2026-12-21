@@ -395,3 +395,46 @@ pub(crate) fn native(
         }),
     }
 }
+
+/// An image's picture in Word and PowerPoint (SPEC §7.2, #1633): the size
+/// of the picture for a box `size` large, and how it is cropped and its
+/// corners rounded. A picture `cover` crops, or `object-position` moves
+/// across a box it overflows, keeps the box and cuts the image by
+/// `a:srcRect`; one smaller than its box (`contain`) is the image at its
+/// fitted size, as Office pictures have no room around their image. `None`
+/// where the image fills its box as it is, with square corners.
+pub(crate) fn picture_clip(
+    image: &folio_core::text::TextImage,
+    size: folio_component::Size,
+) -> (folio_component::Size, Option<folio_ooxml::content::PictureClip>) {
+    let (view, view_size, radii) = folio_core::layout::image_view(image, size);
+    let inside = view_size.width <= size.width && view_size.height <= size.height;
+    let (size, crop, radii) = if view_size == size || view_size.width <= Abs::zero() {
+        (size, [0; 4], radii)
+    } else if inside {
+        // Its corners refitted to the smaller box.
+        let side = view_size.width.min(view_size.height).max(Abs::zero());
+        let refit = radii.map(|r| r.min(side / 2.0));
+        (view_size, [0; 4], refit)
+    } else {
+        // What the box cuts off each side, in thousandths of a percent of
+        // the image's side; negative where the image falls short of it.
+        let part = |cut: Abs, side: Abs| -> i64 {
+            if side <= Abs::zero() {
+                return 0;
+            }
+            (cut.to_pt() / side.to_pt() * 100_000.0).round() as i64
+        };
+        let crop = [
+            part(-view.x, view_size.width),
+            part(-view.y, view_size.height),
+            part(view.x + view_size.width - size.width, view_size.width),
+            part(view.y + view_size.height - size.height, view_size.height),
+        ];
+        (size, crop, radii)
+    };
+    let radii = radii.map(emu);
+    let clip = (crop != [0; 4] || radii != [0; 4])
+        .then_some(folio_ooxml::content::PictureClip { crop, radii });
+    (size, clip)
+}

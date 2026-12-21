@@ -1,0 +1,20 @@
+#doc(title: [Cropped pictures], subject: "Year 12 physics")
+
+#slide[
+  = Photographs cut to shape
+
+  #image("assets/photo.jpg", alt: "A photograph cut square", width: 20%, class: "square")
+  #image("assets/photo.jpg", alt: "A photograph cut round", width: 20%, class: "round")
+  #image("assets/photo.jpg", alt: "A photograph fitted in a square", width: 20%, class: "whole")
+]
+
+#slide[
+  = A band with unequal corners
+
+  #figure[#image("assets/photo.jpg", alt: "A band across the photograph", width: 45%, class: "leaf")][A band of the photograph]]
+
+#slide[
+  = A drawing cut square
+
+  #figure[#image("assets/ramp.svg", alt: "The block on a ramp, cut square", width: 25%, class: "square")][The ramp, cut square]
+]

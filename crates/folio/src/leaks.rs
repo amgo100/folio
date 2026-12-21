@@ -3121,6 +3121,7 @@ mod tests {
                 height: 12_700,
                 alt: "A diagram".into(),
                 provenance: shown,
+                clip: None,
             };
             let frame = folio_ooxml::deck::Frame {
                 x: 0,

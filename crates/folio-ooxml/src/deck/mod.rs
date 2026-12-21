@@ -356,6 +356,8 @@ pub struct DeckPicture {
     pub alt: String,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+    /// How it is cropped and its corners rounded, if it is (#1633).
+    pub clip: Option<crate::content::PictureClip>,
 }
 
 /// A cell of a table.
@@ -2947,13 +2949,24 @@ impl Deck {
         w.end("p:nvPicPr");
         w.start("p:blipFill", &[]);
         write_blip(w, &ids);
+        crate::content::write_src_rect(w, picture.clip.as_ref());
         w.start("a:stretch", &[]);
         w.empty("a:fillRect", &[]);
         w.end("a:stretch");
         w.end("p:blipFill");
         w.start("p:spPr", &[]);
         write_xfrm(w, "a:xfrm", frame);
-        write_rect(w);
+        // Its radii are of its own size; the frame scales it.
+        let clip = picture.clip.map(|mut clip| {
+            if picture.width > 0 {
+                let k = |r: i64| {
+                    (i128::from(r) * i128::from(frame.width) / i128::from(picture.width)) as i64
+                };
+                clip.radii = clip.radii.map(k);
+            }
+            clip
+        });
+        crate::content::write_picture_geometry(w, frame.width, frame.height, clip.as_ref());
         w.end("p:spPr");
         w.end("p:pic");
         cx.log.picture(picture);
@@ -3480,6 +3493,7 @@ mod tests {
             height: 100,
             alt: String::new(),
             provenance: ProvenanceId(0),
+            clip: None,
         };
         let area = Frame {
             x: 0,

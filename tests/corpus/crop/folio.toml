@@ -8,7 +8,7 @@ styles = ["styles/crop.fsty"]
 # Images in boxes of their own shape (`aspect-ratio`, `object-fit`,
 # `object-position`, SPEC §7.2, #1633): a photograph cropped square and
 # round, fitted whole, stretched and placed at an edge, a raster and a
-# vector figure clipped to rounded corners. PDF only until the Office
-# mapping lands.
+# vector figure clipped to rounded corners; in Word, pictures cropped by
+# `a:srcRect` with rounded geometry.
 [variants.notes]
-targets = ["pdf"]
+targets = ["pdf", "docx"]

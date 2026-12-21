@@ -55,6 +55,7 @@ fn docx() -> Docx {
             height: 72 * EMU_PER_PT,
             alt: format!("Figure {n}"),
             provenance: ProvenanceId(10 + n),
+            clip: None,
         })
     };
     Docx {
@@ -123,6 +124,7 @@ fn pptx() -> Pptx {
                             height: 144 * EMU_PER_PT,
                             alt: "Trajectory".into(),
                             provenance: ProvenanceId(4),
+                            clip: None,
                         },
                     },
                     text(200, "Line one\nline two", 5),
