@@ -6,7 +6,7 @@ $accent: #1f5fa8;
 
 // Each step a disc of its number beside its text; the number is read as
 // text too, at the start of the step, for a screen reader.
-step { space-before: 4pt; space-after: 4pt; numbering: "1"; }
+step { space-before: 4pt; space-after: 4pt; numbering: "1"; export-as: native; }
 heading[level=1] { counter-reset: step; }
 render step {
   body: row(

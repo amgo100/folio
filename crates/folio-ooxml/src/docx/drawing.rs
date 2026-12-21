@@ -769,10 +769,14 @@ impl shapes::Host for WordHost<'_, '_> {
         );
     }
 
-    fn label(&mut self, w: &mut XmlWriter, label: &shapes::Label, _fallback: bool) {
+    fn label(&mut self, w: &mut XmlWriter, label: &shapes::Label, _fallback: bool, centred: bool) {
+        let mut paragraph = label_paragraph(label);
+        if centred {
+            paragraph.format.align = Some(super::styles::Align::Center);
+        }
         // A label's paragraph holds runs and formulas only, which cannot
         // fail to write.
-        let _ = write_boxed_paragraph(w, &label_paragraph(label), self.parts);
+        let _ = write_boxed_paragraph(w, &paragraph, self.parts);
     }
 }
 
