@@ -108,7 +108,7 @@ Applies to numbered elements, outlines and figure lists. `counter-reset` applies
 | `numbering` | `none`, or a pattern string: `"1."`, `"(a)"`, `"i"`, `"1.1"` | `none` | no | yes |
 | `counter-reset` | `none`, a counter name such as `figure`, a component's counter as a string such as `"exam.question"`, or a list of them | `none` | no | yes |
 | `marker` | `auto` (the element's number), `none`, or a string set in its place, such as `"•"` | `auto` | no | yes |
-| `marker-position` | `auto`, `inside`, or `hanging` with a length | `auto` | no | `inside` only; `hanging` warns |
+| `marker-position` | `auto`, `inside`, or `hanging` with or without a length | `auto` | no | `hanging 18pt` hangs the marker in an 18pt gutter at the start of the element, its text after it; `hanging` alone is 1.5em |
 | `ref-format` | `auto` (word and number: *Figure 2*), `number` (the number alone) | `auto` | no | yes |
 | `title-stop` | `drop`, `keep`: whether outlines drop a full stop that ends a title | `drop` | no | yes |
 
