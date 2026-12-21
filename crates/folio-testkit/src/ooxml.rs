@@ -182,6 +182,7 @@ pub fn sample_drawing() -> shapes::Drawing {
             geometry,
             fill,
             line,
+            text: None,
             provenance: ProvenanceId(p),
         })
     };
@@ -366,6 +367,35 @@ pub fn sample_drawing() -> shapes::Drawing {
                     provenance: ProvenanceId(30),
                 }],
                 provenance: ProvenanceId(30),
+            }),
+            // A disc with its number as its own text (#1644).
+            Item::Shape(Shape {
+                name: "shape.disc".into(),
+                geometry: Geometry::Preset {
+                    kind: Preset::Ellipse,
+                    at: pt(100, 10),
+                    width: 16 * EMU_PER_PT,
+                    height: 16 * EMU_PER_PT,
+                },
+                fill: Some(Rgba::opaque(Rgb(0x1F, 0x5F, 0xA8))),
+                line: None,
+                text: Some(Box::new(Label {
+                    name: "shape.disc label".into(),
+                    at: pt(104, 13),
+                    width: 8 * EMU_PER_PT,
+                    height: 10 * EMU_PER_PT,
+                    pieces: vec![Piece::Run {
+                        text: "3".into(),
+                        look: Look {
+                            bold: true,
+                            color: Rgb(0xFF, 0xFF, 0xFF),
+                            ..look.clone()
+                        },
+                        provenance: ProvenanceId(33),
+                    }],
+                    provenance: ProvenanceId(33),
+                })),
+                provenance: ProvenanceId(33),
             }),
             Item::Label(Label {
                 name: "arrow.velocity label".into(),

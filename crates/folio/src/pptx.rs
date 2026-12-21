@@ -3027,6 +3027,7 @@ impl InlineShape {
             fill: self.fill,
             line: Some(self.line.clone()),
             provenance: self.provenance,
+            text: None,
         });
         Shape::Drawing {
             frame,
@@ -4733,6 +4734,7 @@ impl<'a> Cx<'a> {
                         loaded,
                         width: Value::Auto,
                         alt: Some(alt.clone()),
+                        fit: std::array::from_fn(|_| Value::Auto),
                     };
                     if let Some(picture) = self.picture(owner.span, owner.location, &text_image) {
                         free.push(Free {
