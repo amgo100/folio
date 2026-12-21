@@ -40,7 +40,11 @@
 //! 1 to 8 (`Image::orientation`), so that a client that decodes the file
 //! itself, such as a browser, need not read Exif data to turn the image as
 //! the PDF writer does; a decoder takes it from the bytes itself and checks
-//! that the two agree.
+//! that the two agree. Last came how the image is cropped and clipped
+//! (`ImageItem::clip`), only where it does not fill its box as it is: a
+//! byte `1`, the box the whole image fills and the four radii of its
+//! corners, each a 32-bit float; a decoder before it stretches the image
+//! over its box.
 //! Every other change raises [`VERSION`], and a decoder rejects a version
 //! it does not know. Version 2 widened a span's instance from 32 to 64
 //! bits, a key of the instance's origin (SPEC §2.3). Version 3 added the
@@ -73,8 +77,8 @@ use std::sync::Arc;
 use folio_component::{Color, FillRule, FontId, Image, ImageFormat, LineCap, LineJoin, SourceRef};
 
 use crate::list::{
-    Command, DisplayList, GlyphItem, Glyphs, ImageItem, Item, PathShape, Point, Rect, Segment,
-    Span, SpanMap, Stroke, Unknown,
+    Command, DisplayList, GlyphItem, Glyphs, ImageClip, ImageItem, Item, PathShape, Point, Rect,
+    Segment, Span, SpanMap, Stroke, Unknown,
 };
 use crate::overlay::{Handle, HandleKind, Mark, Overlay, Severity};
 
@@ -191,6 +195,13 @@ pub fn encode_with(list: &DisplayList, known: impl Fn(&Image) -> bool) -> Vec<u8
                     .extend_from_slice(&image.image.content_hash().to_le_bytes());
                 body.buf.push(u8::from(left_out));
                 body.buf.push(image.image.orientation().exif() as u8);
+                if let Some(clip) = &image.clip {
+                    body.buf.push(1);
+                    body.rect(clip.view);
+                    for radius in clip.radii {
+                        body.f32(radius);
+                    }
+                }
                 TAG_IMAGE
             }
             Command::Unknown(unknown) => unknown.tag,
@@ -733,7 +744,23 @@ impl<'a> Reader<'a> {
         {
             return Err(DecodeError::Invalid);
         }
-        Ok(ImageItem { rect, image })
+        // How it is cropped and clipped, unless an encoder before it wrote
+        // the item or the image fills its box as it is.
+        let clip = match orientation {
+            Some(_) if self.remaining() >= 1 => {
+                if !self.flag()? {
+                    return Err(DecodeError::Invalid);
+                }
+                let view = self.rect()?;
+                let mut radii = [0.0; 4];
+                for radius in &mut radii {
+                    *radius = self.f32()?;
+                }
+                Some(ImageClip { view, radii })
+            }
+            _ => None,
+        };
+        Ok(ImageItem { rect, image, clip })
     }
 
     fn flag(&mut self) -> Result<bool, DecodeError> {
