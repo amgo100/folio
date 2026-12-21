@@ -250,6 +250,7 @@ fn deck() -> Deck {
             first: 1,
         }],
         others: Vec::new(),
+        frames: Vec::new(),
     }
 }
 
