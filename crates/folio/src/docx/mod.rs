@@ -223,6 +223,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         backdrops: Vec::new(),
         backgrounds: Default::default(),
         framing: Default::default(),
+        boxes: Default::default(),
+        behind: Default::default(),
         framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
@@ -612,6 +614,12 @@ struct Cx<'a> {
     /// The rounded blocks written in text boxes of their own, whose
     /// paragraphs take no frame of theirs ([`rounded`]).
     framing: HashSet<Location>,
+    /// The rounded blocks the walk writes in text boxes of their own, until
+    /// it does ([`rounded`]).
+    boxes: HashMap<Location, rounded::Boxed>,
+    /// The rounded blocks whose corners are drawn behind their text, in a
+    /// one-cell table without borders or fill ([`rounded`]).
+    behind: HashSet<Location>,
     /// Where the body of each rounded block written with its header in a
     /// box of its own starts, by draft ([`rounded`]).
     framed_mid: HashMap<Location, usize>,

@@ -326,7 +326,7 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> Option<Export
     }
     // A float in a table's cell stays in the flow.
     cx.render.floats.open += 1;
-    super::tables::framed(cx, block, header);
+    super::tables::framed(cx, block, Some(header));
     cx.render.floats.open -= 1;
     Some(Exported::Table)
 }
@@ -374,8 +374,9 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
             continue;
         };
         // A rounded element in a text box of its own, which draws its
-        // frame and fill ([`super::rounded`]).
-        if cx.framing.contains(&element.location) {
+        // frame and fill, or in a table with them drawn behind it
+        // ([`super::rounded`]).
+        if cx.framing.contains(&element.location) || cx.behind.contains(&element.location) {
             break;
         }
         if !framed_as_block(cx, element) {

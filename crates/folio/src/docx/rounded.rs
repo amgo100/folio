@@ -172,7 +172,12 @@ fn part_box(element: &Fragment, location: Location) -> Option<(Point, &Fragment,
 /// How Word draws `block`'s rounded corners, or `None` where it has none
 /// to draw, or where a picture of the element shows them.
 pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
-    if block.part.is_some() {
+    // A table, whose corners [`super::body`] reports, and the space
+    // `hidden` and `space` keep.
+    if block.part.is_some()
+        || block.table.is_some()
+        || cx.spaces.contains_key(&(block.location, None))
+    {
         return None;
     }
     let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
@@ -292,6 +297,9 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Boxed) {
     let space = (space("space-before"), space("space-after"));
     let provenance = cx.id(block.span, block.location);
     let name = block.element.to_string();
+    // Placed where Folio's layout sets it, which the export report says
+    // (D-1241-1).
+    cx.from_pages.push((name.clone(), provenance));
     cx.render.floats.list.push(super::drawing::Float {
         location: block.location,
         provenance,
@@ -317,4 +325,48 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Boxed) {
             look: Some(Box::new(tab.look)),
         });
     }
+}
+
+/// What Folio draws of a rounded block's own box in a slice of it,
+/// `slice` its fragment: the box's background and borders, rounded, the
+/// top only where the block `starts` in the slice and the bottom only
+/// where it `ends`, then its template header's where the slice holds the
+/// header, each with where it stands in the slice. Word draws these
+/// behind the block's text ([`Rounding::Behind`]).
+pub(super) fn decorations(
+    cx: &Cx<'_>,
+    block: &TextBlock,
+    slice: &Fragment,
+    starts: bool,
+    ends: bool,
+) -> Vec<(Point, folio_component::Shape)> {
+    let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+    let size = slice.size;
+    let radii = boxed.radii(size, starts, ends);
+    let mut out: Vec<(Point, folio_component::Shape)> =
+        folio_core::layout::rounded_shapes(&boxed, size, radii, starts, ends)
+            .into_iter()
+            .map(|shape| (Point::zero(), shape))
+            .collect();
+    if starts
+        && let Some(header) = super::templates::template_header(block)
+        && let Some((at, part, _)) = part_box(slice, block.location)
+    {
+        let head = BlockBox::of(
+            &header.style,
+            cx.props,
+            header.span,
+            Abs::zero(),
+            Abs::zero(),
+        );
+        if rounds(&head) {
+            let radii = head.radii(part.size, true, true);
+            out.extend(
+                folio_core::layout::rounded_shapes(&head, part.size, radii, true, true)
+                    .into_iter()
+                    .map(|shape| (at, shape)),
+            );
+        }
+    }
+    out
 }

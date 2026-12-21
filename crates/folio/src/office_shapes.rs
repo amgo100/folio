@@ -278,7 +278,7 @@ fn end(item: &ResolvedItem, role: MarkRole, at: &dyn Fn(Point) -> shapes::Pt) ->
 }
 
 /// A mark as a shape of its own: its path with its fill and line.
-fn mark_shape(
+pub(crate) fn mark_shape(
     mark: &Shape,
     name: String,
     provenance: ProvenanceId,

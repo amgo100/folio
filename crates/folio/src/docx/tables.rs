@@ -878,7 +878,13 @@ fn blocks(
 /// formatted directly. The header row is not a repeated
 /// header row, as layout sets the header once, and is kept with the body
 /// row (`w:keepNext` on its paragraphs).
-pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
+///
+/// A rounded block whose corners are drawn behind its text
+/// ([`super::rounded`]) is such a table too, with or without a header: one
+/// without borders or fill, its border and padding its cells' margins, so
+/// that its text stands where Folio's layout sets it inside the shapes
+/// drawn behind it.
+pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&'a TextBlock>) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
     let style = cx.table_mark();
@@ -909,13 +915,44 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         frame.bottom = border(bottom, &mut frame.margins.bottom);
         frame.right = border(right, &mut frame.margins.right);
     }
-    let head = CellLook::of(&BlockBox::of(
-        &header.style,
-        props,
-        header.span,
-        Abs::zero(),
-        Abs::zero(),
-    ));
+    // Behind its text, its borders and background are shapes, its
+    // border's width a margin of its cells.
+    let behind = cx.behind.contains(&block.location);
+    if behind {
+        let thick = |side: &Option<Stroke>| side.as_ref().map_or(0, |s| twips(s.thickness));
+        frame.margins.top += thick(&boxed.border.top);
+        frame.margins.left += thick(&boxed.border.left);
+        frame.margins.bottom += thick(&boxed.border.bottom);
+        frame.margins.right += thick(&boxed.border.right);
+        frame.top = None;
+        frame.left = None;
+        frame.bottom = None;
+        frame.right = None;
+        frame.fill = None;
+    }
+    let mut head = match header {
+        Some(header) => CellLook::of(&BlockBox::of(
+            &header.style,
+            props,
+            header.span,
+            Abs::zero(),
+            Abs::zero(),
+        )),
+        None => CellLook::default(),
+    };
+    // A rounded header's background is a shape behind it too.
+    if behind
+        && let Some(header) = header
+        && super::rounded::rounds(&BlockBox::of(
+            &header.style,
+            props,
+            header.span,
+            Abs::zero(),
+            Abs::zero(),
+        ))
+    {
+        head.fill = None;
+    }
     let look = Look {
         borders: TableBorders {
             top: frame.top,
@@ -955,7 +992,9 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
     if head.margins != Margins::default() {
         direct.push("padding");
     }
-    if !direct.is_empty() {
+    if let Some(header) = header
+        && !direct.is_empty()
+    {
         let id = cx.id(header.span, header.location);
         for property in direct {
             cx.report_direct(property, header, DirectReason::NoStyleEquivalent, id);
@@ -989,7 +1028,18 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
     let (outer, depth) = (cx.width, cx.depth);
     let mut rows = Vec::with_capacity(2);
     let mut header_cell = 0;
-    for (first, format) in [(true, head_format), (false, body_format)] {
+    // Without a header, its one row is the body, with every margin.
+    let parts = match header {
+        Some(_) => vec![(true, head_format), (false, body_format)],
+        None => vec![(
+            false,
+            CellFormat {
+                margins: Some(frame.margins),
+                ..CellFormat::default()
+            },
+        )],
+    };
+    for (first, format) in parts {
         let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
@@ -1004,12 +1054,12 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
             _ => CellEdges::Kept,
         };
         let around = cx.enter_cell(edges);
-        match first {
-            true => {
+        match header {
+            Some(header) if first => {
                 header_cell = cx.cell.1;
                 cx.block(header);
             }
-            false => super::templates::body(cx, block),
+            _ => super::templates::body(cx, block),
         }
         cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);

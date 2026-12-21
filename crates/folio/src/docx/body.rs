@@ -112,6 +112,18 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
+        // A block with rounded corners, which Word's frames cannot draw
+        // ([`super::rounded`]): drawn behind its text as a backdrop is.
+        match super::rounded::rounding(self, block) {
+            Some(super::rounded::Rounding::TextBox(boxed)) => {
+                self.boxes.insert(block.location, boxed);
+            }
+            Some(super::rounded::Rounding::Behind) => {
+                self.behind.insert(block.location);
+            }
+            Some(super::rounded::Rounding::Square) => super::rounded::square(self, block),
+            None => {}
+        }
         let placed = super::backdrop::placement(self, block);
         if placed == super::backdrop::Placement::Anchored {
             self.backgrounds.insert(block.location);
@@ -202,6 +214,17 @@ impl<'a> Cx<'a> {
             return;
         }
         if own && let Some(TableRole::Grid { .. }) = &block.table {
+            // A table's corners are square in Word ([`super::rounded`]).
+            let boxed = folio_core::layout::BlockBox::of(
+                &block.style,
+                self.props,
+                block.span,
+                Abs::zero(),
+                Abs::zero(),
+            );
+            if super::rounded::rounds(&boxed) {
+                super::rounded::square(self, block);
+            }
             if self.kept_with_more() {
                 // The draft that marks the table, which it writes first.
                 let index = self.drafts.len();
@@ -250,16 +273,22 @@ impl<'a> Cx<'a> {
             true => drawing::out_of_flow(self, block),
             false => None,
         };
-        // A block with rounded corners, which Word's frames cannot draw
-        // ([`super::rounded`]).
-        if own && float.is_none() && !self.framing.contains(&block.location) {
-            match super::rounded::rounding(self, block) {
-                Some(super::rounded::Rounding::TextBox(boxed)) => {
-                    super::rounded::write(self, block, boxed);
-                    return;
-                }
-                Some(_) => super::rounded::square(self, block),
-                None => {}
+        // A rounded block in a text box of its own, or, behind whose text
+        // its corners are drawn, in a one-cell table that keeps its padding
+        // ([`super::rounded`]); one with a template's header is that
+        // template's table.
+        if own && float.is_none() {
+            if let Some(boxed) = self.boxes.remove(&block.location) {
+                super::rounded::write(self, block, boxed);
+                return;
+            }
+            if self.behind.contains(&block.location)
+                && super::templates::template_header(block).is_none_or(|h| h.children.is_empty())
+            {
+                self.render.floats.open += 1;
+                super::tables::framed(self, block, None);
+                self.render.floats.open -= 1;
+                return;
             }
         }
         let start = self.drafts.len();
