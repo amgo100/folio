@@ -225,6 +225,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         framing: Default::default(),
         boxes: Default::default(),
         behind: Default::default(),
+        fitted: Vec::new(),
         framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
@@ -620,6 +621,11 @@ struct Cx<'a> {
     /// The rounded blocks whose corners are drawn behind their text, in a
     /// one-cell table without borders or fill ([`rounded`]).
     behind: HashSet<Location>,
+    /// The blocks that `width` makes narrower than their column, with the
+    /// drafts of their paragraphs, which are indented to the box layout
+    /// gives them ([`body::fit`]), inner blocks before the blocks around
+    /// them (D-1632-1).
+    fitted: Vec<(Location, std::ops::Range<usize>, ProvenanceId, String)>,
     /// Where the body of each rounded block written with its header in a
     /// box of its own starts, by draft ([`rounded`]).
     framed_mid: HashMap<Location, usize>,

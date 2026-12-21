@@ -129,6 +129,12 @@ impl<'a> Cx<'a> {
             self.backgrounds.insert(block.location);
         }
         self.block_inner(block);
+        if self.fits(block) {
+            let id = self.id(block.span, block.location);
+            let element = block.element.to_string();
+            self.fitted
+                .push((block.location, start..self.drafts.len(), id, element));
+        }
         super::backdrop::note(self, block, start, placed);
         super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.
@@ -137,6 +143,28 @@ impl<'a> Cx<'a> {
         }
         self.enclosing.pop();
         super::sections::leave(self, block, entered);
+    }
+
+    /// Whether `width` sizes a block's box (D-1632-1) in the body's flow,
+    /// where Word's paragraph indents can narrow its paragraphs to it: not
+    /// in a table cell, a note, a float or a rounded block's text box or
+    /// table, which their own writers place from layout ([`super::rounded`]).
+    fn fits(&self, block: &TextBlock) -> bool {
+        let asked = !matches!(
+            block.style.value(self.props, self.props.builtin("width")),
+            None | Some(Value::Auto)
+        );
+        asked
+            && !self.collected.pictures.contains(&block.location)
+            && self.cell.1 == 0
+            && !self.note_style
+            && !super::notes::is_margin_note(block)
+            && self.enclosing.iter().all(|b| {
+                !self.boxes.contains_key(&b.location)
+                    && !self.behind.contains(&b.location)
+                    && drawing::out_of_flow(self, b).is_none()
+                    && !b.float
+            })
     }
 
     /// Whether the block written now stands in a block kept together
@@ -1801,6 +1829,7 @@ pub(super) fn finish(
     // their paragraphs take there ([`super::grid`]).
     wanted.extend(cx.grid.displays());
     let pages = match wanted.is_empty()
+        && cx.fitted.is_empty()
         && !spaces
         && floats.list.is_empty()
         && floats.kept.is_empty()
@@ -1833,6 +1862,10 @@ pub(super) fn finish(
                 })
                 .unwrap_or_default(),
         };
+    // Blocks narrower than their column, indented to their boxes.
+    if let Some(pages) = pages {
+        fit(cx, &mut drafts, pages);
+    }
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {
         super::backdrop::anchor(cx, &mut drafts, pages, &floats.paragraphs);
@@ -2840,6 +2873,49 @@ fn starts_page(block: &Block, breaks: &dyn Fn(&Paragraph) -> bool) -> bool {
             .and_then(|row| row.cells.first())
             .and_then(|cell| cell.content.first())
             .is_some_and(|block| starts_page(block, breaks)),
+    }
+}
+
+/// Indents the paragraphs of each block that `width` makes narrower than
+/// its column to the box layout gives it on the page where it starts
+/// (D-1632-1): from the start by the box's offset in the body, from the
+/// end by what the body has beside it, so that Word sets its lines and
+/// draws its frame and shading where Folio does. A list's indent adds to
+/// the start; an inner fitted block's indents replace its outer one's,
+/// as both are measured from the margins.
+pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::layout::Pages) {
+    if cx.fitted.is_empty() {
+        return;
+    }
+    let wanted: HashSet<Location> = cx.fitted.iter().map(|(l, ..)| *l).collect();
+    let places = drawing::places(pages, &wanted);
+    let base: Vec<Option<i32>> = drafts.iter().map(|d| d.format.indent_start).collect();
+    let twips = |a: folio_component::Abs| (a.to_pt() * 20.0).round() as i32;
+    let fitted = std::mem::take(&mut cx.fitted);
+    // Outer blocks first, so that an inner block's indents win.
+    for (location, range, id, element) in fitted.iter().rev() {
+        let Some(place) = places.get(location) else {
+            continue;
+        };
+        let body = pages.pages[place.page].master.body.size.width;
+        let start = twips(place.at.x).max(0);
+        let end = twips(body - place.at.x - place.size.width).max(0);
+        if start == 0 && end == 0 {
+            continue;
+        }
+        for index in range.clone() {
+            let Some(draft) = drafts.get_mut(index) else {
+                continue;
+            };
+            draft.format.indent_start = Some(base[index].unwrap_or(0) + start);
+            draft.format.indent_end = Some(end);
+        }
+        cx.direct.push(folio_ooxml::docx::Direct {
+            property: "width".to_owned(),
+            element: element.clone(),
+            reason: DirectReason::NoStyleEquivalent,
+            at: *id,
+        });
     }
 }
 

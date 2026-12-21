@@ -226,3 +226,41 @@ fn a_fitted_block_is_as_wide_as_a_block_of_a_length_inside_it() {
         "{found:?}"
     );
 }
+
+/// The text of a part of a zip package.
+fn zip_part(bytes: &[u8], name: &str) -> String {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name(name).unwrap();
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+
+/// Word's document part of a build.
+fn document(style: &str, text: &str) -> String {
+    let w = world(style, text);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    zip_part(&docx.output.expect("a DOCX file"), "word/document.xml")
+}
+
+/// In Word, a fitted block's paragraphs are indented to the box layout
+/// gives it, so its lines, frame and shading stand where Folio's do
+/// (D-1632-1): from the end for a block at the start, from both sides for
+/// a centred one.
+#[test]
+fn word_indents_a_fitted_block_to_its_box() {
+    let style = "chip { width: 50mm; background: #e0e0e0; }\n";
+    // A 118mm body: 68mm (3855 twentieths of a point) beside a 50mm chip.
+    let start = document(style, "#chip[Kinetic energy]\n");
+    assert!(start.contains(r#"w:right="3855""#), "{start}");
+    let centred = document(
+        &format!("{style}chip {{ align: center; }}\n"),
+        "#chip[Kinetic energy]\n",
+    );
+    assert!(centred.contains(r#"w:left="1928""#), "{centred}");
+    assert!(centred.contains(r#"w:right="1928""#), "{centred}");
+    // A block that spans its column is not indented.
+    let plain = document("chip { background: #e0e0e0; }\n", "#chip[Kinetic energy]\n");
+    assert!(!plain.contains("w:ind "), "{plain}");
+}
