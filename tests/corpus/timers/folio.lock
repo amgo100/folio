@@ -3,7 +3,7 @@ version = 1
 [[component]]
 name = "@ahs/theme"
 version = "1.0.0"
-hash = "sha256:0b782f332a51650249ab9ed39743c1653749aede2a10ab409983d41906e4c8bf"
+hash = "sha256:8c23958242fb2c95f621ce401ea4b36bcdabf79ef1ebf1f66b9d6643a2890259"
 
 [bindings.elements]
 "countdown" = "timer"

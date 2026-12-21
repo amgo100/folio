@@ -547,12 +547,7 @@ fn drawn_for(
             let lang = segment.2.clone().unwrap_or_else(Lang::english);
             Some(shape(&font, text, segment.0, segment.1, &lang))
         };
-        let (_, format) = language(
-            db,
-            project,
-            props,
-            find_styled(&styled.root, item.location),
-        );
+        let (_, format) = language(db, project, props, find_styled(&styled.root, item.location));
         if let Some(text) = label_text(text, &format)
             && let Some(changed) = relabelled(set, &paragraph.text, &text, &shape)
         {
@@ -594,7 +589,10 @@ fn label_text(body: &crate::eval::Content, format: &folio_math::NumberFormat) ->
             Node::Text { text, .. } => out.push_str(text),
             Node::Space(_) => out.push(' '),
             Node::Element(element) => {
-                out.push_str(&crate::locale::number_text(&crate::eval::script_number(element)?, format));
+                out.push_str(&crate::locale::number_text(
+                    &crate::eval::script_number(element)?,
+                    format,
+                ));
             }
             _ => return None,
         }

@@ -26,7 +26,7 @@ answers.
 
 The examples on this page are in [`examples/slides`](examples/slides/):
 [`lesson`](examples/slides/lesson/) (a lesson deck, its sections and notes, and its handout) and
-[`explore`](examples/slides/explore/) (countdowns, a slider and a graph
+[`explore`](examples/slides/explore/) (countdowns, a timer, a slider and a graph
 it redraws). The full rules are in [SPEC §10](../SPEC.md#10-animation-and-steps)
 and [SPEC §11.3](../SPEC.md#113-pptx).
 
@@ -458,6 +458,28 @@ A countdown starts on a step, on a button, on a click, or by hand:
 
 #countdown(1min, start: on(<done>), pausable: false)
 ```
+
+`#timer` shows the time left as a ring that empties, on a block of its
+own, with a line for what comes next:
+
+```fol
+#timer(6min, start: on-step(1), warn-at: 1min, after: [Next: the exit ticket])
+```
+
+Its parts are `timer-panel`, `timer-face` (the drawing), `timer-track`,
+`timer-arc`, `timer-figures` and `timer-after`. A stylesheet says how each
+looks, in every state or in one:
+
+```fsty
+timer-arc:warning {
+  stroke-color: #b3261e;
+}
+```
+
+A package can draw the ring its own way with a *face*: a function that
+gets the timer's state and the time left and returns drawing primitives,
+named in the package's manifest under `[faces.<name>]`. A stylesheet picks
+it with `face: house.ring();` on `timer.timer-face`.
 
 Sliders, steppers, toggles, choices and buttons are inputs. An input
 stands on a slide written with `#slide[...]`:

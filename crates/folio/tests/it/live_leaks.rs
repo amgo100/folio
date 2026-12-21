@@ -243,10 +243,9 @@ fn what_a_face_writes_for_another_variant_is_not_sent() {
         let slide = folio::live::slide(&world, Some(&variant), 0)
             .unwrap()
             .unwrap();
-        let dynamics = folio::live::Dynamics::new(&world, Some(&variant), |_| {
-            Ok(Some(slide.clone().into()))
-        })
-        .unwrap();
+        let dynamics =
+            folio::live::Dynamics::new(&world, Some(&variant), |_| Ok(Some(slide.clone().into())))
+                .unwrap();
         let timer = &dynamics.elements()[0];
         let over = timer.behaviour().get().schedule(timer.fields());
         let over = over.iter().find(|m| m.view.is("expired"));
