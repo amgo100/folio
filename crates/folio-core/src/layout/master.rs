@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use ecow::EcoString;
-use folio_component::{Abs, Color, Dash, LineCap, Paint, Point, Rect, Scalar, Size, Stroke, Value};
+use folio_component::{
+    Abs, Color, Dash, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
+};
 use folio_syntax::Span;
 
 use crate::style::{ComputedStyle, Properties};
@@ -359,6 +361,10 @@ pub struct BlockBox {
     pub border: Sides<Option<Stroke>>,
     /// The paint of its border box, if any.
     pub background: Option<Paint>,
+    /// The radii of its border box's corners (`border-radius`, SPEC §7.2):
+    /// top-left, top-right, bottom-right and bottom-left. Its background
+    /// and borders follow them; its layout does not.
+    pub radius: [Radius; 4],
     /// Whether a page break directly after it is avoided.
     pub keep_with_next: bool,
     /// Whether a page break inside it is avoided.
@@ -570,6 +576,7 @@ impl BlockBox {
                 Some(Value::Color(color)) => Some(Paint::Solid(*color)),
                 _ => None,
             },
+            radius: radii(value("border-radius")),
             keep_with_next: flag("keep-with-next"),
             keep_together: flag("keep-together"),
             breakable: !matches!(value("breakable"), Some(Value::Bool(false))),
@@ -623,6 +630,37 @@ impl BlockBox {
                 _ => Extend::None,
             },
         }
+    }
+
+    /// The radii of the corners of a slice of its border box `size` large
+    /// (SPEC §7.2), in points, fitted to it: only the top corners where the
+    /// block `starts` in the slice and the bottom ones where it `ends`
+    /// there, as CSS's `box-decoration-break: slice` rounds them.
+    /// A ratio is of the slice's shorter side where the slice is the whole
+    /// block, and of its width where the block is broken (D-1630-1).
+    pub fn radii(&self, size: Size, starts: bool, ends: bool) -> folio_draw::Radii {
+        if self.radius.iter().all(Radius::is_zero) {
+            return [0.0; 4];
+        }
+        // A ratio is of the box's shorter side; a block broken across
+        // pages takes it of its width, the one side every slice shares, so
+        // that its corners are alike on every page (D-1630-1).
+        let side = if starts && ends {
+            size.width.min(size.height)
+        } else {
+            size.width
+        }
+        .max(Abs::zero());
+        let mut r = self.radius.map(|r| r.resolve(side).to_pt());
+        if !starts {
+            r[0] = 0.0;
+            r[1] = 0.0;
+        }
+        if !ends {
+            r[2] = 0.0;
+            r[3] = 0.0;
+        }
+        folio_draw::fit_radii(size.width.to_pt(), size.height.to_pt(), r)
     }
 
     /// How far its content is inset from its border box: its border and
@@ -729,6 +767,58 @@ pub(super) fn length(style: &ComputedStyle, props: &Properties, name: &str) -> A
     match style.value(props, super::builtin(props, name)) {
         Some(Value::Length(abs)) => *abs,
         _ => Abs::zero(),
+    }
+}
+
+/// A corner's radius as `border-radius` gives it (SPEC §7.2): a length,
+/// or a ratio of the shorter side of the box it rounds (D-1630-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct Radius {
+    /// The length.
+    pub length: Abs,
+    /// The ratio of the box's shorter side.
+    pub ratio: Ratio,
+}
+
+impl Radius {
+    /// Whether it rounds nothing.
+    pub fn is_zero(&self) -> bool {
+        self.length <= Abs::zero() && self.ratio.get() <= 0.0
+    }
+
+    /// Its length in a box whose shorter side is `side`.
+    pub fn resolve(&self, side: Abs) -> Abs {
+        (self.length + self.ratio.of(side)).max(Abs::zero())
+    }
+}
+
+/// `border-radius`: one radius for every corner, or two to four in CSS
+/// order (top-left and bottom-right, then top-right and bottom-left;
+/// top-left, top-right and bottom-left, bottom-right; each corner from
+/// the top-left, clockwise). Negative radii count as zero.
+pub(crate) fn radii(value: Option<&Value>) -> [Radius; 4] {
+    let one = |v: &Value| match v {
+        Value::Length(l) => Radius {
+            length: (*l).max(Abs::zero()),
+            ratio: Ratio::zero(),
+        },
+        Value::Ratio(r) => Radius {
+            length: Abs::zero(),
+            ratio: Ratio::new(r.get().max(0.0)),
+        },
+        _ => Radius::default(),
+    };
+    let items: Vec<Radius> = match value {
+        Some(Value::Array(items)) => items.iter().map(one).collect(),
+        Some(v) => vec![one(v)],
+        None => Vec::new(),
+    };
+    match items.as_slice() {
+        [] => [Radius::default(); 4],
+        [a] => [*a; 4],
+        [a, b] => [*a, *b, *a, *b],
+        [a, b, c] => [*a, *b, *c, *b],
+        [a, b, c, d, ..] => [*a, *b, *c, *d],
     }
 }
 
@@ -978,6 +1068,50 @@ mod tests {
             Some(&he),
         );
         assert_eq!(p, base);
+    }
+
+    #[test]
+    fn radii_in_css_order_and_by_slice() {
+        let pt = |v: f64| Value::Length(Abs::pt(v));
+        let arr = |v: &[Value]| Value::Array(v.iter().cloned().collect::<EcoVec<_>>());
+        let len = |r: &Radius| r.length.to_pt();
+        let r = radii(Some(&arr(&[pt(1.0), pt(2.0)])));
+        assert_eq!(r.map(|r| len(&r)), [1.0, 2.0, 1.0, 2.0]);
+        let r = radii(Some(&arr(&[pt(1.0), pt(2.0), pt(3.0)])));
+        assert_eq!(r.map(|r| len(&r)), [1.0, 2.0, 3.0, 2.0]);
+        assert_eq!(radii(None), [Radius::default(); 4]);
+        // A ratio is of the shorter side: 50% of a box 20pt tall is 10pt.
+        let pill = BlockBox {
+            radius: radii(Some(&Value::Ratio(Ratio::new(0.5)))),
+            span: Span::detached(),
+            x: Abs::zero(),
+            width: Abs::pt(100.0),
+            space_before: Abs::zero(),
+            space_after: Abs::zero(),
+            padding: Sides::default(),
+            border: Sides::default(),
+            background: None,
+            keep_with_next: false,
+            keep_together: false,
+            breakable: true,
+            break_before: BreakBefore::Auto,
+            min_height: Abs::zero(),
+            rules: None,
+            extend: Extend::None,
+            grid_snap: GridSnap::Auto,
+            grid_align: GridAlign::Below,
+            backdrop: None,
+        };
+        let size = Size::new(Abs::pt(100.0), Abs::pt(20.0));
+        assert_eq!(pill.radii(size, true, true), [10.0; 4]);
+        // A slice continued from the page before has no top corners, and
+        // one that goes on has no bottom ones. A broken block takes its
+        // ratio of its width, fitted to the slice.
+        let tall = Size::new(Abs::pt(100.0), Abs::pt(400.0));
+        assert_eq!(pill.radii(tall, false, true), [0.0, 0.0, 50.0, 50.0]);
+        assert_eq!(pill.radii(tall, true, false), [50.0, 50.0, 0.0, 0.0]);
+        let short = Size::new(Abs::pt(100.0), Abs::pt(30.0));
+        assert_eq!(pill.radii(short, true, false), [30.0, 30.0, 0.0, 0.0]);
     }
 
     #[test]

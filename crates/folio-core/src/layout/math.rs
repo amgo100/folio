@@ -24,7 +24,7 @@ use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 mod draw;
-pub(super) use self::draw::{shown_spans, state_items};
+pub(super) use self::draw::{from_bez, shown_spans, state_items};
 
 pub(super) use self::draw::label_paragraphs;
 pub(crate) use self::draw::redraw;
