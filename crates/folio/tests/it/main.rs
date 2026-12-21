@@ -71,6 +71,7 @@ mod grid;
 mod grid_overlay;
 mod handles;
 mod handouts;
+mod hanging_markers;
 mod hidden_footnotes;
 mod hover;
 mod images;
