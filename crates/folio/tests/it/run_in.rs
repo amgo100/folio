@@ -555,3 +555,16 @@ fn shapes(fragment: &Fragment, out: &mut Vec<String>) {
         }
     }
 }
+
+#[test]
+fn an_element_or_a_paragraph_placed_out_of_the_text_does_not_run_in() {
+    let text = "= Head\n\nText.\n\nLast.\n";
+    for sheet in [
+        "heading { display: run-in; placement: top; }",
+        "heading { display: run-in; } heading + paragraph { placement: top; }",
+    ] {
+        let messages = diagnostics(&world(sheet, text), Target::Pdf);
+        let refused = |d: &Diagnostic| d.message.contains("cannot run in");
+        assert!(messages.iter().any(refused), "{sheet}: {messages:?}");
+    }
+}

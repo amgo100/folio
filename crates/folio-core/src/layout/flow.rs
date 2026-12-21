@@ -137,6 +137,7 @@ pub(super) fn slots_with(
         widths: Vec<(usize, Abs)>,
         measurer: Option<&'m mut Measurer<'p>>,
         grids: Vec<GridLayout>,
+        width: Abs,
     }
     // `body` is the content of the outermost box: the body's, a cell's or
     // a note's.
@@ -176,6 +177,12 @@ pub(super) fn slots_with(
                         *slot = LineSlot { offset, width };
                     }
                 }
+                // A block in the margin is laid out apart, as wide as the
+                // body until its column's width is known (SPEC §7.6).
+                TextFlow::Block(b) if b.margin => {
+                    let note = BlockBox::of(&b.style, w.props, b.span, Abs::zero(), w.width);
+                    walk(b, &note, w);
+                }
                 TextFlow::Block(b) => {
                     let child = child_box(
                         boxed.content(),
@@ -197,6 +204,7 @@ pub(super) fn slots_with(
     let mut w = Walk {
         measurer,
         grids: Vec::new(),
+        width,
         props,
         pictures,
         displays: maths
@@ -369,6 +377,10 @@ pub(super) struct Note {
 /// error (D-81-1).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) struct MarginRules {
+    /// Whether its top is level with the top of what it stands beside,
+    /// rather than its first baseline with the baseline there
+    /// ([`Beside`]).
+    pub by_top: bool,
     pub max_raise: Abs,
     pub min_width: Abs,
     /// Whether it is a margin figure, which is an error where it is
@@ -873,8 +885,12 @@ pub(super) struct BandCell {
     /// The radii its box takes at the grid's rounded corners, where it
     /// stands in one (`border-radius`, SPEC §7.2): the grid's, less the
     /// grid's border and padding, so that its background stays inside the
-    /// grid's rounded box. Zero at its other corners.
+    /// grid's rounded box. Zero at its other corners. A ratio is of the
+    /// grid's width, as a broken grid's slices take it (D-1630-1).
     pub outer: [Radius; 4],
+    /// The same where the grid stands whole on one page, a ratio of the
+    /// shorter side of its box, as the grid's own box takes it.
+    pub whole: [Radius; 4],
 }
 
 impl Leaf {
@@ -1107,6 +1123,9 @@ pub(super) struct Item {
     /// The floats anchored before it, which left the flow there (SPEC
     /// §7.5), in order.
     pub floats: EcoVec<Arc<Float>>,
+    /// The blocks written before it that stand in the margin (SPEC §7.6),
+    /// in order, each with the line it is level with.
+    pub beside: EcoVec<Beside>,
     /// Whether it is set below the `wrap` floats it meets rather than
     /// beside them (SPEC §7.7).
     pub clears: bool,
@@ -1204,6 +1223,58 @@ pub(super) struct Flow {
     pub marks: Vec<(usize, Mark)>,
     /// The floats anchored after the last leaf (SPEC §7.5).
     pub floats: EcoVec<Arc<Float>>,
+    /// The blocks written after the last leaf that stand in the margin
+    /// ([`Item::beside`]), level with it.
+    pub beside: EcoVec<Beside>,
+}
+
+/// A block that stands in the margin beside the flow it is written in
+/// (`placement: margin`, SPEC §7.6), between two leaves.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Beside {
+    /// Its content, set as a margin note's.
+    pub note: Arc<Note>,
+    /// Whether it ends its parent's content, and so is level with the last
+    /// line of the leaf before it rather than the first line after it.
+    pub after: bool,
+}
+
+impl Beside {
+    /// Sets how it stands level with the leaf beside it, whose line there
+    /// is of text alone where `plain`: by their baselines where both start
+    /// with text, else by their tops, as a picture's baseline is its foot.
+    fn level(&mut self, plain: bool) {
+        let text = self
+            .note
+            .flow
+            .items
+            .first()
+            .is_some_and(|item| plain_line(&item.leaf, false));
+        if (plain && text) || self.note.margin.is_none_or(|m| m.by_top) {
+            return;
+        }
+        let mut note = (*self.note).clone();
+        if let Some(rules) = &mut note.margin {
+            rules.by_top = true;
+        }
+        self.note = Arc::new(note);
+    }
+}
+
+/// Whether the first line of `leaf`, or its last where `last`, is a line
+/// of a paragraph that holds no picture or drawing.
+fn plain_line(leaf: &Leaf, last: bool) -> bool {
+    let Leaf::Paragraph(info) = leaf else {
+        return false;
+    };
+    let lines = &info.layout.lines;
+    let line = if last { lines.last() } else { lines.first() };
+    line.is_some_and(|line| {
+        !info
+            .objects
+            .iter()
+            .any(|o| (o.image.is_some() || o.drawing) && line.range.contains(&o.at))
+    })
 }
 
 impl Flow {
@@ -1301,6 +1372,7 @@ impl Flow {
             columns: false,
             masters: &masters,
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
             frame: None,
@@ -2195,6 +2267,7 @@ fn blank_band(
             bottom: cell.bottom,
             last: cell.last,
             outer: cell.outer,
+            whole: cell.whole,
         })
         .collect();
     let mut out = Band {
@@ -2257,6 +2330,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 stack: EcoVec::new(),
                 inside: Boundary::default(),
                 floats: EcoVec::new(),
+                beside: EcoVec::new(),
                 clears: false,
                 blank: None,
             }
@@ -2274,6 +2348,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
         spaces: EcoVec::new(),
         marks: Vec::new(),
         floats: EcoVec::new(),
+        beside: EcoVec::new(),
     }
 }
 
@@ -2469,6 +2544,9 @@ struct Builder<'a> {
     /// The floats that left the flow since the last leaf, anchored before
     /// the next ([`Item::floats`], [`Flow::floats`]).
     anchored: EcoVec<Arc<Float>>,
+    /// The blocks in the margin written since the last leaf
+    /// ([`Item::beside`], [`Flow::beside`]).
+    beside: EcoVec<Beside>,
     /// For each block open, whether the leaves in it clear `wrap` floats
     /// (SPEC §7.7): `Some(true)` for a heading, code, a table, display
     /// maths or a layout container with `wrap-clear: block`, `Some(false)`
@@ -2525,6 +2603,7 @@ pub(super) struct Segment {
     pending: Vec<Event>,
     prev: Option<Leaf>,
     anchored: EcoVec<Arc<Float>>,
+    beside: EcoVec<Beside>,
 }
 
 impl PartialEq for Segment {
@@ -2552,6 +2631,7 @@ struct SegmentKey {
     prev: Option<Leaf>,
     last: Option<EcoVec<(Arc<BlockBox>, Location)>>,
     anchored: EcoVec<Arc<Float>>,
+    beside: EcoVec<Beside>,
     paragraphs: Vec<(usize, Arc<ParagraphLayout>, LineSlot, TextParagraph)>,
     /// The inline formulas and images of those paragraphs, laid out.
     objects: Vec<Option<LaidObject>>,
@@ -2580,6 +2660,7 @@ impl SegmentKey {
         self.pending.len().hash(&mut hasher);
         self.prev.as_ref().map(Leaf::fingerprint).hash(&mut hasher);
         self.anchored.len().hash(&mut hasher);
+        self.beside.len().hash(&mut hasher);
         for (i, layout, slot, paragraph) in &self.paragraphs {
             i.hash(&mut hasher);
             (Arc::as_ptr(layout) as usize).hash(&mut hasher);
@@ -2778,6 +2859,7 @@ impl Builder<'_> {
             self.pending = segment.pending.clone();
             self.prev = segment.prev.clone();
             self.anchored = segment.anchored.clone();
+            self.beside = segment.beside.clone();
             return;
         }
         let base = self.items.len();
@@ -2808,6 +2890,7 @@ impl Builder<'_> {
             pending: self.pending.clone(),
             prev: self.prev.clone(),
             anchored: self.anchored.clone(),
+            beside: self.beside.clone(),
         };
         self.shared.keep_segment(segment, self.now);
     }
@@ -2830,6 +2913,7 @@ impl Builder<'_> {
             prev: self.prev.clone(),
             last: self.items.last().map(|item| item.stack.clone()),
             anchored: self.anchored.clone(),
+            beside: self.beside.clone(),
             paragraphs: reads
                 .paragraphs
                 .iter()
@@ -2969,6 +3053,7 @@ impl Builder<'_> {
             spaces: EcoVec::new(),
             marks: self.marks,
             floats: std::mem::take(&mut self.anchored),
+            beside: std::mem::take(&mut self.beside),
         };
         // Inner blocks first, so that an outer block measures the inner
         // ones grown.
@@ -3054,6 +3139,7 @@ impl Builder<'_> {
             columns: false,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
             frame: None,
@@ -3071,9 +3157,10 @@ impl Builder<'_> {
             (mark, _) => mark,
         };
         // A declared note is set as a sidenote is (#1334).
-        let figure =
-            block.element.namespace.is_none() && block.element.name.as_str() == "marginfigure";
+        let figure = block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
         let margin = block.margin.then(|| MarginRules {
+            by_top: false,
             figure,
             // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
             max_raise: match block
@@ -3126,6 +3213,7 @@ impl Builder<'_> {
         let mut place = match value("placement") {
             None | Some(Value::Auto) => FloatPlace::Auto,
             Some(Value::Keyword(k)) => match k.as_str() {
+                "float" => FloatPlace::Auto,
                 "top" => FloatPlace::Top,
                 "bottom" => FloatPlace::Bottom,
                 "page" => FloatPlace::Page,
@@ -3216,6 +3304,7 @@ impl Builder<'_> {
             columns: false,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
             frame: None,
@@ -3299,6 +3388,13 @@ impl Builder<'_> {
             }
             _ => boxed,
         };
+        // A block in the margin leaves the flow where it is written. The
+        // blocks of a note are the note's own.
+        if block.margin && !self.in_note {
+            let note = self.note(block, None);
+            self.beside.push(Beside { note, after: false });
+            return;
+        }
         if let Some(float) = self.float(block, &boxed) {
             self.pending.push(Event::Float(self.anchored.len()));
             self.anchored.push(float);
@@ -3418,6 +3514,9 @@ impl Builder<'_> {
             self.rules(block, &boxed, rules);
         }
         let min_height = boxed.min_height.min(self.room(None));
+        if self.items.len() > before {
+            self.end_beside();
+        }
         if self.items.len() == before {
             let size = self.sizes.block.and_then(|f| f(block));
             let leaf = match size {
@@ -3517,28 +3616,42 @@ impl Builder<'_> {
         );
         let first = self.items.len();
         let mut headers: EcoVec<Arc<Band>> = EcoVec::new();
-        for (start, end) in bands(layout) {
-            let rows = start..end + 1;
-            // Rows as tall as their cells, a spanning cell's last row
-            // growing until the cell fits, fewest rows first.
-            let mut heights_of: Vec<Abs> = rows
-                .clone()
-                .map(|r| layout.row_mins.get(r).copied().unwrap_or_default())
-                .collect();
-            let mut members: Vec<usize> = (0..cells.len())
-                .filter(|&i| rows.contains(&cells[i].0.row))
-                .collect();
-            members.sort_by_key(|&i| cells[i].0.rowspan);
-            for &i in &members {
-                let place = &cells[i].0;
-                let from = place.row - start;
-                let to = (place.row + place.rowspan - 1).min(end) - start;
-                let have = total(&heights_of[from..=to]);
-                if heights[i] > have {
-                    heights_of[to] += heights[i] - have;
+        // Each band's rows and members: rows as tall as their cells, a
+        // spanning cell's last row growing until the cell fits, fewest rows
+        // first.
+        let laid: Vec<(usize, usize, Vec<Abs>, Vec<usize>)> = bands(layout)
+            .into_iter()
+            .map(|(start, end)| {
+                let rows = start..end + 1;
+                let mut heights_of: Vec<Abs> = rows
+                    .clone()
+                    .map(|r| layout.row_mins.get(r).copied().unwrap_or_default())
+                    .collect();
+                let mut members: Vec<usize> = (0..cells.len())
+                    .filter(|&i| rows.contains(&cells[i].0.row))
+                    .collect();
+                members.sort_by_key(|&i| cells[i].0.rowspan);
+                for &i in &members {
+                    let place = &cells[i].0;
+                    let from = place.row - start;
+                    let to = (place.row + place.rowspan - 1).min(end) - start;
+                    let have = total(&heights_of[from..=to]);
+                    if heights[i] > have {
+                        heights_of[to] += heights[i] - have;
+                    }
                 }
-            }
-            members.sort();
+                members.sort();
+                (start, end, heights_of, members)
+            })
+            .collect();
+        // The grid's rounded corners, for its cells' boxes: of its width
+        // where it breaks, of its box's shorter side where it stands whole.
+        let inset = boxed.inset();
+        let whole_height = laid
+            .iter()
+            .fold(inset.top + inset.bottom, |sum, (_, _, h, _)| sum + total(h));
+        let corners = GridCorners::new(boxed, whole_height);
+        for (start, end, heights_of, members) in laid {
             let band_cells: EcoVec<BandCell> = members
                 .iter()
                 .map(|&i| {
@@ -3550,7 +3663,8 @@ impl Builder<'_> {
                         top: total(&heights_of[..from]),
                         bottom: total(&heights_of[..=to]),
                         last: to + start == end,
-                        outer: outer_corners(boxed, layout, place),
+                        outer: corners.at(&corners.broken, layout, place),
+                        whole: corners.at(&corners.whole, layout, place),
                     }
                 })
                 .collect();
@@ -3689,6 +3803,7 @@ impl Builder<'_> {
             columns: self.columns,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
             frame: None,
@@ -3722,6 +3837,7 @@ impl Builder<'_> {
             spaces: EcoVec::new(),
             marks: builder.marks,
             floats: EcoVec::new(),
+            beside: EcoVec::new(),
         };
         for fill in &builder.fills {
             flow.fill(fill);
@@ -3743,7 +3859,7 @@ impl Builder<'_> {
         for child in children {
             let TextFlow::Block(b) = child else { continue };
             // A float that leaves the flow adds no leaf to it.
-            if b.float && self.floats {
+            if (b.float && self.floats) || b.margin {
                 continue;
             }
             let boxed = BlockBox::of(&b.style, self.props, b.span, Abs::zero(), Abs::zero());
@@ -3848,6 +3964,7 @@ impl Builder<'_> {
             columns: true,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
             frame: None,
@@ -3893,6 +4010,7 @@ impl Builder<'_> {
         if builder.items.is_empty() {
             builder.leaf(Leaf::Empty, Origin::Empty);
         }
+        builder.end_beside();
         builder.stack.pop();
         builder.pending.push(Event::Close(content));
         let end = builder.boundary(None);
@@ -3910,6 +4028,7 @@ impl Builder<'_> {
             spaces: EcoVec::new(),
             marks: Vec::new(),
             floats: std::mem::take(&mut builder.anchored),
+            beside: std::mem::take(&mut builder.beside),
         };
         // The child flow's marks stay in it: a page sets those of the child
         // leaves it sets (SPEC §7.8, #1120).
@@ -4309,6 +4428,7 @@ impl Builder<'_> {
             columns: self.columns,
             masters: &[],
             anchored: EcoVec::new(),
+            beside: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
             // Its place across the page changes no height.
@@ -4630,6 +4750,19 @@ impl Builder<'_> {
         Some(info)
     }
 
+    /// Has the blocks in the margin that end their parent's content stand
+    /// beside the leaf before them.
+    fn end_beside(&mut self) {
+        if self.beside.iter().all(|b| b.after) {
+            return;
+        }
+        let plain = self.prev.as_ref().is_some_and(|l| plain_line(l, true));
+        for beside in self.beside.make_mut().iter_mut().filter(|b| !b.after) {
+            beside.level(plain);
+            beside.after = true;
+        }
+    }
+
     fn leaf(&mut self, leaf: Leaf, origin: Origin) {
         let before = self.boundary(Some(&leaf));
         let mut inside = Boundary::default();
@@ -4647,12 +4780,20 @@ impl Builder<'_> {
             Leaf::Empty => false,
             _ => named != Some(false),
         };
+        let mut beside = std::mem::take(&mut self.beside);
+        if beside.iter().any(|b| !b.after) {
+            let plain = plain_line(&leaf, false);
+            for b in beside.make_mut().iter_mut().filter(|b| !b.after) {
+                b.level(plain);
+            }
+        }
         self.items.push(Item {
             before,
             leaf: leaf.clone(),
             stack: self.stack.clone(),
             inside,
             floats: std::mem::take(&mut self.anchored),
+            beside,
             clears,
             blank: None,
         });
@@ -4834,10 +4975,11 @@ fn holds_container(flow: &Flow) -> bool {
     })
 }
 
-/// Moves the notes anchored in `flow`, through the cells of its grids, to
+/// Moves the notes anchored in `flow` or beside its leaves, through the cells of its grids, to
 /// `out` in the order of their anchors, so that the flow anchors none.
 fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
     for item in &mut flow.items {
+        out.extend(std::mem::take(&mut item.beside).into_iter().map(|b| b.note));
         match &mut item.leaf {
             Leaf::Paragraph(p) if !p.notes.is_empty() => {
                 out.extend(p.notes.iter().map(|a| a.note.clone()));
@@ -4871,6 +5013,7 @@ fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
             _ => {}
         }
     }
+    out.extend(std::mem::take(&mut flow.beside).into_iter().map(|b| b.note));
 }
 
 /// Adds the cost of a break inside block `b` to `out`.
@@ -5072,60 +5215,72 @@ pub(super) fn glyphs(kind: &ItemKind) -> Option<(&EcoVec<Glyph>, u16)> {
     }
 }
 
-/// A box without spaces, padding, borders or constraints, `width` wide at
-/// The radii a cell at `place` takes at the rounded corners of its grid,
-/// whose box is `grid` (`border-radius`, SPEC §7.2): each of the grid's
-/// corners that the cell stands in, its radius less the grid's border and
-/// padding on the wider of the corner's two sides, so that the cell's
-/// background follows the grid's inner edge there. A ratio is of the
-/// grid's width, as the grid's height is not known before it is broken,
-/// as a broken block takes it (D-1630-1).
-fn outer_corners(grid: &BlockBox, layout: &GridLayout, place: &Place) -> [Radius; 4] {
-    if grid.radius.iter().all(Radius::is_zero) {
-        return [Radius::default(); 4];
-    }
-    let columns = layout.columns.len();
-    let (top, left) = (place.row == 0, place.column == 0);
-    let bottom = place.row + place.rowspan >= layout.rows;
-    let right = place.column + place.colspan >= columns;
-    let inset = grid.inset();
-    let inner = |r: &Radius, across: Abs, down: Abs| Radius {
-        length: (r.resolve(grid.width) - across.max(down)).max(Abs::zero()),
-        ratio: Ratio::zero(),
-    };
-    let none = Radius::default();
-    // The grid's radii fitted across its width, as its slices fit them;
-    // down its height each is fitted by the cell's own box.
-    let resolved = grid.radius.map(|r| r.resolve(grid.width).to_pt());
-    let fitted = folio_draw::fit_radii(grid.width.to_pt(), f64::INFINITY, resolved);
-    let r = &fitted.map(|v| Radius {
-        length: Abs::pt(v),
-        ratio: Ratio::zero(),
-    });
-    [
-        if top && left {
-            inner(&r[0], inset.left, inset.top)
-        } else {
-            none
-        },
-        if top && right {
-            inner(&r[1], inset.right, inset.top)
-        } else {
-            none
-        },
-        if bottom && right {
-            inner(&r[2], inset.right, inset.bottom)
-        } else {
-            none
-        },
-        if bottom && left {
-            inner(&r[3], inset.left, inset.bottom)
-        } else {
-            none
-        },
-    ]
+/// The radii of a grid's rounded corners (`border-radius`, SPEC §7.2), in
+/// points, fitted to its box as its slices fit them: `broken` with a ratio
+/// of its width, for a grid broken across pages, whose slices' heights
+/// differ (D-1630-1); `whole` with a ratio of its box's shorter side, for a
+/// grid that stands whole on one page, `height` tall.
+struct GridCorners<'a> {
+    grid: &'a BlockBox,
+    broken: [f64; 4],
+    whole: [f64; 4],
 }
 
+impl<'a> GridCorners<'a> {
+    fn new(grid: &'a BlockBox, height: Abs) -> Self {
+        let (width, height) = (grid.width.max(Abs::zero()), height.max(Abs::zero()));
+        let resolve = |side: Abs| grid.radius.map(|r| r.resolve(side).to_pt());
+        Self {
+            grid,
+            broken: folio_draw::fit_radii(width.to_pt(), f64::INFINITY, resolve(width)),
+            whole: folio_draw::fit_radii(width.to_pt(), height.to_pt(), resolve(width.min(height))),
+        }
+    }
+
+    /// The radii the box of the cell at `place` takes, from the grid's
+    /// `fitted` radii: the grid's at the corners it shares with the grid,
+    /// less the grid's border and padding, so that its background stays
+    /// inside the grid's rounded box; none at its other corners.
+    fn at(&self, fitted: &[f64; 4], layout: &GridLayout, place: &Place) -> [Radius; 4] {
+        if self.grid.radius.iter().all(Radius::is_zero) {
+            return [Radius::default(); 4];
+        }
+        let columns = layout.columns.len();
+        let (top, left) = (place.row == 0, place.column == 0);
+        let bottom = place.row + place.rowspan >= layout.rows;
+        let right = place.column + place.colspan >= columns;
+        let inset = self.grid.inset();
+        let inner = |r: f64, across: Abs, down: Abs| Radius {
+            length: (Abs::pt(r) - across.max(down)).max(Abs::zero()),
+            ratio: Ratio::zero(),
+        };
+        let none = Radius::default();
+        [
+            if top && left {
+                inner(fitted[0], inset.left, inset.top)
+            } else {
+                none
+            },
+            if top && right {
+                inner(fitted[1], inset.right, inset.top)
+            } else {
+                none
+            },
+            if bottom && right {
+                inner(fitted[2], inset.right, inset.bottom)
+            } else {
+                none
+            },
+            if bottom && left {
+                inner(fitted[3], inset.left, inset.bottom)
+            } else {
+                none
+            },
+        ]
+    }
+}
+
+/// A box without spaces, padding, borders or constraints, `width` wide at
 /// `x` from the left of the body: the cell of a paragraph that stands in a
 /// grid without a block of its own.
 fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
