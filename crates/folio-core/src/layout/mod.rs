@@ -705,9 +705,9 @@ const FALLBACK_DESCENT: f64 = 0.2;
 /// hangs them; in other text they are set in the first line.
 fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphStyle {
     let style = &paragraph.style;
-    let hang = paragraph
-        .hang
-        .filter(|h| paragraph.shaped.level % 2 == 0 && h.end <= paragraph.shaped.text().len());
+    let hang = paragraph.hang.filter(|h| {
+        paragraph.shaped.level.is_multiple_of(2) && h.end <= paragraph.shaped.text().len()
+    });
     let value = |name: &str| style.value(props, builtin(props, name));
     let align = match value("align") {
         Some(Value::Keyword(k)) if k.as_str() == "center" => Align::Center,

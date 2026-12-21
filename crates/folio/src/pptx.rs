@@ -6604,6 +6604,32 @@ mod samples {
     }
 }
 
+/// Replaces the no-break space that ends a paragraph's hanging markers,
+/// the last in its first `end` bytes, with a tab (SPEC §4.5).
+fn tab_after_marker(runs: &mut [DeckRun], end: usize) {
+    let mut seen = 0;
+    let mut last = None;
+    for (i, run) in runs.iter().enumerate() {
+        for (at, c) in run.text.char_indices() {
+            if seen + at >= end {
+                break;
+            }
+            if c == folio_core::resolve::NBSP {
+                last = Some((i, at));
+            }
+        }
+        seen += run.text.len();
+        if seen >= end {
+            break;
+        }
+    }
+    if let Some((i, at)) = last {
+        runs[i]
+            .text
+            .replace_range(at..at + folio_core::resolve::NBSP.len_utf8(), "\t");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6685,31 +6711,5 @@ mod tests {
             .unwrap();
         let (_, exports) = deck(&world);
         assert_eq!(exports, 1);
-    }
-}
-
-/// Replaces the no-break space that ends a paragraph's hanging markers,
-/// the last in its first `end` bytes, with a tab (SPEC §4.5).
-fn tab_after_marker(runs: &mut [DeckRun], end: usize) {
-    let mut seen = 0;
-    let mut last = None;
-    for (i, run) in runs.iter().enumerate() {
-        for (at, c) in run.text.char_indices() {
-            if seen + at >= end {
-                break;
-            }
-            if c == folio_core::resolve::NBSP {
-                last = Some((i, at));
-            }
-        }
-        seen += run.text.len();
-        if seen >= end {
-            break;
-        }
-    }
-    if let Some((i, at)) = last {
-        runs[i]
-            .text
-            .replace_range(at..at + folio_core::resolve::NBSP.len_utf8(), "\t");
     }
 }
