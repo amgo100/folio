@@ -227,6 +227,39 @@ pub struct MathOutput {
     /// and for text a dynamic element shows (SPEC §10.5); it stays a
     /// formula where this is `None`.
     pub plain: Option<EcoVec<TextPiece>>,
+    /// Other forms of the answer, each shown where a keyword property of
+    /// the component has another value at the formula: the solidus form
+    /// of a unit where `units.unit-form` is `solidus` (D-1647-1). A call is
+    /// answered before styles are known, so it answers every form at once
+    /// and the core shows the one its formula's style chooses; the answer
+    /// itself is the form of the property's initial value.
+    pub forms: EcoVec<MathForm>,
+}
+
+/// Another form of a maths function's answer, which a formula whose
+/// `property` (a keyword property the component declares) has the keyword
+/// `value` shows instead of the answer ([`MathOutput::forms`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct MathForm {
+    /// The property, in the component's namespace: `unit-form`.
+    pub property: Name,
+    /// The keyword that shows this form: `solidus`.
+    pub value: Name,
+    /// The form: its nodes, speech and plain text. It has no forms of its
+    /// own.
+    pub output: MathOutput,
+}
+
+impl MathForm {
+    /// The form `output`, shown where `property` is `value`.
+    pub fn new(property: Name, value: Name, output: MathOutput) -> Self {
+        Self {
+            property,
+            value,
+            output,
+        }
+    }
 }
 
 impl MathOutput {
@@ -236,7 +269,15 @@ impl MathOutput {
             nodes: nodes.into_iter().collect(),
             speech: None,
             plain: None,
+            forms: EcoVec::new(),
         }
+    }
+
+    /// The answer, with another form shown where the component's keyword
+    /// property `property` is `value` ([`MathOutput::forms`]).
+    pub fn with_form(mut self, property: Name, value: Name, output: MathOutput) -> Self {
+        self.forms.push(MathForm::new(property, value, output));
+        self
     }
 
     /// The answer, written so as plain text.
@@ -355,6 +396,14 @@ pub enum MathNode {
         /// The denominator.
         den: EcoVec<MathNode>,
     },
+    /// A linear fraction, set on the line with a solidus between its
+    /// parts: `m/s²` (D-1647-1).
+    Slash {
+        /// What stands before the solidus.
+        num: EcoVec<MathNode>,
+        /// What stands after it.
+        den: EcoVec<MathNode>,
+    },
     /// A base with scripts: `10^23`, a nuclide's `""_6^14 C`.
     Attach {
         /// The base.
@@ -430,7 +479,7 @@ impl MathNode {
             | Self::Operator(_)
             | Self::Space(_)
             | Self::Arg(_) => vec![],
-            Self::Frac { num, den } => vec![num, den],
+            Self::Frac { num, den } | Self::Slash { num, den } => vec![num, den],
             Self::Attach {
                 base,
                 sub,
@@ -595,9 +644,24 @@ pub fn check_output(decl: &MathFunctionDecl, output: &MathOutput) -> Vec<EcoStri
             _ => {}
         }
     }
+    if output.forms.len() > MAX_MATH_FORMS {
+        problems.push(eco_format!(
+            "{} forms, more than the {MAX_MATH_FORMS} an answer may have",
+            output.forms.len()
+        ));
+    }
+    for form in &output.forms {
+        if !form.output.forms.is_empty() {
+            problems.push("a form that has forms of its own".into());
+        }
+        problems.extend(check_output(decl, &form.output));
+    }
     problems.dedup();
     problems
 }
+
+/// The most forms an answer may have ([`MathOutput::forms`]).
+pub const MAX_MATH_FORMS: usize = 8;
 
 fn check_row(
     decl: &MathFunctionDecl,

@@ -1428,7 +1428,12 @@ impl<'s> Parser<'s> {
             Cmd::Frac => {
                 let num = self.arg(range.clone(), "numerator")?;
                 let den = self.arg(range, "denominator")?;
-                items.push(Node::Frac(Arc::new(Frac { num, den, span })));
+                items.push(Node::Frac(Arc::new(Frac {
+                    num,
+                    den,
+                    linear: false,
+                    span,
+                })));
             }
             Cmd::Sqrt => {
                 let index = self.optional_arg()?;
