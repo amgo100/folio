@@ -418,11 +418,16 @@ pub(super) enum Applies {
     /// Elements, not pages.
     Elements,
     /// Blocks: elements, but not those that are always inline. The block
-    /// group but `width`, and the extent group (`extend`).
+    /// group but `width` and the box properties ([`Self::Boxes`]), and the
+    /// extent group (`extend`).
     Blocks,
     /// Blocks, images and drawings: `width` (SPEC §7.2, D-1632-1), which
     /// sizes the box of a block and the picture of an image or drawing.
     Width,
+    /// Elements, inline ones too, whose box they draw (SPEC §7.2):
+    /// `padding`, the borders, `background` and `box-decoration-break`.
+    /// Not a page's header or footer, whose box is not drawn.
+    Boxes,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
     /// The document's pages as a whole, set in the `page` rule that has no
@@ -456,6 +461,18 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
             "width" => Applies::Width,
+            // An inline element draws its box too (SPEC §7.2).
+            "background"
+            | "padding"
+            | "padding-start"
+            | "padding-end"
+            | "border"
+            | "border-top"
+            | "border-right"
+            | "border-bottom"
+            | "border-left"
+            | "border-radius"
+            | "box-decoration-break" => Applies::Boxes,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
@@ -524,7 +541,12 @@ fn kw(words: &[&str]) -> PropertyType {
 /// The type of `content`: `none`, or text and calls of the core's
 /// furniture functions and `functions`, alone or in a list.
 fn content_type(functions: &[Name]) -> PropertyType {
-    let mut names: EcoVec<Name> = EcoVec::from([n("page-number"), n("first-mark"), n("last-mark")]);
+    let mut names: EcoVec<Name> = EcoVec::from([
+        n("page-number"),
+        n("page-count"),
+        n("first-mark"),
+        n("last-mark"),
+    ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
     any_of([PropertyType::None, piece.clone(), list(piece)])
@@ -597,6 +619,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("tracking", Length, pt(0.0), Layout);
+    // D-1339-1: the case letters are set in, by the text's language; the
+    // text stays as written for search, accessibility and editing.
+    prop(
+        "text-transform",
+        kw(&["none", "uppercase", "lowercase"]),
+        word("none"),
+        Layout,
+    );
     // SPEC §5.2: raises text above the baseline, or lowers it where it is
     // negative, and makes its line as much taller: superscripts such as
     // footnote markers.
@@ -747,6 +777,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
     // page; `space-breakable: true` lets a page break divide it.
     prop("space-breakable", Bool, Value::Bool(false), Layout);
+    // SPEC §7.2: an inline element's box broken across lines (#1631):
+    // `slice` leaves the sides at a break open, as if the box were cut
+    // there; `clone` closes each part with the padding and borders of the
+    // box's sides.
+    prop(
+        "box-decoration-break",
+        kw(&["slice", "clone"]),
+        word("slice"),
+        Layout,
+    );
 
     group = GroupId::NUMBERING;
     let mut prop =
@@ -999,7 +1039,8 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // What a page's header and footer print, and a `blank` page in its
-    // body (D-77-4): text, `page-number()`, running marks and the
+    // body (D-77-4): text, `page-number()`, `page-count()` (D-1330-1),
+    // running marks and the
     // furniture functions of the components in use (SPEC §7.8), which
     // [`Properties::new`] adds.
     prop("content", content_type(&[]), Value::None, Layout);

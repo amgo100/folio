@@ -238,7 +238,8 @@ struct Graphic {
 }
 
 /// The text of a template drawing's label (SPEC §5.3, §9.3): text in
-/// quotes, or the value of one of the element's fields (`field(title)`).
+/// quotes, the value of one of the element's fields (`field(title)`), or
+/// its number or marker (`counter()`, `marker()`, D-1644-1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub enum LabelSource {
     /// Text in quotes.
@@ -246,6 +247,23 @@ pub enum LabelSource {
     /// The value of a field of the element: a content field's content, or
     /// a plain value's text.
     Field(Name),
+    /// The element's number, as `counter()` shows it.
+    Number,
+    /// The element's marker, as numbering sets it (`1.`, `(a)`).
+    Marker,
+}
+
+/// A template drawing's label as the Style stage gives it (SPEC §5.3):
+/// its text, or the element's number or marker, which Resolve gives after
+/// styling and the text stage sets (D-1644-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum LabelText {
+    /// Its text.
+    Text(EcoString),
+    /// The element's number, as `counter()` shows it.
+    Number,
+    /// The element's marker.
+    Marker,
 }
 
 /// An inline primitive.
@@ -518,6 +536,26 @@ impl Compile<'_> {
             for items in header.iter().chain(&body) {
                 text_fields(items, &mut text);
                 label_fields(items, &mut labels);
+            }
+            // The element's number in a label, as a step's disc shows it,
+            // is drawn and not read either (D-1644-1).
+            let numbered = header.iter().chain(&body).any(|items| shows_number(items));
+            let mut numbers = Vec::new();
+            for items in header.iter().chain(&body) {
+                label_numbers(items, &mut numbers);
+            }
+            for at in numbers.into_iter().filter(|_| !numbered) {
+                self.report(
+                    Diagnostic::warning(
+                        at,
+                        "this label shows the element's number, which is drawn but not read: a \
+                         template's drawing is decoration",
+                    )
+                    .with_code(UNREAD_LABEL)
+                    .with_hint(
+                        "show it as text too, with `counter()`, so that a screen reader reads it",
+                    ),
+                );
             }
             for (field, at) in labels {
                 if !text.contains(&field) {
@@ -933,6 +971,7 @@ impl Compile<'_> {
                     length: eval::Length {
                         abs: a.length.abs * -1.0,
                         em: -a.length.em,
+                        rem: -a.length.rem,
                     },
                 })
             }
@@ -951,6 +990,7 @@ impl Compile<'_> {
                     length: eval::Length {
                         abs: a.length.abs + b.length.abs * sign,
                         em: a.length.em + b.length.em * sign,
+                        rem: a.length.rem + b.length.rem * sign,
                     },
                 })
             }
@@ -1585,9 +1625,54 @@ impl Compile<'_> {
         true
     }
 
-    /// A label's text: text in quotes, or `field(name)`, a field of the
-    /// element.
+    /// A label's text: text in quotes, `field(name)`, a field of the
+    /// element, or `counter()` and `marker()`, its number and marker
+    /// (D-1644-1). `counter` may name the element's own counter, which is
+    /// the element's name: `counter(step)` in `step`'s template.
     fn label_source(&self, expr: ast::Expr<'_>) -> Option<LabelSource> {
+        if let ast::Expr::FuncCall(call) = expr
+            && let ast::Expr::Ident(callee) = call.callee()
+            && matches!(callee.get().as_str(), "counter" | "marker")
+        {
+            let args: Vec<_> = call.args().items().collect();
+            let marker = callee.get().as_str() == "marker";
+            match args[..] {
+                [] => {}
+                [ast::Arg::Pos(name)] if !marker => {
+                    let own = self.schema.map(|s| s.name.as_str());
+                    let named = match name {
+                        ast::Expr::Ident(i) => Some(i.get().clone()),
+                        _ => None,
+                    };
+                    if named.is_none() || named.as_deref() != own {
+                        self.error(
+                            name.span(),
+                            "a label shows the element's own number",
+                            Some(match own {
+                                Some(own) => format!("write `counter()` or `counter({own})`"),
+                                None => "write `counter()`".into(),
+                            })
+                            .as_deref(),
+                        );
+                        return None;
+                    }
+                }
+                _ => {
+                    let message = if marker {
+                        "`marker` takes no arguments"
+                    } else {
+                        "`counter` takes no arguments, or the element's own name"
+                    };
+                    self.arity(call.span(), message);
+                    return None;
+                }
+            }
+            return Some(if marker {
+                LabelSource::Marker
+            } else {
+                LabelSource::Number
+            });
+        }
         if let ast::Expr::FuncCall(call) = expr
             && matches!(call.callee(), ast::Expr::Ident(i) if i.get() == "field")
         {
@@ -1607,7 +1692,8 @@ impl Compile<'_> {
             _ => {
                 self.error(
                     expr.span(),
-                    "a label's text is text in quotes or a field, `field(title)`",
+                    "a label's text is text in quotes, a field, `field(title)`, or the \
+                     element's number, `counter()` or `marker()`",
                     None,
                 );
                 None
@@ -1930,6 +2016,9 @@ impl Compile<'_> {
     /// Reports a diagnostic, naming the component and the place when the
     /// template is a component's: its values know which (#777).
     fn report(&self, diagnostic: Diagnostic) {
+        if self.values.quiet {
+            return;
+        }
         let diagnostic = match &self.values.sheet {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -2195,6 +2284,44 @@ fn label_fields(items: &[Item], out: &mut Vec<(Name, Span)>) {
     }
 }
 
+/// Whether items show the element's number as text, `counter()`, under
+/// any condition.
+fn shows_number(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Counter => true,
+        Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => shows_number(inner),
+        Item::Layout(_, cells, _, _) => cells.iter().any(|c| shows_number(c)),
+        Item::If(_, then, otherwise) => shows_number(then) || shows_number(otherwise),
+        _ => false,
+    })
+}
+
+/// The primitives whose labels show the element's number or marker.
+fn label_numbers(items: &[Item], out: &mut Vec<Span>) {
+    fn graphic(g: &Graphic, out: &mut Vec<Span>) {
+        if matches!(g.label, Some(LabelSource::Number | LabelSource::Marker)) {
+            out.push(g.span);
+        }
+        for child in &g.children {
+            graphic(child, out);
+        }
+    }
+    for item in items {
+        match item {
+            Item::Graphic(g) => graphic(g, out),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                label_numbers(inner, out)
+            }
+            Item::Layout(_, cells, _, _) => cells.iter().for_each(|c| label_numbers(c, out)),
+            Item::If(_, then, otherwise) => {
+                label_numbers(then, out);
+                label_numbers(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Whether items draw graphic primitives, which make a template's Office
 /// class `Graphic` unless they are editable shapes (SPEC §5.3).
 fn holds_graphic(items: &[Item]) -> bool {
@@ -2451,8 +2578,9 @@ pub struct Drawn {
     /// Its label: its text, and the style of its part `label` (a `label`
     /// primitive's text is its body, in its own style). A field's value is
     /// its text: a content field's plain text, so that the label, which is
-    /// decoration, places none of its content (D-960-1).
-    pub label: Option<(EcoString, ComputedStyle)>,
+    /// decoration, places none of its content (D-960-1). The element's
+    /// number or marker is resolved after styling (D-1644-1).
+    pub label: Option<(LabelText, ComputedStyle)>,
     /// Its fields, as content's call of it would give them.
     pub fields: eval::Dict,
     /// Its computed style.
@@ -2688,15 +2816,15 @@ pub(super) fn expand<R: Restyle>(
     expansion
 }
 
-/// A backdrop's geometry with its lengths in `em` made absolute at the
-/// font size `size`.
+/// A backdrop's geometry with its lengths in `em` and `rem` made absolute
+/// at the font sizes `sizes`.
 fn absolute(
     geometry: &BoxGeometry<eval::Length>,
-    size: folio_component::Abs,
+    sizes: super::Sizes,
 ) -> BoxGeometry<folio_component::Abs> {
     let len = |l: &BoxLen<eval::Length>| BoxLen {
         ratio: l.ratio,
-        length: l.length.abs + l.length.em.at(size),
+        length: l.length.at(sizes.font, sizes.root),
     };
     let point = |(x, y): &BoxPoint<eval::Length>| (len(x), len(y));
     let points = |ps: &EcoVec<BoxPoint<eval::Length>>| ps.iter().map(point).collect();
@@ -2917,10 +3045,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Image(path, width, alt, span) => {
                 let width = width
                     .as_ref()
-                    .and_then(|w| {
-                        let size = self.font_size(&at.inline);
-                        super::value::compute(w, size).ok()
-                    })
+                    .and_then(|w| super::value::compute_sized(w, self.sizes(&at.inline)).ok())
                     .unwrap_or(folio_component::Value::Auto);
                 out.push(Piece::Image {
                     path: path.clone(),
@@ -2949,9 +3074,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
     /// drawing.
     fn drawing(&mut self, graphic: &Graphic, at: &At<R::Cx>, out: &mut EcoVec<Piece>) {
         let size = self.font_size(&at.inline);
-        let unit = graphic
-            .unit
-            .map_or(size, |length| length.abs + length.em.at(size));
+        let root = at.inline.root_size();
+        let unit = graphic.unit.map_or(size, |length| length.at(size, root));
         let joins =
             !self.seam && matches!(out.last(), Some(Piece::Drawing(last)) if last.unit == unit);
         let nth = match out.last() {
@@ -3007,15 +3131,17 @@ impl<R: Restyle> Expander<'_, '_, R> {
         // content's labels are (SPEC §9.3); a `label` primitive's text in
         // its own.
         let text = graphic.label.as_ref().and_then(|source| match source {
-            LabelSource::Text(text) => Some(text.clone()),
+            LabelSource::Text(text) => Some(LabelText::Text(text.clone())),
             LabelSource::Field(name) => match self.element.get(name)? {
                 eval::Value::None => None,
-                eval::Value::Content(content) => {
-                    Some(content.plain_text()).filter(|t| !t.trim().is_empty())
-                }
-                eval::Value::Str(s) => Some(s.clone()),
-                other => Some(other.repr()),
+                eval::Value::Content(content) => Some(content.plain_text())
+                    .filter(|t| !t.trim().is_empty())
+                    .map(LabelText::Text),
+                eval::Value::Str(s) => Some(LabelText::Text(s.clone())),
+                other => Some(LabelText::Text(other.repr())),
             },
+            LabelSource::Number => Some(LabelText::Number),
+            LabelSource::Marker => Some(LabelText::Marker),
         });
         let label = match text {
             Some(text) if graphic.name.as_str() == "label" => Some((text, style.clone())),
@@ -3094,10 +3220,10 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }
             return;
         }
-        let size = self.font_size(&style);
+        let sizes = self.sizes(&style);
         out.push(BackdropDrawn {
             name: graphic.name.clone(),
-            geometry: absolute(&graphic.geometry, size),
+            geometry: absolute(&graphic.geometry, sizes),
             classes: graphic.classes.clone(),
             style,
             nth: place,
@@ -3377,13 +3503,27 @@ impl<R: Restyle> Expander<'_, '_, R> {
             _ => folio_component::Abs::pt(11.0),
         }
     }
+
+    /// The font size of a style and its root size (D-1635-1).
+    fn sizes(&self, style: &ComputedStyle) -> super::Sizes {
+        super::Sizes {
+            font: self.font_size(style),
+            root: style.root_size(),
+        }
+    }
 }
 
 /// Whether a length can be a drawing's unit, as `#draw`'s `unit` can:
-/// positive, of at most 1000pt and 100em.
+/// positive, of at most 1000pt, 100em and 100rem.
 fn unit_fits(length: &eval::Length) -> bool {
-    let (abs, em) = (length.abs.to_pt(), length.em.get());
-    abs >= 0.0 && em >= 0.0 && (abs > 0.0 || em > 0.0) && abs <= 1000.0 && em <= 100.0
+    let (abs, em, rem) = (length.abs.to_pt(), length.em.get(), length.rem.get());
+    abs >= 0.0
+        && em >= 0.0
+        && rem >= 0.0
+        && (abs > 0.0 || em > 0.0 || rem > 0.0)
+        && abs <= 1000.0
+        && em <= 100.0
+        && rem <= 100.0
 }
 
 /// The items of a cell with its conditions decided for an element.

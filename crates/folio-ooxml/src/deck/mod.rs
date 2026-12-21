@@ -80,6 +80,9 @@ pub struct TextStyle {
     /// How far the text is raised, in thousandths of a percent of its size
     /// (`baseline`): `30000` for a superscript, as a unit's power is set.
     pub baseline: Option<i32>,
+    /// All capitals (`cap="all"`): the text as written, shown in
+    /// capitals.
+    pub caps: Option<bool>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -697,6 +700,9 @@ pub struct Deck {
     /// The drawings written as pictures where shapes were asked for, for
     /// the export report.
     pub pictures: Vec<crate::shapes::Fallback>,
+    /// What the slides format directly, or hold as fixed text, for the
+    /// export report.
+    pub direct: Vec<crate::docx::Direct>,
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
@@ -732,6 +738,10 @@ pub enum FooterPiece {
     /// Text the document gives, such as its title: never divided at a
     /// separator inside it, nor kept with the slide number (#1067).
     Field(String),
+    /// How many slides the deck has (`page-count()`, D-1330-1), as text:
+    /// PowerPoint has no field for it, so it does not follow slides added
+    /// in PowerPoint, which the export report says.
+    Count(String),
     /// The slide's number, as PowerPoint's field, which it keeps up to
     /// date. Its slide-number placeholder holds one: a footer's later
     /// numbers are left out.
@@ -762,6 +772,7 @@ impl Default for Deck {
             template: None,
             fonts: Vec::new(),
             pictures: Vec::new(),
+            direct: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
         }
@@ -858,7 +869,9 @@ impl FooterSplit {
             pieces
                 .iter()
                 .filter_map(|p| match p {
-                    FooterPiece::Text(text) => Some((text.clone(), false)),
+                    FooterPiece::Text(text) | FooterPiece::Count(text) => {
+                        Some((text.clone(), false))
+                    }
                     FooterPiece::Field(text) => Some((text.clone(), true)),
                     FooterPiece::SlideNumber => None,
                 })
@@ -949,7 +962,9 @@ fn pieces_text(pieces: &[FooterPiece]) -> String {
     pieces
         .iter()
         .filter_map(|p| match p {
-            FooterPiece::Text(text) | FooterPiece::Field(text) => Some(text.as_str()),
+            FooterPiece::Text(text) | FooterPiece::Field(text) | FooterPiece::Count(text) => {
+                Some(text.as_str())
+            }
             FooterPiece::SlideNumber => None,
         })
         .collect()
@@ -1138,6 +1153,9 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(baseline) = &baseline {
         attrs.push(("baseline", baseline));
     }
+    if let Some(caps) = style.caps {
+        attrs.push(("cap", if caps { "all" } else { "none" }));
+    }
     if style.color.is_none() && style.font.is_none() && !style.hidden {
         w.empty(name, &attrs);
         return;
@@ -1266,6 +1284,7 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        caps: (font && look.caps).then_some(true),
         hidden: look.hidden,
         ..TextStyle::default()
     };
@@ -1609,6 +1628,8 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        // Capitals only where asked for: PowerPoint's own are none.
+        caps: style.caps.filter(|c| *c),
     }
 }
 
@@ -1760,6 +1781,26 @@ impl Deck {
         let mut media = Media::new("/ppt/media");
         let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
+        if self
+            .footer
+            .iter()
+            .any(|p| matches!(p, FooterPiece::Count(_)))
+        {
+            report.direct(
+                "page-count",
+                "footer",
+                crate::report::DirectReason::FixedText,
+                None,
+            );
+        }
+        for direct in &self.direct {
+            report.direct(
+                &direct.property,
+                &direct.element,
+                direct.reason,
+                Some(direct.at),
+            );
+        }
         for fallback in &self.pictures {
             report.picture(
                 &fallback.element,
@@ -3079,6 +3120,7 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        caps: over.caps.or(base.caps),
     }
 }
 

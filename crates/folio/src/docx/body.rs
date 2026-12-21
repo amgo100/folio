@@ -929,6 +929,7 @@ impl<'a> Cx<'a> {
             },
             bold: run.bold.unwrap_or(false),
             italic: run.italic.unwrap_or(false),
+            caps: run.caps.unwrap_or(false),
             hidden: false,
         };
         let mut pieces = Vec::new();
@@ -1088,7 +1089,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     // The pieces of the segment by the source each is
                     // from, by footnote anchor and by the trailer.
                     let mut cuts: Vec<usize> = vec![range.start, range.end];
@@ -1138,7 +1139,22 @@ impl<'a> Cx<'a> {
                             }
                             continue;
                         }
-                        let mut piece: String = text[from..to]
+                        // Word sets capitals itself (`w:caps`), but has no
+                        // small letters of its own: they are written so
+                        // (D-1339-1), with
+                        // the paragraph's text deciding where words end.
+                        let lowered = *case == folio_text::Case::Lower;
+                        let written = if lowered {
+                            std::borrow::Cow::Owned(folio_text::case::transform_range(
+                                text,
+                                from..to,
+                                *case,
+                                segment.lang.as_ref(),
+                            ))
+                        } else {
+                            std::borrow::Cow::Borrowed(&text[from..to])
+                        };
+                        let mut piece: String = written
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
@@ -1174,6 +1190,20 @@ impl<'a> Cx<'a> {
                             .filter(|l| *l != Location::DETACHED)
                             .unwrap_or(paragraph.location);
                         let provenance = self.id(paragraph.span, location);
+                        if lowered {
+                            let element = self
+                                .inline
+                                .get(&location)
+                                .map(|n| n.name.clone())
+                                .or_else(|| self.enclosing.last().map(|b| b.element.to_string()))
+                                .unwrap_or_default();
+                            self.direct.push(folio_ooxml::docx::Direct {
+                                property: "text-transform".to_owned(),
+                                element,
+                                reason: DirectReason::FixedText,
+                                at: provenance,
+                            });
+                        }
                         let mut run = styles::run_format(self.props, &style.style, &self.refs);
                         // A note's anchor: Word's mark, or raised text
                         // (#110).
@@ -1227,7 +1257,10 @@ impl<'a> Cx<'a> {
         let math = &self.collected.maths[formula];
         let provenance = self.id(math.span, math.location);
         let location = math.location;
-        let run = styles::run_format(self.props, style, &self.refs);
+        let mut run = styles::run_format(self.props, style, &self.refs);
+        // Formulas and quantities are set as written (D-1339-1): `mm` in
+        // capitals would be another unit.
+        run.caps = run.caps.and(Some(false));
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
@@ -1266,7 +1299,6 @@ impl<'a> Cx<'a> {
             math.span,
             "a formula too large for Word's equations is its reading",
         );
-        let mut run = run;
         run.italic = Some(true);
         let reading = math.formula.reading(&math.settings.number).to_string();
         self.styled_run(items, reading, &run, location, context, provenance);

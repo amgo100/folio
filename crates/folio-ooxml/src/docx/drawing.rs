@@ -844,6 +844,7 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        caps: (font && look.caps).then_some(true),
         ..RunFormat::default()
     };
     for piece in &label.pieces {
