@@ -65,6 +65,8 @@ pub struct RunFormat {
     pub italic: Option<bool>,
     /// Superscript or subscript.
     pub vert: Option<VertAlign>,
+    /// All capitals (`w:caps`): the text as written, shown in capitals.
+    pub caps: Option<bool>,
 }
 
 impl RunFormat {
@@ -83,6 +85,7 @@ impl RunFormat {
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             vert: self.vert.or(base.vert),
+            caps: self.caps.or(base.caps),
         }
     }
 
@@ -109,6 +112,7 @@ impl RunFormat {
             bold: flag(self.bold, base.bold),
             italic: flag(self.italic, base.italic),
             vert: differs(&self.vert, &base.vert),
+            caps: flag(self.caps, base.caps),
         }
     }
 
@@ -133,6 +137,9 @@ impl RunFormat {
         }
         if self.vert.is_some() {
             out.push("baseline-shift");
+        }
+        if self.caps.is_some() {
+            out.push("text-transform");
         }
         out
     }
@@ -169,6 +176,9 @@ impl RunFormat {
         if let Some(italic) = self.italic {
             on_off(w, "w:i", italic);
             on_off(w, "w:iCs", italic);
+        }
+        if let Some(caps) = self.caps {
+            on_off(w, "w:caps", caps);
         }
         match self.color {
             Some(Color::Rgb(rgb)) => w.empty("w:color", &[("w:val", &rgb.hex())]),

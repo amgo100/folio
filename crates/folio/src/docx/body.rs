@@ -1018,7 +1018,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     // The pieces of the segment by the source each is
                     // from, by footnote anchor and by the trailer.
                     let mut cuts: Vec<usize> = vec![range.start, range.end];
@@ -1073,6 +1073,14 @@ impl<'a> Cx<'a> {
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
                             .collect();
+                        // Word sets capitals itself (`w:caps`), but has no
+                        // small letters of its own: they are written so
+                        // (D-1339-1).
+                        let lowered = *case == folio_text::Case::Lower;
+                        if lowered {
+                            piece =
+                                folio_text::case::transform(&piece, *case, segment.lang.as_ref());
+                        }
                         // The trailer is set flush with the end of the
                         // line, after a tab to a stop there.
                         if paragraph.trailer == Some(from) {
@@ -1104,6 +1112,20 @@ impl<'a> Cx<'a> {
                             .filter(|l| *l != Location::DETACHED)
                             .unwrap_or(paragraph.location);
                         let provenance = self.id(paragraph.span, location);
+                        if lowered {
+                            let element = self
+                                .inline
+                                .get(&location)
+                                .map(|n| n.name.clone())
+                                .or_else(|| self.enclosing.last().map(|b| b.element.to_string()))
+                                .unwrap_or_default();
+                            self.direct.push(folio_ooxml::docx::Direct {
+                                property: "text-transform".to_owned(),
+                                element,
+                                reason: DirectReason::FixedText,
+                                at: provenance,
+                            });
+                        }
                         let mut run = styles::run_format(self.props, &style.style, &self.refs);
                         // A note's anchor: Word's mark, or raised text
                         // (#110).

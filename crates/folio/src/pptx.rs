@@ -199,6 +199,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         stepped: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
+        enclosing_names: Vec::new(),
+        styled_root: &styled.root,
+        names: OnceCell::new(),
+        direct: Vec::new(),
         title_part: None,
         title_font: None,
         on_template: false,
@@ -1219,6 +1223,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 cx.stepped.iter().chain(&footer_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
+            direct: std::mem::take(&mut cx.direct),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
         },
@@ -2309,6 +2314,7 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        caps: over.caps.or(base.caps),
     }
 }
 
@@ -2336,6 +2342,9 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        caps: (style.caps.unwrap_or(false) != base.caps.unwrap_or(false))
+            .then_some(style.caps)
+            .flatten(),
     }
 }
 
@@ -2387,6 +2396,12 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         Some(Value::Length(shift)) if shift.to_pt() < 0.0 => Some(SUBSCRIPT),
         _ => None,
     };
+    // PowerPoint shows capitals itself; small letters are written so
+    // (D-1339-1).
+    let caps = match value("text-transform") {
+        Some(Value::Keyword(k)) => Some(k.as_str() == "uppercase"),
+        _ => None,
+    };
     TextStyle {
         font,
         size,
@@ -2396,6 +2411,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         hidden: false,
         spacing: None,
         baseline,
+        caps,
     }
 }
 
@@ -2641,6 +2657,15 @@ struct Cx<'a> {
     opened: HashMap<Location, [Option<Location>; 2]>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
+    /// Their elements' names, for the export report.
+    enclosing_names: Vec<String>,
+    /// The styled tree, whose elements' names the export report reads.
+    styled_root: &'a folio_core::style::StyledNode,
+    /// Each element's name by its location, made the first time the
+    /// export report needs one.
+    names: OnceCell<HashMap<Location, String>>,
+    /// What the slides hold as fixed text, for the export report.
+    direct: Vec<folio_ooxml::docx::Direct>,
     /// The part of a template that is the slide's title, which its body
     /// leaves out.
     title_part: Option<&'a TextBlock>,
@@ -3083,6 +3108,28 @@ impl<'a> Cx<'a> {
         });
     }
 
+    /// The name of the element at `location`, for the export report.
+    fn element_name(&self, location: Location) -> Option<String> {
+        fn walk(node: &folio_core::style::StyledNode, out: &mut HashMap<Location, String>) {
+            if let folio_core::style::NodeName::Element(name) = &node.name
+                && node.location != Location::DETACHED
+            {
+                out.entry(node.location).or_insert_with(|| name.to_string());
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+        self.names
+            .get_or_init(|| {
+                let mut out = HashMap::new();
+                walk(self.styled_root, &mut out);
+                out
+            })
+            .get(&location)
+            .cloned()
+    }
+
     /// The style of the element at `location` on the step being written:
     /// its style on it where a `:step` rule restyles it or what it
     /// inherits (SPEC §10.4), else `style`, as the text stage set it.
@@ -3453,7 +3500,9 @@ impl<'a> Cx<'a> {
             }
         }
         self.enclosing.push(block.location);
+        self.enclosing_names.push(block.element.to_string());
         self.block_inner(block, base, fonts, depth, body, free, lists);
+        self.enclosing_names.pop();
         self.enclosing.pop();
         self.columns = columns;
         if hides {
@@ -4629,7 +4678,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     if start >= range.end {
                         continue;
                     }
@@ -4656,11 +4705,19 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
-                        let piece: String = text[from..to]
+                        let mut piece: String = text[from..to]
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
                             .collect();
+                        // PowerPoint sets capitals itself (`cap`), but has
+                        // no small letters of its own: they are written so
+                        // (D-1339-1).
+                        let lowered = *case == folio_text::Case::Lower;
+                        if lowered {
+                            piece =
+                                folio_text::case::transform(&piece, *case, segment.lang.as_ref());
+                        }
                         if piece.is_empty() {
                             continue;
                         }
@@ -4681,6 +4738,18 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        if lowered {
+                            let element = self
+                                .element_name(location)
+                                .or_else(|| self.enclosing_names.last().cloned())
+                                .unwrap_or_default();
+                            self.direct.push(folio_ooxml::docx::Direct {
+                                property: "text-transform".to_owned(),
+                                element,
+                                reason: folio_ooxml::report::DirectReason::FixedText,
+                                at: id,
+                            });
+                        }
                         if let Some(source) = source {
                             let exact = source.within.len() == source.range.len();
                             let within = match exact {

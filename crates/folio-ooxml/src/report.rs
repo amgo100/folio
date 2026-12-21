@@ -31,6 +31,10 @@ pub enum DirectReason {
     /// style of its own (SPEC §11.2): giving it one in a stylesheet makes
     /// the formatting a style.
     NoExportName,
+    /// Office has no property for it, so the file holds the text it shows,
+    /// which does not follow edits in Office: letters in `lowercase`
+    /// (D-1339-1), a slide count (D-1330-1).
+    FixedText,
 }
 
 /// What a style of the mapping report styles.

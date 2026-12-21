@@ -80,6 +80,9 @@ pub struct TextStyle {
     /// How far the text is raised, in thousandths of a percent of its size
     /// (`baseline`): `30000` for a superscript, as a unit's power is set.
     pub baseline: Option<i32>,
+    /// All capitals (`cap="all"`): the text as written, shown in
+    /// capitals.
+    pub caps: Option<bool>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -687,6 +690,9 @@ pub struct Deck {
     /// The drawings written as pictures where shapes were asked for, for
     /// the export report.
     pub pictures: Vec<crate::shapes::Fallback>,
+    /// What the slides format directly, or hold as fixed text, for the
+    /// export report.
+    pub direct: Vec<crate::docx::Direct>,
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
@@ -752,6 +758,7 @@ impl Default for Deck {
             template: None,
             fonts: Vec::new(),
             pictures: Vec::new(),
+            direct: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
         }
@@ -1127,6 +1134,9 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     let baseline = style.baseline.map(|b| b.to_string());
     if let Some(baseline) = &baseline {
         attrs.push(("baseline", baseline));
+    }
+    if let Some(caps) = style.caps {
+        attrs.push(("cap", if caps { "all" } else { "none" }));
     }
     if style.color.is_none() && style.font.is_none() && !style.hidden {
         w.empty(name, &attrs);
@@ -1599,6 +1609,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        caps: style.caps,
     }
 }
 
@@ -1750,6 +1761,14 @@ impl Deck {
         let mut media = Media::new("/ppt/media");
         let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
+        for direct in &self.direct {
+            report.direct(
+                &direct.property,
+                &direct.element,
+                direct.reason,
+                Some(direct.at),
+            );
+        }
         for fallback in &self.pictures {
             report.picture(
                 &fallback.element,
@@ -3038,6 +3057,7 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        caps: over.caps.or(base.caps),
     }
 }
 
