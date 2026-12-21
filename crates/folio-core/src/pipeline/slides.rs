@@ -404,6 +404,31 @@ pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> E
     name
 }
 
+/// The indices in `sections` of the deck's outermost sections: those of
+/// its highest level (D-1638-2).
+pub(crate) fn outer_sections(sections: &[DeckSection]) -> Vec<usize> {
+    let top = sections.iter().map(|s| s.level).min();
+    (0..sections.len())
+        .filter(|&i| Some(sections[i].level) == top)
+        .collect()
+}
+
+/// The number, from 1, of the outermost section ([`outer_sections`]) that
+/// `slide`, the `index`th of the deck, is in; `None` for a slide before
+/// the first section.
+pub(crate) fn outer_section(
+    sections: &[DeckSection],
+    outer: &[usize],
+    index: usize,
+    slide: &Slide,
+) -> Option<usize> {
+    slide.section?;
+    outer
+        .iter()
+        .rposition(|&i| sections[i].first <= index)
+        .map(|n| n + 1)
+}
+
 /// The name of the page master of [`master_name`] whose pages are filled
 /// with the `index`th of the slide backgrounds a build's slides set
 /// (`slide-background`, SPEC §11.3).
@@ -591,7 +616,39 @@ pub(crate) fn split(
     // masters styled in it: their names, those they are made from, and
     // the scope.
     let mut scopes: Vec<Arc<crate::style::TokenScope>> = Vec::new();
-    let mut scoped: Vec<(EcoString, EcoString, Arc<crate::style::TokenScope>)> = Vec::new();
+    let mut scoped: Vec<(
+        EcoString,
+        EcoString,
+        Option<Arc<crate::style::TokenScope>>,
+        Option<usize>,
+    )> = Vec::new();
+    // Where the slides' masters draw frames and the deck has sections,
+    // each slide's frame is told its outermost section (D-1638-2).
+    let frame = crate::style::builtin_id_of("frame");
+    let framed = !plan.sections.is_empty()
+        && slide_masters(db, build).iter().any(|m| {
+            matches!(
+                m.page.get(&styled.properties, frame),
+                crate::style::Computed::Template(_)
+            )
+        });
+    let outer = outer_sections(&plan.sections);
+    let section_titles: EcoVec<EcoString> = if framed {
+        outer
+            .iter()
+            .map(|&i| {
+                let heading = elements.get(&plan.sections[i].heading);
+                let text = match heading.and_then(|h| h.field("body")) {
+                    Some(crate::eval::Value::Content(body)) => body.plain_text(),
+                    _ => EcoString::new(),
+                };
+                let words: Vec<&str> = text.split_whitespace().collect();
+                EcoString::from(words.join(" "))
+            })
+            .collect()
+    } else {
+        EcoVec::new()
+    };
     let mut odd = false;
     for (i, slide) in slides.iter_mut().enumerate() {
         let layout = match &slide.layout {
@@ -635,16 +692,29 @@ pub(crate) fn split(
             None => masters.push(name),
         }
         // A slide that sets tokens has its furniture styled in them
-        // (D-1638-1): masters of its own, by the tokens it sets.
-        if let Some(scope) = &slide.scope {
-            let index = scopes.iter().position(|s| s == scope).unwrap_or_else(|| {
-                scopes.push(scope.clone());
-                scopes.len() - 1
-            });
+        // (D-1638-1), and a slide in a deck section its frame told the
+        // section (D-1638-2): masters of their own, by the tokens and the
+        // section.
+        let section = if framed {
+            outer_section(&plan.sections, &outer, i, slide)
+        } else {
+            None
+        };
+        if slide.scope.is_some() || framed {
             let base = masters.pop().expect("the slide's master");
-            let scoped_name = eco_format!("{base}-t{index}");
+            let mut scoped_name = base.clone();
+            if let Some(scope) = &slide.scope {
+                let index = scopes.iter().position(|s| s == scope).unwrap_or_else(|| {
+                    scopes.push(scope.clone());
+                    scopes.len() - 1
+                });
+                scoped_name.push_str(&eco_format!("-t{index}"));
+            }
+            if framed {
+                scoped_name.push_str(&eco_format!("-s{}", section.unwrap_or(0)));
+            }
             if !scoped.iter().any(|(n, ..)| *n == scoped_name) {
-                scoped.push((scoped_name.clone(), base, scope.clone()));
+                scoped.push((scoped_name.clone(), base, slide.scope.clone(), section));
             }
             masters.push(scoped_name);
         }
@@ -679,12 +749,19 @@ pub(crate) fn split(
             });
         }
     }
-    let requests: Vec<(EcoString, &MasterStyle, Arc<crate::style::TokenScope>)> = scoped
+    let requests: Vec<crate::style::ScopedMaster<'_>> = scoped
         .iter()
-        .flat_map(|(name, base, scope)| {
+        .flat_map(|(name, base, scope, section)| {
+            let section_titles = &section_titles;
             all.iter()
                 .filter(move |m| m.name.as_ref() == Some(base))
-                .map(move |m| (name.clone(), m, scope.clone()))
+                .map(move |master| crate::style::ScopedMaster {
+                    name: name.clone(),
+                    master,
+                    scope: scope.clone(),
+                    section: *section,
+                    sections: section_titles.clone(),
+                })
         })
         .collect();
     let made_scoped = crate::style::scoped_masters(db, build, styled, &requests);

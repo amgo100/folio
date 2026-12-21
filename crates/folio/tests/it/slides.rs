@@ -891,7 +891,8 @@ fn furniture_prints_the_slide_s_fields() {
 /// and the others keep the token's value.
 #[test]
 fn a_slide_s_furniture_takes_the_tokens_it_sets() {
-    let text = "#slide(class: \"solo\")[Alpha.]\n\n#slide[Beta.]\n\n#slide(class: \"solo\")[Gamma.]\n";
+    let text =
+        "#slide(class: \"solo\")[Alpha.]\n\n#slide[Beta.]\n\n#slide(class: \"solo\")[Gamma.]\n";
     let deck = world(
         "$mode: #1f5fa8;\n$mode-solo: #c03020;\nslide.solo { $mode: $mode-solo; }\n\
          page footer { content: \"Footer\"; color: $mode; }\n",

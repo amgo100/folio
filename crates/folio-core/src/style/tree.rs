@@ -997,6 +997,8 @@ impl<'a> Walker<'a> {
             expansions: HashMap::new(),
             trailers: HashMap::new(),
             frames: HashMap::new(),
+            frame_deck: (None, EcoVec::new()),
+            frame_quiet: false,
             unknown_templates: HashSet::new(),
             cell_columns: HashMap::new(),
             columns_in_order: Vec::new(),
@@ -1261,6 +1263,12 @@ struct Walker<'a> {
     trailers: HashMap<TrailerKey, Option<Arc<Template>>>,
     /// The `frame` declarations of page masters compiled.
     frames: super::frame::Compiled,
+    /// The deck section of the slide whose frame is drawn, and the deck's
+    /// sections' titles (D-1638-2): none and empty but for a slide's.
+    frame_deck: (Option<usize>, EcoVec<EcoString>),
+    /// Whether frames are compiled without reporting their errors, as for
+    /// a slide's masters made again in its tokens.
+    frame_quiet: bool,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
@@ -1930,6 +1938,9 @@ impl<'a> Walker<'a> {
             },
             first,
             left,
+            section: self.frame_deck.0,
+            sections: self.frame_deck.1.clone(),
+            scope: root.tokens().cloned(),
         };
         let key = (declaration, on);
         if !self.frames.contains_key(&key) {
@@ -1942,15 +1953,23 @@ impl<'a> Walker<'a> {
                 ),
                 None => (self.file_of(declaration.span()), None),
             };
-            // A page rule sets no tokens, so no scope is about it.
-            let values = Values::new(self.compiler.values, file).in_sheet(sheet);
+            // A page rule sets no tokens; a slide's frame is drawn in
+            // those the slide sets (D-1638-1), quietly, since its errors
+            // are reported where the master's frame is compiled.
+            let (_, on) = &key;
+            let mut values = Values::new(self.compiler.values, file)
+                .in_sheet(sheet)
+                .in_scope(on.scope.clone());
+            if self.frame_quiet {
+                values = values.quietly();
+            }
             let compiled = template::Compile {
                 db: self.db,
                 values: &values,
                 schema: None,
                 applies: true,
             }
-            .frame(declaration, on);
+            .frame(declaration, on.clone());
             self.frames.insert(key.clone(), compiled);
         }
         let compiled = self.frames[&key].clone();
@@ -3760,16 +3779,31 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
     out
 }
 
+/// A page master of a slide made again from another ([`scoped_masters`]).
+pub(crate) struct ScopedMaster<'a> {
+    /// Its name.
+    pub(crate) name: EcoString,
+    /// The master it is made from.
+    pub(crate) master: &'a MasterStyle,
+    /// The tokens the slide sets, if any.
+    pub(crate) scope: Option<Arc<TokenScope>>,
+    /// The slide's outermost deck section, from 1, and the titles of the
+    /// deck's, which its frame is told (D-1638-2).
+    pub(crate) section: Option<usize>,
+    pub(crate) sections: EcoVec<EcoString>,
+}
+
 /// The page masters `requests` name, each a copy of a master whose
 /// header, footer, frame and furniture parts are styled again in the
 /// tokens a slide sets for its subtree, under a name of its own
 /// (D-1638-1): a slide's furniture is styled in the slide's scope, so
-/// `slide.solo { $mode: $mode-solo; }` reaches its header and footer.
+/// `slide.solo { $mode: $mode-solo; }` reaches its header and footer, and
+/// its frame is told the slide's deck section (D-1638-2).
 pub(crate) fn scoped_masters(
     db: &dyn Db,
     build: Build<'_>,
     styled: &Styled,
-    requests: &[(EcoString, &MasterStyle, Arc<TokenScope>)],
+    requests: &[ScopedMaster<'_>],
 ) -> Vec<MasterStyle> {
     if requests.is_empty() {
         return Vec::new();
@@ -3781,8 +3815,14 @@ pub(crate) fn scoped_masters(
     let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
     walker.styler.set_root(Some(styled.root.style.root_size()));
     let mut out = Vec::with_capacity(requests.len());
-    for (name, master, scope) in requests {
-        let root = styled.root.style.with_scope(Some(scope.clone()));
+    walker.frame_quiet = true;
+    for request in requests {
+        let master = request.master;
+        let root = match &request.scope {
+            Some(scope) => styled.root.style.with_scope(Some(scope.clone())),
+            None => styled.root.style.clone(),
+        };
+        walker.frame_deck = (request.section, request.sections.clone());
         // A slide's pages take the default master's header and footer
         // ([`slide_masters`]).
         let (header, footer, frame, parts) = walker.master_furniture(
@@ -3795,12 +3835,12 @@ pub(crate) fn scoped_masters(
             None,
         );
         out.push(MasterStyle {
-            name: Some(name.clone()),
+            name: Some(request.name.clone()),
             header,
             footer,
             frame,
             parts,
-            ..(*master).clone()
+            ..master.clone()
         });
     }
     walker.styler.finish();

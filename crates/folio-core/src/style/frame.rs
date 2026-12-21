@@ -119,11 +119,17 @@ pub struct FrameDrawn {
 }
 
 /// The page a frame is drawn on, as a package's function sees it.
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(crate) struct FramePage {
     pub(crate) master: crate::layout::PageMaster,
     pub(crate) first: bool,
     pub(crate) left: bool,
+    /// On a slide's pages, the number of its outermost deck section, from
+    /// 1, and the titles of the deck's outermost sections (D-1638-2).
+    pub(crate) section: Option<usize>,
+    pub(crate) sections: EcoVec<EcoString>,
+    /// The tokens the slide sets, which the frame is drawn in (D-1638-1).
+    pub(crate) scope: Option<std::sync::Arc<super::TokenScope>>,
 }
 
 /// Whether `primitive` of a frame takes the argument `key`, one of those a
@@ -148,7 +154,7 @@ impl Compile<'_> {
         let mut out = EcoVec::new();
         if let Some(declaration) = declaration.cast::<ast::Declaration<'_>>() {
             for expr in declaration.values() {
-                self.frame_item(expr, page, &mut out);
+                self.frame_item(expr, page.clone(), &mut out);
             }
         }
         out
@@ -158,7 +164,7 @@ impl Compile<'_> {
         match expr {
             ast::Expr::Sequence(seq) => {
                 for item in seq.items() {
-                    self.frame_item(item, page, out);
+                    self.frame_item(item, page.clone(), out);
                 }
             }
             ast::Expr::FuncCall(call) => match call.callee() {

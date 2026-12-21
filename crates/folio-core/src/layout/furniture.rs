@@ -85,10 +85,7 @@ impl DeckSections {
         fields: &dyn Fn(folio_component::Location) -> EcoVec<(EcoString, Value)>,
     ) -> Self {
         // The outermost sections: those of the deck's highest level.
-        let top = slides.sections.iter().map(|s| s.level).min();
-        let outer: Vec<usize> = (0..slides.sections.len())
-            .filter(|&i| Some(slides.sections[i].level) == top)
-            .collect();
+        let outer = crate::pipeline::slides::outer_sections(&slides.sections);
         let titles = outer
             .iter()
             .map(|&i| titles.get(i).cloned().unwrap_or_default())
@@ -98,12 +95,8 @@ impl DeckSections {
             .iter()
             .enumerate()
             .map(|(index, slide)| {
-                let section = slide.section.and_then(|_| {
-                    outer
-                        .iter()
-                        .rposition(|&i| slides.sections[i].first <= index)
-                        .map(|n| n + 1)
-                });
+                let section =
+                    crate::pipeline::slides::outer_section(&slides.sections, &outer, index, slide);
                 DeckSlide {
                     start: slide.start,
                     section,

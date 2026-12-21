@@ -67,7 +67,10 @@ pub(crate) fn frame(
 /// its `height`, `first` (whether it is the document's first page) and
 /// `left` (whether it is a left-hand page). It is not told which page it
 /// is, so that a master's frame is the same on each of its pages
-/// (D-1637-3).
+/// (D-1637-3); on a slide's pages it is told the slide's deck section,
+/// `section`, a number from 1 or `none`, and the titles of the deck's
+/// outermost sections, `sections`, so that it can draw a deck's progress
+/// (D-1638-2).
 fn page_value(page: FramePage) -> Value {
     let mm = |length: Abs| Value::Float(Scalar::new(length.to_pt() / Abs::mm(1.0).to_pt()));
     let master = &page.master;
@@ -86,5 +89,16 @@ fn page_value(page: FramePage) -> Value {
     dict.insert("body".into(), Value::Dict(body));
     dict.insert("first".into(), Value::Bool(page.first));
     dict.insert("left".into(), Value::Bool(page.left));
+    // On a slide's pages, its deck section and the deck's (D-1638-2).
+    dict.insert(
+        "section".into(),
+        page.section.map_or(Value::None, |n| {
+            Value::Int(i64::try_from(n).unwrap_or(i64::MAX))
+        }),
+    );
+    dict.insert(
+        "sections".into(),
+        Value::Array(page.sections.iter().cloned().map(Value::Str).collect()),
+    );
     Value::Dict(dict)
 }

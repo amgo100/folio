@@ -426,3 +426,45 @@ fn an_empty_step_keeps_the_frame() {
     walk(&page.fragment, Point::zero(), &mut drawn);
     assert!(!drawn.is_empty(), "the slide's picture has its frame");
 }
+
+/// On a slide's pages, a package's frame function is told the slide's
+/// deck section and the deck's sections, so that it draws the deck's
+/// progress (D-1638-2): a mark per section, the slide's of class
+/// `current`.
+#[test]
+fn a_package_s_frame_draws_a_deck_s_progress() {
+    let lib = "#let marks(page) = {\n\
+        let out = ()\n\
+        for (i, title) in page.sections.enumerate() {\n\
+          let class = if page.section == i + 1 { \"current\" } else { \"mark\" }\n\
+          out.push((shape: circle((10 + 10 * i, 10), 2 + int(page.section == i + 1)), class: class))\n\
+        }\n\
+        out\n\
+      }";
+    let mut world = with_package(
+        lib,
+        "page { frame: scan.marks(); }\npage frame shape.current { fill: #c03020; }\n",
+    );
+    world
+        .set_source(
+            "main.fol",
+            "#slide[Opening.]\n\n= Forces\n\n#slide[One.]\n\n#slide[Two.]\n\n= Energy\n\n#slide[Three.]\n",
+        )
+        .unwrap();
+    let pages = pages(&world);
+    assert_eq!(pages.len(), 4);
+    // Before the first section: two marks, neither current. The current
+    // mark is filled as well as stroked: one box for both.
+    let widths = |page: &folio::Page| -> Vec<f64> {
+        let mut drawn = shapes(page);
+        drawn.dedup();
+        drawn
+            .iter()
+            .map(|[x0, _, x1, _]| ((x1 - x0) * 10.0).round() / 10.0)
+            .collect()
+    };
+    assert_eq!(widths(&pages[0]), [4.0, 4.0]);
+    assert_eq!(widths(&pages[1]), [6.0, 4.0]);
+    assert_eq!(widths(&pages[2]), [6.0, 4.0]);
+    assert_eq!(widths(&pages[3]), [4.0, 6.0]);
+}
