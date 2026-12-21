@@ -102,7 +102,7 @@ Values are written as in the scripting language of content:
 
 | Kind | Examples |
 | --- | --- |
-| Length | `11pt`, `20mm`, `2cm`, `1in`, `1.2em`, `0` (a zero needs no unit) |
+| Length | `11pt`, `20mm`, `2cm`, `1in`, `1.2em`, `1.5rem`, `0` (a zero needs no unit) |
 | Ratio | `60%` |
 | Colour | `rgb("1f5fa8")`, `#1f5fa8` |
 | String | `"Source Serif 4"`, `"1."` |
@@ -114,6 +114,7 @@ Values are written as in the scripting language of content:
 - Colour names such as `red` are keywords, not colours, so `color: red;` is an error.
 - A property that takes a list takes a single item as a list of one.
 - A length in `em` is relative to the element's font size. For `font-size` it is relative to the parent's font size, so `font-size: 1.2em` makes text 20% larger than its surroundings.
+- A length in `rem` is relative to the document's font size, the font size of `doc`, wherever it is written: `padding: 0.6rem` gives a box in small print the same padding as one in body text, and `page { margin-top: 3rem; }` sets the margin from the body size too. On slides it is the font size of the slide master's body text. Use `em` for what should grow with the text it belongs to (the space after a heading, a list's indent) and `rem` for what should be the same throughout a document (paddings, rules, tabs, answer lines), so that a large-print copy changes only `doc { font-size: .. }`. `em` and `rem` add up: `1rem + 0.5em`. In `doc`'s own `font-size`, `rem` is the initial font size, 11pt.
 - A value that does not fit its property is an error at the declaration, and the declaration is ignored. So is an unknown property:
 
 ```
@@ -148,6 +149,24 @@ figure > caption { font-size: $body-size * 0.9; }
 - A token defined twice takes the definition from the higher [origin](#the-cascade), and the later one among those. A variant's stylesheet can therefore redefine a project token for that variant.
 - In content, outside a `#rule`, a token is written `tok.accent`, because `$` starts maths there: `#styled(color: tok.accent)[..]`. See [local overrides](#local-overrides).
 - An unknown token is an error at the declaration that uses it. In a rule that only applies to one variant or target, a token only that variant or target defines is fine.
+
+
+### Tokens for part of a document
+
+A rule can set a token for what it matches and everything inside it, as CSS custom properties do:
+
+```
+$mode-listen: #2060c0;
+$mode-solo: #c03020;
+$mode: $mode-listen;
+$mode-ink: $mode;
+
+slide.solo { $mode: $mode-solo; }
+heading { color: $mode; }
+strong { color: $mode-ink; }
+```
+
+Every heading on a `solo` slide takes the solo colour, and so does its strong text, through `$mode-ink`, which is defined from `$mode`. Render templates and trailers that use the token draw with the slide's value too. Define the token at the top level as well: that is its value everywhere else. Only a rule on elements can set a token, not a page rule, a `:step` rule or a render template. Word and PowerPoint keep the top-level value in their theme.
 
 ## The cascade
 
@@ -233,7 +252,7 @@ page:first header { content: none; }
 page footer { content: "Page " page-number(); align: center; }
 ```
 
-The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1.
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*.
 
 What Folio does not do yet, each with a warning:
 

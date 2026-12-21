@@ -351,7 +351,7 @@ fn path(out: &mut String, shape: &PathShape) {
 /// The path data of a box with rounded corners, top left first, each an
 /// elliptical arc.
 fn rounded_data(out: &mut String, r: crate::Rect, radii: [f32; 4]) {
-    let [tl, tr, br, bl] = radii.map(|k| k.clamp(0.0, r.width.min(r.height) / 2.0));
+    let [tl, tr, br, bl] = crate::image::fit_radii(r.width, r.height, radii);
     let (x, y, w, h) = (r.x, r.y, r.width, r.height);
     let _ = write!(out, "M{} {}H{}", num(x + tl), num(y), num(x + w - tr));
     let _ = write!(

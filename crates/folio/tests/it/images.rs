@@ -291,14 +291,15 @@ fn a_file_that_is_no_image() {
     assert!(images(&world).is_empty());
 }
 
-/// `width` on an element that is not an image is not implemented yet: a
-/// warning once per element, at it. On an image it is no warning.
+/// `width` sizes a figure's box and its image alike (D-1632-1): no
+/// warning; on inline content other than an image it is one, once per
+/// element, at it.
 #[test]
 fn width_on_other_elements() {
     let world = world(
         true,
         "#figure(width: 50%)[#image(\"a.png\", alt: \"p\", width: 2cm)][C]\n\n\
-         #figure(width: 50%)[Text][D]\n",
+         #figure(width: 50%)[Text #strong(width: 50%)[bold]][D]\n",
     );
     let (_, diagnostics) = compile(&world);
     let width: Vec<&Diagnostic> = diagnostics
@@ -306,7 +307,7 @@ fn width_on_other_elements() {
         .filter(|d| d.message.contains("`width`"))
         .collect();
     assert_eq!(width.len(), 1, "{diagnostics:#?}");
-    assert!(width[0].message.contains("for `figure`"), "{width:#?}");
+    assert!(width[0].message.contains("size `strong`"), "{width:#?}");
 }
 
 /// Text in an SVG image is drawn, in the project's fonts (#293).

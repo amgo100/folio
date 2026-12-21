@@ -46,9 +46,36 @@ pub enum Declared {
     List(EcoVec<Declared>),
 }
 
-/// Computes a declared value for an element with a font size: lengths
-/// become absolute, and the result is plain data.
+/// The font sizes relative lengths are computed at: the element's, which
+/// `em` is, and the root's, which `rem` is (SPEC §4.4, D-1635-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Sizes {
+    /// The element's font size.
+    pub font: Abs,
+    /// The root font size.
+    pub root: Abs,
+}
+
+impl Sizes {
+    /// The sizes of a root, whose font size is the root size too.
+    pub fn root(size: Abs) -> Self {
+        Self {
+            font: size,
+            root: size,
+        }
+    }
+}
+
+/// Computes a declared value for an element with a font size, which is
+/// the root size too: lengths become absolute, and the result is plain
+/// data. [`compute_sized`] takes the root size apart.
 pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
+    compute_sized(value, Sizes::root(font_size))
+}
+
+/// Computes a declared value for an element at its font sizes: lengths
+/// become absolute, and the result is plain data.
+pub fn compute_sized(value: &Declared, sizes: Sizes) -> Result<Value, EcoString> {
     Ok(match value {
         // A value nested deeper than any property reads is refused before
         // it is walked: content's values share their parts, so `a = (a,
@@ -60,18 +87,18 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
                  {MAX_NESTING} deep"
             ));
         }
-        Declared::Value(value) => plain(value, font_size)?,
+        Declared::Value(value) => plain(value, sizes)?,
         Declared::Keyword(word) => Value::Keyword(word.clone()),
         Declared::Call(name, args) => Value::Call(
             name.clone(),
             args.iter()
-                .map(|a| compute(a, font_size))
+                .map(|a| compute_sized(a, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         Declared::List(items) => Value::Array(
             items
                 .iter()
-                .map(|a| compute(a, font_size))
+                .map(|a| compute_sized(a, sizes))
                 .collect::<Result<_, _>>()?,
         ),
     })
@@ -84,7 +111,7 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
 const MAX_NESTING: u32 = 3;
 
 /// A value of the evaluator as plain data.
-fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
+fn plain(value: &eval::Value, sizes: Sizes) -> Result<Value, EcoString> {
     use eval::Value as V;
     Ok(match value {
         V::None => Value::None,
@@ -95,7 +122,9 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         // Added as floats, so that a sum that is not a number (`inf - inf`)
         // is not first made zero, as a length makes it.
         V::Length(length) => Value::Length(Abs::pt(bounded(finite(
-            length.abs.to_pt() + length.em.get() * font_size.to_pt(),
+            length.abs.to_pt()
+                + length.em.get() * sizes.font.to_pt()
+                + length.rem.get() * sizes.root.to_pt(),
             "length",
         )?)?)),
         V::Angle(angle) => Value::Angle(Scalar::new(finite(angle.0.get(), "angle")?)),
@@ -107,7 +136,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         V::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|v| plain(v, font_size))
+                .map(|v| plain(v, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         V::Dict(dict) => {
@@ -118,7 +147,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
                         "the key {key:?} is not a name, so it cannot be part of a property value"
                     ));
                 };
-                pairs.push((name, plain(v, font_size)?));
+                pairs.push((name, plain(v, sizes)?));
             }
             Value::Dict(pairs)
         }
@@ -127,7 +156,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         V::Call(name, args) => Value::Call(
             name.clone(),
             args.iter()
-                .map(|v| plain(v, font_size))
+                .map(|v| plain(v, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         // Resolved only as a whole value or an item of a list (SPEC §5.4).
@@ -334,12 +363,23 @@ pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
-/// The sign of a length wherever it applies: its absolute and em parts
-/// apart, since an em is the size of the element's font, which differs
-/// between elements. `None` for a value that is not a length.
+/// The sign of a length wherever it applies: its absolute and relative
+/// parts apart, since an em is the size of the element's font and a rem
+/// the root's, which differ between elements. The relative part is the
+/// lower of `em` and `rem` where one is negative, else the higher, so that
+/// it is negative where either is and zero only where both are. `None` for
+/// a value that is not a length.
 fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
     match declared {
-        Declared::Value(eval::Value::Length(l)) => Some((l.abs.to_pt(), l.em.get())),
+        Declared::Value(eval::Value::Length(l)) => {
+            let (em, rem) = (l.em.get(), l.rem.get());
+            let relative = if em < 0.0 || rem < 0.0 {
+                em.min(rem)
+            } else {
+                em.max(rem)
+            };
+            Some((l.abs.to_pt(), relative))
+        }
         _ => match computed {
             Value::Length(l) => Some((l.to_pt(), 0.0)),
             _ => None,
@@ -857,6 +897,17 @@ pub(super) struct TokenDef {
     pub(super) origin: Origin,
 }
 
+/// The tokens that the rules an element matches set for its subtree, by
+/// name, with their values there (SPEC §5.1, D-1636-1): `slide.solo {
+/// $mode: $mode-solo; }`. Each value is kept with the stylesheet of the
+/// definition it sets, as the setting rule's stylesheet resolves the name:
+/// a component's default sheet that defines a token of the same name for
+/// itself keeps its own (D-385-1).
+pub type TokenScope = std::collections::BTreeMap<EcoString, (ProjectPath, Declared)>;
+
+/// The token names a definition uses, directly or through others.
+type Reach = std::sync::Arc<std::collections::BTreeSet<EcoString>>;
+
 /// The tokens of a build, evaluated when first used.
 pub(super) struct Tokens {
     /// The definition of each name that wins in the build's own
@@ -877,6 +928,10 @@ pub(super) struct Tokens {
     /// The definitions in terms of themselves, by stylesheet and name,
     /// sorted ([`Self::cycles`]).
     cyclic: Vec<(ProjectPath, EcoString)>,
+    /// The names each definition uses, directly or through the definitions
+    /// it uses, by stylesheet and name, found when first asked
+    /// ([`Self::reach`]).
+    reached: RefCell<HashMap<(ProjectPath, EcoString), Reach>>,
 }
 
 impl Tokens {
@@ -900,6 +955,7 @@ impl Tokens {
             values: RefCell::default(),
             active: RefCell::default(),
             cyclic: Vec::new(),
+            reached: RefCell::default(),
         };
         // A token in a cycle has no value: [`Self::report_cycles`] reports
         // it where it is defined, so a use of it says nothing more. Most
@@ -981,6 +1037,78 @@ impl Tokens {
         out
     }
 
+    /// Whether a stylesheet in which `cx` evaluates values sees a
+    /// definition of `name`.
+    pub(super) fn defines(&self, cx: &Values<'_>, name: &str) -> bool {
+        self.definition(cx, name).is_some()
+    }
+
+    /// The stylesheet of the definition a name stands for in `cx`'s file.
+    pub(super) fn definition(&self, cx: &Values<'_>, name: &str) -> Option<ProjectPath> {
+        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
+        self.resolve(scope, name).map(|def| def.file.clone())
+    }
+
+    /// The token names a value written in `file` uses, directly or through
+    /// the definitions it names, each resolved as that file sees it: what
+    /// a token that a rule sets for a subtree changes there (D-1636-1).
+    pub(super) fn uses_in(
+        &self,
+        cx: &Values<'_>,
+        node: &SyntaxNode,
+        file: &ProjectPath,
+    ) -> std::collections::BTreeSet<EcoString> {
+        let mut out = std::collections::BTreeSet::new();
+        let scope = self.is_component_sheet(cx, file).then_some(file);
+        for name in token_names(node) {
+            if let Some(def) = self.resolve(scope, &name) {
+                out.extend(self.reach(cx, def, &name).iter().cloned());
+            }
+            out.insert(name);
+        }
+        out
+    }
+
+    /// The names a definition uses, directly or through the definitions
+    /// it uses (its own among them where it is in a cycle).
+    fn reach(
+        &self,
+        cx: &Values<'_>,
+        def: &TokenDef,
+        name: &str,
+    ) -> std::sync::Arc<std::collections::BTreeSet<EcoString>> {
+        let key = (def.file.clone(), EcoString::from(name));
+        if let Some(found) = self.reached.borrow().get(&key) {
+            return found.clone();
+        }
+        let mut out = std::collections::BTreeSet::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![(def.clone(), key.clone())];
+        while let Some((def, key)) = stack.pop() {
+            if !seen.insert(key) {
+                continue;
+            }
+            let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
+            let scope = scope.filter(|file| self.is_component_sheet(cx, file));
+            for value in def
+                .node
+                .cast::<ast::TokenDecl<'_>>()
+                .into_iter()
+                .flat_map(|decl| decl.values())
+            {
+                for used in token_names(value.to_untyped()) {
+                    if let Some(next) = self.resolve(scope, &used) {
+                        stack.push((next.clone(), (next.file.clone(), used.clone())));
+                    }
+                    out.insert(used);
+                }
+            }
+        }
+        let out = std::sync::Arc::new(out);
+        self.reached.borrow_mut().insert(key, out.clone());
+        out
+    }
+
     /// Reports each token defined in terms of itself where it is defined,
     /// whether or not a rule uses it (SPEC §5.1, #591).
     pub(super) fn report_cycles(&self, db: &dyn Db) {
@@ -1008,8 +1136,16 @@ impl Tokens {
     /// [`Self::get`], with an unknown token named as `prefix` writes it:
     /// `$` in a stylesheet, `tok.` in content (SPEC §5.4).
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
+        // A token a rule sets for the element's subtree (D-1636-1), where
+        // the name here stands for the definition it sets.
         let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
-        let Some(def) = self.resolve(scope, name) else {
+        let def = self.resolve(scope, name);
+        if let Some((file, value)) = cx.scope.as_ref().and_then(|scope| scope.get(name))
+            && def.is_some_and(|def| def.file == *file)
+        {
+            return Ok(value.clone());
+        }
+        let Some(def) = def else {
             // A rule that does not apply leaves the value out quietly: the
             // token may be defined where the rule applies.
             if !cx.applies {
@@ -1027,6 +1163,33 @@ impl Tokens {
             return Err(error.into());
         };
         let key = (def.file.clone(), EcoString::from(name));
+        // A definition that uses a token the element's subtree sets is
+        // evaluated again there, quietly: its errors are the definition's,
+        // reported where it is evaluated for the whole build.
+        let scoped = cx.scope.as_ref().filter(|scope| {
+            let reach = self.reach(cx, def, name);
+            scope.keys().any(|set| reach.contains(set))
+        });
+        if let Some(scope) = scoped {
+            if self.active.borrow().contains(&key) {
+                return Err(Fail::Reported);
+            }
+            let decl = def
+                .node
+                .cast::<ast::TokenDecl<'_>>()
+                .expect("a token definition");
+            let inner = Values {
+                file: def.file.clone(),
+                applies: true,
+                sheet: cx.sheet_of(&def.file),
+                scope: Some(scope.clone()),
+                ..cx.clone()
+            };
+            self.active.borrow_mut().push(key);
+            let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
+            self.active.borrow_mut().pop();
+            return result.map_err(|_| Fail::Reported);
+        }
         if let Some(value) = self.values.borrow().get(&key) {
             return value.clone().ok_or(Fail::Reported);
         }
@@ -1051,6 +1214,8 @@ impl Tokens {
             applies: true,
             // The definition's errors name the sheet it is in.
             sheet: cx.sheet_of(&def.file),
+            scope: None,
+            quiet: false,
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
@@ -1104,6 +1269,21 @@ impl Tokens {
             _ => Some(def),
         }
     }
+}
+
+/// The token names a syntax node writes, in order.
+fn token_names(node: &SyntaxNode) -> Vec<EcoString> {
+    fn walk(node: &SyntaxNode, out: &mut Vec<EcoString>) {
+        if let Some(token) = node.cast::<ast::TokenName<'_>>() {
+            out.push(token.get().into());
+        }
+        for child in node.children() {
+            walk(child, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, &mut out);
+    out
 }
 
 /// The name among `names` closest to `name`, if one is close.
@@ -1160,6 +1340,13 @@ pub(super) struct Values<'a> {
     /// stylesheet or one of its render templates, which what is reported
     /// about them names (#386, #777).
     pub(super) sheet: Option<crate::component::ComponentText>,
+    /// The tokens the element's subtree sets, where the values are
+    /// evaluated for one element (D-1636-1).
+    pub(super) scope: Option<std::sync::Arc<TokenScope>>,
+    /// Whether errors go unreported: values evaluated again at an element
+    /// whose subtree sets tokens, whose errors their evaluation for the
+    /// whole build reports (D-1636-1).
+    pub(super) quiet: bool,
 }
 
 impl<'a> Values<'a> {
@@ -1171,7 +1358,35 @@ impl<'a> Values<'a> {
             file,
             applies: true,
             sheet: None,
+            scope: None,
+            quiet: false,
         }
+    }
+
+    /// The same, for an element in a subtree that sets tokens.
+    pub(super) fn in_scope(mut self, scope: Option<std::sync::Arc<TokenScope>>) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// The same, reporting no errors ([`Self::quiet`]).
+    pub(super) fn quietly(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    /// Evaluates a token definition's value at an element without
+    /// reporting errors, which its evaluation for the whole build reports.
+    pub(super) fn token_value_quietly(&self, decl: ast::TokenDecl<'_>) -> Option<Declared> {
+        self.items([decl.values().collect()].into(), decl.to_untyped().span())
+            .ok()
+    }
+
+    /// Evaluates a token definition's value, reporting errors, at an
+    /// element ([`Self::in_scope`]).
+    pub(super) fn token_value(&self, decl: ast::TokenDecl<'_>) -> Option<Declared> {
+        let result = self.items([decl.values().collect()].into(), decl.to_untyped().span());
+        self.report(result)
     }
 
     /// The same, for the values of a component's default stylesheet or
@@ -1184,6 +1399,9 @@ impl<'a> Values<'a> {
     /// Reports a diagnostic, naming the component and the place in its
     /// default stylesheet or template when it is about one (#386, #777).
     fn report_diagnostic(&self, diagnostic: diag::Diagnostic) {
+        if self.quiet {
+            return;
+        }
         let diagnostic = match &self.sheet {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -1735,6 +1953,33 @@ mod tests {
             compute(&em, Abs::pt(11.0)).unwrap(),
             Value::Length(Abs::pt(22.0))
         );
+        // `rem` is the root's font size, whatever the element's.
+        let mut mixed = eval::Length::rem(folio_component::Em::new(1.5));
+        mixed.em = folio_component::Em::new(1.0);
+        let mixed = Declared::Value(eval::Value::Length(mixed));
+        let sizes = Sizes {
+            font: Abs::pt(8.0),
+            root: Abs::pt(10.0),
+        };
+        assert_eq!(
+            compute_sized(&mixed, sizes).unwrap(),
+            Value::Length(Abs::pt(23.0))
+        );
+    }
+
+    /// A `rem` part counts in the sign checks as an `em` part does: a font
+    /// size of `1rem - 1em` may be negative, so it is refused.
+    #[test]
+    fn rem_lengths_are_checked_for_sign() {
+        let range = |declared: &Declared| {
+            let computed = check(declared, &PropertyType::Length, false).unwrap();
+            out_of_range("font-size", declared, &computed, false)
+        };
+        let mut length = eval::Length::rem(folio_component::Em::new(1.0));
+        length.em = folio_component::Em::new(-1.0);
+        assert!(range(&Declared::Value(eval::Value::Length(length))).is_some());
+        let rem = eval::Length::rem(folio_component::Em::new(1.2));
+        assert!(range(&Declared::Value(eval::Value::Length(rem))).is_none());
     }
 
     #[test]

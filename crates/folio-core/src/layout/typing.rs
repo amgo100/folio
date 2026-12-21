@@ -145,7 +145,8 @@ pub fn placed(pages: &Pages, lines: &super::Lines) -> HashMap<usize, usize> {
 
 /// Which paragraphs of a build's text the fast path may set again, by
 /// index: those of the document's flow whose text nothing else reads, in
-/// no block whose height its style sets (`min-height`, `rule-lines`). A
+/// no block whose height its style sets (`min-height`, `rule-lines`) or
+/// whose width its text sets (`width: fit-content`, D-1632-1). A
 /// heading's text is read by outlines and running marks, and so is the
 /// first paragraph of a block that sets a running mark (SPEC §7.8); where
 /// the document holds an outline or a list (`listed`), an element's part
@@ -184,10 +185,14 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
             value("rule-lines"),
             None | Some(folio_component::Value::None)
         );
+        // A block as wide as its widest line is as wide as its text makes
+        // it (D-1632-1): a word more or less moves its edges.
+        let fitted = matches!(value("width"),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "fit-content");
         // An element's part (a caption) is an entry's title in a list; the
         // parts a render template makes (its box, grid and cells) hold the
         // element's own content.
-        let read = read || heading || sized || listed && block.part.is_some();
+        let read = read || heading || sized || fitted || listed && block.part.is_some();
         let mut first = marks || titled;
         for child in &block.children {
             match child {
@@ -365,6 +370,22 @@ pub fn splice(
             return None;
         }
     }
+    // A box keeps its ends where the edit leaves them, and takes in what is
+    // typed inside it; an edit that one of its ends falls inside of is not
+    // typing.
+    let mut boxes = paragraph.boxes.clone();
+    for b in boxes.make_mut() {
+        let edge = |at: usize| {
+            if at >= range.end {
+                Some(moved(at))
+            } else if at > range.start {
+                None
+            } else {
+                Some(at)
+            }
+        };
+        b.range = edge(b.range.start)?..edge(b.range.end)?;
+    }
     Some(TextParagraph {
         shaped,
         style: paragraph.style.clone(),
@@ -377,6 +398,7 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
+        boxes,
     })
 }
 
@@ -567,6 +589,7 @@ fn info(
         notes: EcoVec::new(),
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
+        boxes: super::inline::boxes(paragraph, props),
     }
 }
 

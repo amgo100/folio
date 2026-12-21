@@ -177,7 +177,10 @@ fn command() -> impl Strategy<Value = Command> {
                 rect,
                 image: Image::new(Arc::from(bytes), format),
                 clip: clip.map(|(view, radii)| ImageClip { view, radii }),
-            })),
+            }))
+            // Boxed, so that the strategy's nested types stay off the stack
+            // of a debug build.
+            .boxed(),
     ]
 }
 

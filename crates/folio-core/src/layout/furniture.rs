@@ -2,8 +2,9 @@
 //! page's header is set in its top margin and its footer in its bottom
 //! margin, each as wide as the body and centred in its margin's height,
 //! and a page of the `blank` master prints its `content` in its body. The
-//! `content` of each is text and `page-number()` (D-77-4), set with the
-//! page's number, in the style of `page header`, `page footer` or the
+//! `content` of each is text, `page-number()` (D-77-4) and `page-count()`
+//! (D-1330-1), set with the page's number and the build's count of pages
+//! (furniture that prints a count is set once every page is laid out), in the style of `page header`, `page footer` or the
 //! page, as one paragraph that breaks into lines at the region's width.
 //! Furniture is drawn as an artifact: it is not part of the document's
 //! structure (§11.1).
@@ -46,13 +47,15 @@ pub(super) struct Furnisher<'a, 'f> {
 
 impl Furnisher<'_, '_> {
     /// The furniture of the page `page` shows (its number counted from 1,
-    /// and its running marks), of a master and its style, as a group in
-    /// the page's coordinates; `blank` for a page of the `blank` master
-    /// that padding adds, whose body prints the page's `content`. `None`
-    /// when the page prints nothing apart from its flow.
+    /// and its running marks), of a master and its style, in a document of
+    /// `count` pages (`None` where it is not known), as a group in the
+    /// page's coordinates; `blank` for a page of the `blank` master that
+    /// padding adds, whose body prints the page's `content`. `None` when
+    /// the page prints nothing apart from its flow.
     pub(super) fn furniture(
         &self,
         page: &PageView,
+        count: Option<usize>,
         master: &PageMaster,
         style: &MasterStyle,
         blank: bool,
@@ -69,7 +72,8 @@ impl Furnisher<'_, '_> {
             if region == Region::Body && !blank {
                 continue;
             }
-            let Some(text) = content(part_style, self.props, page, self.host, self.call) else {
+            let Some(text) = content(part_style, self.props, page, count, self.host, self.call)
+            else {
                 continue;
             };
             let Some(text) = (self.furnish)(part_style, part, &text) else {
@@ -151,7 +155,8 @@ impl Furnisher<'_, '_> {
 }
 
 /// The text of a `content` value for `page`: its strings, the page's
-/// number for each `page-number()`, the text of the running marks that
+/// number for each `page-number()`, the build's count of pages for each
+/// `page-count()`, the text of the running marks that
 /// `first-mark(..)` and `last-mark(..)` name (SPEC §7.8), and what the
 /// furniture functions of the components in use give (§3.2). `None` for
 /// `none` and for text that prints nothing.
@@ -159,6 +164,7 @@ fn content(
     style: &ComputedStyle,
     props: &Properties,
     page: &PageView,
+    count: Option<usize>,
     host: Option<&ComponentHost>,
     call: Option<&CallFurniture<'_>>,
 ) -> Option<EcoString> {
@@ -173,6 +179,11 @@ fn content(
             Value::Str(text) => out.push_str(text),
             Value::Call(name, args) => match name.as_str() {
                 "page-number" => out.push_str(&eco_format!("{}", page.number)),
+                // Where the pages are not all laid out (D-1330-1).
+                "page-count" => match count {
+                    Some(count) => out.push_str(&eco_format!("{count}")),
+                    None => out.push_str(crate::resolve::UNRESOLVED),
+                },
                 which @ ("first-mark" | "last-mark") => {
                     let Some(element) = args.first().and_then(mark_name) else {
                         continue;
@@ -216,6 +227,26 @@ fn content(
     // A separator beside a function that printed nothing is dropped.
     let out: EcoString = out.trim().into();
     (!out.is_empty()).then_some(out)
+}
+
+/// Whether pages of `styled` print how many pages the build has: a
+/// header, footer or `blank` page of one of its masters calls
+/// `page-count()` in its `content` (D-1330-1).
+pub(crate) fn counts_pages(styled: &crate::style::Styled) -> bool {
+    let props = &styled.properties;
+    let content = super::builtin(props, "content");
+    let count =
+        |value: &Value| matches!(value, Value::Call(name, _) if name.as_str() == "page-count");
+    styled.masters.iter().any(|m| {
+        [&m.header, &m.footer, &m.page].into_iter().any(|style| {
+            style
+                .value(props, content)
+                .is_some_and(|value| match value {
+                    Value::Array(items) => items.iter().any(count),
+                    single => count(single),
+                })
+        })
+    })
 }
 
 /// The element a mark function names: `section`, `heading` or a string

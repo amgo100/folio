@@ -85,6 +85,7 @@ mod flow;
 mod footnote;
 mod furniture;
 mod grid;
+mod inline;
 pub mod linebreak;
 mod master;
 mod math;
@@ -107,6 +108,7 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
+pub(crate) use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
@@ -125,8 +127,9 @@ pub use self::page::{
     handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
-    Align, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput, ParagraphLayout,
-    ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph, object_offsets,
+    Align, BoxMetrics, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
+    ParagraphLayout, ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph,
+    object_offsets,
 };
 
 /// The objects the [`Regions::object`] hook sizes, here so that the test
@@ -420,29 +423,7 @@ pub(super) fn lines_at(
     // Grids are laid out from the measures of their cells' paragraphs:
     // their images at their natural widths, or at none where their width
     // is a ratio of their lines' (SPEC §7.4).
-    let measure = |i: usize| {
-        let paragraph = &text.paragraphs[i];
-        let input = &inputs[i];
-        if !paragraph.objects.iter().any(|o| o.image.is_some()) {
-            return cache.measures(input);
-        }
-        let mut input = input.clone();
-        let mut objects: Vec<ObjectMetrics> = input.objects.iter().copied().collect();
-        objects.resize(paragraph.objects.len(), ObjectMetrics::default());
-        for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
-            if let Some(image) = &object.image {
-                *metrics = match &image.width {
-                    // Sized by their lines, as `math::image_size` reads them.
-                    Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
-                    _ => {
-                        math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics
-                    }
-                };
-            }
-        }
-        input.objects = objects.into_iter().collect();
-        cache.measures(&input)
-    };
+    let measure = |i: usize| paragraph_measures(&text.paragraphs[i], &inputs[i], cache);
     // The displays by the location of their element, each looked up once.
     let displays: HashMap<Location, usize> = text
         .maths
@@ -464,6 +445,7 @@ pub(super) fn lines_at(
         memo: Some((cache, &text.paragraphs[..], &maths)),
         containers,
         measured: HashMap::new(),
+        pictures: &text.pictures,
     };
     // Grids are sized from the content that their hidden cells measure,
     // as the variant that shows it sizes them (SPEC §6.3).
@@ -491,6 +473,7 @@ pub(super) fn lines_at(
         width,
         text.paragraphs.len(),
         &text.maths,
+        &text.pictures,
         Some(&mut measurer),
     );
     let slots: EcoVec<LineSlot> = slots.into();
@@ -549,6 +532,33 @@ pub(super) fn lines_at(
     }
 }
 
+/// The measures of a paragraph whose input to the paragraph builder is
+/// `input` (SPEC §7.4): its images at their natural widths, or at none
+/// where their width is a ratio of their lines'.
+pub(super) fn paragraph_measures(
+    paragraph: &TextParagraph,
+    input: &ParagraphInput<'_>,
+    cache: &Cache,
+) -> Measures {
+    if !paragraph.objects.iter().any(|o| o.image.is_some()) {
+        return cache.measures(input);
+    }
+    let mut input = input.clone();
+    let mut objects: Vec<ObjectMetrics> = input.objects.iter().copied().collect();
+    objects.resize(paragraph.objects.len(), ObjectMetrics::default());
+    for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
+        if let Some(image) = &object.image {
+            *metrics = match &image.width {
+                // Sized by their lines, as `math::image_size` reads them.
+                Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
+                _ => math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics,
+            };
+        }
+    }
+    input.objects = objects.into_iter().collect();
+    cache.measures(&input)
+}
+
 /// What [`lines_at`] gives.
 pub(super) struct Broken {
     /// The lines.
@@ -586,7 +596,7 @@ fn measured_content(text: &Text) -> (HashSet<usize>, HashSet<Location>) {
 
 /// `block` with each space's block holding the content it measures (SPEC
 /// §6.3): what grids are sized from. It is never drawn.
-fn with_measured(
+pub(super) fn with_measured(
     block: &TextBlock,
     spaces: &HashMap<(Location, Option<Name>), &TextBlock>,
 ) -> TextBlock {
@@ -652,6 +662,11 @@ fn input_with<'a>(
             })
             .collect(),
         objects: EcoVec::new(),
+        boxes: if paragraph.boxes.is_empty() {
+            EcoVec::new()
+        } else {
+            inline::box_metrics(&inline::boxes(paragraph, props), &paragraph.shaped)
+        },
     }
 }
 
