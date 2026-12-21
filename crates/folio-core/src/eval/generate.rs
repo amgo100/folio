@@ -75,6 +75,10 @@ pub(crate) struct DrawInputs {
     /// The families of the computed `font` of the instance first, then of
     /// each child, which text is measured in.
     pub fonts: EcoVec<EcoVec<EcoString>>,
+    /// The case letters are set in (`text-transform`, D-1339-1) and the
+    /// language whose case mappings set them, of the instance first, then
+    /// of each child, in which text is measured.
+    pub cases: EcoVec<(folio_text::Case, Option<folio_text::Lang>)>,
 }
 
 /// What [`drawing`] keys on.
@@ -241,6 +245,14 @@ impl Vm<'_> {
                         .map(|(i, _, _)| inputs.fonts.get(i + 1).unwrap_or(&no_fonts)),
                 )
                 .collect();
+        let as_written = (folio_text::Case::AsWritten, None);
+        let cases: Vec<&(folio_text::Case, Option<folio_text::Lang>)> =
+            std::iter::once(inputs.cases.first().unwrap_or(&as_written))
+                .chain(
+                    held.iter()
+                        .map(|(i, _, _)| inputs.cases.get(i + 1).unwrap_or(&as_written)),
+                )
+                .collect();
         let (graphic, fatal, failed) = {
             let mut cx = Cx {
                 vm: self,
@@ -248,6 +260,7 @@ impl Vm<'_> {
                 some: &some,
                 properties: &properties,
                 fonts: &fonts,
+                cases: &cases,
                 span,
                 samples: vec![0; children.len()],
                 fatal: None,
@@ -873,6 +886,9 @@ struct Cx<'a, 'v> {
     /// The families of the computed `font`: the instance's, then each
     /// child's.
     fonts: &'a [&'a EcoVec<EcoString>],
+    /// The case letters are set in and its language: the instance's, then
+    /// each child's.
+    cases: &'a [&'a (folio_text::Case, Option<folio_text::Lang>)],
     span: Span,
     /// The samples taken of each child's function.
     samples: Vec<usize>,
@@ -956,13 +972,14 @@ impl GraphicCx for Cx<'_, '_> {
 
     fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
         let families = self.fonts.first().copied();
-        measure(self.vm, families, text, size)
+        measure(self.vm, families, self.cases.first().copied(), text, size)
     }
 
     fn measure_for(&mut self, child: Option<usize>, text: &str, size: Abs) -> Option<Size> {
         let at = child.map_or(0, |c| c + 1);
         let families = self.fonts.get(at).or(self.fonts.first()).copied();
-        measure(self.vm, families, text, size)
+        let case = self.cases.get(at).or(self.cases.first()).copied();
+        measure(self.vm, families, case, text, size)
     }
 
     fn property(&self, child: Option<usize>, name: &str) -> Option<Plain> {
@@ -985,6 +1002,7 @@ impl GraphicCx for Cx<'_, '_> {
 fn measure(
     vm: &Vm<'_>,
     families: Option<&EcoVec<EcoString>>,
+    case: Option<&(folio_text::Case, Option<folio_text::Lang>)>,
     text: &str,
     size: Abs,
 ) -> Option<Size> {
@@ -1009,8 +1027,10 @@ fn measure(
             kind: SegmentKind::Text {
                 font: Some(shaping),
                 features: EcoVec::new(),
+                case: case.map_or(folio_text::Case::AsWritten, |(case, _)| *case),
             },
-            lang: None,
+            // The language decides only the case mappings here.
+            lang: case.and_then(|(_, lang)| lang.clone()),
             hyphenate: false,
         }]),
     };

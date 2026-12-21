@@ -158,6 +158,7 @@ mod target_mappings;
 mod templates;
 mod tex;
 mod text;
+mod text_transform;
 mod trailers;
 mod typing;
 mod undeclared;

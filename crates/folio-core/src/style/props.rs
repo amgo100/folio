@@ -613,6 +613,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("tracking", Length, pt(0.0), Layout);
+    // D-1339-1: the case letters are set in, by the text's language; the
+    // text stays as written for search, accessibility and editing.
+    prop(
+        "text-transform",
+        kw(&["none", "uppercase", "lowercase"]),
+        word("none"),
+        Layout,
+    );
     // SPEC §5.2: raises text above the baseline, or lowers it where it is
     // negative, and makes its line as much taller: superscripts such as
     // footnote markers.

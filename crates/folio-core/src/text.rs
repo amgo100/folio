@@ -778,6 +778,8 @@ struct Settings {
     lang: Lang,
     hyphenate: bool,
     features: EcoVec<Feature>,
+    /// The case letters are set in (`text-transform`, D-1339-1).
+    case: folio_text::Case,
 }
 
 struct Collector<'a> {
@@ -3004,6 +3006,7 @@ impl Collector<'_> {
                     kind: SegmentKind::Text {
                         font,
                         features: settings.features.clone(),
+                        case: settings.case,
                     },
                     lang: lang.clone(),
                     hyphenate: settings.hyphenate,
@@ -3098,10 +3101,12 @@ impl Collector<'_> {
                 }
             }
         }
+        let case = case_of(value("text-transform"));
         let settings = Settings {
             lang,
             hyphenate,
             features,
+            case,
         };
         self.settings.insert(style.clone(), settings.clone());
         settings
@@ -3606,4 +3611,13 @@ fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoStr
         eval::Value::Content(body) => find(body, unseen),
         _ => None,
     })
+}
+
+/// The case a computed `text-transform` sets letters in (D-1339-1).
+pub(crate) fn case_of(value: Option<&Value>) -> folio_text::Case {
+    match value {
+        Some(Value::Keyword(k)) if k.as_str() == "uppercase" => folio_text::Case::Upper,
+        Some(Value::Keyword(k)) if k.as_str() == "lowercase" => folio_text::Case::Lower,
+        _ => folio_text::Case::AsWritten,
+    }
 }

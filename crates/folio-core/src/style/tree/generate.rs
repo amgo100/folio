@@ -161,6 +161,7 @@ pub(super) fn apply_into(
         let mut shown = EcoVec::new();
         let mut properties = EcoVec::from([values(Some(site.node))]);
         let mut families = EcoVec::from([font_families(props, &site.node.style)]);
+        let mut cases = EcoVec::from([text_case(props, &site.node.style)]);
         for (child, _) in &children {
             let chain = chain_to(site.node, child.location);
             let own = chain
@@ -169,6 +170,9 @@ pub(super) fn apply_into(
             let node = chain.as_ref().and_then(|c| c.last().copied());
             properties.push(values(node));
             families.push(node.map_or_else(EcoVec::new, |n| font_families(props, &n.style)));
+            cases.push(node.map_or((folio_text::Case::AsWritten, None), |n| {
+                text_case(props, &n.style)
+            }));
             // Which variants that show the instance show the child.
             let mut considered = 0usize;
             let mut showing = 0usize;
@@ -208,6 +212,7 @@ pub(super) fn apply_into(
             shown,
             properties,
             fonts: families,
+            cases,
         };
         let file = file_of(db, build, site.element.span);
         let key = DrawKey::new(
@@ -540,6 +545,21 @@ fn font_families(props: &Properties, style: &ComputedStyle) -> EcoVec<EcoString>
         Some(value) => family(value).into_iter().collect(),
         None => EcoVec::new(),
     }
+}
+
+/// The case a style sets letters in (`text-transform`, D-1339-1), with the
+/// language of its case mappings where it changes them: what a generator
+/// measures text in.
+fn text_case(props: &Properties, style: &ComputedStyle) -> (folio_text::Case, Option<Lang>) {
+    let case = crate::text::case_of(style.value(props, builtin_id!("text-transform")));
+    if case == folio_text::Case::AsWritten {
+        return (case, None);
+    }
+    let lang = match style.value(props, builtin_id!("lang")) {
+        Some(folio_component::Value::Str(tag)) => Lang::new(tag),
+        _ => None,
+    };
+    (case, lang)
 }
 
 /// The locations of every element `content` holds, at any depth.
