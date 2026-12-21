@@ -1,0 +1,46 @@
+#doc(title: [Rounded corners], subject: "Year 12 physics")
+
+#element field() {
+  kind: block
+  body: blocks
+}
+
+#element example() {
+  kind: block
+  body: blocks
+  counter: within heading(level: 1)
+  ref-key: "example"
+  words: (en: "Example", pl: "Przykład")
+}
+
+= Fields
+
+#field[A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. ]
+
+#field(class: "accent")[A border on the left alone, its corners rounded where it meets the top and the bottom.]
+
+#field(class: "tag")[Key idea]
+
+#field(class: "leaf")[Two opposite corners rounded, the other two square, with a dashed border that follows them.]
+
+#example[A ball is thrown horizontally at 12 m/s from the top of a cliff 45 m high. It falls for 3.03 s, so it lands 36.4 m from the foot of the cliff.]
+
+= A table
+
+#grid(column-tracks: (auto, 1fr, 1fr))[
+  | Run | Length | Period  |
+  |-----|--------|---------|
+  | 1   | 0.20 m | 0.897 s |
+  | 2   | 0.25 m | 1.003 s |
+  | 3   | 0.30 m | 1.099 s |
+]
+
+= A field across pages
+
+#field[A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. 
+
+A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. 
+
+A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. 
+
+A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. ]

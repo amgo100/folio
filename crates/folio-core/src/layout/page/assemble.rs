@@ -9,7 +9,8 @@ use folio_component::{
 
 use super::super::flow::{KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
-use super::super::master::BlockBox;
+use super::super::master::{BlockBox, Radius};
+use super::super::math::from_bez;
 use super::super::set::set_line;
 use super::State;
 use super::floats::{Area, FloatSet, Step, walk_here};
@@ -122,6 +123,10 @@ pub(super) struct Assembler {
     /// body of a page of the main flow. Elsewhere (notes, a layout
     /// container's regions) a slice draws its backdrop whole.
     slices: Option<Vec<Slice>>,
+    /// The radii a grid cell's box takes at its grid's rounded corners
+    /// ([`super::super::flow::BandCell::outer`]), for the outermost block
+    /// opened: the cell's own.
+    outer: Option<[Radius; 4]>,
 }
 
 impl Assembler {
@@ -144,6 +149,10 @@ impl Assembler {
                 (reach.widen(block), true)
             }
             _ => (block.clone(), false),
+        };
+        let block = match self.outer {
+            Some(outer) if self.open.is_empty() => rounded_at(&block, outer),
+            _ => block,
         };
         self.open.push(OpenBox {
             block,
@@ -287,6 +296,7 @@ pub(super) fn assemble(
         lines: Vec::new(),
         all: Vec::new(),
         slices: None,
+        outer: None,
     };
 
     // The notes, set from the top of their area at the foot of the body:
@@ -711,7 +721,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             {
                 let mut sub = Assembler {
                     open: vec![OpenBox {
-                        block: block.clone(),
+                        block: rounded_at(block, outer(piece, cell)),
                         location: *location,
                         top: top + start.wait,
                         continued: true,
@@ -729,6 +739,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                     lines: Vec::new(),
                     all: Vec::new(),
                     slices: None,
+                    outer: None,
                 };
                 sub.close(top + height, !(finished && piece.ends));
                 for (pos, item) in sub.items {
@@ -764,6 +775,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             lines: Vec::new(),
             all: Vec::new(),
             slices: None,
+            outer: Some(outer(piece, cell)),
         };
         let begin = if start.state == State::START {
             Walk::Start
@@ -795,6 +807,35 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             asm.baseline(last);
         }
     }
+}
+
+/// The radii `cell`'s box takes at its grid's rounded corners on `piece`:
+/// none at the top where the piece is a header band set again on a page
+/// that continues the grid, whose box has no top corners there.
+fn outer(piece: &Piece, cell: &super::super::flow::BandCell) -> [Radius; 4] {
+    let mut outer = cell.outer;
+    if piece.repeat {
+        outer[0] = Radius::default();
+        outer[1] = Radius::default();
+    }
+    outer
+}
+
+/// `block` with at least the radii `outer` at its corners.
+fn rounded_at(block: &Arc<BlockBox>, outer: [Radius; 4]) -> Arc<BlockBox> {
+    if outer.iter().all(Radius::is_zero) {
+        return block.clone();
+    }
+    let mut radius = block.radius;
+    for (own, at) in radius.iter_mut().zip(outer) {
+        if own.is_zero() {
+            *own = at;
+        }
+    }
+    Arc::new(BlockBox {
+        radius,
+        ..(**block).clone()
+    })
 }
 
 /// Draws the rule under a grid's header rows at the foot of `piece`'s band
@@ -831,7 +872,9 @@ pub(super) fn detach(items: &mut [(Point, FragmentItem)]) {
 }
 
 /// Draws a block's background and borders into its fragment: the top
-/// border only where the block starts, the bottom one only where it ends.
+/// border only where the block starts, the bottom one only where it ends,
+/// and the corners rounded by `border-radius` that the slice has (SPEC
+/// §7.2).
 ///
 /// Its template's backdrop is drawn too where `backdrop`: fitted to this
 /// slice, as `backdrop-break: clone` draws it, or as a block that does not
@@ -844,6 +887,24 @@ pub(super) fn decorate(
     ends: bool,
     backdrop: bool,
 ) {
+    let size = fragment.size;
+    let radii = block.radii(size, starts, ends);
+    if !folio_draw::is_square(&radii) {
+        rounded(fragment, block, radii, starts, ends);
+    } else {
+        square(fragment, block, starts, ends);
+    }
+    // Its template's backdrop, fitted to this slice, behind its content
+    // (SPEC §5.3).
+    if let Some(backdrop) = block.backdrop.as_ref().filter(|_| backdrop) {
+        for (at, item) in super::super::math::backdrop(backdrop, size) {
+            fragment.push(at, item);
+        }
+    }
+}
+
+/// Draws a block's background and borders with square corners.
+fn square(fragment: &mut Fragment, block: &BlockBox, starts: bool, ends: bool) {
     let source = source_ref(block.span);
     let size = fragment.size;
     if let Some(paint) = &block.background {
@@ -886,11 +947,45 @@ pub(super) fn decorate(
             Point::new(w - half(s), h),
         );
     }
-    // Its template's backdrop, fitted to this slice, behind its content
-    // (SPEC §5.3).
-    if let Some(backdrop) = block.backdrop.as_ref().filter(|_| backdrop) {
-        for (at, item) in super::super::math::backdrop(backdrop, size) {
-            fragment.push(at, item);
-        }
+}
+
+/// Draws a block's background and borders with its corners rounded by
+/// `radii` (SPEC §7.2): the background filling the rounded border box, and
+/// the borders the slice has as lines along their middles, a side's line
+/// joined to the next round the corner between them where they are
+/// stroked alike.
+fn rounded(
+    fragment: &mut Fragment,
+    block: &BlockBox,
+    radii: folio_draw::Radii,
+    starts: bool,
+    ends: bool,
+) {
+    let source = source_ref(block.span);
+    let (w, h) = (fragment.size.width.to_pt(), fragment.size.height.to_pt());
+    if let Some(paint) = &block.background {
+        let path = from_bez(&folio_draw::rounded_rect(w, h, radii));
+        fragment.push(
+            Point::zero(),
+            FragmentItem::shape(Shape::filled(path, paint.clone()), source),
+        );
+    }
+    let b = &block.border;
+    let side = |s: &Option<Stroke>, has: bool| -> Option<Stroke> { s.clone().filter(|_| has) };
+    let strokes = [
+        side(&b.top, starts),
+        side(&b.right, true),
+        side(&b.bottom, ends),
+        side(&b.left, true),
+    ];
+    let sides = [0, 1, 2, 3].map(|i| strokes[i].as_ref().map(|s| (s.thickness.to_pt(), s)));
+    for (path, i) in folio_draw::border_paths(w, h, radii, sides) {
+        let Some(stroke) = &strokes[i] else {
+            continue;
+        };
+        fragment.push(
+            Point::zero(),
+            FragmentItem::shape(Shape::stroked(from_bez(&path), stroke.clone()), source),
+        );
     }
 }

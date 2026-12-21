@@ -76,6 +76,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `border-bottom` | As `border-top` | `auto` | no | yes |
 | `border-left` | As `border-top` | `auto` | no | yes |
 | `background` | `none`, or a colour | `none` | no | yes |
+| `border-radius` | One radius for every corner, or a list of one to four, as in CSS (from the top-left corner, clockwise): `6pt`, `6pt 0pt`; each a length or a ratio of the box's shorter side (`50%` makes a pill), none negative. The background and borders follow the rounded corners; a block broken across pages rounds only the corners each page's part has, and a table's corner cells take its corners | `0pt` | no | yes in PDF and the preview; Word and PowerPoint draw square corners for now |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
 | `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` moves the content of a layout container, such as a column set, to its next region (the next column); in the page's own flow it falls where `auto` would |
