@@ -1247,14 +1247,7 @@ impl crate::shapes::Host for DeckHost<'_, '_> {
                 paragraph.align = Some(Align::Center);
             }
         }
-        write_paragraphs(
-            w,
-            &body,
-            self.language,
-            self.log,
-            true,
-            fallback,
-        );
+        write_paragraphs(w, &body, self.language, self.log, true, fallback);
     }
 }
 

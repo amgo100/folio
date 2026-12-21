@@ -1261,6 +1261,37 @@ fn a_template_drawing_with_native_export_is_shapes() {
     assert!(native.contains(">A ball falls.<"), "{native}");
 }
 
+/// A label in the middle of its shape is the shape's own text in Word and
+/// PowerPoint, centred in it, so a disc's number is edited inside the disc
+/// (#1644); a label beside its shape stays a text box of its own.
+#[test]
+fn a_label_in_the_middle_of_its_shape_is_its_text() {
+    let template = "render example { header: row(shape(circle((0, 0), 0.75), class: \"disc\", \
+                    label: \"3\") field(title)); body: slot(); }\n\
+                    example { export-as: native; }\n";
+    let document = |style: &str| {
+        let w = world(&format!("{template}{style}"), EXAMPLE);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        assert!(
+            docx.diagnostics
+                .iter()
+                .all(|d| d.severity != Severity::Error),
+            "{:?}",
+            docx.diagnostics
+        );
+        zip_part(&docx.output.expect("a DOCX file"), "word/document.xml")
+    };
+    let inside = document("example shape label { label-side: center; font-size: 7pt; }\n");
+    // One shape, the disc, holding its number centred; no text box.
+    assert!(!inside.contains(r#"txBox="1""#), "{inside}");
+    assert!(inside.contains(r#"prst="ellipse""#), "{inside}");
+    assert!(inside.contains(r#"anchor="ctr""#), "{inside}");
+    assert!(inside.contains(r#"<w:jc w:val="center"/>"#), "{inside}");
+    let beside = document("example shape label { label-side: right; }\n");
+    assert!(beside.contains(r#"txBox="1""#), "{beside}");
+    assert!(!beside.contains(r#"anchor="ctr""#), "{beside}");
+}
+
 #[test]
 fn an_axis_styles_its_ticks_as_its_parts() {
     let text = "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))\n]\n";
