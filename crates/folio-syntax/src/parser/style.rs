@@ -686,6 +686,15 @@ fn block_of_declarations(p: &mut Parser<'_>, master: bool) {
                 }
             } else if p.at(SyntaxKind::Ident) {
                 declaration(p);
+            } else if p.at(SyntaxKind::TokenName) {
+                // A token set for the subtree of what the rule matches
+                // (SPEC §5.1, D-1636-1); a slide master sets none.
+                let m_token = p.marker();
+                token_decl(p);
+                if master {
+                    p[m_token].convert_to_error("a slide master cannot set a token");
+                    p[m_token].hint("set it in a rule on `slide` or `doc`");
+                }
             } else if !p.eat_if(SyntaxKind::Semicolon) {
                 p.unexpected();
             }
