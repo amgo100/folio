@@ -477,6 +477,7 @@ fn shape(font: &folio_text::TextFont, text: &str) -> (Vec<folio_text::Glyph>, u1
             kind: SegmentKind::Text {
                 font: Some(font.clone()),
                 features: EcoVec::new(),
+                case: folio_text::Case::AsWritten,
             },
             lang: None,
             hyphenate: false,

@@ -1009,6 +1009,7 @@ fn measure(
             kind: SegmentKind::Text {
                 font: Some(shaping),
                 features: EcoVec::new(),
+                case: folio_text::Case::AsWritten,
             },
             lang: None,
             hyphenate: false,
