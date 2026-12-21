@@ -959,6 +959,7 @@ mod tests {
                 after: None,
                 binds: false,
             }]),
+            boxes: EcoVec::new(),
         }
     }
 
@@ -1115,6 +1116,7 @@ mod tests {
                 after: None,
                 binds: false,
             }]),
+            boxes: EcoVec::new(),
         };
         let slots = [LineSlot {
             offset: Abs::zero(),

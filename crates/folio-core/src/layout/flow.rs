@@ -617,7 +617,7 @@ impl ParagraphInfo {
 
     /// What the paragraph builder reads of its boxes.
     pub(super) fn box_metrics(&self) -> EcoVec<BoxMetrics> {
-        super::inline::box_metrics(&self.boxes, self.shaped.level % 2 == 1)
+        super::inline::box_metrics(&self.boxes, &self.shaped)
     }
 
     /// The slot of line `index`, from the left of the body.

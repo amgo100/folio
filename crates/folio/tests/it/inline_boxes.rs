@@ -223,3 +223,45 @@ fn a_box_in_content_a_variant_hides_does_not_leak() {
         assert!(leaks.is_empty(), "{variant}: {leaks:#?}");
     }
 }
+
+#[test]
+fn nested_boxes_of_the_same_text_draw_the_outer_one_first() {
+    let world = world(
+        "A #pill[*bold*] word.\n",
+        "pill { background: #dde6ff; padding: 0pt 4pt; }\n\
+         strong { background: #fff27a; padding: 0pt 1pt; }\n",
+    );
+    let d = drawn(&world, "a");
+    let fills: Vec<_> = d.shapes.iter().filter(|s| s.4).collect();
+    assert_eq!(fills.len(), 2, "{:?}", d.shapes);
+    let (outer, inner) = (fills[0], fills[1]);
+    assert!(
+        (inner.0 - outer.0 - 4.0).abs() < 0.01,
+        "{outer:?} {inner:?}"
+    );
+    assert!(
+        (outer.2 - inner.2 - 4.0).abs() < 0.01,
+        "{outer:?} {inner:?}"
+    );
+    assert!((run(&d, "bold").x.to_pt() - inner.0 - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn a_box_around_a_formula_reaches_as_far_as_the_formula() {
+    let sheet = "pill { background: #dde6ff; }\n";
+    let text = drawn(&world("A #pill[x] here.\n", sheet), "a");
+    let maths = drawn(
+        &world("A #pill[$frac(frac(a, b^2), frac(c^2, d))$] here.\n", sheet),
+        "a",
+    );
+    let height = |d: &Drawn| {
+        let s = d.shapes.iter().find(|s| s.4).unwrap();
+        s.3 - s.1
+    };
+    assert!(
+        height(&maths) > height(&text) + 2.0,
+        "{} {}",
+        height(&maths),
+        height(&text)
+    );
+}

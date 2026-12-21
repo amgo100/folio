@@ -658,10 +658,7 @@ fn input_with<'a>(
         boxes: if paragraph.boxes.is_empty() {
             EcoVec::new()
         } else {
-            inline::box_metrics(
-                &inline::boxes(paragraph, props),
-                paragraph.shaped.level % 2 == 1,
-            )
+            inline::box_metrics(&inline::boxes(paragraph, props), &paragraph.shaped)
         },
     }
 }

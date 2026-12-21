@@ -3223,8 +3223,12 @@ impl Builder {
     /// boxes before those inside them, in the order of the text.
     fn boxes(&mut self) -> EcoVec<TextBox> {
         let text = self.text.as_str();
+        // An element's box is pushed as it closes, after those inside it:
+        // reversed, an outer box comes first of boxes that hold the same
+        // text, which the stable sort keeps.
         let mut boxes: Vec<TextBox> = std::mem::take(&mut self.boxes)
             .into_iter()
+            .rev()
             .filter_map(|mut b| {
                 let end = b.range.end.min(text.len());
                 let start = b.range.start.min(end);

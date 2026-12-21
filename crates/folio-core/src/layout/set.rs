@@ -9,7 +9,7 @@ use folio_component::{
     Abs, Em, FontId, Fragment, FragmentItem, Glyph, GlyphRun, Location, ObjectBox, Paint, Point,
     Size,
 };
-use folio_text::{Item, ItemKind, Paragraph, Segment};
+use folio_text::{Item, ItemKind, Paragraph, Segment, SegmentKind};
 
 use super::flow::{ParagraphInfo, em, glyphs};
 use super::inline::{self, LinePart};
@@ -215,10 +215,21 @@ pub(super) fn set_line(
         let reach = |range: Range<usize>| {
             let mut up = Abs::zero();
             let mut down = Abs::zero();
+            // Text reaches as far as its fonts, raised or lowered with it.
             for (s, m) in segments.iter().zip(&info.metrics) {
-                if s.range.start < range.end && s.range.end > range.start {
+                if s.range.start < range.end
+                    && s.range.end > range.start
+                    && !matches!(s.kind, SegmentKind::Object)
+                {
                     up = up.max(m.ascent);
                     down = down.max(m.descent);
+                }
+            }
+            // An object, such as a formula or an image, as far as it does.
+            for object in info.objects.iter().filter(|o| range.contains(&o.at)) {
+                if let Some(m) = &object.metrics {
+                    up = up.max(m.ascent + m.shift);
+                    down = down.max(m.descent - m.shift);
                 }
             }
             (up, down)

@@ -19,6 +19,7 @@ use std::ops::Range;
 use ecow::EcoVec;
 use folio_component::{Abs, FragmentItem, Paint, Path, Point, Shape, Stroke, Value};
 use folio_syntax::Span;
+use folio_text::Shaped;
 
 use super::master::{BlockBox, Sides};
 use super::paragraph::BoxMetrics;
@@ -56,8 +57,8 @@ impl InlineBox {
         )
     }
 
-    /// What the paragraph builder reads of it, in a paragraph that runs
-    /// right to left where `rtl`: its start is then its right side.
+    /// What the paragraph builder reads of it, in text that runs right to
+    /// left where `rtl`: its start is then its right side.
     pub(super) fn metrics(&self, rtl: bool) -> BoxMetrics {
         let (left, right) = self.inset();
         let (start, end) = if rtl { (right, left) } else { (left, right) };
@@ -117,9 +118,23 @@ pub(super) fn boxes(paragraph: &TextParagraph, props: &Properties) -> EcoVec<Inl
         .collect()
 }
 
-/// What the paragraph builder reads of a paragraph's boxes.
-pub(super) fn box_metrics(boxes: &[InlineBox], rtl: bool) -> EcoVec<BoxMetrics> {
-    boxes.iter().map(|b| b.metrics(rtl)).collect()
+/// What the paragraph builder reads of a paragraph's boxes, each by the
+/// direction of the text it starts with, as setting a line places its
+/// sides: its start is its right side in a run that goes right to left.
+pub(super) fn box_metrics(boxes: &[InlineBox], shaped: &Shaped) -> EcoVec<BoxMetrics> {
+    boxes
+        .iter()
+        .map(|b| {
+            let rtl = shaped
+                .items
+                .iter()
+                .find(|item| item.range.contains(&b.range.start))
+                .map_or(shaped.level, |item| item.level)
+                % 2
+                == 1;
+            b.metrics(rtl)
+        })
+        .collect()
 }
 
 /// The part of a box that one line holds, as the line is set.
