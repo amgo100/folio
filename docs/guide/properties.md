@@ -336,4 +336,4 @@ The units component writes quantities and units (see [Markup](markup.md#quantiti
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `units.unit-form` | How a unit with positive and negative powers is written: `power` (`m s⁻²`, `J kg⁻¹ K⁻¹`) or `solidus` (`m/s²`, `J/(kg K)`), several factors after the slash in parentheses. A unit with only negative powers (`s⁻¹`) keeps them | `power` | yes | yes |
+| `units.unit-form` | How a unit with negative powers is written: `power` (`m s⁻²`, `J kg⁻¹ K⁻¹`, `s⁻¹`) or `solidus` (`m/s²`, `J/(kg K)`, `1/s`), several factors after the slash in parentheses | `power` | yes | yes |

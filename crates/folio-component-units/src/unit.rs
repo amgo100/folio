@@ -164,8 +164,9 @@ impl Unit {
 
     /// The unit with a solidus (D-1647-1): its factors of positive power,
     /// then those of negative power with their powers made positive,
-    /// `m/s²`, `J/(kg K)`. `None` for a unit that has no factor of either
-    /// sign, which is written with powers in either form: `m²`, `s⁻¹`.
+    /// `m/s²`, `J/(kg K)`; a unit with only negative powers has no factor
+    /// above the line, written `1/s` (Adam's choice). `None` for a unit
+    /// with no negative power, written with powers in either form: `m²`.
     pub fn solidus(&self) -> Option<(Unit, Unit)> {
         let num: EcoVec<UnitFactor> = self
             .factors
@@ -182,7 +183,7 @@ impl Unit {
                 power: -f.power,
             })
             .collect();
-        (!num.is_empty() && !den.is_empty()).then(|| (Unit { factors: num }, Unit { factors: den }))
+        (!den.is_empty()).then(|| (Unit { factors: num }, Unit { factors: den }))
     }
 
     /// The nodes of the unit with a solidus ([`Unit::solidus`]): a linear
@@ -193,7 +194,11 @@ impl Unit {
             return false;
         };
         let mut top = Vec::new();
-        num.nodes(&mut top);
+        if num.factors.is_empty() {
+            top.push(MathNode::Number("1".into()));
+        } else {
+            num.nodes(&mut top);
+        }
         let mut bottom = Vec::new();
         let grouped = den.factors.len() > 1;
         if grouped {
@@ -216,7 +221,11 @@ impl Unit {
         let Some((num, den)) = self.solidus() else {
             return false;
         };
-        num.plain(out);
+        if num.factors.is_empty() {
+            out.push(TextPiece::Number("1".into()));
+        } else {
+            num.plain(out);
+        }
         out.push(TextPiece::text('/'));
         let grouped = den.factors.len() > 1;
         if grouped {

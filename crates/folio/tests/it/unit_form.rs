@@ -116,7 +116,7 @@ fn the_solidus_form_follows_the_stylesheet() {
     // no factor of either sign keeps its powers.
     assert_eq!(
         gcse,
-        ["2.0 m/s²", "4200 J/(kg K)", "1000 kg/m³", "50 s⁻¹", "m²"]
+        ["2.0 m/s²", "4200 J/(kg K)", "1000 kg/m³", "50 1/s", "m²"]
     );
     let compiled = folio::compile(&world, Target::Pdf, Some(&variant("gcse"))).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);

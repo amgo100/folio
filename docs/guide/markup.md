@@ -286,7 +286,7 @@ Negative powers are written as powers. To write them after a solidus, as
 GCSE papers do (*9.81 m/s²*, *J/(kg K)*), set `unit-form: solidus` in a
 stylesheet, for the whole document or one variant:
 `@variant gcse { doc { unit-form: solidus; } }`. A unit with only
-negative powers, such as *s⁻¹*, keeps them.
+negative powers has 1 above the line: *0.5 1/s*.
 
 - A unit is symbols separated by spaces, each with an optional power:
   `"kg m^2 s^-1"`. `ohm`, `deg`, `degC` and `micro` name symbols that are
