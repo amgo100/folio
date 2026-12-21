@@ -4794,7 +4794,8 @@ pub(super) fn glyphs(kind: &ItemKind) -> Option<(&EcoVec<Glyph>, u16)> {
 /// corners that the cell stands in, its radius less the grid's border and
 /// padding on the wider of the corner's two sides, so that the cell's
 /// background follows the grid's inner edge there. A ratio is of the
-/// grid's width, as the grid's height is not known before it is broken.
+/// grid's width, as the grid's height is not known before it is broken,
+/// as a broken block takes it (D-1630-1).
 fn outer_corners(grid: &BlockBox, layout: &GridLayout, place: &Place) -> [Radius; 4] {
     if grid.radius.iter().all(Radius::is_zero) {
         return [Radius::default(); 4];
@@ -4809,7 +4810,14 @@ fn outer_corners(grid: &BlockBox, layout: &GridLayout, place: &Place) -> [Radius
         ratio: Ratio::zero(),
     };
     let none = Radius::default();
-    let r = &grid.radius;
+    // The grid's radii fitted across its width, as its slices fit them;
+    // down its height each is fitted by the cell's own box.
+    let resolved = grid.radius.map(|r| r.resolve(grid.width).to_pt());
+    let fitted = folio_draw::fit_radii(grid.width.to_pt(), f64::INFINITY, resolved);
+    let r = &fitted.map(|v| Radius {
+        length: Abs::pt(v),
+        ratio: Ratio::zero(),
+    });
     [
         if top && left {
             inner(&r[0], inset.left, inset.top)

@@ -636,11 +636,21 @@ impl BlockBox {
     /// (SPEC §7.2), in points, fitted to it: only the top corners where the
     /// block `starts` in the slice and the bottom ones where it `ends`
     /// there, as CSS's `box-decoration-break: slice` rounds them.
+    /// A ratio is of the slice's shorter side where the slice is the whole
+    /// block, and of its width where the block is broken (D-1630-1).
     pub fn radii(&self, size: Size, starts: bool, ends: bool) -> folio_draw::Radii {
         if self.radius.iter().all(Radius::is_zero) {
             return [0.0; 4];
         }
-        let side = size.width.min(size.height).max(Abs::zero());
+        // A ratio is of the box's shorter side; a block broken across
+        // pages takes it of its width, the one side every slice shares, so
+        // that its corners are alike on every page (D-1630-1).
+        let side = if starts && ends {
+            size.width.min(size.height)
+        } else {
+            size.width
+        }
+        .max(Abs::zero());
         let mut r = self.radius.map(|r| r.resolve(side).to_pt());
         if !starts {
             r[0] = 0.0;
@@ -1027,9 +1037,13 @@ mod tests {
         let size = Size::new(Abs::pt(100.0), Abs::pt(20.0));
         assert_eq!(pill.radii(size, true, true), [10.0; 4]);
         // A slice continued from the page before has no top corners, and
-        // one that goes on has no bottom ones.
-        assert_eq!(pill.radii(size, false, true), [0.0, 0.0, 10.0, 10.0]);
-        assert_eq!(pill.radii(size, true, false), [10.0, 10.0, 0.0, 0.0]);
+        // one that goes on has no bottom ones. A broken block takes its
+        // ratio of its width, fitted to the slice.
+        let tall = Size::new(Abs::pt(100.0), Abs::pt(400.0));
+        assert_eq!(pill.radii(tall, false, true), [0.0, 0.0, 50.0, 50.0]);
+        assert_eq!(pill.radii(tall, true, false), [50.0, 50.0, 0.0, 0.0]);
+        let short = Size::new(Abs::pt(100.0), Abs::pt(30.0));
+        assert_eq!(pill.radii(short, true, false), [30.0, 30.0, 0.0, 0.0]);
     }
 
     #[test]
