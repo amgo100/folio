@@ -1,0 +1,19 @@
+name: Playwright
+description: >-
+  Playwright with its Chromium, at the version of the lockfile's
+  playwright-core, where `require('playwright')` finds it from any
+  directory. The browser tests are skipped without it, so its absence is an
+  error here.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        version=$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")
+        npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/playwright" "playwright@$version"
+        "$RUNNER_TEMP/playwright/node_modules/.bin/playwright" install --with-deps chromium
+        echo "NODE_PATH=$RUNNER_TEMP/playwright/node_modules" >> "$GITHUB_ENV"
+    - shell: bash
+      run: |
+        node -e "const p = require('playwright').chromium.executablePath();
+          if (!require('fs').existsSync(p)) { console.error('no Chromium at ' + p); process.exit(1); }"
