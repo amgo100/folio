@@ -4243,7 +4243,7 @@ fn call_furniture(
     component: &folio_component::Registered,
     function: &str,
     page: &PageView,
-) -> Option<EcoString> {
+) -> Option<crate::package::FurnitureRuns> {
     if crate::package::is_package(db, project, component) {
         return crate::package::furniture(
             db,
@@ -4253,7 +4253,9 @@ fn call_furniture(
             page,
         );
     }
-    component.furniture(function, page)
+    component
+        .furniture(function, page)
+        .map(|text| vec![(text, None)])
 }
 
 fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Span) {

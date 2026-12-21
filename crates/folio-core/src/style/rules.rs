@@ -3553,7 +3553,7 @@ const PIECE_BOX: [&str; 14] = [
 
 /// Whether a furniture selector's subject is a piece, which takes a box:
 /// padding, borders and a background (D-1331-1).
-fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+pub(super) fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
     is_furniture(steps)
         && steps.last().is_some_and(
             |(_, c)| matches!(&c.name, Some(NodeName::Part(name)) if name.as_str() == FURNITURE_PIECE),

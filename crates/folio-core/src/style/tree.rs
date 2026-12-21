@@ -220,6 +220,21 @@ pub(crate) fn master_view(name: Option<&EcoString>, first: bool, left: bool) -> 
     view
 }
 
+/// Whether a `content` value calls a component's furniture function: any
+/// call but the core's own.
+fn calls_component(value: Option<&folio_component::Value>) -> bool {
+    use folio_component::Value;
+    let items = match value {
+        Some(Value::Array(items)) => items.as_slice(),
+        Some(single) => std::slice::from_ref(single),
+        None => &[],
+    };
+    items.iter().any(|item| {
+        matches!(item, Value::Call(name, _)
+            if !folio_component::is_reserved_furniture(name.as_str()))
+    })
+}
+
 /// The classes of the pieces a `content` value prints (D-1331-1).
 fn piece_classes(value: Option<&folio_component::Value>) -> Vec<EcoString> {
     use folio_component::Value;
@@ -808,7 +823,26 @@ fn style_walk(
                     let places: Vec<(Option<usize>, ComputedStyle)> =
                         places.map(|(i, s)| (i, s.clone())).collect();
                     for (item, place) in places {
-                        for classes in piece_classes(place.value(&cascade.properties, content_id)) {
+                        let content = place.value(&cascade.properties, content_id);
+                        let mut wanted = piece_classes(content);
+                        // A component's furniture function may print
+                        // pieces of any class a rule styles (D-1638-1).
+                        if calls_component(content) {
+                            for rule in cascade.rules.iter() {
+                                let steps = &rule.selector.steps;
+                                if super::rules::is_furniture_piece(steps)
+                                    && let Some((_, piece)) = steps.last()
+                                {
+                                    let classes: Vec<&str> =
+                                        piece.classes.iter().map(EcoString::as_str).collect();
+                                    let classes = EcoString::from(classes.join(" "));
+                                    if !wanted.contains(&classes) {
+                                        wanted.push(classes);
+                                    }
+                                }
+                            }
+                        }
+                        for classes in wanted {
                             if parts.piece(in_footer, item, &classes).is_some() {
                                 continue;
                             }

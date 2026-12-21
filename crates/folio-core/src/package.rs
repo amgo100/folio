@@ -35,7 +35,7 @@ mod mappings;
 
 pub use self::computed::compute;
 pub(crate) use self::frames::frame;
-pub use self::furniture::furniture;
+pub use self::furniture::{FurnitureRuns, furniture};
 pub use self::mappings::export;
 
 use std::borrow::Cow;

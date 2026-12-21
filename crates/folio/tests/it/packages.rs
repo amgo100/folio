@@ -1169,6 +1169,49 @@ fn a_package_s_furniture_prints_in_footers() {
 }
 
 #[test]
+fn a_package_s_furniture_prints_runs_and_pieces() {
+    // An array of strings and pieces (D-1638-1): each piece styled by the
+    // rules on `page footer piece.<class>`, though `content` names none.
+    let package = format!("{PACKAGE}\n[furniture.page-label]\nfunction = \"page-label\"\n");
+    let lib = format!(
+        "{LIB}\n#let page-label(page) = (\"Page\", (text: str(page.number), class: \"num\"), none)\n"
+    );
+    let style = format!(
+        "{STYLE}page footer {{ content: page-label(); }}\n\
+         page footer piece.num {{ background: #eeeeee; }}\n"
+    );
+    let world = world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("styles/main.fsty", &style),
+        ],
+    );
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(furniture_of(&pages.pages[0]), "Page 1");
+    // The piece is a box of its own with its background.
+    fn has_fill(fragment: &folio::Fragment) -> bool {
+        fragment.items.iter().any(|(_, item)| match item {
+            folio::FragmentItem::Group(group) => has_fill(group),
+            folio::FragmentItem::Shape { .. } => true,
+            _ => false,
+        })
+    }
+    assert!(has_fill(&pages.pages[0].fragment));
+    // Anything else in the array is an error.
+    let world = with_furniture("(\"a\", 1)");
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.contains("furniture function `house.page-label`: a ")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+#[test]
 fn a_furniture_function_that_fails_is_an_error_in_the_package() {
     let world = with_furniture("page.missing");
     let found = located(&world);

@@ -28,8 +28,8 @@ pub(super) type Furnish<'a> = dyn Fn(&ComputedStyle, Option<&Name>, &str) -> Opt
 /// Calls a component's furniture function for a page: the core's own
 /// call for a native component, and for a package a function of the
 /// package that the evaluator runs (SPEC §3.4, #1562).
-pub(super) type CallFurniture<'a> =
-    dyn Fn(&folio_component::Registered, &str, &PageView) -> Option<EcoString> + 'a;
+pub(super) type CallFurniture<'a> = dyn Fn(&folio_component::Registered, &str, &PageView) -> Option<crate::package::FurnitureRuns>
+    + 'a;
 
 /// What sets furniture on pages.
 pub(super) struct Furnisher<'a, 'f> {
@@ -587,12 +587,30 @@ fn content(
                                 .any(|f| f.name.as_str() == function)
                                 .then(|| match call {
                                     Some(call) => call(c, function, page),
-                                    None => c.furniture(function, page),
+                                    None => c.furniture(function, page).map(|t| vec![(t, None)]),
                                 })
                                 .flatten()
                         });
-                    if let Some(text) = text {
-                        out.push_str(&text);
+                    // Its text, and the pieces a package's prints
+                    // (D-1638-1).
+                    for (text, piece) in text.into_iter().flatten() {
+                        match piece {
+                            None => out.push_str(&text),
+                            Some(classes) => {
+                                if !out.is_empty() {
+                                    runs.push(Run {
+                                        text: std::mem::take(&mut out),
+                                        piece: None,
+                                    });
+                                }
+                                if !text.trim().is_empty() {
+                                    runs.push(Run {
+                                        text,
+                                        piece: Some(classes),
+                                    });
+                                }
+                            }
+                        }
                     }
                 }
             },

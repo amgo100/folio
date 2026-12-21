@@ -1086,17 +1086,27 @@ fn write_furniture(
                 // sections, print them in PDF alone, which the export
                 // report lists.
                 function @ ("section-number" | "section-count") => {
-                    let sections = folio_core::pipeline::sequence(cx.db, cx.build)
-                        .as_ref()
-                        .and_then(|s| s.slides.as_ref())
-                        .is_some_and(|s| !s.sections.is_empty());
-                    if sections {
+                    if has_slides(cx) {
                         omit(cx, function, element);
                     }
                 }
                 // The document's title and subject as Word's fields of its
                 // properties, which Folio writes from the same `#doc`;
                 // other fields as text (D-1331-1).
+                // A slide's field (D-1638-1): a Word document shows no
+                // slides, so it prints nothing, as in the PDF of a
+                // document; a handout's, whose pages show slides, are
+                // left out and reported.
+                "field" if is_slide_field(args) => {
+                    if has_slides(cx) {
+                        omit(cx, "field", element);
+                    }
+                }
+                "piece" if matches!(args.first(), Some(Value::Call(_, inner)) if is_slide_field(inner)) => {
+                    if has_slides(cx) {
+                        omit(cx, "piece", element);
+                    }
+                }
                 "field" => {
                     let Some(Value::Keyword(name)) = args.first() else {
                         continue;
@@ -1118,9 +1128,25 @@ fn write_furniture(
                     }
                 }
                 "piece" => {
-                    let (Some(Value::Str(text)), classes) = (args.first(), args.get(1)) else {
-                        continue;
+                    // Its text, or the document's field it prints.
+                    let text: EcoString = match args.first() {
+                        Some(Value::Str(text)) => text.clone(),
+                        Some(Value::Call(name, inner)) if name.as_str() == "field" => {
+                            match inner.first() {
+                                Some(Value::Keyword(name)) => {
+                                    crate::pipeline::doc_field(cx.db, cx.build, name.as_str())
+                                        .unwrap_or_default()
+                                }
+                                _ => continue,
+                            }
+                        }
+                        _ => continue,
                     };
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    let text = &text;
+                    let classes = args.get(1);
                     let classes = match classes {
                         Some(Value::Str(classes)) => classes.as_str(),
                         _ => "",
@@ -1175,6 +1201,19 @@ fn write_furniture(
             _ => {}
         }
     }
+}
+
+/// Whether a `field(..)` call's arguments name a field of the slide
+/// (D-1638-1).
+fn is_slide_field(args: &[Value]) -> bool {
+    matches!(args.get(1), Some(Value::Keyword(of)) if of.as_str() == "slide")
+}
+
+/// Whether the build's pages show slides, as a handout's do.
+fn has_slides(cx: &Cx<'_>) -> bool {
+    folio_core::pipeline::sequence(cx.db, cx.build)
+        .as_ref()
+        .is_some_and(|s| s.slides.is_some())
 }
 
 /// A piece of furniture (D-1331-1): its text in a character style by the
