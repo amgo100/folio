@@ -288,7 +288,7 @@ impl folio_component::Component for Marked {
         folio_component::ComponentManifest::new(
             folio_component::ComponentName::new(self.namespace).unwrap(),
             semver::Version::new(0, 0, 0),
-            [folio_component::Target::Pdf],
+            [Target::Pdf],
         )
     }
 
