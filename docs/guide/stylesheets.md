@@ -233,7 +233,7 @@ page:first header { content: none; }
 page footer { content: "Page " page-number(); align: center; }
 ```
 
-The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*.
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field.
 
 What Folio does not do yet, each with a warning:
 
