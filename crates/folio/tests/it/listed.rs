@@ -323,3 +323,34 @@ fn values_follow_the_pages() {
         "{text:?}"
     );
 }
+
+/// An edit that changes only which content a list's entries show, their
+/// text the same until the pages are known, gives the entries the pages of
+/// that content, as a fresh world does.
+#[test]
+fn an_entry_follows_the_references_of_what_it_shows() {
+    let text = |field: &str| {
+        format!(
+            "#let f = \"{field}\"\n\n#list-of(figure)[#field(f)]\n\n\
+             #figure(caption: [See #ref(<a>, form: \"page\").])[See #ref(<b>, form: \"page\").]\n\n\
+             = One <a>\n\n#section(class: \"next\")[= Two <b>]\n"
+        )
+    };
+    let shown = |world: &World| paragraphs(world, Target::Pdf, "exam")[0].clone();
+    let build = |field: &str| {
+        let mut world = world(&text(field));
+        world
+            .set_source(
+                "main.fsty",
+                &format!("{STYLE}.next {{ break-before: page; }}\n"),
+            )
+            .unwrap();
+        world
+    };
+    let mut world = build("caption");
+    let before = shown(&world);
+    world.set_source("main.fol", &text("body")).unwrap();
+    let after = shown(&world);
+    assert_ne!(before, after);
+    assert_eq!(after, shown(&build("body")));
+}
