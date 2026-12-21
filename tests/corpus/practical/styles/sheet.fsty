@@ -1,0 +1,8 @@
+/* A worksheet: one column of text, everything in it. */
+page { margin-inner: 16mm; margin-outer: 16mm; }
+
+recall, figure.small { placement: here; }
+recall { padding-start: 8pt; border-left: 1.5pt solid #8090a8; }
+
+/* The one list a stylesheet floats. */
+equipment.spares { placement: float; }

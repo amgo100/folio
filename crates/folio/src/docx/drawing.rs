@@ -526,7 +526,9 @@ impl FloatKind {
         };
         match value("placement") {
             None | Some(Value::Auto) => return Some(FloatKind::Placed),
-            Some(Value::Keyword(k)) if matches!(k.as_str(), "top" | "bottom" | "page") => {
+            Some(Value::Keyword(k))
+                if matches!(k.as_str(), "float" | "top" | "bottom" | "page") =>
+            {
                 return Some(FloatKind::Placed);
             }
             Some(Value::Keyword(k)) if k.as_str() == "wrap" => {}

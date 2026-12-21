@@ -1,0 +1,19 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/practical.fsty"]
+
+# A practical sheet from one source in two layouts (SPEC §4.3, #966):
+# `notes` sets the equipment list, the recall notes and a small figure in
+# the margin column, `sheet` sets them in the text of a page without one.
+# The stylesheets choose with `placement`; the source names no place. PDF
+# alone until the Word and PowerPoint mappings of #966 come.
+[variants.notes]
+targets = ["pdf"]
+styles = ["styles/notes.fsty"]
+
+[variants.sheet]
+targets = ["pdf"]
+styles = ["styles/sheet.fsty"]

@@ -746,8 +746,8 @@ fn override_diagnostics_name_the_property_once() {
         ),
         (
             "#figure(placement@exam: \"nowhere\")[]\n",
-            "wrong value for `placement` for `@exam`: expected auto | here | top | bottom | page \
-             | wrap | margin, found \"nowhere\", which is not one of its keywords",
+            "wrong value for `placement` for `@exam`: expected auto | here | float | top | \
+             bottom | page | wrap | margin, found \"nowhere\", which is not one of its keywords",
         ),
         (
             "#figure(override: (show-only: \"nosuch\"))[]\n",
@@ -762,8 +762,8 @@ fn override_diagnostics_name_the_property_once() {
         // Content writes a keyword as a string: the message says which.
         (
             "#figure(placement: \"nowhere\")[]\n",
-            "wrong value for `placement`: expected auto | here | top | bottom | page | wrap | \
-             margin, found \"nowhere\", which is not one of its keywords",
+            "wrong value for `placement`: expected auto | here | float | top | bottom | page | \
+             wrap | margin, found \"nowhere\", which is not one of its keywords",
         ),
     ] {
         let found = diagnostics(&world(main, &[]));

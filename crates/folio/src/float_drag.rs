@@ -53,8 +53,8 @@ pub struct FloatTarget {
 /// The places on page `page` where the float `element` may be dropped,
 /// for a page laid out in `frame`: none where it is not a float or the
 /// page shows no box of it. A wrapped float stands against the left or
-/// the right side of the body (`side`). `placement: margin` is not
-/// offered while layout keeps such a float in the flow (§7.5).
+/// the right side of the body (`side`). `placement: margin`, which
+/// takes a master with a margin column, is not offered.
 pub fn float_targets(
     handles: &Handles,
     frame: &Frame,

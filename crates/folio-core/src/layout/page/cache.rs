@@ -10,7 +10,7 @@ use ecow::EcoVec;
 use folio_component::{Abs, Size};
 
 use super::super::container::ContainerRead;
-use super::super::flow::{Boundary, Float, FlowStats, Item, Leaf, Part, Shared};
+use super::super::flow::{Beside, Boundary, Float, FlowStats, Item, Leaf, Part, Shared};
 use super::super::footnote::Carried;
 use super::super::master::BaselineGrid;
 use super::floats::{Limits, Waiting};
@@ -106,7 +106,7 @@ pub(super) struct Entry {
     views: Vec<(usize, ContainerRead)>,
     /// The boundary after the last leaf, with the floats anchored there
     /// (SPEC §7.5), when the builder read it.
-    end: Option<(Boundary, EcoVec<Arc<Float>>)>,
+    end: Option<(Boundary, EcoVec<Arc<Float>>, EcoVec<Beside>)>,
     /// What each line the builder read reserves at the page's foot, by its
     /// leaf counted from the page's first and its line, when a test hook
     /// reserved space.
@@ -256,7 +256,7 @@ impl PageCache {
                 .leaves
                 .get(read)
                 .is_none()
-                .then(|| (flow.end.clone(), flow.floats.clone())),
+                .then(|| (flow.end.clone(), flow.floats.clone(), flow.beside.clone())),
             reserves,
             out: out.clone(),
             used: now,
@@ -396,8 +396,11 @@ impl Entry {
         if !same {
             return false;
         }
-        self.end.as_ref().is_none_or(|(end, floats)| {
-            stop == flow.items.len() && flow.end == *end && flow.floats == *floats
+        self.end.as_ref().is_none_or(|(end, floats, beside)| {
+            stop == flow.items.len()
+                && flow.end == *end
+                && flow.floats == *floats
+                && flow.beside == *beside
         })
     }
 }
@@ -408,6 +411,7 @@ impl Entry {
 /// anchored there (#1383).
 fn breaks_before(item: &Item) -> bool {
     item.floats.is_empty()
+        && item.beside.is_empty()
         && !item
             .before
             .parts
@@ -485,6 +489,7 @@ fn same_within(a: &Item, b: &Item, view: ContainerRead) -> bool {
         && a.stack == b.stack
         && a.inside == b.inside
         && a.floats == b.floats
+        && a.beside == b.beside
         && a.clears == b.clears
         && a.blank == b.blank
         && (Arc::ptr_eq(x, y) || x.same_within(y, view))

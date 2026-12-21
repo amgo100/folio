@@ -324,8 +324,7 @@ impl Properties {
 /// What a built-in property would do that no stage does yet, when a
 /// declaration sets it to `value` (`None` for a render template): the
 /// feature, for a warning that the declaration has no effect (SPEC §7.9).
-/// Its initial value, and the placements of floats that layout makes
-/// (`here`, `top`, `bottom`, `page`), ask for nothing, nor does
+/// Its initial value asks for nothing, nor does
 /// `marker-position: inside`, which is where the text stage sets every
 /// marker. Each entry goes with the work that reads the property: hanging
 /// markers with layout, and the others with pages and running elements
@@ -347,9 +346,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     }
     if let Some(value) = value
         && (*value == property.initial
-            || (property.name.name.as_str() == "placement"
-                && matches!(value, Value::Keyword(k)
-                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page" | "wrap")))
             || (property.name.name.as_str() == "marker-position"
                 && matches!(value, Value::Keyword(k) if k.as_str() == "inside")))
     {
@@ -358,8 +354,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     Some(match property.name.name.as_str() {
         // Markers are set inside the first line until layout hangs them.
         "marker-position" => "hanging markers",
-        // SPEC §7.6, §7.7: margin floats and text wrap.
-        "placement" => "floats in the margin",
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
         // one side, beside the top of the anchor's paragraph.
         "wrap-shape" => "text that wraps around a figure's outline",
@@ -888,7 +882,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "placement",
         any_of([
             Auto,
-            kw(&["here", "top", "bottom", "page", "wrap", "margin"]),
+            kw(&["here", "float", "top", "bottom", "page", "wrap", "margin"]),
         ]),
         Value::Auto,
         Layout,

@@ -68,8 +68,6 @@ fn lists_the_warnings_for_what_is_not_supported() {
                  figure { wrap-sides: both; }\n\
                  enum-item { marker-position: hanging 8mm; }\n\
                  strong { width: 50%; }\n\
-                 figure { placement: margin; }\n\
-                 figure.here { placement: here; }\n\
                  strong { template: \"bold\"; }\n";
     let text = "= Forces <forces>\n\n\
                 See @forces, $x$ and #image(\"ball.png\"), then $y$ and @forces.\n\n\
@@ -110,7 +108,6 @@ fn lists_the_warnings_for_what_is_not_supported() {
              effect",
             "width: 50%;",
         ),
-        warning(&not_implemented("placement"), "placement: margin;"),
     ];
     let mut got = located(&world, &compiled);
     got.sort();
@@ -190,11 +187,11 @@ fn display_maths_and_page_rules_of_other_targets() {
 
 #[test]
 fn hints_and_overrides_in_content_warn_as_declarations_do() {
-    // The same warnings as a stylesheet's declarations, at the field or
-    // the `override` entry (#372), and none for an initial value or another target's field.
+    // The same warnings as a stylesheet's declarations, at the
+    // `override` entry (#372), and none for an initial value or another target's field.
     let world = world(
         "",
-        "#figure(placement: margin)[]\n\n\
+        "#figure(override: (wrap-sides: \"both\"))[]\n\n\
          #figure(placement: here, width@docx: 50%)[]\n\n\
          #heading(override: (marker-position: \"hanging\", space-before: 2pt))[Forces]\n",
     );
@@ -204,7 +201,7 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
     assert_eq!(
         located(&world, &compiled),
         [
-            warning(&not_implemented("placement"), "placement: margin"),
+            warning(&not_implemented("wrap-sides"), "wrap-sides: \"both\""),
             warning(
                 &not_implemented("marker-position"),
                 "marker-position: \"hanging\""

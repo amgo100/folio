@@ -1,0 +1,14 @@
+/* What the two layouts share. */
+page { page-size: A5; margin-top: 16mm; margin-bottom: 16mm; }
+
+doc { font: "Source Serif 4"; font-size: 9.5pt; }
+
+heading { numbering: "1"; }
+
+equipment {
+  padding: 5pt;
+  border: 0.5pt solid;
+  background: #f3f5f8;
+}
+
+recall { font-size: 0.9em; font-style: italic; }
