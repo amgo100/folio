@@ -424,10 +424,7 @@ pub(super) enum FloatKind {
     Framed,
     /// The header of a rounded block, in a text box in front of the
     /// block's at `at` in it, `size` large ([`super::rounded`]).
-    Tab {
-        at: Point,
-        size: Size,
-    },
+    Tab { at: Point, size: Size },
 }
 
 /// How a float stands, where `block` is one that can leave the flow: a

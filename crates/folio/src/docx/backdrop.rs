@@ -194,8 +194,7 @@ pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
     // A rounded block's corners drawn behind its text are a group as a
     // backdrop is ([`super::rounded`]), whether or not it has one.
     let rounded = block.part.is_none() && cx.behind.contains(&block.location);
-    if !rounded
-        && (block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some())
+    if !rounded && (block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some())
     {
         return Placement::None;
     }
@@ -451,7 +450,12 @@ pub(super) fn anchor(
                 false => folio_core::layout::resolve_backdrop(&drawn, fitted),
             };
             let Some((mut resolved, origin)) = resolved.or_else(|| {
-                rounded.then(|| (folio_core::layout::resolved::ResolvedDrawing::empty(), Point::zero()))
+                rounded.then(|| {
+                    (
+                        folio_core::layout::resolved::ResolvedDrawing::empty(),
+                        Point::zero(),
+                    )
+                })
             }) else {
                 // A backdrop that draws nothing, over a background then
                 // drawn by none.

@@ -1153,7 +1153,9 @@ fn rounded_panels() {
         "{slide}"
     );
     assert_eq!(
-        slide.matches(r#"<a:rect l="l" t="t" r="r" b="b"/>"#).count(),
+        slide
+            .matches(r#"<a:rect l="l" t="t" r="r" b="b"/>"#)
+            .count(),
         2,
         "{slide}"
     );
