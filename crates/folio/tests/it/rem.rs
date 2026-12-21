@@ -167,7 +167,7 @@ fn a_negative_rem_part_is_refused_where_a_length_must_be_positive() {
 const SLIDES: &str = "slide-master \"Wide\" { slide-size: 16:9; body { font-size: 24pt; } }\n\
                       slide-master \"Plain\" { slide-size: 16:9; body { font-size: 20pt; } }\n\
                       doc { presentation: deck; slide-master: \"Plain\"; }\n\
-                      slide.wide { slide-master: \"Wide\"; }\n\
+                      slide.wide { slide-master: \"Wide\"; padding-start: 1rem; }\n\
                       paragraph { font-size: 12pt; padding-start: 1rem; }\n";
 
 #[test]
@@ -182,4 +182,30 @@ fn rem_on_slides_is_the_slide_masters_body_size() {
         .map(|n| styled.value(n, "padding-start").cloned())
         .collect();
     assert_eq!(paddings, [pt(20.0), pt(24.0)]);
+    // The slide's own declarations take its own size, as its content does.
+    assert_eq!(
+        styled
+            .nodes()
+            .into_iter()
+            .filter(|n| is(n, "slide"))
+            .map(|n| styled.value(n, "padding-start").cloned())
+            .collect::<Vec<_>>(),
+        [Some(Value::Auto), pt(24.0)]
+    );
+}
+
+#[test]
+fn the_roots_own_properties_take_its_own_size() {
+    // As in CSS: `rem` in the root's font size is the initial size, and in
+    // its other properties its own font size.
+    let world = world(
+        "doc { font-size: 2rem; padding-start: 1rem; }
+",
+        "",
+        "Text.
+",
+    );
+    let styled = styled(&world, "notes");
+    assert_eq!(first(&styled, "doc", "font-size"), pt(22.0));
+    assert_eq!(first(&styled, "doc", "padding-start"), pt(22.0));
 }

@@ -473,6 +473,8 @@ pub(super) struct Styler<'a> {
     /// The root size of styles computed without a parent
     /// ([`Self::set_root`]).
     root: Option<Abs>,
+    /// Whether the nodes computed now are roots ([`Self::set_rooting`]).
+    rooting: bool,
     font_size: PropId,
     /// `padding`, and the logical sides it outranks when declared with a
     /// higher priority (D-733-1).
@@ -531,6 +533,7 @@ impl<'a> Styler<'a> {
                 initial: prepared.initial.clone(),
                 initial_size: prepared.initial_size,
                 root: None,
+                rooting: false,
                 font_size,
                 padding,
                 kinds: prepared.kinds.clone(),
@@ -566,6 +569,7 @@ impl<'a> Styler<'a> {
             styles: HashSet::new(),
             initial: ComputedStyle::new(Vec::new(), Abs::pt(11.0)),
             root: None,
+            rooting: false,
             initial_size: Abs::pt(11.0),
             font_size,
             padding,
@@ -755,15 +759,16 @@ impl<'a> Styler<'a> {
         self.style(groups, style.root_size())
     }
 
-    /// `style` as a root of `rem` lengths: its own font size is the root
-    /// size of the nodes inside it, as on a slide on another slide master
-    /// than the deck's (D-1635-1).
-    pub(super) fn rooted(&mut self, style: &ComputedStyle) -> ComputedStyle {
-        let size = self.size_of(style);
-        if style.root_size() == size {
-            return style.clone();
-        }
-        self.style(style.0.groups.clone(), size)
+    /// Makes the nodes computed next roots of `rem` lengths, whatever
+    /// their parent, as a slide on another slide master than the deck's
+    /// is (D-1635-1), or ends that.
+    pub(super) fn set_rooting(&mut self, rooting: bool) {
+        self.rooting = rooting;
+    }
+
+    /// Whether the nodes computed now are roots ([`Self::set_rooting`]).
+    pub(super) fn rooting(&self) -> bool {
+        self.rooting
     }
 
     /// The style of a node with a parent's style and the declarations that
@@ -787,9 +792,12 @@ impl<'a> Styler<'a> {
 
         // The font size first: `em` lengths of the node are relative to it,
         // and those of its font size to the parent's. `rem` lengths are
-        // relative to the parent's root size; a node without a parent is
-        // the root, whose own font size is relative to the initial size,
-        // unless the walk gives one ([`Self::set_root`]), as for pages.
+        // relative to the parent's root size. A node without a parent is a
+        // root, unless the walk gives it a root size ([`Self::set_root`]),
+        // as for pages, and so is a node the walk makes one
+        // ([`Self::set_rooting`]): as in CSS, a root's font size takes
+        // `rem` at the root size around it (the initial size where there
+        // is none), and its other properties at its own font size.
         let parent_size = self.size_of(&base);
         let parent_root = match parent {
             Some(parent) => parent.root_size(),
@@ -808,9 +816,10 @@ impl<'a> Styler<'a> {
             },
             _ => parent_size,
         };
-        let root = match (parent, self.root) {
-            (None, None) => size,
-            _ => parent_root,
+        let root = if self.rooting || (parent.is_none() && self.root.is_none()) {
+            size
+        } else {
+            parent_root
         };
         let sizes = Sizes { font: size, root };
 

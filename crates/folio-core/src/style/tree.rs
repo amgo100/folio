@@ -923,7 +923,9 @@ fn collect_child_rules<'a>(child: Child<'a>, out: &mut Vec<&'a SyntaxNode>) {
 
 /// What a computed style depends on: the parent's style, the matched rules
 /// and the local declarations.
-type MemoKey = (Option<ComputedStyle>, EcoVec<u32>, EcoVec<Decl>);
+/// A node's parent style, rules and declarations, and whether it is a root
+/// of `rem` lengths ([`Styler::set_rooting`]).
+type MemoKey = (Option<ComputedStyle>, EcoVec<u32>, EcoVec<Decl>, bool);
 
 struct Walker<'a> {
     db: &'a dyn Db,
@@ -1172,14 +1174,13 @@ impl<'a> Walker<'a> {
         } else {
             EcoVec::new()
         };
-        if !placeholder.is_empty() {
+        if !placeholder.is_empty() || own_master {
             let mut with: EcoVec<u32> = matched.iter().copied().collect();
             with.extend(placeholder.iter().copied());
             with.make_mut().sort_unstable();
+            self.styler.set_rooting(own_master);
             (style, font) = self.compute_with_font(parent, &with, &local);
-        }
-        if own_master {
-            style = self.styler.rooted(&style);
+            self.styler.set_rooting(false);
         }
         if let (Child::Element(_), Some(font)) = (child, font) {
             self.font_declarations.push((location, font));
@@ -1686,7 +1687,12 @@ impl<'a> Walker<'a> {
         matched: &EcoVec<u32>,
         local: &EcoVec<Decl>,
     ) -> (ComputedStyle, Option<Span>) {
-        let key = (parent.cloned(), matched.clone(), local.clone());
+        let key = (
+            parent.cloned(),
+            matched.clone(),
+            local.clone(),
+            self.styler.rooting(),
+        );
         if let Some(found) = self.memo.get(&key) {
             return found.clone();
         }
