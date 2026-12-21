@@ -4726,7 +4726,7 @@ impl<'a> Cx<'a> {
                         } else {
                             std::borrow::Cow::Borrowed(&text[from..to])
                         };
-                        let mut piece: String = written
+                        let piece: String = written
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })

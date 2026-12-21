@@ -1229,7 +1229,6 @@ impl<'a> Cx<'a> {
             math.span,
             "a formula too large for Word's equations is its reading",
         );
-        let mut run = run;
         run.italic = Some(true);
         let reading = math.formula.reading(&math.settings.number).to_string();
         self.styled_run(items, reading, &run, location, context, provenance);
