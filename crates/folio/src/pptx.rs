@@ -6082,6 +6082,16 @@ mod samples {
     }
 }
 
+/// Whether a picture has its frame's shape, to within a thousandth.
+fn same_shape(picture: &DeckPicture, frame: Frame) -> bool {
+    let (pw, ph) = (i128::from(picture.width), i128::from(picture.height));
+    let (fw, fh) = (i128::from(frame.width), i128::from(frame.height));
+    if pw <= 0 || ph <= 0 || fw <= 0 || fh <= 0 {
+        return true;
+    }
+    (pw * fh - ph * fw).abs() * 1000 <= pw * fh
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6164,14 +6174,4 @@ mod tests {
         let (_, exports) = deck(&world);
         assert_eq!(exports, 1);
     }
-}
-
-/// Whether a picture has its frame's shape, to within a thousandth.
-fn same_shape(picture: &DeckPicture, frame: Frame) -> bool {
-    let (pw, ph) = (i128::from(picture.width), i128::from(picture.height));
-    let (fw, fh) = (i128::from(frame.width), i128::from(frame.height));
-    if pw <= 0 || ph <= 0 || fw <= 0 || fh <= 0 {
-        return true;
-    }
-    (pw * fh - ph * fw).abs() * 1000 <= pw * fh
 }
