@@ -8,6 +8,7 @@ use ecow::{EcoString, EcoVec};
 
 use crate::bidi;
 use crate::breaks::{self, Break, BreakKind, LangSpan};
+use crate::case::Case;
 use crate::lang::{Dir, Lang};
 use crate::script::{Script, iso_code, script_runs};
 use crate::shape::{Feature, Glyph, RunProps, TextFont, shape_run};
@@ -56,6 +57,10 @@ pub enum SegmentKind {
         font: Option<TextFont>,
         /// The OpenType features turned on or off.
         features: EcoVec<Feature>,
+        /// The case its letters are set in (D-1339-1): the glyphs shaped
+        /// are those of the text in that case, each glyph's cluster still
+        /// the offset of the written character it shows.
+        case: Case,
     },
     /// Inline objects, one [`OBJECT`] each, which layout sizes itself.
     /// The objects of one segment run left to right as one unit, whatever
@@ -202,6 +207,7 @@ pub fn shape(paragraph: &Paragraph) -> Shaped {
             SegmentKind::Text {
                 font: Some(font),
                 features,
+                case,
             } => {
                 let props = RunProps {
                     font,
@@ -209,6 +215,7 @@ pub fn shape(paragraph: &Paragraph) -> Shaped {
                     script,
                     lang: seg.lang.as_ref(),
                     features,
+                    case: *case,
                 };
                 ItemKind::Glyphs {
                     glyphs: shape_run(text, range.clone(), &props).into(),

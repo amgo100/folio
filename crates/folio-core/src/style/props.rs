@@ -418,10 +418,15 @@ pub(super) enum Applies {
     /// Elements, not pages.
     Elements,
     /// Blocks: elements, but not those that are always inline. The block
-    /// group but `width`, and the extent group (`extend`).
+    /// group but `width` and the box properties ([`Self::Boxes`]), and the
+    /// extent group (`extend`).
     Blocks,
     /// Images only, so far: `width`.
     Images,
+    /// Elements, inline ones too, whose box they draw (SPEC §7.2):
+    /// `padding`, the borders, `background` and `box-decoration-break`.
+    /// Not a page's header or footer, whose box is not drawn.
+    Boxes,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
     /// The document's pages as a whole, set in the `page` rule that has no
@@ -455,6 +460,18 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
             "width" => Applies::Images,
+            // An inline element draws its box too (SPEC §7.2).
+            "background"
+            | "padding"
+            | "padding-start"
+            | "padding-end"
+            | "border"
+            | "border-top"
+            | "border-right"
+            | "border-bottom"
+            | "border-left"
+            | "border-radius"
+            | "box-decoration-break" => Applies::Boxes,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
@@ -596,6 +613,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("tracking", Length, pt(0.0), Layout);
+    // D-1339-1: the case letters are set in, by the text's language; the
+    // text stays as written for search, accessibility and editing.
+    prop(
+        "text-transform",
+        kw(&["none", "uppercase", "lowercase"]),
+        word("none"),
+        Layout,
+    );
     // SPEC §5.2: raises text above the baseline, or lowers it where it is
     // negative, and makes its line as much taller: superscripts such as
     // footnote markers.
@@ -684,6 +709,17 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
+    // SPEC §7.2 (#1630): the radii of the border box's corners, one to
+    // four in CSS's order (top-left, top-right, bottom-right,
+    // bottom-left), each a length or a ratio of the box's shorter side
+    // (D-1630-1). Paint only: the block is laid out as with square
+    // corners.
+    prop(
+        "border-radius",
+        any_of([Length, Ratio, list(any_of([Length, Ratio]))]),
+        pt(0.0),
+        Paint,
+    );
     prop("keep-with-next", Bool, Value::Bool(false), Layout);
     prop("keep-together", Bool, Value::Bool(false), Layout);
     prop(
@@ -732,6 +768,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
     // page; `space-breakable: true` lets a page break divide it.
     prop("space-breakable", Bool, Value::Bool(false), Layout);
+    // SPEC §7.2: an inline element's box broken across lines (#1631):
+    // `slice` leaves the sides at a break open, as if the box were cut
+    // there; `clone` closes each part with the padding and borders of the
+    // box's sides.
+    prop(
+        "box-decoration-break",
+        kw(&["slice", "clone"]),
+        word("slice"),
+        Layout,
+    );
 
     group = GroupId::NUMBERING;
     let mut prop =
