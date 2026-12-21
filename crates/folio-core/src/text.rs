@@ -314,7 +314,7 @@ pub struct TextBlock {
     /// For an element set at the start of the paragraph that follows it
     /// (`display: run-in`, SPEC §7.2), where its text stands: its block
     /// holds no paragraph of its own. `None` for any other block.
-    pub run_in: Option<RunInText>,
+    pub run_in: Option<Box<RunInText>>,
 }
 
 /// Where the text of a run-in element stands (SPEC §7.2).
@@ -2402,10 +2402,10 @@ impl Collector<'_> {
                 })
             });
             if let Some(block) = block {
-                block.run_in = Some(RunInText {
+                block.run_in = Some(Box::new(RunInText {
                     paragraph: index,
                     range: run_in.range.start..run_in.separator,
-                });
+                }));
             }
         }
         self.pending[index].run_ins = taken;
