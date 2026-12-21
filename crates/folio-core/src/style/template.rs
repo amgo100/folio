@@ -933,6 +933,7 @@ impl Compile<'_> {
                     length: eval::Length {
                         abs: a.length.abs * -1.0,
                         em: -a.length.em,
+                        rem: -a.length.rem,
                     },
                 })
             }
@@ -951,6 +952,7 @@ impl Compile<'_> {
                     length: eval::Length {
                         abs: a.length.abs + b.length.abs * sign,
                         em: a.length.em + b.length.em * sign,
+                        rem: a.length.rem + b.length.rem * sign,
                     },
                 })
             }
@@ -1930,6 +1932,9 @@ impl Compile<'_> {
     /// Reports a diagnostic, naming the component and the place when the
     /// template is a component's: its values know which (#777).
     fn report(&self, diagnostic: Diagnostic) {
+        if self.values.quiet {
+            return;
+        }
         let diagnostic = match &self.values.sheet {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -2688,15 +2693,15 @@ pub(super) fn expand<R: Restyle>(
     expansion
 }
 
-/// A backdrop's geometry with its lengths in `em` made absolute at the
-/// font size `size`.
+/// A backdrop's geometry with its lengths in `em` and `rem` made absolute
+/// at the font sizes `sizes`.
 fn absolute(
     geometry: &BoxGeometry<eval::Length>,
-    size: folio_component::Abs,
+    sizes: super::Sizes,
 ) -> BoxGeometry<folio_component::Abs> {
     let len = |l: &BoxLen<eval::Length>| BoxLen {
         ratio: l.ratio,
-        length: l.length.abs + l.length.em.at(size),
+        length: l.length.at(sizes.font, sizes.root),
     };
     let point = |(x, y): &BoxPoint<eval::Length>| (len(x), len(y));
     let points = |ps: &EcoVec<BoxPoint<eval::Length>>| ps.iter().map(point).collect();
@@ -2917,10 +2922,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Image(path, width, alt, span) => {
                 let width = width
                     .as_ref()
-                    .and_then(|w| {
-                        let size = self.font_size(&at.inline);
-                        super::value::compute(w, size).ok()
-                    })
+                    .and_then(|w| super::value::compute_sized(w, self.sizes(&at.inline)).ok())
                     .unwrap_or(folio_component::Value::Auto);
                 out.push(Piece::Image {
                     path: path.clone(),
@@ -2949,9 +2951,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
     /// drawing.
     fn drawing(&mut self, graphic: &Graphic, at: &At<R::Cx>, out: &mut EcoVec<Piece>) {
         let size = self.font_size(&at.inline);
-        let unit = graphic
-            .unit
-            .map_or(size, |length| length.abs + length.em.at(size));
+        let root = at.inline.root_size();
+        let unit = graphic.unit.map_or(size, |length| length.at(size, root));
         let joins =
             !self.seam && matches!(out.last(), Some(Piece::Drawing(last)) if last.unit == unit);
         let nth = match out.last() {
@@ -3094,10 +3095,10 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }
             return;
         }
-        let size = self.font_size(&style);
+        let sizes = self.sizes(&style);
         out.push(BackdropDrawn {
             name: graphic.name.clone(),
-            geometry: absolute(&graphic.geometry, size),
+            geometry: absolute(&graphic.geometry, sizes),
             classes: graphic.classes.clone(),
             style,
             nth: place,
@@ -3377,13 +3378,27 @@ impl<R: Restyle> Expander<'_, '_, R> {
             _ => folio_component::Abs::pt(11.0),
         }
     }
+
+    /// The font size of a style and its root size (D-1635-1).
+    fn sizes(&self, style: &ComputedStyle) -> super::Sizes {
+        super::Sizes {
+            font: self.font_size(style),
+            root: style.root_size(),
+        }
+    }
 }
 
 /// Whether a length can be a drawing's unit, as `#draw`'s `unit` can:
-/// positive, of at most 1000pt and 100em.
+/// positive, of at most 1000pt, 100em and 100rem.
 fn unit_fits(length: &eval::Length) -> bool {
-    let (abs, em) = (length.abs.to_pt(), length.em.get());
-    abs >= 0.0 && em >= 0.0 && (abs > 0.0 || em > 0.0) && abs <= 1000.0 && em <= 100.0
+    let (abs, em, rem) = (length.abs.to_pt(), length.em.get(), length.rem.get());
+    abs >= 0.0
+        && em >= 0.0
+        && rem >= 0.0
+        && (abs > 0.0 || em > 0.0 || rem > 0.0)
+        && abs <= 1000.0
+        && em <= 100.0
+        && rem <= 100.0
 }
 
 /// The items of a cell with its conditions decided for an element.

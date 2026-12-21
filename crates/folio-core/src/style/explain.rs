@@ -24,7 +24,7 @@ use super::props::{PropId, Properties};
 use super::rules::{Decl, DeclValue, Origin, Rule, cascade};
 use super::selector::Specificity;
 use super::selector::{AttrOp, Combinator, Compound, NodeName, Pseudo, Selector};
-use super::value::{coerce, compute};
+use super::value::{coerce, compute_sized};
 use crate::db::{Build, Db};
 use crate::locate::Location;
 
@@ -146,6 +146,10 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
         Some(folio_component::Value::Length(size)) => *size,
         _ => Abs::pt(11.0),
     };
+    let size = super::Sizes {
+        font: size,
+        root: recorded.style.root_size(),
+    };
     // Every declaration, in cascade order, with what describes it.
     let mut all: Vec<(&Decl, Declaration)> = Vec::new();
     for &index in &recorded.rules {
@@ -212,12 +216,17 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
 /// A declaration as the inspector describes it, with the selector and
 /// priority of the rule it is in, if any: an element's own declarations
 /// are in none.
-fn described(props: &Properties, decl: &Decl, rule: Option<&Rule>, size: Abs) -> Declaration {
+fn described(
+    props: &Properties,
+    decl: &Decl,
+    rule: Option<&Rule>,
+    size: super::Sizes,
+) -> Declaration {
     let prop = props.get(decl.prop);
     let fits = match &decl.value {
         DeclValue::Template(_) => true,
         DeclValue::Value(value) => {
-            compute(value, size).is_ok_and(|v| prop.ty.accepts(&coerce(v, &prop.ty, true)))
+            compute_sized(value, size).is_ok_and(|v| prop.ty.accepts(&coerce(v, &prop.ty, true)))
         }
     };
     Declaration {
