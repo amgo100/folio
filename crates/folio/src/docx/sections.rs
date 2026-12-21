@@ -31,13 +31,16 @@
 use ecow::EcoString;
 use folio_component::{Abs, Value};
 use folio_core::layout::PageMaster;
-use folio_core::style::{ColumnProps, ComputedStyle, MasterStyle, Styled};
+use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
 use folio_core::text::TextBlock;
 use folio_ooxml::docx::{
-    Block, BuiltinStyle, Columns, Field, Inline, PageSetup, Paragraph, ParagraphFormat,
-    ParagraphStyle, Run, RunFormat, Section, SectionStart,
+    Block, Border, BuiltinStyle, Columns, Field, FrameSide, Inline, PageSetup, Paragraph,
+    ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
 };
+use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::report::DirectReason;
+use folio_ooxml::theme::Rgb;
 
 use super::body::{Draft, Item};
 use super::styles::{self, Signature, StyleSource, twips};
@@ -561,12 +564,14 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
                 "header" => m.header.clone(),
                 _ => m.footer.clone(),
             };
-            drafts[at] = furniture(cx, part, &of(right), numbers[0], &mut pending);
+            drafts[at] = furniture(cx, part, &of(right), &right.parts, numbers[0], &mut pending);
             if title_page {
-                drafts[at + 1] = furniture(cx, part, &of(first), numbers[1], &mut pending);
+                drafts[at + 1] =
+                    furniture(cx, part, &of(first), &first.parts, numbers[1], &mut pending);
             }
             if even_and_odd {
-                drafts[at + 2] = furniture(cx, part, &of(left), numbers[2], &mut pending);
+                drafts[at + 2] =
+                    furniture(cx, part, &of(left), &left.parts, numbers[2], &mut pending);
             }
         }
         furnished.push(drafts);
@@ -699,13 +704,35 @@ pub(super) fn finish(
         .map(|b| paragraph_of(b).clone())
         .collect();
     let at = |draft: usize| blocks.get(draft).map(|&b| b - start);
+    // Each paragraph's placeholders, by place: the marks' fields, counted
+    // as the draft counts them, as runs it held apart may be joined.
+    let placeholders: Vec<Vec<usize>> = furniture
+        .iter()
+        .map(|p| {
+            (0..p.content.len())
+                .filter(|&i| matches!(&p.content[i], Inline::Field(f) if f.instruction.is_empty()))
+                .collect()
+        })
+        .collect();
     for mark in &made.pending {
         let field = style_ref(cx, body, styles, &mark.name, mark.last);
-        let Some(paragraph) = at(mark.draft).and_then(|i| furniture.get_mut(i)) else {
+        let Some(index) = at(mark.draft) else {
+            continue;
+        };
+        let Some(&at) = placeholders.get(index).and_then(|p| p.get(mark.inline)) else {
+            continue;
+        };
+        let Some(paragraph) = furniture.get_mut(index) else {
             continue;
         };
         match field {
-            Some(field) => paragraph.content[mark.inline] = Inline::Field(field),
+            Some(mut field) => {
+                // In the look of the item it stands in.
+                if let Inline::Field(placeholder) = &paragraph.content[at] {
+                    field.format = placeholder.format.clone();
+                }
+                paragraph.content[at] = Inline::Field(field);
+            }
             None => omit(cx, mark.function, &mark.element),
         }
     }
@@ -779,8 +806,9 @@ fn omit(cx: &mut Cx<'_>, property: &str, element: &str) {
 
 /// A running mark's field, made once the body's styles are.
 struct Pending {
-    /// The draft of the furniture paragraph and the index of the field in
-    /// it.
+    /// The draft of the furniture paragraph, and which of its
+    /// placeholder fields (fields without an instruction) is the mark's,
+    /// counted from 0.
     draft: usize,
     inline: usize,
     /// The element whose marks it prints, and whether the last.
@@ -803,126 +831,117 @@ fn page_count(cx: &Cx<'_>) -> Option<usize> {
 }
 
 /// The draft of a header or footer of style `style`: its `content` as
-/// text and fields, as a paragraph that the style mapping gives the style
-/// `Header` or `Footer` (`Header 2` … based on it for another look).
-/// `None` where it prints nothing. Furniture of the same content and look
-/// is one draft.
+/// text and fields, or its items at the start, the centre and the end of
+/// its line after Word's alignment tabs (`w:ptab`, D-1331-1), as a
+/// paragraph that the style mapping gives the style `Header` or `Footer`
+/// (`Header 2` … based on it for another look). `None` where it prints
+/// nothing. Furniture of the same content and look is one draft.
 fn furniture(
     cx: &mut Cx<'_>,
     part: &'static str,
     style: &ComputedStyle,
+    parts: &FurnitureParts,
     page: u32,
     pending: &mut Vec<Pending>,
 ) -> Option<usize> {
     let props = cx.props;
-    let value = style.value(props, props.builtin("content"))?;
-    let pieces = match value {
-        Value::None | Value::Auto => return None,
-        Value::Array(items) => items.as_slice(),
-        single => std::slice::from_ref(single),
+    let content_of = |s: &ComputedStyle| match s.value(props, props.builtin("content")) {
+        None | Some(Value::None | Value::Auto) => None,
+        Some(value) => Some(value.clone()),
     };
+    let footer = part == "footer";
+    let items = if footer { &parts.footer } else { &parts.header };
+    // The items take the part's place where any has `content`.
+    let item_values: Vec<Option<Value>> = items.iter().map(content_of).collect();
+    let has_items = item_values.iter().any(Option::is_some);
+    let value = content_of(style);
+    if !has_items && value.is_none() {
+        return None;
+    }
     let run = styles::run_format(props, style, &cx.refs);
     let mut paragraph = styles::paragraph_format(props, style);
     paragraph.line_at_least = Some(styles::line_height(props, style, cx.faces));
-    let key = (part, value.clone(), run.clone(), paragraph.clone(), page);
+    let shown = match has_items {
+        true => Value::Array(
+            item_values
+                .iter()
+                .map(|v| v.clone().unwrap_or(Value::None))
+                .collect(),
+        ),
+        false => value.clone().unwrap_or(Value::None),
+    };
+    // The items' and pieces' styles too, which another master may give
+    // the same content.
+    let key = (
+        part,
+        shown,
+        run.clone(),
+        paragraph.clone(),
+        page,
+        parts.clone(),
+    );
     if let Some((_, draft)) = cx.furniture_looks.iter().find(|(k, _)| *k == key) {
         return *draft;
     }
     let root = &cx.collected.root;
     let provenance = cx.id(root.span, root.location);
     let element = format!("page {part}");
-    let mut content: Vec<Inline> = Vec::new();
+    let mut content: Vec<Item> = Vec::new();
     let mut marks = Vec::new();
-    // Word sets capitals itself (`w:caps`), but has no small letters of
-    // its own: they are written so (D-1339-1).
-    let lowered = matches!(
-        style.value(props, props.builtin("text-transform")),
-        Some(Value::Keyword(k)) if k.as_str() == "lowercase"
-    );
-    let lang = match style.value(props, props.builtin("lang")) {
-        Some(Value::Str(lang)) => folio_text::Lang::new(lang),
-        _ => None,
-    };
-    for piece in pieces {
-        match piece {
-            Value::Str(text) if lowered => {
-                let text =
-                    folio_text::case::transform(text, folio_text::Case::Lower, lang.as_ref());
-                cx.direct.push(folio_ooxml::docx::Direct {
-                    property: "text-transform".to_owned(),
-                    element: element.clone(),
-                    reason: folio_ooxml::report::DirectReason::FixedText,
-                    at: provenance,
-                });
-                content.push(Inline::Run(Run::new(&text, provenance)));
+    if has_items {
+        for (i, (item_style, value)) in items.iter().zip(&item_values).enumerate() {
+            match i {
+                1 => content.push(Item::Inline(Inline::PositionTab(PositionTab::Center))),
+                2 => content.push(Item::Inline(Inline::PositionTab(PositionTab::End))),
+                _ => {}
             }
-            Value::Str(text) => content.push(Inline::Run(Run::new(text, provenance))),
-            Value::Call(name, args) => match name.as_str() {
-                "page-number" => content.push(Inline::Field(Field {
-                    instruction: "PAGE".into(),
-                    result: page.to_string(),
-                    format: RunFormat::default(),
-                    provenance,
-                })),
-                // Word counts the pages itself; the field's result is the
-                // count of Folio's layout of the build (D-1330-1).
-                "page-count" => content.push(Inline::Field(Field {
-                    instruction: "NUMPAGES".into(),
-                    result: page_count(cx).map_or_else(
-                        || folio_core::resolve::UNRESOLVED.to_string(),
-                        |count| count.to_string(),
-                    ),
-                    format: RunFormat::default(),
-                    provenance,
-                })),
-                which @ ("first-mark" | "last-mark") => {
-                    let function = if which == "first-mark" {
-                        "first-mark"
-                    } else {
-                        "last-mark"
-                    };
-                    let target = match args.first() {
-                        Some(Value::Keyword(name)) => Some(EcoString::from(name.as_str())),
-                        Some(Value::Str(name)) => Some(name.clone()),
-                        _ => None,
-                    };
-                    match target {
-                        Some(name) => {
-                            marks.push((content.len(), name, function));
-                            // Its instruction and result once the styles
-                            // are made.
-                            content.push(Inline::Field(Field {
-                                instruction: String::new(),
-                                result: String::new(),
-                                format: RunFormat::default(),
-                                provenance,
-                            }));
-                        }
-                        None => omit(cx, function, &element),
-                    }
-                }
-                function => {
-                    omit(cx, function, &element);
-                    if cx.warned.insert("furniture") {
-                        warn_unsupported(
-                            cx.db,
-                            cx.build,
-                            "Word leaves out the page furniture of components, such as \
-                             `turn-over()`, until components map it",
-                        );
-                    }
-                }
-            },
-            _ => {}
+            let Some(value) = value else { continue };
+            let name = ["start", "center", "end"][i.min(2)];
+            let item = Place {
+                style: item_style,
+                element: format!("page {part} {name}"),
+                // What the item says beyond its header's or footer's look,
+                // as direct formatting the export report lists.
+                styled: Some(&run),
+                item: Some(i),
+            };
+            write_furniture(
+                cx,
+                &item,
+                value,
+                parts,
+                footer,
+                page,
+                provenance,
+                &mut content,
+                &mut marks,
+            );
         }
+    } else if let Some(value) = &value {
+        let place = Place {
+            style,
+            element: element.clone(),
+            styled: None,
+            item: None,
+        };
+        write_furniture(
+            cx,
+            &place,
+            value,
+            parts,
+            footer,
+            page,
+            provenance,
+            &mut content,
+            &mut marks,
+        );
     }
-    let draft = (!tidy(&mut content)).then(|| {
+    let draft = (!tidy_items(&mut content)).then(|| {
         // The marks' places, after tidying, which keeps every field, in
         // order.
         let draft = cx.drafts.len();
-        let placeholders = (0..content.len())
-            .filter(|&i| matches!(&content[i], Inline::Field(f) if f.instruction.is_empty()));
-        for (inline, (_, name, function)) in placeholders.zip(marks) {
+        // Each mark is a placeholder, in order; no other is.
+        for (inline, (_, name, function)) in marks.into_iter().enumerate() {
             pending.push(Pending {
                 draft,
                 inline,
@@ -943,7 +962,7 @@ fn furniture(
         cx.drafts.push(Draft {
             style: id,
             format: ParagraphFormat::default(),
-            items: content.into_iter().map(Item::Inline).collect(),
+            items: content,
         });
         draft
     });
@@ -951,9 +970,289 @@ fn furniture(
     draft
 }
 
+/// Where furniture is written: a header or footer, or one of its items,
+/// with its style and the name the export report gives it.
+struct Place<'s> {
+    style: &'s ComputedStyle,
+    element: String,
+    /// For an item, the look of its header or footer, beyond which its
+    /// own is direct formatting.
+    styled: Option<&'s RunFormat>,
+    /// The item's index: 0 `start`, 1 `center`, 2 `end`.
+    item: Option<usize>,
+}
+
+/// Writes a `content` value of furniture at `place` into `content`: text,
+/// fields for the page's number and count, the running marks (noted in
+/// `marks` to be made once the styles are) and the document's fields
+/// (`TITLE` and `SUBJECT`, other fields as text), and pieces in character
+/// styles by their export names with a border around the run (D-1331-1).
+#[allow(clippy::too_many_arguments)]
+fn write_furniture(
+    cx: &mut Cx<'_>,
+    place: &Place<'_>,
+    value: &Value,
+    parts: &FurnitureParts,
+    footer: bool,
+    page: u32,
+    provenance: ProvenanceId,
+    content: &mut Vec<Item>,
+    marks: &mut Vec<(usize, EcoString, &'static str)>,
+) {
+    let props = cx.props;
+    let style = place.style;
+    let element = &place.element;
+    let pieces = match value {
+        Value::Array(items) => items.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let own = styles::run_format(props, style, &cx.refs);
+    // A field's look: an item's own beyond its part's.
+    let field_format = match place.styled {
+        Some(part) => styles::run_diff(
+            &styles::complete_run(&own, &cx.defaults),
+            &styles::complete_run(part, &cx.defaults),
+        ),
+        None => RunFormat::default(),
+    };
+    // Word sets capitals itself (`w:caps`), but has no small letters of
+    // its own: they are written so (D-1339-1).
+    let lowered = matches!(
+        style.value(props, props.builtin("text-transform")),
+        Some(Value::Keyword(k)) if k.as_str() == "lowercase"
+    );
+    let lang = match style.value(props, props.builtin("lang")) {
+        Some(Value::Str(lang)) => folio_text::Lang::new(lang),
+        _ => None,
+    };
+    let text_run = |cx: &mut Cx<'_>, text: &str, content: &mut Vec<Item>| {
+        let text = match lowered {
+            true => {
+                cx.direct.push(folio_ooxml::docx::Direct {
+                    property: "text-transform".to_owned(),
+                    element: element.clone(),
+                    reason: DirectReason::FixedText,
+                    at: provenance,
+                });
+                folio_text::case::transform(text, folio_text::Case::Lower, lang.as_ref())
+            }
+            false => text.to_owned(),
+        };
+        content.push(match place.styled {
+            None => Item::Inline(Inline::Run(Run::new(&text, provenance))),
+            Some(_) => Item::Styled {
+                run: Run {
+                    text,
+                    // Complete, as `Made::run` diffs it with the style.
+                    format: styles::complete_run(&own, &cx.defaults),
+                    provenance,
+                },
+                math: None,
+                character: None,
+                mask: 0,
+                otherwise: DirectReason::NoStyleEquivalent,
+                element: element.clone(),
+            },
+        });
+    };
+    let field = |instruction: &str, result: String| {
+        Item::Inline(Inline::Field(Field {
+            instruction: instruction.into(),
+            result,
+            format: field_format.clone(),
+            provenance,
+        }))
+    };
+    for piece in pieces {
+        match piece {
+            Value::Str(text) => text_run(cx, text, content),
+            Value::Call(name, args) => match name.as_str() {
+                "page-number" => content.push(field("PAGE", page.to_string())),
+                // Word counts the pages itself; the field's result is the
+                // count of Folio's layout of the build (D-1330-1).
+                "page-count" => {
+                    let count = page_count(cx).map_or_else(
+                        || folio_core::resolve::UNRESOLVED.to_string(),
+                        |count| count.to_string(),
+                    );
+                    content.push(field("NUMPAGES", count));
+                }
+                // The document's title and subject as Word's fields of its
+                // properties, which Folio writes from the same `#doc`;
+                // other fields as text (D-1331-1).
+                "field" => {
+                    let Some(Value::Keyword(name)) = args.first() else {
+                        continue;
+                    };
+                    let text = crate::pipeline::doc_field(cx.db, cx.build, name.as_str());
+                    match name.as_str() {
+                        "title" | "subject" => {
+                            let instruction = name.as_str().to_uppercase();
+                            content.push(field(
+                                &instruction,
+                                text.map(|t| t.to_string()).unwrap_or_default(),
+                            ));
+                        }
+                        _ => {
+                            if let Some(text) = text {
+                                text_run(cx, &text, content);
+                            }
+                        }
+                    }
+                }
+                "piece" => {
+                    let (Some(Value::Str(text)), classes) = (args.first(), args.get(1)) else {
+                        continue;
+                    };
+                    let classes = match classes {
+                        Some(Value::Str(classes)) => classes.as_str(),
+                        _ => "",
+                    };
+                    let Some(piece_style) = parts.piece(footer, place.item, classes) else {
+                        text_run(cx, text, content);
+                        continue;
+                    };
+                    content.push(piece_item(
+                        cx,
+                        piece_style,
+                        style,
+                        text,
+                        classes,
+                        place,
+                        provenance,
+                    ));
+                }
+                which @ ("first-mark" | "last-mark") => {
+                    let function = if which == "first-mark" {
+                        "first-mark"
+                    } else {
+                        "last-mark"
+                    };
+                    let target = match args.first() {
+                        Some(Value::Keyword(name)) => Some(EcoString::from(name.as_str())),
+                        Some(Value::Str(name)) => Some(name.clone()),
+                        _ => None,
+                    };
+                    match target {
+                        Some(name) => {
+                            marks.push((content.len(), name, function));
+                            // Its instruction and result once the styles
+                            // are made.
+                            content.push(field("", String::new()));
+                        }
+                        None => omit(cx, function, element),
+                    }
+                }
+                function => {
+                    omit(cx, function, element);
+                    if cx.warned.insert("furniture") {
+                        warn_unsupported(
+                            cx.db,
+                            cx.build,
+                            "Word leaves out the page furniture of components, such as \
+                             `turn-over()`, until components map it",
+                        );
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+}
+
+/// A piece of furniture (D-1331-1): its text in a character style by the
+/// piece's export name, or else its classes, with its border around the
+/// run. Word has one border for a run's four sides and no padding above
+/// and below it, nor rounded corners or a fill, which the export report
+/// lists.
+fn piece_item(
+    cx: &mut Cx<'_>,
+    piece: &ComputedStyle,
+    around: &ComputedStyle,
+    text: &str,
+    classes: &str,
+    place: &Place<'_>,
+    provenance: ProvenanceId,
+) -> Item {
+    let props = cx.props;
+    let own = styles::complete_run(&styles::run_format(props, piece, &cx.refs), &cx.defaults);
+    let outer = styles::complete_run(&styles::run_format(props, around, &cx.refs), &cx.defaults);
+    let mut signature = styles::run_diff(&own, &outer);
+    signature.vert = None;
+    let name = match piece.value(props, props.builtin("export-name")) {
+        Some(Value::Str(name)) if !name.is_empty() => name.to_string(),
+        _ => match classes.split_whitespace().next() {
+            Some(class) => class.to_owned(),
+            None => "Piece".to_owned(),
+        },
+    };
+    let element = format!("{} piece", place.element);
+    let boxed = folio_core::layout::BlockBox::of(
+        piece,
+        props,
+        folio_syntax::Span::detached(),
+        Abs::zero(),
+        Abs::zero(),
+    );
+    let stroke = [
+        &boxed.border.left,
+        &boxed.border.top,
+        &boxed.border.right,
+        &boxed.border.bottom,
+    ]
+    .into_iter()
+    .find_map(Option::as_ref);
+    let border = stroke.map(|stroke| {
+        let folio_component::Paint::Solid(color) = &stroke.paint;
+        FrameSide {
+            border: Border {
+                width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
+                color: Rgb(color.r, color.g, color.b),
+            },
+            space: boxed.padding.left.to_pt().round().clamp(0.0, 31.0) as u32,
+        }
+    });
+    // What Word's run border cannot say.
+    let pad = &boxed.padding;
+    if !(pad.top.is_zero() && pad.bottom.is_zero()) || pad.left != pad.right {
+        omit(cx, "padding", &element);
+    }
+    if boxed.radius.iter().any(|r| !r.is_zero()) {
+        omit(cx, "border-radius", &element);
+    }
+    if boxed.background.is_some() {
+        omit(cx, "background", &element);
+    }
+    let sides = [
+        &boxed.border.top,
+        &boxed.border.right,
+        &boxed.border.bottom,
+        &boxed.border.left,
+    ];
+    if sides.iter().any(|s| s.as_ref() != stroke) {
+        omit(cx, "border", &element);
+    }
+    // The border is the character style's, as the rest of its look.
+    signature.border = border;
+    let character = cx.styles.character_unplaced(&name, signature);
+    let format = RunFormat { border, ..own };
+    Item::Styled {
+        run: Run {
+            text: text.to_owned(),
+            format,
+            provenance,
+        },
+        math: None,
+        character: Some(character),
+        mask: 0,
+        otherwise: DirectReason::NoStyleEquivalent,
+        element,
+    }
+}
+
 /// Trims furniture as Folio prints it, where text beside a function that
 /// prints nothing is not printed at the edge of the line, and drops empty
-/// runs. Whether nothing is left.
+/// runs and the tabs that nothing follows. Whether nothing is left.
 fn tidy(content: &mut Vec<Inline>) -> bool {
     if let Some(Inline::Run(run)) = content.first_mut() {
         run.text = run.text.trim_start().to_owned();
@@ -962,6 +1261,38 @@ fn tidy(content: &mut Vec<Inline>) -> bool {
         run.text = run.text.trim_end().to_owned();
     }
     content.retain(|inline| !matches!(inline, Inline::Run(run) if run.text.is_empty()));
+    while matches!(content.last(), Some(Inline::PositionTab(_))) {
+        content.pop();
+        if let Some(Inline::Run(run)) = content.last_mut() {
+            run.text = run.text.trim_end().to_owned();
+        }
+        content.retain(|inline| !matches!(inline, Inline::Run(run) if run.text.is_empty()));
+    }
+    content.is_empty()
+}
+
+/// [`tidy`] on a draft's items, before their runs are made.
+fn tidy_items(content: &mut Vec<Item>) -> bool {
+    fn text(item: &mut Item) -> Option<&mut String> {
+        match item {
+            Item::Inline(Inline::Run(run)) | Item::Styled { run, .. } => Some(&mut run.text),
+            _ => None,
+        }
+    }
+    let empty = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, .. } if run.text.is_empty());
+    if let Some(t) = content.first_mut().and_then(text) {
+        *t = t.trim_start().to_owned();
+    }
+    loop {
+        if let Some(t) = content.last_mut().and_then(text) {
+            *t = t.trim_end().to_owned();
+        }
+        content.retain(|item| !empty(item));
+        if !matches!(content.last(), Some(Item::Inline(Inline::PositionTab(_)))) {
+            break;
+        }
+        content.pop();
+    }
     content.is_empty()
 }
 
@@ -1072,6 +1403,13 @@ fn style_ref(
 /// The furniture drafts made so far, by their content, look and page
 /// number: each its draft, or `None` where it prints nothing.
 pub(super) type Looks = Vec<(
-    (&'static str, Value, RunFormat, ParagraphFormat, u32),
+    (
+        &'static str,
+        Value,
+        RunFormat,
+        ParagraphFormat,
+        u32,
+        FurnitureParts,
+    ),
     Option<usize>,
 )>;
