@@ -205,6 +205,16 @@ impl Overlay {
         Over { from, top }
     }
 
+    /// Notes that its last `leaves` leaves stand `by` lower than they were
+    /// noted to.
+    pub(super) fn shift(&mut self, leaves: usize, by: Abs) {
+        self.height += by;
+        self.drawn += by;
+        for end in self.ends.make_mut().iter_mut().rev().take(leaves) {
+            *end += by;
+        }
+    }
+
     /// Whether lines of the first `lines` are below its last leaf.
     pub(super) fn undrawn(&self, lines: usize) -> bool {
         self.lines(self.drawn).0 < lines
@@ -241,6 +251,15 @@ pub(super) struct Over {
 }
 
 impl Over {
+    /// The place of the leaf moved `by` down, with the leaf before it
+    /// unless it is the `first` that moves.
+    pub(super) fn shift(&mut self, by: Abs, first: bool) {
+        self.top += by;
+        if !first {
+            self.from += by;
+        }
+    }
+
     /// How far below the top of the leaf's part from `start` to `end`,
     /// both from the leaf's own top, the lines a `step` apart that it
     /// draws are; those of its first part start where the leaf before it

@@ -3311,6 +3311,7 @@ impl Builder<'_> {
         };
         if let Some(layout) = grid {
             self.grid(block, &boxed, layout);
+            self.align_rows(before);
         }
         // An element that opens a layout container is one leaf, its
         // content a flow of its own (SPEC §3.3).
@@ -3391,6 +3392,14 @@ impl Builder<'_> {
             self.blanks(block, &boxed, rest);
         }
         self.floats = floats;
+        // A display's formula comes before its ruled lines.
+        if boxed.rules.is_some()
+            && space.is_none()
+            && self.items.len() == before
+            && let Some(object) = self.display(block, &boxed)
+        {
+            self.leaf(Leaf::Box(Arc::new(object)), Origin::Empty);
+        }
         if let Some(outer) = around {
             if let Some(rules) = &boxed.rules {
                 self.rules_over(block, &boxed, rules, before);
@@ -3467,6 +3476,30 @@ impl Builder<'_> {
         self.sized -= usize::from(sized);
         self.clears.pop();
         self.pending.push(Event::Close(boxed));
+    }
+
+    /// Puts what `grid-snap-align` places above a grid over the lines of a
+    /// space above its first row, item `first` (SPEC §6.3): its rows snap
+    /// as one block.
+    fn align_rows(&mut self, first: usize) {
+        let (Some(over), Some((block, _))) = (&mut self.over, self.stack.last()) else {
+            return;
+        };
+        let rows = &mut self.items[first..];
+        if rows.is_empty() {
+            return;
+        }
+        let above = over.above(block, over.height);
+        if above == Abs::zero() {
+            return;
+        }
+        rows[0].before.parts.push(Part::Lead(above));
+        for (i, row) in rows.iter_mut().enumerate() {
+            if let Some(at) = &mut row.over {
+                at.shift(above, i == 0);
+            }
+        }
+        over.shift(rows.len(), above);
     }
 
     /// The bands of grid `block`, laid out as `layout` (SPEC §7.4): each
@@ -4847,7 +4880,12 @@ impl Builder<'_> {
                 _ => Abs::zero(),
             };
             let height = leaf_height(&leaf);
-            let snapped = matches!(&leaf, Leaf::Paragraph(p) if p.on_grid.is_some());
+            // A grid's rows are aligned together ([`Self::align_rows`]).
+            let snapped = match &leaf {
+                Leaf::Paragraph(paragraph) => paragraph.on_grid.is_some(),
+                Leaf::Band(_) => true,
+                _ => false,
+            };
             if height > Abs::zero()
                 && !snapped
                 && let Some((block, _)) = self.stack.last()

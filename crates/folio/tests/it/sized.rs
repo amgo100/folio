@@ -892,3 +892,37 @@ fn a_finer_grid_keeps_its_lines_whatever_the_alignment() {
         );
     }
 }
+
+#[test]
+fn a_formula_lies_over_ruled_lines_of_its_own() {
+    let text = "Question.\n\n$ x = y / z $\n\nAfter.\n";
+    for display in ["overlay", "block"] {
+        let drawn = pages(&world(
+            &format!("math {{ display: {display}; rule-lines: 6; }}\n"),
+            text,
+        ));
+        // Its lines and its fraction bar.
+        assert_eq!(page_shapes(&drawn.pages[0]).len(), 7, "{display}");
+    }
+}
+
+#[test]
+fn a_table_in_an_answer_keeps_its_rows_together() {
+    let text = "#figure(class: \"answer\")[#grid[\n| a | b |\n| c | d |\n| e | f |\n]]\n\nAfter.\n";
+    let rows = |align: &str| {
+        let (paper, key) = paper_and_key(
+            &format!("figure.answer {{ rule-lines: 8; }}\ngrid {{ grid-snap-align: {align}; }}\n"),
+            text,
+        );
+        assert_same_end(&paper, &key);
+        let width = page_shapes(&paper.pages[0])[0].1;
+        assert_eq!(wide_shapes(&paper, width)[0].len(), 8);
+        page_baselines(&key.pages[0])
+    };
+    let (below, centre) = (rows("below"), rows("centre"));
+    let by = centre[0] - below[0];
+    assert!(by > Abs::pt(0.1), "{below:?} {centre:?}");
+    for i in 0..3 {
+        assert!(close(centre[i] - below[i], by), "{below:?} {centre:?}");
+    }
+}
