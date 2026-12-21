@@ -385,17 +385,22 @@ pub(crate) async fn convert_figure(
     fonts: Arc<FontTable>,
 ) -> Option<Arc<str>> {
     let converted = tokio::task::spawn_blocking(move || {
+        // A cropped figure converted whole: the viewer clips it.
         let rect = folio_render::Rect {
             x: 0.0,
             y: 0.0,
-            ..image.rect
+            ..image.clip.map_or(image.rect, |clip| clip.view)
         };
         let list = folio_render::DisplayList {
             width: rect.width,
             height: rect.height,
             span: folio_render::Span::DETACHED,
             items: vec![folio_render::Item {
-                command: folio_render::Command::Image(folio_render::ImageItem { rect, ..image }),
+                command: folio_render::Command::Image(folio_render::ImageItem {
+                    rect,
+                    clip: None,
+                    ..image
+                }),
                 span: folio_render::Span::DETACHED,
             }],
         };

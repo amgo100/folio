@@ -2107,10 +2107,21 @@ impl Writer<'_> {
             .entry(image.image.clone())
             .or_insert_with(|| image::prepare(&image.image, embed, self.svg_fonts))
             .clone();
-        if let Ok((drawable, _)) = &prepared
-            && let Some(size) = Size::from_wh(pt(image.size.width), pt(image.size.height))
-        {
-            image::draw(surface, drawable, pt(at.x), pt(at.y), size);
+        if let Ok((drawable, _)) = &prepared {
+            // An image cropped, set inside its box or with rounded corners
+            // is drawn whole where `object-fit` puts it, clipped by its box:
+            // the same image object, not one re-encoded (SPEC §7.2, #1633).
+            let clip = image.clips().then(|| image_clip(image, at)).flatten();
+            if let Some(clip) = &clip {
+                surface.push_clip_path(clip, &paint::FillRule::NonZero);
+            }
+            let (view, view_size) = (at + image.view, image.view_size);
+            if let Some(size) = Size::from_wh(pt(view_size.width), pt(view_size.height)) {
+                image::draw(surface, drawable, pt(view.x), pt(view.y), size);
+            }
+            if clip.is_some() {
+                surface.pop();
+            }
         }
         if let Some(warning) = image_warning(image.location.source, image_message(&prepared)) {
             push_new(&mut self.warnings, warning);
@@ -2413,6 +2424,30 @@ impl Writer<'_> {
             })
             .clone()
     }
+}
+
+/// The box of an image whose top-left corner is at `at`, its corners
+/// rounded by its radii, as the path that clips it.
+fn image_clip(image: &ImageBox, at: Point) -> Option<krilla::geom::Path> {
+    let radii = image.radii.map(|r| r.to_pt());
+    let outline =
+        folio_draw::rounded_rect(image.size.width.to_pt(), image.size.height.to_pt(), radii);
+    let (x, y) = (at.x.to_pt(), at.y.to_pt());
+    let p = |v: folio_draw::Point| (v.x + x) as f32;
+    let q = |v: folio_draw::Point| (v.y + y) as f32;
+    let mut builder = PathBuilder::new();
+    for el in outline.elements() {
+        match *el {
+            folio_draw::PathEl::MoveTo(a) => builder.move_to(p(a), q(a)),
+            folio_draw::PathEl::LineTo(a) => builder.line_to(p(a), q(a)),
+            folio_draw::PathEl::QuadTo(a, b) => builder.quad_to(p(a), q(a), p(b), q(b)),
+            folio_draw::PathEl::CurveTo(a, b, c) => {
+                builder.cubic_to(p(a), q(a), p(b), q(b), p(c), q(c))
+            }
+            folio_draw::PathEl::ClosePath => builder.close(),
+        }
+    }
+    builder.finish()
 }
 
 /// Draws a shape whose path has its origin at `at`.
