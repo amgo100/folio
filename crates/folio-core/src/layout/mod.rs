@@ -701,12 +701,15 @@ const FALLBACK_DESCENT: f64 = 0.2;
 
 /// How far past the end of its line the hung text of the paragraph at
 /// `index` of the build's text reaches (`trailer-position: margin`, SPEC
-/// §5.1), its gap included: `None` where it hangs none. A Word file sets
+/// §5.1), its gap included: `None` where it hangs none, as in
+/// right-to-left text. A Word file sets
 /// it there (§11.2).
 pub fn hung_width(db: &dyn Db, build: Build<'_>, index: usize) -> Option<Abs> {
     let text = text(db, build).as_ref()?;
     let paragraph = text.paragraphs.get(index)?;
-    let hang = paragraph.hang?;
+    let hang = paragraph
+        .hang
+        .filter(|_| paragraph.shaped.level.is_multiple_of(2))?;
     let props = &step_styled(db, build)?.properties;
     let mut width = 0.0;
     for item in &paragraph.shaped.items {

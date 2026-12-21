@@ -770,9 +770,7 @@ impl<'a> Cx<'a> {
             start: &start,
         };
         let mut items = self.runs(&context, &mut format);
-        // Right-to-left text hangs nothing in Folio's layout either.
         if paragraph.hang.is_some()
-            && paragraph.shaped.level.is_multiple_of(2)
             && let Some(tab) = format.end_tab
         {
             self.hang(at, tab, &mut format);
@@ -1000,16 +998,16 @@ impl<'a> Cx<'a> {
             Hang::Cell(width) => Some(width),
             Hang::Never => None,
         };
-        let width = index.zip(room).and_then(|(index, room)| {
-            let settled = folio_core::pipeline::settle(self.db, self.build).clone();
-            let pass = self.build.pass_of(self.db, settled);
-            let hung = folio_core::layout::hung_width(self.db, pass, index)?;
-            Some((tab + twips(hung), room))
-        });
-        match width {
-            Some((end, room)) => {
-                format.end_tab = Some(end);
-                format.overhang = Some(end.saturating_sub(room));
+        match index.zip(room) {
+            Some((index, room)) => {
+                let settled = folio_core::pipeline::settle(self.db, self.build).clone();
+                let pass = self.build.pass_of(self.db, settled);
+                // Right-to-left text hangs nothing in Folio's layout either.
+                if let Some(hung) = folio_core::layout::hung_width(self.db, pass, index) {
+                    let end = tab + twips(hung);
+                    format.end_tab = Some(end);
+                    format.overhang = Some(end.saturating_sub(room));
+                }
             }
             None => {
                 let Some(block) = self.enclosing.last().copied() else {
