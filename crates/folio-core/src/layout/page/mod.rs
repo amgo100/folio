@@ -1147,6 +1147,7 @@ pub fn frame_pieces(
         call: None,
         // A frame prints no fields.
         doc: &[],
+        deck: None,
     }
     .frame_pieces(text, master)
 }
