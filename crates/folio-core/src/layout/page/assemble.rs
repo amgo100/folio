@@ -704,6 +704,12 @@ pub(super) fn lay_with(
 pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assembler) {
     let page = run.cell_page();
     let height = piece.to;
+    // The areas of a slide lie on its page, wherever its flow stands
+    // (SPEC §11.3, D-1640-1).
+    let top = match &piece.band.areas {
+        Some(_) => Abs::zero(),
+        None => top,
+    };
     for (c, cell) in piece.band.cells.iter().enumerate() {
         let kept = piece.kept[c];
         let start = &piece.starts[c];

@@ -39,6 +39,7 @@
 //! notes are left out of the slides' pages.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, ElementKind, Location, Name, Point, Rect, Scalar, Size};
@@ -201,15 +202,16 @@ impl SlideLayout {
         ))
     }
 
+    /// Its area of a name: the last one it declares.
+    pub fn area(&self, name: &str) -> Option<&Area> {
+        self.areas.iter().rev().find(|a| a.name.as_str() == name)
+    }
+
     /// The top and the foot of its `body` area, from the top of
     /// [`Self::content`]: where `align-content` places a slide's content
     /// (D-1634-1). `None` for a layout without one.
     pub fn body_area(&self, size: Size) -> Option<(Abs, Abs)> {
-        let area = self
-            .areas
-            .iter()
-            .rev()
-            .find(|a| a.name.as_str() == "body")?;
+        let area = self.area("body")?;
         let top = size.height * area.y.get() - self.content(size)?.origin.y;
         Some((top, top + size.height * area.height.get()))
     }
@@ -232,6 +234,19 @@ pub struct Area {
     pub width: Scalar,
     /// The height.
     pub height: Scalar,
+    /// Where its content stands in it, by its rule in the layout, `timer {
+    /// align-content: center; }` (D-1640-1); `None` where the slide's
+    /// `align-content` says.
+    pub align: Option<AlignContent>,
+}
+
+impl Area {
+    /// Whether it is an area of a name every layout may have, whose slides
+    /// set their content in the box around the layout's areas unless they
+    /// ask for an area (D-1640-2).
+    fn is_standard(&self) -> bool {
+        matches!(self.name.as_str(), "title" | "body" | "picture")
+    }
 }
 
 /// The size of a slide whose master sets no `slide-size`, or of a build
@@ -362,8 +377,58 @@ pub struct Slide {
     /// Where its content stands in its layout's `body` area (SPEC §11.3,
     /// D-1634-1): the computed `align-content` of the `#slide` element, or
     /// that of `doc` where it is `auto`. A section-header slide holds a
-    /// title alone, which stays at its place.
+    /// title alone, which stays at its place. The rule of the layout's
+    /// `body` area sets it over both (D-1640-1).
     pub align_content: AlignContent,
+    /// Where its blocks stand, on a slide whose layout's areas each hold
+    /// blocks of their own (D-1640-1, D-1640-2); `None` for one that sets
+    /// its content in the box around them.
+    pub areas: Option<Arc<SlideAreas>>,
+}
+
+impl Slide {
+    /// Whether layout aligns any of its content (`align-content`).
+    pub fn aligns(&self) -> bool {
+        self.align_content != AlignContent::Start
+            || self
+                .areas
+                .iter()
+                .flat_map(|areas| &areas.areas)
+                .any(|area| area.align != AlignContent::Start)
+    }
+}
+
+/// The areas of a slide and the blocks that stand in them (`slide-area`,
+/// SPEC §11.3, D-1640-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct SlideAreas {
+    /// The areas of its layout that hold blocks, in the layout's order.
+    pub areas: EcoVec<PlacedArea>,
+    /// The area of each block that stands in one, as an index in
+    /// [`Self::areas`], in document order. A block inside another of them,
+    /// such as one in a step control, leaves it for its own area.
+    pub blocks: EcoVec<(Location, usize)>,
+}
+
+impl SlideAreas {
+    /// The area a block stands in, if it stands in one of its own.
+    pub fn of(&self, block: Location) -> Option<usize> {
+        self.blocks
+            .iter()
+            .find(|(location, _)| *location == block)
+            .map(|&(_, area)| area)
+    }
+}
+
+/// An area of a layout on a slide, with where it lies.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PlacedArea {
+    /// Its name.
+    pub name: Name,
+    /// Its box, from the top left of [`SlideLayout::content`].
+    pub rect: Rect,
+    /// Where its content stands in it.
+    pub align: AlignContent,
 }
 
 /// A deck section (SPEC §11.3, D-1014-3): a heading outside the slides and
@@ -508,6 +573,8 @@ pub(crate) fn split(
         shown: Vec::new(),
         above: Vec::new(),
         holds_headers: HashSet::new(),
+        asks: Vec::new(),
+        nested: Vec::new(),
     };
     plan.visit(&styled.root);
     // A handout is a document build (D-1014-6): its slides are blocks of
@@ -542,6 +609,19 @@ pub(crate) fn split(
     let mut slides = plan.slides;
     let slide_of = plan.slide_of;
     let shown = plan.shown;
+    let asks = plan.asks;
+    let headers: HashSet<usize> = plan.sections.iter().filter_map(|s| s.slide).collect();
+    for span in plan.nested {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                span,
+                "`slide-area` has no effect inside another element of the slide",
+            )
+            .with_hint("only a block at the top of a slide stands in an area of its layout"),
+        );
+    }
+    let mut unknown_areas = HashSet::new();
 
     // Each slide's slide master (SPEC §11.3, D-1014-2): the one its
     // `slide-master` names, else the deck's. Slides are the size of the
@@ -624,6 +704,22 @@ pub(crate) fn split(
             }
             None => (!sheet.layouts.is_empty()).then_some(0),
         };
+        let of = layout.map(|l| &sheet.layouts[l]);
+        // A section-header slide holds its title alone, which flows.
+        if !headers.contains(&i) {
+            if let Some(align) = of.and_then(|l| l.area("body")).and_then(|a| a.align) {
+                slide.align_content = align;
+            }
+            slide.areas = slide_areas(
+                db,
+                of,
+                deck_size,
+                &asks[i],
+                slide.align_content,
+                &mut unknown_areas,
+            )
+            .map(Arc::new);
+        }
         let name = master_name(slide_master[i], layout, odd);
         let own = slide_master[i].and_then(|m| sheet.masters[m].background());
         match slide.background.filter(|&color| Some(color) != own) {
@@ -652,7 +748,21 @@ pub(crate) fn split(
     let floats = find.floats;
     let aligned: HashMap<Location, AlignContent> = slides
         .iter()
-        .map(|slide| (slide.start, slide.align_content))
+        .map(|slide| {
+            // The areas align their own content (D-1640-1): what flows on
+            // such a slide is aligned only where no `body` area holds it.
+            let placed = slide
+                .areas
+                .iter()
+                .flat_map(|areas| &areas.areas)
+                .any(|area| area.name.as_str() == "body");
+            let align = if placed {
+                AlignContent::Start
+            } else {
+                slide.align_content
+            };
+            (slide.start, align)
+        })
         .collect();
     let on = Rewriting {
         styled,
@@ -1391,6 +1501,22 @@ struct Plan<'a> {
     /// The nodes that hold a section-header slide, which hold slides as
     /// those of [`Plan::holds`] do.
     holds_headers: HashSet<Key>,
+    /// The blocks of each slide an area of its layout may hold.
+    asks: Vec<Vec<Ask>>,
+    /// The elements that ask for an area inside a block of their slide,
+    /// where none is given.
+    nested: Vec<Span>,
+}
+
+/// A block of a slide that an area of its layout may hold.
+#[derive(Debug, Clone)]
+struct Ask {
+    location: Location,
+    span: Span,
+    /// The area its `slide-area` names, if it names one.
+    area: Option<EcoString>,
+    /// What it is on the slide.
+    role: Option<SlideRole>,
 }
 
 impl Plan<'_> {
@@ -1434,7 +1560,11 @@ impl Plan<'_> {
                 align_content: AlignContent::of(&node.style, &self.styled.properties)
                     .or_else(|| AlignContent::of(&self.styled.root.style, &self.styled.properties))
                     .unwrap_or_default(),
+                areas: None,
             });
+            let mut asks = Vec::new();
+            self.ask(node, true, &mut asks);
+            self.asks.push(asks);
             // What a slide's pages show: anything other than speaker notes.
             self.shown.push(node.children.iter().any(|child| {
                 !(matches!(child.name, NodeName::Element(_))
@@ -1508,7 +1638,9 @@ impl Plan<'_> {
                     master: slide_master(self.styled, node),
                     background: slide_background(self.styled, node),
                     align_content: AlignContent::Start,
+                    areas: None,
                 });
+                self.asks.push(Vec::new());
                 // Its title is the heading, whatever the heading's
                 // `slide-role`, which makes it no picture or speaker note.
                 self.shown.push(true);
@@ -1535,6 +1667,60 @@ impl Plan<'_> {
                 Owner::Section(i) => self.sections[i].handout_notes.push(node.location),
                 Owner::Slide(i) => self.slides[i].handout_notes.push(node.location),
             }
+        }
+    }
+
+    /// Records the blocks of a slide that an area may hold (D-1640-1): the
+    /// elements `node` holds, `top` where they are blocks at the top of the
+    /// slide, with a section's blocks in its place; and those a step
+    /// control at the top holds that ask for an area of their own.
+    fn ask(&mut self, node: &StyledNode, top: bool, out: &mut Vec<Ask>) {
+        for child in &node.children {
+            let NodeName::Element(name) = &child.name else {
+                self.nested(child);
+                continue;
+            };
+            let role = role(self.styled, child);
+            if role == Some(SlideRole::Notes) {
+                continue;
+            }
+            let builtin = name.namespace.is_none();
+            if builtin && name.name.as_str() == "section" {
+                self.ask(child, top, out);
+                continue;
+            }
+            let area = slide_area(self.styled, child);
+            let asked = area.is_some();
+            if top || asked {
+                out.push(Ask {
+                    location: child.location,
+                    span: child.span,
+                    area,
+                    role: role.filter(|_| top),
+                });
+            }
+            let control = builtin && matches!(name.name.as_str(), "only" | "uncover" | "alert");
+            if control && !asked {
+                self.ask(child, false, out);
+            } else {
+                self.nested(child);
+            }
+        }
+    }
+
+    /// Records the elements in `node` that ask for an area though they are
+    /// not at the top of their slide.
+    fn nested(&mut self, node: &StyledNode) {
+        for child in &node.children {
+            if matches!(child.name, NodeName::Element(_)) {
+                if role(self.styled, child) == Some(SlideRole::Notes) {
+                    continue;
+                }
+                if slide_area(self.styled, child).is_some() {
+                    self.nested.push(child.span);
+                }
+            }
+            self.nested(child);
         }
     }
 
@@ -1620,6 +1806,136 @@ fn role(styled: &Styled, node: &StyledNode) -> Option<SlideRole> {
         },
         _ => None,
     }
+}
+
+/// The area of its slide's layout a node names by its computed
+/// `slide-area` (SPEC §11.3, D-1640-1), if it names one.
+fn slide_area(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
+    match styled.value(node, "slide-area")? {
+        folio_component::Value::Keyword(name) => Some(name.as_str().into()),
+        folio_component::Value::Str(name) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// Where the blocks of a slide stand (SPEC §11.3, D-1640-1, D-1640-2):
+/// `None` where its content flows in the box around the layout's areas, as
+/// it does on a layout of the areas `title`, `body` and `picture` alone
+/// while no block names an area. Otherwise each block stands in the area it
+/// names, the title in `title`, a picture in `picture` and the rest in
+/// `body`; without a `body` area, the title and the rest flow as before.
+/// `align` is the slide's `align-content`. A name the layout has no area
+/// of is warned of, once a layout, in `warned`.
+fn slide_areas(
+    db: &dyn Db,
+    layout: Option<&SlideLayout>,
+    size: Size,
+    asks: &[Ask],
+    align: AlignContent,
+    warned: &mut HashSet<(EcoString, EcoString)>,
+) -> Option<SlideAreas> {
+    let found = |name: &str| {
+        let layout = layout?;
+        let i = layout.areas.iter().rposition(|a| a.name.as_str() == name)?;
+        Some((layout, i))
+    };
+    for ask in asks {
+        let Some(name) = &ask.area else { continue };
+        let of = layout.map(|l| l.name.clone()).unwrap_or_default();
+        if found(name).is_some() || !warned.insert((of.clone(), name.clone())) {
+            continue;
+        }
+        let diagnostic = match layout {
+            Some(layout) => {
+                let names: Vec<_> = layout
+                    .areas
+                    .iter()
+                    .map(|area| format!("`{}`", area.name))
+                    .collect();
+                Diagnostic::warning(
+                    ask.span,
+                    eco_format!("the slide layout `{of}` has no area `{name}`"),
+                )
+                .with_hint(if names.is_empty() {
+                    "it has no areas; the element stands where it would without `slide-area`".into()
+                } else {
+                    eco_format!(
+                        "its areas are {}; the element stands where it would without \
+                         `slide-area`",
+                        names.join(", ")
+                    )
+                })
+            }
+            None => Diagnostic::warning(
+                ask.span,
+                eco_format!("no slide layout is defined, so there is no area `{name}`"),
+            )
+            .with_hint(eco_format!(
+                "a stylesheet defines a layout as `slide-layout \"Name\" {{ title: \
+                 area(..); {name}: area(..); }}`"
+            )),
+        };
+        diag::report(db, diagnostic);
+    }
+    let layout = layout?;
+    let asked = asks
+        .iter()
+        .any(|ask| ask.area.as_ref().is_some_and(|name| found(name).is_some()));
+    if !asked && layout.areas.iter().all(Area::is_standard) {
+        return None;
+    }
+    let body = found("body").map(|(_, i)| i);
+    let blocks: Vec<(Location, usize)> = asks
+        .iter()
+        .filter_map(|ask| {
+            let named = ask.area.as_ref().and_then(|name| found(name));
+            let of_role = || match ask.role {
+                Some(SlideRole::Title) => body.and(found("title")),
+                Some(SlideRole::Picture) => found("picture"),
+                _ => None,
+            };
+            let area = named.or_else(of_role).map(|(_, i)| i).or(body)?;
+            Some((ask.location, area))
+        })
+        .collect();
+    // The areas that hold something, in the layout's order.
+    let mut used: Vec<usize> = blocks.iter().map(|&(_, area)| area).collect();
+    used.sort_unstable();
+    used.dedup();
+    let origin = layout.content(size)?.origin;
+    let areas = used
+        .iter()
+        .map(|&i| {
+            let area = &layout.areas[i];
+            PlacedArea {
+                name: area.name.clone(),
+                rect: Rect::new(
+                    Point::new(
+                        size.width * area.x.get() - origin.x,
+                        size.height * area.y.get() - origin.y,
+                    ),
+                    Size::new(
+                        size.width * area.width.get(),
+                        size.height * area.height.get(),
+                    ),
+                ),
+                // A slide's title keeps its place, as it does above the
+                // content that `align-content` moves.
+                align: area.align.unwrap_or(if area.name.as_str() == "title" {
+                    AlignContent::Start
+                } else {
+                    align
+                }),
+            }
+        })
+        .collect();
+    Some(SlideAreas {
+        areas,
+        blocks: blocks
+            .into_iter()
+            .filter_map(|(block, area)| Some((block, used.binary_search(&area).ok()?)))
+            .collect(),
+    })
 }
 
 /// What [`rewrite`] reads of a build's slides.

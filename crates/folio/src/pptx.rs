@@ -784,7 +784,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // index and, where it has several, its step, in EMU on the slide.
     let mut moves: HashMap<(usize, u32), i64> = HashMap::new();
     let mut note_moves = |pages: &folio_core::layout::Pages, only: Option<(usize, u32)>| {
-        for aligned in &pages.aligned {
+        for aligned in pages.aligned.iter().filter(|a| a.area.is_none()) {
             let Some(group) = slides.slides.iter().position(|s| s.start == aligned.slide) else {
                 continue;
             };
@@ -2774,6 +2774,7 @@ fn one_slide(collected: &Collected) -> Slides {
         size: folio_core::pipeline::slides::DEFAULT_SLIDE_SIZE,
         slides: [Slide {
             align_content: AlignContent::Start,
+            areas: None,
             start: collected.root.location,
             span: collected.root.span,
             blocks,

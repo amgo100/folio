@@ -420,8 +420,13 @@ pub enum AlignContent {
 impl AlignContent {
     /// The value of `align-content` in `style`; `None` for `auto`.
     pub fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
-        match style.value(props, super::builtin(props, "align-content")) {
-            Some(Value::Keyword(k)) => match k.as_str() {
+        Self::of_value(style.value(props, super::builtin(props, "align-content"))?)
+    }
+
+    /// What a value of `align-content` says; `None` for `auto`.
+    pub fn of_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Keyword(k) => match k.as_str() {
                 "start" => Some(Self::Start),
                 "center" => Some(Self::Center),
                 "end" => Some(Self::End),

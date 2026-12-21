@@ -490,6 +490,12 @@ fn out_of_range(
             )),
             _ => None,
         },
+        // SPEC §11.3 (D-1640-1): an area's name is any name.
+        "slide-area" => match computed {
+            Value::Auto | Value::Keyword(_) => None,
+            Value::Str(name) if Name::new(name).is_some() => None,
+            _ => Some("`slide-area` takes `auto` or the name of an area of the layout".into()),
+        },
         // SPEC §10.3: an animation samples 2 to 60 frames.
         "animation-frames" => match computed {
             Value::Int(n) if !(2..=60).contains(n) => Some(eco_format!(

@@ -71,6 +71,7 @@ use super::paragraph::{
 use super::set::set_line;
 use super::{FaceMetrics, Room, input_with, paragraph_style};
 use crate::fonts::Fonts;
+use crate::pipeline::slides::{PlacedArea, SlideAreas};
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{
     SpaceKind, TableRole, Text, TextBlock, TextFlow, TextImage, TextMath, TextParagraph,
@@ -137,8 +138,14 @@ pub(super) fn slots_with(
         widths: Vec<(usize, Abs)>,
         measurer: Option<&'m mut Measurer<'p>>,
         grids: Vec<GridLayout>,
+        areas: Option<&'a SlideAreas>,
     }
-    fn walk(block: &TextBlock, boxed: &BlockBox, w: &mut Walk<'_, '_, '_>) {
+    fn walk<'a>(block: &'a TextBlock, boxed: &BlockBox, w: &mut Walk<'a, '_, '_>) {
+        // The blocks of a slide in the areas of its layout, each as wide as
+        // its area (SPEC §11.3, D-1640-1).
+        if let Some(areas) = block.areas.as_deref() {
+            w.areas = Some(areas);
+        }
         let (offset, width) = boxed.content();
         if block.part.is_none()
             && let Some(&i) = w.displays.get(&block.location)
@@ -175,7 +182,10 @@ pub(super) fn slots_with(
                     }
                 }
                 TextFlow::Block(b) => {
-                    let child = child_box(boxed, b, w.props, w.pictures, |b, available| {
+                    let area = w.areas.and_then(|areas| area_of(areas, b));
+                    let area = area.map(|(_, area)| area_box(block.span, area));
+                    let parent = area.as_ref().unwrap_or(boxed);
+                    let child = child_box(parent, b, w.props, w.pictures, |b, available| {
                         w.measurer
                             .as_deref_mut()
                             .map_or(available, |m| m.block_measures(b, available).max)
@@ -188,6 +198,7 @@ pub(super) fn slots_with(
     let mut w = Walk {
         measurer,
         grids: Vec::new(),
+        areas: None,
         props,
         pictures,
         displays: maths
@@ -213,6 +224,22 @@ pub(super) fn slots_with(
         walk(note, &note_box, &mut w);
     }
     (w.slots, w.widths, w.grids)
+}
+
+/// The area among `areas` that `block` stands in, with its index (SPEC
+/// §11.3, D-1640-1): `None` for a block in the flow around it, and for the
+/// block of an element's part.
+fn area_of<'a>(areas: &'a SlideAreas, block: &TextBlock) -> Option<(usize, &'a PlacedArea)> {
+    if block.part.is_some() {
+        return None;
+    }
+    let index = areas.of(block.location)?;
+    Some((index, &areas.areas[index]))
+}
+
+/// The box of an area of a slide, from the left of the body.
+fn area_box(span: Span, area: &PlacedArea) -> BlockBox {
+    plain_box(span, area.rect.origin.x, area.rect.size.width)
 }
 
 /// The box of `child`, a block inside the block whose box is `parent`: as
@@ -823,6 +850,10 @@ pub(super) struct Band {
     /// there (#593), or for a column break in a layout container's child
     /// flow (`true`, #1185): reported on the page that starts the band.
     pub dropped: EcoVec<(Span, bool)>,
+    /// For the band of a slide's areas (SPEC §11.3, D-1640-1), the slide and
+    /// its areas: each cell is an area's, its box from the top of the page's
+    /// body. The band takes no room in the flow.
+    pub areas: Option<(Location, Arc<SlideAreas>)>,
     /// A hash of the rest, for the page cache's lookups.
     pub hash: u64,
 }
@@ -1272,6 +1303,7 @@ impl Flow {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
+            areas: None,
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -2294,6 +2326,7 @@ fn blank_band(
             .collect(),
         rule: None,
         dropped: EcoVec::new(),
+        areas: band.areas.clone(),
         hash: 0,
     };
     let mut hasher = Fx::default();
@@ -2560,6 +2593,9 @@ struct Builder<'a> {
     /// gives them, which a layout container's child flow keeps as wide as
     /// its region ([`Builder::child_box`]).
     sized: usize,
+    /// The areas of the slide the flow is in, whose blocks leave it for
+    /// theirs ([`TextBlock::areas`], SPEC §11.3, D-1640-1).
+    areas: Option<Arc<SlideAreas>>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -3134,6 +3170,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
+            areas: None,
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -3295,6 +3332,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
+            areas: None,
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -3411,6 +3449,9 @@ impl Builder<'_> {
         if let Some(layout) = grid {
             self.grid(block, &boxed, layout);
         }
+        if block.areas.is_some() {
+            self.areas = block.areas.clone();
+        }
         // An element that opens a layout container is one leaf, its
         // content a flow of its own (SPEC §3.3).
         // A block without children keeps its own leaf: a display, sized
@@ -3461,7 +3502,9 @@ impl Builder<'_> {
                 ran = true;
             }
         }
-        let memoises = self.memoises();
+        // What an area holds of a block at the top of its slide is in the
+        // flow of no memoised block.
+        let memoises = self.areas.is_none() && self.memoises();
         let mut header = 0;
         for child in block
             .children
@@ -3470,6 +3513,7 @@ impl Builder<'_> {
         {
             match child {
                 TextFlow::Paragraph(i) => self.paragraph(*i),
+                TextFlow::Block(b) if self.in_area(b) => {}
                 TextFlow::Block(b) => {
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
@@ -3488,6 +3532,10 @@ impl Builder<'_> {
                     }
                 }
             }
+        }
+        if let Some(areas) = &block.areas {
+            self.slide_areas(block, areas);
+            self.areas = None;
         }
         if let Some(blanks) = space.as_ref().filter(|b| !b.leaves.is_empty()) {
             self.blanks(block, &boxed, blanks);
@@ -3664,6 +3712,7 @@ impl Builder<'_> {
                 },
                 rule,
                 dropped: EcoVec::new(),
+                areas: None,
                 hash: 0,
             };
             for cell in &band.cells {
@@ -3737,7 +3786,34 @@ impl Builder<'_> {
         width: Abs,
         grid: &TextBlock,
     ) -> (Flow, CellOrigins) {
-        let mut builder = Builder {
+        let mut builder = self.cell_builder();
+        match child {
+            TextFlow::Block(b) => {
+                let boxed = Arc::new(BlockBox::of(&b.style, self.props, b.span, x, width));
+                let boxed = self.shared.block(boxed, self.now);
+                builder.block(b, boxed);
+            }
+            TextFlow::Paragraph(i) => {
+                let boxed = Arc::new(plain_box(grid.span, x, width));
+                builder.stack.push((boxed.clone(), Location::DETACHED));
+                builder
+                    .pending
+                    .push(Event::Open(boxed.clone(), Location::DETACHED));
+                builder.paragraph(*i);
+                if builder.items.is_empty() {
+                    builder.leaf(Leaf::Empty, Origin::Empty);
+                }
+                builder.stack.pop();
+                builder.pending.push(Event::Close(boxed));
+            }
+        }
+        builder.cell()
+    }
+
+    /// A builder of the flow of a cell of a grid, or of an area of a slide,
+    /// in this one.
+    fn cell_builder(&self) -> Self {
+        Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
             text: self.text,
@@ -3776,42 +3852,112 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: 0,
-        };
-        match child {
-            TextFlow::Block(b) => {
-                let boxed = Arc::new(BlockBox::of(&b.style, self.props, b.span, x, width));
-                let boxed = self.shared.block(boxed, self.now);
-                builder.block(b, boxed);
-            }
-            TextFlow::Paragraph(i) => {
-                let boxed = Arc::new(plain_box(grid.span, x, width));
-                builder.stack.push((boxed.clone(), Location::DETACHED));
-                builder
-                    .pending
-                    .push(Event::Open(boxed.clone(), Location::DETACHED));
-                builder.paragraph(*i);
-                if builder.items.is_empty() {
-                    builder.leaf(Leaf::Empty, Origin::Empty);
-                }
-                builder.stack.pop();
-                builder.pending.push(Event::Close(boxed));
-            }
+            areas: None,
         }
-        let end = builder.boundary(None);
+    }
+
+    /// The flow a cell's builder ([`Self::cell_builder`]) built, with where
+    /// the leaves of the cells of the grids nested in it come from.
+    fn cell(mut self) -> (Flow, CellOrigins) {
+        let end = self.boundary(None);
         let mut flow = Flow {
-            items: builder.items,
+            items: self.items,
             end,
-            origins: builder.origins,
+            origins: self.origins,
             cells: Vec::new(),
             spaces: EcoVec::new(),
             rooms: EcoVec::new(),
-            marks: builder.marks,
+            marks: self.marks,
             floats: EcoVec::new(),
         };
-        for fill in &builder.fills {
+        for fill in &self.fills {
             flow.fill(fill);
         }
-        (flow, builder.cells)
+        (flow, self.cells)
+    }
+
+    /// Whether `block` leaves the flow for an area of its slide (SPEC §11.3,
+    /// D-1640-1).
+    fn in_area(&self, block: &TextBlock) -> bool {
+        self.areas
+            .as_ref()
+            .is_some_and(|areas| area_of(areas, block).is_some())
+    }
+
+    /// Adds the areas of a slide (SPEC §11.3, D-1640-1) to the flow of its
+    /// element `block`: one leaf that takes no room, with a flow for each
+    /// area, of the blocks of the slide that stand in it in the order of the
+    /// source.
+    fn slide_areas(&mut self, block: &TextBlock, areas: &Arc<SlideAreas>) {
+        fn collect<'b>(block: &'b TextBlock, areas: &SlideAreas, out: &mut [Vec<&'b TextBlock>]) {
+            for child in &block.children {
+                let TextFlow::Block(b) = child else { continue };
+                if let Some((index, _)) = area_of(areas, b) {
+                    out[index].push(b);
+                }
+                collect(b, areas, out);
+            }
+        }
+        let mut held = vec![Vec::new(); areas.areas.len()];
+        collect(block, areas, &mut held);
+        let mut cells = EcoVec::new();
+        let mut origins = Vec::new();
+        let mut marks = Vec::new();
+        let mut dropped_breaks = EcoVec::new();
+        for (area, blocks) in areas.areas.iter().zip(&held) {
+            let mut builder = self.cell_builder();
+            builder.areas = Some(areas.clone());
+            let boxed = Arc::new(area_box(block.span, area));
+            builder.stack.push((boxed.clone(), Location::DETACHED));
+            builder
+                .pending
+                .push(Event::Open(boxed.clone(), Location::DETACHED));
+            for b in blocks {
+                let child = builder.child_box(&boxed, b);
+                let child = builder.shared.block(child, builder.now);
+                builder.block(b, child);
+            }
+            if builder.items.is_empty() {
+                builder.leaf(Leaf::Empty, Origin::Empty);
+            }
+            builder.stack.pop();
+            builder.pending.push(Event::Close(boxed));
+            let (mut flow, nested) = builder.cell();
+            origins.push(CellSource {
+                origins: std::mem::take(&mut flow.origins),
+                cells: nested,
+            });
+            marks.extend(std::mem::take(&mut flow.marks).into_iter().map(|(_, m)| m));
+            dropped(&flow, false, &mut dropped_breaks);
+            let top = area.rect.origin.y;
+            cells.push(BandCell {
+                flow,
+                top,
+                bottom: top + area.rect.size.height,
+                last: false,
+                outer: Default::default(),
+            });
+        }
+        let mut band = Band {
+            cells,
+            height: Abs::zero(),
+            breakable: false,
+            rows: false,
+            span: block.span,
+            header: false,
+            headers: EcoVec::new(),
+            rule: None,
+            dropped: dropped_breaks,
+            areas: Some((block.location, areas.clone())),
+            hash: 0,
+        };
+        let mut hasher = Fx::default();
+        band.hash(&mut hasher);
+        band.hash = hasher.finish();
+        let at = self.items.len();
+        self.cells.push((at, origins.into_iter().collect()));
+        self.marks.extend(marks.into_iter().map(|m| (at, m)));
+        self.leaf(Leaf::Band(Arc::new(band)), Origin::Empty);
     }
 
     /// Adds to `out` the blocks of `children` that container `index` sees,
@@ -3935,6 +4081,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
+            areas: self.areas.clone(),
         };
         let content = self
             .shared
@@ -3946,6 +4093,7 @@ impl Builder<'_> {
         for child in block.children {
             match child {
                 TextFlow::Paragraph(i) => builder.paragraph(*i),
+                TextFlow::Block(b) if self.in_area(b) => {}
                 TextFlow::Block(b) => {
                     let child = content.child(&b.style, self.props, b.span);
                     let child = self.shared.block(child, self.now);
@@ -4378,6 +4526,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             clears: Vec::new(),
             sized: self.sized,
+            areas: self.areas.clone(),
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         match bare {

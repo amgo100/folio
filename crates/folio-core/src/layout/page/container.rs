@@ -554,6 +554,7 @@ impl Cx<'_> {
             column_breaks: self.columns,
             until,
             align: None,
+            area_tops: EcoVec::new(),
         };
         let (out, run, read, _) = layout_page(&page);
         // The leaves the region's layout read, with the boundary after the

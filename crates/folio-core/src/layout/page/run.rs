@@ -6,14 +6,14 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use crate::locate::Location;
-use ecow::{EcoVec, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
 use super::super::container::ContainerRead;
 use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
-    ParagraphInfo, Part, UNBREAKABLE, Walk, content_top,
+    ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, flow_height,
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
@@ -98,6 +98,26 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// How the page aligns the content of the slide that starts on it
     /// (`align-content`, SPEC §11.3), if it does.
     pub(in crate::layout) align: Option<SlideAlign>,
+    /// Where the content of the areas of the slide that starts on the page
+    /// stands at the slide's last step, which a step before it takes
+    /// ([`Aligned`]): empty at the last step.
+    pub(in crate::layout) area_tops: EcoVec<Aligned>,
+}
+
+/// The [`PageRequest::area_tops`] of the page that starts at leaf `item` of
+/// `flow`.
+pub(super) fn area_tops(flow: &Flow, item: usize, slides: &Aligning<'_>) -> EcoVec<Aligned> {
+    let (Some(last), Some(item)) = (&slides.last, flow.items.get(item)) else {
+        return EcoVec::new();
+    };
+    let Some(depth) = slide_box(&item.stack) else {
+        return EcoVec::new();
+    };
+    let slide = item.stack[depth].1;
+    last.iter()
+        .filter(|aligned| aligned.slide == slide && aligned.area.is_some())
+        .cloned()
+        .collect()
 }
 
 /// How a page aligns the content of the slide that starts on it, what
@@ -157,7 +177,11 @@ impl SlideAlign {
         };
         let last = match &slides.last {
             None => None,
-            Some(last) => Some(last.iter().find(|a| a.slide == *location)?.top),
+            Some(last) => Some(
+                last.iter()
+                    .find(|a| a.slide == *location && a.area.is_none())?
+                    .top,
+            ),
         };
         Some(Self {
             align,
@@ -634,6 +658,7 @@ impl<'a> Run<'a> {
             column_breaks: false,
             until: None,
             align: None,
+            area_tops: EcoVec::new(),
         }
     }
 
@@ -652,7 +677,7 @@ impl<'a> Run<'a> {
         repeat: bool,
     ) {
         let fresh = starts.is_none();
-        let starts = starts.unwrap_or_else(|| {
+        let mut starts = starts.unwrap_or_else(|| {
             band.cells
                 .iter()
                 .map(|c| CellAt {
@@ -676,17 +701,38 @@ impl<'a> Run<'a> {
             .map(|(run, at)| at.wait_heights(run))
             .collect();
         let floor = if fresh { band.height } else { Abs::zero() };
-        let full = heights
-            .iter()
-            .filter_map(|h| h.last().copied())
-            .fold(floor, Abs::max);
+        let full = if let Some((_, areas)) = &band.areas {
+            // The areas of a slide take no room in its flow: each holds its
+            // content where its `align-content` says (SPEC §11.3, D-1640-1),
+            // content taller than it from its top.
+            for (c, area) in areas.areas.iter().enumerate() {
+                let start = &mut starts.make_mut()[c];
+                let height = heights[c].last().map_or(Abs::zero(), |&h| h - start.wait);
+                let left = (area.rect.size.height - height).max(Abs::zero());
+                let last = self
+                    .page
+                    .area_tops
+                    .iter()
+                    .find(|aligned| aligned.area.as_ref() == Some(&area.name));
+                start.wait += match last {
+                    Some(last) => last.moved.min(left),
+                    None => area.align.above(left),
+                };
+            }
+            floor
+        } else {
+            heights
+                .iter()
+                .filter_map(|h| h.last().copied())
+                .fold(floor, Abs::max)
+        };
         // With `grid-snap: rows`, a row is whole lines of the body's grid
         // tall (SPEC §7.4): what is left of one broken across pages too.
         let full = match self.page.grid.filter(|_| self.main && band.rows) {
             Some(grid) => grid.whole(full),
             None => full,
         };
-        let mut cuts: Vec<Abs> = if repeat {
+        let mut cuts: Vec<Abs> = if repeat || band.areas.is_some() {
             Vec::new()
         } else {
             heights
@@ -2161,6 +2207,61 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
     (bottom + carried.height > height - reserved).then_some(read)
 }
 
+/// Where the content of the areas of a slide stands among the leaves of a
+/// page (`align-content`, SPEC §11.3, D-1640-1).
+fn aligned_areas(leaves: &[Placed]) -> impl Iterator<Item = Aligned> {
+    leaves
+        .iter()
+        .filter_map(|leaf| leaf.piece.as_ref())
+        .filter_map(|piece| Some((piece, piece.band.areas.as_ref()?)))
+        .flat_map(|(piece, (slide, areas))| {
+            let aligned = areas
+                .areas
+                .iter()
+                .zip(piece.starts.iter())
+                .filter(|(area, _)| area.align != AlignContent::Start);
+            aligned.map(|(area, start)| Aligned {
+                slide: *slide,
+                area: Some(area.name.clone()),
+                top: start.wait,
+                moved: start.wait - area.rect.origin.y,
+            })
+        })
+}
+
+/// The areas of a slide whose content is taller than they are, reported at
+/// the first element of each (SPEC §11.3, D-1640-1).
+fn area_overflows(piece: &Piece) -> Vec<(Span, EcoString)> {
+    let Some((_, areas)) = &piece.band.areas else {
+        return Vec::new();
+    };
+    areas
+        .areas
+        .iter()
+        .zip(&piece.band.cells)
+        .filter_map(|(area, cell)| {
+            let by = flow_height(&cell.flow) - area.rect.size.height;
+            if by.to_pt() <= EPSILON {
+                return None;
+            }
+            let span = cell
+                .flow
+                .items
+                .first()
+                .and_then(|item| item.stack.get(1))
+                .map_or(piece.band.span, |(block, _)| block.span);
+            Some((
+                span,
+                eco_format!(
+                    "the content of the slide's area `{}` is {:.1}pt taller than the area",
+                    area.name,
+                    by.to_pt()
+                ),
+            ))
+        })
+        .collect()
+}
+
 /// Places the content of a slide that the page holds whole, what follows
 /// its title, between the top and the foot of its layout's `body` area as
 /// its `align-content` asks (SPEC §11.3, D-1634-1): space before the first
@@ -2302,6 +2403,7 @@ fn align_slide(
     }
     Some(Aligned {
         slide,
+        area: None,
         top: top + moved,
         moved,
     })
@@ -2407,6 +2509,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         run.boundary(found.end).constraints.clone()
     };
     let start = page.state.item;
+    let aligned = aligned
+        .into_iter()
+        .chain(aligned_areas(&run.leaves[..found.end]))
+        .collect();
     let overflow = (found.overflow > Abs::zero()).then(|| {
         let leaf = &run.leaves[0];
         let span = match &leaf.line {
@@ -2512,6 +2618,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             && piece.read == k
             && !piece.repeat
         {
+            reports.extend(area_overflows(piece));
             for &(span, column) in &piece.band.dropped {
                 let kind = if column { "column" } else { "page" };
                 reports.push((
