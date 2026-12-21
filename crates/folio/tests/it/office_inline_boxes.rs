@@ -48,7 +48,7 @@ fn parts(world: &World, target: Target, prefix: &str) -> String {
     let mut out = String::new();
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).unwrap();
-        let name = file.name().unwrap_or_default().to_owned();
+        let name = file.name().unwrap_or_default().into_owned();
         if name.starts_with(prefix) && name.ends_with(".xml") {
             file.read_to_string(&mut out).unwrap();
         }
@@ -145,9 +145,8 @@ fn powerpoint_highlights_a_fill_and_draws_a_bordered_box_as_a_shape() {
 #[test]
 fn a_box_a_variant_hides_reaches_no_office_file() {
     for target in ["docx", "pptx"] {
-        let text =
-            format!("#slide[\nShown #in-variant(\"a\")[#pill[secret words here]] text.\n]\n");
-        let world = world(target, &text);
+        let text = "#slide[\nShown #in-variant(\"a\")[#pill[secret words here]] text.\n]\n";
+        let world = world(target, text);
         let target = match target {
             "docx" => Target::Docx,
             _ => Target::Pptx,

@@ -5712,6 +5712,7 @@ fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Fram
 /// the right half of it beside body text, else all of it, each item a
 /// share of the height. A picture on a step's slide is of its box on the
 /// step's page, where `stepped` has it (SPEC §10.4).
+#[allow(clippy::too_many_arguments)]
 fn place(
     slide: &mut DeckSlide,
     free: Vec<Free>,
