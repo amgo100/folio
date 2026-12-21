@@ -122,6 +122,7 @@ fn too_large_a_formula_is_not_written() {
             folio_math::Frac {
                 num: row.clone(),
                 den: row,
+                linear: false,
                 span: Span::detached(),
             },
         ))]);

@@ -692,7 +692,7 @@ fn template_primitives_are_checked() {
         ("arrow((0, 0))", "an arrow needs two points or more, not 1"),
         (
             "shape(rect((0, 0), (1, 1)), label: 3)",
-            "a label's text is text in quotes or a field",
+            "a label's text is text in quotes, a field",
         ),
         (
             "shape(rect((0, 0), (1, 1)), label: field(nosuch))",
@@ -1701,4 +1701,115 @@ fn a_drawing_its_labels_keep_wider_than_its_part_warns() {
         .iter()
         .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
     assert!(x1 - x0 > 0.5, "{shapes:?}");
+}
+
+/// Steps numbered in discs (#1644, D-1644-1): a template's primitive
+/// labelled with the element's number, `counter()`, or its marker,
+/// `marker()`, as Resolve gives them after styling.
+const STEPS: &str = "#doc(title: [Steps])\n\n\
+     #element step() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+     #step[First.]\n\n#step[Second.]\n\n#step[Third.]\n";
+
+/// The text of the PDF a world builds.
+fn pdf_text(w: &World) -> String {
+    let compiled = folio::compile(w, Target::Pdf, None).unwrap();
+    let pdf = compiled.output.expect("a PDF");
+    folio_pdf::extract_text(&pdf).unwrap().pages.join(" ")
+}
+
+#[test]
+fn template_labels_show_the_element_number() {
+    for label in ["counter()", "counter(step)"] {
+        let w = world(
+            &format!(
+                "render step {{ body: row(shape(circle((0, 0), 0.6), label: {label}) \
+                 text(\"Step \") counter() slot()); }}\n"
+            ),
+            STEPS,
+        );
+        let diagnostics = diagnostics(&w);
+        assert!(diagnostics.is_empty(), "{label}: {diagnostics:?}");
+        let text = pdf_text(&w);
+        // Each disc's label, and the number the template sets as text.
+        for n in ["1", "2", "3"] {
+            assert!(
+                text.matches(n).count() >= 2,
+                "{label}: {n} twice in {text:?}"
+            );
+        }
+    }
+    // The marker, without the space after it.
+    let w = world(
+        "step { numbering: \"(a)\"; }\n\
+         render step { body: row(shape(circle((0, 0), 0.6), label: marker()) counter() slot()); }\n",
+        STEPS,
+    );
+    let text = pdf_text(&w);
+    assert!(text.matches("(b)").count() >= 2, "{text:?}");
+}
+
+#[test]
+fn a_number_only_in_a_label_is_warned_of() {
+    let w = world(
+        "render step { body: row(shape(circle((0, 0), 0.6), label: counter()) slot()); }\n",
+        STEPS,
+    );
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "this label shows the element's number, which is drawn but not read: a template's \
+             drawing is decoration"
+        ]
+    );
+    // Another element's counter is no label of this one's.
+    let w = world(
+        "render step { body: row(shape(circle((0, 0), 0.6), label: counter(heading)) \
+         counter() slot()); }\n",
+        STEPS,
+    );
+    let errors: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors, ["a label shows the element's own number"]);
+}
+
+#[test]
+fn disc_numbers_follow_the_numbering_group() {
+    // A step the worksheet hides keeps its number, so the disc after it
+    // reads 3 in both variants.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.worksheet]\ntargets = [\"pdf\"]\n\n\
+                    [variants.answers]\ntargets = [\"pdf\"]\n\n\
+                    [numbering-groups.sheet]\nvariants = [\"worksheet\", \"answers\"]\n\
+                    shared-counters = [\"step\"]\n";
+    let mut w = World::new(manifest).unwrap();
+    w.set_source(
+        "styles/main.fsty",
+        "render step { body: row(shape(circle((0, 0), 0.6), label: counter()) \
+         text(\"Step \") counter() slot()); }\n\
+         step.hint { display: hidden; }\n\
+         @variant answers { step.hint { display: block; } }\n",
+    )
+    .unwrap();
+    w.set_source(
+        "main.fol",
+        "#element step() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+         #step[First.]\n\n#step(class: \"hint\")[Hint.]\n\n#step[Last.]\n",
+    )
+    .unwrap();
+    for variant in ["worksheet", "answers"] {
+        let compiled =
+            folio::compile(&w, Target::Pdf, Some(&folio::Name::new(variant).unwrap())).unwrap();
+        let pdf = compiled.output.expect("a PDF");
+        let text = folio_pdf::extract_text(&pdf).unwrap().pages.join(" ");
+        assert!(text.contains("Step 3"), "{variant}: {text:?}");
+        assert!(text.matches('3').count() >= 2, "{variant}: {text:?}");
+    }
 }

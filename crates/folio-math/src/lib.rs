@@ -92,6 +92,22 @@ impl Formula {
         out
     }
 
+    /// Whether a call in the formula has other forms ([`MathCall::forms`]).
+    pub fn has_forms(&self) -> bool {
+        self.lines.iter().any(|line| line.row.has_forms())
+    }
+
+    /// The formula with each call that has other forms set in the one
+    /// `choose` picks, an index into the call's [`MathCall::forms`], or in
+    /// its own form where `choose` gives `None`; no call of the result has
+    /// other forms (D-1647-1).
+    pub fn with_forms(&self, mut choose: impl FnMut(&MathCall) -> Option<usize>) -> Self {
+        Self::new(self.lines.iter().map(|line| Line {
+            row: line.row.with_forms(&mut choose),
+            ..line.clone()
+        }))
+    }
+
     /// The formula with the numbers scripts placed in it replaced: `f` is
     /// given each, with its index in [`scripts`](Self::scripts), and
     /// returns the nodes to set in its place, or `None` to keep it.
@@ -208,6 +224,7 @@ pub struct Row {
     hash: u64,
     has_vector: bool,
     has_script: bool,
+    has_forms: bool,
 }
 
 impl Row {
@@ -227,16 +244,18 @@ impl Row {
         let size = nodes.iter().fold(nodes.len() as u64, |size, node| {
             size.saturating_add(node.size())
         });
-        let (mut has_vector, mut has_script) = (false, false);
+        let (mut has_vector, mut has_script, mut has_forms) = (false, false, false);
         for node in nodes.iter() {
             has_vector |= matches!(node, Node::Vector(_));
             has_script |= matches!(node, Node::Script(_));
-            if has_vector && has_script {
+            has_forms |= matches!(node, Node::Call(call) if !call.forms.is_empty());
+            if has_vector && has_script && has_forms {
                 break;
             }
             for row in node.rows() {
                 has_vector |= row.has_vector;
                 has_script |= row.has_script;
+                has_forms |= row.has_forms;
             }
         }
         let mut hasher = DefaultHasher::new();
@@ -248,6 +267,7 @@ impl Row {
             hash: hasher.finish(),
             has_vector,
             has_script,
+            has_forms,
         }
     }
 
@@ -284,6 +304,52 @@ impl Row {
     /// so this takes constant time.
     pub fn has_script(&self) -> bool {
         self.has_script
+    }
+
+    /// Whether the row or a row inside it holds a [`Node::Call`] with
+    /// other forms ([`MathCall::forms`]). Cached, so this takes constant
+    /// time.
+    pub fn has_forms(&self) -> bool {
+        self.has_forms
+    }
+
+    /// The row with each call that has other forms set in the form `choose`
+    /// picks for it, by the call's function and each form's property and
+    /// value, its forms then left out ([`Formula::with_forms`]).
+    fn with_forms(&self, choose: &mut dyn FnMut(&MathCall) -> Option<usize>) -> Row {
+        if !self.has_forms {
+            return self.clone();
+        }
+        let out: Vec<Node> = self
+            .nodes
+            .iter()
+            .map(|node| match node {
+                Node::Call(call) if !call.forms.is_empty() => {
+                    let chosen = choose(call).and_then(|i| call.forms.get(i));
+                    let (body, speech, plain) = match chosen {
+                        Some(form) => (form.body.clone(), form.speech.clone(), form.plain.clone()),
+                        None => (call.body.clone(), call.speech.clone(), call.plain.clone()),
+                    };
+                    Node::Call(Arc::new(MathCall {
+                        body: body.with_forms(choose),
+                        speech,
+                        plain,
+                        forms: EcoVec::new(),
+                        ..MathCall::clone(call)
+                    }))
+                }
+                node if node.rows().iter().any(|row| row.has_forms()) => {
+                    let rows: Vec<Row> = node
+                        .rows()
+                        .into_iter()
+                        .map(|row| row.with_forms(choose))
+                        .collect();
+                    node.with_rows(rows)
+                }
+                node => node.clone(),
+            })
+            .collect();
+        Row::new(out)
     }
 
     /// The nodes, with each [`Node::Script`], [`Node::Call`] and
@@ -659,6 +725,7 @@ impl Node {
             Self::Frac(frac) => Self::Frac(Arc::new(Frac {
                 num: next(),
                 den: next(),
+                linear: frac.linear,
                 span: frac.span,
             })),
             Self::Binom(binom) => Self::Binom(Arc::new(Binom {
@@ -1285,6 +1352,10 @@ pub struct Frac {
     pub num: Row,
     /// The denominator, likewise.
     pub den: Row,
+    /// Whether it is set on the line with a solidus between its parts,
+    /// `m/s²`, rather than stacked over a rule: a linear fraction, `m:f`
+    /// of type `lin` in Office Math (§8.3, D-1647-1).
+    pub linear: bool,
     /// Where it was written.
     pub span: Span,
 }
@@ -1609,8 +1680,30 @@ pub struct MathCall {
     /// call alone as text ([`MathCall::plain_pieces`]); it stays a formula
     /// where `None`.
     pub plain: Option<EcoVec<CallPlain>>,
+    /// Other forms of the call, each shown where a keyword property of its
+    /// component has another value at the formula, which Select sets in
+    /// its place ([`Formula::with_forms`], D-1647-1). Their bodies are not
+    /// rows of the call: only the form shown is the formula.
+    pub forms: EcoVec<CallForm>,
     /// Where it was written.
     pub span: Span,
+}
+
+/// Another form of a [`MathCall`]: what it shows where `property` is
+/// `value` at its formula.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct CallForm {
+    /// The property, qualified by its component's namespace:
+    /// `units.unit-form`.
+    pub property: EcoString,
+    /// The keyword that shows this form: `solidus`.
+    pub value: EcoString,
+    /// Its nodes.
+    pub body: Row,
+    /// What speech says for it; its body is said where `None`.
+    pub speech: Option<EcoVec<CallSpeech>>,
+    /// It as plain text; it stays a formula where `None`.
+    pub plain: Option<EcoVec<CallPlain>>,
 }
 
 /// A piece of what speech says for a [`MathCall`].
@@ -1757,6 +1850,7 @@ mod tests {
         Node::Frac(Arc::new(Frac {
             num,
             den,
+            linear: false,
             span: Span::detached(),
         }))
     }
