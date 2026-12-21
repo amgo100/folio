@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use folio_component::{Abs, Fragment, Location, Mapping, Point, Value};
-use folio_core::layout::AlignContent;
+use folio_core::layout::{AlignContent, Room};
 use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
@@ -129,7 +129,17 @@ impl<'a> Cx<'a> {
         if placed == super::backdrop::Placement::Anchored {
             self.backgrounds.insert(block.location);
         }
+        let room = match self.written_whole(block) {
+            true => self.room_around(block),
+            false => None,
+        };
+        if let Some((above, _)) = room {
+            self.kept(above, true);
+        }
         self.block_inner(block);
+        if let Some((_, below)) = room {
+            self.keep_room(block, below);
+        }
         super::backdrop::note(self, block, start, placed);
         super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.
@@ -303,6 +313,14 @@ impl<'a> Cx<'a> {
             true => super::templates::export(self, block),
             false => None,
         };
+        let room = match exported {
+            Some(_) => None,
+            None => self.room_around(block),
+        };
+        if let Some((above, _)) = room {
+            self.kept(above, true);
+        }
+        let content = self.drafts.len();
         // An outline or figure list as a `TOC` field (#108), where no
         // template, mapping or float writes it otherwise.
         // Its entries carry no comments: Word makes them again, and a
@@ -312,15 +330,11 @@ impl<'a> Cx<'a> {
             let contents = super::fields::contents(self, block);
             self.comments.suspended = suspended;
             if contents {
+                if let Some((_, below)) = room {
+                    self.keep_room(block, below);
+                }
                 return;
             }
-        }
-        let room = match exported {
-            Some(_) => None,
-            None => self.room_around(block),
-        };
-        if let Some((above, _)) = room {
-            self.kept(above, true);
         }
         let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
@@ -364,7 +378,8 @@ impl<'a> Cx<'a> {
         if exported != Some(super::templates::Exported::Picture) {
             self.sized(block, start);
         }
-        if let Some((_, below)) = room {
+        if let Some((above, below)) = room {
+            self.drop_edges(content, above > 0, below > 0);
             self.keep_room(block, below);
         }
         if let Some(kind) = float {
@@ -582,27 +597,17 @@ impl<'a> Cx<'a> {
         );
     }
 
-    /// The box layout gives a block on its page where its `align-content`
-    /// moves its content in a `min-height` (SPEC §7.2); `None` where it
-    /// stays at the top or a page break divides the block.
-    pub(super) fn aligned_box(&mut self, block: &TextBlock) -> Option<&'a Fragment> {
+    /// The box layout gives a block on its page, with the room it keeps
+    /// around its content, where its `align-content` moves that in a
+    /// `min-height` (SPEC §7.2); `None` where it stays at the top or a page
+    /// break divides the block.
+    pub(super) fn aligned_box(&self, block: &TextBlock) -> Option<(&'a Fragment, &'a Room)> {
         // A cell's content stands in its row as Word's own setting says.
-        if block.table.is_some() {
+        if matches!(block.table, Some(TableRole::Cell(_))) {
             return None;
         }
         let boxed = block_box(self.props, block);
         if boxed.min_height <= Abs::zero() || boxed.align_content == AlignContent::Start {
-            return None;
-        }
-        // A part shares its element's place, so layout's box of it is not
-        // told from the element's.
-        if block.part.is_some() {
-            let at = self.id(block.span, block.location);
-            self.omitted.push(folio_ooxml::docx::Omitted {
-                property: "align-content".into(),
-                element: block.element.to_string(),
-                at: Some(at),
-            });
             return None;
         }
         // The last layout pass of the page-number fixpoint, which lays the
@@ -610,28 +615,34 @@ impl<'a> Cx<'a> {
         let settled = folio_core::pipeline::settle(self.db, self.build).clone();
         let pass = self.build.pass_of(self.db, settled);
         let pages = folio_core::layout::pages(self.db, pass).as_ref()?;
+        let room = (pages.rooms.iter())
+            .find(|room| room.location == block.location && room.part == block.part)?;
         let (laid, count) = super::rounded::laid(pages, block.location)?;
-        (count <= 1).then_some(laid)
+        (count <= 1).then_some((laid, room))
     }
 
     /// The space above and below the content of a block taller than it
     /// whose `align-content` moves it ([`Self::aligned_box`]), as Folio's
     /// layout sets it, in twentieths of a point.
-    fn room_around(&mut self, block: &TextBlock) -> Option<(u32, u32)> {
-        let laid = self.aligned_box(block)?;
-        // What it holds, from the top of the first to the foot of the last.
-        let mut content = laid.items.iter().filter_map(|(at, item)| match item {
-            folio_component::FragmentItem::Group(group) if !group.artifact => {
-                Some((at.y, at.y + group.size.height))
-            }
-            _ => None,
-        });
-        let first = content.next()?;
-        let (top, foot) = content.fold(first, |a, b| (a.0.min(b.0), a.1.max(b.1)));
-        let inset = block_box(self.props, block).inset();
-        let above = twips(top - inset.top);
-        let below = twips(laid.size.height - inset.bottom - foot);
+    fn room_around(&self, block: &TextBlock) -> Option<(u32, u32)> {
+        let (_, room) = self.aligned_box(block)?;
+        let (above, below) = (twips(room.above), twips(room.below));
         (above > 0 || below > 0).then_some((above, below))
+    }
+
+    /// Whether a block goes to Word as an object that layout's box is not
+    /// written around: a table, a component's own output or a placeholder,
+    /// whose room is kept outside it.
+    fn written_whole(&self, block: &TextBlock) -> bool {
+        block.part.is_none()
+            && !self
+                .spaces
+                .contains_key(&(block.location, block.part.clone()))
+            && (matches!(block.table, Some(TableRole::Grid { .. }))
+                || self
+                    .exports
+                    .is_some_and(|e| e.get(&block.location).is_some())
+                || matches!(self.mapping(&block.location), Some(Mapping::Placeholder)))
     }
 
     /// Writes an empty paragraph `height` tall, in the frame written now,
@@ -658,6 +669,23 @@ impl<'a> Cx<'a> {
             format,
             items: Vec::new(),
         });
+    }
+
+    /// Drops the space before the first paragraph written from draft
+    /// `first` on and after the last, as layout does at the edges of an
+    /// aligned block's content; the last in the flow, not a note's or a
+    /// float's.
+    pub(super) fn drop_edges(&mut self, first: usize, before: bool, after: bool) {
+        let floats = &self.render.floats.list;
+        let last = (first..self.drafts.len()).rev().find(|draft| {
+            !self.notes.holds(*draft) && !floats.iter().any(|f| f.drafts.contains(draft))
+        });
+        if before && let Some(draft) = self.drafts.get_mut(first) {
+            draft.format.space_before = Some(0);
+        }
+        if after && let Some(last) = last {
+            self.drafts[last].format.space_after = Some(0);
+        }
     }
 
     /// Keeps the space `below` the content of an aligned block, after what

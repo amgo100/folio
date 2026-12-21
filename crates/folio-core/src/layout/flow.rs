@@ -69,7 +69,7 @@ use super::paragraph::{
     SegmentMetrics,
 };
 use super::set::set_line;
-use super::{FaceMetrics, input_with, paragraph_style};
+use super::{FaceMetrics, Room, input_with, paragraph_style};
 use crate::fonts::Fonts;
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{
@@ -1163,6 +1163,9 @@ pub(super) struct Flow {
     /// in the flows of notes and cells, whose spaces their build's flow
     /// holds.
     pub spaces: EcoVec<SpaceHeight>,
+    /// The room its own blocks with a `min-height` keep around their
+    /// content where their `align-content` moves it (SPEC §7.2).
+    pub rooms: EcoVec<Room>,
     /// The running marks its elements set (SPEC §7.8), each with the leaf
     /// it is set at, the first of its element's block, in order. The marks
     /// of cells and containers are set at their band's or container's leaf.
@@ -1423,6 +1426,39 @@ impl Flow {
         let above = align.above(left);
         self.items[from].before.parts.make_mut()[top] = Part::Solid(above);
         self.boundary_mut(fill.end).parts.make_mut()[at] = Part::Solid(left - above);
+        self.rooms.push(Room {
+            location: self.items[fill.first].stack[fill.depth].1,
+            part: fill.part.clone(),
+            above,
+            below: left - above,
+        });
+    }
+
+    /// The room its blocks keep around their content ([`Self::rooms`]),
+    /// and those of its cells, containers, floats and notes, added to
+    /// `out`.
+    pub(super) fn all_rooms(&self, out: &mut EcoVec<Room>) {
+        out.extend(self.rooms.iter().cloned());
+        let floats = self.items.iter().flat_map(|item| &item.floats);
+        for float in floats.chain(&self.floats) {
+            float.flow.all_rooms(out);
+        }
+        for item in &self.items {
+            match &item.leaf {
+                Leaf::Paragraph(paragraph) => {
+                    for anchor in &paragraph.notes {
+                        anchor.note.flow.all_rooms(out);
+                    }
+                }
+                Leaf::Band(band) => {
+                    for cell in &band.cells {
+                        cell.flow.all_rooms(out);
+                    }
+                }
+                Leaf::Container(leaf) => leaf.flow.all_rooms(out),
+                Leaf::Empty | Leaf::Box(_) => {}
+            }
+        }
     }
 
     /// The box of the block of `fill`.
@@ -2319,6 +2355,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
         origins,
         cells: Vec::new(),
         spaces: EcoVec::new(),
+        rooms: EcoVec::new(),
         marks: Vec::new(),
         floats: EcoVec::new(),
     }
@@ -2677,6 +2714,8 @@ struct Fill {
     header: usize,
     /// Its index in the stacks of its leaves.
     depth: usize,
+    /// The part its block holds, if it is a part's.
+    part: Option<Name>,
     /// The height its content box has at least.
     min: Abs,
 }
@@ -3006,6 +3045,7 @@ impl Builder<'_> {
             origins: self.origins,
             cells: self.cells,
             spaces: EcoVec::new(),
+            rooms: EcoVec::new(),
             marks: self.marks,
             floats: std::mem::take(&mut self.anchored),
         };
@@ -3499,6 +3539,7 @@ impl Builder<'_> {
                 end: self.items.len(),
                 header,
                 depth: self.stack.len() - 1,
+                part: block.part.clone(),
                 min: min_height,
             });
         }
@@ -3763,6 +3804,7 @@ impl Builder<'_> {
             origins: builder.origins,
             cells: Vec::new(),
             spaces: EcoVec::new(),
+            rooms: EcoVec::new(),
             marks: builder.marks,
             floats: EcoVec::new(),
         };
@@ -3950,6 +3992,7 @@ impl Builder<'_> {
             origins: Vec::new(),
             cells: Vec::new(),
             spaces: EcoVec::new(),
+            rooms: EcoVec::new(),
             marks: Vec::new(),
             floats: std::mem::take(&mut builder.anchored),
         };

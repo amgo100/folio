@@ -119,6 +119,9 @@
       </w:pPr>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:spacing w:after="0" w:before="0"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The middle of a card.</w:t>
       </w:r>
@@ -139,6 +142,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
+        <w:spacing w:before="0"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The foot of a card.</w:t>
@@ -152,6 +156,9 @@
       </w:pPr>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:spacing w:after="0" w:before="0"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The middle of a space.</w:t>
       </w:r>
@@ -217,6 +224,9 @@
             <w:vAlign w:val="center"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:spacing w:after="0" w:before="0"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The middle of what is below a header.</w:t>
             </w:r>

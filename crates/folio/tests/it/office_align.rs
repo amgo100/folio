@@ -232,14 +232,63 @@ fn word_keeps_the_room_around_tables_and_past_notes() {
 }
 
 #[test]
-fn a_parts_own_room_is_reported_as_left_out() {
+fn word_drops_the_spaces_at_the_edges_of_aligned_content() {
+    let text = "#card[Inside\n\nBelow]\n\nAfter\n";
+    let heights = |spaces: &str| {
+        let style = format!("{CARD}align-content: center; }}\nparagraph {{ {spaces} }}\n");
+        let world = world("docx", &style, text);
+        let xml = parts(&world, Target::Docx, "word/document");
+        let of = |word: &str| {
+            let at = xml.find(word).unwrap();
+            xml[xml[..at].rfind("<w:p>").unwrap()..at].to_owned()
+        };
+        let edges = (
+            side(&world, &of("Inside"), "before"),
+            side(&world, &of("Below"), "after"),
+        );
+        assert_eq!(edges.0.unwrap_or(0), 0, "{xml}");
+        assert_eq!(edges.1.unwrap_or(0), 0, "{xml}");
+        kept(&xml).iter().map(|k| k.1).sum::<u32>()
+    };
+    // The space between the two is content; those at the edges are not.
+    let plain = heights("space-before: 0pt; space-after: 0pt;");
+    let spaced = heights("space-before: 12pt; space-after: 12pt;");
+    assert!(plain.abs_diff(spaced + 240) <= 2, "{plain} {spaced}");
+}
+
+#[test]
+fn word_places_a_blocks_own_text_a_table_and_ruled_lines() {
+    let style = "banner, grid, card { min-height: 90pt; align-content: end; }\n\
+                 card { rule-lines: 2; rule-spacing: 20pt; }\n\
+                 paragraph { space-before: 0pt; space-after: 0pt; }\n";
+    let element = "#element banner() {\n  kind: block\n  body: inline\n}\n\n";
+    let first = |text: &str| {
+        let world = world("docx", style, &format!("{element}{text}"));
+        let xml = parts(&world, Target::Docx, "word/document");
+        assert_eq!(report(&world, Target::Docx).len(), 1);
+        kept(&xml)[0].1
+    };
+    let banner = first("#banner[Inside]\n");
+    assert!(banner > 1300 && banner < 1400, "{banner}");
+    let grid = first("#grid[\n#cell[Inside]\n]\n");
+    assert!(grid > 1000 && grid < 1400, "{grid}");
+    let ruled = first("#card[Inside]\n");
+    assert!(ruled.abs_diff(banner - 800) <= 60, "{ruled} {banner}");
+    // One already as tall has no room.
+    let long = "Word ".repeat(900);
+    let world = world("docx", style, &format!("{element}#banner[{long}]\n"));
+    assert!(report(&world, Target::Docx).is_empty());
+}
+
+#[test]
+fn word_places_the_content_of_a_header() {
     let style = "card { background: #eeeeee; padding: 20pt; }\n\
                  card header { min-height: 60pt; align-content: center; }\n\
                  render card { header: strong(\"Head\"); body: slot(); }\n";
     let world = world("docx", style, "#card[Inside]\n");
     let xml = parts(&world, Target::Docx, "word/document");
-    assert!(kept(&xml).is_empty(), "{xml}");
-    let report = report(&world, Target::Docx);
-    assert_eq!(report.len(), 1, "{report:?}");
-    assert_eq!(report[0].0, "left out");
+    let rooms = kept(&xml);
+    assert_eq!(rooms.len(), 2, "{xml}");
+    assert!(rooms[0].0 < xml.find("Head").unwrap());
+    assert_eq!(report(&world, Target::Docx).len(), 1);
 }

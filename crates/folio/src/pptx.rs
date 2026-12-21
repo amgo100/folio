@@ -4110,6 +4110,7 @@ impl<'a> Cx<'a> {
             if block.part.is_none() && block.backdrop.is_some() && self.hiding == 0 {
                 self.backdrop_left_out(block);
             }
+            self.room_left_out(block);
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
                 self.away.push(block.location);
@@ -4139,6 +4140,7 @@ impl<'a> Cx<'a> {
         if block.part.is_none()
             && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location))
         {
+            self.room_left_out(block);
             self.export_blocks(blocks, block, base, fonts, depth, body, free, lists);
             return;
         }
@@ -4227,20 +4229,7 @@ impl<'a> Cx<'a> {
             // title placeholder's.
             self.backdrop_left_out(block);
         }
-        // Text a placeholder or a cell holds stands in no box of its own,
-        // so nothing holds the room its element's content is placed in.
-        if self.hiding == 0
-            && !self.left_out.contains(&block.location)
-            && let boxed = self.box_of(block)
-            && !boxed.is_slide()
-            && boxed.min_height > Abs::zero()
-            && anchor(boxed.align_content).is_some()
-        {
-            self.left_out.insert(block.location);
-            let at = self.id(block.span, block.location);
-            let element = block.element.to_string();
-            self.render.unsupported.push(("align-content", element, at));
-        }
+        self.room_left_out(block);
         let element = block.element.name.as_str();
         let item = block.part.is_none()
             && lists
@@ -4748,10 +4737,8 @@ impl<'a> Cx<'a> {
         if boxed.min_height > Abs::zero() && anchor(boxed.align_content).is_some() {
             if free.len() == placed {
                 body.anchor = anchor(boxed.align_content);
-            } else if self.left_out.insert(block.location) {
-                let at = self.id(block.span, block.location);
-                let element = block.element.to_string();
-                self.render.unsupported.push(("align-content", element, at));
+            } else {
+                self.room_left_out(block);
             }
         }
         FreeKind::Group(Box::new(Grouped {
@@ -4760,6 +4747,25 @@ impl<'a> Cx<'a> {
             body: (body, body_look),
             backdrop: self.backdrop(block),
         }))
+    }
+
+    /// Notes for the export report that a block's `align-content` is left
+    /// out (SPEC §11.3, D-1634-2): text a placeholder or a cell holds, a
+    /// table and a component's own output stand in no box of the block's,
+    /// so nothing holds the room its content is placed in.
+    fn room_left_out(&mut self, block: &TextBlock) {
+        let boxed = self.box_of(block);
+        if self.hiding == 0
+            && !matches!(block.table, Some(TableRole::Cell(_)))
+            && !boxed.is_slide()
+            && boxed.min_height > Abs::zero()
+            && anchor(boxed.align_content).is_some()
+            && self.left_out.insert(block.location)
+        {
+            let at = self.id(block.span, block.location);
+            let element = block.element.to_string();
+            self.render.unsupported.push(("align-content", element, at));
+        }
     }
 
     /// The box of a block, its margins left out.

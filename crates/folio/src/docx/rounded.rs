@@ -304,6 +304,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
         look.insets[1] = tab.below;
         // The room its `align-content` keeps above its body is in that.
         if cx.aligned_box(block).is_some() {
+            cx.drop_edges(mid, true, true);
             let at = cx.id(block.span, block.location);
             let reason = folio_ooxml::report::DirectReason::FixedPlace;
             cx.report_direct("align-content", block, reason, at);

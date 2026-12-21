@@ -1058,7 +1058,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     // A box taller than its content, which its `align-content` places
     // (SPEC §7.2, D-1634-2): the body's row as tall, below its header.
     let align = cell_align(cx, block);
-    let body_height = align.and(cx.aligned_box(block)).map(|laid| {
+    let body_height = align.and(cx.aligned_box(block)).map(|(laid, _)| {
         let header = header
             .and_then(|_| super::rounded::part_box(laid, block.location))
             .map_or(Abs::zero(), |(at, header, _)| at.y + header.size.height);
@@ -1106,6 +1106,9 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
                 cx.block(header);
             }
             _ => super::templates::body(cx, block),
+        }
+        if !first && body_height.is_some() {
+            cx.drop_edges(start, true, true);
         }
         cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);
