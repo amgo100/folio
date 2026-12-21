@@ -13,6 +13,7 @@ use harfrust::{
     Buffer, BufferFlags, Direction, GlyphId, Language, ShapeOptions, ShapePlan, ShaperFont, Tag,
 };
 
+use crate::case::{self, Case};
 use crate::lang::Lang;
 use crate::script::{Script, iso_code};
 
@@ -222,6 +223,8 @@ pub(crate) struct RunProps<'a> {
     pub script: Script,
     pub lang: Option<&'a Lang>,
     pub features: &'a [Feature],
+    /// The case its letters are set in (D-1339-1).
+    pub case: Case,
 }
 
 /// How many characters on each side of a run the shaper sees as context.
@@ -251,10 +254,13 @@ pub(crate) fn shape_run(text: &str, range: Range<usize>, props: &RunProps<'_>) -
     };
     let plan = props.font.plan(key);
 
+    // Each character in the run's case, with the offset of the character
+    // it is written as: one written character may be several (`ß` is
+    // `SS`), which share its cluster.
     let mut buffer = Buffer::new();
-    for (i, c) in text[range.clone()].char_indices() {
-        buffer.push(u32::from(c), (range.start + i) as u32);
-    }
+    case::map_range(text, range.clone(), props.case, props.lang, |m, at| {
+        buffer.push(u32::from(m), at as u32)
+    });
     buffer.set_direction(if props.rtl {
         Direction::RightToLeft
     } else {
@@ -268,8 +274,20 @@ pub(crate) fn shape_run(text: &str, range: Range<usize>, props: &RunProps<'_>) -
         .rev()
         .nth(CONTEXT - 1)
         .map_or(0, |(i, _)| i);
-    buffer.set_pre_context(&before[context_start..]);
-    buffer.set_post_context(&text[range.end..]);
+    let after = &text[range.end..];
+    if props.case == Case::AsWritten {
+        buffer.set_pre_context(&before[context_start..]);
+        buffer.set_post_context(after);
+    } else {
+        // The context in the run's case too, as far as the shaper reads it.
+        let context_end = after
+            .char_indices()
+            .nth(CONTEXT)
+            .map_or(after.len(), |(i, _)| i);
+        let cased = |context: &str| case::transform(context, props.case, props.lang);
+        buffer.set_pre_context(&cased(&before[context_start..]));
+        buffer.set_post_context(&cased(&after[..context_end]));
+    }
     let mut flags = BufferFlags::empty();
     if range.start == 0 {
         flags |= BufferFlags::BEGINNING_OF_TEXT;
@@ -335,6 +353,7 @@ mod tests {
                 script: Script::Latin,
                 lang: None,
                 features: &features,
+                case: Case::AsWritten,
             };
             shape_run("office", 0..6, &props).len()
         };
@@ -342,6 +361,43 @@ mod tests {
         assert_eq!(shape(&[]), 4);
         assert_eq!(shape(&["liga", "-liga"]), 6);
         assert_eq!(shape(&["-liga", "liga"]), 4);
+    }
+
+    #[test]
+    fn a_run_is_shaped_in_its_case_with_its_written_clusters() {
+        let data = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../folio-fonts/bundled/SourceSerif4-Regular.otf"
+        ))
+        .unwrap();
+        let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
+        let font = TextFont::new(data, 0).unwrap();
+        let shape = |text: &str, case: Case| {
+            let props = RunProps {
+                font: &font,
+                rtl: false,
+                script: Script::Latin,
+                lang: None,
+                features: &[],
+                case,
+            };
+            shape_run(text, 0..text.len(), &props)
+                .iter()
+                .map(|g| (font.glyph_name(g.id).unwrap().to_string(), g.cluster))
+                .collect::<Vec<_>>()
+        };
+        let names =
+            |glyphs: &[(String, u32)]| glyphs.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+        // The glyphs of the capitals, each at its written letter.
+        assert_eq!(shape("Key", Case::Upper), shape("KEY", Case::AsWritten));
+        assert_eq!(
+            names(&shape("KEY", Case::Lower)),
+            names(&shape("key", Case::AsWritten))
+        );
+        // `ß` is two capitals, which share its cluster.
+        let sharp = shape("aß", Case::Upper);
+        assert_eq!(names(&sharp), ["A", "S", "S"]);
+        assert_eq!(sharp.iter().map(|(_, c)| *c).collect::<Vec<_>>(), [0, 1, 1]);
     }
 
     #[test]

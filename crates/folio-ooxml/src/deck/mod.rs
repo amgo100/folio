@@ -83,6 +83,9 @@ pub struct TextStyle {
     /// The colour behind the text (`a:highlight`): an inline element's
     /// background (SPEC §7.2).
     pub highlight: Option<Color>,
+    /// All capitals (`cap="all"`): the text as written, shown in
+    /// capitals.
+    pub caps: Option<bool>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -483,6 +486,10 @@ pub struct Panel {
     pub fill: Option<Color>,
     /// Its outline, on all four sides.
     pub outline: Option<Outline>,
+    /// The radii of its corners in EMU (`border-radius`, SPEC §7.2):
+    /// top-left, top-right, bottom-right, bottom-left; all zero for a
+    /// rectangle.
+    pub radii: [i64; 4],
     /// The space between its edges and its text, in EMU: left, top,
     /// right, bottom.
     pub insets: [i64; 4],
@@ -510,8 +517,9 @@ pub enum LineDash {
     Dot,
 }
 
-/// A straight line of a group, from one point of the slide to another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A line of a group, from one point of the slide to another: straight,
+/// or along a path where its border follows rounded corners.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Line {
     /// Where it starts, in EMU.
     pub from: (i64, i64),
@@ -519,6 +527,11 @@ pub struct Line {
     pub to: (i64, i64),
     /// How it is drawn.
     pub outline: Outline,
+    /// The path it follows in EMU on the slide, from `from` to `to`, where
+    /// it is not straight: a border's side round the rounded corners
+    /// beside it (`border-radius`, SPEC §7.2), written as an open custom
+    /// geometry. Empty for a straight line.
+    pub path: Vec<crate::shapes::Segment>,
 }
 
 /// A slide.
@@ -701,6 +714,9 @@ pub struct Deck {
     /// What PowerPoint cannot express, left out: the property, its
     /// element and where, for the export report.
     pub unsupported: Vec<(String, String, ProvenanceId)>,
+    /// What the slides format directly, or hold as fixed text, for the
+    /// export report.
+    pub direct: Vec<crate::docx::Direct>,
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
@@ -768,6 +784,7 @@ impl Default for Deck {
             pictures: Vec::new(),
             placed: Vec::new(),
             unsupported: Vec::new(),
+            direct: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
         }
@@ -1144,6 +1161,9 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(baseline) = &baseline {
         attrs.push(("baseline", baseline));
     }
+    if let Some(caps) = style.caps {
+        attrs.push(("cap", if caps { "all" } else { "none" }));
+    }
     if style.color.is_none() && style.font.is_none() && !style.hidden && style.highlight.is_none() {
         w.empty(name, &attrs);
         return;
@@ -1278,6 +1298,7 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        caps: (font && look.caps).then_some(true),
         hidden: look.hidden,
         ..TextStyle::default()
     };
@@ -1632,6 +1653,8 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         spacing: style.spacing,
         baseline: style.baseline,
         highlight: style.highlight,
+        // Capitals only where asked for: PowerPoint's own are none.
+        caps: style.caps.filter(|c| *c),
     }
 }
 
@@ -1783,6 +1806,14 @@ impl Deck {
         let mut media = Media::new("/ppt/media");
         let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
+        for direct in &self.direct {
+            report.direct(
+                &direct.property,
+                &direct.element,
+                direct.reason,
+                Some(direct.at),
+            );
+        }
         for fallback in &self.pictures {
             report.picture(
                 &fallback.element,
@@ -2826,7 +2857,15 @@ impl Deck {
             w.end("p:nvSpPr");
             w.start("p:spPr", &[]);
             write_xfrm(w, "a:xfrm", panel.frame);
-            write_rect(w);
+            // Its text where Folio's layout sets it, inset by its margins
+            // alone: a preset `roundRect` would inset it by its corners too.
+            crate::shapes::write_text_box_geometry(
+                w,
+                panel.frame.width,
+                panel.frame.height,
+                panel.radii,
+                0,
+            );
             match panel.fill {
                 Some(color) => write_fill(w, color),
                 None => w.empty("a:noFill", &[]),
@@ -2862,6 +2901,29 @@ impl Deck {
         }
         for line in lines {
             let id = ids.next().copied().unwrap_or(id);
+            if !line.path.is_empty() {
+                // A border's side round rounded corners: an open path
+                // that draws its line and fills nothing.
+                w.start("p:sp", &[]);
+                w.start("p:nvSpPr", &[]);
+                w.empty(
+                    "p:cNvPr",
+                    &[
+                        ("id", &id.to_string()),
+                        ("name", &format!("Freeform {}", id - 1)),
+                    ],
+                );
+                w.empty("p:cNvSpPr", &[]);
+                w.empty("p:nvPr", &[]);
+                w.end("p:nvSpPr");
+                w.start("p:spPr", &[]);
+                crate::shapes::write_open_path(w, &line.path);
+                w.empty("a:noFill", &[]);
+                write_outline(w, line.outline);
+                w.end("p:spPr");
+                w.end("p:sp");
+                continue;
+            }
             // A line's frame runs from its top left to its bottom right;
             // a line along the other diagonal flips it.
             let (x0, y0) = (line.from.0.min(line.to.0), line.from.1.min(line.to.1));
@@ -3078,6 +3140,7 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
         highlight: over.highlight.or(base.highlight),
+        caps: over.caps.or(base.caps),
     }
 }
 

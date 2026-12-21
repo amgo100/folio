@@ -495,6 +495,7 @@ fn read_run_property(run: &mut RunFormat, name: &str, start: &BytesStart<'_>) {
         }
         "b" => run.bold = Some(on(start)),
         "i" => run.italic = Some(on(start)),
+        "caps" => run.caps = Some(on(start)),
         "sz" => run.size = attr(start, "val").and_then(|v| v.parse().ok()),
         "color" => {
             run.color = attr(start, "val")
@@ -1163,6 +1164,10 @@ fn differences(
     check(
         run.italic.unwrap_or(false) != t_run.italic.unwrap_or(false),
         "font-style",
+    );
+    check(
+        run.caps.unwrap_or(false) != t_run.caps.unwrap_or(false),
+        "text-transform",
     );
     let flag = |v: Option<bool>| v.unwrap_or(false);
     check(

@@ -200,6 +200,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         stepped: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
+        enclosing_names: Vec::new(),
+        styled_root: &styled.root,
+        names: OnceCell::new(),
+        direct: Vec::new(),
         title_part: None,
         title_font: None,
         on_template: false,
@@ -600,6 +604,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         run.style = TextStyle {
                             bold: run.style.bold,
                             italic: run.style.italic,
+                            caps: run.style.caps,
                             hidden: run.style.hidden,
                             baseline: run.style.baseline,
                             ..TextStyle::default()
@@ -1302,6 +1307,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .into_iter()
                 .map(|(property, element, at)| (property.to_owned(), element, at))
                 .collect(),
+            direct: std::mem::take(&mut cx.direct),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
         },
@@ -2432,6 +2438,7 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
         highlight: over.highlight.or(base.highlight),
+        caps: over.caps.or(base.caps),
     }
 }
 
@@ -2460,6 +2467,9 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
         spacing: style.spacing,
         baseline: style.baseline,
         highlight: style.highlight,
+        caps: (style.caps.unwrap_or(false) != base.caps.unwrap_or(false))
+            .then_some(style.caps)
+            .flatten(),
     }
 }
 
@@ -2511,6 +2521,12 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         Some(Value::Length(shift)) if shift.to_pt() < 0.0 => Some(SUBSCRIPT),
         _ => None,
     };
+    // PowerPoint shows capitals itself; small letters are written so
+    // (D-1339-1).
+    let caps = match value("text-transform") {
+        Some(Value::Keyword(k)) => Some(k.as_str() == "uppercase"),
+        _ => None,
+    };
     TextStyle {
         font,
         size,
@@ -2521,6 +2537,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         spacing: None,
         baseline,
         highlight: None,
+        caps,
     }
 }
 
@@ -2766,6 +2783,15 @@ struct Cx<'a> {
     opened: HashMap<Location, [Option<Location>; 2]>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
+    /// Their elements' names, for the export report.
+    enclosing_names: Vec<String>,
+    /// The styled tree, whose elements' names the export report reads.
+    styled_root: &'a folio_core::style::StyledNode,
+    /// Each element's name by its location, made the first time the
+    /// export report needs one.
+    names: OnceCell<HashMap<Location, String>>,
+    /// What the slides hold as fixed text, for the export report.
+    direct: Vec<folio_ooxml::docx::Direct>,
     /// The part of a template that is the slide's title, which its body
     /// leaves out.
     title_part: Option<&'a TextBlock>,
@@ -3262,6 +3288,8 @@ struct Look {
     /// How far in its text starts, its borders and padding: left, top,
     /// right, bottom.
     padding: [i64; 4],
+    /// The radii of its corners (`border-radius`, SPEC §7.2).
+    radius: [folio_core::layout::Radius; 4],
 }
 
 impl Look {
@@ -3326,7 +3354,21 @@ impl Look {
                 inside(&b.right, p.right),
                 inside(&b.bottom, p.bottom),
             ],
+            radius: boxed.radius,
         }
+    }
+
+    /// The radii of its corners on a box `frame` large, in points, fitted
+    /// to it (SPEC §7.2): a ratio of the box's shorter side.
+    fn radii(&self, frame: Frame) -> folio_draw::Radii {
+        let pt = |v: i64| v as f64 / EMU_PER_PT;
+        let (w, h) = (pt(frame.width), pt(frame.height));
+        if self.radius.iter().all(folio_core::layout::Radius::is_zero) {
+            return [0.0; 4];
+        }
+        let side = Abs::pt(w.min(h).max(0.0));
+        let r = self.radius.map(|r| r.resolve(side).to_pt());
+        folio_draw::fit_radii(w, h, r)
     }
 
     /// A panel of this look at `frame`, with its text, which starts
@@ -3344,9 +3386,60 @@ impl Look {
         let whole = (top.is_some() && [right, bottom, left].iter().all(|s| *s == top))
             .then_some(top)
             .flatten();
+        let radii = self.radii(frame);
+        let rounded = !folio_draw::is_square(&radii);
+        // Rounded corners with borders that are not alike: each run of
+        // sides stroked alike a line along the middle of its border, round
+        // the corners as layout draws it (SPEC §7.2).
+        if whole.is_none() && rounded {
+            use folio_ooxml::shapes::Segment;
+            let pt = |v: i64| v as f64 / EMU_PER_PT;
+            let to_emu = |p: folio_draw::Point| {
+                (
+                    frame.x + (p.x * EMU_PER_PT).round() as i64,
+                    frame.y + (p.y * EMU_PER_PT).round() as i64,
+                )
+            };
+            let sides = self.borders.map(|o| o.map(|o| (pt(o.width), o)));
+            let sides = [0, 1, 2, 3].map(|i| sides[i].as_ref().map(|(w, o)| (*w, o)));
+            for (path, i) in
+                folio_draw::border_paths(pt(frame.width), pt(frame.height), radii, sides)
+            {
+                let Some(outline) = self.borders[i] else {
+                    continue;
+                };
+                let mut segments = Vec::new();
+                for el in path.elements() {
+                    segments.push(match *el {
+                        folio_draw::PathEl::MoveTo(p) => Segment::Move(to_emu(p)),
+                        folio_draw::PathEl::LineTo(p) => Segment::Line(to_emu(p)),
+                        folio_draw::PathEl::CurveTo(a, b, c) => {
+                            Segment::Cubic(to_emu(a), to_emu(b), to_emu(c))
+                        }
+                        folio_draw::PathEl::QuadTo(_, p) => Segment::Line(to_emu(p)),
+                        folio_draw::PathEl::ClosePath => Segment::Close,
+                    });
+                }
+                let ends = |s: &Segment| match *s {
+                    Segment::Move(p) | Segment::Line(p) | Segment::Cubic(_, _, p) => Some(p),
+                    Segment::Close => None,
+                };
+                let from = segments
+                    .first()
+                    .and_then(ends)
+                    .unwrap_or((frame.x, frame.y));
+                let to = segments.iter().rev().find_map(ends).unwrap_or(from);
+                lines.push(folio_ooxml::deck::Line {
+                    from,
+                    to,
+                    outline,
+                    path: segments,
+                });
+            }
+        }
         // Layout draws a border inside the box and PowerPoint centres a
         // line on its path: each line runs half its width inside the edge.
-        if whole.is_none() {
+        if whole.is_none() && !rounded {
             let (x0, y0) = (frame.x, frame.y);
             let (x1, y1) = (frame.x + frame.width, frame.y + frame.height);
             let half = |o: &folio_ooxml::deck::Outline| o.width / 2;
@@ -3361,7 +3454,12 @@ impl Look {
                     2 => ((x0, y1 - h), (x1, y1 - h)),
                     _ => ((x0 + h, y0), (x0 + h, y1)),
                 };
-                lines.push(folio_ooxml::deck::Line { from, to, outline });
+                lines.push(folio_ooxml::deck::Line {
+                    from,
+                    to,
+                    outline,
+                    path: Vec::new(),
+                });
             }
         }
         // A whole outline: the shape drawn half its width inside the box,
@@ -3375,10 +3473,14 @@ impl Look {
         };
         let [l, t, r, b] = self.padding;
         let inset = |v: i64| (v - half).max(0);
+        // The shape's outline runs along the middle of the border, so its
+        // corners are rounded by the radius less half the border.
+        let radii = radii.map(|r| ((r * EMU_PER_PT).round() as i64 - half).max(0));
         folio_ooxml::deck::Panel {
             frame,
             fill: self.fill,
             outline: whole,
+            radii,
             insets: [inset(l), inset(above.unwrap_or(t)), inset(r), inset(b)],
             body,
         }
@@ -3407,6 +3509,28 @@ impl<'a> Cx<'a> {
             exact: false,
             text: text.into(),
         });
+    }
+
+    /// The name of the element at `location`, for the export report.
+    fn element_name(&self, location: Location) -> Option<String> {
+        fn walk(node: &folio_core::style::StyledNode, out: &mut HashMap<Location, String>) {
+            if let folio_core::style::NodeName::Element(name) = &node.name
+                && node.location != Location::DETACHED
+            {
+                out.entry(node.location).or_insert_with(|| name.to_string());
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+        self.names
+            .get_or_init(|| {
+                let mut out = HashMap::new();
+                walk(self.styled_root, &mut out);
+                out
+            })
+            .get(&location)
+            .cloned()
     }
 
     /// The style of the element at `location` on the step being written:
@@ -3779,7 +3903,9 @@ impl<'a> Cx<'a> {
             }
         }
         self.enclosing.push(block.location);
+        self.enclosing_names.push(block.element.to_string());
         self.block_inner(block, base, fonts, depth, body, free, lists);
+        self.enclosing_names.pop();
         self.enclosing.pop();
         self.columns = columns;
         if hides {
@@ -4290,6 +4416,7 @@ impl<'a> Cx<'a> {
                 },
                 bold: style.bold.or(full.bold).unwrap_or(false),
                 italic: style.italic.or(full.italic).unwrap_or(false),
+                caps: style.caps.or(full.caps).unwrap_or(false),
                 hidden: style.hidden,
             }
         };
@@ -4847,6 +4974,9 @@ impl<'a> Cx<'a> {
                                 let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
                                 raised_size(&mut style);
+                                // Set as written (D-1339-1): `mm` in
+                                // capitals would be another unit.
+                                style.caps = style.caps.and(Some(false));
                                 let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
@@ -4884,6 +5014,7 @@ impl<'a> Cx<'a> {
                             let computed = self.step_style(math.location, &style.style);
                             let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
+                            style.caps = style.caps.and(Some(false));
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
                             if folio_ooxml::omml::fits(&math.formula) {
@@ -4957,7 +5088,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     if start >= range.end {
                         continue;
                     }
@@ -4997,7 +5128,22 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
-                        let piece: String = text[from..to]
+                        // PowerPoint sets capitals itself (`cap`), but has
+                        // no small letters of its own: they are written so
+                        // (D-1339-1), with
+                        // the paragraph's text deciding where words end.
+                        let lowered = *case == folio_text::Case::Lower;
+                        let written = if lowered {
+                            std::borrow::Cow::Owned(folio_text::case::transform_range(
+                                text,
+                                from..to,
+                                *case,
+                                segment.lang.as_ref(),
+                            ))
+                        } else {
+                            std::borrow::Cow::Borrowed(&text[from..to])
+                        };
+                        let piece: String = written
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
@@ -5022,6 +5168,18 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        if lowered {
+                            let element = self
+                                .element_name(location)
+                                .or_else(|| self.enclosing_names.last().cloned())
+                                .unwrap_or_default();
+                            self.direct.push(folio_ooxml::docx::Direct {
+                                property: "text-transform".to_owned(),
+                                element,
+                                reason: folio_ooxml::report::DirectReason::FixedText,
+                                at: id,
+                            });
+                        }
                         if let Some(source) = source {
                             let exact = source.within.len() == source.range.len();
                             let within = match exact {
@@ -5228,7 +5386,7 @@ impl<'a> Cx<'a> {
                         name: format!("Folio: {}", inline.element.name),
                         source: folio_core::span_map::source_ref(inline.span),
                         fill: fill.map(crate::office_shapes::rgba),
-                        line: crate::office_shapes::plain_line(stroke),
+                        line: crate::office_shapes::stroke_line(stroke),
                         provenance,
                     })),
                 }),

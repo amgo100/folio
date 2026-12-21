@@ -120,6 +120,11 @@ pub struct Text {
     /// close: a space inside content that another measures, or a part's,
     /// comes before its element's.
     pub spaces: EcoVec<TextSpace>,
+    /// The locations of the blocks whose `width` sizes the picture they
+    /// show, not their box: an image's, a drawing's, a component's
+    /// generated drawing's and a slide's (SPEC §7.2, §9.4, §10.4). Layout
+    /// sizes the boxes of every other block by `width` (D-1632-1).
+    pub pictures: EcoVec<Location>,
 }
 
 /// A block whose content `hidden` or `space` left out (SPEC §6.3):
@@ -562,6 +567,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         notes: collected.notes.clone(),
         continued: collected.continued.clone(),
         spaces: collected.spaces.clone(),
+        pictures: collected.pictures.clone(),
     })
 }
 
@@ -580,6 +586,8 @@ pub struct Collected {
     pub continued: EcoVec<Option<usize>>,
     /// The spaces, as [`Text::spaces`].
     pub spaces: EcoVec<TextSpace>,
+    /// The blocks sized as pictures, as [`Text::pictures`].
+    pub pictures: EcoVec<Location>,
 }
 
 /// A paragraph of a build, split into segments set in their fonts, before
@@ -653,6 +661,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
             .collect(),
         continued: collector.continued.into_iter().collect(),
         spaces: collector.measured.into_iter().collect(),
+        pictures: collector.pictures.into_iter().collect(),
     })
 }
 
@@ -700,6 +709,7 @@ fn collector<'a>(
         spaces,
         measuring: None,
         measured: Vec::new(),
+        pictures: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
         animations: &styled.frames,
         states: None,
@@ -771,6 +781,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         notes: EcoVec::new(),
         continued: EcoVec::new(),
         spaces: EcoVec::new(),
+        pictures: EcoVec::new(),
     })
 }
 
@@ -780,6 +791,8 @@ struct Settings {
     lang: Lang,
     hyphenate: bool,
     features: EcoVec<Feature>,
+    /// The case letters are set in (`text-transform`, D-1339-1).
+    case: folio_text::Case,
 }
 
 struct Collector<'a> {
@@ -863,6 +876,8 @@ struct Collector<'a> {
     measuring: Option<Location>,
     /// The spaces collected, as [`Text::spaces`].
     measured: Vec<TextSpace>,
+    /// The blocks sized as pictures, as [`Text::pictures`].
+    pictures: Vec<Location>,
     /// While a generated drawing is collected: the instance's children it
     /// visits, by span, and the primitives drawn from one of them, which
     /// take its style where they stand outside it (SPEC §3.2, #1255).
@@ -1035,10 +1050,22 @@ impl Collector<'_> {
     /// Collects the paragraphs of an element and its descendants, in a
     /// block of the element's.
     fn element(&mut self, element: &Element, node: &StyledNode) {
-        if !self.sized_by_width(&element.name)
-            && !((self.handout || self.build.deck(self.db)) && element.kind == ElementKind::Slide)
-        {
+        // A slide's block is as large as its master makes it, and the
+        // block of an element sized as a picture as wide as its parent's
+        // content: `width` sizes the picture (SPEC §7.2, §10.4). Any other
+        // block's box is sized by `width` (D-1632-1).
+        let sized = self.sized_by_width(&element.name);
+        let slide = element.kind == ElementKind::Slide;
+        if slide && !sized && !(self.handout || self.build.deck(self.db)) {
             self.check_width(element, &node.style);
+        }
+        if (sized || slide)
+            && node
+                .style
+                .value(self.props, builtin_id!("width"))
+                .is_some_and(|w| *w != Value::Auto)
+        {
+            self.pictures.push(element.location);
         }
         let space = match self.measuring {
             Some(location) if location == element.location => None,
@@ -2877,10 +2904,9 @@ impl Collector<'_> {
             .collect()
     }
 
-    /// Warns, once per build and element, that an element other than an
-    /// image has a `width`, which only images read so far (SPEC §7.2,
-    /// §7.9): the widths of blocks come with the work on page layout. The
-    /// style stage warns at a declaration in a rule whose subject names the
+    /// Warns, once per build and element, that an inline element other
+    /// than an image or a drawing, or the slide of a deck, has a `width`,
+    /// which sizes neither (SPEC §7.2, §7.9). The style stage warns at a declaration in a rule whose subject names the
     /// element; this warns of the widths of elements it did not name, such
     /// as an element's own hint or a class rule's, which the style stage
     /// cannot judge. An element it named is not reported here again, even
@@ -2899,10 +2925,11 @@ impl Collector<'_> {
                 self.db,
                 Diagnostic::warning(
                     element.span,
-                    eco_format!("`width` is not implemented yet for `{name}`, so it has no effect"),
+                    eco_format!("`width` does not size `{name}`, so it has no effect"),
                 )
                 .with_hint(
-                    "only images, drawings and the slides of a handout are sized by `width` so far",
+                    "`width` sizes blocks, images, drawings and the slides of a handout; inline \
+                     content is as wide as its text and a deck's slide as its master",
                 ),
             );
         }
@@ -3007,6 +3034,7 @@ impl Collector<'_> {
                     kind: SegmentKind::Text {
                         font,
                         features: settings.features.clone(),
+                        case: settings.case,
                     },
                     lang: lang.clone(),
                     hyphenate: settings.hyphenate,
@@ -3101,10 +3129,12 @@ impl Collector<'_> {
                 }
             }
         }
+        let case = case_of(value("text-transform"));
         let settings = Settings {
             lang,
             hyphenate,
             features,
+            case,
         };
         self.settings.insert(style.clone(), settings.clone());
         settings
@@ -3609,4 +3639,13 @@ fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoStr
         eval::Value::Content(body) => find(body, unseen),
         _ => None,
     })
+}
+
+/// The case a computed `text-transform` sets letters in (D-1339-1).
+pub(crate) fn case_of(value: Option<&Value>) -> folio_text::Case {
+    match value {
+        Some(Value::Keyword(k)) if k.as_str() == "uppercase" => folio_text::Case::Upper,
+        Some(Value::Keyword(k)) if k.as_str() == "lowercase" => folio_text::Case::Lower,
+        _ => folio_text::Case::AsWritten,
+    }
 }

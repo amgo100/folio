@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use folio_component::{Abs, Location, Mapping, Value};
+use folio_component::{Abs, Location, Mapping, Point, Value};
 use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
@@ -112,6 +112,18 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
+        // A block with rounded corners, which Word's frames cannot draw
+        // ([`super::rounded`]): drawn behind its text as a backdrop is.
+        match super::rounded::rounding(self, block) {
+            Some(super::rounded::Rounding::TextBox(boxed)) => {
+                self.boxes.insert(block.location, boxed);
+            }
+            Some(super::rounded::Rounding::Behind) => {
+                self.behind.insert(block.location);
+            }
+            Some(super::rounded::Rounding::Square) => super::rounded::square(self, block),
+            None => {}
+        }
         let placed = super::backdrop::placement(self, block);
         if placed == super::backdrop::Placement::Anchored {
             self.backgrounds.insert(block.location);
@@ -171,7 +183,7 @@ impl<'a> Cx<'a> {
             )
     }
 
-    fn block_inner(&mut self, block: &'a TextBlock) {
+    pub(super) fn block_inner(&mut self, block: &'a TextBlock) {
         let own = block.part.is_none();
         // A block layout clears below a `wrap` float, by the draft it
         // writes first; one inside another such block is cleared with it.
@@ -202,6 +214,17 @@ impl<'a> Cx<'a> {
             return;
         }
         if own && let Some(TableRole::Grid { .. }) = &block.table {
+            // A table's corners are square in Word ([`super::rounded`]).
+            let boxed = folio_core::layout::BlockBox::of(
+                &block.style,
+                self.props,
+                block.span,
+                Abs::zero(),
+                Abs::zero(),
+            );
+            if super::rounded::rounds(&boxed) {
+                super::rounded::square(self, block);
+            }
             if self.kept_with_more() {
                 // The draft that marks the table, which it writes first.
                 let index = self.drafts.len();
@@ -250,6 +273,24 @@ impl<'a> Cx<'a> {
             true => drawing::out_of_flow(self, block),
             false => None,
         };
+        // A rounded block in a text box of its own, or, behind whose text
+        // its corners are drawn, in a one-cell table that keeps its padding
+        // ([`super::rounded`]); one with a template's header is that
+        // template's table.
+        if own && float.is_none() {
+            if let Some(boxed) = self.boxes.remove(&block.location) {
+                super::rounded::write(self, block, boxed);
+                return;
+            }
+            if self.behind.contains(&block.location)
+                && super::templates::template_header(block).is_none_or(|h| h.children.is_empty())
+            {
+                self.render.floats.open += 1;
+                super::tables::framed(self, block, None);
+                self.render.floats.open -= 1;
+                return;
+            }
+        }
         let start = self.drafts.len();
         if float.is_some() {
             self.render.floats.open += 1;
@@ -333,6 +374,7 @@ impl<'a> Cx<'a> {
                     drafts: start..end,
                     kind,
                     space,
+                    look: None,
                 });
             }
         }
@@ -859,6 +901,7 @@ impl<'a> Cx<'a> {
             },
             bold: run.bold.unwrap_or(false),
             italic: run.italic.unwrap_or(false),
+            caps: run.caps.unwrap_or(false),
             hidden: false,
         };
         let mut pieces = Vec::new();
@@ -1024,7 +1067,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     // The pieces of the segment by the source each is
                     // from, by footnote anchor and by the trailer.
                     let mut cuts: Vec<usize> = vec![range.start, range.end];
@@ -1082,7 +1125,22 @@ impl<'a> Cx<'a> {
                             }
                             continue;
                         }
-                        let mut piece: String = text[from..to]
+                        // Word sets capitals itself (`w:caps`), but has no
+                        // small letters of its own: they are written so
+                        // (D-1339-1), with
+                        // the paragraph's text deciding where words end.
+                        let lowered = *case == folio_text::Case::Lower;
+                        let written = if lowered {
+                            std::borrow::Cow::Owned(folio_text::case::transform_range(
+                                text,
+                                from..to,
+                                *case,
+                                segment.lang.as_ref(),
+                            ))
+                        } else {
+                            std::borrow::Cow::Borrowed(&text[from..to])
+                        };
+                        let mut piece: String = written
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
@@ -1118,6 +1176,20 @@ impl<'a> Cx<'a> {
                             .filter(|l| *l != Location::DETACHED)
                             .unwrap_or(paragraph.location);
                         let provenance = self.id(paragraph.span, location);
+                        if lowered {
+                            let element = self
+                                .inline
+                                .get(&location)
+                                .map(|n| n.name.clone())
+                                .or_else(|| self.enclosing.last().map(|b| b.element.to_string()))
+                                .unwrap_or_default();
+                            self.direct.push(folio_ooxml::docx::Direct {
+                                property: "text-transform".to_owned(),
+                                element,
+                                reason: DirectReason::FixedText,
+                                at: provenance,
+                            });
+                        }
                         let mut run = styles::run_format(self.props, &style.style, &self.refs);
                         self.inline_boxes(paragraph, from..to, &mut run);
                         // A note's anchor: Word's mark, or raised text
@@ -1247,11 +1319,13 @@ impl<'a> Cx<'a> {
         let provenance = self.id(math.span, math.location);
         let location = math.location;
         let mut run = styles::run_format(self.props, style, &self.refs);
+        // Formulas and quantities are set as written (D-1339-1): `mm` in
+        // capitals would be another unit.
+        run.caps = run.caps.and(Some(false));
         // The boxes around it: its runs, of a quantity's text or of
         // Office Math, take their shading and border as text does (SPEC
         // §7.2, D-1631-2).
         self.inline_boxes(context.paragraph, at..at + 1, &mut run);
-        let math = &self.collected.maths[formula];
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
@@ -2589,6 +2663,16 @@ fn anchor_floats(
             *top = (*top).min(place.at.y);
         }
     }
+    // Where each rounded block's boxes stand in the body: the first block
+    // its header's or its own drafts made ([`super::rounded`]).
+    let mut framed_at: HashMap<Location, usize> = HashMap::new();
+    for (float, _) in &chosen {
+        if matches!(float.kind, FloatKind::Framed | FloatKind::Tab { .. }) {
+            let start = blocks_of(float.drafts.clone()).start;
+            let at = framed_at.entry(float.location).or_insert(start);
+            *at = (*at).min(start);
+        }
+    }
     let mut anchors = Vec::new();
     for &(float, place) in &chosen {
         let after = (float.drafts.end..count).find(|&d| candidate(d));
@@ -2625,7 +2709,35 @@ fn anchor_floats(
         // sets it on the page.
         let moved = anchor != after || anchor.and_then(page_of) != Some(place.page);
         let blocks = blocks_of(float.drafts.clone());
+        // A rounded block's box where layout sets it on its page, anchored
+        // at a paragraph of its own where it stands in the flow, its tab
+        // `at` in it ([`super::rounded`]). The text after it moves down as
+        // Word grows it. From the margins, not the paragraph: LibreOffice
+        // sets a text box placed from its paragraph apart from its text.
+        let framed = |at: Point| {
+            (
+                Position::Offset(Relative::Margin, emu(place.at.x + at.x)),
+                Position::Offset(Relative::Margin, emu((place.at.y + at.y).max(Abs::zero()))),
+            )
+        };
         let (horizontal, vertical, wrap, distance) = match float.kind {
+            FloatKind::Framed => {
+                let (horizontal, vertical) = framed(Point::zero());
+                (
+                    horizontal,
+                    vertical,
+                    Wrap::TopAndBottom,
+                    Distance {
+                        top: emu(float.space.0),
+                        bottom: emu(float.space.1),
+                        ..Distance::default()
+                    },
+                )
+            }
+            FloatKind::Tab { at, .. } => {
+                let (horizontal, vertical) = framed(at);
+                (horizontal, vertical, Wrap::Front, Distance::default())
+            }
             FloatKind::Placed => {
                 let top = tops.get(&place.page).copied().unwrap_or(Abs::zero());
                 (
@@ -2671,7 +2783,37 @@ fn anchor_floats(
                 )
             }
         };
+        let size = match float.kind {
+            FloatKind::Tab { size, .. } => size,
+            _ => place.size,
+        };
         let block = |draft: usize| block_of.get(draft).copied().unwrap_or(body.len());
+        // A rounded block's boxes in their own paragraph where it stands.
+        if let Some(&start) = framed_at.get(&float.location)
+            && matches!(float.kind, FloatKind::Framed | FloatKind::Tab { .. })
+        {
+            anchors.push(Anchor {
+                at: start,
+                own: Some(Own::Alone(start)),
+                drawing: Anchored {
+                    content: Floated::TextBox(body[blocks.clone()].to_vec()),
+                    width: emu(size.width),
+                    height: emu(size.height),
+                    horizontal,
+                    vertical,
+                    wrap,
+                    distance,
+                    name: float.name.clone(),
+                    alt: String::new(),
+                    // Its tab stands over its box.
+                    overlap: true,
+                    look: float.look.clone(),
+                    provenance: float.provenance,
+                },
+                blocks,
+            });
+            continue;
+        }
         anchors.push(Anchor {
             at: block(anchor.unwrap_or(float.drafts.start)),
             own: match (alone, anchor) {
@@ -2682,8 +2824,8 @@ fn anchor_floats(
             },
             drawing: Anchored {
                 content: Floated::TextBox(body[blocks.clone()].to_vec()),
-                width: emu(place.size.width),
-                height: emu(place.size.height),
+                width: emu(size.width),
+                height: emu(size.height),
                 horizontal,
                 vertical,
                 wrap,
@@ -2691,6 +2833,7 @@ fn anchor_floats(
                 name: float.name.clone(),
                 alt: String::new(),
                 overlap: false,
+                look: None,
                 provenance: float.provenance,
             },
             blocks,

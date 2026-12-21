@@ -2565,6 +2565,14 @@ impl<'a> ScopedRule<'a> {
             .into_iter()
             .flat_map(RuleBlock::declarations)
     }
+
+    /// The tokens it sets for the subtree of what it matches.
+    pub fn tokens(self) -> impl DoubleEndedIterator<Item = TokenDecl<'a>> {
+        self.0
+            .try_cast_first::<RuleBlock<'a>>()
+            .into_iter()
+            .flat_map(RuleBlock::tokens)
+    }
 }
 
 node! {

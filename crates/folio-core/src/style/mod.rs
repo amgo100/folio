@@ -99,4 +99,4 @@ pub(crate) use self::tree::{
     Child, Restyler, content_elements, plain_view, styled_children, styled_with_steps,
 };
 pub(crate) use self::value::number;
-pub use self::value::{Declared, Sizes, coerce, compute, compute_sized};
+pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};

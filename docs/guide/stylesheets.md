@@ -150,6 +150,24 @@ figure > caption { font-size: $body-size * 0.9; }
 - In content, outside a `#rule`, a token is written `tok.accent`, because `$` starts maths there: `#styled(color: tok.accent)[..]`. See [local overrides](#local-overrides).
 - An unknown token is an error at the declaration that uses it. In a rule that only applies to one variant or target, a token only that variant or target defines is fine.
 
+
+### Tokens for part of a document
+
+A rule can set a token for what it matches and everything inside it, as CSS custom properties do:
+
+```
+$mode-listen: #2060c0;
+$mode-solo: #c03020;
+$mode: $mode-listen;
+$mode-ink: $mode;
+
+slide.solo { $mode: $mode-solo; }
+heading { color: $mode; }
+strong { color: $mode-ink; }
+```
+
+Every heading on a `solo` slide takes the solo colour, and so does its strong text, through `$mode-ink`, which is defined from `$mode`. Render templates and trailers that use the token draw with the slide's value too. Define the token at the top level as well: that is its value everywhere else. Only a rule on elements can set a token, not a page rule, a `:step` rule or a render template. Word and PowerPoint keep the top-level value in their theme.
+
 ## The cascade
 
 When several rules set the same property on an element, the cascade decides which wins:
@@ -234,7 +252,7 @@ page:first header { content: none; }
 page footer { content: "Page " page-number(); align: center; }
 ```
 
-The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1.
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*.
 
 What Folio does not do yet, each with a warning:
 

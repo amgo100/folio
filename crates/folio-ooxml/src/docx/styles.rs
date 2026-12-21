@@ -72,6 +72,8 @@ pub struct RunFormat {
     /// element's box it is in. Word draws one around consecutive runs that
     /// have the same.
     pub border: Option<Border>,
+    /// All capitals (`w:caps`): the text as written, shown in capitals.
+    pub caps: Option<bool>,
 }
 
 impl RunFormat {
@@ -92,6 +94,7 @@ impl RunFormat {
             vert: self.vert.or(base.vert),
             shading: self.shading.or(base.shading),
             border: self.border.or(base.border),
+            caps: self.caps.or(base.caps),
         }
     }
 
@@ -120,6 +123,7 @@ impl RunFormat {
             vert: differs(&self.vert, &base.vert),
             shading: differs(&self.shading, &base.shading),
             border: differs(&self.border, &base.border),
+            caps: flag(self.caps, base.caps),
         }
     }
 
@@ -150,6 +154,9 @@ impl RunFormat {
         }
         if self.shading.is_some() {
             out.push("background");
+        }
+        if self.caps.is_some() {
+            out.push("text-transform");
         }
         out
     }
@@ -186,6 +193,9 @@ impl RunFormat {
         if let Some(italic) = self.italic {
             on_off(w, "w:i", italic);
             on_off(w, "w:iCs", italic);
+        }
+        if let Some(caps) = self.caps {
+            on_off(w, "w:caps", caps);
         }
         match self.color {
             Some(Color::Rgb(rgb)) => w.empty("w:color", &[("w:val", &rgb.hex())]),

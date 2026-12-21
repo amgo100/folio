@@ -128,6 +128,14 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             let why = match reason_name(*reason)? {
                 "content-override" => "content override",
                 "no-style-equivalent" => "no style equivalent",
+                "fixed-text" => {
+                    return Some(format!(
+                        "{}written as fixed text, which does not follow edits: {property} on \
+                         {element}{}",
+                        at(),
+                        times(*count)
+                    ));
+                }
                 _ => "no export name",
             };
             format!(
