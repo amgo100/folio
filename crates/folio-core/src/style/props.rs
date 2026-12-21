@@ -769,14 +769,6 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("rule-spacing", Length, mm(8.0), Layout);
     prop("rule-stroke", Any, Value::Auto, Layout);
     prop("rule-breakable", Bool, Value::Bool(false), Layout);
-    // SPEC §6.3, D-1327-1: whether the ruled lines come after the block's
-    // content, or its content is set on them, a line of it above each rule.
-    prop(
-        "rule-position",
-        kw(&["after", "under-text"]),
-        word("after"),
-        Layout,
-    );
     // SPEC §6.3: the height of `display: space` without
     // `rule-lines`: a length, or `auto` for the answer's own height, as a
     // discarded layout measures it, times `space-scale`.
@@ -852,7 +844,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             Auto,
             // `none` is the literal of the expression language.
             PropertyType::None,
-            kw(&["block", "inline", "hidden", "space"]),
+            // SPEC §6.3, D-1327-1: `overlay` is the space of `space` with
+            // the content over it.
+            kw(&["block", "inline", "hidden", "space", "overlay"]),
             // SPEC §6.3: `placeholder("Solution in the mark scheme")`.
             PropertyType::Call(EcoVec::from([n("placeholder")])),
         ]),

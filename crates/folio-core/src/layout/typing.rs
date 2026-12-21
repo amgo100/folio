@@ -184,7 +184,8 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
         } || !matches!(
             value("rule-lines"),
             None | Some(folio_component::Value::None)
-        );
+        ) || matches!(value("display"),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "overlay");
         // A block as wide as its widest line is as wide as its text makes
         // it (D-1632-1): a word more or less moves its edges.
         let fitted = matches!(value("width"),
@@ -590,8 +591,8 @@ fn info(
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
         boxes: super::inline::boxes(paragraph, props),
-        // No paragraph on ruled lines is set again ([`editable`]).
-        on_rules: None,
+        // No paragraph over the lines of a space is set again ([`editable`]).
+        on_grid: None,
     }
 }
 

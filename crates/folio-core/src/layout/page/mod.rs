@@ -4251,6 +4251,7 @@ mod tests {
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),
             rules: None,
+            overlay: false,
             extend: Default::default(),
             grid_snap: Default::default(),
             grid_align: Default::default(),

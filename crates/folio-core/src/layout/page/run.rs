@@ -1457,10 +1457,10 @@ impl<'a> Run<'a> {
         };
         let leaf = &self.leaves[i];
         let item = &self.flow.items[leaf.item];
-        // Content set on a block's ruled lines keeps their pitch: the block
-        // snaps as a whole, as one with ruled lines alone does (SPEC §6.3).
-        let ruled = item.stack.iter().rev().find(|(b, _)| b.on_rules());
-        if let Some((b, _)) = ruled {
+        // Content over the lines of a space stands on them: the block snaps
+        // as a whole, as the space alone does (SPEC §6.3).
+        let over = item.stack.iter().rev().find(|(b, _)| b.lines().is_some());
+        if let Some((b, _)) = over {
             return Some(match b.grid_snap {
                 GridSnap::None => Snapped::None,
                 _ => Snapped::Block(b.grid_align),
