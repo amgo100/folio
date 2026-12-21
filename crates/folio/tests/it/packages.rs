@@ -1190,7 +1190,8 @@ fn a_package_s_furniture_prints_runs_and_pieces() {
     );
     assert_eq!(diagnostics(&world), Vec::<String>::new());
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
-    assert_eq!(furniture_of(&pages.pages[0]), "Page 1");
+    // The text before a piece keeps its space as a no-break one.
+    assert_eq!(furniture_of(&pages.pages[0]), "Page\u{a0} 1");
     // The piece is a box of its own with its background.
     fn has_fill(fragment: &folio::Fragment) -> bool {
         fragment.items.iter().any(|(_, item)| match item {
@@ -1200,6 +1201,10 @@ fn a_package_s_furniture_prints_runs_and_pieces() {
         })
     }
     assert!(has_fill(&pages.pages[0].fragment));
+    // Strings are parted by spaces, as text.
+    let world = with_furniture("(\"a\", \"b\")");
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(furniture_of(&pages.pages[0]), "a b");
     // Anything else in the array is an error.
     let world = with_furniture("(\"a\", 1)");
     assert!(

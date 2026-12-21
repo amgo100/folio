@@ -448,10 +448,12 @@ fn a_package_s_frame_draws_a_deck_s_progress() {
     world
         .set_source(
             "main.fol",
-            "#slide[Opening.]\n\n= Forces\n\n#slide[One.]\n\n#slide[Two.]\n\n= Energy\n\n#slide[Three.]\n",
+            "#slide[Opening.]\n\n= Forces\n\n#slide[One.]\n\n#slide[Two.]\n\n\
+             #slide[#speaker[Recap.]]\n\n= Energy\n\n#slide[Three.]\n",
         )
         .unwrap();
     let pages = pages(&world);
+    // A slide of speaker notes alone has no page.
     assert_eq!(pages.len(), 4);
     // Before the first section: two marks, neither current. The current
     // mark is filled as well as stroked: one box for both.

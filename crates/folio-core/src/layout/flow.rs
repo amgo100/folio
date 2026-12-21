@@ -3003,7 +3003,9 @@ impl Builder<'_> {
             .style
             .value(self.props, super::builtin(self.props, "running-mark"))
         {
-            Some(Value::Bool(sets)) => *sets,
+            // A slide always marks its pages, so that they know it
+            // (D-1638-1).
+            Some(Value::Bool(sets)) => *sets || is_slide(block),
             _ => {
                 block.element.namespace.is_none()
                     && match block.element.name.as_str() {

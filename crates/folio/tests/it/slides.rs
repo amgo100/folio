@@ -840,6 +840,22 @@ fn furniture_counts_deck_sections() {
         ],
         "{shown:?}"
     );
+    // A section-header slide is in its own section, and so are the pages
+    // of a slide that sets no running mark of its own.
+    let deck = world(
+        "slide-layout \"Section Header\" { title: area(10%, 30%, 80%, 40%); }\n\
+         heading[level=1] { slide-layout: \"Section Header\"; }\n\
+         slide { running-mark: false; }\n\
+         page footer { content: \"Part \" section-number(); }\n",
+        "",
+        "#slide[Opening.]\n\n= Forces\n\n#slide[Alpha.]\n",
+    );
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(
+        shown,
+        vec!["Opening. Part", "Forces Part 1", "Alpha. Part 1"],
+        "{shown:?}"
+    );
     // A document, which has no slides, prints neither.
     let document = world(
         "page footer { content: \"Part \" section-number() \" of \" section-count(); }\n",
@@ -942,6 +958,12 @@ fn a_slide_s_field_is_plain_data() {
     let found = messages(&deck, "slides");
     assert!(
         found.iter().any(|m| m.contains("a slide's field holds")),
+        "{found:?}"
+    ); // A field a letter from one a slide has is a typo, not a field.
+    let deck = world("", "", "#slide(handuot: \"x\")[Alpha.]\n");
+    let found = messages(&deck, "slides");
+    assert!(
+        found.iter().any(|m| m.contains("has no field `handuot`")),
         "{found:?}"
     );
 }

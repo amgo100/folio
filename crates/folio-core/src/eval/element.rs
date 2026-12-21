@@ -190,7 +190,25 @@ impl Vm<'_> {
             } else if is_builtin(name, "slide") {
                 // What a slide says of itself (D-1638-1): any named field
                 // of plain data or content, which its header, footer and
-                // packages' furniture read (`field(slide.eyebrow)`).
+                // packages' furniture read (`field(slide.eyebrow)`), but
+                // one a letter or two from a field a slide has is a typo.
+                let known: Vec<&str> = schema
+                    .fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .chain(UNIVERSAL_FIELDS.iter().copied())
+                    .collect();
+                if let Some(close) = typo_of(&field, &known) {
+                    return Err(EvalError::new(
+                        arg_span,
+                        eco_format!("`{name}` has no field `{field}`"),
+                    )
+                    .with_hint(eco_format!(
+                        "did you mean `{close}`? A slide's own fields, which its furniture \
+                         prints, are named apart from those it has"
+                    ))
+                    .into());
+                }
                 fields.insert(key, slide_field(name, &field, value, arg_span)?);
             } else if is_builtin(name, STYLED) {
                 // The fields of `styled` are style properties (SPEC §4.2,
@@ -1006,6 +1024,47 @@ fn check_steps(steps: &str) -> StrResult<()> {
              `\"2-\"` or `\"1,3-4\"`"
         ))
     }
+}
+
+/// The name among `known` that `word` is a typo of: one letter wrong,
+/// missing, added or two swapped in a word of five letters or more, so
+/// that a slide's own short fields (`mode`) are not taken for others.
+fn typo_of<'k>(word: &str, known: &[&'k str]) -> Option<&'k str> {
+    let a: Vec<char> = word.chars().collect();
+    if a.len() < 5 {
+        return None;
+    }
+    known.iter().copied().find(|candidate| {
+        let b: Vec<char> = candidate.chars().collect();
+        if a == b {
+            return false;
+        }
+        match a.len().abs_diff(b.len()) {
+            0 => {
+                let diff: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+                diff.len() == 1
+                    || (diff.len() == 2
+                        && diff[1] == diff[0] + 1
+                        && a[diff[0]] == b[diff[1]]
+                        && a[diff[1]] == b[diff[0]])
+            }
+            1 => {
+                let (long, short) = if a.len() > b.len() {
+                    (&a, &b)
+                } else {
+                    (&b, &a)
+                };
+                (0..long.len()).any(|skip| {
+                    long.iter()
+                        .enumerate()
+                        .filter(|&(i, _)| i != skip)
+                        .map(|(_, c)| c)
+                        .eq(short.iter())
+                })
+            }
+            _ => false,
+        }
+    })
 }
 
 /// A named field of a `#slide` (D-1638-1): content, text, a number, a

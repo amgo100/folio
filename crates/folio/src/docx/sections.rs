@@ -1209,11 +1209,13 @@ fn is_slide_field(args: &[Value]) -> bool {
     matches!(args.get(1), Some(Value::Keyword(of)) if of.as_str() == "slide")
 }
 
-/// Whether the build's pages show slides, as a handout's do.
+/// Whether the build is a handout, whose pages show slides (SPEC §10.4).
 fn has_slides(cx: &Cx<'_>) -> bool {
-    folio_core::pipeline::sequence(cx.db, cx.build)
+    folio_core::pipeline::select(cx.db, cx.build)
         .as_ref()
-        .is_some_and(|s| s.slides.is_some())
+        .is_some_and(|s| {
+            folio_core::variants::select::is_handout(&s.styled.properties, &s.styled.root)
+        })
 }
 
 /// A piece of furniture (D-1331-1): its text in a character style by the

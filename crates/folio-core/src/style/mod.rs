@@ -76,6 +76,7 @@ pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
 pub use self::props::{ColumnProps, GroupId, PropId, Properties, Property};
+pub(crate) use self::rules::slide_fields_read;
 pub use self::rules::{
     BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
     StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
@@ -100,7 +101,6 @@ pub use self::tree::{
 pub(crate) use self::tree::{
     Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
 };
-pub(crate) use self::rules::slide_fields_read;
 pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};
 pub(crate) use self::value::number;
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};

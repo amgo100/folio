@@ -62,6 +62,10 @@ pub(crate) struct DeckSections {
     /// outermost section it is in, `None` for a slide before the first,
     /// and its named fields (D-1638-1).
     pub(crate) slides: Vec<DeckSlide>,
+    /// Each deck section's heading, with the number, from 1, of the
+    /// outermost section it is in: what a page after it reads where no
+    /// slide marks the page, as a component's declared slides do not.
+    pub(crate) headings: Vec<(folio_component::Location, usize)>,
 }
 
 /// A slide as its furniture reads it (#1638).
@@ -86,6 +90,7 @@ impl DeckSections {
     ) -> Self {
         // The outermost sections: those of the deck's highest level.
         let outer = crate::pipeline::slides::outer_sections(&slides.sections);
+        let all = &slides.sections;
         let titles = outer
             .iter()
             .map(|&i| titles.get(i).cloned().unwrap_or_default())
@@ -104,18 +109,42 @@ impl DeckSections {
                 }
             })
             .collect();
-        Self { titles, slides }
+        let headings = all
+            .iter()
+            .enumerate()
+            .filter_map(|(index, section)| {
+                let number = outer.iter().rposition(|&i| i <= index)? + 1;
+                Some((section.heading, number))
+            })
+            .collect();
+        Self {
+            titles,
+            slides,
+            headings,
+        }
     }
 
-    /// `page` with the section of its slide: the last slide whose mark it
-    /// reads.
+    /// `page` with its slide's section and fields: the slide of the last
+    /// mark it carries that is a slide's, a `#slide`'s or a section-header
+    /// slide's heading, else the section of the last deck section's
+    /// heading it carries.
     fn view(&self, page: &PageView) -> PageView {
-        let slide = page
-            .last_mark("slide")
-            .and_then(|mark| self.slides.iter().find(|s| s.start == mark.location));
+        let mut section = None;
+        let mut fields = EcoVec::new();
+        for mark in page.marks.iter().rev() {
+            if let Some(slide) = self.slides.iter().find(|s| s.start == mark.location) {
+                section = slide.section;
+                fields = slide.fields.clone();
+                break;
+            }
+            if let Some((_, number)) = self.headings.iter().find(|(h, _)| *h == mark.location) {
+                section = Some(*number);
+                break;
+            }
+        }
         page.clone()
-            .with_sections(slide.and_then(|s| s.section), self.titles.clone())
-            .with_slide(slide.map(|s| s.fields.clone()).unwrap_or_default())
+            .with_sections(section, self.titles.clone())
+            .with_slide(fields)
     }
 }
 
@@ -586,7 +615,11 @@ fn content(
                         });
                     // Its text, and the pieces a package's prints
                     // (D-1638-1).
-                    for (text, piece) in text.into_iter().flatten() {
+                    for (n, (text, piece)) in text.into_iter().flatten().enumerate() {
+                        // Runs a function returns are parted by spaces.
+                        if n > 0 {
+                            out.push(' ');
+                        }
                         match piece {
                             None => out.push_str(&text),
                             Some(classes) => {

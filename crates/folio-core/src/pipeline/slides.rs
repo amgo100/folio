@@ -404,6 +404,16 @@ pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> E
     name
 }
 
+/// Whether `name` is one of the named fields a `#slide` says of itself
+/// (D-1638-1): not its body, a field every element has or a target's
+/// copy of one (`override@pptx`), nor one of its schema's.
+pub(crate) fn is_own_field(schema: Option<&folio_component::ElementSchema>, name: &str) -> bool {
+    name != folio_component::BODY
+        && !name.contains('@')
+        && !folio_component::UNIVERSAL_FIELDS.contains(&name)
+        && !schema.is_some_and(|s| s.field(name).is_some())
+}
+
 /// Warns of each named field of a `#slide` that no header or footer
 /// prints (D-1638-1), unless one calls a component's furniture function,
 /// which may read any.
@@ -427,10 +437,7 @@ fn unread_fields(
         }
         let schema = crate::model::schema(db, project, &element.name);
         for (name, _) in element.fields.iter() {
-            if schema.is_some_and(|s| s.field(name).is_some())
-                || matches!(name.as_str(), "body" | "class" | "override")
-                || read.contains(name.as_str())
-            {
+            if !is_own_field(schema, name) || read.contains(name.as_str()) {
                 continue;
             }
             diag::report(
@@ -764,6 +771,18 @@ pub(crate) fn split(
         }
         if shown[i] {
             odd = !odd;
+        }
+    }
+    // A slide that shows nothing shares the page of the next that does, so
+    // it takes that slide's master, whatever tokens or section it has.
+    let mut next: Option<EcoString> = None;
+    for i in (0..masters.len()).rev() {
+        if shown[i] {
+            next = Some(masters[i].clone());
+        } else if slides[i].scope.is_some() || framed {
+            if let Some(next) = &next {
+                masters[i] = next.clone();
+            }
         }
     }
 

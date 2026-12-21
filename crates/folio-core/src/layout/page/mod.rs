@@ -2707,10 +2707,11 @@ fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::Deck
         let Some(element) = elements.get(&start) else {
             return EcoVec::new();
         };
+        let schema = crate::model::schema(db, build.project(db), &element.name);
         element
             .fields
             .iter()
-            .filter(|(name, _)| !matches!(name.as_str(), "body" | "class" | "override"))
+            .filter(|(name, _)| crate::pipeline::slides::is_own_field(schema, name))
             .filter_map(|(name, value)| Some((name.clone(), slide_value(db, build, value)?)))
             .collect()
     };
