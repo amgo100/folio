@@ -158,11 +158,17 @@ fn a_template_header_can_be_a_tab() {
     let style = "render card { header: strong(field(label)); body: slot(); }\n\
                  card > header { width: fit-content; background: #1f5fa8; padding: 1mm 3mm; }\n\
                  card > paragraph { background: #e8eef7; }\n";
-    let found = backgrounds(style, "#card[The momentum of a closed system is conserved.]\n");
+    let found = backgrounds(
+        style,
+        "#card[The momentum of a closed system is conserved.]\n",
+    );
     assert_eq!(found.len(), 2, "{found:?}");
     let (tab, field) = (found[0], found[1]);
     assert!(close(tab.0, left()) && tab.1 < Abs::mm(30.0), "{found:?}");
-    assert!(close(field.0, left()) && close(field.1, body()), "{found:?}");
+    assert!(
+        close(field.0, left()) && close(field.1, body()),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -202,5 +208,21 @@ fn fit_content_on_an_image_is_its_natural_width() {
     assert!(
         found.iter().all(|d| !d.message.contains("`width`")),
         "{found:#?}"
+    );
+}
+
+#[test]
+fn a_fitted_block_is_as_wide_as_a_block_of_a_length_inside_it() {
+    let found = backgrounds(
+        "card { width: fit-content; background: #eeeeee; }\n\
+         chip { width: 50mm; background: #dddddd; }\n",
+        "#card[\n  #chip[Key]\n]\n",
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|(x, w)| close(*x, left()) && close(*w, Abs::mm(50.0))),
+        "{found:?}"
     );
 }

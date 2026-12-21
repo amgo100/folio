@@ -53,7 +53,7 @@ use folio_syntax::Span;
 
 use super::cache::Cache;
 use super::container::Containers;
-use super::master::{BlockBox, length};
+use super::master::{BlockBox, BlockWidth, length};
 use super::math::Maths;
 use super::paragraph::Measures;
 use super::paragraph::ObjectMetrics;
@@ -273,6 +273,9 @@ pub(super) struct Measurer<'a> {
     /// The measures of those elements, by location and width, so that a
     /// container measures each once per layout (#1122).
     pub(super) measured: HashMap<(Location, Abs), Measures>,
+    /// The blocks whose `width` sizes the picture they show
+    /// ([`crate::text::Text::pictures`]).
+    pub(super) pictures: &'a [Location],
 }
 
 /// The widest measure, in points, a container may give: what the style
@@ -536,6 +539,16 @@ impl Measurer<'_> {
     }
 
     pub(super) fn block_measures(&mut self, block: &TextBlock, width: Abs) -> Measures {
+        // A block whose `width` is a length is that wide, whatever it
+        // holds (SPEC §7.2, D-1632-1).
+        if let Some(BlockWidth::Length(length)) =
+            super::flow::asked_width(block, self.props, self.pictures)
+        {
+            return Measures {
+                min: length,
+                max: length,
+            };
+        }
         let boxed = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         let inset = boxed.inset();
         let extra = inset.left + inset.right;

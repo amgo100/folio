@@ -442,6 +442,7 @@ pub(super) fn lines_at(
         memo: Some((cache, &text.paragraphs[..], &maths)),
         containers,
         measured: HashMap::new(),
+        pictures: &text.pictures,
     };
     // Grids are sized from the content that their hidden cells measure,
     // as the variant that shows it sizes them (SPEC §6.3).

@@ -173,13 +173,13 @@ pub(super) fn slots_with(
                     }
                 }
                 TextFlow::Block(b) => {
-                let child = child_box(boxed, b, w.props, w.pictures, |b, available| {
-                    w.measurer
-                        .as_deref_mut()
-                        .map_or(available, |m| m.block_measures(b, available).max)
-                });
-                walk(b, &child, w);
-            }
+                    let child = child_box(boxed, b, w.props, w.pictures, |b, available| {
+                        w.measurer
+                            .as_deref_mut()
+                            .map_or(available, |m| m.block_measures(b, available).max)
+                    });
+                    walk(b, &child, w);
+                }
             }
         }
     }
@@ -236,7 +236,11 @@ pub(super) fn child_box(
 
 /// How `width` sizes the box of `block` ([`child_box`]): `None` for a
 /// block as wide as its parent's content.
-fn asked_width(block: &TextBlock, props: &Properties, pictures: &[Location]) -> Option<BlockWidth> {
+pub(super) fn asked_width(
+    block: &TextBlock,
+    props: &Properties,
+    pictures: &[Location],
+) -> Option<BlockWidth> {
     match block.table {
         Some(TableRole::Cell(_)) => None,
         _ if block.margin => None,
@@ -4078,12 +4082,20 @@ impl Builder<'_> {
     /// The box of `child`, a block inside the block whose box is `parent`,
     /// as [`child_box`] makes it. A layout container lays its child flow
     /// out in regions of widths the flow does not know, from blocks as
-    /// wide as the flow (SPEC §3.3): there `width` sizes no block, which is
-    /// as wide as its parent's content, its paragraphs broken in it
-    /// ([`Builder::sized`]).
+    /// wide as the flow (SPEC §3.3), and a block that `extend` widens into
+    /// a margin column on the pages that have one widens the blocks inside
+    /// it (§7.1): in both, `width` sizes no block, which is as wide as its
+    /// parent's content, its paragraphs broken in it ([`Builder::sized`],
+    /// #1649).
     fn child_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
-        if self.columns {
-            return parent.child(&child.style, self.props, child.span);
+        let plain = || parent.child(&child.style, self.props, child.span);
+        let extended = self.stack.iter().any(|(b, _)| b.extend != Extend::None);
+        if self.columns || extended {
+            return plain();
+        }
+        let own = plain();
+        if own.extend != Extend::None {
+            return own;
         }
         child_box(parent, child, self.props, &self.text.pictures, |b, w| {
             self.max_content(b, w)
@@ -4121,6 +4133,7 @@ impl Builder<'_> {
             memo: Some((self.cache, &text.paragraphs[..], maths)),
             containers: self.containers,
             measured: HashMap::new(),
+            pictures: &text.pictures,
         };
         let spaces: HashMap<(Location, Option<Name>), &TextBlock> = text
             .spaces
@@ -4393,8 +4406,12 @@ impl Builder<'_> {
         // The images of a cell's paragraph are sized in the cell's width,
         // which the sizing of images before shaping does not know (SPEC
         // §7.4).
-        let resized =
-            (self.in_cell || reslotted) && !hooked && objects.iter().any(|o| o.image.is_some());
+        // So are those of a paragraph in a block sized by `width`, which
+        // the sizing of images before breaking sees at its parent's width
+        // (D-1632-1).
+        let resized = (self.in_cell || reslotted || self.sized > 0)
+            && !hooked
+            && objects.iter().any(|o| o.image.is_some());
         if resized {
             let width = slot.width;
             objects = objects
