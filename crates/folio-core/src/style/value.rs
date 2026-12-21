@@ -513,6 +513,27 @@ fn out_of_range(
             }
             _ => None,
         },
+        // SPEC §7.2 (#1630): one to four radii, none negative.
+        "border-radius" => match computed {
+            Value::Array(items) if items.is_empty() || items.len() > 4 => Some(eco_format!(
+                "`border-radius` takes one to four radii, not {}",
+                items.len()
+            )),
+            Value::Ratio(r) if r.get() < 0.0 => {
+                Some("a corner's radius must not be negative".into())
+            }
+            Value::Array(items)
+                if items
+                    .iter()
+                    .any(|item| matches!(item, Value::Ratio(r) if r.get() < 0.0)) =>
+            {
+                Some("a corner's radius must not be negative".into())
+            }
+            _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
+                Some("a corner's radius must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
         // The box a dynamic element occupies (SPEC §10.5): a width and a
         // height, neither negative.
         "reserve" => match computed {
