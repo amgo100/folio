@@ -321,7 +321,11 @@ fn a_package_function_that_fails_is_an_error() {
         ))
     };
     for (body, call, message) in [
-        ("(5,)", "marks", "`scan.marks()`: a value of type int is no primitive"),
+        (
+            "(5,)",
+            "marks",
+            "`scan.marks()`: a value of type int is no primitive",
+        ),
         ("((shape: 3),)", "marks", "a `shape` is a geometry"),
         (
             "((label: \"x\", at: (1, 2), rotate: 30deg),)",
