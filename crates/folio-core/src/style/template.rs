@@ -2284,9 +2284,7 @@ fn label_fields(items: &[Item], out: &mut Vec<(Name, Span)>) {
 fn shows_number(items: &[Item]) -> bool {
     items.iter().any(|item| match item {
         Item::Counter => true,
-        Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
-            shows_number(inner)
-        }
+        Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => shows_number(inner),
         Item::Layout(_, cells, _, _) => cells.iter().any(|c| shows_number(c)),
         Item::If(_, then, otherwise) => shows_number(then) || shows_number(otherwise),
         _ => false,
