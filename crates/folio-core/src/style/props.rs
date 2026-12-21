@@ -421,8 +421,9 @@ pub(super) enum Applies {
     /// group but `width` and the box properties ([`Self::Boxes`]), and the
     /// extent group (`extend`).
     Blocks,
-    /// Images only, so far: `width`.
-    Images,
+    /// Blocks, images and drawings: `width` (SPEC §7.2, D-1632-1), which
+    /// sizes the box of a block and the picture of an image or drawing.
+    Width,
     /// Elements, inline ones too, whose box they draw (SPEC §7.2):
     /// `padding`, the borders, `background` and `box-decoration-break`.
     /// Not a page's header or footer, whose box is not drawn.
@@ -459,7 +460,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         }
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
-            "width" => Applies::Images,
+            "width" => Applies::Width,
             // An inline element draws its box too (SPEC §7.2).
             "background"
             | "padding"
@@ -540,7 +541,12 @@ fn kw(words: &[&str]) -> PropertyType {
 /// The type of `content`: `none`, or text and calls of the core's
 /// furniture functions and `functions`, alone or in a list.
 fn content_type(functions: &[Name]) -> PropertyType {
-    let mut names: EcoVec<Name> = EcoVec::from([n("page-number"), n("first-mark"), n("last-mark")]);
+    let mut names: EcoVec<Name> = EcoVec::from([
+        n("page-number"),
+        n("page-count"),
+        n("first-mark"),
+        n("last-mark"),
+    ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
     any_of([PropertyType::None, piece.clone(), list(piece)])
@@ -738,9 +744,12 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // (SPEC §7.8): `auto` for headings and sections alone.
     prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
+    // SPEC §7.2: an image's or drawing's width, and a block's border box
+    // (D-1632-1): `fit-content` as wide as its widest line, up to the
+    // width there is, a length, a ratio or a number of that width.
     prop(
         "width",
-        any_of([Auto, Length, Ratio, Number]),
+        any_of([Auto, Length, Ratio, Number, kw(&["fit-content"])]),
         Value::Auto,
         Layout,
     );
@@ -1030,7 +1039,8 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // What a page's header and footer print, and a `blank` page in its
-    // body (D-77-4): text, `page-number()`, running marks and the
+    // body (D-77-4): text, `page-number()`, `page-count()` (D-1330-1),
+    // running marks and the
     // furniture functions of the components in use (SPEC §7.8), which
     // [`Properties::new`] adds.
     prop("content", content_type(&[]), Value::None, Layout);

@@ -683,6 +683,45 @@ impl BlockBox {
         Arc::new(Self::of(style, props, span, self.x + inset.left, width))
     }
 
+    /// The box of a block inside this one whose `width` sizes it (SPEC
+    /// §7.2, D-1632-1): its border box as wide as `width` asks, at most
+    /// this one's content width and at least a point, placed in that width
+    /// by its `align`. `fit` gives the width of its widest line with its
+    /// padding and borders, its max-content width, in a width `available`
+    /// wide, for `fit-content`; it is called for that alone.
+    pub(super) fn fitted_child(
+        &self,
+        style: &ComputedStyle,
+        props: &Properties,
+        span: Span,
+        asked: BlockWidth,
+        fit: impl FnOnce(Abs) -> Abs,
+    ) -> Arc<Self> {
+        let (x, available) = self.content();
+        let width = match asked {
+            BlockWidth::Fit => fit(available),
+            BlockWidth::Length(length) => length,
+            BlockWidth::Part(part) => available * part,
+        }
+        .min(available)
+        .max(Abs::pt(1.0));
+        let value = |name: &str| style.value(props, super::builtin(props, name));
+        let rtl = matches!(value("lang"), Some(Value::Str(tag))
+            if folio_text::Lang::new(tag).is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl));
+        let free = available - width;
+        let at_end = match value("align") {
+            Some(Value::Keyword(k)) if k.as_str() == "center" => None,
+            Some(Value::Keyword(k)) if k.as_str() == "end" => Some(!rtl),
+            _ => Some(rtl),
+        };
+        let offset = match at_end {
+            None => free * 0.5,
+            Some(true) => free,
+            Some(false) => Abs::zero(),
+        };
+        Arc::new(Self::of(style, props, span, x + offset, width))
+    }
+
     /// Where its content starts, from the left of the body, and how wide
     /// it is: at least a point.
     pub fn content(&self) -> (Abs, Abs) {
@@ -691,6 +730,35 @@ impl BlockBox {
             self.x + inset.left,
             (self.width - inset.left - inset.right).max(Abs::pt(1.0)),
         )
+    }
+}
+
+/// How `width` sizes the border box of a block (SPEC §7.2, D-1632-1).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) enum BlockWidth {
+    /// `fit-content`: as wide as its widest line, up to the width there is.
+    Fit,
+    /// A length.
+    Length(Abs),
+    /// A part of the width there is: a ratio, or a number of that width.
+    Part(f64),
+}
+
+impl BlockWidth {
+    /// How `width` sizes a block of `style`; `None` for `auto`, the width
+    /// there is, and for a width of zero or below, which the style stage
+    /// reports (`style::value::check_property`).
+    pub(super) fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
+        let asked = match style.value(props, super::builtin(props, "width"))? {
+            Value::Keyword(k) if k.as_str() == "fit-content" => Self::Fit,
+            Value::Length(length) if *length > Abs::zero() => Self::Length(*length),
+            Value::Ratio(ratio) if ratio.get() > 0.0 => Self::Part(ratio.get()),
+            value => match crate::style::number(value) {
+                Some(part) if part > 0.0 => Self::Part(part),
+                _ => return None,
+            },
+        };
+        Some(asked)
     }
 }
 

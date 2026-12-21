@@ -2446,11 +2446,21 @@ fn report_slide_overflow(db: &dyn Db, build: Build<'_>, pages: &Pages) {
 /// among them (SPEC §7.6). An edit stops it between pages, as it does
 /// [`pages()`]. A build whose page-number references need the bounded
 /// fixpoint (SPEC §2.3) runs its layout passes first, as the build's
-/// styled tree depends on them.
+/// styled tree depends on them. A build whose furniture prints the count
+/// of pages gives all of them, the pages [`pages()`] gives, since the
+/// first need the count (D-1330-1).
 pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<FirstPages> {
     let lines = lines(db, build).as_ref()?;
     let text = text(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
+    // Furniture that prints the count needs every page (D-1330-1): they
+    // are the build's pages, laid out once.
+    if super::furniture::counts_pages(styled) {
+        return pages(db, build).clone().map(|pages| FirstPages {
+            pages,
+            complete: true,
+        });
+    }
     let props = &styled.properties;
     let fonts = fonts(db, build.project(db));
     let (master, _) = PageMaster::checked(&styled.page, props);
@@ -2652,16 +2662,28 @@ fn build_pages(
         host,
         call: call_furniture,
     });
-    // A page with its furniture (SPEC §7.1), and the hash of what it shows.
+    // Furniture that prints how many pages the build has is set once they
+    // are all laid out (D-1330-1): each page's waits, by its index, with
+    // what it is set from.
+    let counts = furnisher.is_some() && super::furniture::counts_pages(styled);
+    let mut unfurnished: Vec<(usize, PageView, PageMaster, MasterStyle, bool)> = Vec::new();
+    // A page with its furniture (SPEC §7.1), and the hash of what it shows;
+    // the page as it is where its furniture waits for the count.
     let furnished = |mut fragment: Fragment,
                      hash: u64,
                      view: &PageView,
                      master: &PageMaster,
                      style: &MasterStyle,
-                     blank: bool| {
+                     blank: bool,
+                     unfurnished: &mut Vec<(usize, PageView, PageMaster, MasterStyle, bool)>,
+                     at: usize| {
+        if counts {
+            unfurnished.push((at, view.clone(), *master, style.clone(), blank));
+            return (fragment, hash);
+        }
         let Some(group) = furnisher
             .as_ref()
-            .and_then(|f| f.furniture(view, master, style, blank))
+            .and_then(|f| f.furniture(view, None, master, style, blank))
         else {
             return (fragment, hash);
         };
@@ -2912,7 +2934,8 @@ fn build_pages(
         if state.item >= flow.items.len() && queue.is_empty() && floats.is_empty() {
             break;
         }
-        if last.is_some_and(|last| pages.len() > last) {
+        // A count needs every page (D-1330-1).
+        if !counts && last.is_some_and(|last| pages.len() > last) {
             complete = false;
             // The markers of notes moved on name the next page, which
             // sets them when it has a margin column, as the whole run
@@ -2948,6 +2971,8 @@ fn build_pages(
                 &page_master,
                 style,
                 true,
+                &mut unfurnished,
+                pages.len(),
             );
             hashes.push(keyed(hash));
             pages.push(Page {
@@ -3228,6 +3253,8 @@ fn build_pages(
             &page_master,
             style,
             false,
+            &mut unfurnished,
+            pages.len(),
         );
         for mark in set {
             match carried.iter_mut().find(|m| m.element == mark.element) {
@@ -3393,6 +3420,8 @@ fn build_pages(
             &page_master,
             style,
             true,
+            &mut unfurnished,
+            pages.len(),
         );
         hashes.push(keyed(hash));
         pages.push(Page {
@@ -3403,6 +3432,25 @@ fn build_pages(
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
         });
+    }
+    // The furniture that waited for the count, mixed into its page's hash.
+    if let Some(furnisher) = furnisher.as_ref() {
+        let count = Some(pages.len());
+        for (at, view, master, style, blank) in unfurnished {
+            let Some(group) = furnisher.furniture(&view, count, &master, &style, blank) else {
+                continue;
+            };
+            let (Some(page), Some(hash)) =
+                (pages.make_mut().get_mut(at), hashes.make_mut().get_mut(at))
+            else {
+                continue;
+            };
+            let mut mixed = Fx::default();
+            mixed.write_u64(*hash);
+            mixed.write_u64(content_hash(&group));
+            *hash = mixed.finish();
+            page.fragment.push_fragment(Point::default(), group);
+        }
     }
     // The backdrops of blocks broken across pages, cut at their breaks.
     slice_backdrops(&mut pages, &mut hashes, &sliced);

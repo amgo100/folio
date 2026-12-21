@@ -640,6 +640,52 @@ fn headers_and_footers_print_their_content_with_the_page_number() {
 }
 
 #[test]
+fn page_count_prints_how_many_pages_the_build_has() {
+    // "Page N of M" (D-1330-1), with the blank pages that pad the booklet
+    // to a multiple of four counted, and a page reference in the text.
+    let style = BOOKLET.replace(
+        "content: \"Page \" page-number();",
+        "content: \"Page \" page-number() \" of \" page-count();",
+    );
+    assert!(style.contains("page-count()"));
+    let text = format!(
+        "See page #ref(<end>, form: \"page\").\n\n{}\n\n{}\n\n#figure[End.] <end>\n",
+        prose(300),
+        prose(300)
+    );
+    let world = world(&style, &text);
+    let found: Vec<String> = messages(&world)
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let pages = pages(&world);
+    let count = pages.pages.len();
+    assert!(count >= 4 && count.is_multiple_of(4), "{count}");
+    for (i, page) in pages.pages.iter().enumerate() {
+        let runs = page_runs(page);
+        let text: String = runs
+            .iter()
+            .map(|(_, t)| t.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains(&format!("{} of {count}", i + 1)),
+            "page {i}: {text}"
+        );
+    }
+    // The first pages, as the preview lays them out, print the count too.
+    let first = folio::pages_through(&world, Target::Pdf, exam().as_ref(), 0)
+        .unwrap()
+        .unwrap();
+    let runs = page_runs(&first.pages.pages[0]);
+    assert!(
+        runs.iter().any(|(_, t)| t.contains(&format!("{count}"))),
+        "{runs:?}"
+    );
+}
+
+#[test]
 fn lines_are_reported_at_the_width_of_the_body_they_are_set_in() {
     let style = "page.landscape { page-size: A5 landscape; }\n\
                  figure.wide { break-before: page(landscape); }\n\
