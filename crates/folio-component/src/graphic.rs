@@ -540,7 +540,8 @@ pub enum Primitive {
     },
     /// Graph paper between two opposite corners (`grid-paper`), its lines
     /// counted from the first: the levels of its `grid-levels`, at their
-    /// printed size ([`GridLevel`]).
+    /// printed size ([`GridLevel`]). It fills the box between them, its far
+    /// squares cut where they do not fit.
     GridPaper {
         /// The corner its lines are counted from.
         from: GraphicPoint,

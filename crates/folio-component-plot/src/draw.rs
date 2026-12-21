@@ -378,9 +378,9 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         shown: (x0, x1),
         y: (lo, hi + (hi - lo) * OVERHANG),
         // Only a range the plot gives is a bound: an automatic one grows
-        // to what the samples find.
-        y_min: y.min,
-        y_max: y.max,
+        // to what the samples find. Whole squares may take in more of it.
+        y_min: y.min.map(|_| lo.min(y.min.unwrap_or(lo))),
+        y_max: y.max.map(|_| hi.max(y.max.unwrap_or(hi))),
     };
     let view = view_of(provisional);
     // The series that shape the ranges first; then the others, which are
@@ -1443,7 +1443,7 @@ fn ticks_every(step: f64, lo: f64, hi: f64) -> Vec<f64> {
     let first = (lo / step - 1e-9).ceil();
     let mut out = Vec::new();
     let mut k = first;
-    while k * step <= hi + step * 1e-9 && out.len() < 100 {
+    while k * step <= hi + step * 1e-9 && out.len() <= MAX_SQUARES as usize {
         // Round away the error of the multiplication: ticks are round.
         let value = k * step;
         let value = if value.abs() < step * 1e-9 {
@@ -3480,7 +3480,7 @@ mod more {
         }
         fn property(&self, _: Option<usize>, name: &str) -> Option<Value> {
             let mm = |v| Value::Length(Abs::mm(v));
-            (name == crate::GRID_LEVELS)
+            (name == GRID_LEVELS)
                 .then(|| Value::Array([mm(2.0), mm(10.0), mm(20.0)].into_iter().collect()))
         }
     }

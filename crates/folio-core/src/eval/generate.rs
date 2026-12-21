@@ -186,10 +186,16 @@ pub(crate) const DRAWN_FROM: &str = "drawn-from";
 /// It is the core's own, as [`DRAWN_FROM`] is.
 pub(crate) const DRAWN_UNIT: &str = "drawn-unit";
 
+/// The field the core gives a generated `grid-paper`: that it fills the box
+/// between its corners, so that the paper under a plot covers it all,
+/// rather than being whole squares. It is the core's own, as
+/// [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_FILL: &str = "drawn-fill";
+
 /// Whether a field is one the core keeps on a drawn element for itself, which
 /// lists of an element's fields leave out.
 pub fn is_core_field(name: &str) -> bool {
-    matches!(name, DRAWN_FROM | DRAWN_UNIT)
+    matches!(name, DRAWN_FROM | DRAWN_UNIT | DRAWN_FILL)
 }
 
 /// The value of [`DRAWN_FROM`] for a child: its instance, exactly.
@@ -588,6 +594,11 @@ impl Vm<'_> {
             && let Some(element) = content.last_element_mut()
         {
             element.fields.insert(DRAWN_FROM.into(), drawn_from(from));
+        }
+        if name == "grid-paper"
+            && let Some(element) = content.last_element_mut()
+        {
+            element.fields.insert(DRAWN_FILL.into(), Value::Bool(true));
         }
         let Some(wrapper) = &item.element else {
             return Ok(content);

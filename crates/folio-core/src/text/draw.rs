@@ -184,6 +184,27 @@ pub struct TextBackdrop {
     pub slice: bool,
 }
 
+impl TextBackdrop {
+    /// The block's own grid (`background-grid`), which is drawn below its
+    /// borders, and what its template draws, above them; `None` for a part
+    /// it does not have.
+    pub fn layers(&self) -> (Option<Self>, Option<Self>) {
+        let layer = |grid: bool| {
+            let items: EcoVec<_> = self
+                .items
+                .iter()
+                .filter(|item| matches!(item.geometry, BoxGeometry::Grid) == grid)
+                .cloned()
+                .collect();
+            (!items.is_empty()).then_some(Self {
+                items,
+                slice: self.slice,
+            })
+        };
+        (layer(true), layer(false))
+    }
+}
+
 /// A primitive of a backdrop.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct BackdropItem {
@@ -940,9 +961,7 @@ impl Collector<'_> {
         element: &Element,
         style: &ComputedStyle,
     ) -> Option<Arc<TextBackdrop>> {
-        let value = self.value(style, "background-grid")?;
-        // The style stage checked it (`style::value::check_property`).
-        let levels = GridLevel::list(value).unwrap_or_default();
+        let levels = self.levels(element, style, "background-grid");
         // A hidden block keeps its room and draws nothing (SPEC §6.3).
         let hidden = matches!(
             self.value(style, "display"),
@@ -988,14 +1007,52 @@ impl Collector<'_> {
         }))
     }
 
+    /// The levels a property of grids lists. The style stage checked it as
+    /// declared (`style::value::check_property`); lengths in `em` may still
+    /// be out of order at the element's font size, a warning.
+    fn levels(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+        property: &str,
+    ) -> EcoVec<GridLevel> {
+        let Some(value) = self.value(style, property) else {
+            return EcoVec::new();
+        };
+        match GridLevel::list(value) {
+            Ok(levels) => levels,
+            Err(why) => {
+                self.draw_warning(
+                    element.span,
+                    eco_format!(
+                        "at this element's font size, its `{property}` is no grid, so none is \
+                         drawn: {why}"
+                    ),
+                );
+                EcoVec::new()
+            }
+        }
+    }
+
+    /// The shape `line-cap` gives open ends.
+    fn line_cap(&self, style: &ComputedStyle) -> LineCap {
+        match self.value(style, "line-cap") {
+            Some(Value::Keyword(k)) if k.as_str() == "round" => LineCap::Round,
+            Some(Value::Keyword(k)) if k.as_str() == "square" => LineCap::Square,
+            _ => LineCap::Butt,
+        }
+    }
+
     /// The levels of a primitive's graph paper: its `grid-levels`, each
     /// line's width, colour and dash style those of the primitive's own
     /// line where the level gives none; none where it draws no line.
-    fn grid_levels(&mut self, style: &ComputedStyle, look: &Look) -> EcoVec<DrawGridLevel> {
-        let levels = match self.value(style, "grid-levels") {
-            Some(value) => GridLevel::list(value).unwrap_or_default(),
-            None => EcoVec::new(),
-        };
+    fn grid_levels(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+        look: &Look,
+    ) -> EcoVec<DrawGridLevel> {
+        let levels = self.levels(element, style, "grid-levels");
         let Some((color, width)) = look.stroke else {
             return EcoVec::new();
         };
@@ -1003,6 +1060,21 @@ impl Collector<'_> {
             Some(value) => opacity(value),
             None => 1.0,
         };
+        // The dash style by name, whose pattern each level's own width
+        // makes; `None` for the lengths `dash` lists, which all keep.
+        let word = match self.value(style, "dash") {
+            Some(Value::Keyword(k)) => Some(EcoString::from(k.as_str())),
+            None | Some(Value::Auto) => match self.value(style, "stroke") {
+                Some(Value::Array(items)) => items.iter().find_map(|item| match item {
+                    Value::Keyword(k) => Some(k.as_str().into()),
+                    _ => None,
+                }),
+                Some(Value::Keyword(k)) => Some(k.as_str().into()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let cap = self.line_cap(style);
         levels
             .iter()
             .map(|level| {
@@ -1011,7 +1083,8 @@ impl Collector<'_> {
                     stroke: Some((level.color.map_or(color, |c| fade(c, opacity)), width)),
                     ..look.clone()
                 };
-                if let Some(dash) = &level.dash {
+                if let Some(dash) = level.dash.as_ref().or(word.as_ref()) {
+                    look.cap = cap;
                     look.dash = dash_pattern(dash, width, &mut look.cap);
                 }
                 DrawGridLevel {
@@ -1416,8 +1489,8 @@ impl Collector<'_> {
                 let look = self.look(element, &node.style, nth);
                 DrawKind::GridPaper {
                     points: points(element, "points"),
-                    levels: self.grid_levels(&node.style, &look),
-                    fill: false,
+                    levels: self.grid_levels(element, &node.style, &look),
+                    fill: element.field(eval::DRAWN_FILL).is_some(),
                 }
             }
             _ => return None,
@@ -1656,11 +1729,7 @@ impl Collector<'_> {
         let opacity = self.value(style, "opacity").map_or(1.0, opacity);
         let fade = |c: Color| fade(c, opacity);
         let stroke = (!none && width > Abs::zero()).then(|| (fade(color), width));
-        let mut cap = match self.value(style, "line-cap") {
-            Some(Value::Keyword(k)) if k.as_str() == "round" => LineCap::Round,
-            Some(Value::Keyword(k)) if k.as_str() == "square" => LineCap::Square,
-            _ => LineCap::Butt,
-        };
+        let mut cap = self.line_cap(style);
         let join = match self.value(style, "line-join") {
             Some(Value::Keyword(k)) if k.as_str() == "round" => LineJoin::Round,
             Some(Value::Keyword(k)) if k.as_str() == "bevel" => LineJoin::Bevel,

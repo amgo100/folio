@@ -1973,6 +1973,104 @@ fn a_plot_with_square_puts_its_ticks_on_the_paper() {
     );
 }
 
+#[test]
+fn a_plot_on_graph_paper_shows_all_of_its_squares() {
+    let plot = |levels: &str, args: &str, body: &str| {
+        let world = world(
+            &format!(
+                "plot {{ grid-levels: {levels}; }} plot grid-paper {{ display: block; }} \
+                 plot axis {{ stroke: none; }}"
+            ),
+            &format!("#plot({args}, alt: \"a line\")[{body}]\n"),
+        );
+        assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+        drawn(&world)
+    };
+    // A finest level that does not divide the coarsest: the paper still
+    // reaches the last tick.
+    let mm = 72.0 / 25.4;
+    let args = "x: (0, 5), y: (0, 20), square: (1, 10)";
+    let line = "#series(fn: t => t, domain: (0, 5))";
+    let (shapes, _) = plot("4mm, 10mm, 25mm", args, line);
+    let (across, up) = reaches(&shapes[2]);
+    assert!((across - 125.0 * mm).abs() < 0.01, "{across}");
+    assert!((up - 50.0 * mm).abs() < 0.01, "{up}");
+    // A hundred squares have a hundred and one ticks.
+    let (_, runs) = plot(
+        "1.5mm",
+        "x: (0, 100), y: (0, 2), square: (1, 1)",
+        "#series(fn: t => 1, domain: (0, 100))",
+    );
+    assert_eq!(runs.len(), 101 + 3, "{runs:?}");
+    // A range rounded out to whole squares shows the curve in all of it: a
+    // peak above the range written is as smooth as in a range that holds
+    // it.
+    let peak = "#series(fn: t => 19 * calc.exp(-300 * calc.pow(t - 2.52, 2)), domain: (0, 5))";
+    let points = |y: &str| {
+        let (shapes, _) = plot("25mm", &format!("x: (0, 5), y: {y}, square: (1, 10)"), peak);
+        shapes.last().unwrap().points.clone()
+    };
+    assert_eq!(points("(0, 11)"), points("(0, 20)"));
+}
+
+#[test]
+fn a_background_grid_lies_between_the_background_and_the_borders() {
+    let text = "#element working() {\n  kind: block\n  body: blocks\n}\n\n#working[Words.]\n";
+    let world = world(
+        "working { display: space; space-height: 20mm; background: #eeeeee; \
+         border: 3pt solid #000000; background-grid: 5mm 0.4pt #cccccc; }",
+        text,
+    );
+    let (shapes, _) = drawn(&world);
+    let widths: Vec<bool> = shapes.iter().map(|s| s.stroke.contains("0.4pt")).collect();
+    assert_eq!(
+        widths,
+        [false, true, false, false, false, false],
+        "{shapes:?}"
+    );
+    // Over many pages, on each of them.
+    let long = format!(
+        "#element working() {{\n  kind: block\n  body: blocks\n}}\n\n#working[{}]\n",
+        "Words on squares.\n\n".repeat(600)
+    );
+    let world = self::world("working { background-grid: 0.5mm, 1mm; }", &long);
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() > 10, "{}", pages.pages.len());
+    for page in &pages.pages {
+        let (mut shapes, mut runs) = (Vec::new(), Vec::new());
+        walk(&page.fragment, Point::zero(), &mut shapes, &mut runs);
+        assert_eq!(shapes.len(), 2);
+    }
+}
+
+#[test]
+fn a_grid_s_dots_fit_each_level_and_em_lengths_are_checked_at_their_size() {
+    let sheet = "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 4))\n]\n";
+    let style =
+        "grid-paper { stroke: 0.3pt dotted #ff0000; grid-levels: 5mm, 10mm 1.2pt, 20mm solid; }";
+    let (shapes, _) = drawn(&world(style, sheet));
+    assert!(shapes[1].stroke.contains("2.4pt"), "{shapes:?}");
+    assert!(shapes[1].stroke.contains("Round"), "{shapes:?}");
+    assert!(!shapes[2].stroke.contains("Round"), "{shapes:?}");
+    // Dots stay round in Office.
+    let native = world(&format!("{style} draw {{ export-as: native; }}"), sheet);
+    let out = folio::compile(&native, Target::Docx, None).unwrap();
+    let xml = zip_part(&out.output.expect("a document"), "word/document.xml");
+    assert_eq!(xml.matches(r#"cap="rnd""#).count(), 2, "{xml}");
+    for (size, ok) in [("10pt", true), ("16pt", false)] {
+        let world = world(
+            &format!("grid-paper {{ font-size: {size}; grid-levels: 1em, 5mm; }}"),
+            sheet,
+        );
+        assert_eq!(
+            diagnostics(&world).is_empty(),
+            ok,
+            "{:?}",
+            diagnostics(&world)
+        );
+    }
+}
+
 /// Steps numbered in discs (#1644, D-1644-1): a template's primitive
 /// labelled with the element's number, `counter()`, or its marker,
 /// `marker()`, as Resolve gives them after styling.

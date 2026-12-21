@@ -3532,25 +3532,32 @@ fn slice_backdrops(
             let offset = heights[..*k].iter().fold(Abs::zero(), |a, b| a + *b);
             let total = heights.iter().fold(Abs::zero(), |a, b| a + *b);
             *k += 1;
-            let items = super::math::backdrop_slice(
-                &slice.backdrop,
-                Size::new(slice.size.width, total),
-                offset,
-                slice.size.height,
-                slice.starts,
-                slice.ends,
-            );
-            if items.is_empty() {
-                continue;
-            }
-            let mut drawn = Fragment::new(slice.size);
-            for (at, item) in &items {
-                drawn.push(*at, item.clone());
-            }
-            let found = insert_into(&mut page_out.fragment, slice, items);
-            debug_assert!(found, "the slice of {:?} is on its page", slice.location);
-            if found {
-                mixed.write_u64(content_hash(&drawn));
+            let (grid, backdrop) = slice.backdrop.layers();
+            // The later place first, which the other's items then move.
+            for (layer, index) in [(backdrop, slice.index), (grid, slice.below)] {
+                let Some(layer) = layer else {
+                    continue;
+                };
+                let items = super::math::backdrop_slice(
+                    &layer,
+                    Size::new(slice.size.width, total),
+                    offset,
+                    slice.size.height,
+                    slice.starts,
+                    slice.ends,
+                );
+                if items.is_empty() {
+                    continue;
+                }
+                let mut drawn = Fragment::new(slice.size);
+                for (at, item) in &items {
+                    drawn.push(*at, item.clone());
+                }
+                let found = insert_into(&mut page_out.fragment, slice, index, items);
+                debug_assert!(found, "the slice of {:?} is on its page", slice.location);
+                if found {
+                    mixed.write_u64(content_hash(&drawn));
+                }
             }
         }
         *hash = mixed.finish();
@@ -3559,17 +3566,15 @@ fn slice_backdrops(
 
 /// Inserts `items` into the outermost fragment of `fragment`'s tree that is
 /// the box of `slice`'s block, as tall and wide as the slice, at the
-/// slice's index; whether it found it.
+/// item `index`; whether it found it.
 fn insert_into(
     fragment: &mut Fragment,
     slice: &assemble::Slice,
+    index: usize,
     items: Vec<(Point, FragmentItem)>,
 ) -> bool {
     if fragment.location() == slice.location && fragment.size == slice.size {
-        let at = slice.index.min(fragment.items.len());
-        let mut all: Vec<(Point, FragmentItem)> = fragment.items.iter().cloned().collect();
-        all.splice(at..at, items);
-        fragment.items = all.into_iter().collect();
+        assemble::insert(fragment, index, items);
         return true;
     }
     let mut items = Some(items);
@@ -3578,7 +3583,7 @@ fn insert_into(
             && let Some(taken) = items.take()
         {
             if contains(group, slice) {
-                return insert_into(group, slice, taken);
+                return insert_into(group, slice, index, taken);
             }
             items = Some(taken);
         }

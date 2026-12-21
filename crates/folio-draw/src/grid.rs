@@ -4,9 +4,9 @@
 use kurbo::{BezPath, Point};
 
 /// The most lines one grid takes, so that a tiny spacing cannot make a
-/// drawing of millions of paths: a page of the largest size at 1 mm has
-/// fewer.
-pub const MAX_LINES: usize = 12_000;
+/// drawing of millions of paths: three levels from 0.5 mm on a page of the
+/// largest size have fewer.
+pub const MAX_LINES: usize = 50_000;
 
 /// How near, as a part of a square, a length is to a whole number of
 /// squares to count as one, so that rounding loses no line.
