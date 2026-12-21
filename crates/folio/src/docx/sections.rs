@@ -9,7 +9,8 @@
 //!   `even-page` start a section on the next odd or even page, as only a
 //!   section can in Word.
 //! - Each section's headers and footers are its master's `page header`
-//!   and `page footer`: `page-number()` a `PAGE` field, and the running
+//!   and `page footer`: `page-number()` a `PAGE` field, `page-count()` a
+//!   `NUMPAGES` field, and the running
 //!   marks `first-mark(x)` and `last-mark(x)` `STYLEREF` fields where the
 //!   paragraphs of the marks of `x` have a Word style of their own, which
 //!   Word's search of the page for the style's first or last paragraph,
@@ -790,6 +791,17 @@ struct Pending {
     element: String,
 }
 
+/// How many pages Folio's layout of the build has, as `page-count()`'s
+/// field shows it until Word counts them (D-1330-1): its settled layout
+/// pass's, which reports nothing, as the build's measurements are taken.
+fn page_count(cx: &Cx<'_>) -> Option<usize> {
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    folio_core::layout::pages(cx.db, pass)
+        .as_ref()
+        .map(|pages| pages.pages.len())
+}
+
 /// The draft of a header or footer of style `style`: its `content` as
 /// text and fields, as a paragraph that the style mapping gives the style
 /// `Header` or `Footer` (`Header 2` … based on it for another look).
@@ -852,6 +864,17 @@ fn furniture(
                     format: RunFormat::default(),
                     provenance,
                 })),
+                // Word counts the pages itself; the field's result is the
+                // count of Folio's layout of the build (D-1330-1).
+                "page-count" => content.push(Inline::Field(Field {
+                    instruction: "NUMPAGES".into(),
+                    result: page_count(cx).map_or_else(
+                        || folio_core::resolve::UNRESOLVED.to_string(),
+                        |count| count.to_string(),
+                    ),
+                    format: RunFormat::default(),
+                    provenance,
+                })),
                 which @ ("first-mark" | "last-mark") => {
                     let function = if which == "first-mark" {
                         "first-mark"
@@ -876,17 +899,6 @@ fn furniture(
                             }));
                         }
                         None => omit(cx, function, &element),
-                    }
-                }
-                // Until Word writes it as a field (D-1330-1).
-                "page-count" => {
-                    omit(cx, "page-count", &element);
-                    if cx.warned.insert("page-count") {
-                        warn_unsupported(
-                            cx.db,
-                            cx.build,
-                            "Word leaves out `page-count()` in headers and footers for now",
-                        );
                     }
                 }
                 function => {
