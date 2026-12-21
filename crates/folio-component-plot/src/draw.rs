@@ -3,10 +3,11 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, AxisTitle, AxisTitleForm, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint,
+    AxisTitle, AxisTitleForm, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, GridLevel,
     Instance, LabelText, Name, Primitive, Value,
 };
 
+use crate::GRID_LEVELS;
 use crate::bars::{self, Bar, BarRow, BarSeries, BarX};
 use crate::fits;
 use crate::{
@@ -50,13 +51,10 @@ const JUMP_KEPT: f64 = 0.9;
 const TICK_INTERVALS: f64 = 6.0;
 /// How far an axis runs past its range, as a part of it.
 const OVERHANG: f64 = 0.06;
-/// How wide a major square of graph paper is, in millimetres: the
-/// spacing of `grid-paper`'s major lines, which a plot draws.
-const MAJOR_SQUARE_MM: f64 = 20.0;
 /// The most squares a plot drawn to `square` has across or up: 2 m.
 const MAX_SQUARES: f64 = 100.0;
-/// The parts a major square's medium lines divide it into.
-const HALVES: i64 = 2;
+/// The most parts minor ticks divide one of the plot's squares into.
+const MAX_PARTS: f64 = 10.0;
 /// The size of the frame a plot is drawn in, in the drawing's own units:
 /// its axes' ranges with their overhang, whatever the data's units.
 const FRAME: (f64, f64) = (150.0, 100.0);
@@ -293,7 +291,11 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             Points::Function(None) | Points::Bars(..) | Points::Histogram(_) => Vec::new(),
         })
         .chain(shaping_rects().flat_map(|r| [r.x.0, r.x.1]));
-    let square = square(plot, &categories, &mut out);
+    let levels = match cx.property(None, GRID_LEVELS) {
+        Some(value) => GridLevel::list(&value).unwrap_or_default(),
+        None => EcoVec::new(),
+    };
+    let square = square(plot, &categories, &levels, &mut out);
     let (x0, x1) = if categories.is_empty() {
         whole_squares(range(&x, data_x.collect()), square.map(|s| s.0))
     } else {
@@ -440,9 +442,10 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         }
         few
     });
-    if let Some((sx, sy)) = square {
-        let unit =
-            |span: f64, worth: f64, frame: f64| Abs::mm(MAJOR_SQUARE_MM * (span / worth) / frame);
+    if let Some((sx, sy)) = square
+        && let Some(coarsest) = levels.last()
+    {
+        let unit = |span: f64, worth: f64, frame: f64| coarsest.spacing * (span / worth / frame);
         out.set_unit(unit(spans[0], sx, FRAME.0), unit(spans[1], sy, FRAME.1));
     }
     // Everything is drawn in a frame of its own, the same whatever the
@@ -524,9 +527,18 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             y_ticks.retain(|t| *t != 0.0);
         }
     }
-    // On graph paper they stand at its medium lines, halfway.
+    // On graph paper they stand at the lines of its level below the
+    // coarsest, where those divide a square into a few parts.
+    let parts = match levels.as_slice() {
+        [.., finer, coarsest] => {
+            let parts = coarsest.spacing.to_pt() / finer.spacing.to_pt();
+            let whole = parts.round();
+            ((parts - whole).abs() < 1e-6 && whole <= MAX_PARTS).then_some(whole as i64)
+        }
+        _ => None,
+    };
     let minor = |lo: f64, hi: f64, worth: Option<f64>| match worth {
-        Some(worth) => divisions(worth, HALVES, lo, hi),
+        Some(worth) => parts.map_or_else(Vec::new, |n| divisions(worth, n, lo, hi)),
         None => minor_ticks(lo, hi),
     };
     let x_minor = if categories.is_empty() {
@@ -1339,10 +1351,16 @@ fn range(spec: &AxisSpec, values: Vec<f64>) -> (f64, f64) {
     (lo, hi)
 }
 
-/// What a major square of graph paper is worth along x and y, where the
+/// What a square of the coarsest level of a plot's `grid-levels` is worth
+/// along x and y, where the
 /// plot's `square` says so: two numbers above zero. A plot with an axis of
 /// categories, which stand at no numbers, takes none.
-fn square(plot: &Instance, categories: &[EcoString], out: &mut Graphic) -> Option<(f64, f64)> {
+fn square(
+    plot: &Instance,
+    categories: &[EcoString],
+    levels: &[GridLevel],
+    out: &mut Graphic,
+) -> Option<(f64, f64)> {
     let worth = match plot.field("square") {
         None | Some(Value::None) => return None,
         Some(Value::Array(items)) => match items.as_slice() {
@@ -1355,8 +1373,8 @@ fn square(plot: &Instance, categories: &[EcoString], out: &mut Graphic) -> Optio
     let Some((x, y)) = worth.filter(|(x, y)| above_zero(*x) && above_zero(*y)) else {
         out.problem(
             None,
-            "`square` is what a major square of graph paper is worth along x and y, two \
-             numbers above 0, such as `(1, 5)`",
+            "`square` is what a square of the coarsest level of the plot's `grid-levels` is \
+             worth along x and y, two numbers above 0, such as `(1, 5)`",
         );
         return None;
     };
@@ -1365,6 +1383,13 @@ fn square(plot: &Instance, categories: &[EcoString], out: &mut Graphic) -> Optio
             None,
             "this plot's x axis is of categories, which stand at no numbers, so its `square` \
              is left out",
+        );
+        return None;
+    }
+    if levels.is_empty() {
+        out.problem(
+            None,
+            "this plot's `grid-levels` lists no level, so its `square` is left out",
         );
         return None;
     }
@@ -3344,6 +3369,8 @@ mod tests {
 
 #[cfg(test)]
 mod more {
+    use folio_component::Abs;
+
     use super::*;
 
     #[test]
@@ -3451,11 +3478,16 @@ mod more {
         fn measure(&mut self, _: &str, _: Abs) -> Option<folio_component::Size> {
             None
         }
+        fn property(&self, _: Option<usize>, name: &str) -> Option<Value> {
+            let mm = |v| Value::Length(Abs::mm(v));
+            (name == crate::GRID_LEVELS)
+                .then(|| Value::Array([mm(2.0), mm(10.0), mm(20.0)].into_iter().collect()))
+        }
     }
 
     /// With `square`, a plot is drawn to the scale of graph paper: its
     /// ranges whole squares, a tick at each, a unit of its frame the
-    /// length that makes a square 20 mm.
+    /// length that makes a square of its coarsest level, 20 mm.
     #[test]
     fn a_square_sets_the_scale_the_ranges_and_the_ticks() {
         let pair = |x: f64, y: f64| Value::Array([num(x), num(y)].into_iter().collect());

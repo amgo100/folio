@@ -980,6 +980,7 @@ impl Collector<'_> {
             self.float_hints(element, style);
         }
         let margin = part.is_none() && is_margin_note(element);
+        let backdrop = self.background_grid(element, style);
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -991,7 +992,7 @@ impl Collector<'_> {
             number,
             float,
             margin,
-            backdrop: None,
+            backdrop,
         });
     }
 

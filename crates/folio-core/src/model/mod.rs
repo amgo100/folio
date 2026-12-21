@@ -18,9 +18,7 @@ mod usage;
 
 use folio_component::{ElementSchema, QualifiedName};
 
-pub use self::builtins::{
-    Builtin, GRAPHIC_PRIMITIVES, GRID_PAPER_TIERS, builtin, builtins, is_block, is_speaker,
-};
+pub use self::builtins::{Builtin, GRAPHIC_PRIMITIVES, builtin, builtins, is_block, is_speaker};
 pub use self::link::{link_text, reading};
 pub use self::tree::{Document, document, section_sets_mark};
 pub(crate) use self::tree::{is_made_section, visit_origins};

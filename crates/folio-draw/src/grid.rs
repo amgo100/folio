@@ -1,79 +1,82 @@
-//! Graph paper (SPEC §9.1: `grid-paper`): the lines of a grid of three
-//! tiers, minor, medium and major, across whole squares of the smallest.
+//! Graph paper (SPEC §9.1: `grid-paper`, `background-grid`): the lines of
+//! a grid of any number of levels.
 
 use kurbo::{BezPath, Point};
 
-/// The most lines one sheet of graph paper takes, so that a tiny spacing
-/// cannot make a drawing of millions of paths.
-pub const MAX_LINES: usize = 2000;
+/// The most lines one grid takes, so that a tiny spacing cannot make a
+/// drawing of millions of paths: a page of the largest size at 1 mm has
+/// fewer.
+pub const MAX_LINES: usize = 12_000;
 
 /// How near, as a part of a square, a length is to a whole number of
 /// squares to count as one, so that rounding loses no line.
 const NEAR: f64 = 1.0e-6;
 
-/// A sheet of graph paper: its lines lie on multiples of its tiers'
-/// spacings from `from`, towards `to`.
-#[derive(Debug, Copy, Clone, PartialEq)]
+/// A grid: the lines of each level lie on multiples of its spacing from
+/// `from`, towards `to`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct GridPaper {
     /// The corner its lines are counted from.
     pub from: Point,
-    /// The corner across it, which it reaches as nearly as whole squares
-    /// of its smallest tier do.
+    /// The corner across it.
     pub to: Point,
-    /// The spacing of each tier in points, lightest first; `None` for a
-    /// tier it does not have.
-    pub spacings: [Option<f64>; 3],
-    /// Whether each tier is drawn. The lines of one that is not are drawn
-    /// by the next lighter tier that has them.
-    pub drawn: [bool; 3],
+    /// How far apart each level's lines are, finest first.
+    pub spacings: Vec<f64>,
+    /// Whether it fills the box between its corners, its lines cut at the
+    /// far sides wherever they fall in a square, as a background does;
+    /// else it is whole squares of its finest level, as many as fit.
+    pub fill: bool,
 }
 
 impl GridPaper {
-    /// The lines of each tier, lightest first: down the sheet, then across
-    /// it. A line that several tiers have is the heaviest's alone, so the
-    /// far edges are of the tier that falls there. Empty where not one
-    /// whole square fits, and `None` where the sheet would take more than
-    /// [`MAX_LINES`] lines.
-    pub fn lines(&self) -> Option<[BezPath; 3]> {
-        let mut out = [BezPath::new(), BezPath::new(), BezPath::new()];
-        let spacings = self
+    /// The lines of each level, finest first: down the grid, then across
+    /// it. A line that several levels have is the coarsest's alone, so the
+    /// far edges of whole squares are of the level that falls there. Empty
+    /// where not one whole square fits, and `None` where the grid would
+    /// take more than [`MAX_LINES`] lines.
+    pub fn lines(&self) -> Option<Vec<BezPath>> {
+        let mut out = vec![BezPath::new(); self.spacings.len()];
+        let levels: Vec<(usize, f64)> = self
             .spacings
-            .map(|s| s.filter(|s| s.is_finite() && *s > 0.0));
-        let Some(square) = spacings.iter().flatten().copied().reduce(f64::min) else {
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, s)| s.is_finite() && *s > 0.0)
+            .collect();
+        let Some(square) = levels.iter().map(|(_, s)| *s).reduce(f64::min) else {
             return Some(out);
         };
         let d = self.to - self.from;
-        let whole = |length: f64| libm::floor(length.abs() / square + NEAR);
-        let (across, down) = (whole(d.x), whole(d.y));
-        if !across.is_finite() || !down.is_finite() {
+        if !d.x.is_finite() || !d.y.is_finite() {
             return None;
         }
-        if across < 1.0 || down < 1.0 {
+        // How many squares of a level a length holds.
+        let count = |length: f64, spacing: f64| libm::floor(length / spacing + NEAR);
+        let (width, height) = if self.fill {
+            (d.x.abs(), d.y.abs())
+        } else {
+            (
+                count(d.x.abs(), square) * square,
+                count(d.y.abs(), square) * square,
+            )
+        };
+        if width <= 0.0 || height <= 0.0 {
             return Some(out);
         }
-        let (width, height) = (across * square, down * square);
         let (sx, sy) = (1.0_f64.copysign(d.x), 1.0_f64.copysign(d.y));
-        // How many squares of a tier a length holds.
-        let count = |length: f64, spacing: f64| libm::floor(length / spacing + NEAR);
-        let tiers = || {
-            spacings
-                .iter()
-                .enumerate()
-                .filter_map(|(i, s)| Some((i, (*s)?)))
-                .filter(|(i, _)| self.drawn[*i])
-        };
-        let total: f64 = tiers()
-            .map(|(_, s)| count(width, s) + count(height, s) + 2.0)
+        let total: f64 = levels
+            .iter()
+            .map(|(_, s)| count(width, *s) + count(height, *s) + 2.0)
             .sum();
         if total > MAX_LINES as f64 {
             return None;
         }
-        for (tier, spacing) in tiers() {
-            // Whether a heavier tier has a line there too.
+        for (n, &(level, spacing)) in levels.iter().enumerate() {
+            // Whether a coarser level has a line there too.
             let taken = |at: f64| {
-                tiers().any(|(i, s)| {
+                levels[n + 1..].iter().any(|(_, s)| {
                     let n = at / s;
-                    i > tier && (n - libm::round(n)).abs() < NEAR
+                    (n - libm::round(n)).abs() < NEAR
                 })
             };
             let places = |length: f64| {
@@ -82,7 +85,7 @@ impl GridPaper {
                     .filter(|at| !taken(*at))
                     .collect::<Vec<_>>()
             };
-            let path = &mut out[tier];
+            let path = &mut out[level];
             for x in places(width) {
                 let x = self.from.x + sx * x;
                 path.move_to((x, self.from.y));
@@ -107,8 +110,8 @@ mod tests {
         GridPaper {
             from: Point::ZERO,
             to: Point::new(w, h),
-            spacings: [Some(2.0), Some(10.0), Some(20.0)],
-            drawn: [true; 3],
+            spacings: vec![2.0, 10.0, 20.0],
+            fill: false,
         }
     }
 
@@ -128,12 +131,15 @@ mod tests {
     }
 
     #[test]
-    fn a_line_is_drawn_once_by_its_heaviest_tier() {
-        let [minor, medium, major] = paper(30.0, 24.0).lines().unwrap();
-        assert_eq!(places(&major), (vec![0.0, 20.0], vec![0.0, 20.0]));
+    fn a_line_is_drawn_once_by_its_coarsest_level() {
+        let lines = paper(30.0, 24.0).lines().unwrap();
+        let [minor, medium, major] = lines.as_slice() else {
+            panic!()
+        };
+        assert_eq!(places(major), (vec![0.0, 20.0], vec![0.0, 20.0]));
         // The far edges: a medium line at 30, a minor one at 24.
-        assert_eq!(places(&medium), (vec![10.0, 30.0], vec![10.0]));
-        let (down, across) = places(&minor);
+        assert_eq!(places(medium), (vec![10.0, 30.0], vec![10.0]));
+        let (down, across) = places(minor);
         assert_eq!(down.len(), 16 - 4);
         assert_eq!(across.len(), 13 - 3);
         assert_eq!(across.last(), Some(&24.0));
@@ -141,8 +147,9 @@ mod tests {
 
     #[test]
     fn only_whole_squares_are_drawn_from_the_first_corner() {
-        let [minor, _, major] = paper(-21.5, 21.5).lines().unwrap();
-        assert_eq!(places(&major).0, [0.0, -20.0]);
+        let lines = paper(-21.5, 21.5).lines().unwrap();
+        let (minor, major) = (&lines[0], &lines[2]);
+        assert_eq!(places(major).0, [0.0, -20.0]);
         let bounds = minor.bounding_box();
         assert_eq!((bounds.x0, bounds.y1), (-20.0, 20.0));
         // Less than a square, nothing.
@@ -156,27 +163,26 @@ mod tests {
     }
 
     #[test]
-    fn a_tier_not_drawn_leaves_its_lines_to_a_lighter_one() {
-        let mut sheet = paper(20.0, 20.0);
-        sheet.drawn = [true, true, false];
-        let [_, medium, major] = sheet.lines().unwrap();
-        assert!(major.elements().is_empty());
-        assert_eq!(places(&medium).0, [0.0, 10.0, 20.0]);
-        // The squares are the smallest tier's, drawn or not.
-        let mut sheet = paper(24.0, 24.0);
-        sheet.drawn = [false, true, true];
-        let [_, medium, _] = sheet.lines().unwrap();
-        assert_eq!(medium.bounding_box().x1, 24.0);
+    fn a_grid_that_fills_its_box_runs_to_its_sides() {
+        let mut sheet = paper(23.0, 11.0);
+        (sheet.spacings, sheet.fill) = (vec![5.0], true);
+        let lines = sheet.lines().unwrap();
+        assert_eq!(
+            places(&lines[0]),
+            (vec![0.0, 5.0, 10.0, 15.0, 20.0], vec![0.0, 5.0, 10.0])
+        );
+        let bounds = lines[0].bounding_box();
+        assert_eq!((bounds.x1, bounds.y1), (23.0, 11.0));
     }
 
     #[test]
     fn a_sheet_of_too_many_lines_is_none() {
         let mut sheet = paper(20.0, 20.0);
-        sheet.spacings[0] = Some(0.001);
+        sheet.spacings[0] = 0.001;
         assert_eq!(sheet.lines(), None);
-        sheet.spacings = [None; 3];
+        sheet.spacings.clear();
         assert!(sheet.lines().is_some());
-        sheet.spacings = [Some(1.0e-320), None, None];
+        sheet.spacings = vec![1.0e-320];
         assert_eq!(sheet.lines(), None);
     }
 }

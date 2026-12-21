@@ -10,7 +10,7 @@
 //! instance.
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, QualifiedName};
+use folio_component::QualifiedName;
 use folio_syntax::Span;
 
 use super::error::{EvalError, EvalResult, Stop, StrResult, bail};
@@ -388,21 +388,6 @@ pub(super) fn check(
                 span,
                 "a drawing's `unit` is a positive length of at most 1000pt, such as `1cm`"
             );
-        }
-    }
-    if name.name.as_str() == "grid-paper" {
-        for (tier, _) in crate::model::GRID_PAPER_TIERS {
-            if let Some(Value::Length(spacing)) = fields.get(tier)
-                && (spacing.em.get() != 0.0
-                    || spacing.rem.get() != 0.0
-                    || spacing.abs <= Abs::zero())
-            {
-                bail!(
-                    span,
-                    "the `{tier}` lines of graph paper are a positive length apart that no font \
-                     size changes, such as `2mm`, or `none`"
-                );
-            }
         }
     }
     let n = points.len();

@@ -118,30 +118,8 @@ pub enum MarkRole {
     Symbol,
     /// An axis's tick marks.
     Ticks,
-    /// The lines of a tier of graph paper.
-    Grid(GridTier),
-}
-
-/// A tier of graph paper (SPEC §9.1), as its part names it.
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
-pub enum GridTier {
-    /// The lightest lines, nearest each other.
-    Minor,
-    /// The lines between.
-    Medium,
-    /// The heaviest lines, farthest apart.
-    Major,
-}
-
-impl GridTier {
-    /// Its part's name.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Minor => "minor",
-            Self::Medium => "medium",
-            Self::Major => "major",
-        }
-    }
+    /// The lines of a level of graph paper, counted from 1, the finest.
+    Grid(usize),
 }
 
 /// Where a primitive comes from.
@@ -199,7 +177,7 @@ pub enum ResolvedKind {
     },
     /// Graph paper between two opposite corners as its call gives them; its
     /// lines, which reach the second as nearly as whole squares do, are its
-    /// marks, one for each tier it draws.
+    /// marks, one for each level.
     GridPaper {
         /// The corner its lines are counted from.
         from: Point,

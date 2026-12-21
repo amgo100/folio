@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, BODY, Color, ElementKind, LineCap, LineJoin, Location, Name, QualifiedName, Scalar, Value,
+    Abs, BODY, Color, ElementKind, GridLevel, LineCap, LineJoin, Location, Name, QualifiedName,
+    Scalar, Value,
 };
 use folio_draw::{HeadKind, Side, SymbolKind};
 use folio_syntax::Span;
@@ -19,7 +20,6 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
-use crate::model::GRID_PAPER_TIERS;
 use crate::style::{
     Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, LabelText, NodeName, StyledNode,
     TemplateDrawing, content_elements, styled_children,
@@ -192,6 +192,8 @@ pub struct BackdropItem {
     pub geometry: BoxGeometry<Abs>,
     /// How it looks.
     pub look: Look,
+    /// The levels of a [`BoxGeometry::Grid`], finest first.
+    pub levels: EcoVec<DrawGridLevel>,
     /// Its primitive in the template.
     pub span: Span,
     /// The element whose block it decorates: its shapes are that
@@ -338,11 +340,21 @@ pub enum DrawKind {
     GridPaper {
         /// Two opposite corners; its lines are counted from the first.
         points: EcoVec<DrawPoint>,
-        /// Its tiers, lightest first: how far apart each one's lines are
-        /// on the page, and how they look, `None` where its part shows
-        /// nothing; `None` for a tier it does not have.
-        tiers: [Option<(Abs, Option<Box<Look>>)>; 3],
+        /// Its levels, finest first.
+        levels: EcoVec<DrawGridLevel>,
+        /// Whether it fills the box between its corners, as a block's
+        /// background does, rather than being whole squares.
+        fill: bool,
     },
+}
+
+/// A level of graph paper (SPEC §9.2).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DrawGridLevel {
+    /// How far apart its lines are on the page.
+    pub spacing: Abs,
+    /// How its lines look.
+    pub look: Look,
 }
 
 /// A primitive's label.
@@ -401,6 +413,28 @@ pub struct Look {
     /// read on an axis's parts `tick` and `minor-tick`.
     pub tick_length: Abs,
 }
+
+impl Look {
+    /// A look that draws nothing, for one built from its line alone.
+    const PLAIN: Self = Self {
+        stroke: None,
+        color: Color::BLACK,
+        dash: EcoVec::new(),
+        cap: LineCap::Butt,
+        join: LineJoin::Miter,
+        fill: None,
+        hatch: None,
+        symbol: None,
+        symbol_size: Abs::pt(4.0),
+        head: HeadSpec::None,
+        tail: HeadSpec::None,
+        tick_length: Abs::pt(0.0),
+    };
+}
+
+/// The line of a level of a `background-grid` that gives none of its own:
+/// what the base stylesheet gives `grid-paper`.
+const GRID_LINE: (Color, Abs) = (Color::rgb(0xb0, 0xb0, 0xb0), Abs::pt(0.3));
 
 /// A head or tail as a style asks for it.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -861,6 +895,7 @@ impl Collector<'_> {
             items.push(BackdropItem {
                 geometry: drawn.geometry.clone(),
                 look,
+                levels: EcoVec::new(),
                 span: drawn.span,
                 location: element.location,
                 element: name,
@@ -889,8 +924,102 @@ impl Collector<'_> {
         );
         // The element's own block, which the caller has just opened.
         if let Some(block) = self.blocks.last_mut() {
+            // The block's own grid is drawn below its template's backdrop,
+            // as its background is.
+            if let Some(grid) = &block.backdrop {
+                items = grid.items.iter().cloned().chain(items).collect();
+            }
             block.backdrop = Some(Arc::new(TextBackdrop { items, slice }));
         }
+    }
+
+    /// The grid a block's `background-grid` fills its box with (SPEC §7.2),
+    /// as a backdrop of that one item, which a template's joins.
+    pub(super) fn background_grid(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+    ) -> Option<Arc<TextBackdrop>> {
+        let value = self.value(style, "background-grid")?;
+        // The style stage checked it (`style::value::check_property`).
+        let levels = GridLevel::list(value).unwrap_or_default();
+        // A hidden block keeps its room and draws nothing (SPEC §6.3).
+        let hidden = matches!(
+            self.value(style, "display"),
+            Some(Value::Keyword(k)) if k.as_str() == "hidden"
+        );
+        if levels.is_empty() || hidden {
+            return None;
+        }
+        // Its levels give their lines; no property of drawings reaches it.
+        let line = |level: &GridLevel| {
+            let width = level.width.unwrap_or(GRID_LINE.1);
+            let mut cap = LineCap::Butt;
+            let dash = level
+                .dash
+                .as_ref()
+                .map(|dash| dash_pattern(dash, width, &mut cap))
+                .unwrap_or_default();
+            DrawGridLevel {
+                spacing: level.spacing,
+                look: Look {
+                    stroke: Some((level.color.unwrap_or(GRID_LINE.0), width)),
+                    cap,
+                    dash,
+                    ..Look::PLAIN
+                },
+            }
+        };
+        let slice = !matches!(
+            self.value(style, "backdrop-break"),
+            Some(Value::Keyword(k)) if k.as_str() == "clone"
+        );
+        Some(Arc::new(TextBackdrop {
+            items: EcoVec::from([BackdropItem {
+                geometry: BoxGeometry::Grid,
+                look: Look::PLAIN,
+                levels: levels.iter().map(line).collect(),
+                span: element.span,
+                location: element.location,
+                element: QualifiedName::unqualified(Name::new("grid-paper").expect("a name")),
+                classes: EcoVec::new(),
+            }]),
+            slice,
+        }))
+    }
+
+    /// The levels of a primitive's graph paper: its `grid-levels`, each
+    /// line's width, colour and dash style those of the primitive's own
+    /// line where the level gives none; none where it draws no line.
+    fn grid_levels(&mut self, style: &ComputedStyle, look: &Look) -> EcoVec<DrawGridLevel> {
+        let levels = match self.value(style, "grid-levels") {
+            Some(value) => GridLevel::list(value).unwrap_or_default(),
+            None => EcoVec::new(),
+        };
+        let Some((color, width)) = look.stroke else {
+            return EcoVec::new();
+        };
+        let opacity = match self.value(style, "opacity") {
+            Some(value) => opacity(value),
+            None => 1.0,
+        };
+        levels
+            .iter()
+            .map(|level| {
+                let width = level.width.unwrap_or(width);
+                let mut look = Look {
+                    stroke: Some((level.color.map_or(color, |c| fade(c, opacity)), width)),
+                    ..look.clone()
+                };
+                if let Some(dash) = &level.dash {
+                    look.dash = dash_pattern(dash, width, &mut look.cap);
+                }
+                DrawGridLevel {
+                    spacing: level.spacing,
+                    look,
+                }
+            })
+            .collect()
     }
 
     /// Whether an element is one a component draws (SPEC §3.2): a drawing
@@ -1203,8 +1332,7 @@ impl Collector<'_> {
             Some(eval::Value::Content(content)) => Some(("label", content)),
             _ => None,
         };
-        // The look of a part, such as an axis's ticks or a tier of graph
-        // paper (SPEC §9.1), of which one that shows nothing, or keeps only
+        // The look of a part, such as an axis's ticks (SPEC §9.1), of which one that shows nothing, or keeps only
         // its space, draws no marks.
         let part_look = |this: &mut Self, name: &str| {
             let part = node.part(name)?;
@@ -1284,17 +1412,14 @@ impl Collector<'_> {
                     minor_tick,
                 }
             }
-            "grid-paper" => DrawKind::GridPaper {
-                points: points(element, "points"),
-                tiers: GRID_PAPER_TIERS.map(|(name, mm)| {
-                    let spacing = match element.field(name) {
-                        Some(eval::Value::Length(length)) => length.abs,
-                        Some(eval::Value::None) => return None,
-                        _ => Abs::mm(mm),
-                    };
-                    Some((spacing, part_look(self, name)))
-                }),
-            },
+            "grid-paper" => {
+                let look = self.look(element, &node.style, nth);
+                DrawKind::GridPaper {
+                    points: points(element, "points"),
+                    levels: self.grid_levels(&node.style, &look),
+                    fill: false,
+                }
+            }
             _ => return None,
         };
         let look = self.look(element, &node.style, nth);
@@ -1528,16 +1653,8 @@ impl Collector<'_> {
             })
             .unwrap_or(Color::BLACK);
         let width = width.unwrap_or(Abs::pt(0.6)).max(Abs::zero());
-        let opacity = match self.value(style, "opacity") {
-            Some(Value::Ratio(r)) => r.get(),
-            Some(v) => number(v).unwrap_or(1.0),
-            None => 1.0,
-        }
-        .clamp(0.0, 1.0);
-        let fade = |c: Color| Color {
-            a: (f64::from(c.a) * opacity).round() as u8,
-            ..c
-        };
+        let opacity = self.value(style, "opacity").map_or(1.0, opacity);
+        let fade = |c: Color| fade(c, opacity);
         let stroke = (!none && width > Abs::zero()).then(|| (fade(color), width));
         let mut cap = match self.value(style, "line-cap") {
             Some(Value::Keyword(k)) if k.as_str() == "round" => LineCap::Round,
@@ -1856,6 +1973,23 @@ fn blank(element: &Element) -> bool {
     }
 }
 
+/// The value of `opacity`, from 0 to 1.
+fn opacity(value: &Value) -> f64 {
+    match value {
+        Value::Ratio(r) => r.get(),
+        value => number(value).unwrap_or(1.0),
+    }
+    .clamp(0.0, 1.0)
+}
+
+/// A colour faded by an opacity.
+fn fade(color: Color, opacity: f64) -> Color {
+    Color {
+        a: (f64::from(color.a) * opacity).round() as u8,
+        ..color
+    }
+}
+
 /// Whether a backdrop primitive reaches more than its box's size outside
 /// it, or more than half a page's largest side: a coordinate's ratio
 /// outside -100% to 200%, or its length past 7200pt either way.
@@ -1871,7 +2005,7 @@ fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
         | BoxGeometry::Polyline(ps)
         | BoxGeometry::Arrow(ps)
         | BoxGeometry::Path { points: ps, .. } => ps.iter().any(point),
-        BoxGeometry::Group => false,
+        BoxGeometry::Grid | BoxGeometry::Group => false,
     }
 }
 

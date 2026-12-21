@@ -1709,16 +1709,19 @@ fn reaches(d: &Drawn) -> (f64, f64) {
     (x1 - x0, y1 - y0)
 }
 
+/// Three levels of graph paper, each with a line of its own.
+const LEVELS: &str = "grid-levels: 2mm 0.3pt #c4c4c4, 10mm 0.5pt #a4a4a4, 20mm 0.8pt #808080;";
+
 #[test]
-fn graph_paper_draws_its_tiers_at_their_printed_size() {
+fn graph_paper_draws_its_levels_at_their_printed_size() {
     let mm = 72.0 / 25.4;
     // Whatever scales the drawing, its squares keep their size.
     let text = "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (5, 3))\n]\n";
-    for (style, w, h) in [("", 50.0, 30.0), ("draw { width: 100mm; }", 100.0, 60.0)] {
-        let world = world(style, text);
+    for (style, w, h) in [("", 50.0, 30.0), ("width: 100mm;", 100.0, 60.0)] {
+        let world = world(&format!("draw {{ {LEVELS} {style} }}"), text);
         assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
         let (shapes, _) = drawn(&world);
-        // A path per tier, the heaviest last.
+        // A path per level, the coarsest last.
         assert_eq!(shapes.len(), 3, "{shapes:?}");
         let widths: Vec<bool> = [("0.3", 0), ("0.5", 1), ("0.8", 2)]
             .iter()
@@ -1737,33 +1740,53 @@ fn graph_paper_draws_its_tiers_at_their_printed_size() {
 }
 
 #[test]
-fn graph_paper_takes_tiers_and_styles() {
-    let count = |style: &str, args: &str| {
+fn graph_paper_takes_any_levels() {
+    // The lines of each level and how they look.
+    let levels = |style: &str| {
         let world = world(
             style,
-            &format!("#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 4){args})\n]\n"),
+            "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 4))\n]\n",
         );
         assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
-        let (shapes, _) = drawn(&world);
-        shapes
+        drawn(&world).0
+    };
+    let count = |style: &str| {
+        levels(style)
             .iter()
             .map(|s| s.points.len() / 2)
             .collect::<Vec<_>>()
     };
-    assert_eq!(count("", ""), [32, 4, 6]);
-    // A tier it does not have, or that a rule hides, leaves its lines to
-    // the lighter ones.
-    assert_eq!(count("", ", medium: none"), [36, 6]);
-    assert_eq!(count("grid-paper > major { display: none; }", ""), [32, 10]);
-    assert_eq!(count("grid-paper > minor { stroke: none; }", ""), [4, 6]);
-    assert_eq!(count("", ", minor: 5mm, medium: none, major: none"), [18]);
+    // One plain level of 5 mm squares until a stylesheet gives others.
+    assert_eq!(count(""), [18]);
+    assert_eq!(count("draw { grid-levels: 2mm, 10mm, 20mm; }"), [32, 4, 6]);
+    assert_eq!(count("grid-paper { grid-levels: 1mm, 10mm; }"), [72, 10]);
+    assert_eq!(
+        count("$a: 1mm, 5mm; $b: 0.6pt; draw { grid-levels: $a, 10mm $b, 40mm; }"),
+        [64, 8, 6, 4]
+    );
+    assert!(count("draw { grid-levels: none; }").is_empty());
+    assert!(count("grid-paper { stroke: none; }").is_empty());
+    // A level's line is its own where it says, else the paper's.
+    let shapes = levels(
+        "grid-paper { stroke: 0.4pt #ff0000; grid-levels: 5mm, 10mm 0.7pt, 20mm #0000ff dashed; }",
+    );
+    let has = |i: usize, text: &str| assert!(shapes[i].stroke.contains(text), "{shapes:?}");
+    has(0, "thickness: 0.4pt");
+    has(1, "thickness: 0.7pt");
+    has(2, "thickness: 0.4pt");
+    assert_eq!(
+        shapes[0].stroke.replace("0.4pt", "0.7pt"),
+        shapes[1].stroke,
+        "one colour"
+    );
+    assert_ne!(shapes[0].stroke, shapes[2].stroke);
 }
 
 #[test]
 fn graph_paper_that_cannot_be_drawn_says_why() {
-    let messages = |args: &str| {
+    let messages = |style: &str, args: &str| {
         let world = world(
-            "",
+            style,
             &format!("#draw(unit: 1cm)[\n  #grid-paper({args})\n]\n"),
         );
         diagnostics(&world)
@@ -1772,11 +1795,64 @@ fn graph_paper_that_cannot_be_drawn_says_why() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    assert!(messages("(0, 0)").contains("a grid-paper needs two points, opposite corners"));
-    assert!(messages("(0, 0), (4, 4), minor: 0mm").contains("a positive length apart"));
-    assert!(messages("(0, 0), (4, 4), minor: 1em").contains("a positive length apart"));
-    assert!(messages("(0, 0), (4, 0.1)").contains("smaller than one of its squares"));
-    assert!(messages("(0, 0), (4, 4), minor: 0.001mm").contains("more than 2000 lines"));
+    let sheet = "(0, 0), (4, 4)";
+    assert!(messages("", "(0, 0)").contains("a grid-paper needs two points, opposite corners"));
+    assert!(messages("", "(0, 0), (4, 0.1)").contains("smaller than one of its squares"));
+    for (levels, why) in [
+        ("0mm", "at least 0.5mm apart"),
+        ("0.1mm", "at least 0.5mm apart"),
+        ("10mm, 1mm", "finest first"),
+        ("10mm 0pt", "finest first"),
+        ("#ff0000", "a grid is a list of levels"),
+        ("5mm wavy", "a grid is a list of levels"),
+        ("5mm 1pt 1pt", "a grid is a list of levels"),
+    ] {
+        for property in ["grid-levels", "background-grid"] {
+            let said = messages(&format!("grid-paper {{ {property}: {levels}; }}"), sheet);
+            assert!(said.contains(why), "{property}: {levels}: {said}");
+        }
+    }
+}
+
+#[test]
+fn a_block_has_a_grid_behind_it_and_so_has_answer_space() {
+    let mm = 72.0 / 25.4;
+    let text =
+        "#element working() {\n  kind: block\n  body: blocks\n}\n\n#working[Hidden words.]\n";
+    let shapes = |style: &str| {
+        let world = world(&format!("working {{ {style} }}"), text);
+        assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+        drawn(&world)
+    };
+    // A space draws it, and its lines fill the box to its sides.
+    let (space, runs) =
+        shapes("display: space; space-height: 32mm; width: 61mm; background-grid: 5mm, 10mm;");
+    assert!(runs.is_empty(), "{runs:?}");
+    assert_eq!(space.len(), 2, "{space:?}");
+    // At 0 to 60 across and 0 to 30 down, every other line the coarser's.
+    assert_eq!(space[0].points.len() / 2, 6 + 3);
+    assert_eq!(space[1].points.len() / 2, 7 + 4);
+    let (across, up) = reaches(&space[1]);
+    assert!((across - 61.0 * mm).abs() < 0.01, "{across}");
+    assert!((up - 32.0 * mm).abs() < 0.01, "{up}");
+    // Shown, the block has it behind its text, over the box its background
+    // fills.
+    let (shown, runs) =
+        shapes("min-height: 32mm; width: 61mm; background: #eeeeee; background-grid: 5mm, 10mm;");
+    assert!(!runs.is_empty());
+    assert_eq!(shown.len(), 3, "{shown:?}");
+    let ((x0, y0), (x1, y1)) = (reaches(&shown[0]), reaches(&shown[2]));
+    assert!(
+        (x0 - x1).abs() < 0.01 && (y0 - y1).abs() < 0.01,
+        "{shown:?}"
+    );
+    // A hidden block draws nothing, and what a block holds has none.
+    assert!(
+        shapes("display: hidden; background-grid: 5mm;")
+            .0
+            .is_empty()
+    );
+    assert_eq!(shapes("background-grid: 5mm;").0.len(), 1);
 }
 
 #[test]
@@ -1791,7 +1867,7 @@ fn graph_paper_is_an_answer_space_the_answer_is_drawn_on() {
         .set_source(
             "main.fol",
             "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (8, 6))\n  \
-             #in-variant(\"key\")[#path((0, 0), (8, 6))]\n]\n",
+             #in-variant(\"key\")[#path((1, 1), (7, 5))]\n]\n",
         )
         .unwrap();
     let shapes = |variant: &str| {
@@ -1815,26 +1891,27 @@ fn graph_paper_is_an_answer_space_the_answer_is_drawn_on() {
         shapes
     };
     let (exam, key) = (shapes("exam"), shapes("key"));
-    assert_eq!((exam.len(), key.len()), (3, 4));
+    assert_eq!((exam.len(), key.len()), (1, 2));
     for (a, b) in exam.iter().zip(&key) {
         assert_eq!(a.points, b.points);
     }
 }
 
 #[test]
-fn native_graph_paper_is_one_shape_per_tier() {
+fn native_graph_paper_is_one_shape_per_level() {
     let world = world(
-        "draw { export-as: native; }",
+        &format!("draw {{ export-as: native; {LEVELS} }}"),
         "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 4))\n]\n",
     );
     let out = folio::compile(&world, Target::Docx, None).unwrap();
     let bytes = out.output.expect("a document");
     let xml = zip_part(&bytes, "word/document.xml");
-    for tier in ["minor", "medium", "major"] {
+    for level in 1..=3 {
         assert_eq!(
-            xml.matches(&format!(r#"name="grid-paper {tier}""#)).count(),
+            xml.matches(&format!(r#"name="grid-paper level {level}""#))
+                .count(),
             1,
-            "{tier}: {xml}"
+            "{level}: {xml}"
         );
     }
 }
@@ -1847,8 +1924,10 @@ fn a_plot_with_square_puts_its_ticks_on_the_paper() {
              #series(fn: t => 4 * t, domain: (0, 4))\n]\n"
         )
     };
-    let style = "plot { width: 30mm; } plot grid-paper { display: block; } \
-                 series { display: none; } plot axis { stroke: none; }";
+    let style = &format!(
+        "plot {{ width: 30mm; {LEVELS} }} plot grid-paper {{ display: block; }} \
+         series {{ display: none; }} plot axis {{ stroke: none; }}"
+    );
     let mm = 72.0 / 25.4;
     // The paper is 4 squares by the 4 that hold 18, whatever `width` says,
     // each 20 mm.
@@ -1863,7 +1942,7 @@ fn a_plot_with_square_puts_its_ticks_on_the_paper() {
     let (across, up) = reaches(&shapes[2]);
     assert!((across - 80.0 * mm).abs() < 0.01, "{across}");
     assert!((up - 80.0 * mm).abs() < 0.01, "{up}");
-    // Its ticks stand on the major lines.
+    // Its ticks stand on the lines of the coarsest level.
     let ticked = world(
         &format!("{style} plot axis > tick {{ stroke: 1pt #ff0000; }}"),
         &plot(", square: (1, 5)"),

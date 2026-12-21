@@ -18,7 +18,7 @@ use folio_draw::{
 pub mod resolved;
 
 use self::resolved::{
-    GridTier, MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
+    MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
     ResolvedItem, ResolvedKind, ResolvedLabel, ResolvedStroke, ResolvedStyle, ResolvedSymbol,
     ResolvedTick,
 };
@@ -318,6 +318,15 @@ pub fn resolve_backdrop(
                     smooth: *smooth,
                 },
                 BoxGeometry::Arrow(ps) => DrawKind::Arrow { points: points(ps) },
+                BoxGeometry::Grid => DrawKind::GridPaper {
+                    // From the box's top-left corner.
+                    points: EcoVec::from([
+                        (zero, folio_component::Scalar::new(h)),
+                        (folio_component::Scalar::new(w), zero),
+                    ]),
+                    levels: item.levels.clone(),
+                    fill: true,
+                },
                 BoxGeometry::Group => return None,
             };
             // Left out where it would make the drawing too large to draw
@@ -2148,48 +2157,42 @@ fn draw_item(
                 };
                 (outline, None, 1.0, kind)
             }
-            DrawKind::GridPaper { points, tiers } => {
+            DrawKind::GridPaper {
+                points,
+                levels,
+                fill,
+            } => {
                 let pts = to_points(points);
                 let (a, b) = match pts.as_slice() {
                     [a, .., b] => (*a, *b),
                     _ => (folio_draw::Point::ZERO, folio_draw::Point::ZERO),
                 };
                 let (from, to) = (frame.point(a.x, a.y), frame.point(b.x, b.y));
-                // Each tier's line; a tier that draws none leaves the lines
-                // it shares to a lighter one.
-                let lines = tiers.each_ref().map(|tier| {
-                    let (_, look) = tier.as_ref()?;
-                    line_of(look.as_deref()?)
-                });
                 let paper = folio_draw::GridPaper {
                     from,
                     to,
-                    spacings: tiers
-                        .each_ref()
-                        .map(|tier| tier.as_ref().map(|(spacing, _)| spacing.to_pt())),
-                    drawn: lines.each_ref().map(Option::is_some),
+                    spacings: levels.iter().map(|l| l.spacing.to_pt()).collect(),
+                    fill: *fill,
                 };
                 match paper.lines() {
-                    // Labels do not avoid it: it is the paper, not the
-                    // drawing (SPEC §9.3).
                     Some(paths) => {
-                        let drawn = paths.iter().any(|path| !path.elements().is_empty());
-                        if !drawn && lines.iter().any(Option::is_some) {
+                        if !levels.is_empty() && paths.iter().all(|p| p.elements().is_empty()) {
                             problems.push(Diagnostic::warning(
                                 item.span,
                                 "this graph paper is smaller than one of its squares, so \
                                  nothing of it is drawn",
                             ));
                         }
-                        let roles = [GridTier::Minor, GridTier::Medium, GridTier::Major];
-                        for ((path, line), tier) in paths.into_iter().zip(lines).zip(roles) {
-                            if line.is_some() && !path.elements().is_empty() {
+                        for (i, (path, level)) in paths.into_iter().zip(levels).enumerate() {
+                            if !path.elements().is_empty() {
+                                // Labels do not avoid it: it is the paper,
+                                // not the drawing (SPEC §9.3).
                                 push(
-                                    MarkRole::Grid(tier),
+                                    MarkRole::Grid(i + 1),
                                     Mark {
                                         path,
                                         fill: None,
-                                        line,
+                                        line: line_of(&level.look),
                                     },
                                     false,
                                 );
@@ -2205,7 +2208,7 @@ fn draw_item(
                         ),
                     )),
                 }
-                // The paper's own `stroke` reaches its tiers by inheritance.
+                // The paper's own `stroke` is what its levels take theirs from.
                 style.stroke = None;
                 let outline = Geometry::Rect(a, b).outline(frame);
                 (outline, None, -1.0, Kind::GridPaper(from, to))

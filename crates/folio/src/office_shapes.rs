@@ -230,7 +230,7 @@ fn primitive(
             MarkRole::Hatch => "hatching",
             MarkRole::Symbol => "symbol",
             MarkRole::Ticks => "ticks",
-            MarkRole::Grid(tier) => tier.name(),
+            MarkRole::Grid(level) => &format!("level {level}"),
             MarkRole::Fill | MarkRole::Line | MarkRole::Head | MarkRole::Tail => continue,
         };
         if let Some(shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {

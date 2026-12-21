@@ -565,6 +565,8 @@ fn out_of_range(
             ),
             _ => None,
         },
+        // The levels of a grid (SPEC §7.2, §9.2, D-1337-1).
+        "grid-levels" | "background-grid" => folio_component::GridLevel::list(computed).err(),
         // A symbol and optionally its size (SPEC §9.2).
         "symbol" => match computed {
             Value::Array(items)
