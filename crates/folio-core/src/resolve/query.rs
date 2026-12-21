@@ -795,3 +795,19 @@ pub(super) fn not_a_number(query: Span, field: &str, element: &Element) -> Diagn
     .with_related(element.span, "this instance's value")
     .with_hint("a total adds up a field of integers or numbers, such as `marks: 3`")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::{Array, Content};
+
+    /// An entry of a list shows no value that holds content, as Select
+    /// does not reach what a variant hides there.
+    #[test]
+    fn content_in_a_value_is_found() {
+        let content = Value::Content(Content::new());
+        let array = |items: Vec<Value>| Value::Array(items.into_iter().collect::<Array>());
+        assert!(holds_content(&array(vec![array(vec![content])])));
+        assert!(!holds_content(&array(vec![Value::Int(1)])));
+    }
+}

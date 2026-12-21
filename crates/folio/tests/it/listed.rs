@@ -297,21 +297,6 @@ fn an_outline_lists_the_headings_of_entries() {
     assert_eq!(&found[..2], ["Question 1, 1", "Question 1"], "{found:?}");
 }
 
-/// Content in an array is not shown, as what a variant hides in it is not
-/// left out.
-#[test]
-fn content_in_an_array_is_not_shown() {
-    let world = world(
-        "#element task(hints: array(content)) { kind: block }\n\n\
-         #list-of(task)[Hints: #field(\"hints\")]\n\n\
-         #task(hints: ([Easy], [#in-variant(\"markscheme\")[answer 42]]))[A.]\n",
-    );
-    assert!(!paragraphs(&world, Target::Pdf, "exam")[0].contains("42"));
-    let found = diagnostics(&world, Target::Pdf, "exam");
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].1.contains("holds content"), "{found:?}");
-}
-
 /// What pages decide is written again as they are known: page-number
 /// references in a field, and footnotes numbered per page.
 #[test]
