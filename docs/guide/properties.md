@@ -25,11 +25,11 @@ How to read the tables:
 
 - **Applies to**, under each group's heading, says what the group's properties style. A declaration on something else has no effect, and the compiler warns at it, once per rule: "`page-size` applies to pages only", "`color` does not apply to pages", "`background` does not apply to `strong`, which is inline". A declaration of the initial value is never reported.
 
-Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is relative to the element's font size (for `font-size`, to its parent's). A zero needs no unit. Colours are written `rgb("1f5fa8")` or `#1f5fa8`; colour names such as `red` are not colours.
+Lengths take the units `pt`, `mm`, `cm`, `in`, `em` and `rem`. A length in `em` is relative to the element's font size (for `font-size`, to its parent's), and one in `rem` to the document's font size (on slides, the slide master's body text), the same wherever it is written: use `rem` for spacing that should not change with a smaller or larger text, so that one `doc { font-size: .. }` resizes a whole document. A zero needs no unit. Colours are written `rgb("1f5fa8")` or `#1f5fa8`; colour names such as `red` are not colours.
 
 ## Text
 
-Applies to every element, inline or block. `font-size` applies to pages too: a page's margins in `em` are computed at it.
+Applies to every element, inline or block. `font-size` applies to pages too: a page's margins in `em` are computed at it. A page's margins in `rem` are computed at the document's font size.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |

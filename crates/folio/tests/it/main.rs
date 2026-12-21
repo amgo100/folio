@@ -122,6 +122,7 @@ mod promote;
 mod quantities;
 mod queries;
 mod query;
+mod rem;
 mod resolve;
 mod row_footnotes;
 mod rtl;

@@ -55,8 +55,8 @@ pub(crate) use self::base::{Precompiled, precompiled};
 #[doc(hidden)]
 pub mod precompiled {
     pub use super::base::{
-        Builder, Precompiled, attr, call, compound, el, float, fr, kw, len, list, part, qel, rgba,
-        sel, str, val,
+        Builder, Precompiled, attr, call, compound, el, float, fr, kw, len, len_rem, list, part,
+        qel, rgba, sel, str, val,
     };
     pub use super::selector::{AttrOp, Combinator, Pseudo};
     pub use super::value::Declared;
@@ -99,4 +99,4 @@ pub(crate) use self::tree::{
     Child, Restyler, content_elements, plain_view, styled_children, styled_with_steps,
 };
 pub(crate) use self::value::number;
-pub use self::value::{Declared, coerce, compute};
+pub use self::value::{Declared, Sizes, coerce, compute, compute_sized};
