@@ -393,3 +393,23 @@ fn an_overlaid_answer_stays_in_the_flow_and_an_empty_one_keeps_its_lines() {
     assert!(!document.contains("wp:anchor"), "{document}");
     assert_eq!(exact_empty(&paragraphs(&document)).len(), 4, "{document}");
 }
+
+#[test]
+fn an_empty_overlaid_answer_breaks_as_its_space_does() {
+    for display in ["space", "overlay"] {
+        let world = world(
+            &format!(
+                "figure.answer {{ display: {display}; rule-lines: 4; space-breakable: true; }}"
+            ),
+            "Find it.\n\n#figure(class: \"answer\")[]\n",
+        );
+        let (document, _) = compile(&world);
+        let paragraphs = paragraphs(&document);
+        let lines = exact_empty(&paragraphs);
+        assert_eq!(lines.len(), 4, "{display}");
+        assert!(
+            !lines.iter().any(|l| l.contains("<w:keepNext/>")),
+            "{display}"
+        );
+    }
+}

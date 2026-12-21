@@ -545,7 +545,7 @@ impl<'a> Cx<'a> {
             });
             return;
         }
-        if self.ruled_lines(block, false) || self.drafts.len() > start {
+        if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {
             return;
         }
         let height = boxed.min_height;

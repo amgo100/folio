@@ -1057,3 +1057,26 @@ fn an_answer_in_an_answer_keeps_the_outer_rules() {
     assert!(pairs.all(|(a, b)| close(*a, *b)), "{key_rules:?}");
     assert_same_end(&paper, &key);
 }
+
+#[test]
+fn a_breakable_space_in_an_answer_keeps_its_height() {
+    let text = "#figure(class: \"answer\")[#figure(class: \"plain\")[One.\n\nTwo.\n\nThree.]\n\n\
+                Last.]\n\nAfter.\n";
+    for breakable in ["false", "true"] {
+        let (paper, key) = paper_and_key(
+            &format!(
+                "figure.answer {{ rule-lines: 12; }}\n\
+                 figure.plain {{ display: overlay; space-height: 48mm; \
+                 space-breakable: {breakable}; }}\n"
+            ),
+            text,
+        );
+        // Below the 48mm, on the next line clear of them.
+        let lines = page_baselines(&key.pages[0]);
+        assert!(
+            close(lines[3] - lines[0], Abs::mm(50.0)),
+            "{breakable} {lines:?}"
+        );
+        assert_same_rules(&paper, &key);
+    }
+}

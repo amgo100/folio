@@ -4510,7 +4510,9 @@ impl Builder<'_> {
             None => {
                 let height = self.space_height(block, &sized, Some(block));
                 let full = sized.min_height.max(height);
-                if breakable {
+                // Over the lines of an outer space, its content is set on
+                // those, and the block grows below it as a whole.
+                if breakable && self.over.is_none() {
                     let left = full - self.content_height(block, &sized);
                     if left.to_pt() > 1e-6 {
                         let spacing =
@@ -4534,7 +4536,6 @@ impl Builder<'_> {
             block.location,
             block.part.clone(),
             [boxed.width, self.height, self.open_insets()],
-            self.over.is_some(),
         );
         if let Some(height) = self.heights.borrow().get(&key) {
             return *height;
@@ -5047,9 +5048,9 @@ impl Builder<'_> {
 }
 
 /// What the height of a block's content depends on within a build's flow:
-/// its instance and part; its width, the body's height and the padding and
-/// borders around it; and whether it lies over the lines of a space.
-type ContentKey = (Location, Option<Name>, [Abs; 3], bool);
+/// its instance and part; and its width, the body's height and the padding
+/// and borders around it.
+type ContentKey = (Location, Option<Name>, [Abs; 3]);
 
 /// Makes the spaces and leading of `parts` after block `opened` starts
 /// solid, so that a page break before the block does not drop them; spaces
