@@ -1,0 +1,87 @@
+#doc(title: [Named areas of a slide], subject: "Year 12 physics")
+
+#element kicker() {
+  kind: block
+  body: inline
+}
+
+#element clock() {
+  kind: block
+  body: inline
+}
+
+#element aside() {
+  kind: block
+  body: blocks
+}
+
+#element source() {
+  kind: block
+  body: inline
+}
+
+#slide[
+  = Moments in balance
+
+  #kicker[Turning forces]
+
+  #clock[5 min]
+
+  A uniform beam rests on a pivot at its middle.
+
+  #aside[Take moments about the pivot, so its force has none.]
+
+  Where must a 6 N weight hang to balance 4 N at 3 m?
+
+  #source[Problem sheet 2, question 4]
+]
+
+#slide[
+  = Its title stands where the others do
+
+  So does the text of a slide that fills no other area.
+]
+
+#slide(class: "middle")[
+  = Steps
+
+  First, the clockwise moment.
+
+  #pause
+
+  Then the anticlockwise one.
+
+  #aside[
+    They are equal.
+
+    #only("3-")[So the beam balances.]
+  ]
+
+  #only("2-")[#clock[2 min]]
+]
+
+#slide[
+  = A drawing and a table
+
+  #figure(class: "sketch")[
+    #draw(unit: 1cm, alt: "A beam on a pivot.")[
+      #path((0, 1), (5, 1))
+      #shape(polygon((2.5, 1), (2.2, 0), (2.8, 0)))
+    ]
+  ]
+
+  #grid(header-rows: 1)[
+    | Force | Distance |
+    |---|---|
+    | 4 N | 3 m |
+    | 6 N | 2 m |
+  ]
+]
+
+#slide(class: "text")[
+  = A layout of the usual areas
+
+  The text follows the title.
+
+  #figure(class: "sketch")[A figure that names an area this layout lacks.]
+]

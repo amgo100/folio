@@ -217,6 +217,40 @@ still: every step stands where the last one does. In PowerPoint, text alone
 on its slide takes PowerPoint's own setting and stays centred as you edit it;
 text beside a table or a picture stands where Folio puts it.
 
+A layout may have more areas, under names of your own. `slide-area` puts an
+element in one of them. The `lesson` example sets the time a task takes in
+the corner beside its title:
+
+```fsty
+slide-layout "Timed Task" {
+  title: area(5%, 5%, 65%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+  clock: area(75%, 5%, 20%, 15%);
+  clock {
+    align-content: center;
+  }
+}
+
+slide.task {
+  slide-layout: "Timed Task";
+}
+
+figure.clock {
+  slide-area: clock;
+}
+```
+
+- Only a block at the top of the slide goes to an area. What `#only`,
+  `#uncover` or `#alert` holds there may name one too.
+- On such a layout each block stands in its own area: the title in `title`,
+  a picture in `picture` and the rest in `body`. One area never pushes
+  another down.
+- The rule of an area, `clock { align-content: center; }`, says where its
+  content stands in it. Without one, the slide's `align-content` applies to
+  every area but the title's.
+- Folio warns of a name the layout has no area of, and of content taller
+  than its area.
+
 `slide-role` says what an element is on its slide:
 
 - `title`: the slide's title, set as the master's `title`;
