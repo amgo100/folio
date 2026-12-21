@@ -1,0 +1,109 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 2 page(s)
+page 1 419.53 × 595.28, 9 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:1 baselines 29.11..478.40
+    box (0.00, 10.00) 328.82 × 471.75 main.fol:1:1 baselines 19.11..468.40
+      box (0.00, 0.00) 328.82 × 26.21 main.fol:23:2 baselines 19.11..19.11
+        shape (0.00, 0.00) M(0.00, 0.25) L(328.82, 0.25) stroke #888888ff 0.50 Butt Miter main.fol:23:2
+        shape (0.00, 0.00) M(0.00, 25.96) L(328.82, 25.96) stroke #888888ff 0.50 Butt Miter main.fol:23:2
+        shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 26.21) stroke #888888ff 0.50 Butt Miter main.fol:23:2
+        shape (0.00, 0.00) M(328.57, 0.00) L(328.57, 26.21) stroke #888888ff 0.50 Butt Miter main.fol:23:2
+        box (0.50, 5.50) 327.82 × 20.21 main.fol:23:24 baselines 13.61..13.61
+          text (124.82, 13.61) SourceSerif4-Regular 10.00 w 78.17 17 glyph(s) "The body’s width."
+      box (0.00, 36.21) 328.82 × 435.54 main.fol:25:2 baselines 13.61..432.19
+        box (28.35, 0.00) 300.47 × 20.21 main.fol:26:3 baselines 13.61..13.61
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 7.33 2 glyph(s) "1\u{a0}"
+          text (7.33, 13.61) SourceSerif4-Regular 10.00 w 106.81 25 glyph(s) "A block rests on a slope."
+        box (28.35, 25.21) 300.47 × 122.60 main.fol:28:4 baselines 13.61..116.00
+          box (28.35, 0.00) 272.13 × 40.42 main.fol:29:5 baselines 13.61..33.82
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 19.46 5 glyph(s) "1(a)\u{a0}"
+            text (19.46, 13.61) SourceSerif4-Regular 10.00 w 252.67 55 glyph(s) "Name the forces on the block in the figure, which stands"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 111.39 26 glyph(s) "in the middle of the part."
+          box (28.35, 50.42) 272.13 × 72.18 main.fol:31:6 baselines 46.72..65.58
+            box (0.00, 0.00) 272.13 × 51.97 main.fol:18:21 baselines 46.72..46.72
+              box (79.07, 3.25) 113.99 × 43.47 main.fol:18:21
+                shape (0.00, 43.47) M(0.30, -0.30) L(113.69, -0.30) L(113.69, -38.10) L(0.30, -0.30) stroke #000000ff 0.60 Butt Miter main.fol:19:4
+                box (45.22, 0.00) 23.54 × 13.71 main.fol:20:4 baselines 10.36..10.36
+                  text (0.00, 10.36) SourceSerif4-Regular 10.00 w 23.54 5 glyph(s) "slope"
+            box (0.00, 51.97) 272.13 × 20.21 main.fol:31:6 baselines 13.61..13.61
+              text (95.48, 13.61) SourceSerif4-Regular 10.00 w 81.17 19 glyph(s) "In the part’s width"
+        box (28.35, 157.81) 300.47 × 152.81 main.fol:34:4 baselines 13.61..146.21
+          box (28.35, 0.00) 272.13 × 40.42 main.fol:35:5 baselines 13.61..33.82
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 19.98 5 glyph(s) "1(b)\u{a0}"
+            text (19.98, 13.61) SourceSerif4-Regular 10.00 w 252.15 55 glyph(s) "Name the forces on the block in the figure, which stands"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 113.65 26 glyph(s) "in the middle of the page."
+          box (-28.35, 50.42) 328.82 × 72.18 main.fol:37:6 baselines 46.72..65.58
+            box (0.00, 0.00) 328.82 × 51.97 main.fol:18:21 baselines 46.72..46.72
+              box (107.42, 3.25) 113.99 × 43.47 main.fol:18:21
+                shape (0.00, 43.47) M(0.30, -0.30) L(113.69, -0.30) L(113.69, -38.10) L(0.30, -0.30) stroke #000000ff 0.60 Butt Miter main.fol:19:4
+                box (45.22, 0.00) 23.54 × 13.71 main.fol:20:4 baselines 10.36..10.36
+                  text (0.00, 10.36) SourceSerif4-Regular 10.00 w 23.54 5 glyph(s) "slope"
+            box (0.00, 51.97) 328.82 × 20.21 main.fol:37:6 baselines 13.61..13.61
+              text (122.17, 13.61) SourceSerif4-Regular 10.00 w 84.48 19 glyph(s) "In the body’s width"
+          box (28.35, 132.60) 272.13 × 20.21 main.fol:39:5 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 193.01 44 glyph(s) "The text after the figure goes on in the part."
+        box (28.35, 315.61) 300.47 × 119.93 main.fol:42:4 baselines 13.61..116.58
+          box (28.35, 0.00) 272.13 × 20.21 main.fol:43:5 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 18.69 5 glyph(s) "1(c)\u{a0}"
+            text (18.69, 13.61) SourceSerif4-Regular 10.00 w 173.16 40 glyph(s) "Half of the body’s width, in the middle:"
+          box (53.86, 30.21) 164.41 × 37.55 main.fol:45:6 baselines 24.78..24.78
+            shape (0.00, 0.00) M(0.00, 0.25) L(164.41, 0.25) stroke #1f5fa8ff 0.50 Butt Miter main.fol:45:6
+            shape (0.00, 0.00) M(0.00, 37.30) L(164.41, 37.30) stroke #1f5fa8ff 0.50 Butt Miter main.fol:45:6
+            shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 37.55) stroke #1f5fa8ff 0.50 Butt Miter main.fol:45:6
+            shape (0.00, 0.00) M(164.16, 0.00) L(164.16, 37.55) stroke #1f5fa8ff 0.50 Butt Miter main.fol:45:6
+            box (6.17, 11.17) 152.07 × 20.21 main.fol:45:28 baselines 13.61..13.61
+              text (42.85, 13.61) SourceSerif4-Regular 10.00 w 66.38 14 glyph(s) "A framed note."
+          box (28.35, 77.76) 272.13 × 20.21 main.fol:47:5 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 78.68 18 glyph(s) "At the body’s end:"
+          box (-28.35, 102.97) 328.82 × 16.96 main.fol:49:6 baselines 13.61..13.61
+            text (198.35, 13.61) SourceSerif4-Regular 10.00 w 130.47 28 glyph(s) "Adapted from the 2024 paper."
+page 2 419.53 × 595.28, 11 line(s)
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:1 baselines 16.91..168.41
+    box (0.00, 0.00) 328.82 × 175.01 main.fol:1:1 baselines 16.91..168.41
+      box (0.00, 0.00) 328.82 × 57.02 main.fol:53:2 baselines 16.91..37.12
+        shape (0.00, 0.00) M(0.00, 0.40) L(328.82, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:53:2
+        shape (0.00, 0.00) M(0.00, 56.62) L(328.82, 56.62) stroke #000000ff 0.80 Butt Miter main.fol:53:2
+        box (0.00, 0.80) 164.41 × 55.42 main.fol:54:4 baselines 16.11..46.32
+          box (5.00, 2.50) 154.41 × 50.42 main.fol:55:5 baselines 13.61..43.82
+            box (15.00, 0.00) 139.41 × 50.42 main.fol:55:5 baselines 13.61..43.82
+              box (0.00, 0.00) 139.41 × 20.21 main.fol:55:7 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
+                text (5.38, 13.61) SourceSerif4-Regular 10.00 w 35.37 7 glyph(s) "An item"
+              box (-15.00, 30.21) 154.41 × 20.21 main.fol:57:8 baselines 13.61..13.61
+                box (0.00, 0.00) 154.41 × 20.21 main.fol:57:30 baselines 13.61..13.61
+                  text (69.28, 13.61) SourceSerif4-Regular 10.00 w 15.84 4 glyph(s) "cell"
+        box (164.41, 0.80) 164.41 × 55.42 main.fol:59:4 baselines 16.11..36.32
+          box (5.00, 2.50) 154.41 × 40.42 main.fol:59:9 baselines 13.61..33.82
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 154.41 37 glyph(s) "Beside it, so that the figure’s middle"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 132.15 33 glyph(s) "is the cell’s and not the page’s."
+      box (0.00, 67.02) 328.82 × 107.99 main.fol:62:2 baselines 13.61..101.39
+        box (0.00, 3.25) 328.82 × 104.74 main.fol:62:2 baselines 10.36..98.14
+          box (0.00, 0.00) 153.07 × 87.59 baselines 10.36..80.99
+            box (0.00, 0.00) 153.07 × 87.59 baselines 10.36..80.99
+              box (0.00, 0.00) 153.07 × 87.59 baselines 10.36..80.99
+                box (0.00, 0.00) 153.07 × 87.59 main.fol:63:3 baselines 10.36..80.99
+                  box (15.00, 0.00) 138.07 × 87.59 main.fol:63:3 baselines 10.36..80.99
+                    box (0.00, 0.00) 138.07 × 57.38 main.fol:63:5 baselines 10.36..50.78
+                      text (0.00, 10.36) SourceSerif4-Regular 10.00 w 6.79 2 glyph(s) "•\u{a0}"
+                      text (6.79, 10.36) SourceSerif4-Regular 10.00 w 131.28 26 glyph(s) "An item in a column, whose"
+                      text (0.00, 30.57) SourceSerif4-Regular 10.00 w 138.07 29 glyph(s) "figure stands in the middle of"
+                      text (0.00, 50.78) SourceSerif4-Regular 10.00 w 53.74 11 glyph(s) "the column."
+                    box (-15.00, 67.38) 153.07 × 20.21 main.fol:65:6 baselines 13.61..13.61
+                      box (0.00, 0.00) 153.07 × 20.21 main.fol:65:28 baselines 13.61..13.61
+                        text (59.51, 13.61) SourceSerif4-Regular 10.00 w 34.05 6 glyph(s) "column"
+          box (175.75, 0.00) 153.07 × 104.74 baselines 10.36..98.14
+            box (0.00, 0.00) 153.07 × 104.74 baselines 10.36..98.14
+              box (0.00, 0.00) 153.07 × 74.34 baselines 10.36..70.99
+                box (0.00, 0.00) 153.07 × 74.34 main.fol:63:3 baselines 10.36..70.99
+                  box (15.00, 0.00) 138.07 × 74.34 main.fol:67:3 baselines 10.36..70.99
+                    box (0.00, 0.00) 138.07 × 74.34 main.fol:67:5 baselines 10.36..70.99
+                      text (0.00, 10.36) SourceSerif4-Regular 10.00 w 5.68 2 glyph(s) "•\u{a0}"
+                      text (5.68, 10.36) SourceSerif4-Regular 10.00 w 132.39 28 glyph(s) "Another item, long enough to"
+                      text (0.00, 30.57) SourceSerif4-Regular 10.00 w 134.95 31 glyph(s) "take the text into the next col"
+                      text (134.95, 30.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                      text (0.00, 50.78) SourceSerif4-Regular 10.00 w 134.95 29 glyph(s) "umn and to show the item’s in"
+                      text (134.95, 50.78) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                      text (0.00, 70.99) SourceSerif4-Regular 10.00 w 99.45 22 glyph(s) "dent beside the figure."
+              box (0.00, 84.53) 153.07 × 20.21 main.fol:69:6 baselines 13.61..13.61
+                box (0.00, 0.00) 153.07 × 20.21 main.fol:69:28 baselines 13.61..13.61
+                  text (59.51, 13.61) SourceSerif4-Regular 10.00 w 34.05 6 glyph(s) "column"

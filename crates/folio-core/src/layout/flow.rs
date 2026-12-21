@@ -181,7 +181,7 @@ pub(super) fn slots_with(
                 // body until its column's width is known (SPEC §7.6).
                 TextFlow::Block(b) if b.margin => {
                     let note = BlockBox::of(&b.style, w.props, b.span, Abs::zero(), w.width);
-                    walk(b, &note, w);
+                    walk(b, &note, note.content(), w);
                 }
                 TextFlow::Block(b) => {
                     let child = child_box(
