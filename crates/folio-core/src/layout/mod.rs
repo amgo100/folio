@@ -110,7 +110,7 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
-pub(crate) use self::inline::draws_box;
+pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
