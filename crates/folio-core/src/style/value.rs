@@ -1520,7 +1520,8 @@ impl<'a> Values<'a> {
     /// plain text, which page furniture prints (D-1331-1).
     fn doc_field(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
         let mut args = call.args().items();
-        let (Some(ast::Arg::Pos(ast::Expr::FieldAccess(access))), None) = (args.next(), args.next())
+        let (Some(ast::Arg::Pos(ast::Expr::FieldAccess(access))), None) =
+            (args.next(), args.next())
         else {
             return bail(
                 call.args().span(),

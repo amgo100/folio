@@ -10,7 +10,7 @@
 //! structure (§11.1).
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, Fragment, FragmentItem, Name, PageView, Point, Size, Span, Value};
+use folio_component::{Abs, Fragment, FragmentItem, Name, PageView, Point, Size, Value};
 
 use super::flow::{Caches, Flow, Leaf, Sizes};
 use super::master::{BlockBox, PageMaster, Region};
@@ -76,8 +76,18 @@ impl Furnisher<'_, '_> {
         let footer = Name::new("footer").expect("a name");
         let mut any = false;
         for (part, part_style, region, items) in [
-            (Some(&header), &style.header, Region::Header, &style.parts.header),
-            (Some(&footer), &style.footer, Region::Footer, &style.parts.footer),
+            (
+                Some(&header),
+                &style.header,
+                Region::Header,
+                &style.parts.header,
+            ),
+            (
+                Some(&footer),
+                &style.footer,
+                Region::Footer,
+                &style.parts.footer,
+            ),
             (None, &style.page, Region::Body, &EcoVec::new()),
         ] {
             if region == Region::Body && !blank {
@@ -93,7 +103,9 @@ impl Furnisher<'_, '_> {
                 .iter()
                 .enumerate()
                 .map(|(i, item_style)| {
-                    let runs = content(item_style, self.props, page, count, self.host, self.call, self.doc);
+                    let runs = content(
+                        item_style, self.props, page, count, self.host, self.call, self.doc,
+                    );
                     let Some(runs) = runs else {
                         return (Vec::new(), Abs::zero());
                     };
@@ -116,7 +128,10 @@ impl Furnisher<'_, '_> {
                 .collect();
             let (items, height) = if set_items.iter().any(|(items, _)| !items.is_empty()) {
                 // Each item centred in the height of the tallest.
-                let height = set_items.iter().map(|(_, h)| *h).fold(Abs::zero(), Abs::max);
+                let height = set_items
+                    .iter()
+                    .map(|(_, h)| *h)
+                    .fold(Abs::zero(), Abs::max);
                 let mut out = Vec::new();
                 for (items, h) in set_items {
                     let dy = (height - h) / 2.0;
@@ -128,13 +143,13 @@ impl Furnisher<'_, '_> {
                 }
                 (out, height)
             } else {
-                let Some(runs) =
-                    content(part_style, self.props, page, count, self.host, self.call, self.doc)
-                else {
+                let Some(runs) = content(
+                    part_style, self.props, page, count, self.host, self.call, self.doc,
+                ) else {
                     continue;
                 };
                 if runs.iter().all(|r| r.piece.is_none()) {
-                    let text: EcoString = runs.iter().map(|r| r.text.as_str()).collect();
+                    let text: EcoString = runs.iter().map(|r| r.text.clone()).collect();
                     let Some(text) = (self.furnish)(part_style, part, &text) else {
                         continue;
                     };
@@ -146,11 +161,14 @@ impl Furnisher<'_, '_> {
                         continue;
                     };
                     // Placed by the part's `align`.
-                    let x = match part_style.value(self.props, super::builtin(self.props, "align")) {
+                    let x = match part_style.value(self.props, super::builtin(self.props, "align"))
+                    {
                         Some(Value::Keyword(k)) if matches!(k.as_str(), "center" | "centre") => {
                             (width - w) / 2.0
                         }
-                        Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right") => width - w,
+                        Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right") => {
+                            width - w
+                        }
                         _ => Abs::zero(),
                     };
                     let items = items
@@ -208,7 +226,21 @@ impl Furnisher<'_, '_> {
                 Some(classes) => parts.piece(footer, item, classes).unwrap_or(style),
                 None => style,
             };
-            let Some(text) = (self.furnish)(run_style, part, &run.text) else {
+            // Spaces at the run's ends, which a line would drop, are kept
+            // as no-break spaces: they part it from the runs beside it.
+            let trimmed = run.text.trim_matches(' ');
+            let lead = run.text.len() - run.text.trim_start_matches(' ').len();
+            let trail = run.text.len() - run.text.trim_end_matches(' ').len();
+            let kept: EcoString = if trimmed.is_empty() {
+                "\u{a0}".repeat(run.text.len()).into()
+            } else {
+                eco_format!(
+                    "{}{trimmed}{}",
+                    "\u{a0}".repeat(lead),
+                    "\u{a0}".repeat(trail)
+                )
+            };
+            let Some(text) = (self.furnish)(run_style, part, &kept) else {
                 continue;
             };
             let (items, height) = self.set(text, Abs::pt(1e5));
@@ -236,7 +268,13 @@ impl Furnisher<'_, '_> {
                 .map(|(pos, item)| (Point::new(pos.x - left, pos.y), item))
                 .collect();
             let frame = run.piece.as_ref().map(|_| {
-                BlockBox::of(run_style, self.props, Span::detached(), Abs::zero(), right - left)
+                BlockBox::of(
+                    run_style,
+                    self.props,
+                    folio_syntax::Span::detached(),
+                    Abs::zero(),
+                    right - left,
+                )
             });
             sets.push(Set {
                 items,
@@ -490,13 +528,21 @@ fn frame_box(fragment: &mut Fragment, frame: &BlockBox) {
         line(s, Point::new(Abs::zero(), half(s)), Point::new(w, half(s)));
     }
     if let Some(s) = &frame.border.bottom {
-        line(s, Point::new(Abs::zero(), h - half(s)), Point::new(w, h - half(s)));
+        line(
+            s,
+            Point::new(Abs::zero(), h - half(s)),
+            Point::new(w, h - half(s)),
+        );
     }
     if let Some(s) = &frame.border.left {
         line(s, Point::new(half(s), Abs::zero()), Point::new(half(s), h));
     }
     if let Some(s) = &frame.border.right {
-        line(s, Point::new(w - half(s), Abs::zero()), Point::new(w - half(s), h));
+        line(
+            s,
+            Point::new(w - half(s), Abs::zero()),
+            Point::new(w - half(s), h),
+        );
     }
 }
 
@@ -514,13 +560,13 @@ pub(crate) fn counts_pages(styled: &crate::style::Styled) -> bool {
             .chain(&m.parts.header)
             .chain(&m.parts.footer)
             .any(|style| {
-            style
-                .value(props, content)
-                .is_some_and(|value| match value {
-                    Value::Array(items) => items.iter().any(count),
-                    single => count(single),
-                })
-        })
+                style
+                    .value(props, content)
+                    .is_some_and(|value| match value {
+                        Value::Array(items) => items.iter().any(count),
+                        single => count(single),
+                    })
+            })
     })
 }
 

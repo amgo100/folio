@@ -3231,9 +3231,7 @@ pub(super) fn is_furniture(steps: &[(Option<ast::Combinator>, Compound)]) -> boo
             Some(ast::Combinator::Descendant | ast::Combinator::Child)
         )
     };
-    let named = |compound: &Compound, names: &[&str]| {
-        matches!(&compound.name, Some(NodeName::Part(name)) if names.contains(&name.as_str()))
-    };
+    let named = |compound: &Compound, names: &[&str]| matches!(&compound.name, Some(NodeName::Part(name)) if names.contains(&name.as_str()));
     let Some(((_, page), rest)) = steps.split_first() else {
         return false;
     };
