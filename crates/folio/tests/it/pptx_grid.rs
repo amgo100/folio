@@ -342,3 +342,23 @@ fn an_inline_box_in_a_cell_stands_below_its_text() {
     // Its lines as far apart as layout sets them, to meet the shape.
     assert!(slide.contains("<a:spcPts"), "{slide}");
 }
+
+#[test]
+fn a_hanging_marker_in_a_cell_is_indented_once() {
+    let mut world = world(
+        "grid { pptx-grid: shapes; }\n\
+         step { numbering: \"1.\"; marker-position: hanging 20pt; }",
+        "",
+    );
+    let text = "#element step() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+                #slide[\n  == Grids\n\n  #grid[\n    #cell[#step[Weigh it.]]\n  ]\n]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (slides, ..) = build(&world);
+    let slide = &slides[0];
+    // The gutter on the paragraph, the cell's padding alone on its box.
+    assert!(
+        slide.contains("marL=\"254000\" indent=\"-254000\""),
+        "{slide}"
+    );
+    assert!(slide.contains("lIns=\"127000\""), "{slide}");
+}

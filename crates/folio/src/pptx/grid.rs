@@ -576,7 +576,7 @@ impl<'a> Cx<'a> {
                 lined,
                 listed: {
                     let mut listed = HashSet::new();
-                    in_lists(cell, false, &mut listed);
+                    in_lists(self.props, cell, false, &mut listed);
                     listed
                 },
                 elsewhere: inside
@@ -679,19 +679,21 @@ fn alignment(props: &Properties, style: &ComputedStyle) -> Option<folio_ooxml::d
     }
 }
 
-/// Collects the blocks in a block that are, or stand in, list items.
-fn in_lists(block: &TextBlock, listed: bool, out: &mut HashSet<Location>) {
+/// Collects the blocks in a block that are, or stand in, list items or
+/// elements whose markers hang (SPEC §4.5): their paragraphs' own indents
+/// set them in.
+fn in_lists(props: &Properties, block: &TextBlock, listed: bool, out: &mut HashSet<Location>) {
     let item = matches!(
         block.element.name.as_str(),
         "list-item" | "enum-item" | "term-item"
-    );
+    ) || folio_core::layout::hanging(&block.style, props).is_some();
     let listed = listed || item;
     if listed {
         out.insert(block.location);
     }
     for child in &block.children {
         if let TextFlow::Block(child) = child {
-            in_lists(child, listed, out);
+            in_lists(props, child, listed, out);
         }
     }
 }

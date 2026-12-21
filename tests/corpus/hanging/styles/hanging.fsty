@@ -1,0 +1,14 @@
+page { page-size: A5; margin-inner: 18mm; margin-outer: 18mm; margin-top: 18mm; margin-bottom: 18mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; }
+
+// The gutters are the lists' indent: the lists themselves add none.
+list, enum { padding-start: 0; }
+enum-item { marker-position: hanging 18pt; }
+list-item { marker-position: hanging; }
+heading[level=1] { numbering: "1"; marker-position: hanging 24pt; }
+
+// Worked steps hang their numbers in a gutter of 8mm.
+step { numbering: "1."; marker-position: hanging 8mm; space-before: 0.3em; }
+
+// A marker wider than its gutter pushes its first line only.
+.narrow enum-item { marker-position: hanging 4pt; }
