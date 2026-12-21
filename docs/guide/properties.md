@@ -151,7 +151,7 @@ Applies to blocks, floats and margin notes; `column-tracks`, `row-tracks`, `row-
 | `note-max-raise` | `auto` (as far as the top of the margin column), or a length: how far above its anchor line a margin note may move to make room for the notes after it | `auto` | no | yes |
 | `note-min-width` | A length: the narrowest margin column a margin note is set in; in a narrower one, or on a page without one, the note is an error | `20mm` | no | yes |
 | `bleed` | `none`, or `body` and a length: how far a margin figure anchored at the start of a paragraph reaches into the body, standing level with the paragraph's top; the text beside it wraps around it, `wrap-gap` from it | `none` | no | yes |
-| `float-area` | `container` or `page`: where a float inside a layout container, such as a column set, goes: the top or foot of its own column, at the column's width, or the top or foot of the page's body, at its width; a container without float areas of its own uses the page's | `container` | no | yes |
+| `float-area` | `container` or `page`: where a float inside a layout container, such as a column set, goes: the top or foot of its own column, at the column's width, or the top or foot of the page's body, at its width; a container without float areas of its own uses the page's. An element set `here`, as figures are unless a stylesheet says otherwise, does not float | `container` | no | yes |
 | `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
 | `wrap-sides` | `auto` (text takes the wider side of a `wrap` float) or `both` | `auto` | no | `both` warns |
 | `wrap-gap` | A length: the distance between a `wrap` float and the text beside it | `6pt` | no | yes |
@@ -295,7 +295,7 @@ With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
 | `multicol.column-gap` | The space between two columns: `normal` (1em) or a length | `normal` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
-| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set, such as a heading: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes; a figure takes `float-area: page` instead, and `column-span` on one is warned of |
+| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set, such as a heading: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes; a figure takes `placement: auto` and `float-area: page` instead, and `column-span` on one is warned of |
 | `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
 | `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |
 

@@ -1212,7 +1212,7 @@ fn a_figure_with_column_span_is_warned_toward_float_area_page() {
         found[0]
             .hints
             .iter()
-            .any(|h| h.contains("`float-area: page`")),
+            .any(|h| h.contains("`placement: auto` and `float-area: page`")),
         "{:?}",
         found[0]
     );
