@@ -523,6 +523,7 @@ mod tests {
             row = Row::new([Node::Frac(Arc::new(Frac {
                 num: row.clone(),
                 den: row,
+                linear: false,
                 span: Span::detached(),
             }))]);
         }
