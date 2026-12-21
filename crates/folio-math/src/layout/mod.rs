@@ -664,6 +664,16 @@ impl Ctx {
             Node::Differential(span) => {
                 out.extend(self.glyph("d", *span, class, style).map(Into::into));
             }
+            // A linear fraction is its parts on the line with a solidus
+            // between them, each an ordinary atom (D-1647-1).
+            Node::Frac(frac) if frac.linear => {
+                out.push(self.layout_row(&frac.num, style, MathClass::Normal));
+                out.extend(
+                    self.glyph("/", frac.span, MathClass::Normal, style)
+                        .map(Into::into),
+                );
+                out.push(self.layout_row(&frac.den, style, MathClass::Normal));
+            }
             Node::Frac(frac) => fraction::layout_frac(self, frac, style, out),
             Node::Binom(binom) => fraction::layout_binom(self, binom, style, out),
             Node::Boxed(boxed) => enclose::layout_boxed(self, boxed, style, out),

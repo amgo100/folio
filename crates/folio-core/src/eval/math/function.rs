@@ -478,41 +478,55 @@ impl Vm<'_> {
         span: Span,
     ) -> EvalResult<math::Node> {
         let body = self.lower_row(&output.nodes, rows, span)?;
-        let speech = output.speech.map(|pieces| {
-            pieces
-                .iter()
-                .map(|piece| match piece {
-                    SpeechPiece::Words { english, polish } => math::CallSpeech::Words {
-                        english: english.clone(),
-                        polish: polish.clone(),
-                    },
-                    SpeechPiece::Number(literal) => math::CallSpeech::Number(literal.clone()),
-                    SpeechPiece::Arg(name) => math::CallSpeech::Arg(name.as_str().into()),
-                    _ => math::CallSpeech::Words {
-                        english: EcoString::new(),
-                        polish: None,
-                    },
-                })
-                .collect::<EcoVec<_>>()
-        });
-        let plain = output.plain.map(|pieces| {
-            pieces
-                .iter()
-                .filter_map(|piece| match piece {
-                    TextPiece::Text(text) => Some(math::CallPlain::Text(text.clone())),
-                    TextPiece::Number(digits) => Some(math::CallPlain::Number(digits.clone())),
-                    TextPiece::Raised(text) => Some(math::CallPlain::Raised(text.clone())),
-                    _ => None,
-                })
-                .collect::<EcoVec<_>>()
-        });
+        let mut forms = EcoVec::new();
+        if !output.forms.is_empty() {
+            let namespace = function.split_once('.').map(|(ns, _)| ns);
+            for form in &output.forms {
+                let property = eco_format!("{}.{}", namespace.unwrap_or_default(), form.property);
+                if !self.declares_keyword(&property, &form.value) {
+                    return Err(EvalError::new(
+                        span,
+                        eco_format!(
+                            "`{function}` answered a form for `{property}: {}`, which its \
+                             component does not declare as a keyword property",
+                            form.value
+                        ),
+                    )
+                    .with_code(CODE)
+                    .into());
+                }
+                forms.push(math::CallForm {
+                    property,
+                    value: form.value.as_str().into(),
+                    body: self.lower_row(&form.output.nodes, rows, span)?,
+                    speech: lower_speech(form.output.speech.as_ref()),
+                    plain: lower_plain(form.output.plain.as_ref()),
+                });
+            }
+        }
         Ok(math::Node::Call(Arc::new(math::MathCall {
             function,
             body,
-            speech,
-            plain,
+            speech: lower_speech(output.speech.as_ref()),
+            plain: lower_plain(output.plain.as_ref()),
+            forms,
             span,
         })))
+    }
+
+    /// Whether a component in use declares `property` (qualified) as a
+    /// keyword property that takes `value`.
+    fn declares_keyword(&self, property: &str, value: &Name) -> bool {
+        let Some((namespace, name)) = property.split_once('.') else {
+            return false;
+        };
+        let Some(host) = component_host(self.db, self.project).as_ref() else {
+            return false;
+        };
+        host.components()
+            .filter(|c| c.manifest.namespace().as_str() == namespace)
+            .filter_map(|c| c.property(name))
+            .any(|decl| matches!(&decl.ty, folio_component::PropertyType::Keyword(values) if values.contains(value)))
     }
 
     fn lower_row(&mut self, nodes: &[MathNode], rows: &MathRows, span: Span) -> EvalResult<Row> {
@@ -583,6 +597,13 @@ impl Vm<'_> {
             MathNode::Frac { num, den } => math::Node::Frac(Arc::new(math::Frac {
                 num: self.lower_row(num, rows, span)?,
                 den: self.lower_row(den, rows, span)?,
+                linear: false,
+                span,
+            })),
+            MathNode::Slash { num, den } => math::Node::Frac(Arc::new(math::Frac {
+                num: self.lower_row(num, rows, span)?,
+                den: self.lower_row(den, rows, span)?,
+                linear: true,
                 span,
             })),
             MathNode::Attach {
@@ -689,4 +710,40 @@ fn math_variant(alphabet: MathAlphabet) -> math::MathVariant {
         MathAlphabet::Monospace => math::MathVariant::Monospace,
         _ => math::MathVariant::Upright,
     }
+}
+
+/// What speech says for a call, as the maths tree keeps it.
+fn lower_speech(pieces: Option<&EcoVec<SpeechPiece>>) -> Option<EcoVec<math::CallSpeech>> {
+    pieces.map(|pieces| {
+        pieces
+            .iter()
+            .map(|piece| match piece {
+                SpeechPiece::Words { english, polish } => math::CallSpeech::Words {
+                    english: english.clone(),
+                    polish: polish.clone(),
+                },
+                SpeechPiece::Number(literal) => math::CallSpeech::Number(literal.clone()),
+                SpeechPiece::Arg(name) => math::CallSpeech::Arg(name.as_str().into()),
+                _ => math::CallSpeech::Words {
+                    english: EcoString::new(),
+                    polish: None,
+                },
+            })
+            .collect()
+    })
+}
+
+/// A call as plain text, as the maths tree keeps it.
+fn lower_plain(pieces: Option<&EcoVec<TextPiece>>) -> Option<EcoVec<math::CallPlain>> {
+    pieces.map(|pieces| {
+        pieces
+            .iter()
+            .filter_map(|piece| match piece {
+                TextPiece::Text(text) => Some(math::CallPlain::Text(text.clone())),
+                TextPiece::Number(digits) => Some(math::CallPlain::Number(digits.clone())),
+                TextPiece::Raised(text) => Some(math::CallPlain::Raised(text.clone())),
+                _ => None,
+            })
+            .collect()
+    })
 }
