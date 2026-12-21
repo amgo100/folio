@@ -108,25 +108,16 @@ const MAX_LINE: u32 = 31_680;
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
+        // A run-in element is written with the paragraph it runs in to
+        // ([`super::run_in::write`]).
+        if block.run_in.is_some() {
+            self.run_ins.queue.push(block);
+            return;
+        }
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
-        // A run-in element is text of its line, whose box is an inline
-        // element's ([`super::run_in`]).
-        if block.run_in.is_some() {
-            self.run_ins.open = true;
-            for child in &block.children {
-                if let TextFlow::Paragraph(index) = child {
-                    self.indexed(*index);
-                }
-            }
-            self.run_ins.open = false;
-            super::numbering::leave(self, block);
-            self.enclosing.pop();
-            super::sections::leave(self, block, entered);
-            return;
-        }
         // A block with rounded corners, which Word's frames cannot draw
         // ([`super::rounded`]): drawn behind its text as a backdrop is.
         match super::rounded::rounding(self, block) {
@@ -159,17 +150,20 @@ impl<'a> Cx<'a> {
     fn indexed(&mut self, index: usize) {
         let (laid, _) = self.run_ins.laid(index);
         self.render.floats.next = Some(laid);
-        // The lines the two have together are the last part's.
-        self.paragraph_at = Some(laid).filter(|_| !self.run_ins.open);
+        self.paragraph_at = Some(laid);
         self.text(index);
         self.render.floats.next = None;
     }
 
-    /// Writes the paragraph of the text stage at `index`.
+    /// Writes the paragraph of the text stage at `index`, after the
+    /// elements that run in to it.
     pub(super) fn text(&mut self, index: usize) {
+        super::run_in::write(self, index);
         self.run_ins.continues = self.run_ins.laid(index).1 > 0;
         self.paragraph(&self.collected.paragraphs[index]);
         self.run_ins.continues = false;
+        // Those whose paragraph is not written stand on their own.
+        self.run_ins.pending.clear();
     }
 
     /// Whether the block written now stands in a block kept together
@@ -759,7 +753,7 @@ impl<'a> Cx<'a> {
 
     /// Writes a paragraph of the text stage, then the footnotes anchored
     /// in it.
-    fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
+    pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
         let at = self.paragraph_at.take();
         let (noted, mask) = self.style_of(paragraph);
         let mut format = ParagraphFormat::default();
@@ -849,12 +843,7 @@ impl<'a> Cx<'a> {
                     provenance,
                 );
             }
-            if self.run_ins.open {
-                let element = self.enclosing.last().map(|b| b.element.to_string());
-                self.run_ins
-                    .heads
-                    .insert(self.drafts.len(), element.unwrap_or_default());
-            }
+            super::run_in::written(self);
             self.drafts.push(Draft {
                 style,
                 format,
@@ -862,11 +851,8 @@ impl<'a> Cx<'a> {
             });
         }
         // Nothing stands between a run-in element and its paragraph.
-        self.run_ins.waiting.push(paragraph);
-        if !self.run_ins.open {
-            for paragraph in std::mem::take(&mut self.run_ins.waiting) {
-                super::notes::after_paragraph(self, paragraph);
-            }
+        for paragraph in super::run_in::notes(self, paragraph) {
+            super::notes::after_paragraph(self, paragraph);
         }
     }
 
@@ -1277,7 +1263,11 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        trim(&mut items, self.run_ins.continues);
+        // The separator of a run-in element starts what goes on after it,
+        // and may be all there is.
+        if !self.run_ins.separates() {
+            trim(&mut items, self.run_ins.continues);
+        }
         items
     }
 
@@ -1808,7 +1798,9 @@ fn trim(items: &mut Vec<Item>, continues: bool) {
         )
     };
     if items.iter().all(|i| blank(i) || mark(i)) {
-        items.clear();
+        if !continues {
+            items.clear();
+        }
         return;
     }
     if !continues {
@@ -2063,7 +2055,7 @@ pub(super) fn finish(
     // whole by its rows and would move a long one to a page of its own.
     let mut kept: Option<(usize, bool)> = None;
     // The run-in elements before the draft, whose lines it goes on.
-    let mut heads: Vec<super::run_in::Head> = Vec::new();
+    let mut heads: Vec<(usize, super::run_in::Head, ParagraphFormat)> = Vec::new();
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -2367,31 +2359,17 @@ pub(super) fn finish(
             // lines are the paragraph's it runs in to.
             let own = made.own_paragraph(&draft_style);
             let running = cx.run_ins.heads.remove(&index);
-            let page = first.format.page_break_before;
-            if let Some(head) = heads.first().filter(|_| running.is_none())
-                && let Some(starting) = paragraph_of(&blocks, head.draft)
-            {
-                super::run_in::before(&mut first, own, &starting.format, &head.own);
-                if made.starts_page(&head.style) || starting.format.page_break_before == Some(true)
-                {
-                    first.format.page_break_before = Some(true);
-                }
+            if running.is_none() && !heads.is_empty() {
+                super::run_in::above(&mut first, own, &heads, &mut blocks);
             }
             if gridded && running.is_none() {
                 padder.pad(&grid, index, &mut first, own, space_height);
             }
-            if let Some(element) = running {
-                heads.push(super::run_in::Head {
-                    draft: index,
-                    style: draft_style.clone(),
-                    element,
-                    own: own.cloned().unwrap_or_default(),
-                });
+            if let Some(head) = running {
+                heads.push((index, head, own.cloned().unwrap_or_default()));
             } else if !heads.is_empty() {
-                first.format.page_break_before = page;
-                for head in heads.drain(..) {
-                    super::run_in::join(cx, &mut blocks, &head, &first.format, own);
-                }
+                super::run_in::join(cx, &mut blocks, &heads, &mut first.format, own);
+                heads.clear();
             }
             match (split, body.first_mut()) {
                 (Some(_), Some(Block::Paragraph(piece))) => {
@@ -2441,14 +2419,6 @@ pub(super) fn finish(
         made.styles,
         table_styles,
     )
-}
-
-/// The paragraph the draft at `index` made.
-fn paragraph_of(blocks: &[(Option<usize>, Vec<Block>)], index: usize) -> Option<&Paragraph> {
-    match blocks.get(index)?.1.first()? {
-        Block::Paragraph(paragraph) => Some(paragraph),
-        _ => None,
-    }
 }
 
 /// Keeps the text before each answer space of the body with it (#1072):
@@ -2507,6 +2477,13 @@ fn keep_with_answers(
         };
         if let Some(Block::Paragraph(paragraph)) = blocks[draft].1.last_mut() {
             paragraph.format.keep_next = Some(true);
+        }
+        // And the elements that run in to it.
+        for (_, written) in blocks[..draft].iter_mut().rev() {
+            match written.last_mut() {
+                Some(Block::Paragraph(p)) if p.run_in => p.format.keep_next = Some(true),
+                _ => break,
+            }
         }
         cx.direct.push(folio_ooxml::docx::Direct {
             property: "keep-with-next".to_owned(),

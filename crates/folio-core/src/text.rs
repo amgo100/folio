@@ -61,7 +61,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, BODY, ElementKind, Location, Name, QualifiedName, Target, Value};
+use folio_component::{
+    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Target, Value,
+};
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
@@ -2251,6 +2253,16 @@ impl Collector<'_> {
             crate::layout::BreakBefore::Named(_)
         ) {
             return Some("only a block starts the pages of a named master");
+        }
+        // What its component writes for Word or PowerPoint itself, or a
+        // picture of it, stands in the element's place.
+        if let Some(mappings) = crate::mapping::target_mappings(self.db, self.build)
+            && let Some(Mapping::Component | Mapping::Picture | Mapping::Placeholder) =
+                mappings.get(&element.location)
+        {
+            return Some(
+                "its component writes it for this target itself, or it is a picture there",
+            );
         }
         // A slide's title goes to the title's place, not to a paragraph
         // (SPEC §11.3).

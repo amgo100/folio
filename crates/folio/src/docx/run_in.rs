@@ -16,6 +16,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use folio_component::Location;
 use folio_core::text::{
     Collected, CollectedParagraph, SegmentStyle, TextAnchor, TextBlock, TextBox, TextFlow,
     TextObject, TextSource,
@@ -32,16 +33,34 @@ pub(super) struct State<'a> {
     /// The paragraph of the text stage each paragraph [`split`] made or cut
     /// is a part of, and where in its text it starts.
     parts: HashMap<usize, (usize, usize)>,
-    /// Whether the paragraph written now is a run-in element's.
-    pub(super) open: bool,
+    /// The run-in elements whose paragraph is not written yet.
+    pub(super) queue: Vec<&'a TextBlock>,
+    /// What runs in to a paragraph is written now: its element, for the
+    /// export report.
+    open: Option<String>,
+    /// [`Head::above`] of what is written now.
+    above: Option<u32>,
     /// Whether the paragraph written now goes on after a run-in element.
     pub(super) continues: bool,
-    /// The drafts of run-in elements, each before the draft it runs in to,
-    /// with their elements' names.
-    pub(super) heads: HashMap<usize, String>,
+    /// The drafts that run in to the paragraph written next.
+    pub(super) pending: Vec<(usize, Head)>,
+    /// The drafts that run in to the draft after them, once the paragraph
+    /// at the end of their line is written.
+    pub(super) heads: HashMap<usize, Head>,
     /// The elements' paragraphs whose notes wait for the paragraph they run
     /// in to, so that none stands between the two.
-    pub(super) waiting: Vec<&'a CollectedParagraph>,
+    waiting: Vec<&'a CollectedParagraph>,
+}
+
+/// A draft that runs in to the next.
+#[derive(Debug, Clone)]
+pub(super) struct Head {
+    /// The name of its element, for the export report.
+    element: String,
+    /// The greatest space before of what stands on its line, in twentieths
+    /// of a point, or `None` where the line starts a table's cell, at whose
+    /// edge Folio sets none.
+    above: Option<u32>,
 }
 
 impl State<'_> {
@@ -53,10 +72,113 @@ impl State<'_> {
         }
     }
 
+    /// Whether the paragraph written now is the separator between two run-in
+    /// elements.
+    pub(super) fn separates(&self) -> bool {
+        self.continues && self.open.is_some()
+    }
+
     /// Where paragraph `index` stands in the text layout sets: the
     /// paragraph of the text stage, and the byte of its text it starts at.
     pub(super) fn laid(&self, index: usize) -> (usize, usize) {
         self.parts.get(&index).copied().unwrap_or((index, 0))
+    }
+}
+
+/// Writes the elements that run in to the paragraph at `index`, which is
+/// written next, in the blocks around it: so what those blocks and its own
+/// give their first paragraph (a page break, a section, the edge of a
+/// table's cell) is the first element's, which starts the line.
+pub(super) fn write(cx: &mut Cx<'_>, index: usize) {
+    let (laid, _) = cx.run_ins.laid(index);
+    let runs = |b: &&TextBlock| b.run_in.as_ref().is_some_and(|r| r.paragraph == laid);
+    let mut blocks = std::mem::take(&mut cx.run_ins.queue);
+    blocks.retain(runs);
+    if blocks.is_empty() {
+        return;
+    }
+    let edge = cx.cell.2 != super::styles::CellEdges::Kept
+        && cx.render.cells.last() == Some(&cx.drafts.len());
+    let around = cx.enclosing.last().copied();
+    let above = blocks
+        .iter()
+        .copied()
+        .chain(around)
+        .filter_map(|b| super::styles::paragraph_format(cx.props, &b.style).space_before)
+        .max();
+    let above = above.filter(|_| !edge);
+    for block in &blocks {
+        super::sections::starts_line(cx, block);
+    }
+    for block in blocks {
+        cx.run_ins.open = Some(block.element.to_string());
+        let children = block.children.iter().filter_map(|child| match child {
+            TextFlow::Paragraph(index) => Some(*index),
+            TextFlow::Block(_) => None,
+        });
+        let children: Vec<usize> = children.collect();
+        let Some((&own, between)) = children.split_last() else {
+            continue;
+        };
+        for &index in between {
+            part_at(cx, index, above, true);
+        }
+        let from = cx.drafts.len();
+        cx.enclosing.push(block);
+        super::numbering::enter(cx, block);
+        part_at(cx, own, above, false);
+        super::numbering::leave(cx, block);
+        cx.enclosing.pop();
+        super::sections::leave(cx, block, super::sections::Entered::at(from));
+    }
+    cx.run_ins.open = None;
+}
+
+/// Writes one paragraph that runs in to the next, which `continues` the
+/// line as the separator between two elements does.
+fn part_at(cx: &mut Cx<'_>, index: usize, above: Option<u32>, continues: bool) {
+    let paragraph = &cx.collected.paragraphs[index];
+    let (next, at) = (cx.render.floats.next, cx.paragraph_at.take());
+    cx.run_ins.continues = continues;
+    cx.run_ins.above = above;
+    cx.paragraph(paragraph);
+    cx.run_ins.continues = false;
+    cx.render.floats.next = next;
+    cx.paragraph_at = at;
+}
+
+/// Notes that the draft pushed next is written: it runs in to the one after
+/// it, or it ends the line of those that ran in to it.
+pub(super) fn written(cx: &mut Cx<'_>) {
+    let State {
+        open,
+        above,
+        pending,
+        heads,
+        ..
+    } = &mut cx.run_ins;
+    match open {
+        Some(element) => pending.push((
+            cx.drafts.len(),
+            Head {
+                element: element.clone(),
+                above: *above,
+            },
+        )),
+        None => heads.extend(pending.drain(..)),
+    }
+}
+
+/// Keeps `paragraph`'s notes until its line is written, and gives those of
+/// the whole line at its end.
+pub(super) fn notes<'a>(
+    cx: &mut Cx<'a>,
+    paragraph: &'a CollectedParagraph,
+) -> Vec<&'a CollectedParagraph> {
+    cx.run_ins.waiting.push(paragraph);
+    match cx.run_ins.open {
+        Some(_) => Vec::new(),
+        None => std::mem::take(&mut cx.run_ins.waiting),
     }
 }
 
@@ -70,14 +192,24 @@ pub(super) fn split(collected: &Collected) -> Option<(Collected, HashMap<usize, 
     }
     let mut out = collected.clone();
     let mut parts = HashMap::new();
-    let mut heads: HashMap<_, usize> = HashMap::new();
+    let mut heads = HashMap::new();
     for (index, paragraph) in collected.paragraphs.iter().enumerate() {
+        // Where the part written next starts: the first with the markers
+        // before the elements, the last with the last one's separator.
         let mut from = 0;
-        for run_in in &paragraph.run_ins {
-            let at = out.paragraphs.len();
-            out.paragraphs.push(part(paragraph, from..run_in.separator));
-            parts.insert(at, (index, from));
-            heads.insert(run_in.location, at);
+        for (i, run_in) in paragraph.run_ins.iter().enumerate() {
+            let mut add = |range: Range<usize>| {
+                let at = out.paragraphs.len();
+                parts.insert(at, (index, range.start));
+                out.paragraphs.push(part(paragraph, range));
+                at
+            };
+            // The separator between two elements is neither's.
+            let between =
+                (i > 0 && from < run_in.range.start).then(|| add(from..run_in.range.start));
+            let start = if i == 0 { 0 } else { run_in.range.start };
+            let head = add(start..run_in.separator);
+            heads.insert(run_in.location, (between, head));
             from = run_in.separator;
         }
         if from > 0 {
@@ -94,20 +226,21 @@ pub(super) fn split(collected: &Collected) -> Option<(Collected, HashMap<usize, 
 }
 
 /// Puts each run-in element's paragraph in its block below `block`, in the
-/// element's style.
+/// element's style, after the separator before it, if one stands there.
 fn give(
     block: &mut TextBlock,
-    heads: &HashMap<folio_component::Location, usize>,
+    heads: &HashMap<Location, (Option<usize>, usize)>,
     paragraphs: &mut ecow::EcoVec<CollectedParagraph>,
 ) {
     if block.run_in.is_some()
-        && let Some(&at) = heads.get(&block.location)
+        && let Some(&(between, at)) = heads.get(&block.location)
     {
         let paragraph = &mut paragraphs.make_mut()[at];
         paragraph.style = block.style.clone();
         paragraph.span = block.span;
         paragraph.location = block.location;
-        block.children.push(TextFlow::Paragraph(at));
+        let written = between.into_iter().chain([at]);
+        block.children.extend(written.map(TextFlow::Paragraph));
         return;
     }
     if !holds(block) {
@@ -215,19 +348,6 @@ fn part(whole: &CollectedParagraph, range: Range<usize>) -> CollectedParagraph {
     }
 }
 
-/// A run-in element's paragraph waiting for the one it runs in to.
-#[derive(Debug)]
-pub(super) struct Head {
-    /// The draft it was made from.
-    pub(super) draft: usize,
-    /// The style id of that draft.
-    pub(super) style: String,
-    /// The name of its element, for the export report.
-    pub(super) element: String,
-    /// What its style gives it.
-    pub(super) own: ParagraphFormat,
-}
-
 /// What a paragraph's own formatting, else its style's, says.
 fn value<T>(
     paragraph: &ParagraphFormat,
@@ -237,76 +357,121 @@ fn value<T>(
     field(paragraph).or_else(|| own.and_then(field))
 }
 
-/// Gives the paragraph `next`, whose style gives it `own`, what stands
-/// above and before the line it shares with `first`, the first paragraph
-/// that runs in to it: the greater space before, as Folio collapses them,
-/// and the indents, where the markers of a list item are.
-pub(super) fn before(
-    next: &mut Paragraph,
-    own: Option<&ParagraphFormat>,
-    first: &ParagraphFormat,
-    first_own: &ParagraphFormat,
-) {
-    let above = |f: &ParagraphFormat, own| value(f, own, |f| f.space_before).unwrap_or(0);
-    let space = above(first, Some(first_own)).max(above(&next.format, own));
-    if above(&next.format, own) != space {
-        next.format.space_before = Some(space);
-    }
-    if first.indent_start.is_some() {
-        next.format.indent_start = first.indent_start;
-        next.format.hanging = first.hanging;
+/// The paragraph the draft at `index` made.
+fn made(blocks: &mut [(Option<usize>, Vec<Block>)], index: usize) -> Option<&mut Paragraph> {
+    match blocks.get_mut(index)?.1.first_mut()? {
+        Block::Paragraph(paragraph) => Some(paragraph),
+        _ => None,
     }
 }
 
-/// Hides the mark of the paragraph `head` made among `blocks`, and gives it
-/// the paragraph formatting of `next`, whose style gives it `next_own`, as
-/// far as it differs: the two are one paragraph on the page. The export
-/// report lists what it changes.
+/// Gives the paragraph `next`, whose style gives it `own`, what stands
+/// above and before the line that `heads`, each with its style's
+/// formatting, start: the greatest space before, as Folio collapses them,
+/// their page break and the indents, where the markers of a list item are.
+/// [`join`] leaves the page break to the first of them.
+pub(super) fn above(
+    next: &mut Paragraph,
+    own: Option<&ParagraphFormat>,
+    heads: &[(usize, Head, ParagraphFormat)],
+    blocks: &mut [(Option<usize>, Vec<Block>)],
+) {
+    let breaks = |f: &ParagraphFormat, own| value(f, own, |f| f.page_break_before) == Some(true);
+    let mut page = breaks(&next.format, own);
+    for (draft, _, own) in heads {
+        page |= made(blocks, *draft).is_some_and(|p| breaks(&p.format, Some(own)));
+    }
+    if page {
+        next.format.page_break_before = Some(true);
+    }
+    let Some((draft, head, head_own)) = heads.first() else {
+        return;
+    };
+    let Some(first) = made(blocks, *draft) else {
+        return;
+    };
+    let space = value(&first.format, Some(head_own), |f| f.space_before).unwrap_or(0);
+    let space = space.max(head.above.unwrap_or(0));
+    if value(&next.format, own, |f| f.space_before).unwrap_or(0) != space {
+        next.format.space_before = Some(space);
+    }
+    if first.format.indent_start.is_some() {
+        next.format.indent_start = first.format.indent_start;
+        next.format.hanging = first.format.hanging;
+    }
+}
+
+/// Hides the mark of each of `heads` and gives it the paragraph formatting
+/// of `next`, the paragraph that ends their line, whose style gives it
+/// `next_own`, as far as it differs: they are one paragraph on the page.
+/// Its page break stays on the first alone. The export report lists what
+/// changes.
 pub(super) fn join(
     cx: &mut Cx<'_>,
     blocks: &mut [(Option<usize>, Vec<Block>)],
-    head: &Head,
-    next: &ParagraphFormat,
+    heads: &[(usize, Head, ParagraphFormat)],
+    next: &mut ParagraphFormat,
     next_own: Option<&ParagraphFormat>,
 ) {
-    let Some(Block::Paragraph(paragraph)) =
-        blocks.get_mut(head.draft).and_then(|(_, b)| b.first_mut())
-    else {
-        return;
-    };
-    paragraph.run_in = true;
-    let mut changed = ParagraphFormat::default();
-    macro_rules! same {
-        ($field:ident, $default:expr) => {
-            let want = value(next, next_own, |f| f.$field).unwrap_or($default);
-            if value(&paragraph.format, Some(&head.own), |f| f.$field).unwrap_or($default) != want {
-                paragraph.format.$field = Some(want);
-                changed.$field = Some(want);
-            }
+    let page = value(next, next_own, |f| f.page_break_before) == Some(true);
+    for (i, (draft, head, own)) in heads.iter().enumerate() {
+        let Some(paragraph) = made(blocks, *draft) else {
+            continue;
         };
-    }
-    same!(space_before, 0);
-    same!(space_after, 0);
-    same!(keep_next, false);
-    same!(keep_lines, false);
-    same!(align, Align::Start);
-    if let Some(line) = value(next, next_own, |f| f.line_exact) {
-        paragraph.format.line_exact = Some(line);
-    }
-    let at = paragraph.content.iter().find_map(|inline| match inline {
-        Inline::Run(run) => Some(run.provenance),
-        _ => None,
-    });
-    let Some(at) = at else {
-        return;
-    };
-    let element = head.element.clone();
-    for property in changed.properties() {
-        cx.direct.push(folio_ooxml::docx::Direct {
-            property: property.to_owned(),
-            element: element.clone(),
-            reason: DirectReason::NoStyleEquivalent,
-            at,
+        paragraph.run_in = true;
+        let mut changed = ParagraphFormat::default();
+        let format = &mut paragraph.format;
+        let mut set = |field: fn(&mut ParagraphFormat)| field(&mut changed);
+        macro_rules! same {
+            ($field:ident, $want:expr, $default:expr) => {
+                let want = $want;
+                if value(format, Some(own), |f| f.$field).unwrap_or($default) != want {
+                    format.$field = Some(want);
+                    set(|f| f.$field = Some($default));
+                }
+            };
+            ($field:ident, $default:expr) => {
+                same!(
+                    $field,
+                    value(next, next_own, |f| f.$field).unwrap_or($default),
+                    $default
+                );
+            };
+        }
+        same!(page_break_before, page && i == 0, false);
+        same!(space_before, 0);
+        same!(space_after, 0);
+        same!(keep_next, false);
+        same!(keep_lines, false);
+        same!(align, Align::Start);
+        same!(hyphenate, true);
+        same!(line_at_least, 0);
+        if let Some(line) = value(next, next_own, |f| f.line_exact) {
+            format.line_exact = Some(line);
+        }
+        if i > 0 && next.indent_start.is_some() && format.numbering.is_none() {
+            format.indent_start = next.indent_start;
+            format.hanging = next.hanging;
+        }
+        let at = paragraph.content.iter().find_map(|inline| match inline {
+            Inline::Run(run) => Some(run.provenance),
+            _ => None,
         });
+        let Some(at) = at else {
+            continue;
+        };
+        for property in changed.properties() {
+            cx.direct.push(folio_ooxml::docx::Direct {
+                property: property.to_owned(),
+                element: head.element.clone(),
+                reason: DirectReason::NoStyleEquivalent,
+                at,
+            });
+        }
+    }
+    if page {
+        next.page_break_before = next_own
+            .is_some_and(|o| o.page_break_before == Some(true))
+            .then_some(false);
     }
 }

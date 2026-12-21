@@ -262,6 +262,19 @@ pub(super) struct Entered {
     set: bool,
 }
 
+impl Entered {
+    /// Of a run-in element, whose text starts at the draft `from`: it sets
+    /// its marks when it ends, and its line starts any section
+    /// ([`starts_line`]).
+    pub(super) fn at(from: usize) -> Self {
+        Self {
+            named: false,
+            from,
+            set: false,
+        }
+    }
+}
+
 /// Notes a block that starts: the master it asks for, a page it starts
 /// on, and where its drafts begin.
 pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
@@ -297,6 +310,25 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
         });
     }
     Entered { named, from, set }
+}
+
+/// Notes the section a run-in element starts (`break-before: odd-page` or
+/// `even-page`) at the draft written next, the first of its line.
+pub(super) fn starts_line(cx: &mut Cx<'_>, block: &TextBlock) {
+    let start = match block
+        .style
+        .value(cx.props, cx.props.builtin("break-before"))
+    {
+        Some(Value::Keyword(k)) if k.as_str() == "odd-page" => SectionStart::OddPage,
+        Some(Value::Keyword(k)) if k.as_str() == "even-page" => SectionStart::EvenPage,
+        _ => return,
+    };
+    cx.sections.changes.push(Change {
+        from: cx.drafts.len(),
+        master: cx.sections.stack.last().cloned(),
+        start: Some(start),
+        set: cx.sections.sets.last().map(|(c, _)| *c),
+    });
 }
 
 /// Opens the column set of a block whose `columns` asks for two or more,

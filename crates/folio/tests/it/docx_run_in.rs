@@ -17,23 +17,45 @@ fn world(styles: &str, text: &str) -> World {
     let mut world = World::new(manifest).unwrap();
     let sheet = format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{styles}");
     world.set_source("styles/main.fsty", &sheet).unwrap();
-    let text = format!("#element idea() {{\n  kind: block\n  body: inline\n}}\n\n{text}");
+    let text =
+        format!("#element idea() {{\n  kind: block\n  body: inline\n  counter: auto\n}}\n\n{text}");
     world.set_source("main.fol", &text).unwrap();
     world
 }
 
 /// The document's XML and the build's diagnostics.
 fn compile(world: &World) -> (String, Vec<String>) {
+    let (document, _, messages) = parts(world);
+    (document, messages)
+}
+
+/// The document's and the styles' XML, and the build's diagnostics.
+fn parts(world: &World) -> (String, String, Vec<String>) {
     let variant = Name::new("notes").unwrap();
     let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
     let messages = compiled.diagnostics.iter().map(|d| d.message.to_string());
     let messages = messages.collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut document = String::new();
-    let mut file = archive.by_name("word/document.xml").unwrap();
-    file.read_to_string(&mut document).unwrap();
-    (document, messages)
+    let mut read = |name: &str| {
+        let mut data = String::new();
+        let mut file = archive.by_name(name).unwrap();
+        file.read_to_string(&mut data).unwrap();
+        data
+    };
+    (read("word/document.xml"), read("word/styles.xml"), messages)
+}
+
+/// Whether a paragraph says `what`, itself or by its style.
+fn says(styles: &str, paragraph: &str, what: &str) -> bool {
+    let tag = what.split([' ', '/']).next().unwrap();
+    if paragraph.contains(tag) {
+        return paragraph.contains(what);
+    }
+    let id = paragraph.split_once("<w:pStyle w:val=\"");
+    let id = id.map_or("Normal", |(_, rest)| rest.split_once('"').unwrap().0);
+    let (_, style) = styles.split_once(&format!("w:styleId=\"{id}\"")).unwrap();
+    style.split("</w:style>").next().unwrap().contains(what)
 }
 
 /// The paragraphs of the document: whether each runs in to the next, its
@@ -106,7 +128,12 @@ fn several_run_in_to_one_paragraph() {
     let (document, _) = compile(&world(sheet, "= Head\n\n#idea[Idea]\n\nText.\n"));
     assert_eq!(
         texts(&document),
-        [is(true, "Head"), is(true, ". Idea"), is(false, ". Text.")]
+        [
+            is(true, "Head"),
+            is(true, ". "),
+            is(true, "Idea"),
+            is(false, ". Text.")
+        ]
     );
 }
 
@@ -211,4 +238,88 @@ fn a_float_after_it_is_anchored_with_it() {
     assert!(messages.is_empty(), "{messages:?}");
     assert!(document.contains("wp:anchor"), "{document}");
     assert_eq!(document.matches("specVanish").count(), 1);
+}
+
+#[test]
+fn a_page_break_of_any_of_them_is_the_lines() {
+    let breaks = |sheet: &str, text: &str| -> Vec<bool> {
+        let run_in = "heading, idea { display: run-in; }";
+        let world = world(&format!("{run_in} {sheet}"), text);
+        let (document, styles, _) = parts(&world);
+        let all = paragraphs(&document).into_iter();
+        all.map(|(_, _, p)| says(&styles, p, "<w:pageBreakBefore/>"))
+            .collect()
+    };
+    let text = "First.\n\n= Head\n\n#idea[Idea]\n\nText.\n";
+    let expected = [false, true, false, false, false];
+    assert_eq!(breaks("idea { break-before: page; }", text), expected);
+    let after = "idea + paragraph { break-before: page; }";
+    assert_eq!(breaks(after, text), expected);
+}
+
+#[test]
+fn a_section_starts_above_the_line() {
+    let sheet = "heading { display: run-in; } heading + paragraph { break-before: odd-page; }";
+    let (document, _) = compile(&world(sheet, "First.\n\n= Head\n\nText.\n"));
+    let all = paragraphs(&document);
+    assert!(all[0].2.contains("w:sectPr"), "{document}");
+    assert!(all[1].0 && !all[1].2.contains("w:sectPr"), "{document}");
+}
+
+#[test]
+fn the_space_above_is_the_greatest_of_the_line_and_none_at_a_cells_edge() {
+    let sheet = "heading, idea { display: run-in; } heading { space-before: 0pt; } \
+                 idea { space-before: 20pt; }";
+    let text = "First.\n\n= Head\n\n#idea[Idea]\n\nText.\n";
+    let (document, styles, _) = parts(&world(sheet, text));
+    for (_, _, p) in &paragraphs(&document)[1..5] {
+        let direct = p.contains(r#"w:before="400""#);
+        let own = !p.contains("w:before")
+            && says(&styles, &p.replace("w:spacing", ""), "w:before=\"400\"");
+        assert!(direct || own, "{p}");
+    }
+    let cell = "#grid(column-tracks: (1fr,))[\n  #cell[\n    = Head\n\n    Text.\n  ]\n]\n";
+    let sheet = "heading { display: run-in; space-before: 9pt; }";
+    let (document, _) = compile(&world(sheet, cell));
+    assert!(!document.contains(r#"w:before="180""#), "{document}");
+}
+
+#[test]
+fn a_paragraph_that_shows_nothing_ends_the_line() {
+    let (document, _) = compile(&world(RUN_IN, "= Head\n\n#emph[~]\n\nNext.\n"));
+    let texts = texts(&document);
+    assert_eq!(texts.last().unwrap(), &is(false, "Next."));
+    assert_eq!(texts[0].1, "Head");
+    assert_eq!(texts.len(), 3, "{texts:?}");
+}
+
+#[test]
+fn a_numbered_element_after_another_keeps_its_list_number() {
+    let sheet = "idea { display: run-in; numbering: \"1\"; run-in-separator: \". \"; }";
+    let (document, _) = compile(&world(sheet, "#idea[One]\n\n#idea[Two]\n\nText.\n"));
+    assert_eq!(
+        texts(&document),
+        [
+            is(true, "One"),
+            is(true, ". "),
+            is(true, "Two"),
+            is(false, ". Text.")
+        ]
+    );
+    let all = paragraphs(&document);
+    let numbered: Vec<bool> = all.iter().map(|p| p.2.contains("<w:numPr>")).collect();
+    assert_eq!(numbered, [true, false, true, false], "{document}");
+}
+
+#[test]
+fn a_line_kept_with_its_answer_space_is_kept_whole() {
+    let sheet = format!("{RUN_IN}idea {{ display: space; space-height: 2cm; }}");
+    let text = "= Head\n\nExplain why.\n\n#idea[Because.]\n";
+    let (document, _) = compile(&world(&sheet, text));
+    let all = paragraphs(&document);
+    assert!(all[1].2.contains("<w:keepNext/>"), "{document}");
+    assert!(
+        !all[0].2.contains(r#"<w:keepNext w:val="0"/>"#),
+        "{document}"
+    );
 }
