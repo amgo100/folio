@@ -127,6 +127,23 @@ fn a_document_without_furniture_is_one_section_without_parts() {
 }
 
 #[test]
+fn page_count_is_a_numpages_field() {
+    let world = world(
+        "page footer { content: \"Page \" page-number() \" of \" page-count(); }\n",
+        BODY,
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let found = sections(document);
+    let footer = referenced(&parts, found[0], "footerReference", "default");
+    assert!(footer.contains("> PAGE <"), "{footer}");
+    assert!(footer.contains("> NUMPAGES <"), "{footer}");
+    assert!(footer.contains(">1<"), "{footer}");
+    assert!(footer.contains("> of <"), "{footer}");
+}
+
+#[test]
 fn headers_and_footers_are_parts_with_page_fields() {
     let world = world(
         "page header { content: \"Waves\"; font-size: 8pt; align: end; }\n\
