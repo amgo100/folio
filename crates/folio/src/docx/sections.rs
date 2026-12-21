@@ -458,7 +458,11 @@ struct Plan {
 
 /// Makes the sections from what the walk recorded, with their headers and
 /// footers, and lists what Word cannot express.
-pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
+pub(super) fn make(
+    cx: &mut Cx<'_>,
+    styled: &Styled,
+    template: Option<&folio_ooxml::docx::dotx::DocxTemplate>,
+) -> Made {
     let props = &*styled.properties;
     let mut plans = plans(&cx.sections.changes);
     // A document that ends in columns ends with an empty continuous
@@ -579,9 +583,24 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
             }
         }
         furnished.push(drafts);
-        let mut frame = |on: bool, style, mirrored| match on {
-            true => super::frames::anchors(cx, style, mirrored),
-            false => Vec::new(),
+        // A frame is placed on Folio's page and written in a header of the
+        // document's own: a template that gives the page another size or
+        // margins, or the section its headers, leaves it out.
+        let kept = template.is_none_or(|template| {
+            let mut page = section.page;
+            template.set_page(&mut page);
+            page == section.page
+                && (drafts[..3].iter().any(Option::is_some) || !template.lends_headers())
+        });
+        let mut frame = |on: bool, style: &MasterStyle, mirrored| {
+            if !on || style.frame.is_none() {
+                return Vec::new();
+            }
+            if !kept {
+                super::frames::omit(cx, style);
+                return Vec::new();
+            }
+            super::frames::anchors(cx, style, mirrored)
         };
         frames.push([
             frame(true, right, false),

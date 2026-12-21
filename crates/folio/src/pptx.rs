@@ -1269,9 +1269,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // slide-number prompt, which the deck's fonts take too (#1075).
     // The graphics of the masters' frames (SPEC §7.1, D-1637-4), and the
     // faces their labels need.
-    let masters: Vec<Option<usize>> = std::iter::once(slides.master.as_ref())
-        .chain(others.iter().map(|(name, _)| Some(name)))
-        .map(|name| name.and_then(|name| sheet.named(name)))
+    let deck_master = sheet.deck_master(
+        styled
+            .root
+            .style
+            .value(props, props.builtin("slide-master")),
+    );
+    let masters: Vec<Option<usize>> = std::iter::once(deck_master)
+        .chain(others.iter().map(|(name, _)| sheet.named(name)))
         .collect();
     let frames = frames::frames(&mut cx, sheet, &masters, &layouts, scale, on_template);
     let mut frame_text = Vec::new();

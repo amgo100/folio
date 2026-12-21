@@ -933,18 +933,18 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
     (out, placed, report)
 }
 
-/// The template's page size and margins where the document does not set
-/// its own.
-fn page_setup(docx: &mut Docx, template: &DocxTemplate) {
-    let Some(theirs) = template.dotx.page else {
-        return;
-    };
-    let apply = |page: &mut PageSetup| {
-        if !template.page_size {
+impl DocxTemplate {
+    /// Gives a section's page the template's size and margins where the
+    /// document does not set its own.
+    pub fn set_page(&self, page: &mut PageSetup) {
+        let Some(theirs) = self.dotx.page else {
+            return;
+        };
+        if !self.page_size {
             page.width = theirs.width;
             page.height = theirs.height;
         }
-        if !template.margins {
+        if !self.margins {
             page.top = theirs.top;
             page.right = theirs.right;
             page.bottom = theirs.bottom;
@@ -952,10 +952,21 @@ fn page_setup(docx: &mut Docx, template: &DocxTemplate) {
             page.header = theirs.header;
             page.footer = theirs.footer;
         }
-    };
-    apply(&mut docx.page);
+    }
+
+    /// Whether a section without a header takes headers, or a title page's
+    /// footer, from the template, which it does not once it has one.
+    pub fn lends_headers(&self) -> bool {
+        !self.dotx.headers.is_empty() || (self.dotx.title_page && !self.dotx.footers.is_empty())
+    }
+}
+
+/// The template's page size and margins where the document does not set
+/// its own.
+fn page_setup(docx: &mut Docx, template: &DocxTemplate) {
+    template.set_page(&mut docx.page);
     for section in &mut docx.sections {
-        apply(&mut section.page);
+        template.set_page(&mut section.page);
     }
 }
 

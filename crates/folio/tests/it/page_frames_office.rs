@@ -130,6 +130,12 @@ fn word_has_a_header_for_each_frame_of_a_section() {
     );
     let parts_first = parts(&first, Target::Docx);
     assert!(part(&parts_first, "word/document.xml").contains("<w:titlePg/>"));
+    // A header that prints nothing takes a point of the page.
+    assert!(
+        part(&parts_first, "word/header1.xml").contains(
+            "<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/>"
+        )
+    );
     assert_eq!(framed(&parts_first, "word/").len(), 1);
 
     // In the body of a mirrored page, a frame moves with the margins.
@@ -190,6 +196,26 @@ fn powerpoint_draws_a_frame_on_the_master() {
     let distinct: std::collections::HashSet<_> = ids.iter().collect();
     assert_eq!(distinct.len(), ids.len(), "{ids:?}");
     assert_eq!(omitted(&world, Target::Pptx), Vec::<String>::new());
+}
+
+/// A document without a `#slide`, which is one slide, has it too.
+#[test]
+fn powerpoint_draws_the_frame_of_a_document_without_slides() {
+    let world = world(
+        "pptx",
+        "Text",
+        "slide-master \"m\" { slide-size: 200mm 150mm; \
+         frame: shape(rect((0%, 0%), (100%, 10mm))); }",
+    );
+    let compiled = folio::compile(&world, Target::Pptx, Name::new("a").as_ref()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(compiled.output.unwrap().to_vec())).unwrap();
+    let mut master = String::new();
+    archive
+        .by_name("ppt/slideMasters/slideMaster1.xml")
+        .unwrap()
+        .read_to_string(&mut master)
+        .unwrap();
+    assert!(master.contains("Folio: frame"));
 }
 
 /// A frame in the body stands elsewhere on each layout, so each layout

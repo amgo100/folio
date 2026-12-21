@@ -99,6 +99,8 @@ pub(super) fn into_header(header: &mut Vec<Paragraph>, anchors: Vec<Anchored>) {
     if header.is_empty() {
         header.push(Paragraph {
             format: ParagraphFormat {
+                space_before: Some(0),
+                space_after: Some(0),
                 line_exact: Some(20),
                 ..ParagraphFormat::default()
             },
