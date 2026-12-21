@@ -60,7 +60,7 @@ Applies to blocks that hold text, and inherits into them.
 
 ## Block
 
-Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `link`, `cite`, `image` …) takes none of these: Folio does not draw boxes around inline content yet. `raw`, `math` and `styled` are blocks where they stand alone (a raw block, a display, a styled block), so rules naming them are not judged. `width` applies to images and drawings only so far: `#draw`, and a component's drawings such as `#plot`.
+Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `link`, `cite`, `image` …) takes only its box: `padding`, `padding-start`, `padding-end`, the borders, `background` and `box-decoration-break` draw a box around its text, as a pill or a highlight, in PDF and in `folio present`. Its padding and borders at its start and end take up room in the line; above and below the text they do not make the line taller. Where a line breaks inside the box, `box-decoration-break` says whether each part is left open at the break (`slice`) or closed with the box's padding and borders (`clone`). The spaces at the ends of an inline element stay outside its box. Word and PowerPoint do not draw inline boxes yet. `raw`, `math` and `styled` are blocks where they stand alone (a raw block, a display, a styled block), so rules naming them are not judged. `width` applies to images and drawings only so far: `#draw`, and a component's drawings such as `#plot`.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -90,6 +90,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `space-height` | `auto` (the height of the content it replaces), or a length | `auto` | no | yes |
 | `space-scale` | A number above 0 and at most 100 that multiplies the height of `display: space` | `1` | no | yes |
 | `space-breakable` | `true`, `false`: a page break may divide the space of `display: space` | `false` | no | yes |
+| `box-decoration-break` | `slice`, `clone`: where a line breaks inside an inline element's box, whether each part is left open at the break or closed with the box's padding and borders | `slice` | no | in PDF and `folio present`; Word and PowerPoint do not draw inline boxes yet |
 | `grid-snap` | `auto`, `none`, `lines`, `block`, `rows` or a fraction: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block. `rows` on a table makes each row whole grid lines tall. A fraction above 0 and at most 1 (`1/2`, `0.5` or `50%`) puts every baseline on a finer grid of that fraction of the step, as a large heading of several lines may want; the line after it is on the page's grid again. Not inherited, so the paragraphs of a block that snaps as a whole snap their own lines | `auto` | no | yes |
 | `grid-snap-align` | `below`, `above` or `centre`: where the space a block that snaps as a whole leaves goes, after it, before it or half each | `below` | no | yes |
 

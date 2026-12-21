@@ -455,6 +455,17 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
             "width" => Applies::Images,
+            // An inline element draws its box too (SPEC §7.2).
+            "background"
+            | "padding"
+            | "padding-start"
+            | "padding-end"
+            | "border"
+            | "border-top"
+            | "border-right"
+            | "border-bottom"
+            | "border-left"
+            | "box-decoration-break" => Applies::Elements,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
@@ -732,6 +743,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
     // page; `space-breakable: true` lets a page break divide it.
     prop("space-breakable", Bool, Value::Bool(false), Layout);
+    // SPEC §7.2: an inline element's box broken across lines (#1631):
+    // `slice` leaves the sides at a break open, as if the box were cut
+    // there; `clone` closes each part with the padding and borders of the
+    // box's sides.
+    prop(
+        "box-decoration-break",
+        kw(&["slice", "clone"]),
+        word("slice"),
+        Layout,
+    );
 
     group = GroupId::NUMBERING;
     let mut prop =

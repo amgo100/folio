@@ -75,6 +75,7 @@ mod images;
 mod importers;
 mod inapplicable;
 mod incremental;
+mod inline_boxes;
 mod input_keys;
 mod inspect;
 mod layout;

@@ -57,13 +57,15 @@ use folio_text::{Glyph, ItemKind, Shaped};
 use super::cache::Cache;
 use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
+use super::inline::InlineBox;
 use super::master::{
     BlockBox, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Rules, Sides, length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
-    LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle, SegmentMetrics,
+    BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
+    SegmentMetrics,
 };
 use super::set::set_line;
 use super::{FaceMetrics, input_with, paragraph_style};
@@ -243,6 +245,9 @@ pub(super) struct ParagraphInfo {
     /// around a float (SPEC §7.7): the last repeats for the lines past it.
     /// Empty where every line is in `slot`.
     pub line_slots: EcoVec<LineSlot>,
+    /// The boxes of its inline elements (SPEC §7.2), drawn behind their
+    /// text.
+    pub boxes: EcoVec<InlineBox>,
 }
 
 /// A footnote anchored in a paragraph: where its anchor is, and its note.
@@ -589,6 +594,7 @@ impl ParagraphInfo {
             style: self.style,
             segments: self.metrics.clone(),
             objects: object_metrics(&objects),
+            boxes: self.box_metrics(),
         };
         let layout = caches.cache.layout(
             &input,
@@ -607,6 +613,11 @@ impl ParagraphInfo {
             ..(**self).clone()
         };
         (caches.shared.paragraph(info, caches.now), true)
+    }
+
+    /// What the paragraph builder reads of its boxes.
+    pub(super) fn box_metrics(&self) -> EcoVec<BoxMetrics> {
+        super::inline::box_metrics(&self.boxes, self.shaped.level % 2 == 1)
     }
 
     /// The slot of line `index`, from the left of the body.
@@ -654,6 +665,7 @@ impl ParagraphInfo {
             style: self.style,
             segments: self.metrics.clone(),
             objects: object_metrics(&objects),
+            boxes: self.box_metrics(),
         };
         let relative: Vec<LineSlot> = slots
             .iter()
@@ -4196,6 +4208,7 @@ impl Builder<'_> {
             style: info.style,
             segments: info.metrics.clone(),
             objects: object_metrics(&info.objects),
+            boxes: info.box_metrics(),
         };
         let layout = self.cache.layout(
             &input,
@@ -4349,6 +4362,7 @@ impl Builder<'_> {
                 hooked,
                 notes,
                 trailer: paragraph.trailer,
+                boxes: super::inline::boxes(paragraph, self.props),
             },
             self.now,
         );
@@ -4692,6 +4706,7 @@ pub(super) fn set_alone(
         notes: EcoVec::new(),
         trailer: None,
         line_slots: EcoVec::new(),
+        boxes: super::inline::boxes(paragraph, props),
     };
     let mut items = Vec::new();
     for (index, line) in layout.lines.iter().enumerate() {
