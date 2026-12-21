@@ -37,7 +37,7 @@ use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
 use folio_fonts::{FontStyle, FontVariant};
 use folio_ooxml::docx::{
-    Align, Border, BuiltinStyle, Color, Defaults, FontRef, ParagraphBorders, ParagraphFormat,
+    Align, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders, ParagraphFormat,
     ParagraphStyle, RunFormat, VertAlign,
 };
 use folio_ooxml::report::DirectReason;
@@ -160,7 +160,7 @@ pub(super) fn run_format(
 pub(super) fn box_format(
     props: &Properties,
     style: &ComputedStyle,
-) -> (Option<Rgb>, Option<Border>) {
+) -> (Option<Rgb>, Option<FrameSide>) {
     let span = folio_syntax::Span::detached();
     let block = folio_core::layout::BlockBox::for_office(style, props, span);
     let shading = block
@@ -176,7 +176,10 @@ pub(super) fn box_format(
     .into_iter()
     .flatten()
     .next()
-    .map(super::body::stroke_border);
+    .map(|stroke| FrameSide {
+        border: super::body::stroke_border(stroke),
+        space: 0,
+    });
     (shading, border)
 }
 
@@ -1228,6 +1231,20 @@ impl Styles {
             ancestor: ancestor.filter(|a| a != name),
         });
         self.character_at.insert(location, index);
+        index
+    }
+
+    /// Notes a run of a character style that no element instance holds,
+    /// such as a piece of page furniture (D-1331-1), and returns its
+    /// index.
+    pub(super) fn character_unplaced(&mut self, name: &str, signature: RunFormat) -> usize {
+        let index = self.characters.len();
+        self.characters.push(CharacterUse {
+            name: name.to_owned(),
+            signature,
+            mask: 0,
+            ancestor: None,
+        });
         index
     }
 

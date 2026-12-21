@@ -816,10 +816,18 @@ impl shapes::Host for WordHost<'_, '_> {
         );
     }
 
-    fn label(&mut self, w: &mut XmlWriter, label: &shapes::Label, _fallback: bool) {
+    fn label(&mut self, w: &mut XmlWriter, label: &shapes::Label, _fallback: bool, centred: bool) {
+        let mut paragraph = label_paragraph(label);
+        if centred {
+            // Its line exactly as tall as Folio set it, which the shape
+            // holds, so that Word centres the text and not the document's
+            // taller line (twentieths of a point, 635 EMU each).
+            paragraph.format.align = Some(super::styles::Align::Center);
+            paragraph.format.line_exact = u32::try_from(label.height / 635).ok().filter(|h| *h > 0);
+        }
         // A label's paragraph holds runs and formulas only, which cannot
         // fail to write.
-        let _ = write_boxed_paragraph(w, &label_paragraph(label), self.parts);
+        let _ = write_boxed_paragraph(w, &paragraph, self.parts);
     }
 }
 
