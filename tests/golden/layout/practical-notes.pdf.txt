@@ -1,0 +1,101 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 15 line(s)
+  box (34.02, 45.35) 243.78 × 504.57 main.fol:1:2 baselines 18.83..371.91
+    box (0.00, 0.00) 243.78 × 375.09 main.fol:1:2 baselines 18.83..371.91
+      box (0.00, 0.00) 243.78 × 27.01 main.fol:1:2 baselines 18.83..18.83 keep penalty 10000
+        text (0.00, 18.83) SourceSerif4-Bold 15.20 w 151.19 20 glyph(s) "Period of a pendulum"
+      box (0.00, 42.97) 243.78 × 249.79 main.fol:15:1 baselines 16.87..243.52
+        box (0.00, 0.00) 243.78 × 24.41 main.fol:15:1 baselines 16.87..16.87 keep penalty 10000
+          text (0.00, 16.87) SourceSerif4-Bold 13.30 w 233.63 36 glyph(s) "1\u{a0}Measuring the period of a pendulum"
+        box (0.00, 31.06) 243.78 × 57.60 main.fol:24:1 baselines 12.93..51.33
+          text (0.00, 12.93) SourceSerif4-Regular 9.50 w 243.78 58 glyph(s) "Clamp the thread so that the bob hangs freely, and measure"
+          text (0.00, 32.13) SourceSerif4-Regular 9.50 w 209.70 51 glyph(s) "the length from the clamp to the centre of the bob."
+          text (209.70, 32.13) SourceSerif4-Regular 9.50 w 34.08 9 glyph(s) " Pull the"
+          text (0.00, 51.33) SourceSerif4-Regular 9.50 w 166.54 41 glyph(s) "bob aside by a few degrees and let it go."
+        box (0.00, 93.41) 243.78 × 57.60 main.fol:31:1 baselines 12.93..51.33
+          text (0.00, 12.93) SourceSerif4-Regular 9.50 w 243.78 56 glyph(s) "Time twenty swings, and divide by twenty for the period."
+          text (0.00, 32.13) SourceSerif4-Regular 9.50 w 227.67 54 glyph(s) "Repeat for five lengths between 0.4 m and 1.4 m, as in "
+          text (227.67, 32.13) SourceSerif4-Regular 9.50 w 13.15 3 glyph(s) "Fig"
+          text (240.82, 32.13) SourceSerif4-Regular 9.50 w 2.96 1 glyph(s) "-"
+          text (0.00, 51.33) SourceSerif4-Regular 9.50 w 21.27 5 glyph(s) "ure\u{a0}1"
+          text (21.27, 51.33) SourceSerif4-Regular 9.50 w 209.66 52 glyph(s) ", and record each length with its period in a table."
+        box (0.00, 164.69) 243.78 × 85.10 main.fol:43:1 baselines 14.90..78.83
+          box (0.00, 0.00) 243.78 × 21.80 main.fol:43:1 baselines 14.90..14.90 keep penalty 10000
+            text (0.00, 14.90) SourceSerif4-Bold 11.40 w 62.30 12 glyph(s) "1.1\u{a0}Analysis"
+          box (0.00, 27.50) 243.78 × 57.60 main.fol:45:1 baselines 12.93..51.33
+            text (0.00, 12.93) SourceSerif4-Regular 9.50 w 243.78 58 glyph(s) "Plot the square of the period against the length, and draw"
+            text (0.00, 32.13) SourceSerif4-Regular 9.50 w 243.78 62 glyph(s) "the line of best fit through the points. Its gradient gives the"
+            text (0.00, 51.33) SourceSerif4-Regular 9.50 w 101.08 26 glyph(s) "acceleration of free fall."
+      box (0.00, 308.72) 243.78 × 66.37 main.fol:54:1 baselines 16.87..63.19
+        box (0.00, 0.00) 243.78 × 24.41 main.fol:54:1 baselines 16.87..16.87 keep penalty 10000
+          text (0.00, 16.87) SourceSerif4-Bold 13.30 w 185.61 27 glyph(s) "2\u{a0}Improving the measurement"
+        box (0.00, 31.06) 243.78 × 35.31 main.fol:56:1 baselines 12.93..32.13
+          text (0.00, 12.93) SourceSerif4-Regular 9.50 w 243.78 53 glyph(s) "Say which measurement adds most to the uncertainty of"
+          text (0.00, 32.13) SourceSerif4-Regular 9.50 w 202.84 47 glyph(s) "your result, and how you would make it smaller."
+  box (291.97, 45.35) 113.39 × 504.57
+    box (0.00, 65.24) 113.39 × 109.37 main.fol:17:2 baselines 21.72..101.00
+      shape (0.00, 0.00) M(0.00, 0.00) L(113.39, 0.00) L(113.39, 109.37) L(0.00, 109.37) Z fill #f3f5f8ff NonZero main.fol:17:2
+      shape (0.00, 0.00) M(0.00, 0.25) L(113.39, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:17:2
+      shape (0.00, 0.00) M(0.00, 109.12) L(113.39, 109.12) stroke #000000ff 0.50 Butt Miter main.fol:17:2
+      shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 109.37) stroke #000000ff 0.50 Butt Miter main.fol:17:2
+      shape (0.00, 0.00) M(113.14, 0.00) L(113.14, 109.37) stroke #000000ff 0.50 Butt Miter main.fol:17:2
+      box (5.50, 9.78) 102.39 × 17.90 main.fol:18:3 baselines 11.95..11.95
+        text (0.00, 11.95) SourceSerif4-Regular 8.55 w 37.54 9 glyph(s) "You need:"
+      box (5.50, 31.95) 102.39 × 71.92 main.fol:19:3 baselines 11.95..69.06
+        box (12.83, 0.00) 89.56 × 17.90 main.fol:19:3 baselines 11.95..11.95
+          box (0.00, 0.00) 89.56 × 17.90 main.fol:19:5 baselines 11.95..11.95
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (4.60, 11.95) SourceSerif4-Regular 8.55 w 68.90 17 glyph(s) "a stand and clamp"
+        box (12.83, 19.61) 89.56 × 35.79 main.fol:20:3 baselines 11.95..29.84
+          box (0.00, 0.00) 89.56 × 35.79 main.fol:20:5 baselines 11.95..29.84
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 7.89 2 glyph(s) "•\u{a0}"
+            text (7.89, 11.95) SourceSerif4-Regular 8.55 w 81.67 17 glyph(s) "a bob on 1.5 m of"
+            text (0.00, 29.84) SourceSerif4-Regular 8.55 w 24.92 6 glyph(s) "thread"
+        box (12.83, 57.11) 89.56 × 14.81 main.fol:21:3 baselines 11.95..11.95
+          box (0.00, 0.00) 89.56 × 14.81 main.fol:21:5 baselines 11.95..11.95
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (4.60, 11.95) SourceSerif4-Regular 8.55 w 45.17 11 glyph(s) "a stopwatch"
+    box (0.00, 174.61) 113.39 × 32.71 main.fol:25:37 baselines 11.95..29.84
+      text (0.00, 11.95) SourceSerif4-It 8.55 w 113.39 29 glyph(s) "The length of a pendulum ends"
+      text (0.00, 29.84) SourceSerif4-It 8.55 w 107.95 33 glyph(s) "at the centre of mass of its bob."
+    box (0.00, 207.32) 113.39 × 18.82 main.fol:29:2 baselines 13.18..13.18
+      text (0.00, 13.18) SourceSerif4-It 8.55 w 63.86 18 glyph(s) "For small swings, "
+      box (63.86, 7.39) 17.66 × 5.79 main.fol:29:27
+        text (0.00, 5.79) NewCMMath-Regular 8.55 w 6.26 1 glyph(s) "𝑇"
+        text (8.63, 5.79) NewCMMath-Regular 8.55 w 6.65 1 glyph(s) "="
+      box (81.52, 3.09) 22.63 × 15.73 main.fol:29:27
+        text (0.00, 10.09) NewCMMath-Regular 8.55 w 4.28 1 glyph(s) "2"
+        text (4.28, 10.09) NewCMMath-Regular 8.55 w 5.09 1 glyph(s) "𝜋"
+        text (9.36, 10.17) NewCMMath-Regular 8.55 w 8.55 1 glyph(s) "√"
+        shape (17.91, 0.34) M(0.00, 0.00) L(4.71, 0.00) L(4.71, 0.34) L(0.00, 0.34) Z fill #000000ff NonZero main.fol:29:37
+        text (19.38, 6.73) NewCMMath-Regular 5.99 w 1.78 1 glyph(s) "𝑙"
+        text (18.77, 13.04) NewCMMath-Regular 5.99 w 3.00 1 glyph(s) "𝑔"
+        shape (18.77, 7.79) M(0.00, 0.00) L(3.00, 0.00) L(3.00, 0.34) L(0.00, 0.34) Z fill #000000ff NonZero main.fol:29:42
+      text (104.15, 13.18) SourceSerif4-It 8.55 w 2.56 1 glyph(s) "."
+    box (0.00, 245.14) 113.39 × 98.49 main.fol:35:2 baselines 77.39..95.31
+      box (0.00, 0.00) 113.39 × 82.38 main.fol:36:4 baselines 77.39..77.39
+        box (13.87, 3.09) 85.64 × 74.30 main.fol:36:4
+          shape (0.00, 74.30) M(0.30, -74.00) L(85.34, -74.00) stroke #000000ff 0.60 Butt Miter main.fol:37:6
+          shape (0.00, 74.30) M(42.82, -74.00) L(62.66, -5.97) stroke #000000ff 0.60 Butt Miter main.fol:38:6
+          shape (0.00, 74.30) M(68.33, -5.97) C(68.33, -2.84)(65.79, -0.30)(62.66, -0.30) C(59.53, -0.30)(56.99, -2.84)(56.99, -5.97) C(56.99, -9.10)(59.53, -11.64)(62.66, -11.64) C(65.79, -11.64)(68.33, -9.10)(68.33, -5.97) Z stroke #000000ff 0.60 Butt Miter main.fol:39:6
+      box (0.00, 82.38) 113.39 × 16.11 main.fol:35:2 baselines 12.93..12.93
+        text (24.11, 12.93) SourceSerif4-Regular 9.50 w 65.16 13 glyph(s) "The pendulum."
+    box (0.00, 347.90) 113.39 × 89.76 main.fol:48:2 baselines 21.72..81.40
+      shape (0.00, 0.00) M(0.00, 0.00) L(113.39, 0.00) L(113.39, 89.76) L(0.00, 89.76) Z fill #f3f5f8ff NonZero main.fol:48:2
+      shape (0.00, 0.00) M(0.00, 0.25) L(113.39, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:48:2
+      shape (0.00, 0.00) M(0.00, 89.51) L(113.39, 89.51) stroke #000000ff 0.50 Butt Miter main.fol:48:2
+      shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 89.76) stroke #000000ff 0.50 Butt Miter main.fol:48:2
+      shape (0.00, 0.00) M(113.14, 0.00) L(113.14, 89.76) stroke #000000ff 0.50 Butt Miter main.fol:48:2
+      box (5.50, 9.78) 102.39 × 17.90 main.fol:49:3 baselines 11.95..11.95
+        text (0.00, 11.95) SourceSerif4-Regular 8.55 w 46.57 13 glyph(s) "For the plot:"
+      box (5.50, 31.95) 102.39 × 52.31 main.fol:50:3 baselines 11.95..49.45
+        box (12.83, 0.00) 89.56 × 17.90 main.fol:50:3 baselines 11.95..11.95
+          box (0.00, 0.00) 89.56 × 17.90 main.fol:50:5 baselines 11.95..11.95
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 4.60 2 glyph(s) "•\u{a0}"
+            text (4.60, 11.95) SourceSerif4-Regular 8.55 w 46.29 11 glyph(s) "graph paper"
+        box (12.83, 19.61) 89.56 × 32.71 main.fol:51:3 baselines 11.95..29.84
+          box (0.00, 0.00) 89.56 × 32.71 main.fol:51:5 baselines 11.95..29.84
+            text (0.00, 11.95) SourceSerif4-Regular 8.55 w 6.30 2 glyph(s) "•\u{a0}"
+            text (6.30, 11.95) SourceSerif4-Regular 8.55 w 83.26 20 glyph(s) "a sharp pencil and a"
+            text (0.00, 29.84) SourceSerif4-Regular 8.55 w 19.13 5 glyph(s) "ruler"
