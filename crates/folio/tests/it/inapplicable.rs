@@ -201,50 +201,53 @@ fn width_in_a_selector_list() {
     // Every element the list names is reported at the declaration, and the
     // text stage does not repeat it at the elements.
     let messages = messages_in(
-        "= Forces\n\nText.\n\n#figure[Body][Caption]\n",
-        "figure, paragraph { width: 50%; }\n",
+        "= Forces\n\nText with *strong* and _emphasised_ words.\n",
+        "strong, emph, figure { width: 50%; }\n",
     );
     assert_eq!(
         messages,
         [
-            "`width` is not implemented yet for `figure` and `paragraph`, \
-             so this declaration has no effect"
+            "`width` does not apply to `strong` and `emph`, which are inline, \
+             so it has no effect on `strong` and `emph`"
         ]
     );
     // Nor is a scoped rule's in content.
-    let messages = messages_in("#rule paragraph { width: 50%; }\nSome text.\n", "");
+    let messages = messages_in("#rule strong { width: 50%; }\nSome *strong* text.\n", "");
     assert_eq!(messages.len(), 1, "{messages:#?}");
     assert!(
         messages[0].ends_with("so this declaration has no effect"),
         "{messages:#?}"
     );
     // A `:step` rule is linted, and not repeated at the element either.
-    let messages = messages_of("figure:step(1) { width: 50%; }\n");
+    let messages = messages_of("strong:step(1) { width: 50%; }\n");
     assert_eq!(messages.len(), 1, "{messages:#?}");
 }
 
 #[test]
-fn width_on_other_elements() {
+fn width_on_inline_elements() {
     // At a rule that names the element, and not again at the element.
-    let warnings = warnings(MAIN, "figure { width: 50%; }\n");
+    let text = "= Forces\n\nSome *strong* text.\n";
+    let warnings = warnings(text, "strong { width: 50%; }\n");
     assert_eq!(warnings.len(), 1, "{warnings:#?}");
     assert_eq!(
         warnings[0].message,
-        "`width` is not implemented yet for `figure`, so this declaration has no effect"
+        "`width` does not apply to `strong`, which is inline, so this declaration has no effect"
     );
-    let world = world(MAIN, "figure { width: 50%; }\n");
+    let world = world(text, "strong { width: 50%; }\n");
     assert_eq!(
-        at(&world, "figure { width: 50%; }\n", &warnings[0]),
+        at(&world, "strong { width: 50%; }\n", &warnings[0]),
         "width: 50%;"
     );
     // A class rule cannot be judged: the text stage warns at the element.
     let messages = messages_in(
-        "= Forces\n\n#figure(class: \"wide\")[Body][Caption]\n",
+        "= Forces\n\nSome #strong(class: \"wide\")[strong] text.\n",
         ".wide { width: 50%; }\n",
     );
     assert_eq!(messages.len(), 1, "{messages:#?}");
-    assert!(messages[0].contains("for `figure`"), "{messages:#?}");
+    assert!(messages[0].contains("size `strong`"), "{messages:#?}");
+    // Blocks and images are sized by it (D-1632-1).
     assert!(messages_of("image { width: 50%; }\n").is_empty());
+    assert!(messages_of("figure, paragraph { width: fit-content; }\n").is_empty());
 }
 
 #[test]

@@ -85,6 +85,7 @@ pub(super) fn drawings(
             body,
             collected.paragraphs.len(),
             &collected.maths,
+            &collected.pictures,
         )
         .0
     });

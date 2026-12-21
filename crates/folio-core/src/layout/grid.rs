@@ -535,7 +535,7 @@ impl Measurer<'_> {
         m
     }
 
-    fn block_measures(&mut self, block: &TextBlock, width: Abs) -> Measures {
+    pub(super) fn block_measures(&mut self, block: &TextBlock, width: Abs) -> Measures {
         let boxed = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         let inset = boxed.inset();
         let extra = inset.left + inset.right;

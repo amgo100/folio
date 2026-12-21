@@ -1,0 +1,206 @@
+//! Blocks sized by `width` (SPEC §7.2, D-1632-1): `fit-content` as wide as
+//! the widest line, up to the width there is, a length or a part of that
+//! width, each placed by `align`; template parts too.
+
+use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Point, Target, World};
+
+/// A5 with 15mm margins: a body of 118mm, from 15mm.
+const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                    margin-inner: 15mm; margin-outer: 15mm; }\n\
+                    doc { font: \"Source Serif 4\"; font-size: 10pt; }\n";
+
+const DECLS: &str = "#element chip() {\n  kind: block\n  body: inline\n}\n\n\
+                     #element card(label: str = \"Key idea\") {\n  kind: block\n  body: blocks\n}\n\n";
+
+fn world(style: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("{DECLS}{text}"))
+        .unwrap();
+    world
+}
+
+fn first_page(world: &World) -> Page {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    pages.pages[0].clone()
+}
+
+fn diagnostics(world: &World) -> Vec<Diagnostic> {
+    folio::compile(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+/// The left edge and width of each shape of a fragment and its
+/// descendants, in page coordinates.
+fn shapes(fragment: &Fragment, at: Point, out: &mut Vec<(Abs, Abs)>) {
+    for (pos, item) in &fragment.items {
+        let here = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            FragmentItem::Group(group) => shapes(group, here, out),
+            FragmentItem::Shape { shape, .. } => {
+                // The crate's path types are not re-exported: read the
+                // points from their debug form (`x: 12.5pt`).
+                let debug = format!("{:?}", shape.path);
+                let xs: Vec<f64> = debug
+                    .split("x: ")
+                    .skip(1)
+                    .map(|rest| rest[..rest.find("pt").unwrap()].parse().unwrap())
+                    .collect();
+                let max = xs.iter().copied().fold(f64::MIN, f64::max);
+                let min = xs.iter().copied().fold(f64::MAX, f64::min);
+                out.push((here.x + Abs::pt(min), Abs::pt(max - min)));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The boxes of the backgrounds on the first page, top to bottom.
+fn backgrounds(style: &str, text: &str) -> Vec<(Abs, Abs)> {
+    let page = first_page(&world(style, text));
+    let mut out = Vec::new();
+    shapes(&page.fragment, Point::zero(), &mut out);
+    out
+}
+
+fn left() -> Abs {
+    Abs::mm(15.0)
+}
+
+fn body() -> Abs {
+    Abs::mm(118.0)
+}
+
+fn close(a: Abs, b: Abs) -> bool {
+    (a - b).to_pt().abs() < 0.01
+}
+
+#[test]
+fn fit_content_is_as_wide_as_the_text() {
+    let found = backgrounds(
+        "chip { width: fit-content; background: #dddddd; padding: 2mm; }\n",
+        "#chip[Conserved]\n",
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    let (x, width) = found[0];
+    assert!(close(x, left()), "{x:?}");
+    // One word with its padding: much narrower than the body.
+    assert!(width > Abs::mm(4.0) && width < Abs::mm(30.0), "{width:?}");
+}
+
+#[test]
+fn fit_content_takes_no_more_than_the_width_there_is() {
+    let words = "momentum is conserved in every collision ".repeat(8);
+    let found = backgrounds(
+        "chip { width: fit-content; background: #dddddd; padding: 2mm; }\n",
+        &format!("#chip[{words}]\n"),
+    );
+    let (x, width) = found[0];
+    assert!(close(x, left()) && close(width, body()), "{found:?}");
+}
+
+#[test]
+fn align_places_a_fitted_block() {
+    let style = "chip { width: fit-content; background: #dddddd; }\n\
+                 chip.c { align: center; }\nchip.e { align: end; }\n";
+    let found = backgrounds(
+        style,
+        "#chip[Word]\n\n#chip(class: \"c\")[Word]\n\n#chip(class: \"e\")[Word]\n",
+    );
+    assert_eq!(found.len(), 3, "{found:?}");
+    let width = found[0].1;
+    assert!(found.iter().all(|(_, w)| close(*w, width)), "{found:?}");
+    assert!(close(found[0].0, left()), "{found:?}");
+    assert!(
+        close(found[1].0, left() + (body() - width) * 0.5),
+        "{found:?}"
+    );
+    assert!(close(found[2].0 + width, left() + body()), "{found:?}");
+}
+
+#[test]
+fn right_to_left_text_starts_at_the_right() {
+    let found = backgrounds(
+        "chip { width: fit-content; background: #dddddd; lang: \"he\"; }\n",
+        "#chip[Word]\n",
+    );
+    let (x, width) = found[0];
+    assert!(close(x + width, left() + body()), "{found:?}");
+}
+
+#[test]
+fn lengths_ratios_and_numbers_size_a_block() {
+    let style = "chip { background: #dddddd; }\nchip.l { width: 30mm; }\n\
+                 chip.r { width: 50%; }\nchip.n { width: 1/4; }\nchip.w { width: 300mm; }\n";
+    let found = backgrounds(
+        style,
+        "#chip(class: \"l\")[A]\n\n#chip(class: \"r\")[B]\n\n#chip(class: \"n\")[C]\n\n\
+         #chip(class: \"w\")[D]\n",
+    );
+    let widths: Vec<Abs> = found.iter().map(|(_, w)| *w).collect();
+    assert_eq!(widths.len(), 4, "{found:?}");
+    assert!(close(widths[0], Abs::mm(30.0)), "{widths:?}");
+    assert!(close(widths[1], body() * 0.5), "{widths:?}");
+    assert!(close(widths[2], body() * 0.25), "{widths:?}");
+    // At most the width there is.
+    assert!(close(widths[3], body()), "{widths:?}");
+}
+
+#[test]
+fn a_template_header_can_be_a_tab() {
+    let style = "render card { header: strong(field(label)); body: slot(); }\n\
+                 card > header { width: fit-content; background: #1f5fa8; padding: 1mm 3mm; }\n\
+                 card > paragraph { background: #e8eef7; }\n";
+    let found = backgrounds(style, "#card[The momentum of a closed system is conserved.]\n");
+    assert_eq!(found.len(), 2, "{found:?}");
+    let (tab, field) = (found[0], found[1]);
+    assert!(close(tab.0, left()) && tab.1 < Abs::mm(30.0), "{found:?}");
+    assert!(close(field.0, left()) && close(field.1, body()), "{found:?}");
+}
+
+#[test]
+fn a_tab_and_a_tag_in_a_header_row() {
+    let style = "render card { header: row(box(strong(field(label))), align-end(badge(\"Core\"))); \
+                 body: slot(); }\n\
+                 card box { width: fit-content; background: #1f5fa8; }\n\
+                 card badge { border: 0.5pt solid #b3541e; }\n";
+    let found = backgrounds(style, "#card[Text.]\n");
+    // The tab's background: in the corner, as wide as its text.
+    let (x, width) = found[0];
+    assert!(close(x, left()) && width < Abs::mm(30.0), "{found:?}");
+}
+
+#[test]
+fn width_on_a_block_is_no_warning_and_on_inline_content_is() {
+    let found = diagnostics(&world(
+        "chip { width: fit-content; }\nparagraph { width: 50%; }\nstrong { width: 50%; }\n",
+        "#chip[A]\n\nSome *bold* text.\n",
+    ));
+    let width: Vec<&str> = found
+        .iter()
+        .map(|d| d.message.as_str())
+        .filter(|m| m.contains("`width`"))
+        .collect();
+    assert_eq!(
+        width,
+        ["`width` does not apply to `strong`, which is inline, so this declaration has no effect"],
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn fit_content_on_an_image_is_its_natural_width() {
+    // An image is no block: `fit-content` keeps it as `auto` does.
+    let found = diagnostics(&world("image { width: fit-content; }\n", "Text.\n"));
+    assert!(
+        found.iter().all(|d| !d.message.contains("`width`")),
+        "{found:#?}"
+    );
+}

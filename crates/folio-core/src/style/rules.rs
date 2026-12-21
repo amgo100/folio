@@ -1816,7 +1816,7 @@ impl<'a> Compiler<'a> {
         }
         // A page's header and footer take `content` and the text and
         // paragraph properties; their boxes are not drawn.
-        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Images) {
+        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Width) {
             return Some(Inapplicable::Furniture);
         }
         match applies {
@@ -1832,13 +1832,15 @@ impl<'a> Compiler<'a> {
                 }
                 _ => None,
             },
-            // `width` sizes images and drawings: `#draw`, and the drawings
-            // a component generates, such as a plot (SPEC §9.2, §13.3);
-            // and the picture of a slide in a handout (§10.4).
-            Applies::Images => match &subject.name {
+            // `width` sizes blocks (D-1632-1), images and drawings: `#draw`,
+            // and the drawings a component generates, such as a plot (SPEC
+            // §9.2, §13.3); and the picture of a slide in a handout (§10.4).
+            // An inline element that draws neither takes none.
+            Applies::Width => match &subject.name {
                 Some(NodeName::Element(element))
-                    if !(element.namespace.is_none()
-                        && matches!(element.name.as_str(), "image" | "draw" | "slide"))
+                    if self.always_inline(element)
+                        && !(element.namespace.is_none()
+                            && matches!(element.name.as_str(), "image" | "draw" | "slide"))
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
@@ -3242,7 +3244,7 @@ enum Inapplicable {
     SomePages,
     /// A block property on elements that are always inline.
     Inline(Vec<QualifiedName>),
-    /// `width` on elements other than an image or a drawing.
+    /// `width` on inline elements other than an image or a drawing.
     Width(Vec<QualifiedName>),
 }
 
@@ -3370,16 +3372,22 @@ impl Inapplicable {
                 })
             }
             Self::Width(elements) => {
+                let which = if elements.len() == 1 {
+                    "which is"
+                } else {
+                    "which are"
+                };
                 let names = list(elements);
                 Diagnostic::warning(
                     span,
                     eco_format!(
-                        "`width` is not implemented yet for {names}, {}",
+                        "`width` does not apply to {names}, {which} inline, {}",
                         effect(&names)
                     ),
                 )
                 .with_hint(
-                    "only images, drawings and the slides of a handout are sized by `width` so far",
+                    "`width` sizes blocks, images, drawings and the slides of a handout; \
+                     inline content is as wide as its text",
                 )
             }
         }
