@@ -420,7 +420,8 @@ pub(super) enum Applies {
     /// Blocks: elements, but not those that are always inline. The block
     /// group but `width`, and the extent group (`extend`).
     Blocks,
-    /// Images only, so far: `width`.
+    /// Images only, so far: `width`, `aspect-ratio`, `object-fit` and
+    /// `object-position`.
     Images,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
@@ -454,7 +455,9 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         }
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
-            "width" => Applies::Images,
+            "width" | "aspect-ratio" | "object-fit" | "object-position" => Applies::Images,
+            // Blocks' corners and images' (#1633).
+            "border-radius" => Applies::Elements,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
@@ -716,6 +719,41 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop(
         "width",
         any_of([Auto, Length, Ratio, Number]),
+        Value::Auto,
+        Layout,
+    );
+    // SPEC §7.2 (#1633): an image's box and how the image fills it. The
+    // box's width over its height (`4 / 3`), else the image's own; the
+    // image filling the box stretched (`fill`), whole inside it
+    // (`contain`) or covering it, cropped by it (`cover`); and where in the
+    // box it stands where it does not fill it, along each axis a ratio of
+    // the room left (`0%` the start, `100%` the end), a length from the
+    // start, or a keyword. Its `border-radius` clips it.
+    prop(
+        "aspect-ratio",
+        any_of([Auto, Number, Ratio]),
+        Value::Auto,
+        Layout,
+    );
+    prop(
+        "object-fit",
+        kw(&["fill", "contain", "cover"]),
+        word("fill"),
+        Layout,
+    );
+    prop(
+        "object-position",
+        any_of([
+            Auto,
+            Length,
+            Ratio,
+            kw(&["left", "centre", "right", "top", "bottom"]),
+            list(any_of([
+                Length,
+                Ratio,
+                kw(&["left", "centre", "right", "top", "bottom"]),
+            ])),
+        ]),
         Value::Auto,
         Layout,
     );

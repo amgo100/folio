@@ -7,8 +7,8 @@ use std::sync::Arc;
 use folio_component::{Color, FillRule, FontId, Image, ImageFormat, LineCap, LineJoin, SourceRef};
 use folio_render::wire::{self, DecodeError, MAGIC, Message, VERSION};
 use folio_render::{
-    Command, DisplayList, GlyphItem, Glyphs, ImageItem, Item, PathShape, Point, Rect, Segment,
-    Span, Stroke,
+    Command, DisplayList, GlyphItem, Glyphs, ImageClip, ImageItem, Item, PathShape, Point, Rect,
+    Segment, Span, Stroke,
 };
 use proptest::prelude::*;
 
@@ -171,10 +171,12 @@ fn command() -> impl Strategy<Value = Command> {
                 Just(ImageFormat::Pdf),
             ],
             prop::collection::vec(any::<u8>(), 0..32),
+            prop::option::of((rect(), prop::array::uniform4(0.0f32..50.0))),
         )
-            .prop_map(|(rect, format, bytes)| Command::Image(ImageItem {
+            .prop_map(|(rect, format, bytes, clip)| Command::Image(ImageItem {
                 rect,
                 image: Image::new(Arc::from(bytes), format),
+                clip: clip.map(|(view, radii)| ImageClip { view, radii }),
             })),
     ]
 }
@@ -418,6 +420,7 @@ fn with_image(bytes: &[u8]) -> DisplayList {
                 height: 10.0,
             },
             image: Image::new(Arc::from(bytes), ImageFormat::Png),
+            clip: None,
         }),
         span: Span::DETACHED,
     });

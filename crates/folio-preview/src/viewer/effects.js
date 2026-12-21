@@ -26,7 +26,7 @@
 // It reads what the view declares: `shownPage`, `at`, `slides`,
 // `forward`, `show` and `onPainted`; and what `render.js`
 // declares: `zoom`, `draw`, `drawGlyphs`, `drawPath`, `imageOf`,
-// `drawOriented`, `css`, `FRAME_THICKNESS` and
+// `clipRounded`, `drawOriented`, `css`, `FRAME_THICKNESS` and
 // `MAX_CANVAS_PIXELS`.
 "use strict";
 
@@ -437,7 +437,7 @@ function signature(item) {
     case "frame":
       return `f${JSON.stringify(item.rect)}`;
     case "image":
-      return `i${item.key}|${item.orientation}|${JSON.stringify(item.rect)}`;
+      return `i${item.key}|${item.orientation}|${JSON.stringify([item.rect, item.clip])}`;
     default:
       return item.kind;
   }
@@ -753,14 +753,19 @@ function layer(items, width, height, scale, background) {
     if (item.kind === "image") {
       const source = imageOf(item);
       if (source && item.rect.width > 0 && item.rect.height > 0) {
-        const { x, y, width: w, height: h } = item.rect;
+        const { x, y, width: w, height: h } = item.clip ? item.clip.view : item.rect;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
+        if (item.clip) {
+          ctx.save();
+          clipRounded(ctx, item.rect, item.clip.radii, scale);
+        }
         try {
           drawOriented(ctx, source, item.orientation, x * scale, y * scale, w * scale, h * scale);
         } catch (e) {
           // Left out, as `draw` leaves it out.
         }
+        if (item.clip) ctx.restore();
       }
     } else if (item.kind === "glyphs") {
       drawGlyphs(ctx, item, scale, state);

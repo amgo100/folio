@@ -19,7 +19,8 @@ const q = (id) => document.getElementById(id);
 // from @folio/viewer. SHOW_AFTER is how long a page keeps showing its last
 // frame without holes while its new frame waits for glyphs or images.
 const {
-  FRAME_THICKNESS, MAX_CANVAS_PIXELS, SHOW_AFTER, decode, drawOriented, drawPath: drawPathWith, css,
+  FRAME_THICKNESS, MAX_CANVAS_PIXELS, SHOW_AFTER, clipRounded, decode, drawOriented,
+  drawPath: drawPathWith, css,
 } = FolioViewer;
 
 // ---------------------------------------------------------------------

@@ -106,6 +106,23 @@ pub struct ImageItem {
     pub rect: Rect,
     /// The image.
     pub image: Image,
+    /// Where the image is drawn when it does not fill its box as it is:
+    /// cropped, fitted or with rounded corners (`object-fit`,
+    /// `border-radius`; SPEC §7.2). `None` stretches the image over
+    /// `rect`.
+    pub clip: Option<ImageClip>,
+}
+
+/// How an image is drawn in its box ([`ImageItem::clip`]): the whole image
+/// fills `view`, in page coordinates, and only what falls inside the box,
+/// within its rounded corners, shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImageClip {
+    /// The box the whole image fills.
+    pub view: Rect,
+    /// The radii of the box's corners: top left, top right, bottom right
+    /// and bottom left.
+    pub radii: [f32; 4],
 }
 
 /// An item or overlay mark of a kind this version of the wire format does
@@ -338,6 +355,15 @@ impl DisplayList {
                     command: Command::Image(ImageItem {
                         rect: rect(x, y, image.size.width, image.size.height),
                         image: image.image.clone(),
+                        clip: image.clips().then(|| ImageClip {
+                            view: rect(
+                                x + image.view.x,
+                                y + image.view.y,
+                                image.view_size.width,
+                                image.view_size.height,
+                            ),
+                            radii: image.radii.map(len),
+                        }),
                     }),
                     span: image.location.into(),
                 }),
