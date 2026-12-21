@@ -447,7 +447,7 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// `:step` rules hold under those of the states (from 1). Where the element
 /// shows other text than its defaults' (a stylesheet's `fallback`), or that text is set in more than one run,
 /// its text is left as laid out. What a generator drew of the element is
-/// drawn again for the view first ([`drawn_for`]). `None` where nothing
+/// drawn again for the view first. `None` where nothing
 /// changes.
 pub fn paint(
     db: &dyn Db,

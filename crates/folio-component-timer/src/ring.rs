@@ -5,7 +5,7 @@
 //! fallback is a panel holding its face, a drawing, and below the panel the
 //! line `after` says what comes next in, all elements of their own in the
 //! timer's states, that stylesheets address (`timer-after:expired`). The
-//! face's generator ([`draw`]) draws a ring that empties round the
+//! face's generator (`draw`) draws a ring that empties round the
 //! figures; a stylesheet may have a package draw it another way
 //! (`timer-face { face: house.ring(); }`, D-1641-1). The live runtime draws
 //! the face again for each view, at the time left.
