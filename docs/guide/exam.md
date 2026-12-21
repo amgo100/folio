@@ -23,8 +23,8 @@ The component comes with Folio; a project that uses it declares it in
 page are in [`examples/exam`](examples/exam/):
 [`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
-table) and [`grid`](examples/exam/grid/) (a class test with a marks grid).
-The full rules are in
+table) and [`grid`](examples/exam/grid/) (a class test with a marks grid,
+and marks in the margin). The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
 ## A project for an exam
