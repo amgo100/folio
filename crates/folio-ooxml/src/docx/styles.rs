@@ -67,6 +67,9 @@ pub struct RunFormat {
     pub vert: Option<VertAlign>,
     /// All capitals (`w:caps`): the text as written, shown in capitals.
     pub caps: Option<bool>,
+    /// A border around the run (`w:bdr`), with the space between it and
+    /// the text in points: a piece of page furniture's box (D-1331-1).
+    pub border: Option<FrameSide>,
 }
 
 impl RunFormat {
@@ -86,6 +89,7 @@ impl RunFormat {
             italic: self.italic.or(base.italic),
             vert: self.vert.or(base.vert),
             caps: self.caps.or(base.caps),
+            border: self.border.or(base.border),
         }
     }
 
@@ -113,6 +117,7 @@ impl RunFormat {
             italic: flag(self.italic, base.italic),
             vert: differs(&self.vert, &base.vert),
             caps: flag(self.caps, base.caps),
+            border: differs(&self.border, &base.border),
         }
     }
 
@@ -140,6 +145,9 @@ impl RunFormat {
         }
         if self.caps.is_some() {
             out.push("text-transform");
+        }
+        if self.border.is_some() {
+            out.push("border");
         }
         out
     }
@@ -192,6 +200,19 @@ impl RunFormat {
             let size = size.to_string();
             w.empty("w:sz", &[("w:val", &size)]);
             w.empty("w:szCs", &[("w:val", &size)]);
+        }
+        if let Some(side) = self.border {
+            let width = side.border.width.clamp(2, 96).to_string();
+            let space = side.space.min(31).to_string();
+            w.empty(
+                "w:bdr",
+                &[
+                    ("w:val", "single"),
+                    ("w:sz", &width),
+                    ("w:space", &space),
+                    ("w:color", &side.border.color.hex()),
+                ],
+            );
         }
         match self.vert {
             Some(VertAlign::Superscript) => w.empty("w:vertAlign", &[("w:val", "superscript")]),

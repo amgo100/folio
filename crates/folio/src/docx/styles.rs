@@ -148,6 +148,8 @@ pub(super) fn run_format(
         italic,
         vert,
         caps,
+        // Only a piece of furniture draws one (D-1331-1).
+        border: None,
     }
 }
 
@@ -519,6 +521,7 @@ pub(super) fn run_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
             &Some(mine.caps.unwrap_or(false)),
             &Some(base.caps.unwrap_or(false)),
         ),
+        border: differs(&mine.border, &base.border),
     }
 }
 
@@ -538,6 +541,8 @@ fn partial_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
         italic: set(&mine.italic, &base.italic),
         vert: None,
         caps: set(&mine.caps, &base.caps),
+        // A piece's border, in its character style (D-1331-1).
+        border: set(&mine.border, &base.border),
     }
 }
 
@@ -584,6 +589,7 @@ fn in_styles(para: &RunFormat, character: Option<&RunFormat>) -> RunFormat {
         vert: character.vert.or(para.vert),
         // `w:caps` toggles as bold does (ECMA-376 §17.7.3).
         caps: toggle(para.caps, character.caps),
+        border: character.border.or(para.border),
     }
 }
 
@@ -1185,6 +1191,20 @@ impl Styles {
             ancestor: ancestor.filter(|a| a != name),
         });
         self.character_at.insert(location, index);
+        index
+    }
+
+    /// Notes a run of a character style that no element instance holds,
+    /// such as a piece of page furniture (D-1331-1), and returns its
+    /// index.
+    pub(super) fn character_unplaced(&mut self, name: &str, signature: RunFormat) -> usize {
+        let index = self.characters.len();
+        self.characters.push(CharacterUse {
+            name: name.to_owned(),
+            signature,
+            mask: 0,
+            ancestor: None,
+        });
         index
     }
 
