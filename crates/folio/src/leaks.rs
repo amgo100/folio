@@ -998,6 +998,7 @@ fn check_docx(
                 && !hidden.common.contains(&source_ref(*at))
         })
     };
+    use folio_ooxml::docx::{Inline, drawing::Floated};
     for section in &made.docx.sections {
         for furniture in [&section.headers, &section.footers] {
             let paragraphs = furniture
@@ -1008,8 +1009,18 @@ fn check_docx(
             for paragraph in paragraphs {
                 for inline in &paragraph.content {
                     match inline {
-                        folio_ooxml::docx::Inline::Run(run) if unhidden(run.provenance) => {
+                        Inline::Run(run) if unhidden(run.provenance) => {
                             found.drawn.push_str(&run.text)
+                        }
+                        // Their drawings' labels, as the body's (#1221).
+                        Inline::Drawing(drawing) => {
+                            shown_drawing(&drawing.drawing, &unhidden, false, found);
+                        }
+                        Inline::Anchored(anchored) => {
+                            if let Floated::Drawing(drawing) = &anchored.content {
+                                shown_drawing(&drawing.drawing, &unhidden, false, found);
+                            }
+                            found.drawn.push(GAP);
                         }
                         _ => found.drawn.push(GAP),
                     }

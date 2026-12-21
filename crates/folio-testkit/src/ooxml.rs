@@ -25,8 +25,12 @@ use folio::{BuildMode, Target};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::content::{EMU_PER_PT, Picture, Run};
 use folio_ooxml::deck::{Deck, DeckSlide, Layout, Shape as DeckShape};
-use folio_ooxml::docx::drawing::InlineDrawing;
-use folio_ooxml::docx::{BuiltinStyle, Docx, Field, Inline, Paragraph, RunFormat};
+use folio_ooxml::docx::drawing::{
+    Anchored, Distance, Floated, InlineDrawing, Position, Relative, Wrap,
+};
+use folio_ooxml::docx::{
+    BuiltinStyle, Docx, Field, Inline, PageSetup, Paragraph, RunFormat, Section,
+};
 use folio_ooxml::media::Image;
 use folio_ooxml::pptx::{Frame, Pptx, Shape, Slide, TextBox};
 use folio_ooxml::provenance::ProvenanceId;
@@ -127,6 +131,13 @@ pub fn samples() -> Vec<Package> {
             bytes: shapes_docx()
                 .write(&options)
                 .expect("the shapes DOCX")
+                .bytes,
+        },
+        Package {
+            name: "folio-ooxml-headers.docx".into(),
+            bytes: headers_docx()
+                .write(&options)
+                .expect("the headers DOCX")
                 .bytes,
         },
         Package {
@@ -380,8 +391,8 @@ pub fn sample_drawing() -> shapes::Drawing {
     }
 }
 
-/// A Word document of a paragraph and the sample drawing in the line.
-fn shapes_docx() -> Docx {
+/// The sample drawing as Word writes it, with a picture for a fallback.
+fn word_drawing() -> InlineDrawing {
     let drawing = sample_drawing();
     let fallback = Picture {
         image: Image::Png(PNG.to_vec()),
@@ -390,6 +401,65 @@ fn shapes_docx() -> Docx {
         alt: drawing.alt.clone(),
         provenance: drawing.provenance,
     };
+    InlineDrawing { drawing, fallback }
+}
+
+/// A Word document whose header holds a picture and a drawing in the
+/// line, and whose footer a drawing anchored behind the page's text from
+/// its corner (#1221), each related to the images of its own part.
+fn headers_docx() -> Docx {
+    let logo = Picture {
+        image: Image::Png(PNG.to_vec()),
+        width: 12 * EMU_PER_PT,
+        height: 12 * EMU_PER_PT,
+        alt: "The school's logo".into(),
+        provenance: ProvenanceId(40),
+    };
+    let drawing = word_drawing();
+    let behind = Anchored {
+        width: drawing.drawing.width,
+        height: drawing.drawing.height,
+        content: Floated::Drawing(Box::new(drawing.clone())),
+        horizontal: Position::Offset(Relative::Page, 18 * EMU_PER_PT),
+        vertical: Position::Offset(Relative::Page, 24 * EMU_PER_PT),
+        wrap: Wrap::Behind,
+        distance: Distance::default(),
+        name: "frame".into(),
+        alt: String::new(),
+        overlap: true,
+        look: None,
+        provenance: ProvenanceId(41),
+    };
+    let line = |content: Vec<Inline>| Paragraph {
+        content,
+        ..Paragraph::default()
+    };
+    let mut section = Section::new(PageSetup {
+        top: 3_600,
+        header: 400,
+        ..PageSetup::default()
+    });
+    section.headers.default = vec![line(vec![
+        Inline::Picture(logo),
+        Inline::Run(Run::new(" Mechanics ", ProvenanceId(42)).into()),
+        Inline::Drawing(Box::new(drawing)),
+    ])];
+    section.footers.default = vec![line(vec![
+        Inline::Run(Run::new("Turn over", ProvenanceId(43)).into()),
+        Inline::Anchored(Box::new(behind)),
+    ])];
+    Docx {
+        theme: theme(),
+        sections: vec![section],
+        ..Docx::of_paragraphs(vec![line(vec![Inline::Run(
+            Run::new(TITLE, ProvenanceId(1)).into(),
+        )])])
+    }
+}
+
+/// A Word document of a paragraph and the sample drawing in the line.
+fn shapes_docx() -> Docx {
+    let InlineDrawing { drawing, fallback } = word_drawing();
     Docx {
         theme: theme(),
         ..Docx::of_paragraphs(vec![

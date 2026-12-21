@@ -11,12 +11,14 @@
 
 use std::collections::HashMap;
 
+use crate::media::Media;
 use crate::ns;
 use crate::opc::{Error, Package, PartId, RelId, rel_type};
-use crate::provenance::{Emitted, ProvenanceLog};
+use crate::provenance::ProvenanceLog;
 use crate::xml::XmlWriter;
 
 use super::body::{Inline, Paragraph, write_paragraph_props, write_run};
+use super::drawing::{self, Parts, write_anchored};
 use super::fields::write_field;
 
 /// A page size and margins, in twentieths of a point.
@@ -99,7 +101,9 @@ impl SectionStart {
 }
 
 /// The headers, or the footers, of a section: each the paragraphs it
-/// holds, empty for one that shows nothing.
+/// holds, empty for one that shows nothing. They hold what the body's
+/// paragraphs do, pictures and anchored drawings included (#1221), but for
+/// footnotes, whose marks are text there.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct HeaderFooter {
     /// Odd pages', and every page's where neither of the others is given.
@@ -208,11 +212,17 @@ pub(crate) struct References {
 /// (its first page's only where it has one of its own, its even pages'
 /// where the document has them), so that none inherits the section's
 /// before it: one that shows nothing is a part with an empty paragraph.
+///
+/// The pictures of the parts are stored in `media` with the body's, each
+/// part related to those it shows, and their drawings take the first
+/// numbers of `drawing_id`, which are unique in the document.
 pub(crate) fn add_parts(
     pkg: &mut Package,
     document: PartId,
     sections: &[Section],
     even_and_odd: bool,
+    media: &mut Media,
+    drawing_id: &mut u32,
     log: &mut ProvenanceLog,
 ) -> Result<References, Error> {
     let mut refs = References::default();
@@ -246,8 +256,18 @@ pub(crate) fn add_parts(
                             true => (HEADER, HEADER_REL),
                             false => (FOOTER, FOOTER_REL),
                         };
-                        let xml = part_xml(tag, paragraphs, &name, log);
-                        let part = pkg.add_part(&name, content_type, xml)?;
+                        let part = pkg.add_part(&name, content_type, Vec::new())?;
+                        let mut parts_of = Parts {
+                            pkg,
+                            part,
+                            part_name: &name,
+                            media,
+                            log,
+                            paragraph: 0,
+                            drawing_id,
+                        };
+                        let xml = part_xml(tag, paragraphs, &mut parts_of)?;
+                        pkg.set_data(part, xml);
                         let id = pkg.relate(document, rel, part);
                         parts.insert((tag, paragraphs), id.clone());
                         id
@@ -261,46 +281,58 @@ pub(crate) fn add_parts(
     Ok(refs)
 }
 
-/// A header (`w:hdr`) or footer (`w:ftr`) part of paragraphs, an empty
-/// one where it has none.
-fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut ProvenanceLog) -> Vec<u8> {
+/// Whether a paragraph holds a drawing: a picture, a group of shapes or an
+/// anchored one.
+fn draws(paragraph: &Paragraph) -> bool {
+    paragraph.content.iter().any(|inline| {
+        matches!(
+            inline,
+            Inline::Picture(_) | Inline::Drawing(_) | Inline::Anchored(_)
+        )
+    })
+}
+
+/// The content of a header (`w:hdr`) or footer (`w:ftr`) part of
+/// paragraphs, an empty one where it has none. The images of its drawings
+/// are related to the part itself (#1221).
+fn part_xml(tag: &str, paragraphs: &[Paragraph], parts: &mut Parts<'_>) -> Result<Vec<u8>, Error> {
     let root = match tag {
         "header" => "w:hdr",
         _ => "w:ftr",
     };
     let mut w = XmlWriter::new();
-    w.start(
-        root,
-        &[("xmlns:w", ns::WORDML), ("xmlns:r", rel_type::NAMESPACE)],
-    );
+    let mut namespaces = vec![("xmlns:w", ns::WORDML), ("xmlns:r", rel_type::NAMESPACE)];
+    if paragraphs.iter().any(draws) {
+        namespaces.extend([
+            ("xmlns:wp", ns::WORD_DRAWING),
+            ("xmlns:a", ns::DRAWINGML),
+            ("xmlns:pic", ns::PICTURE),
+            ("xmlns:wps", drawing::WORD_SHAPE),
+            ("xmlns:mc", drawing::COMPATIBILITY),
+        ]);
+    }
+    w.start(root, &namespaces);
     if paragraphs.is_empty() {
         w.empty("w:p", &[]);
     }
     for (index, paragraph) in paragraphs.iter().enumerate() {
-        let index = index as u32;
+        parts.paragraph = index as u32;
         w.start("w:p", &[]);
         write_paragraph_props(&mut w, paragraph);
         for inline in &paragraph.content {
             match inline {
                 Inline::Run(run) => {
                     write_run(&mut w, &run.text, &run.format);
-                    log.record(name, index, Emitted::Run(run.text.clone()), run.provenance);
+                    parts.run_logged(run.text.clone(), run.provenance);
                 }
                 Inline::Field(field) => {
                     write_field(&mut w, &field.instruction, &field.result, &field.format);
-                    log.record(
-                        name,
-                        index,
-                        Emitted::Run(field.result.clone()),
-                        field.provenance,
-                    );
+                    parts.run_logged(field.result.clone(), field.provenance);
                 }
                 Inline::Mark(mark) => super::fields::write_mark(&mut w, mark),
-                // Furniture is text and fields: a picture would need the
-                // part's own relationships.
                 Inline::Math(math) => {
                     if let Some(text) = super::body::write_math(&mut w, math) {
-                        log.record(name, index, Emitted::Run(text), math.provenance);
+                        parts.run_logged(text, math.provenance);
                     }
                 }
                 Inline::PositionTab(tab) => tab.write(&mut w),
@@ -308,20 +340,17 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                 // A footnote's mark: its text, as furniture holds no notes.
                 Inline::Note(mark) => {
                     write_run(&mut w, &mark.text, &mark.format);
-                    log.record(
-                        name,
-                        index,
-                        Emitted::Run(mark.text.clone()),
-                        mark.provenance,
-                    );
+                    parts.run_logged(mark.text.clone(), mark.provenance);
                 }
-                Inline::Picture(_) | Inline::Drawing(_) | Inline::Anchored(_) => {}
+                Inline::Picture(picture) => parts.inline_picture(&mut w, picture)?,
+                Inline::Drawing(drawing) => parts.inline_drawing(&mut w, drawing)?,
+                Inline::Anchored(anchored) => write_anchored(&mut w, anchored, parts)?,
             }
         }
         w.end("w:p");
     }
     w.end(root);
-    w.finish()
+    Ok(w.finish())
 }
 
 /// Writes the properties of section `index` of `sections`: its header

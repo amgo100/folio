@@ -548,7 +548,11 @@ impl Parts<'_> {
     }
 
     /// Writes an inline picture and logs it.
-    fn inline_picture(&mut self, w: &mut XmlWriter, picture: &Picture) -> Result<(), Error> {
+    pub(crate) fn inline_picture(
+        &mut self,
+        w: &mut XmlWriter,
+        picture: &Picture,
+    ) -> Result<(), Error> {
         let id = self.next_id();
         let ids = self
             .media
@@ -617,6 +621,16 @@ impl Parts<'_> {
         w.end("w:r");
         self.picture_logged(&drawing.fallback);
         Ok(())
+    }
+
+    /// Logs a run of text of the paragraph being written.
+    pub(crate) fn run_logged(&mut self, text: String, provenance: ProvenanceId) {
+        self.log.record(
+            self.part_name,
+            self.paragraph,
+            Emitted::Run(text),
+            provenance,
+        );
     }
 
     fn picture_logged(&mut self, picture: &Picture) {
@@ -750,21 +764,11 @@ fn write_boxed_paragraph(
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
-                parts.log.record(
-                    parts.part_name,
-                    parts.paragraph,
-                    Emitted::Run(run.text.clone()),
-                    run.provenance,
-                );
+                parts.run_logged(run.text.clone(), run.provenance);
             }
             Inline::Field(field) => {
                 write_field(w, &field.instruction, &field.result, &field.format);
-                parts.log.record(
-                    parts.part_name,
-                    parts.paragraph,
-                    Emitted::Run(field.result.clone()),
-                    field.provenance,
-                );
+                parts.run_logged(field.result.clone(), field.provenance);
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
             Inline::Picture(picture) => parts.inline_picture(w, picture)?,
@@ -774,21 +778,11 @@ fn write_boxed_paragraph(
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
                 write_run(w, &mark.text, &mark.format);
-                parts.log.record(
-                    parts.part_name,
-                    parts.paragraph,
-                    Emitted::Run(mark.text.clone()),
-                    mark.provenance,
-                );
+                parts.run_logged(mark.text.clone(), mark.provenance);
             }
             Inline::Math(math) => {
                 if let Some(text) = super::body::write_math(w, math) {
-                    parts.log.record(
-                        parts.part_name,
-                        parts.paragraph,
-                        Emitted::Run(text),
-                        math.provenance,
-                    );
+                    parts.run_logged(text, math.provenance);
                 }
             }
             Inline::PositionTab(tab) => tab.write(w),
