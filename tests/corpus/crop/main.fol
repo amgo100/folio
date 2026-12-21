@@ -1,0 +1,20 @@
+#doc(title: [Cropped images], subject: "Year 12 physics")
+
+= Photographs
+
+A square cut from the middle of the photograph:
+#image("assets/photo.jpg", alt: "A photograph cut square", width: 25%, class: "square")
+and the same cut round:
+#image("assets/photo.jpg", alt: "A photograph cut round", width: 25%, class: "round").
+
+The whole photograph inside a square box, and stretched to fill one:
+#image("assets/photo.jpg", alt: "A photograph fitted in a square", width: 25%, class: "whole")
+#image("assets/photo.jpg", alt: "A photograph stretched to a square", width: 25%, class: "stretched")
+
+= Graphs
+
+#figure[#image("assets/wave.png", alt: "The left end of a sine wave", width: 80%, class: "strip")][The start of the wave] <fig:strip>
+
+#figure[#image("assets/photo.jpg", alt: "A band across the photograph", width: 80%, class: "banner")][A band of the photograph, with rounded corners] <fig:banner>
+
+#figure[#image("assets/ramp.svg", alt: "The block on a ramp and the forces on it", width: 40%, class: "card")][The block on the ramp, cut square] <fig:card>
