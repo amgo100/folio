@@ -110,7 +110,7 @@ pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_t
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Region, Rules, Sides,
+    Radius, Region, Rules, Sides,
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;

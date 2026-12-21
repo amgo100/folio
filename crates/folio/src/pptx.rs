@@ -2936,6 +2936,8 @@ struct Look {
     /// How far in its text starts, its borders and padding: left, top,
     /// right, bottom.
     padding: [i64; 4],
+    /// The radii of its corners (`border-radius`, SPEC §7.2).
+    radius: [folio_core::layout::Radius; 4],
 }
 
 impl Look {
@@ -3000,7 +3002,21 @@ impl Look {
                 inside(&b.right, p.right),
                 inside(&b.bottom, p.bottom),
             ],
+            radius: boxed.radius,
         }
+    }
+
+    /// The radii of its corners on a box `frame` large, in points, fitted
+    /// to it (SPEC §7.2): a ratio of the box's shorter side.
+    fn radii(&self, frame: Frame) -> folio_draw::Radii {
+        let pt = |v: i64| v as f64 / EMU_PER_PT;
+        let (w, h) = (pt(frame.width), pt(frame.height));
+        if self.radius.iter().all(folio_core::layout::Radius::is_zero) {
+            return [0.0; 4];
+        }
+        let side = Abs::pt(w.min(h).max(0.0));
+        let r = self.radius.map(|r| r.resolve(side).to_pt());
+        folio_draw::fit_radii(w, h, r)
     }
 
     /// A panel of this look at `frame`, with its text, which starts
@@ -3018,9 +3034,60 @@ impl Look {
         let whole = (top.is_some() && [right, bottom, left].iter().all(|s| *s == top))
             .then_some(top)
             .flatten();
+        let radii = self.radii(frame);
+        let rounded = !folio_draw::is_square(&radii);
+        // Rounded corners with borders that are not alike: each run of
+        // sides stroked alike a line along the middle of its border, round
+        // the corners as layout draws it (SPEC §7.2).
+        if whole.is_none() && rounded {
+            use folio_ooxml::shapes::Segment;
+            let pt = |v: i64| v as f64 / EMU_PER_PT;
+            let to_emu = |p: folio_draw::Point| {
+                (
+                    frame.x + (p.x * EMU_PER_PT).round() as i64,
+                    frame.y + (p.y * EMU_PER_PT).round() as i64,
+                )
+            };
+            let sides = self.borders.map(|o| o.map(|o| (pt(o.width), o)));
+            let sides = [0, 1, 2, 3].map(|i| sides[i].as_ref().map(|(w, o)| (*w, o)));
+            for (path, i) in
+                folio_draw::border_paths(pt(frame.width), pt(frame.height), radii, sides)
+            {
+                let Some(outline) = self.borders[i] else {
+                    continue;
+                };
+                let mut segments = Vec::new();
+                for el in path.elements() {
+                    segments.push(match *el {
+                        folio_draw::PathEl::MoveTo(p) => Segment::Move(to_emu(p)),
+                        folio_draw::PathEl::LineTo(p) => Segment::Line(to_emu(p)),
+                        folio_draw::PathEl::CurveTo(a, b, c) => {
+                            Segment::Cubic(to_emu(a), to_emu(b), to_emu(c))
+                        }
+                        folio_draw::PathEl::QuadTo(_, p) => Segment::Line(to_emu(p)),
+                        folio_draw::PathEl::ClosePath => Segment::Close,
+                    });
+                }
+                let ends = |s: &Segment| match *s {
+                    Segment::Move(p) | Segment::Line(p) | Segment::Cubic(_, _, p) => Some(p),
+                    Segment::Close => None,
+                };
+                let from = segments
+                    .first()
+                    .and_then(ends)
+                    .unwrap_or((frame.x, frame.y));
+                let to = segments.iter().rev().find_map(ends).unwrap_or(from);
+                lines.push(folio_ooxml::deck::Line {
+                    from,
+                    to,
+                    outline,
+                    path: segments,
+                });
+            }
+        }
         // Layout draws a border inside the box and PowerPoint centres a
         // line on its path: each line runs half its width inside the edge.
-        if whole.is_none() {
+        if whole.is_none() && !rounded {
             let (x0, y0) = (frame.x, frame.y);
             let (x1, y1) = (frame.x + frame.width, frame.y + frame.height);
             let half = |o: &folio_ooxml::deck::Outline| o.width / 2;
@@ -3035,7 +3102,12 @@ impl Look {
                     2 => ((x0, y1 - h), (x1, y1 - h)),
                     _ => ((x0 + h, y0), (x0 + h, y1)),
                 };
-                lines.push(folio_ooxml::deck::Line { from, to, outline });
+                lines.push(folio_ooxml::deck::Line {
+                    from,
+                    to,
+                    outline,
+                    path: Vec::new(),
+                });
             }
         }
         // A whole outline: the shape drawn half its width inside the box,
@@ -3049,10 +3121,14 @@ impl Look {
         };
         let [l, t, r, b] = self.padding;
         let inset = |v: i64| (v - half).max(0);
+        // The shape's outline runs along the middle of the border, so its
+        // corners are rounded by the radius less half the border.
+        let radii = radii.map(|r| ((r * EMU_PER_PT).round() as i64 - half).max(0));
         folio_ooxml::deck::Panel {
             frame,
             fill: self.fill,
             outline: whole,
+            radii,
             insets: [inset(l), inset(above.unwrap_or(t)), inset(r), inset(b)],
             body,
         }

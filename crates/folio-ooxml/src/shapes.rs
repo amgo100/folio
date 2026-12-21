@@ -202,6 +202,11 @@ pub enum Preset {
     Rect,
     /// An ellipse, a circle in a square box (`ellipse`).
     Ellipse,
+    /// A rectangle with rounded corners (`border-radius`, SPEC §7.2): the
+    /// radii of its corners in EMU, top-left, top-right, bottom-right and
+    /// bottom-left. Equal corners are the preset `roundRect`, unequal ones
+    /// a custom geometry of quarter arcs.
+    Rounded([i64; 4]),
 }
 
 impl Preset {
@@ -209,8 +214,111 @@ impl Preset {
         match self {
             Preset::Rect => "rect",
             Preset::Ellipse => "ellipse",
+            Preset::Rounded(_) => "roundRect",
         }
     }
+}
+
+/// Writes the geometry of a box `width` by `height` EMU whose corners are
+/// rounded by `radii` (top-left, top-right, bottom-right, bottom-left, in
+/// EMU; SPEC §7.2): `rect` where every radius is zero, `roundRect` with
+/// its `adj` (the radius as a share of the shorter side, in hundred
+/// thousandths, at most half) where all four are equal, and otherwise a
+/// custom geometry of lines and quarter arcs (`a:arcTo`), which
+/// PowerPoint and Word draw as exact circles.
+pub(crate) fn write_box_geometry(w: &mut XmlWriter, width: i64, height: i64, radii: [i64; 4]) {
+    let (cx, cy) = (width.max(1), height.max(1));
+    let short = cx.min(cy);
+    // Radii fitted as CSS fits them: scaled down together where two of a
+    // side would be longer than it.
+    let r = fit_emu(cx, cy, radii);
+    if r.iter().all(|&v| v == 0) {
+        w.start("a:prstGeom", &[("prst", "rect")]);
+        w.empty("a:avLst", &[]);
+        w.end("a:prstGeom");
+        return;
+    }
+    if r.iter().all(|&v| v == r[0]) {
+        let adj = (i128::from(r[0]) * 100_000 / i128::from(short)).clamp(0, 50_000);
+        w.start("a:prstGeom", &[("prst", "roundRect")]);
+        w.start("a:avLst", &[]);
+        w.empty("a:gd", &[("name", "adj"), ("fmla", &format!("val {adj}"))]);
+        w.end("a:avLst");
+        w.end("a:prstGeom");
+        return;
+    }
+    w.start("a:custGeom", &[]);
+    w.empty("a:avLst", &[]);
+    w.empty("a:gdLst", &[]);
+    w.empty("a:ahLst", &[]);
+    w.empty("a:cxnLst", &[]);
+    w.empty("a:rect", &[("l", "0"), ("t", "0"), ("r", "r"), ("b", "b")]);
+    w.start("a:pathLst", &[]);
+    w.start("a:path", &[("w", &cx.to_string()), ("h", &cy.to_string())]);
+    let pt = |w: &mut XmlWriter, tag: &str, x: i64, y: i64| {
+        w.start(tag, &[]);
+        w.empty("a:pt", &[("x", &x.to_string()), ("y", &y.to_string())]);
+        w.end(tag);
+    };
+    // A quarter arc of radius `r` starting at angle `start` (in 60,000ths
+    // of a degree, clockwise from the x axis), turning clockwise.
+    let arc = |w: &mut XmlWriter, r: i64, start: i64| {
+        if r > 0 {
+            let r = r.to_string();
+            w.empty(
+                "a:arcTo",
+                &[
+                    ("wR", &r),
+                    ("hR", &r),
+                    ("stAng", &start.to_string()),
+                    ("swAng", "5400000"),
+                ],
+            );
+        }
+    };
+    pt(w, "a:moveTo", r[0], 0);
+    pt(w, "a:lnTo", cx - r[1], 0);
+    arc(w, r[1], 16_200_000);
+    pt(w, "a:lnTo", cx, cy - r[2]);
+    arc(w, r[2], 0);
+    pt(w, "a:lnTo", r[3], cy);
+    arc(w, r[3], 5_400_000);
+    pt(w, "a:lnTo", 0, r[0]);
+    arc(w, r[0], 10_800_000);
+    w.empty("a:close", &[]);
+    w.end("a:path");
+    w.end("a:pathLst");
+    w.end("a:custGeom");
+}
+
+/// Writes the `a:xfrm` and custom geometry of an open path that a line
+/// draws and nothing fills, its points in EMU on the slide or page.
+pub(crate) fn write_open_path(w: &mut XmlWriter, segments: &[Segment]) {
+    write_geometry(
+        w,
+        &Geometry::Custom(vec![Path {
+            segments: segments.to_vec(),
+            filled: false,
+            stroked: true,
+        }]),
+    );
+}
+
+/// `radii` scaled down by one factor where two corners of a side would be
+/// longer than it, as CSS fits them; negative radii made zero.
+fn fit_emu(width: i64, height: i64, radii: [i64; 4]) -> [i64; 4] {
+    let r = radii.map(|v| v.max(0));
+    let mut num = 1i128;
+    let mut den = 1i128;
+    for (side, a, b) in [(width, 0, 1), (height, 1, 2), (width, 2, 3), (height, 3, 0)] {
+        let sum = i128::from(r[a]) + i128::from(r[b]);
+        // side / sum < num / den
+        if sum > i128::from(side) && i128::from(side) * den < num * sum {
+            num = i128::from(side.max(0));
+            den = sum;
+        }
+    }
+    r.map(|v| (i128::from(v) * num / den) as i64)
 }
 
 /// A path of a custom geometry.
@@ -1046,6 +1154,13 @@ fn write_geometry(w: &mut XmlWriter, geometry: &Geometry) {
             w.start("a:prstGeom", &[("prst", "line")]);
             w.empty("a:avLst", &[]);
             w.end("a:prstGeom");
+        }
+        Geometry::Preset {
+            kind: Preset::Rounded(radii),
+            ..
+        } => {
+            write_xfrm(w, &[], (l, t), (cx, cy));
+            write_box_geometry(w, cx, cy, *radii);
         }
         Geometry::Preset { kind, .. } => {
             write_xfrm(w, &[], (l, t), (cx, cy));
