@@ -102,9 +102,11 @@ pub(crate) fn drawing(
                     };
                     // A label in the middle of its rectangle, circle or
                     // ellipse is the shape's own text, so a disc's number
-                    // is edited inside the disc (#1644).
-                    match made.first_mut() {
-                        Some(Item::Shape(shape))
+                    // is edited inside the disc (#1644): where the shape is
+                    // all the primitive draws, so that no hatching or
+                    // symbol after it covers the text.
+                    match made.as_mut_slice() {
+                        [Item::Shape(shape)]
                             if shape.text.is_none()
                                 && !label.has_math()
                                 && centred_in(&label, &shape.geometry) =>
