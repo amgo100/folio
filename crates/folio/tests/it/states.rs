@@ -471,3 +471,43 @@ fn a_repaint_changes_only_the_colours_the_states_change() {
     assert_eq!(colour("bold"), Some(folio_component::Paint::Solid(BLUE)));
     assert_eq!(dim.area, on.area);
 }
+
+#[test]
+fn a_state_rule_takes_the_token_its_subtree_sets() {
+    // State rules are applied by the walk that sets tokens for a subtree,
+    // so a lamp in a `.solo` section lights in the solo colour (#1661).
+    let world = world(
+        "$ink: #1f77b4;\nsection.solo { $ink: #d62728; }\nlamp:on { color: $ink; }\n",
+        "= Plain\n\nA #lamps.lamp[lamp].\n\n#section(class: \"solo\")[= Solo\n\nA #lamps.lamp[lamp].]\n",
+    );
+    assert_eq!(diagnostics(&world), "");
+    let styles = Styles::of(&world);
+    let lamps = styles.locations("lamp");
+    assert_eq!(lamps.len(), 2);
+    let lit = |lamp: Location| {
+        let on = styles.state(&world, lamp, &["on"]).unwrap();
+        styles.color(on.style(lamp).unwrap())
+    };
+    assert_eq!(lit(lamps[0]), Some(Value::Color(BLUE)));
+    assert_eq!(lit(lamps[1]), Some(Value::Color(RED)));
+}
+
+#[test]
+fn a_default_state_rule_takes_the_token_its_subtree_sets() {
+    // So does a state rule of the component's default stylesheet, whose
+    // declarations a subtree's tokens reach by their rule (#1661).
+    let world = world_with(
+        Some("lamp:on { color: $ink; }\n"),
+        "$ink: #1f77b4;\nsection.solo { $ink: #d62728; }\n",
+        "= Plain\n\nA #lamps.lamp[lamp].\n\n#section(class: \"solo\")[= Solo\n\nA #lamps.lamp[lamp].]\n",
+    );
+    assert_eq!(diagnostics(&world), "");
+    let styles = Styles::of(&world);
+    let lamps = styles.locations("lamp");
+    let lit = |lamp: Location| {
+        let on = styles.state(&world, lamp, &["on"]).unwrap();
+        styles.color(on.style(lamp).unwrap())
+    };
+    assert_eq!(lit(lamps[0]), Some(Value::Color(BLUE)));
+    assert_eq!(lit(lamps[1]), Some(Value::Color(RED)));
+}

@@ -20,7 +20,7 @@ use folio_component::{
 };
 
 use super::computed::ComputedStyle;
-use super::rules::{Decl, StateRule, cascade};
+use super::rules::{StateRule, cascade};
 use super::selector::{Needs, NodeName, NodeView, Role};
 use super::tree::{Child, StyledNode, cell_columns, plain_view, styled_with_steps, styles};
 use crate::db::{Build, Db};
@@ -178,11 +178,17 @@ pub fn state_style(
 ) -> Option<StateStyle> {
     let matched = state_styles(db, build).as_ref()?.element(element)?;
     let names: Vec<&str> = states.iter().map(Name::as_str).collect();
-    let decls: EcoVec<Decl> = matched
+    let decls: EcoVec<super::tree::StepDecl> = matched
         .rules
         .iter()
         .filter(|rule| rule.states.iter().all(|s| names.contains(&s.as_str())))
-        .flat_map(|rule| rule.rule.declarations.iter().cloned())
+        .flat_map(|rule| {
+            let order = rule.rule.priority.order;
+            rule.rule
+                .declarations
+                .iter()
+                .map(move |d| (Some(order), d.clone()))
+        })
         .collect();
     if decls.is_empty() {
         return None;
