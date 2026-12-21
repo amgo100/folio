@@ -1,0 +1,14 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/panes.fsty"]
+
+# Grids that lay a slide out (SPEC §11.3, `pptx-grid`, #1639): panes of
+# text beside a picture, cards with a formula, a drawing and a table of
+# their own, a cell with a backdrop, cells and text that come in on steps,
+# and a table asked to be shapes. In PowerPoint each cell is a text box
+# where the PDF slide has it, not a table's cell.
+[variants.slides]
+targets = ["pdf", "pptx"]
