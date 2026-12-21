@@ -282,6 +282,12 @@ Avogadro's number is #num(6.02e23).
 This prints *9.81 m s⁻²*, *3.00 × 10⁸ m s⁻¹*, *(2.31 ± 0.02) m*, *14.7 s*,
 *kg m s⁻¹* and *6.02 × 10²³*.
 
+Negative powers are written as powers. To write them after a solidus, as
+GCSE papers do (*9.81 m/s²*, *J/(kg K)*), set `unit-form: solidus` in a
+stylesheet, for the whole document or one variant:
+`@variant gcse { doc { unit-form: solidus; } }`. A unit with only
+negative powers has 1 above the line: *0.5 1/s*.
+
 - A unit is symbols separated by spaces, each with an optional power:
   `"kg m^2 s^-1"`. `ohm`, `deg`, `degC` and `micro` name symbols that are
   hard to type, and a prefix may stand before `ohm`: `kohm` is kΩ.

@@ -452,9 +452,12 @@ fn texts(
     let defaults = View::defaults(&behaviour.signature(&site.fields));
     let old = behaviour.text(&site.fields, &defaults.values)?;
     let new = behaviour.text(&site.fields, &view.values)?;
+    let keyword = |property: &str| {
+        node.and_then(|node| crate::variants::select::keyword_of(&node.style, props, property))
+    };
     Some((
-        plain_pieces(&old, element, &language, &format, db, project),
-        plain_pieces(&new, element, &language, &format, db, project),
+        plain_pieces(&old, element, &language, &format, &keyword, db, project),
+        plain_pieces(&new, element, &language, &format, &keyword, db, project),
         crate::text::case_of(value("text-transform")),
         lang,
     ))

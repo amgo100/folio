@@ -162,6 +162,82 @@ impl Unit {
         }
     }
 
+    /// The unit with a solidus (D-1647-1): its factors of positive power,
+    /// then those of negative power with their powers made positive,
+    /// `m/s²`, `J/(kg K)`; a unit with only negative powers has no factor
+    /// above the line, written `1/s` (Adam's choice). `None` for a unit
+    /// with no negative power, written with powers in either form: `m²`.
+    pub fn solidus(&self) -> Option<(Unit, Unit)> {
+        let num: EcoVec<UnitFactor> = self
+            .factors
+            .iter()
+            .filter(|f| f.power > 0)
+            .cloned()
+            .collect();
+        let den: EcoVec<UnitFactor> = self
+            .factors
+            .iter()
+            .filter(|f| f.power < 0)
+            .map(|f| UnitFactor {
+                symbol: f.symbol.clone(),
+                power: -f.power,
+            })
+            .collect();
+        (!den.is_empty()).then(|| (Unit { factors: num }, Unit { factors: den }))
+    }
+
+    /// The nodes of the unit with a solidus ([`Unit::solidus`]): a linear
+    /// fraction, its denominator in parentheses where it has several
+    /// factors. `false` where the unit has no solidus form.
+    pub fn solidus_nodes(&self, out: &mut Vec<MathNode>) -> bool {
+        let Some((num, den)) = self.solidus() else {
+            return false;
+        };
+        let mut top = Vec::new();
+        if num.factors.is_empty() {
+            top.push(MathNode::Number("1".into()));
+        } else {
+            num.nodes(&mut top);
+        }
+        let mut bottom = Vec::new();
+        let grouped = den.factors.len() > 1;
+        if grouped {
+            bottom.push(MathNode::symbol_of("(", SymbolClass::Opening));
+        }
+        den.nodes(&mut bottom);
+        if grouped {
+            bottom.push(MathNode::symbol_of(")", SymbolClass::Closing));
+        }
+        out.push(MathNode::Slash {
+            num: top.into_iter().collect(),
+            den: bottom.into_iter().collect(),
+        });
+        true
+    }
+
+    /// The unit with a solidus as plain text: `m/s²`, `J/(kg K)`. `false`
+    /// where the unit has no solidus form.
+    pub fn solidus_plain(&self, out: &mut Vec<TextPiece>) -> bool {
+        let Some((num, den)) = self.solidus() else {
+            return false;
+        };
+        if num.factors.is_empty() {
+            out.push(TextPiece::Number("1".into()));
+        } else {
+            num.plain(out);
+        }
+        out.push(TextPiece::text('/'));
+        let grouped = den.factors.len() > 1;
+        if grouped {
+            out.push(TextPiece::text('('));
+        }
+        den.plain(out);
+        if grouped {
+            out.push(TextPiece::text(')'));
+        }
+        true
+    }
+
     /// The unit as plain text: its symbols with narrow no-break spaces
     /// between them and their powers raised.
     pub fn plain(&self, out: &mut Vec<TextPiece>) {
