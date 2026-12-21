@@ -1,5 +1,7 @@
 #doc(title: [Forces and motion], subject: "Year 10 class test")
 
+= Marks
+
 #grid(class: "marks-grid", column-tracks: (14mm, 1fr, 1fr))[
   | Q | Marks | Awarded |
   |---|---|---|

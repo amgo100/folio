@@ -64,7 +64,7 @@ fn instance_of(target: &Value, number: &Value) -> Option<(EcoString, usize)> {
 /// The instance of the entry an element is a block of, if it is one.
 fn entry_instance(element: &Element) -> Option<(EcoString, usize)> {
     match element.field(LIST_ENTRY)? {
-        Value::Array(items) => instance_of(items.get(0)?, items.get(1)?),
+        Value::Array(items) => instance_of(items.first()?, items.get(1)?),
         _ => None,
     }
 }
