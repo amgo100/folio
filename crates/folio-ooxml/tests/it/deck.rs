@@ -1096,9 +1096,9 @@ fn a_group_of_panels_and_lines() {
     assert_eq!(ids.len(), n, "{slide}");
 }
 
-/// Panels with rounded corners (SPEC §7.2, #1630): equal corners are the
-/// preset `roundRect` with its `adj`, unequal ones a custom geometry of
-/// quarter arcs, and a border round rounded corners an open path.
+/// Panels with rounded corners (SPEC §7.2, #1630): a custom geometry of
+/// quarter arcs whose text rectangle is the whole panel, as a preset
+/// `roundRect`'s is not, and a border round rounded corners an open path.
 #[test]
 fn rounded_panels() {
     use folio_ooxml::deck::{Line, Outline, Panel};
@@ -1147,12 +1147,18 @@ fn rounded_panels() {
     let entries = entries(&written.bytes);
     let slide = part(&entries, "ppt/slides/slide1.xml");
     well_formed("ppt/slides/slide1.xml", slide.as_bytes());
-    // 100 of the shorter side's 1000: 10%.
+    assert!(!slide.contains("roundRect"), "{slide}");
     assert!(
-        slide.contains(r#"<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 10000"/></a:avLst></a:prstGeom>"#),
+        slide.contains(r#"<a:arcTo wR="100" hR="100" stAng="16200000" swAng="5400000"/>"#),
         "{slide}"
     );
-    assert_eq!(slide.matches("<a:arcTo ").count(), 2, "{slide}");
+    assert_eq!(
+        slide.matches(r#"<a:rect l="l" t="t" r="r" b="b"/>"#).count(),
+        2,
+        "{slide}"
+    );
+    // Four corners of the body, two of the tab.
+    assert_eq!(slide.matches("<a:arcTo ").count(), 6, "{slide}");
     assert!(slide.contains("<a:cubicBezTo>"), "{slide}");
     assert!(slide.contains(r#"fill="none""#), "{slide}");
     assert_eq!(slide.matches("<p:cxnSp>").count(), 0, "{slide}");

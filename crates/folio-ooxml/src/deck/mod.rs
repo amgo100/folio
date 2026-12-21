@@ -2797,11 +2797,14 @@ impl Deck {
             w.end("p:nvSpPr");
             w.start("p:spPr", &[]);
             write_xfrm(w, "a:xfrm", panel.frame);
-            crate::shapes::write_box_geometry(
+            // Its text where Folio's layout sets it, inset by its margins
+            // alone: a preset `roundRect` would inset it by its corners too.
+            crate::shapes::write_text_box_geometry(
                 w,
                 panel.frame.width,
                 panel.frame.height,
                 panel.radii,
+                0,
             );
             match panel.fill {
                 Some(color) => write_fill(w, color),

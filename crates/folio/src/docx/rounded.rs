@@ -57,6 +57,9 @@ pub(super) struct Tab {
     pub(super) at: Point,
     /// Its size, as Folio's layout sets it.
     pub(super) size: Size,
+    /// Where the block's body starts in its box, in EMU: its box's text
+    /// starts there, below the tab.
+    pub(super) below: i64,
 }
 
 /// EMU of a length in points.
@@ -197,7 +200,10 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     if cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
         return None;
     }
+    // In a float, a cell or a note, where Word anchors no drawing, or in
+    // the page furniture after the body, which no float leaves.
     let boxed_in = cx.render.floats.open > 0
+        || cx.render.floats.body.is_some()
         || !cx.render.cells.is_empty()
         || cx.note_style
         || block.float
@@ -229,7 +235,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     if count > 1 {
         return behind;
     }
-    let mut look = look_of(&boxed, laid.size, line);
+    let look = look_of(&boxed, laid.size, line);
     let tab = match header {
         None => None,
         Some(header) => {
@@ -246,13 +252,11 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
             let Ok(head_line) = outline(&head) else {
                 return behind;
             };
-            // The block's text starts below the header, where its body
-            // does in Folio's layout.
-            look.insets[1] = emu(below);
             Some(Tab {
                 look: look_of(&head, part.size, head_line),
                 at,
                 size: part.size,
+                below: emu(below),
             })
         }
     };
@@ -289,6 +293,13 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Boxed) {
     cx.leave_cell(around);
     cx.render.floats.open -= 1;
     let mid = cx.framed_mid.remove(&block.location).unwrap_or(start);
+    let mut look = boxed.look;
+    // The block's text starts below its tab, where its body does in
+    // Folio's layout, where it has one.
+    let tab = boxed.tab.filter(|_| mid > start);
+    if let Some(tab) = &tab {
+        look.insets[1] = tab.below;
+    }
     let props = cx.props;
     let space = |name: &str| match block.style.value(props, props.builtin(name)) {
         Some(folio_component::Value::Length(length)) => (*length).max(Abs::zero()),
@@ -307,11 +318,9 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Boxed) {
         drafts: mid..end,
         kind: super::drawing::FloatKind::Framed,
         space,
-        look: Some(Box::new(boxed.look)),
+        look: Some(Box::new(look)),
     });
-    if let Some(tab) = boxed.tab
-        && mid > start
-    {
+    if let Some(tab) = tab {
         cx.render.floats.list.push(super::drawing::Float {
             location: block.location,
             provenance,

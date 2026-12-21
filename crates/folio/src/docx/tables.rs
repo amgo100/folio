@@ -940,7 +940,8 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         )),
         None => CellLook::default(),
     };
-    // A rounded header's background is a shape behind it too.
+    // A rounded header's background and border are shapes behind it too,
+    // its border's width a margin of its cell.
     if behind
         && let Some(header) = header
         && super::rounded::rounds(&BlockBox::of(
@@ -951,6 +952,16 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             Abs::zero(),
         ))
     {
+        let header = BlockBox::of(&header.style, props, header.span, Abs::zero(), Abs::zero());
+        let thick = |side: &Option<Stroke>| side.as_ref().map_or(0, |s| twips(s.thickness));
+        head.margins.top += thick(&header.border.top);
+        head.margins.left += thick(&header.border.left);
+        head.margins.bottom += thick(&header.border.bottom);
+        head.margins.right += thick(&header.border.right);
+        head.top = None;
+        head.left = None;
+        head.bottom = None;
+        head.right = None;
         head.fill = None;
     }
     let look = Look {
@@ -1048,7 +1059,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         // A header's own padding or border below it parts what is inside
         // it from the body.
         let edges = match first {
-            false if head.margins.bottom == 0 && head.bottom.is_none() => {
+            false if header.is_some() && head.margins.bottom == 0 && head.bottom.is_none() => {
                 CellEdges::Body(header_cell)
             }
             _ => CellEdges::Kept,
@@ -1065,6 +1076,16 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         (cx.width, cx.depth) = (outer, depth);
         // A body that hiding left empty is no row: the padding below it is
         // the header's.
+        // Without a header, an empty body is an empty paragraph: a table
+        // has a row.
+        if header.is_none() && start == cx.drafts.len() {
+            let style = cx.paragraph_style(&block.style);
+            cx.drafts.push(Draft {
+                style,
+                format: Default::default(),
+                items: Vec::new(),
+            });
+        }
         if !first && start == cx.drafts.len() {
             if let Some(margins) = rows
                 .first_mut()
