@@ -1018,7 +1018,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     // The pieces of the segment by the source each is
                     // from, by footnote anchor and by the trailer.
                     let mut cuts: Vec<usize> = vec![range.start, range.end];
@@ -1073,6 +1073,13 @@ impl<'a> Cx<'a> {
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
                             .collect();
+                        // Word sets capitals itself (`w:caps`), but has no
+                        // small letters of its own: they are written so
+                        // (D-1339-1).
+                        if *case == folio_text::Case::Lower {
+                            piece =
+                                folio_text::case::transform(&piece, *case, segment.lang.as_ref());
+                        }
                         // The trailer is set flush with the end of the
                         // line, after a tab to a stop there.
                         if paragraph.trailer == Some(from) {

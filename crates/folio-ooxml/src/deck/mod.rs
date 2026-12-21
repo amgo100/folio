@@ -80,6 +80,9 @@ pub struct TextStyle {
     /// How far the text is raised, in thousandths of a percent of its size
     /// (`baseline`): `30000` for a superscript, as a unit's power is set.
     pub baseline: Option<i32>,
+    /// All capitals (`cap="all"`): the text as written, shown in
+    /// capitals.
+    pub caps: Option<bool>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -1128,6 +1131,9 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(baseline) = &baseline {
         attrs.push(("baseline", baseline));
     }
+    if let Some(caps) = style.caps {
+        attrs.push(("cap", if caps { "all" } else { "none" }));
+    }
     if style.color.is_none() && style.font.is_none() && !style.hidden {
         w.empty(name, &attrs);
         return;
@@ -1599,6 +1605,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        caps: style.caps,
     }
 }
 
@@ -3038,6 +3045,7 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        caps: over.caps.or(base.caps),
     }
 }
 

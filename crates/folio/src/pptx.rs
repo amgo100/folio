@@ -2309,6 +2309,7 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        caps: over.caps.or(base.caps),
     }
 }
 
@@ -2336,6 +2337,9 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        caps: (style.caps.unwrap_or(false) != base.caps.unwrap_or(false))
+            .then_some(style.caps)
+            .flatten(),
     }
 }
 
@@ -2387,6 +2391,12 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         Some(Value::Length(shift)) if shift.to_pt() < 0.0 => Some(SUBSCRIPT),
         _ => None,
     };
+    // PowerPoint shows capitals itself; small letters are written so
+    // (D-1339-1).
+    let caps = match value("text-transform") {
+        Some(Value::Keyword(k)) => Some(k.as_str() == "uppercase"),
+        _ => None,
+    };
     TextStyle {
         font,
         size,
@@ -2396,6 +2406,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         hidden: false,
         spacing: None,
         baseline,
+        caps,
     }
 }
 
@@ -4629,7 +4640,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     if start >= range.end {
                         continue;
                     }
@@ -4656,11 +4667,18 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
-                        let piece: String = text[from..to]
+                        let mut piece: String = text[from..to]
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
                             .collect();
+                        // PowerPoint sets capitals itself (`cap`), but has
+                        // no small letters of its own: they are written so
+                        // (D-1339-1).
+                        if *case == folio_text::Case::Lower {
+                            piece =
+                                folio_text::case::transform(&piece, *case, segment.lang.as_ref());
+                        }
                         if piece.is_empty() {
                             continue;
                         }

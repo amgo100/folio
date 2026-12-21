@@ -1,12 +1,15 @@
 //! `text-transform` (SPEC §5.2, D-1339-1): letters set in capitals or small
-//! letters while the text stays as written in a PDF's text.
+//! letters while the text stays as written: in a PDF's text, in Word's runs
+//! with `w:caps`, and in PowerPoint's with `cap="all"`.
+
+use std::io::{Cursor, Read};
 
 use folio::{Name, Target, World};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.notes]\ntargets = [\"pdf\"]\n";
+                    [variants.notes]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -31,6 +34,15 @@ fn compile(world: &World, target: Target) -> (Vec<u8>, Vec<String>) {
         .map(|d| d.message.to_string())
         .collect();
     (compiled.output.expect("a file").to_vec(), messages)
+}
+
+/// The text of a part of an Office file.
+fn part(bytes: &[u8], name: &str) -> String {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name(name).unwrap();
+    let mut data = String::new();
+    file.read_to_string(&mut data).unwrap();
+    data
 }
 
 /// How wide the text of the build's first page is: the advance of its
@@ -73,4 +85,30 @@ fn capitals_are_set_but_the_text_stays_as_written() {
     );
     let shouted = world("", "#strong[MISCONCEPTION] heavier objects fall faster.\n");
     assert!(text_width(&lower) + 10.0 < text_width(&shouted));
+}
+
+#[test]
+fn word_and_powerpoint_show_capitals_themselves() {
+    let upper = world("strong { text-transform: uppercase; }\n", LABEL);
+    let (docx, messages) = compile(&upper, Target::Docx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&docx, "word/document.xml");
+    let styles = part(&docx, "word/styles.xml");
+    assert!(
+        document.contains("<w:caps/>") || styles.contains("<w:caps/>"),
+        "{document}\n{styles}"
+    );
+    assert!(document.contains(">Misconception<"), "{document}");
+    let (pptx, _) = compile(&upper, Target::Pptx);
+    let slide = part(&pptx, "ppt/slides/slide1.xml");
+    assert!(slide.contains(r#"cap="all""#), "{slide}");
+    assert!(slide.contains(">Misconception<"), "{slide}");
+    // Neither has small letters of its own: they are written so.
+    let lower = world(
+        "strong { text-transform: lowercase; }\n",
+        "#strong[MISCONCEPTION] heavier objects fall faster.\n",
+    );
+    let (docx, _) = compile(&lower, Target::Docx);
+    let document = part(&docx, "word/document.xml");
+    assert!(document.contains(">misconception<"), "{document}");
 }
