@@ -51,19 +51,16 @@ fn variant(name: &str) -> Name {
 fn calls(world: &World, name: &str) -> (Vec<String>, bool, bool) {
     fn walk_row(row: &folio_math::Row, out: &mut Vec<String>, forms: &mut bool, linear: &mut bool) {
         for node in row.nodes() {
-            match node {
-                folio_math::Node::Call(call) => {
-                    *forms |= !call.forms.is_empty();
-                    *linear |= call
-                        .body
-                        .nodes()
-                        .iter()
-                        .any(|n| matches!(n, folio_math::Node::Frac(frac) if frac.linear));
-                    let format = folio_math::number::NumberFormat::POINT;
-                    let text = call.plain_text(&format).unwrap_or_default();
-                    out.push(text.as_str().replace(['\u{202f}', '\u{a0}'], " "));
-                }
-                _ => {}
+            if let folio_math::Node::Call(call) = node {
+                *forms |= !call.forms.is_empty();
+                *linear |= call
+                    .body
+                    .nodes()
+                    .iter()
+                    .any(|n| matches!(n, folio_math::Node::Frac(frac) if frac.linear));
+                let format = folio_math::number::NumberFormat::POINT;
+                let text = call.plain_text(&format).unwrap_or_default();
+                out.push(text.as_str().replace(['\u{202f}', '\u{a0}'], " "));
             }
         }
     }
@@ -236,7 +233,7 @@ targets = [\"live\"]
         let mut before = String::new();
         runs_text(&page.fragment, &mut before);
         let view = folio_component::View::new().value(
-            folio_component::Name::new("value").unwrap(),
+            Name::new("value").unwrap(),
             folio_component::Value::Number(30.0.into()),
         );
         let after = dynamics
