@@ -502,3 +502,56 @@ fn mirror(world: &World) -> Nodes {
     walk(&nodes, &mut out);
     Nodes(out)
 }
+
+#[test]
+fn a_hanging_bullet_hangs_before_a_run_in_element() {
+    let world = world(
+        "idea { display: run-in; }\nlist-item { marker-position: hanging 8mm; }",
+        "- #idea[Idea]\n\n  Text.\n",
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf), []);
+    let page = &pages(&world)[0];
+    assert_eq!(lines(page), ["•\u{a0}|Idea\u{2003}|Text."]);
+    let mut starts = Vec::new();
+    lefts(&page.fragment, Abs::zero(), &mut starts);
+    let gutter = starts[1].to_pt() - starts[0].to_pt();
+    assert!((gutter - Abs::mm(8.0).to_pt()).abs() < 0.01, "{gutter}");
+}
+
+/// Where each run of a fragment starts.
+fn lefts(fragment: &Fragment, x: Abs, out: &mut Vec<Abs>) {
+    for (pos, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => lefts(group, x + pos.x, out),
+            FragmentItem::Text(_) => out.push(x + pos.x),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn an_inline_box_at_the_end_of_the_heading_stops_before_the_separator() {
+    let boxes = |heading: &str| {
+        let world = world(
+            &format!("{RUN_IN}strong {{ background: #eeeeee; }}"),
+            &format!("= Head {heading}\n\nText.\n"),
+        );
+        let mut out = Vec::new();
+        shapes(&pages(&world)[0].fragment, &mut out);
+        out
+    };
+    let plain = boxes("#strong[box]");
+    assert_eq!(plain.len(), 1);
+    assert_eq!(plain, boxes("#strong[box ]"));
+}
+
+/// The outline of each shape of a fragment.
+fn shapes(fragment: &Fragment, out: &mut Vec<String>) {
+    for (_, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => shapes(group, out),
+            FragmentItem::Shape { shape, .. } => out.push(format!("{:?}", shape.path)),
+            _ => {}
+        }
+    }
+}

@@ -560,11 +560,14 @@ impl BlockBox {
             width,
             space_before: length(style, props, "space-before").max(Abs::zero()),
             space_after: length(style, props, "space-after").max(Abs::zero()),
-            padding: logical(
-                padding(value("padding")),
-                value("padding-start"),
-                value("padding-end"),
-                value("lang"),
+            padding: gutter(
+                logical(
+                    padding(value("padding")),
+                    value("padding-start"),
+                    value("padding-end"),
+                    value("lang"),
+                ),
+                hanging(style, props),
             ),
             border: Sides {
                 top: side("border-top"),
@@ -771,6 +774,42 @@ impl BlockWidth {
     }
 }
 
+/// The gutter a hanging marker hangs in (SPEC §4.5, D-1332-1):
+/// `marker-position: hanging <length>` gives its width, and `hanging`
+/// alone [`HANGING_EMS`] of the element's font size. `None` for `auto` and
+/// `inside`, and in a language written right to left, whose markers stay
+/// in the first line. The gutter is the start of the element's box: its
+/// content starts after it, and its first paragraph's marker at its start.
+pub fn hanging(style: &ComputedStyle, props: &Properties) -> Option<Abs> {
+    let size = || length(style, props, "font-size");
+    let rtl = || {
+        matches!(style.value(props, super::builtin(props, "lang")), Some(Value::Str(tag))
+            if folio_text::Lang::new(tag).is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl))
+    };
+    match style.value(props, super::builtin(props, "marker-position"))? {
+        Value::Keyword(k) if k.as_str() == "hanging" => Some(size() * HANGING_EMS),
+        Value::Array(items) => {
+            let mut hanging = false;
+            let mut gutter = None;
+            for item in items {
+                match item {
+                    Value::Keyword(k) if k.as_str() == "hanging" => hanging = true,
+                    Value::Length(l) => gutter = Some((*l).max(Abs::zero())),
+                    _ => {}
+                }
+            }
+            hanging.then(|| gutter.unwrap_or_else(|| size() * HANGING_EMS))
+        }
+        _ => None,
+    }
+    .filter(|_| !rtl())
+}
+
+/// The width of the gutter of `marker-position: hanging` without a
+/// length, in ems of the element's font size: as wide as the base
+/// stylesheet indents a list (D-1332-2).
+pub const HANGING_EMS: f64 = 1.5;
+
 /// The value of a length property, or zero.
 pub(super) fn length(style: &ComputedStyle, props: &Properties, name: &str) -> Abs {
     match style.value(props, super::builtin(props, name)) {
@@ -890,6 +929,16 @@ pub(crate) fn logical(
     }
     if let Some(Value::Length(l)) = end {
         *end_side = (*l).max(Abs::zero());
+    }
+    sides
+}
+
+/// `sides` with the gutter of a hanging marker added at the start of the
+/// block's lines (SPEC §4.5), the left: only text written left to right
+/// hangs its markers ([`hanging`]).
+fn gutter(mut sides: Sides<Abs>, gutter: Option<Abs>) -> Sides<Abs> {
+    if let Some(gutter) = gutter {
+        sides.left += gutter;
     }
     sides
 }

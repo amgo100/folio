@@ -29,6 +29,14 @@ pub(super) fn set_line(
     let rtl = shaped.level % 2 == 1;
     let slot = info.line_slot(index);
     let mut pen = slot.offset + line.x;
+    // Hanging markers start the gutter's width before the text, which
+    // starts at the gutter's end, or after them where they are wider
+    // (SPEC §4.5).
+    let mut hang = info
+        .style
+        .hang
+        .filter(|_| index == 0 && !rtl)
+        .map(|h| (h.end, pen + info.indent + h.gutter));
     if index == 0 && !rtl {
         pen += info.indent;
     }
@@ -128,6 +136,7 @@ pub(super) fn set_line(
                     let chars = at..at + text[at..].chars().next().map_or(0, char::len_utf8);
                     pen = frame.settle(&mut runs, Some(&chars), pen);
                     runs.enter(chars.start);
+                    pen = past_markers(&mut hang, &mut runs, at, pen);
                     pen = frame.open(&mut runs, &chars, rtl_run, pen);
                     let from = pen;
                     pen = runs.object(info, at, tracking, pen);
@@ -157,6 +166,7 @@ pub(super) fn set_line(
             let chars = cluster..end.min(text.len());
             pen = frame.settle(&mut runs, Some(&chars), pen);
             runs.enter(chars.start);
+            pen = past_markers(&mut hang, &mut runs, cluster, pen);
             if let Some((at, shift)) = trailer
                 && cluster >= at
             {
@@ -172,7 +182,9 @@ pub(super) fn set_line(
                 let tracked = chars.chars().filter(|&c| c != '\u{2028}').count();
                 let natural = advance + paint.tracking;
                 advance += paint.tracking * tracked as f64;
-                if matches!(chars, " " | "\u{A0}") {
+                // The space after hanging markers is not stretched: the
+                // text after it starts at the gutter's end.
+                if matches!(chars, " " | "\u{A0}") && hang.is_none_or(|(end, _)| cluster >= end) {
                     advance += line.space(natural) - natural;
                 }
             }
@@ -297,6 +309,20 @@ fn run_in_groups(
         out.push((origin, FragmentItem::Group(group)));
     }
     out
+}
+
+/// The pen at the character at `at`: past the end of hanging markers, at
+/// least where the text after them starts (SPEC §4.5), in a run of its
+/// own.
+fn past_markers(hang: &mut Option<(usize, Abs)>, runs: &mut Runs<'_>, at: usize, pen: Abs) -> Abs {
+    match *hang {
+        Some((end, to)) if at >= end => {
+            *hang = None;
+            runs.flush();
+            pen.max(to)
+        }
+        _ => pen,
+    }
 }
 
 /// The parts of the boxes of inline elements that a line holds, as the

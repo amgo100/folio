@@ -748,6 +748,17 @@ impl<'a> Cx<'a> {
         }
         // A list item's marker is its numbering, a figure's number a field.
         let start = super::numbering::start(self, paragraph, &mut format);
+        // Markers that hang (SPEC §4.5): the text starts where Folio's
+        // layout starts it in its list, and the first line the gutter
+        // before it, where Word sets the label and the tab after it.
+        if let Some(hang) = paragraph.hang
+            && !self.note_style
+        {
+            let left = super::hanging_start(self.props, self.enclosing.iter().copied());
+            let gutter = twips(hang.gutter) as i32;
+            format.indent_start = Some((twips(left) as i32).max(gutter));
+            format.hanging = Some(gutter);
+        }
         let context = RunContext {
             paragraph,
             mask,
@@ -1038,7 +1049,13 @@ impl<'a> Cx<'a> {
                                     items.push(Item::Inline(mark));
                                 }
                             }
-                            self.inline_math(chunk.formula, &style.style, context, &mut items);
+                            self.inline_math(
+                                chunk.formula,
+                                object.at,
+                                &style.style,
+                                context,
+                                &mut items,
+                            );
                             for &comment in &covering {
                                 for mark in self.comments.end(comment) {
                                     items.push(Item::Inline(mark));
@@ -1089,6 +1106,14 @@ impl<'a> Cx<'a> {
                     }
                     if let Some(at) = paragraph.trailer.filter(|a| inside(*a)) {
                         cuts.push(at);
+                    }
+                    // Where inline boxes start and end (SPEC §7.2).
+                    for inline in &paragraph.boxes {
+                        cuts.extend(
+                            [inline.range.start, inline.range.end]
+                                .into_iter()
+                                .filter(|a| inside(*a)),
+                        );
                     }
                     // Where comments' anchors start and end (SPEC §12.5).
                     let mut anchored = Vec::new();
@@ -1184,6 +1209,7 @@ impl<'a> Cx<'a> {
                             });
                         }
                         let mut run = styles::run_format(self.props, &style.style, &self.refs);
+                        self.inline_boxes(paragraph, from..to, &mut run);
                         // A note's anchor: Word's mark, or raised text
                         // (#110).
                         if let Some(anchor) = paragraph
@@ -1223,12 +1249,86 @@ impl<'a> Cx<'a> {
         items
     }
 
+    /// The fill and border of the inline boxes around a run's text (SPEC
+    /// §7.2) as Word's run shading and run border, the innermost box's
+    /// where boxes nest. A run has no padding and one border for all its
+    /// sides, so a box's padding, its rounded corners, and a border whose
+    /// sides differ or are dashed, are left out and reported once per box
+    /// (D-1631-2).
+    fn inline_boxes(
+        &mut self,
+        paragraph: &CollectedParagraph,
+        range: std::ops::Range<usize>,
+        run: &mut RunFormat,
+    ) {
+        // Outer boxes come first, so the innermost one's look stays.
+        for inline in paragraph
+            .boxes
+            .iter()
+            .filter(|b| b.range.start <= range.start && range.end <= b.range.end)
+        {
+            let (shading, border) = styles::box_format(self.props, &inline.style);
+            if shading.is_some() {
+                run.shading = shading;
+            }
+            if border.is_some() {
+                run.border = border;
+            }
+            if !self.reported_boxes.insert((inline.span, inline.location)) {
+                continue;
+            }
+            let laid = folio_core::layout::BlockBox::of(
+                &inline.style,
+                self.props,
+                inline.span,
+                Abs::zero(),
+                Abs::zero(),
+            );
+            let padding = laid.padding;
+            let padded = [padding.top, padding.right, padding.bottom, padding.left]
+                .into_iter()
+                .any(|p| p > Abs::zero());
+            let sides = [
+                &laid.border.top,
+                &laid.border.right,
+                &laid.border.bottom,
+                &laid.border.left,
+            ];
+            let uneven = sides.iter().any(|s| *s != sides[0])
+                || sides
+                    .iter()
+                    .filter_map(|s| s.as_ref())
+                    .any(|s| s.dash.is_some());
+            let element = self
+                .inline
+                .get(&inline.location)
+                .map(|n| n.name.clone())
+                .unwrap_or_default();
+            let at = self.id(inline.span, inline.location);
+            let round = laid.radius.iter().any(|r| !r.is_zero());
+            for (dropped, property) in [
+                (padded, "padding"),
+                (uneven, "border"),
+                (round, "border-radius"),
+            ] {
+                if dropped {
+                    self.omitted.push(folio_ooxml::docx::Omitted {
+                        property: property.into(),
+                        element: element.clone(),
+                        at: Some(at),
+                    });
+                }
+            }
+        }
+    }
+
     /// An inline formula: a quantity alone as its text (D-969-1), any
     /// other as Office Math (SPEC §8.3), or its reading in italics, with a
     /// warning once a build, where it is too large for Word's equations.
     fn inline_math(
         &mut self,
         formula: usize,
+        at: usize,
         style: &ComputedStyle,
         context: &RunContext<'_>,
         items: &mut Vec<Item>,
@@ -1240,6 +1340,10 @@ impl<'a> Cx<'a> {
         // Formulas and quantities are set as written (D-1339-1): `mm` in
         // capitals would be another unit.
         run.caps = run.caps.and(Some(false));
+        // The boxes around it: its runs, of a quantity's text or of
+        // Office Math, take their shading and border as text does (SPEC
+        // §7.2, D-1631-2).
+        self.inline_boxes(context.paragraph, at..at + 1, &mut run);
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
@@ -1512,14 +1616,22 @@ impl<'a> Cx<'a> {
                 .parent
                 .and_then(|p| self.inline.get(&p))
                 .map_or(&paragraph.style, |n| &n.style);
-            let own = styles::complete_run(
-                &styles::run_format(self.props, &node.style, &self.refs),
-                &self.defaults,
-            );
-            let around = styles::complete_run(
-                &styles::run_format(self.props, outer, &self.refs),
-                &self.defaults,
-            );
+            // An inline element's box is its own, and its text's run
+            // shading and border (SPEC §7.2): the style holds them, as it
+            // holds the box of an inline element around it.
+            let boxed = |style: &ComputedStyle| {
+                let mut run = styles::run_format(self.props, style, &self.refs);
+                if folio_core::layout::draws_box(style, self.props) {
+                    (run.shading, run.border) = styles::box_format(self.props, style);
+                }
+                run
+            };
+            let own = styles::complete_run(&boxed(&node.style), &self.defaults);
+            let outer_run = match node.parent.and_then(|p| self.inline.get(&p)) {
+                Some(parent) => boxed(&parent.style),
+                None => styles::run_format(self.props, outer, &self.refs),
+            };
+            let around = styles::complete_run(&outer_run, &self.defaults);
             let mut signature = styles::run_diff(&own, &around);
             signature.vert = None;
             let ancestor = chain[i + 1..]
@@ -1759,7 +1871,7 @@ fn block_box(
 }
 
 /// A stroke as a paragraph border: a solid line of its width and colour.
-fn stroke_border(stroke: &folio_component::Stroke) -> Border {
+pub(super) fn stroke_border(stroke: &folio_component::Stroke) -> Border {
     let folio_component::Paint::Solid(color) = &stroke.paint;
     Border {
         width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
