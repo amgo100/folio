@@ -31,6 +31,14 @@
         <w:t xml:space="preserve">Forces and motion</w:t>
       </w:r>
     </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Marks</w:t>
+      </w:r>
+    </w:p>
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="grid"/>
@@ -578,6 +586,23 @@
       <w:bCs/>
       <w:sz w:val="32"/>
       <w:szCs w:val="32"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="200" w:before="336" w:line="514" w:lineRule="atLeast"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="28"/>
+      <w:szCs w:val="28"/>
     </w:rPr>
   </w:style>
   <w:style w:styleId="Normal2" w:type="paragraph">
