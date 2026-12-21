@@ -232,7 +232,7 @@ pub(in crate::layout) struct Piece {
     /// Which read of the run it is part of: the index of its first part.
     pub(super) read: usize,
     /// Where the part starts and ends, from the top of the read.
-    from: Abs,
+    pub(super) from: Abs,
     pub(super) to: Abs,
     /// How many leaves of each cell's flow the read has placed by the end
     /// of the part, and how many it has in all.

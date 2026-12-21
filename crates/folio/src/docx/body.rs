@@ -533,11 +533,13 @@ impl<'a> Cx<'a> {
     /// `start`: its ruled lines; or, where it wrote nothing, an empty box
     /// of its `min-height`, framed as its box is.
     fn sized(&mut self, block: &TextBlock, start: usize) {
-        if self.ruled_lines(block, false) || self.drafts.len() > start {
+        let props = self.props;
+        let boxed = block_box(props, block);
+        // What `display: overlay` shows is set without its ruled lines.
+        if !boxed.overlay && self.ruled_lines(block, false) || self.drafts.len() > start {
             return;
         }
-        let props = self.props;
-        let height = block_box(props, block).min_height;
+        let height = boxed.min_height;
         if height <= Abs::zero() {
             return;
         }

@@ -114,6 +114,9 @@ pub(super) struct Overlay {
     grid: BaselineGrid,
     /// How far below the top of its content each leaf in it ends, in order.
     pub ends: EcoVec<Abs>,
+    /// How far below it the last leaf itself ends, which draws the lines of
+    /// the space down to there.
+    drawn: Abs,
     /// How far below the top of its content the content set so far reaches,
     /// the leading, padding and borders after its last leaf left out.
     pub height: Abs,
@@ -127,6 +130,7 @@ impl Overlay {
             block: block.clone(),
             grid: block.lines()?,
             ends: EcoVec::new(),
+            drawn: Abs::zero(),
             height: Abs::zero(),
         })
     }
@@ -192,11 +196,18 @@ impl Overlay {
         }
     }
 
-    /// Notes a leaf set in it, which ends `end` below the top of its
+    /// Notes a leaf set in it, from `top` to `end` below the top of its
     /// content.
-    pub(super) fn leaf(&mut self, end: Abs) {
+    pub(super) fn leaf(&mut self, top: Abs, end: Abs) -> Over {
+        let from = std::mem::replace(&mut self.drawn, end);
         self.height = end;
         self.ends.push(end);
+        Over { from, top }
+    }
+
+    /// Whether lines of the first `lines` are below its last leaf.
+    pub(super) fn undrawn(&self, lines: usize) -> bool {
+        self.lines(self.drawn).0 < lines
     }
 
     /// Notes that its last leaf ends `by` lower than it was noted to.
@@ -213,5 +224,37 @@ impl Overlay {
         let top = self.height;
         self.ends.extend(inner.ends.iter().map(|end| top + *end));
         self.height += inner.height;
+        self.drawn = self.height;
+    }
+}
+
+/// Where a leaf lies over the lines of a space, below the top of the
+/// content of the block they are of. The page builder draws the lines with
+/// the leaves that lie over them, wherever a page breaks: each those from
+/// the end of the leaf before it to its own.
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Over {
+    /// Where the leaf before it ends.
+    from: Abs,
+    /// Where it starts itself.
+    top: Abs,
+}
+
+impl Over {
+    /// How far below the top of the leaf's part from `start` to `end`,
+    /// both from the leaf's own top, the lines a `step` apart that it
+    /// draws are; those of its first part start where the leaf before it
+    /// ends.
+    pub(super) fn lines(self, start: Abs, end: Abs, step: Abs) -> impl Iterator<Item = Abs> {
+        let index = |y: Abs| (y.to_pt() / step.to_pt() + FUZZ).floor().max(0.0) as usize;
+        let from = if start.to_pt() <= FUZZ {
+            self.from
+        } else {
+            self.top + start
+        };
+        let lines = index(from) + 1..=index(self.top + end);
+        lines
+            .take(super::MAX_RULE_LINES)
+            .map(move |line| step * line as f64 - self.top - start)
     }
 }

@@ -7,14 +7,15 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
-use super::super::flow::{KEEP, Leaf, Note, Part, Walk};
+use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
 use super::super::master::{BlockBox, Radius};
 use super::super::math::from_bez;
+use super::super::overlay::Over;
 use super::super::set::set_line;
 use super::State;
 use super::floats::{Area, FloatSet, Step, walk_here};
-use super::run::{Break, Piece, Reach, Run};
+use super::run::{Break, Piece, Placed, Reach, Run};
 use crate::span_map::source_ref;
 use crate::text::TextBackdrop;
 
@@ -80,6 +81,9 @@ pub(super) struct OpenBox {
     extended: bool,
     /// Its content, positioned from the top-left of the body.
     items: Vec<(Point, FragmentItem)>,
+    /// The ruled lines its content lies over (`display: overlay`, SPEC
+    /// §6.3), drawn behind it.
+    rules: Items,
     /// Its first and last baselines, from the top of the body.
     baselines: Option<(Abs, Abs)>,
 }
@@ -161,6 +165,7 @@ impl Assembler {
             continued,
             extended,
             items: Vec::new(),
+            rules: Vec::new(),
             baselines: None,
         });
     }
@@ -222,7 +227,7 @@ impl Assembler {
             });
         }
         let origin = Point::new(block.x, top);
-        for (pos, item) in open.items {
+        for (pos, item) in open.rules.into_iter().chain(open.items) {
             fragment.push(Point::new(pos.x - origin.x, pos.y - origin.y), item);
         }
         if let Some((first, last)) = open.baselines {
@@ -234,6 +239,57 @@ impl Assembler {
             fragment.break_penalty_after = KEEP as i32;
         }
         self.add(origin, FragmentItem::Group(fragment));
+    }
+
+    /// Draws the ruled lines that leaf `leaf` of `item`, its top at `y`,
+    /// lies over (`display: overlay`, SPEC §6.3), across the content of the
+    /// block they are of and behind what is in it.
+    fn rules(&mut self, item: &Item, leaf: &Placed, y: Abs) {
+        let over = item.stack.iter().rposition(|(b, _)| b.lines().is_some());
+        let (Some(at), Some(over)) = (item.over, over) else {
+            return;
+        };
+        let widen = self.widen;
+        let Some(open) = self.open.get_mut(over) else {
+            return;
+        };
+        let block = &open.block;
+        let Some((grid, stroke)) = block
+            .lines()
+            .zip(block.rules.as_ref().and_then(|r| r.stroke.as_ref()))
+        else {
+            return;
+        };
+        let start = match (&leaf.line, &leaf.piece) {
+            (Some((info, line)), _) => {
+                let line = &info.layout.lines[*line];
+                line.baseline - line.ascent
+            }
+            (None, Some(piece)) => piece.from,
+            (None, None) => Abs::zero(),
+        };
+        // The rest of a row or of a layout container from the page before
+        // starts on a line.
+        let rest = match &leaf.piece {
+            Some(piece) => !piece.fresh,
+            None => leaf.container.is_some() && open.continued && y <= open.top,
+        };
+        let at = if rest { Over::default() } else { at };
+        let (x, width) = block.content();
+        let width = (width + widen).max(Abs::zero());
+        for line in at.lines(start, start + leaf.height(), grid.step) {
+            let y = y + line - stroke.thickness / 2.0;
+            if y < open.top {
+                continue;
+            }
+            let mut path = Path::new();
+            path.move_to(Point::zero());
+            path.line_to(Point::new(width, Abs::zero()));
+            open.rules.push((
+                Point::new(x, y),
+                FragmentItem::shape(Shape::stroked(path, stroke.clone()), source_ref(block.span)),
+            ));
+        }
     }
 
     /// Adds an item to the innermost open block, or to the body.
@@ -550,6 +606,7 @@ pub(super) fn lay_with(
         let leaf = &run.leaves[k];
         // A leaf snapped to the baseline grid stands lower (SPEC §7.3).
         y += leaf.shift;
+        asm.rules(&run.flow.items[leaf.item], leaf, y);
         if let Some(piece) = &leaf.piece {
             // A read of a band is drawn once its last part on the page is
             // reached, and what its parts anchor follows it.
@@ -727,6 +784,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                         continued: true,
                         extended: false,
                         items: Vec::new(),
+                        rules: Vec::new(),
                         baselines: None,
                     }],
                     items: Vec::new(),
@@ -894,39 +952,12 @@ pub(super) fn decorate(
     } else {
         square(fragment, block, starts, ends);
     }
-    ruled(fragment, block, starts, ends);
     // Its template's backdrop, fitted to this slice, behind its content
     // (SPEC §5.3).
     if let Some(backdrop) = block.backdrop.as_ref().filter(|_| backdrop) {
         for (at, item) in super::super::math::backdrop(backdrop, size) {
             fragment.push(at, item);
         }
-    }
-}
-
-/// Draws the ruled lines of a block whose content lies over them
-/// (`display: overlay`, SPEC §6.3), across its content, behind it: one at
-/// the foot of each line from the top of the slice's content to its foot.
-fn ruled(fragment: &mut Fragment, block: &BlockBox, starts: bool, ends: bool) {
-    let Some(grid) = block.lines() else { return };
-    let Some(stroke) = block.rules.as_ref().and_then(|r| r.stroke.as_ref()) else {
-        return;
-    };
-    let inset = block.inset();
-    let top = if starts { inset.top } else { Abs::zero() };
-    let foot = if ends { inset.bottom } else { Abs::zero() };
-    let height = fragment.size.height - top - foot;
-    let width = (fragment.size.width - inset.left - inset.right).max(Abs::zero());
-    let lines = (height.to_pt() / grid.step.to_pt() + 1e-6).floor().max(0.0) as usize;
-    for line in 1..=lines.min(crate::layout::MAX_RULE_LINES) {
-        let y = top + grid.step * line as f64 - stroke.thickness / 2.0;
-        let mut path = Path::new();
-        path.move_to(Point::zero());
-        path.line_to(Point::new(width, Abs::zero()));
-        fragment.push(
-            Point::new(inset.left, y),
-            FragmentItem::shape(Shape::stroked(path, stroke.clone()), source_ref(block.span)),
-        );
     }
 }
 

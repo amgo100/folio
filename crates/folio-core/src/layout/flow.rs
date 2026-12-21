@@ -63,7 +63,7 @@ use super::master::{
     length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
-use super::overlay::{OnGrid, Overlay};
+use super::overlay::{OnGrid, Over, Overlay};
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
@@ -1095,6 +1095,9 @@ pub(super) struct Item {
     /// another number of blank leaves for it, and a page that starts in
     /// that flow finds its place by it ([`Flow::leaf_in`], #854).
     pub blank: Option<usize>,
+    /// Where it lies over the lines of the innermost block around it whose
+    /// content does (`display: overlay`, SPEC §6.3).
+    pub over: Option<Over>,
 }
 
 impl Item {
@@ -2213,6 +2216,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 floats: EcoVec::new(),
                 clears: false,
                 blank: None,
+                over: None,
             }
         })
         .collect();
@@ -3104,9 +3108,12 @@ impl Builder<'_> {
             },
             Some(_) => return None,
         };
-        if self
-            .space_at
-            .contains_key(&(block.location, block.part.clone()))
+        // Nor does content over a space leave the flow (`display:
+        // overlay`): it stands where the space does.
+        if boxed.overlay
+            || self
+                .space_at
+                .contains_key(&(block.location, block.part.clone()))
         {
             return None;
         }
@@ -3266,7 +3273,7 @@ impl Builder<'_> {
             self.marks.push((self.items.len(), mark));
         }
         let (boxed, space) = self.space(block, boxed);
-        let boxed = self.overlaid(block, boxed);
+        let (boxed, rest) = self.overlaid(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         let sized = asked_width(block, self.props, &self.text.pictures).is_some();
         self.sized += usize::from(sized);
@@ -3288,20 +3295,16 @@ impl Builder<'_> {
             .push(Event::Open(boxed.clone(), block.location));
         let before = self.items.len();
         let inside = self.reached();
-        // Its content over the lines of its space. A float in it stays
-        // where it is written, so that the lines after it stay on them.
-        let around = match Overlay::of(&boxed).filter(|_| space.is_none()) {
-            Some(over) => {
-                if let (Some(top), Some(outer)) = (inside, &mut self.over) {
-                    outer.height = top;
-                }
-                Some((
-                    self.over.replace(over),
-                    std::mem::replace(&mut self.floats, false),
-                ))
+        // Its content over its space, in which a float stays where it is
+        // written, and over the lines of the space where it has any.
+        let floats = self.floats;
+        self.floats &= !boxed.overlay;
+        let around = Overlay::of(&boxed).map(|over| {
+            if let (Some(top), Some(outer)) = (inside, &mut self.over) {
+                outer.height = top;
             }
-            None => None,
-        };
+            self.over.replace(over)
+        });
         let grid = match block.table {
             Some(TableRole::Grid { .. }) => self.grids.get(&block.location),
             _ => None,
@@ -3381,11 +3384,17 @@ impl Builder<'_> {
         if let Some(blanks) = space.as_ref().filter(|b| !b.leaves.is_empty()) {
             self.blanks(block, &boxed, blanks);
         }
-        if let Some((outer, floats)) = around {
+        if boxed.overlay {
+            self.strip_foot(&boxed);
+        }
+        if let Some(rest) = &rest {
+            self.blanks(block, &boxed, rest);
+        }
+        self.floats = floats;
+        if let Some(outer) = around {
             if let Some(rules) = &boxed.rules {
                 self.rules_over(block, &boxed, rules, before);
             }
-            self.floats = floats;
             let inner = std::mem::replace(&mut self.over, outer);
             if let (Some(outer), Some(inner)) = (&mut self.over, inner) {
                 outer.take(&inner);
@@ -4406,11 +4415,14 @@ impl Builder<'_> {
 
     /// The box of `block` whose content lies over its space (`display:
     /// overlay`, SPEC §6.3), or `boxed` for any other: as tall at least as
-    /// the space alone would be, and as whole.
-    fn overlaid(&self, block: &TextBlock, boxed: Arc<BlockBox>) -> Arc<BlockBox> {
+    /// the space alone would be, and as whole. With it, the slices of a
+    /// space that may break, without ruled lines, that its content leaves
+    /// empty below it.
+    fn overlaid(&self, block: &TextBlock, boxed: Arc<BlockBox>) -> (Arc<BlockBox>, Option<Blanks>) {
         if !boxed.overlay {
-            return boxed;
+            return (boxed, None);
         }
+        let mut rest = None;
         let breakable = matches!(
             block
                 .style
@@ -4422,11 +4434,50 @@ impl Builder<'_> {
             Some(rules) => rules.breakable |= breakable,
             None => {
                 let height = self.space_height(block, &sized, Some(block));
-                sized.min_height = sized.min_height.max(height);
-                sized.breakable &= breakable;
+                let full = sized.min_height.max(height);
+                if breakable && !block.children.is_empty() {
+                    let left = full - self.content_height(block, &sized);
+                    if left.to_pt() > 1e-6 {
+                        let spacing =
+                            length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
+                        rest = Some(slices(left, spacing, self.room(Some(&sized))));
+                    }
+                    sized.min_height = Abs::zero();
+                } else {
+                    sized.min_height = full;
+                    sized.breakable &= breakable;
+                }
             }
         }
-        self.shared.block(Arc::new(sized), self.now)
+        (self.shared.block(Arc::new(sized), self.now), rest)
+    }
+
+    /// How tall the content of `block`, whose box is `boxed`, is set on one
+    /// page, without the spaces that collapse through the edges of its box.
+    fn content_height(&self, block: &TextBlock, boxed: &BlockBox) -> Abs {
+        let inset = boxed.inset();
+        let (_, height, _) = extent(&self.measure(block, boxed.width, Bare::MinHeight));
+        (height - inset.top - inset.bottom).max(Abs::zero())
+    }
+
+    /// Drops the spaces after the content of the open block `boxed` that
+    /// would collapse through its foot: what lies over a space is no taller
+    /// than the space (SPEC §6.3).
+    fn strip_foot(&mut self, boxed: &BlockBox) {
+        if boxed.inset().bottom > Abs::zero() {
+            return;
+        }
+        for event in self.pending.iter_mut().rev() {
+            let Event::Close(block) = event else { break };
+            let bottom = block.inset().bottom;
+            *block = Arc::new(BlockBox {
+                space_after: Abs::zero(),
+                ..(**block).clone()
+            });
+            if bottom > Abs::zero() {
+                break;
+            }
+        }
     }
 
     /// How tall the content box of `block`'s space without ruled lines is
@@ -4449,12 +4500,7 @@ impl Builder<'_> {
         let scale = value("space-scale")
             .and_then(crate::style::number)
             .map_or(1.0, |n| n.clamp(0.0, MAX_ANSWER_SCALE));
-        let inset = boxed.inset();
-        let content = content.map_or(Abs::zero(), |m| {
-            let (_, height, _) = extent(&self.measure(m, boxed.width, Bare::MinHeight));
-            height - inset.top - inset.bottom
-        });
-        content.max(Abs::zero()) * scale
+        content.map_or(Abs::zero(), |m| self.content_height(m, boxed)) * scale
     }
 
     /// How far below the top of the content of the open block over lines
@@ -4520,6 +4566,10 @@ impl Builder<'_> {
             for _ in taken..rules.count {
                 self.leaf(line.clone(), Origin::Empty);
             }
+        } else if over.undrawn(taken) && rest == Abs::zero() {
+            // The last leaf ends above the foot of its block, whose lines
+            // this one draws.
+            self.leaf(blank(Abs::zero()), Origin::Empty);
         }
 
         let Some(ends) = self.over.as_ref().map(|o| o.ends.clone()) else {
@@ -4788,6 +4838,7 @@ impl Builder<'_> {
         // Over the lines of a space, what `grid-snap-align` puts above a
         // leaf that is not on them.
         let mut above = Abs::zero();
+        let mut at = None;
         if let Some(top) = self.reached()
             && let Some(over) = &mut self.over
         {
@@ -4796,12 +4847,15 @@ impl Builder<'_> {
                 _ => Abs::zero(),
             };
             let height = leaf_height(&leaf);
+            let snapped = matches!(&leaf, Leaf::Paragraph(p) if p.on_grid.is_some());
             if height > Abs::zero()
+                && !snapped
                 && let Some((block, _)) = self.stack.last()
             {
                 above = over.above(block, top + lead + height + lead);
             }
-            over.leaf(top + above + lead + height);
+            let top = top + above + lead;
+            at = Some(over.leaf(top, top + height));
         }
         let mut before = self.boundary(Some(&leaf));
         if above > Abs::zero() {
@@ -4819,7 +4873,7 @@ impl Builder<'_> {
         let named = self.clears.iter().rev().find_map(|c| *c);
         let clears = match leaf {
             // The space it lies over is as wide as its block.
-            Leaf::Paragraph(_) => named == Some(true) || self.over.is_some(),
+            Leaf::Paragraph(_) => named == Some(true) || self.stack.iter().any(|(b, _)| b.overlay),
             Leaf::Empty => false,
             _ => named != Some(false),
         };
@@ -4831,6 +4885,7 @@ impl Builder<'_> {
             floats: std::mem::take(&mut self.anchored),
             clears,
             blank: None,
+            over: at,
         });
         self.origins.push(origin);
         self.prev = Some(leaf);
@@ -4926,19 +4981,27 @@ fn keep_spaces(parts: &mut EcoVec<Part>, opened: &Arc<BlockBox>) {
     let Some(start) = parts.iter().position(open) else {
         return;
     };
+    // The spaces that would collapse through the top of a box without
+    // padding or a border are no part of it.
+    let mut edge = true;
     let mut collapsed = Abs::zero();
     for part in parts.make_mut().iter_mut().skip(start + 1) {
         match part {
+            Part::Space(_) if edge => *part = Part::Solid(Abs::zero()),
             Part::Space(space) => {
                 let more = (*space - collapsed).max(Abs::zero());
                 collapsed = collapsed.max(*space);
                 *part = Part::Solid(more);
             }
             Part::Lead(lead) => {
+                edge = false;
                 collapsed = Abs::zero();
                 *part = Part::Solid(*lead);
             }
-            Part::Solid(solid) if *solid > Abs::zero() => collapsed = Abs::zero(),
+            Part::Solid(solid) if *solid > Abs::zero() => {
+                edge = false;
+                collapsed = Abs::zero();
+            }
             Part::Solid(_) | Part::Close | Part::Open(..) | Part::Float(..) => {}
         }
     }

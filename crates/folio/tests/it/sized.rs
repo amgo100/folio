@@ -746,3 +746,149 @@ fn a_sized_block_in_an_answer_pushes_the_text_after_it_to_a_rule() {
     assert!(close(lines[2] - lines[1], Abs::mm(20.0)), "{lines:?}");
     assert_same_end(&paper, &key);
 }
+
+/// How many shapes as wide as the body `pages` draw on each page: the
+/// ruled lines.
+fn wide_shapes(pages: &Pages, width: Abs) -> Vec<Vec<Abs>> {
+    pages
+        .pages
+        .iter()
+        .map(|p| {
+            page_shapes(p)
+                .iter()
+                .filter(|(_, w)| close(*w, width))
+                .map(|(at, _)| at.y)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn an_answer_stays_on_its_rules_after_a_page_break() {
+    // The box ends between two rules at the foot of the first page.
+    let text = format!(
+        "{}\n\n#figure(class: \"answer\")[First.\n\n#figure(class: \"box\")[]\n\n{}]\n",
+        prose(150),
+        prose(60)
+    );
+    for height in ["14mm", "24mm", "34mm", "44mm", "54mm"] {
+        let style = format!(
+            "figure.answer {{ rule-lines: 14; rule-breakable: true; }}\n\
+             figure.box {{ min-height: {height}; }}\n"
+        );
+        let (paper, key) = paper_and_key(&style, &text);
+        let width = page_shapes(&paper.pages[1])[0].1;
+        assert_eq!(key.pages.len(), 2, "{height}");
+        let rules = &wide_shapes(&key, width)[1];
+        let lines = page_baselines(&key.pages[1]);
+        assert!(lines.len() > 1, "{height} {lines:?}");
+        for line in &lines {
+            // Each has a rule just below it.
+            let under = rules
+                .iter()
+                .any(|r| *r > *line && *r - *line < Abs::pt(6.0));
+            assert!(under, "{height} {lines:?} {rules:?}");
+        }
+        let drawn: usize = wide_shapes(&key, width).iter().map(Vec::len).sum();
+        assert_eq!(drawn, 14, "{height}");
+    }
+}
+
+#[test]
+fn an_answer_draws_the_papers_rules_in_a_taller_box() {
+    let text = "#figure(class: \"answer\")[First.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key("figure.answer { min-height: 90mm; }\n", text);
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn an_answer_does_not_float_away_from_its_space() {
+    // Neither the answer, with the default placement, nor what is in it.
+    let text = format!(
+        "{}\n\n#figure(class: \"answer\")[First.]\n\n{}\n\n{}\n",
+        prose(170),
+        prose(20),
+        prose(20)
+    );
+    let (paper, key) = paper_and_key("figure.answer { rule-lines: 8; }\n", &text);
+    assert_same_rules(&paper, &key);
+    let text = "Before.\n\n#figure(class: \"plain\")[First.\n\n\
+                #figure(class: \"top\")[Second.]]\n\nAfter.\n";
+    let key = pages(&world(
+        "figure.plain { space-height: 60mm; display: overlay; }\n\
+         figure.top { placement: top; min-height: 20mm; }\n",
+        text,
+    ));
+    let plain = pages(&world("", "Before.\n"));
+    assert_eq!(
+        page_baselines(&key.pages[0])[0],
+        page_baselines(&plain.pages[0])[0]
+    );
+}
+
+#[test]
+fn a_breakable_plain_space_breaks_where_the_papers_does() {
+    let text = format!(
+        "{}\n\n#figure(class: \"space\")[First.\n\nSecond.]\n\nAfter.\n",
+        prose(150)
+    );
+    for frame in ["", "border: 1pt solid #000000;"] {
+        let of = |display: &str| {
+            pages(&world(
+                &format!(
+                    "figure.space {{ space-height: 120mm; space-breakable: true; {frame} \
+                     display: {display}; }}\n"
+                ),
+                &text,
+            ))
+        };
+        let (paper, key) = (of("space"), of("overlay"));
+        assert_eq!((paper.pages.len(), key.pages.len()), (2, 2), "{frame}");
+        let last = |p: &Pages| page_baselines(&p.pages[1])[0];
+        // Slices end on whole steps from other places, less than one apart.
+        let apart = (last(&paper) - last(&key)).to_pt().abs();
+        assert!(apart < Abs::mm(8.0).to_pt(), "{frame} {apart:?}");
+    }
+}
+
+#[test]
+fn an_unframed_space_is_as_tall_under_its_answer() {
+    let text = "Question.\n\n#figure(class: \"space\")[First.\n\nSecond.]\n\nAfter.\n";
+    let of = |display: &str| {
+        pages(&world(
+            &format!(
+                "figure.space paragraph {{ space-before: 20pt; space-after: 14pt; }}\n\
+                 figure.space {{ display: {display}; }}\n"
+            ),
+            text,
+        ))
+    };
+    assert_same_end(&of("space"), &of("overlay"));
+}
+
+#[test]
+fn an_answer_beside_a_float_starts_below_it_on_its_rules() {
+    let text = "#figure(class: \"side\")[]\n\nShort.\n\n\
+                #figure(class: \"answer\")[First.\n\nSecond.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key(
+        "figure.side { placement: wrap; width: 40%; min-height: 30mm; }\n",
+        text,
+    );
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_finer_grid_keeps_its_lines_whatever_the_alignment() {
+    let text = "#figure(class: \"answer\")[First.\n\nSecond.]\n";
+    for align in ["below", "centre", "above"] {
+        let style =
+            format!("figure.answer paragraph {{ grid-snap: 1/2; grid-snap-align: {align}; }}\n");
+        let lines = page_baselines(&paper_and_key(&style, text).1.pages[0]);
+        assert!(
+            close(lines[1] - lines[0], Abs::mm(5.0)),
+            "{align} {lines:?}"
+        );
+    }
+}
