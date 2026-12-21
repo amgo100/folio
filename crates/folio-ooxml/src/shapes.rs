@@ -65,7 +65,7 @@ impl Drawing {
                     Item::Shape(shape) => {
                         f(&mut shape.provenance);
                         if let Some(label) = &mut shape.text {
-                            label_provenances(label, f);
+                            label_provenances(&mut *label, f);
                         }
                     }
                     Item::Label(label) => label_provenances(label, f),
@@ -96,7 +96,7 @@ impl Drawing {
         fn items<'a>(list: &'a [Item], out: &mut Vec<&'a Label>) {
             for item in list {
                 match item {
-                    Item::Shape(shape) => out.extend(&shape.text),
+                    Item::Shape(shape) => out.extend(shape.text.as_deref()),
                     Item::Label(label) => out.push(label),
                     Item::Group(group) => items(&group.items, out),
                     _ => {}
@@ -156,7 +156,7 @@ pub struct Shape {
     /// in it: a disc's number (#1644), which the teacher edits inside the
     /// disc. A label with a formula is never one (a slide writes those
     /// twice, SPEC §8.3).
-    pub text: Option<Label>,
+    pub text: Option<Box<Label>>,
     /// Where it comes from.
     pub provenance: ProvenanceId,
 }
@@ -976,14 +976,20 @@ impl Writer<'_> {
     fn shape(&mut self, w: &mut XmlWriter, shape: &Shape) {
         let line = shape.line.as_ref();
         let (head, tail) = native_ends(shape);
-        self.sp(w, &shape.name, shape.provenance, shape.text.as_ref(), |w| {
-            write_geometry(w, &shape.geometry);
-            write_fill(w, shape.fill);
-            match line {
-                Some(line) => write_line(w, line, head, tail),
-                None => write_no_line(w),
-            }
-        });
+        self.sp(
+            w,
+            &shape.name,
+            shape.provenance,
+            shape.text.as_deref(),
+            |w| {
+                write_geometry(w, &shape.geometry);
+                write_fill(w, shape.fill);
+                match line {
+                    Some(line) => write_line(w, line, head, tail),
+                    None => write_no_line(w),
+                }
+            },
+        );
         let Some(line) = line else { return };
         for end in drawn_ends(shape, head, tail) {
             // Filled kinds take the line's colour as their fill; stroked

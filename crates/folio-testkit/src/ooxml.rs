@@ -368,7 +368,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                 },
                 fill: Some(Rgba::opaque(Rgb(0x1F, 0x5F, 0xA8))),
                 line: None,
-                text: Some(Label {
+                text: Some(Box::new(Label {
                     name: "shape.disc label".into(),
                     at: pt(104, 13),
                     width: 8 * EMU_PER_PT,
@@ -383,7 +383,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                         provenance: ProvenanceId(33),
                     }],
                     provenance: ProvenanceId(33),
-                }),
+                })),
                 provenance: ProvenanceId(33),
             }),
             Item::Label(Label {

@@ -111,7 +111,7 @@ pub(crate) fn drawing(
                                 && !label.has_math()
                                 && centred_in(&label, &shape.geometry) =>
                         {
-                            shape.text = Some(label);
+                            shape.text = Some(Box::new(label));
                             continue;
                         }
                         _ => Item::Label(label),
