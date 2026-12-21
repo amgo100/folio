@@ -2147,7 +2147,8 @@ pub fn export_report(
                         ReportItem::Unsupported { first, .. }
                         | ReportItem::Direct { first, .. }
                         | ReportItem::Picture { first, .. }
-                        | ReportItem::FromPages { first, .. } => span_of(first),
+                        | ReportItem::FromPages { first, .. }
+                        | ReportItem::Placed { first, .. } => span_of(first),
                         _ => None,
                     },
                     item: item.clone(),

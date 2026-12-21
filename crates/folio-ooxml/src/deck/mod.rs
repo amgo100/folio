@@ -80,6 +80,9 @@ pub struct TextStyle {
     /// How far the text is raised, in thousandths of a percent of its size
     /// (`baseline`): `30000` for a superscript, as a unit's power is set.
     pub baseline: Option<i32>,
+    /// The colour behind the text (`a:highlight`): an inline element's
+    /// background (SPEC §7.2).
+    pub highlight: Option<Color>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -224,6 +227,10 @@ pub struct Paragraph {
     /// it sets one over its placeholder's: the room a shape placed between
     /// it and the paragraph before takes (SPEC §11.3).
     pub space_before: Option<u32>,
+    /// The distance between its lines' baselines, exactly, in hundredths
+    /// of a point (`a:lnSpc`), where it sets one: as Folio's layout sets
+    /// them, where shapes stand on its lines (SPEC §7.2).
+    pub line_spacing: Option<u32>,
 }
 
 impl Paragraph {
@@ -238,6 +245,7 @@ impl Paragraph {
             math: Vec::new(),
             tabs: Vec::new(),
             space_before: None,
+            line_spacing: None,
         }
     }
 }
@@ -687,6 +695,12 @@ pub struct Deck {
     /// The drawings written as pictures where shapes were asked for, for
     /// the export report.
     pub pictures: Vec<crate::shapes::Fallback>,
+    /// The inline boxes drawn as shapes where Folio's layout sets them
+    /// (SPEC §7.2, §11.3), by element, for the export report.
+    pub placed: Vec<(String, ProvenanceId)>,
+    /// What PowerPoint cannot express, left out: the property, its
+    /// element and where, for the export report.
+    pub unsupported: Vec<(String, String, ProvenanceId)>,
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
@@ -752,6 +766,8 @@ impl Default for Deck {
             template: None,
             fonts: Vec::new(),
             pictures: Vec::new(),
+            placed: Vec::new(),
+            unsupported: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
         }
@@ -1128,7 +1144,7 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(baseline) = &baseline {
         attrs.push(("baseline", baseline));
     }
-    if style.color.is_none() && style.font.is_none() && !style.hidden {
+    if style.color.is_none() && style.font.is_none() && !style.hidden && style.highlight.is_none() {
         w.empty(name, &attrs);
         return;
     }
@@ -1137,6 +1153,12 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
         w.empty("a:noFill", &[]);
     } else if let Some(color) = style.color {
         write_fill(w, color);
+    }
+    // Hidden text shows no highlight either.
+    if let Some(color) = style.highlight.filter(|_| !style.hidden) {
+        w.start("a:highlight", &[]);
+        write_color(w, color);
+        w.end("a:highlight");
     }
     if let Some(font) = &style.font {
         write_fonts(w, font);
@@ -1449,8 +1471,14 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
     }
-    // The space before it comes first in its properties.
+    // The line spacing and the space before it come first in its
+    // properties.
     let space = |w: &mut XmlWriter| {
+        if let Some(spacing) = paragraph.line_spacing {
+            w.start("a:lnSpc", &[]);
+            w.empty("a:spcPts", &[("val", &spacing.min(158_400).to_string())]);
+            w.end("a:lnSpc");
+        }
         if let Some(space) = paragraph.space_before {
             w.start("a:spcBef", &[]);
             w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
@@ -1599,6 +1627,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        highlight: style.highlight,
     }
 }
 
@@ -1756,6 +1785,12 @@ impl Deck {
                 &fallback.uncovered.reason,
                 Some(fallback.uncovered.provenance),
             );
+        }
+        for (element, at) in &self.placed {
+            report.placed(element, Some(*at));
+        }
+        for (property, element, at) in &self.unsupported {
+            report.unsupported(property, element, Some(*at));
         }
         let mut slide_rels = Vec::new();
         for (i, slide) in self.slides.iter().enumerate() {
@@ -3038,6 +3073,7 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        highlight: over.highlight.or(base.highlight),
     }
 }
 

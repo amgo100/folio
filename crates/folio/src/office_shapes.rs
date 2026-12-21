@@ -338,7 +338,25 @@ fn path_of(
     }
 }
 
-fn rgba(paint: &Paint) -> Rgba {
+/// A plain line of a stroke: its colour, width and dashes, with butt
+/// ends and mitred corners.
+pub(crate) fn plain_line(stroke: &folio_component::Stroke) -> Line {
+    Line {
+        color: rgba(&stroke.paint),
+        width: emu(stroke.thickness),
+        dash: stroke
+            .dash
+            .as_ref()
+            .map(|d| d.array.iter().map(|a| emu(*a)).collect())
+            .unwrap_or_default(),
+        cap: Cap::Butt,
+        join: Join::Miter,
+        head: None,
+        tail: None,
+    }
+}
+
+pub(crate) fn rgba(paint: &Paint) -> Rgba {
     let Paint::Solid(Color { r, g, b, a }) = *paint;
     Rgba {
         rgb: Rgb(r, g, b),
