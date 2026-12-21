@@ -398,6 +398,8 @@ pub(super) struct Float {
     pub(super) kind: FloatKind,
     /// The space before and after its block, which the text keeps from it.
     pub(super) space: (folio_component::Abs, folio_component::Abs),
+    /// The frame of its text box, for a rounded block's (#1630).
+    pub(super) look: Option<Box<folio_ooxml::docx::drawing::BoxLook>>,
 }
 
 /// How a float stands on its page.
@@ -416,6 +418,15 @@ pub(super) enum FloatKind {
         /// Whether it stands level with its anchor's line rather than
         /// with the top of its paragraph (`wrap-align: anchor-line`).
         line: bool,
+    },
+    /// A rounded block in the flow, in a text box of its own where layout
+    /// sets it, with the text above and below it ([`super::rounded`]).
+    Framed,
+    /// The header of a rounded block, in a text box in front of the
+    /// block's at `at` in it, `size` large ([`super::rounded`]).
+    Tab {
+        at: Point,
+        size: Size,
     },
 }
 

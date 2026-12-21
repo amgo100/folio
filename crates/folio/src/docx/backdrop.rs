@@ -686,6 +686,7 @@ fn anchored_at(
         name: name.to_owned(),
         alt: String::new(),
         overlap: true,
+        look: None,
         provenance,
     }
 }

@@ -291,6 +291,74 @@ pub(crate) fn write_box_geometry(w: &mut XmlWriter, width: i64, height: i64, rad
     w.end("a:custGeom");
 }
 
+/// Writes the geometry of a text box `width` by `height` EMU: a
+/// rectangle, or with rounded corners a custom geometry of lines and
+/// quarter arcs whose text rectangle is the whole shape, as a preset's is
+/// not (`roundRect` insets its text by its corners). Its outline runs
+/// `inset` EMU inside the edges, each radius less `inset`, so that a line
+/// twice as wide as `inset` stands inside the box, as a border does. Its
+/// path is sized as the box is: where Word grows the box to fit its text,
+/// it stretches the corners with it (LibreOffice draws no path written in
+/// the shape's own coordinates, which would keep them).
+pub(crate) fn write_text_box_geometry(
+    w: &mut XmlWriter,
+    width: i64,
+    height: i64,
+    radii: [i64; 4],
+    inset: i64,
+) {
+    let (cx, cy) = (width.max(1), height.max(1));
+    let d = inset.clamp(0, cx.min(cy) / 2);
+    let r = fit_emu(cx, cy, radii).map(|v| (v - d).max(0));
+    if r.iter().all(|&v| v == 0) && d == 0 {
+        w.start("a:prstGeom", &[("prst", "rect")]);
+        w.empty("a:avLst", &[]);
+        w.end("a:prstGeom");
+        return;
+    }
+    w.start("a:custGeom", &[]);
+    w.empty("a:avLst", &[]);
+    w.empty("a:gdLst", &[]);
+    w.empty("a:ahLst", &[]);
+    w.empty("a:cxnLst", &[]);
+    w.empty("a:rect", &[("l", "l"), ("t", "t"), ("r", "r"), ("b", "b")]);
+    w.start("a:pathLst", &[]);
+    w.start("a:path", &[("w", &cx.to_string()), ("h", &cy.to_string())]);
+    let pt = |w: &mut XmlWriter, tag: &str, x: i64, y: i64| {
+        w.start(tag, &[]);
+        w.empty("a:pt", &[("x", &x.to_string()), ("y", &y.to_string())]);
+        w.end(tag);
+    };
+    let arc = |w: &mut XmlWriter, r: i64, start: i64| {
+        if r > 0 {
+            let r = r.to_string();
+            w.empty(
+                "a:arcTo",
+                &[
+                    ("wR", &r),
+                    ("hR", &r),
+                    ("stAng", &start.to_string()),
+                    ("swAng", "5400000"),
+                ],
+            );
+        }
+    };
+    let (right, bottom) = (cx - d, cy - d);
+    pt(w, "a:moveTo", d + r[0], d);
+    pt(w, "a:lnTo", right - r[1], d);
+    arc(w, r[1], 16_200_000);
+    pt(w, "a:lnTo", right, bottom - r[2]);
+    arc(w, r[2], 0);
+    pt(w, "a:lnTo", d + r[3], bottom);
+    arc(w, r[3], 5_400_000);
+    pt(w, "a:lnTo", d, d + r[0]);
+    arc(w, r[0], 10_800_000);
+    w.empty("a:close", &[]);
+    w.end("a:path");
+    w.end("a:pathLst");
+    w.end("a:custGeom");
+}
+
 /// Writes the `a:xfrm` and custom geometry of an open path that a line
 /// draws and nothing fills, its points in EMU on the slide or page.
 pub(crate) fn write_open_path(w: &mut XmlWriter, segments: &[Segment]) {
@@ -1250,7 +1318,7 @@ fn write_color(w: &mut XmlWriter, color: Rgba) {
     }
 }
 
-fn write_fill(w: &mut XmlWriter, fill: Option<Rgba>) {
+pub(crate) fn write_fill(w: &mut XmlWriter, fill: Option<Rgba>) {
     match fill {
         Some(color) => {
             w.start("a:solidFill", &[]);
@@ -1261,10 +1329,15 @@ fn write_fill(w: &mut XmlWriter, fill: Option<Rgba>) {
     }
 }
 
-fn write_no_line(w: &mut XmlWriter) {
+pub(crate) fn write_no_line(w: &mut XmlWriter) {
     w.start("a:ln", &[]);
     w.empty("a:noFill", &[]);
     w.end("a:ln");
+}
+
+/// Writes a line (`a:ln`) without ends.
+pub(crate) fn write_plain_line(w: &mut XmlWriter, line: &Line) {
+    write_line(w, line, None, None);
 }
 
 /// Writes a line (`a:ln`): its width, cap, colour, dashes and join, and

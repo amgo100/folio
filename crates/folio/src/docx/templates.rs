@@ -71,6 +71,9 @@ pub(super) struct State {
     warned: HashSet<QualifiedName>,
     /// The elements whose dashed frame has been reported.
     dashed: HashSet<QualifiedName>,
+    /// The elements whose square corners in Word have been reported
+    /// ([`super::rounded`]).
+    pub(super) rounded: HashSet<QualifiedName>,
 }
 
 /// The paragraph style a component's output takes in `owner`, as the
@@ -313,6 +316,14 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> Option<Export
         return None;
     }
     let header = template_header(block).filter(|h| !h.children.is_empty())?;
+    // A rounded element in text boxes of its own: its header in its tab's
+    // box, the rest in its own ([`super::rounded`]).
+    if cx.framing.contains(&block.location) {
+        cx.block(header);
+        cx.framed_mid.insert(block.location, cx.drafts.len());
+        body(cx, block);
+        return Some(Exported::Table);
+    }
     // A float in a table's cell stays in the flow.
     cx.render.floats.open += 1;
     super::tables::framed(cx, block, header);
@@ -362,6 +373,11 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         else {
             continue;
         };
+        // A rounded element in a text box of its own, which draws its
+        // frame and fill ([`super::rounded`]).
+        if cx.framing.contains(&element.location) {
+            break;
+        }
         if !framed_as_block(cx, element) {
             continue;
         }

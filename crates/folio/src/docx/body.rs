@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use folio_component::{Abs, Location, Mapping, Value};
+use folio_component::{Abs, Location, Mapping, Point, Value};
 use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
@@ -171,7 +171,7 @@ impl<'a> Cx<'a> {
             )
     }
 
-    fn block_inner(&mut self, block: &'a TextBlock) {
+    pub(super) fn block_inner(&mut self, block: &'a TextBlock) {
         let own = block.part.is_none();
         // A block layout clears below a `wrap` float, by the draft it
         // writes first; one inside another such block is cleared with it.
@@ -250,6 +250,18 @@ impl<'a> Cx<'a> {
             true => drawing::out_of_flow(self, block),
             false => None,
         };
+        // A block with rounded corners, which Word's frames cannot draw
+        // ([`super::rounded`]).
+        if own && float.is_none() && !self.framing.contains(&block.location) {
+            match super::rounded::rounding(self, block) {
+                Some(super::rounded::Rounding::TextBox(boxed)) => {
+                    super::rounded::write(self, block, boxed);
+                    return;
+                }
+                Some(_) => super::rounded::square(self, block),
+                None => {}
+            }
+        }
         let start = self.drafts.len();
         if float.is_some() {
             self.render.floats.open += 1;
@@ -333,6 +345,7 @@ impl<'a> Cx<'a> {
                     drafts: start..end,
                     kind,
                     space,
+                    look: None,
                 });
             }
         }
@@ -2488,6 +2501,16 @@ fn anchor_floats(
             *top = (*top).min(place.at.y);
         }
     }
+    // Where each rounded block's boxes stand in the body: the first block
+    // its header's or its own drafts made ([`super::rounded`]).
+    let mut framed_at: HashMap<Location, usize> = HashMap::new();
+    for (float, _) in &chosen {
+        if matches!(float.kind, FloatKind::Framed | FloatKind::Tab { .. }) {
+            let start = blocks_of(float.drafts.clone()).start;
+            let at = framed_at.entry(float.location).or_insert(start);
+            *at = (*at).min(start);
+        }
+    }
     let mut anchors = Vec::new();
     for &(float, place) in &chosen {
         let after = (float.drafts.end..count).find(|&d| candidate(d));
@@ -2524,7 +2547,35 @@ fn anchor_floats(
         // sets it on the page.
         let moved = anchor != after || anchor.and_then(page_of) != Some(place.page);
         let blocks = blocks_of(float.drafts.clone());
+        // A rounded block's box where layout sets it on its page, anchored
+        // at a paragraph of its own where it stands in the flow, its tab
+        // `at` in it ([`super::rounded`]). The text after it moves down as
+        // Word grows it. From the margins, not the paragraph: LibreOffice
+        // sets a text box placed from its paragraph apart from its text.
+        let framed = |at: Point| {
+            (
+                Position::Offset(Relative::Margin, emu(place.at.x + at.x)),
+                Position::Offset(Relative::Margin, emu((place.at.y + at.y).max(Abs::zero()))),
+            )
+        };
         let (horizontal, vertical, wrap, distance) = match float.kind {
+            FloatKind::Framed => {
+                let (horizontal, vertical) = framed(Point::zero());
+                (
+                    horizontal,
+                    vertical,
+                    Wrap::TopAndBottom,
+                    Distance {
+                        top: emu(float.space.0),
+                        bottom: emu(float.space.1),
+                        ..Distance::default()
+                    },
+                )
+            }
+            FloatKind::Tab { at, .. } => {
+                let (horizontal, vertical) = framed(at);
+                (horizontal, vertical, Wrap::Front, Distance::default())
+            }
             FloatKind::Placed => {
                 let top = tops.get(&place.page).copied().unwrap_or(Abs::zero());
                 (
@@ -2570,7 +2621,37 @@ fn anchor_floats(
                 )
             }
         };
+        let size = match float.kind {
+            FloatKind::Tab { size, .. } => size,
+            _ => place.size,
+        };
         let block = |draft: usize| block_of.get(draft).copied().unwrap_or(body.len());
+        // A rounded block's boxes in their own paragraph where it stands.
+        if let Some(&start) = framed_at.get(&float.location)
+            && matches!(float.kind, FloatKind::Framed | FloatKind::Tab { .. })
+        {
+            anchors.push(Anchor {
+                at: start,
+                own: Some(Own::Alone(start)),
+                drawing: Anchored {
+                    content: Floated::TextBox(body[blocks.clone()].to_vec()),
+                    width: emu(size.width),
+                    height: emu(size.height),
+                    horizontal,
+                    vertical,
+                    wrap,
+                    distance,
+                    name: float.name.clone(),
+                    alt: String::new(),
+                    // Its tab stands over its box.
+                    overlap: true,
+                    look: float.look.clone(),
+                    provenance: float.provenance,
+                },
+                blocks,
+            });
+            continue;
+        }
         anchors.push(Anchor {
             at: block(anchor.unwrap_or(float.drafts.start)),
             own: match (alone, anchor) {
@@ -2581,8 +2662,8 @@ fn anchor_floats(
             },
             drawing: Anchored {
                 content: Floated::TextBox(body[blocks.clone()].to_vec()),
-                width: emu(place.size.width),
-                height: emu(place.size.height),
+                width: emu(size.width),
+                height: emu(size.height),
                 horizontal,
                 vertical,
                 wrap,
@@ -2590,6 +2671,7 @@ fn anchor_floats(
                 name: float.name.clone(),
                 alt: String::new(),
                 overlap: false,
+                look: None,
                 provenance: float.provenance,
             },
             blocks,
