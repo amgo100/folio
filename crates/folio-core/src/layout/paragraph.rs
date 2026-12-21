@@ -385,7 +385,7 @@ impl Prepared {
         }
 
         // Hung text takes no width in its line.
-        let hang = input.style.hang.filter(|_| shaped.level % 2 == 0);
+        let hang = input.style.hang.filter(|_| shaped.level.is_multiple_of(2));
         if let Some(hang) = hang {
             advance[hang.min(len)..].fill(0.0);
         }
