@@ -115,13 +115,17 @@ fn powerpoint_anchors_text_alone_on_its_slide() {
 fn powerpoint_text_beside_placed_content_stands_where_layout_sets_it() {
     let body = format!("  Content\n\n{GRID}");
     let (xml, report) = slide("slide { align-content: center; }\n", &body);
-    assert!(!xml.contains("anchor="), "{xml}");
+    assert!(!xml.contains("anchor=\"ctr\""), "{xml}");
     assert_eq!(report, [("fixed", "slide".to_owned(), 1)]);
     // Steps that hold different paragraphs as well.
     let steps = "  Content\n\n  #only(\"2-\")[Second]";
     let (xml, report) = slide("slide { align-content: center; }\n", steps);
-    assert!(!xml.contains("anchor="), "{xml}");
+    assert!(!xml.contains("anchor=\"ctr\""), "{xml}");
     assert_eq!(report, [("fixed", "slide".to_owned(), 1)]);
+    // What a later step places beside it, on every step.
+    let body = format!("  Content\n\n  #pause\n\n{GRID}");
+    let (xml, _) = slide("slide { align-content: center; }\n", &body);
+    assert!(!xml.contains("anchor=\"ctr\""), "{xml}");
 }
 
 #[test]
@@ -147,38 +151,95 @@ fn word_places_a_cells_content_by_its_own_setting() {
     }
 }
 
-/// The spaces before and after the paragraph that shows `Inside`, in
-/// twentieths of a point.
-fn spaces(xml: &str) -> (u32, u32) {
-    let end = xml.find("Inside").unwrap();
-    let start = xml[..end].rfind("<w:p>").unwrap();
-    let paragraph = &xml[start..end];
-    let of = |name: &str| {
-        let name = format!("w:{name}=\"");
-        paragraph.find(&name).map_or(0, |at| {
-            let value = &paragraph[at + name.len()..];
-            value[..value.find('"').unwrap()].parse().unwrap()
+/// The exactly sized empty paragraphs of a document: where each stands in
+/// `xml`, its height in twentieths of a point, and its properties.
+fn kept(xml: &str) -> Vec<(usize, u32, String)> {
+    xml.match_indices("w:lineRule=\"exact\"")
+        .map(|(at, _)| {
+            let start = xml[..at].rfind("<w:pPr>").unwrap();
+            let end = at + xml[at..].find("</w:pPr>").unwrap();
+            let line = xml[..at].rfind("w:line=\"").unwrap() + 8;
+            let height = xml[line..line + xml[line..].find('"').unwrap()].parse();
+            (at, height.unwrap(), xml[start..end].to_owned())
         })
+        .collect()
+}
+
+const CARD: &str = "paragraph { space-before: 0pt; space-after: 0pt; }\n\
+                    card { min-height: 200pt; space-before: 9pt; space-after: 7pt; ";
+
+fn card(align: &str, text: &str) -> (World, String, Vec<(&'static str, String, u32)>) {
+    let world = world("docx", &format!("{CARD}align-content: {align}; }}\n"), text);
+    let xml = parts(&world, Target::Docx, "word/document");
+    let report = report(&world, Target::Docx);
+    (world, xml, report)
+}
+
+/// The space on a `side` of a paragraph of the properties `format`, its
+/// own or its style's, in twentieths of a point.
+fn side(world: &World, format: &str, side: &str) -> Option<u32> {
+    let value = |text: &str, name: &str| {
+        let at = text.find(name)? + name.len();
+        Some(text[at..].split('"').next()?.to_owned())
     };
-    (of("before"), of("after"))
+    let name = format!("w:{side}=\"");
+    let space = value(format, &name).or_else(|| {
+        let style = value(format, "<w:pStyle w:val=\"")?;
+        let styles = parts(world, Target::Docx, "word/styles");
+        let at = styles.find(&format!("w:styleId=\"{style}\""))?;
+        value(styles[at..].split("</w:style>").next()?, &name)
+    });
+    space?.parse().ok()
 }
 
 #[test]
 fn word_places_a_blocks_content_by_measured_space() {
     let text = "Before\n\n#card[Inside]\n\nAfter\n";
-    let base = "paragraph { space-before: 0pt; space-after: 0pt; }\ncard { min-height: 100pt; ";
-    let of = |align: &str| {
-        let world = world("docx", &format!("{base}align-content: {align}; }}\n"), text);
-        let xml = parts(&world, Target::Docx, "word/document");
-        (spaces(&xml), report(&world, Target::Docx))
+    let (world, xml, centred) = card("center", text);
+    let inside = xml.find("Inside").unwrap();
+    let rooms = kept(&xml);
+    let [(above, high, top), (below, low, foot)] = rooms.as_slice() else {
+        panic!("{rooms:?}");
     };
-    let ((above, below), centred) = of("center");
-    assert!(above > 700 && above < 1000, "{above}");
-    assert!(above.abs_diff(below) <= 1, "{above} {below}");
+    assert!(*above < inside && inside < *below);
+    assert!(*high > 1600 && *high < 2000, "{high}");
+    assert!(high.abs_diff(*low) <= 1, "{high} {low}");
+    // The block's own spaces stand outside its box, which stays whole.
+    assert!(
+        side(&world, top, "before") == Some(180) && top.contains("w:keepNext"),
+        "{top}"
+    );
+    assert_eq!(side(&world, foot, "after"), Some(140), "{foot}");
     assert_eq!(centred, [("fixed", "project.card".to_owned(), 1)]);
-    let ((foot, none), _) = of("end");
-    assert!(foot.abs_diff(above + below) <= 1, "{foot}");
-    assert_eq!(none, 0);
-    let (_, start) = of("start");
-    assert!(start.is_empty(), "{start:?}");
+    let (_, xml, _) = card("end", text);
+    let rooms = kept(&xml);
+    assert_eq!(rooms.len(), 1, "{rooms:?}");
+    assert!(rooms[0].1.abs_diff(high + low) <= 1, "{rooms:?}");
+    let (_, xml, start) = card("start", text);
+    assert!(start.is_empty() && kept(&xml).is_empty(), "{start:?}");
+}
+
+#[test]
+fn word_keeps_the_room_around_tables_and_past_notes() {
+    let (_, xml, _) = card("center", &format!("#card[\n{GRID}]\n\nAfter\n"));
+    let rooms = kept(&xml);
+    assert_eq!(rooms.len(), 2, "{rooms:?}");
+    assert!(rooms[0].0 < xml.find("<w:tbl>").unwrap());
+    assert!(rooms[1].0 > xml.rfind("</w:tbl>").unwrap());
+    let (world, xml, _) = card("center", "#card[Inside#footnote[A note]]\n\nAfter\n");
+    assert_eq!(kept(&xml).len(), 2);
+    assert_eq!(side(&world, &kept(&xml)[1].2, "after"), Some(140), "{xml}");
+}
+
+#[test]
+fn a_parts_own_room_is_reported_as_left_out() {
+    let style = "card { background: #eeeeee; padding: 20pt; }\n\
+                 card header { min-height: 60pt; align-content: center; }\n\
+                 render card { header: strong(\"Head\"); body: slot(); }\n";
+    let world = world("docx", style, "#card[Inside]\n");
+    let xml = parts(&world, Target::Docx, "word/document");
+    assert!(kept(&xml).is_empty(), "{xml}");
+    let report = report(&world, Target::Docx);
+    assert_eq!(report.len(), 1, "{report:?}");
+    assert_eq!(report[0].0, "left out");
 }

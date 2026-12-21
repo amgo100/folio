@@ -1061,7 +1061,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     let body_height = align.and(cx.aligned_box(block)).map(|laid| {
         let header = header
             .and_then(|_| super::rounded::part_box(laid, block.location))
-            .map_or(Abs::zero(), |(_, _, below)| below);
+            .map_or(Abs::zero(), |(at, header, _)| at.y + header.size.height);
         twips(laid.size.height - header)
     });
     if body_height.is_some() {

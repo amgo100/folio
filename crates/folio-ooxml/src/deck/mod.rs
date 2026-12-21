@@ -300,6 +300,8 @@ pub struct TextBody {
 /// Where text stands in a shape or cell taller than it (`anchor`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Anchor {
+    /// At the top, whatever its placeholder's layout says.
+    Top,
     /// In the middle.
     Middle,
     /// At the foot.
@@ -310,6 +312,7 @@ impl Anchor {
     /// Its attribute on `a:bodyPr` and `a:tcPr`.
     fn attr(anchor: Option<Anchor>) -> Option<(&'static str, &'static str)> {
         Some(match anchor? {
+            Anchor::Top => ("anchor", "t"),
             Anchor::Middle => ("anchor", "ctr"),
             Anchor::Bottom => ("anchor", "b"),
         })

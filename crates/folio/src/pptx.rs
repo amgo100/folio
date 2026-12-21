@@ -988,9 +988,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         tighter: &tighter,
         keep_room: true,
     };
-    // The slides whose steps hold different paragraphs, whose text cannot
-    // stand still in the middle of its placeholder.
-    let mut uneven: HashSet<usize> = HashSet::new();
+    // The slides whose text PowerPoint's own anchor would not set where
+    // layout does on every step: those that place content beside their text
+    // on any step, and those whose steps hold different paragraphs.
+    let mut uneven: HashSet<usize> = deck_slides
+        .iter()
+        .filter(|made| !made.free.is_empty())
+        .map(|made| made.group)
+        .collect();
     for pair in deck_slides.windows(2) {
         if let [a, b] = pair
             && a.group == b.group
@@ -1079,9 +1084,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 if moved.is_some()
                     && let Some(body) = &mut out.body
                 {
-                    match laid.is_empty() && !lined && !uneven.contains(&group) {
-                        true => body.anchor = anchor(align),
-                        false => placed_text = true,
+                    if uneven.contains(&group) {
+                        body.anchor = Some(folio_ooxml::deck::Anchor::Top);
+                        placed_text = true;
+                    } else {
+                        body.anchor = anchor(align);
                     }
                 }
                 if let Lift::At(at) = own_lift
@@ -2387,6 +2394,7 @@ fn split(
         let mut bodies: Vec<Vec<Paragraph>> = (0..tops.len()).map(|_| Vec::new()).collect();
         let mut part = 0;
         let columns = body.as_ref().and_then(|b| b.columns);
+        let anchor = body.as_ref().and_then(|b| b.anchor);
         let paragraphs = body.map(|b| b.paragraphs).unwrap_or_default();
         for (i, paragraph) in paragraphs.into_iter().enumerate() {
             if let Some(owner) = owners.get(i) {
@@ -2415,7 +2423,7 @@ fn split(
             }
             if !paragraphs.is_empty() {
                 slide.body = Some(TextBody {
-                    anchor: None,
+                    anchor,
                     paragraphs,
                     shrink: None,
                     columns,
@@ -4672,6 +4680,7 @@ impl<'a> Cx<'a> {
         let grouping = std::mem::replace(&mut self.grouping, true);
         let mut head = TextBody::default();
         let mut body = TextBody::default();
+        let placed = free.len();
         for child in &block.children {
             match child {
                 TextFlow::Block(b) if std::ptr::eq(b, header) => {
@@ -4707,8 +4716,16 @@ impl<'a> Cx<'a> {
         let header_look = Look::of(self.props, header, under);
         // Its text stands in a box taller than it as `align-content` says.
         let boxed = self.box_of(block);
-        if boxed.min_height > Abs::zero() {
-            body.anchor = anchor(boxed.align_content);
+        // Not where it holds what layout places, which would not move with
+        // its text.
+        if boxed.min_height > Abs::zero() && anchor(boxed.align_content).is_some() {
+            if free.len() == placed {
+                body.anchor = anchor(boxed.align_content);
+            } else if self.left_out.insert(block.location) {
+                let at = self.id(block.span, block.location);
+                let element = block.element.to_string();
+                self.render.unsupported.push(("align-content", element, at));
+            }
         }
         FreeKind::Group(Box::new(Grouped {
             name: block.element.name.to_string(),

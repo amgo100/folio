@@ -102,18 +102,6 @@ pub(super) struct Draft {
     pub(super) items: Vec<Item>,
 }
 
-/// What a paragraph takes of the space an aligned block keeps around its
-/// content (`align-content`, SPEC §7.2, D-1634-2).
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Room {
-    /// Added before it, in twentieths of a point; `None` takes away the
-    /// space it has there, as an exactly sized paragraph above keeps the
-    /// block's.
-    before: Option<u32>,
-    /// The same after it.
-    after: Option<u32>,
-}
-
 /// The greatest height Word gives a line exactly (1,584pt), in
 /// twentieths of a point.
 const MAX_LINE: u32 = 31_680;
@@ -331,11 +319,9 @@ impl<'a> Cx<'a> {
             Some(_) => None,
             None => self.room_around(block),
         };
-        let framed = room.is_some() && self.framed();
-        if let (Some((above, _)), true) = (room, framed) {
-            self.kept(above);
+        if let Some((above, _)) = room {
+            self.kept(above, true);
         }
-        let first = self.drafts.len();
         let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
             self.depth = self.depth.saturating_add(1);
@@ -378,8 +364,8 @@ impl<'a> Cx<'a> {
         if exported != Some(super::templates::Exported::Picture) {
             self.sized(block, start);
         }
-        if let Some((above, below)) = room {
-            self.keep_room(block, first, (above, below), framed);
+        if let Some((_, below)) = room {
+            self.keep_room(block, below);
         }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
@@ -600,8 +586,23 @@ impl<'a> Cx<'a> {
     /// moves its content in a `min-height` (SPEC §7.2); `None` where it
     /// stays at the top or a page break divides the block.
     pub(super) fn aligned_box(&mut self, block: &TextBlock) -> Option<&'a Fragment> {
+        // A cell's content stands in its row as Word's own setting says.
+        if block.table.is_some() {
+            return None;
+        }
         let boxed = block_box(self.props, block);
         if boxed.min_height <= Abs::zero() || boxed.align_content == AlignContent::Start {
+            return None;
+        }
+        // A part shares its element's place, so layout's box of it is not
+        // told from the element's.
+        if block.part.is_some() {
+            let at = self.id(block.span, block.location);
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: "align-content".into(),
+                element: block.element.to_string(),
+                at: Some(at),
+            });
             return None;
         }
         // The last layout pass of the page-number fixpoint, which lays the
@@ -633,18 +634,9 @@ impl<'a> Cx<'a> {
         (above > 0 || below > 0).then_some((above, below))
     }
 
-    /// Whether the paragraphs written now stand in a frame of Word's
-    /// borders or fill ([`super::templates::frame`]), which space before
-    /// or after them stands outside of.
-    fn framed(&mut self) -> bool {
-        let mut format = ParagraphFormat::default();
-        super::templates::frame(self, &mut format);
-        format != ParagraphFormat::default()
-    }
-
-    /// Writes an empty paragraph `height` tall inside the frame written
-    /// now.
-    fn kept(&mut self, height: u32) {
+    /// Writes an empty paragraph `height` tall, in the frame written now,
+    /// kept with what follows it where `with_next`.
+    fn kept(&mut self, height: u32, with_next: bool) {
         if height == 0 {
             return;
         }
@@ -657,6 +649,7 @@ impl<'a> Cx<'a> {
         );
         let mut format = ParagraphFormat {
             line_exact: Some(line),
+            keep_next: with_next.then_some(true),
             ..ParagraphFormat::default()
         };
         super::templates::frame(self, &mut format);
@@ -667,48 +660,16 @@ impl<'a> Cx<'a> {
         });
     }
 
-    /// Keeps the space around the content of an aligned block, whose
-    /// drafts start at `first`: spaces before and after them, or exactly
-    /// sized paragraphs in a `framed` block, the one above written already.
-    fn keep_room(
-        &mut self,
-        block: &TextBlock,
-        first: usize,
-        (above, below): (u32, u32),
-        framed: bool,
-    ) {
-        let Some(last) = self
-            .drafts
-            .len()
-            .checked_sub(1)
-            .filter(|last| *last >= first)
-        else {
-            return;
-        };
-        let taken = |height: u32| match (framed, height) {
-            (true, 0) => Some(0),
-            (true, _) => None,
-            (false, height) => Some(height),
-        };
-        let at = |room: &mut HashMap<usize, Room>, draft: usize, before: bool, height: u32| {
-            let entry = room.entry(draft).or_insert(Room {
-                before: Some(0),
-                after: Some(0),
-            });
-            let side = match before {
-                true => &mut entry.before,
-                false => &mut entry.after,
-            };
-            *side = match (*side, taken(height)) {
-                (Some(a), Some(b)) => Some(a + b),
-                _ => None,
-            };
-        };
-        at(&mut self.room, first, true, above);
-        at(&mut self.room, last, false, below);
-        if framed {
-            self.kept(below);
-        }
+    /// Keeps the space `below` the content of an aligned block, after what
+    /// it holds; that above is written before it. Both are exactly sized
+    /// empty paragraphs, as Word would take the larger of a paragraph's
+    /// space and the space beside it, and drop it at the top of a page.
+    fn keep_room(&mut self, block: &TextBlock, below: u32) {
+        let with_next = matches!(
+            (block.style).value(self.props, self.props.builtin("keep-with-next")),
+            Some(Value::Bool(true))
+        );
+        self.kept(below, with_next);
         let provenance = self.id(block.span, block.location);
         self.report_direct("align-content", block, DirectReason::FixedPlace, provenance);
     }
@@ -2151,7 +2112,6 @@ pub(super) fn finish(
     // layout breaks is kept by its last cell alone, as Word keeps a table
     // whole by its rows and would move a long one to a page of its own.
     let mut kept: Option<(usize, bool)> = None;
-    let rooms = std::mem::take(&mut cx.room);
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -2449,22 +2409,6 @@ pub(super) fn finish(
             }
             if carried {
                 first.format.page_break_before = Some(true);
-            }
-            // The space an aligned block keeps around its content.
-            if let Some(room) = rooms.get(&index) {
-                let own = made.own_paragraph(&draft_style);
-                let of = |field: fn(&ParagraphFormat) -> Option<u32>| {
-                    field(&first.format)
-                        .or_else(|| own.and_then(field))
-                        .unwrap_or(0)
-                };
-                let (before, after) = (of(|f| f.space_before), of(|f| f.space_after));
-                if room.before != Some(0) {
-                    first.format.space_before = Some(room.before.map_or(0, |by| before + by));
-                }
-                if room.after != Some(0) {
-                    first.format.space_after = Some(room.after.map_or(0, |by| after + by));
-                }
             }
             // Reported with the paragraph's text ([`Cx::paragraph`]), or as
             // the ruled lines and kept space it is.
