@@ -550,6 +550,32 @@ fn out_of_range(
             }
             _ => None,
         },
+        // An image's box's width over its height (#1633).
+        "aspect-ratio" => match computed {
+            Value::Ratio(r) if r.get() <= 0.0 => {
+                Some("`aspect-ratio` must be greater than 0".into())
+            }
+            v @ (Value::Int(_) | Value::Number(_))
+                if number(v).is_some_and(|n| n <= 0.0) =>
+            {
+                Some("`aspect-ratio` must be greater than 0".into())
+            }
+            _ => None,
+        },
+        // Where an image stands across its box and down it (#1633).
+        "object-position" => match computed {
+            Value::Array(items) if items.is_empty() || items.len() > 2 => Some(eco_format!(
+                "`object-position` takes a place across the box and one down it, not {} values",
+                items.len()
+            )),
+            Value::Array(items)
+                if matches!(items.first(), Some(Value::Keyword(k)) if matches!(k.as_str(), "top" | "bottom"))
+                    || matches!(items.get(1), Some(Value::Keyword(k)) if matches!(k.as_str(), "left" | "right")) =>
+            {
+                Some("`object-position` takes the place across the box first: `left top`, not `top left`".into())
+            }
+            _ => None,
+        },
         // The box a dynamic element occupies (SPEC §10.5): a width and a
         // height, neither negative.
         "reserve" => match computed {

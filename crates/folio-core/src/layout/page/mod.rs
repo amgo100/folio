@@ -3971,6 +3971,10 @@ fn content_hash(fragment: &Fragment) -> u64 {
                     4u8.hash(h);
                     image.size.hash(h);
                     image.image.hash(h);
+                    // Its crop and corners (#1633).
+                    image.view.hash(h);
+                    image.view_size.hash(h);
+                    image.radii.hash(h);
                 }
                 // A kind of item added to the interface later must be hashed
                 // here, without its sources, before any stage makes it.
