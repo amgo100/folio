@@ -60,13 +60,8 @@ Rules inside `@variant markscheme { … }` apply only to that variant.
 
 `overlay` makes a key that looks like the paper filled in: each line of the
 answer stands on a ruled line, the lines left over stay empty, and the pages
-break where the paper's do.
-
-```fsty
-@variant markscheme {
-  figure.answer { display: overlay; color: #a4402f; }
-}
-```
+break where the paper's do. Write `figure.answer { display: overlay; }` in the
+key's `@variant` block, with a `color` for the answers if you like.
 
 A formula taller than a line takes as many lines as it needs, with the rules
 behind it. `grid-snap-align: centre` on it centres it in them, and an answer
