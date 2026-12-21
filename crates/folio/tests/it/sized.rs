@@ -998,3 +998,62 @@ fn a_plain_space_on_the_pages_grid_is_as_tall_under_its_answer() {
     };
     assert_same_end(&of("space"), &of("overlay"));
 }
+
+#[test]
+fn hidden_content_in_an_answer_keeps_the_rules_even() {
+    let text = "#figure(class: \"answer\")[First.\n\n\
+                #figure(class: \"gone\")[One.\n\nTwo.\n\nThree.]\n\n\
+                After hidden.\n\nNext.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key(
+        "figure.answer { rule-lines: 7; }\nfigure.gone { display: hidden; }\n",
+        text,
+    );
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_block_of_several_lines_is_aligned_as_one() {
+    let text =
+        "#figure(class: \"answer\")[First.\n\n#figure(class: \"inner\")[]\n\nLast.]\n\nAfter.\n";
+    for align in ["below", "centre", "above"] {
+        let (paper, key) = paper_and_key(
+            &format!(
+                "figure.answer {{ rule-lines: 6; }}\n\
+                 figure.inner {{ rule-lines: 2; rule-spacing: 6mm; rule-stroke: 1pt solid; \
+                 grid-snap-align: {align}; padding: 0pt 5pt; }}\n"
+            ),
+            text,
+        );
+        let width = page_shapes(&paper.pages[0])[0].1;
+        assert_eq!(wide_shapes(&key, width)[0].len(), 6, "{align}");
+        let inner: Vec<Abs> = page_shapes(&key.pages[0])
+            .iter()
+            .filter(|(_, w)| !close(*w, width))
+            .map(|(at, _)| at.y)
+            .collect();
+        assert_eq!(inner.len(), 2, "{align}");
+        assert!(
+            close(inner[1] - inner[0], Abs::mm(6.0)),
+            "{align} {inner:?}"
+        );
+        assert_same_end(&paper, &key);
+    }
+}
+
+#[test]
+fn an_answer_in_an_answer_keeps_the_outer_rules() {
+    let text = "#figure(class: \"answer\")[First.\n\n#figure(class: \"inner\")[Second.]\n\n\
+                Last.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key(
+        "figure.answer { rule-lines: 6; }\n\
+         figure.inner { display: overlay; rule-lines: 4; rule-spacing: 7mm; padding: 0pt 5pt; }\n",
+        text,
+    );
+    let width = page_shapes(&paper.pages[0])[0].1;
+    let (paper_rules, key_rules) = (wide_shapes(&paper, width), wide_shapes(&key, width));
+    assert_eq!(key_rules[0].len(), 6);
+    let mut pairs = paper_rules[0].iter().zip(&key_rules[0]);
+    assert!(pairs.all(|(a, b)| close(*a, *b)), "{key_rules:?}");
+    assert_same_end(&paper, &key);
+}

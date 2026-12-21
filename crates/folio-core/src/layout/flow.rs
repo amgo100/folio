@@ -3258,19 +3258,7 @@ impl Builder<'_> {
             }
             _ => boxed,
         };
-        // Over the lines of a space, what a block holds starts on the next
-        // line, whatever the spaces around it.
-        let boxed = match &self.over {
-            Some(_) => {
-                let unspaced = Arc::new(BlockBox {
-                    space_before: Abs::zero(),
-                    space_after: Abs::zero(),
-                    ..(*boxed).clone()
-                });
-                self.shared.block(unspaced, self.now)
-            }
-            None => boxed,
-        };
+        let boxed = self.unspaced(boxed);
         if let Some(float) = self.float(block, &boxed) {
             self.pending.push(Event::Float(self.anchored.len()));
             self.anchored.push(float);
@@ -3280,6 +3268,8 @@ impl Builder<'_> {
             self.marks.push((self.items.len(), mark));
         }
         let (boxed, space) = self.space(block, boxed);
+        // Hidden content brings its own spaces.
+        let boxed = self.unspaced(boxed);
         let (boxed, rest) = self.overlaid(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         let sized = asked_width(block, self.props, &self.text.pictures).is_some();
@@ -3318,7 +3308,6 @@ impl Builder<'_> {
         };
         if let Some(layout) = grid {
             self.grid(block, &boxed, layout);
-            self.align_rows(before);
         }
         // An element that opens a layout container is one leaf, its
         // content a flow of its own (SPEC §3.3).
@@ -3480,34 +3469,63 @@ impl Builder<'_> {
                 }
             }
         }
+        self.align(before);
         self.stack.pop();
         self.sized -= usize::from(sized);
         self.clears.pop();
         self.pending.push(Event::Close(boxed));
     }
 
-    /// Puts what `grid-snap-align` places above a grid over the lines of a
-    /// space above its first row, item `first` (SPEC §6.3): its rows snap
-    /// as one block.
-    fn align_rows(&mut self, first: usize) {
+    /// `boxed` as it is in a block over the lines of a space: what it holds
+    /// starts on the next line, whatever the spaces around it (SPEC §6.3).
+    fn unspaced(&self, boxed: Arc<BlockBox>) -> Arc<BlockBox> {
+        let none = Abs::zero();
+        if self.over.is_none() || boxed.space_before == none && boxed.space_after == none {
+            return boxed;
+        }
+        let unspaced = Arc::new(BlockBox {
+            space_before: none,
+            space_after: none,
+            ..(*boxed).clone()
+        });
+        self.shared.block(unspaced, self.now)
+    }
+
+    /// Puts what `grid-snap-align` places above the innermost open block,
+    /// which ends now and whose leaves are the items from `first` on, over
+    /// the lines of a space (SPEC §6.3): above its first leaf, as on a
+    /// page's grid. A block whose lines are on the grid, and one that only
+    /// holds others, has nothing to place.
+    fn align(&mut self, first: usize) {
+        let Some(end) = self.reached() else { return };
         let (Some(over), Some((block, _))) = (&mut self.over, self.stack.last()) else {
             return;
         };
-        let rows = &mut self.items[first..];
-        if rows.is_empty() {
+        let depth = self.stack.len();
+        let leaves = &mut self.items[first..];
+        // Leaves over the block's own lines are placed among those.
+        let nested = block.lines().is_some();
+        let whole = nested
+            || leaves.iter().all(|item| {
+                item.stack.len() == depth
+                    && !matches!(&item.leaf, Leaf::Paragraph(p) if p.on_grid.is_some())
+            });
+        if leaves.is_empty() || !whole || end <= Abs::zero() {
             return;
         }
-        let above = over.above(block, over.height);
-        if above == Abs::zero() {
+        let above = over.above(block, end + block.inset().bottom);
+        if above <= Abs::zero() {
             return;
         }
-        rows[0].before.parts.push(Part::Lead(above));
-        for (i, row) in rows.iter_mut().enumerate() {
-            if let Some(at) = &mut row.over {
-                at.shift(above, i == 0);
+        leaves[0].before.parts.push(Part::Lead(above));
+        if !nested {
+            for (i, item) in leaves.iter_mut().enumerate() {
+                if let Some(at) = &mut item.over {
+                    at.shift(above, i == 0);
+                }
             }
         }
-        over.shift(rows.len(), above);
+        over.shift(leaves.len(), above, !nested);
     }
 
     /// The bands of grid `block`, laid out as `layout` (SPEC §7.4): each
@@ -4340,12 +4358,20 @@ impl Builder<'_> {
         builder.flow_in(block, root)
     }
 
+    /// `parts`, without their spaces over the lines of a space, where what
+    /// a block holds starts on the next line ([`Self::unspaced`]).
+    fn without_spaces(&self, parts: &[Part]) -> Vec<Part> {
+        let kept = |part: &&Part| self.over.is_none() || !matches!(part, Part::Space(_));
+        parts.iter().filter(kept).cloned().collect()
+    }
+
     /// The blank leaves of a hidden block (SPEC §6.3), each as wide as its
     /// content and drawn as nothing, with what lies between them and what
     /// a page break there costs.
     fn blanks(&mut self, block: &TextBlock, boxed: &BlockBox, blanks: &Blanks) {
         if !blanks.head.is_empty() {
-            self.pending.push(Event::Parts(blanks.head.clone()));
+            let head = self.without_spaces(&blanks.head);
+            self.pending.push(Event::Parts(head));
         }
         // The hidden block's box naming each master the content asks for,
         // made once each.
@@ -4393,16 +4419,21 @@ impl Builder<'_> {
                 before.parts.push(Part::Solid(blank.solid));
             }
             before.parts.push(Part::Lead(blank.gap));
-            if let Some(over) = &mut self.over {
-                over.lower(blank.solid + blank.gap);
-            }
             before.penalty += blank.penalty;
             before.forced |= blank.forced;
             before.column |= blank.column;
             before.parity = before.parity.or(blank.parity);
+            let by = blank.solid + blank.gap;
+            if let Some(over) = &mut self.over {
+                over.shift(1, by, true);
+                if let Some(at) = self.items.last_mut().and_then(|i| i.over.as_mut()) {
+                    at.shift(by, true);
+                }
+            }
         }
         if !blanks.foot.is_empty() {
-            self.pending.push(Event::Parts(blanks.foot.clone()));
+            let foot = self.without_spaces(&blanks.foot);
+            self.pending.push(Event::Parts(foot));
         }
     }
 
@@ -4890,9 +4921,7 @@ impl Builder<'_> {
     }
 
     fn leaf(&mut self, leaf: Leaf, origin: Origin) {
-        // Over the lines of a space, what `grid-snap-align` puts above a
-        // leaf that is not on them.
-        let mut above = Abs::zero();
+        // Where it lies over the lines of a space.
         let mut at = None;
         if let Some(top) = self.reached()
             && let Some(over) = &mut self.over
@@ -4901,26 +4930,10 @@ impl Builder<'_> {
                 Leaf::Paragraph(paragraph) => paragraph.leading / 2.0,
                 _ => Abs::zero(),
             };
-            let height = leaf_height(&leaf);
-            // A grid's rows are aligned together ([`Self::align_rows`]).
-            let snapped = match &leaf {
-                Leaf::Paragraph(paragraph) => paragraph.on_grid.is_some(),
-                Leaf::Band(_) => true,
-                _ => false,
-            };
-            if height > Abs::zero()
-                && !snapped
-                && let Some((block, _)) = self.stack.last()
-            {
-                above = over.above(block, top + lead + height + lead);
-            }
-            let top = top + above + lead;
-            at = Some(over.leaf(top, top + height));
+            let top = top + lead;
+            at = Some(over.leaf(top, top + leaf_height(&leaf)));
         }
-        let mut before = self.boundary(Some(&leaf));
-        if above > Abs::zero() {
-            before.parts.push(Part::Lead(above));
-        }
+        let before = self.boundary(Some(&leaf));
         let mut inside = Boundary::default();
         if let Leaf::Paragraph(_) | Leaf::Band(_) | Leaf::Container(_) = leaf {
             for (b, _) in &self.stack {

@@ -180,8 +180,8 @@ impl Overlay {
         })
     }
 
-    /// What `grid-snap-align` puts above a leaf of `block` that snaps as a
-    /// whole and would end `end` below the top of the content, of what is
+    /// What `grid-snap-align` puts above `block`, which snaps as a whole and
+    /// would end `end` below the top of the content, of what is
     /// left of its last line (SPEC §7.3). The rest is taken by the line
     /// after it, which snaps.
     pub(super) fn above(&self, block: &BlockBox, end: Abs) -> Abs {
@@ -206,10 +206,12 @@ impl Overlay {
     }
 
     /// Notes that its last `leaves` leaves stand `by` lower than they were
-    /// noted to.
-    pub(super) fn shift(&mut self, leaves: usize, by: Abs) {
+    /// noted to; they draw its lines where `own`.
+    pub(super) fn shift(&mut self, leaves: usize, by: Abs, own: bool) {
         self.height += by;
-        self.drawn += by;
+        if own {
+            self.drawn += by;
+        }
         for end in self.ends.make_mut().iter_mut().rev().take(leaves) {
             *end += by;
         }
@@ -229,12 +231,12 @@ impl Overlay {
     }
 
     /// Notes the leaves of `inner`, a block in it over lines of its own
-    /// that has just ended.
+    /// that has just ended. They draw those: the leaf after them draws the
+    /// lines of this one behind them.
     pub(super) fn take(&mut self, inner: &Self) {
         let top = self.height;
         self.ends.extend(inner.ends.iter().map(|end| top + *end));
         self.height += inner.height;
-        self.drawn = self.height;
     }
 }
 
