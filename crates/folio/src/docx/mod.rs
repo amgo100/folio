@@ -229,6 +229,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         boxes: Default::default(),
         behind: Default::default(),
         fitted: Vec::new(),
+        unfitted: Vec::new(),
         tabs: Vec::new(),
         framed_mid: Default::default(),
         pictures: Vec::new(),
@@ -632,6 +633,9 @@ struct Cx<'a> {
     /// gives them ([`body::fit`]), inner blocks before the blocks around
     /// them (D-1632-1).
     fitted: Vec<body::Fitted>,
+    /// The drafts of notes and floats, which leave the flow of the blocks
+    /// around them and are not narrowed with them ([`body::fit`]).
+    unfitted: Vec<std::ops::Range<usize>>,
     /// The headers that `width` makes narrower than their element, a tab,
     /// by the element, the header and the table that frames them, whose
     /// header row is cut to the tab's width ([`tables::fit_tabs`]).

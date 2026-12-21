@@ -110,6 +110,8 @@ impl<'a> Cx<'a> {
     pub(super) fn block(&mut self, block: &'a TextBlock) {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
+        // The list indent the block's box stands in already.
+        let outer = super::numbering::indent(self.depth);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
         let tables = self.tables.count();
@@ -139,14 +141,13 @@ impl<'a> Cx<'a> {
             // box: layout's box of the cell around the block, less its
             // border and padding at the start.
             let cell = (self.cell.1 != 0).then(|| {
-                let around = self.enclosing.iter().rev().skip(1);
-                let within = around
-                    .clone()
-                    .find(|b| {
-                        b.part.as_ref().is_some_and(|p| p.as_str() == "cell")
-                            || b.element.name.as_str() == "cell"
-                    })
-                    .or_else(|| around.clone().find(|b| b.location != block.location));
+                // The block the cell was entered in.
+                let within = self
+                    .cell
+                    .0
+                    .checked_sub(1)
+                    .and_then(|k| self.enclosing.get(k))
+                    .filter(|b| b.location != block.location || b.part != block.part);
                 match within {
                     Some(cell) => {
                         let inset = folio_core::layout::BlockBox::of(
@@ -168,7 +169,16 @@ impl<'a> Cx<'a> {
                 id,
                 element: block.element.to_string(),
                 cell,
+                outer,
             });
+        }
+        // What leaves the flow is not narrowed with the blocks around it.
+        if block.float
+            || block.element.name.as_str() == "footnote"
+            || super::notes::is_margin_note(block)
+            || drawing::out_of_flow(self, block).is_some()
+        {
+            self.unfitted.push(start..self.drafts.len());
         }
         super::backdrop::note(self, block, start, placed);
         super::numbering::leave(self, block);
@@ -3100,6 +3110,9 @@ pub(super) struct Fitted {
     /// whose box layout's is measured in, and that block's border and
     /// padding at the start.
     cell: Option<(Abs, Location, Abs)>,
+    /// The list indent its box stands in already, which its paragraphs'
+    /// own list indents count too.
+    outer: i32,
 }
 
 /// Indents the paragraphs of each block that `width` makes narrower than
@@ -3118,6 +3131,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
     let base: Vec<Option<i32>> = drafts.iter().map(|d| d.format.indent_start).collect();
     let twips = |a: Abs| (a.to_pt() * 20.0).round() as i32;
     let fitted = std::mem::take(&mut cx.fitted);
+    let unfitted = std::mem::take(&mut cx.unfitted);
     // Outer blocks first, so that an inner block's indents win.
     for Fitted {
         location,
@@ -3125,6 +3139,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
         id,
         element,
         cell,
+        outer,
     } in fitted.iter().rev()
     {
         let Some(place) = places.get(location) else {
@@ -3153,13 +3168,14 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             continue;
         }
         for index in range.clone() {
+            if unfitted.iter().any(|r| r.contains(&index)) {
+                continue;
+            }
             let Some(draft) = drafts.get_mut(index) else {
                 continue;
             };
-            draft.format.indent_start = Some(match cell {
-                None => start.max(base[index].unwrap_or(0)),
-                Some(_) => base[index].unwrap_or(0) + start,
-            });
+            // A list inside the box indents its items from the box's side.
+            draft.format.indent_start = Some(start + (base[index].unwrap_or(0) - outer).max(0));
             draft.format.indent_end = Some(end);
         }
         cx.direct.push(folio_ooxml::docx::Direct {

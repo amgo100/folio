@@ -339,3 +339,34 @@ fn word_indents_fitted_blocks_only_where_it_measures_them() {
     );
     assert!(!framed.contains("<w:ind "), "{framed}");
 }
+
+/// A footnote anchored in a fitted block keeps its own indents in Word,
+/// and a list inside a fitted block indents its items from the box's side
+/// (D-1632-1).
+#[test]
+fn word_leaves_notes_and_keeps_lists_in_a_fitted_block() {
+    let style = "card { width: 50mm; background: #e0e0e0; }\n";
+    let noted = folio::compile(
+        &world(style, "#card[Energy#footnote[See page 3.] is conserved.]\n"),
+        Target::Docx,
+        None,
+    )
+    .unwrap();
+    let notes = zip_part(&noted.output.expect("a DOCX file"), "word/footnotes.xml");
+    assert!(!notes.contains("<w:ind "), "{notes}");
+    let listed = document(
+        &format!("{style}card {{ align: end; }}\n"),
+        "#card[\n  - Kinetic\n  - Potential\n]\n",
+    );
+    let at = listed.find("Kinetic").expect("the item");
+    let before = &listed[..at];
+    let ind = &before[before.rfind("<w:ind ").expect("an indent")..];
+    // 68mm beside the box, then the item's own indent.
+    let left: i32 = ind
+        .split(r#"w:left=""#)
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .and_then(|v| v.parse().ok())
+        .expect("a start indent");
+    assert!(left > 3855, "{ind}");
+}
