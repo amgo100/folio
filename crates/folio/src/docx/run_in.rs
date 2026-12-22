@@ -11,7 +11,9 @@
 //! back before the document is walked, with the separator at the start of
 //! the paragraph after it, in the element's style, and [`join`] gives the
 //! joined paragraphs one paragraph formatting, whichever of them Word
-//! reads it from.
+//! reads it from. The separator takes a character style that follows the
+//! element's style ([`State::separator_of`]), so that restyling the element
+//! in Word restyles it too (D-1738-1).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -26,10 +28,12 @@ use folio_ooxml::report::DirectReason;
 use folio_text::Segment;
 
 use super::Cx;
+use super::styles::Mask;
 
 /// The paragraph of the text stage each paragraph [`split`] made or cut is a
-/// part of, and where in its text it starts.
-type Parts = HashMap<usize, (usize, usize)>;
+/// part of, where in its text it starts, and how many bytes of the
+/// separator before it that text starts with.
+type Parts = HashMap<usize, (usize, usize, usize)>;
 
 /// What the walk keeps of paragraphs that run in.
 #[derive(Debug, Default)]
@@ -47,6 +51,12 @@ pub(super) struct State<'a> {
     after: bool,
     /// Whether the paragraph written now goes on after a run-in element.
     pub(super) continues: bool,
+    /// How many bytes at the start of the paragraph written now are the
+    /// separator of the element it goes on after.
+    pub(super) separator: usize,
+    /// The provisional style id of the run-in element written last, and
+    /// the fields content overrides around it set.
+    last: Option<(String, Mask)>,
     /// The drafts that run in to the paragraph written next.
     pending: Vec<(usize, Head)>,
     /// The drafts that run in to the draft after them, once the paragraph
@@ -104,7 +114,36 @@ impl State<'_> {
     /// Where paragraph `index` stands in the text layout sets: the
     /// paragraph of the text stage, and the byte of its text it starts at.
     pub(super) fn laid(&self, index: usize) -> (usize, usize) {
-        self.parts.get(&index).copied().unwrap_or((index, 0))
+        self.parts
+            .get(&index)
+            .map_or((index, 0), |&(laid, from, _)| (laid, from))
+    }
+
+    /// Notes that the paragraph at `index` is written now: whether it goes
+    /// on after a run-in element, and what of it is that one's separator.
+    pub(super) fn enter(&mut self, index: usize, continues: bool) {
+        self.continues = continues;
+        self.separator = self.parts.get(&index).map_or(0, |&(.., len)| len);
+    }
+
+    /// Notes that the paragraph [`Self::enter`] named is written.
+    pub(super) fn leave(&mut self) {
+        self.continues = false;
+        self.separator = 0;
+    }
+
+    /// Notes the style of the paragraph written now, where it is a run-in
+    /// element's own, for the separator after it.
+    pub(super) fn styled(&mut self, id: &str, mask: Mask) {
+        if self.open.is_some() && !self.continues {
+            self.last = Some((id.to_owned(), mask));
+        }
+    }
+
+    /// The style and override fields of the element whose separator the
+    /// text of the paragraph written now is at `from`, if it is one's.
+    pub(super) fn separator_of(&self, from: usize) -> Option<&(String, Mask)> {
+        self.last.as_ref().filter(|_| from < self.separator)
     }
 }
 
@@ -115,6 +154,7 @@ impl State<'_> {
 pub(super) fn write(cx: &mut Cx<'_>, index: usize) {
     let (laid, _) = cx.run_ins.laid(index);
     let runs = |b: &&TextBlock| b.run_in.as_ref().is_some_and(|r| r.paragraph == laid);
+    cx.run_ins.last = None;
     let mut blocks = std::mem::take(&mut cx.run_ins.queue);
     blocks.retain(runs);
     if blocks.is_empty() {
@@ -183,10 +223,13 @@ pub(super) fn around<'a>(enclosing: &[&'a TextBlock]) -> Vec<&'a TextBlock> {
 fn part_at(cx: &mut Cx<'_>, index: usize, above: Option<u32>, continues: bool) {
     let paragraph = &cx.collected.paragraphs[index];
     let (next, at) = (cx.render.floats.next, cx.paragraph_at.take());
-    cx.run_ins.continues = continues;
+    cx.run_ins.enter(index, continues);
+    if !continues {
+        cx.run_ins.last = None;
+    }
     cx.run_ins.above = above;
     cx.paragraph(paragraph);
-    cx.run_ins.continues = false;
+    cx.run_ins.leave();
     cx.render.floats.next = next;
     cx.paragraph_at = at;
 }
@@ -244,11 +287,11 @@ pub(super) fn split(collected: &Collected) -> Option<(Collected, Parts)> {
     for (index, paragraph) in collected.paragraphs.iter().enumerate() {
         // Where the part written next starts: the first with the markers
         // before the elements, the last with the last one's separator.
-        let mut from = 0;
+        let (mut from, mut separator) = (0, 0);
         for (i, run_in) in paragraph.run_ins.iter().enumerate() {
-            let mut add = |range: Range<usize>, location: Location| {
+            let mut add = |range: Range<usize>, location: Location, separator| {
                 let at = out.paragraphs.len();
-                parts.insert(at, (index, range.start));
+                parts.insert(at, (index, range.start, separator));
                 out.paragraphs.push(CollectedParagraph {
                     location,
                     ..part(paragraph, range)
@@ -257,16 +300,17 @@ pub(super) fn split(collected: &Collected) -> Option<(Collected, Parts)> {
             };
             // The separator between two elements is neither's.
             let between = (i > 0 && from < run_in.range.start)
-                .then(|| add(from..run_in.range.start, Location::DETACHED));
+                .then(|| add(from..run_in.range.start, Location::DETACHED, separator));
             let start = if i == 0 { 0 } else { run_in.range.start };
-            let head = add(start..run_in.separator, run_in.location);
+            let head = add(start..run_in.separator, run_in.location, 0);
             heads.insert(run_in.location, (between, head));
             from = run_in.separator;
+            separator = run_in.range.end.saturating_sub(from);
         }
         if from > 0 {
             let whole = 0..paragraph.paragraph.text.len();
             out.paragraphs.make_mut()[index] = part(paragraph, from..whole.end);
-            parts.insert(index, (index, from));
+            parts.insert(index, (index, from, separator));
         }
     }
     give(&mut out.root, &heads, &mut out.paragraphs);

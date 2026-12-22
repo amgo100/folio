@@ -313,8 +313,8 @@ pub(super) fn settle(
                 .filter(|(_, p, _)| *p == page)
                 .collect();
             // Each block's first paragraph, where its text starts and its
-            // box ends.
-            let mut blocks: Vec<(usize, Location, i64, i64)> = Vec::new();
+            // box ends, or where the text itself does (`true`).
+            let mut blocks: Vec<(usize, Location, i64, i64, bool)> = Vec::new();
             // The sides of the text, but for lists, which PowerPoint
             // indents itself.
             let mut sides: Option<(i64, i64)> = None;
@@ -338,14 +338,20 @@ pub(super) fn settle(
                         .get(i)
                         .is_some_and(|p| p.math.is_empty())
                         && !text.owners[i + 1..].contains(owner);
-                    let (top, foot) = match on_lines.filter(|_| exact) {
-                        Some((_, top, foot)) => (top, foot),
-                        None => {
+                    let alone = !text.owners[i + 1..].contains(owner);
+                    let line = measured
+                        .on_first_line(*owner)
+                        .filter(|(p, ..)| !text.lined && *p == page);
+                    let (top, foot, fits) = match (on_lines.filter(|_| exact), line) {
+                        (Some((_, top, foot)), _) => (top, foot, true),
+                        (None, Some((_, top, foot))) if alone => (top, foot, true),
+                        (None, Some((_, top, _))) => (top, f.y + f.height, false),
+                        (None, None) => {
                             let top = measured.text_top(*owner, page, inside, &laid);
-                            (top, f.y + f.height)
+                            (top, f.y + f.height, false)
                         }
                     };
-                    blocks.push((i, *owner, top, foot));
+                    blocks.push((i, *owner, top, foot, fits));
                 }
             }
             if text.lined {
@@ -368,7 +374,7 @@ pub(super) fn settle(
                 hang_items(&mut text.body, &text.owners, across, measured, scale);
             }
             let mut reached = None;
-            for (k, (i, owner, top, bottom)) in blocks.iter().enumerate() {
+            for (k, (i, owner, top, bottom, fits)) in blocks.iter().enumerate() {
                 match reached {
                     None => {
                         let down = (top - whole.y).max(0);
@@ -386,7 +392,7 @@ pub(super) fn settle(
                     .map_or(*bottom, |next| (*bottom).min(next.2));
                 let within = laid_within(&laid, page, *top, end);
                 let height = (end - top - within).max(0) as f64;
-                let tighter = match text.lined {
+                let tighter = match text.lined || *fits {
                     true => 1.0,
                     false => measured.tighter.get(owner).copied().unwrap_or(1.0),
                 };

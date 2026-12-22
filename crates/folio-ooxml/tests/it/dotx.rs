@@ -502,3 +502,130 @@ fn a_part_that_is_header_and_footer_is_related_as_each() {
     let types = part(&parts, "[Content_Types].xml");
     assert!(types.contains("/word/templateFooter1.xml"), "{types}");
 }
+
+/// A document of a heading and text in the character style linked to it.
+fn with_linked(template: Vec<u8>) -> Vec<(String, String)> {
+    let dotx = read_dotx(&template, Limits::default()).unwrap();
+    let mut heading = BuiltinStyle::Heading(1).style();
+    heading.link = Some("Heading1Char".into());
+    let mut linked = ParagraphStyle::character("Heading1Char", "Heading 1 Char");
+    linked.link = Some("Heading1".into());
+    linked.run.size = Some(99);
+    linked.based_on = Some("Emphatic".into());
+    let emphatic = ParagraphStyle::character("Emphatic", "Emphatic");
+    let mut after = Run::new(". ", ProvenanceId(2));
+    after.format.style = Some("Heading1Char".into());
+    let mut line = Paragraph::new(BuiltinStyle::Normal);
+    line.content.push(folio_ooxml::docx::Inline::Run(after));
+    let docx = Docx {
+        body: vec![
+            folio_ooxml::docx::Block::Paragraph(text("Heading1", "Inertia", 1)),
+            folio_ooxml::docx::Block::Paragraph(line),
+        ],
+        styles: vec![heading, emphatic, linked],
+        template: Some(DocxTemplate::new(Arc::new(dotx))),
+        ..Docx::default()
+    };
+    parts(&docx.write(&ZipOptions::default()).unwrap().bytes)
+}
+
+/// D-1738-1: a linked character style goes with its paragraph style, by
+/// the template's link or by one written into the template's style.
+#[test]
+fn a_linked_style_follows_the_template_s_paragraph_style() {
+    let style = |styles: &str, id: &str| -> String {
+        let (_, rest) = styles
+            .split_once(&format!("w:styleId=\"{id}\""))
+            .unwrap_or_else(|| panic!("no style {id}: {styles}"));
+        rest.split("</w:style>").next().unwrap().to_owned()
+    };
+    let entry = "word/styles.xml";
+    let sheet = part(&parts(&school()), entry).to_owned();
+    let (before, rest) = sheet.split_once("w:styleId=\"Kop1\"").unwrap();
+    let (own, rest) = rest.split_once("</w:style>").unwrap();
+    // Without its link, if it has one.
+    let own = match own.split_once("<w:link ") {
+        Some((a, b)) => format!("{a}{}", b.split_once("/>").unwrap().1),
+        None => own.to_owned(),
+    };
+    let bare = format!("{before}w:styleId=\"Kop1\"{own}</w:style>{rest}");
+
+    let written = with_linked(with_entry(&school(), entry, bare.as_bytes()));
+    let styles = part(&written, entry);
+    let heading = style(styles, "Kop1");
+    assert_eq!(heading.matches("link ").count(), 1, "{heading}");
+    let at = |tag: &str| heading.find(tag);
+    let link = at("<w:link w:val=\"Heading1Char\"/>").unwrap_or_else(|| panic!("{heading}"));
+    assert!(at("<w:name ").unwrap() < link, "{heading}");
+    for later in ["<w:uiPriority", "<w:qFormat", "<w:pPr", "<w:rPr"] {
+        assert!(at(later).is_none_or(|at| link < at), "{later}: {heading}");
+    }
+    assert!(
+        style(styles, "Heading1Char").contains("<w:link w:val=\"Kop1\"/>"),
+        "{styles}"
+    );
+    // In the look of the template's style, not the document's.
+    assert!(
+        style(styles, "Heading1Char").contains("<w:sz w:val=\"32\"/>"),
+        "{styles}"
+    );
+    // And in all of it: based on none of the document's styles.
+    assert!(
+        style(styles, "Heading1Char").contains("<w:basedOn w:val=\"DefaultParagraphFont\"/>")
+            && !style(styles, "Heading1Char").contains("Emphatic"),
+        "{styles}"
+    );
+    let document = part(&written, "word/document.xml");
+    assert!(
+        document.contains("<w:rStyle w:val=\"Heading1Char\"/>"),
+        "{document}"
+    );
+
+    // As the template writes it: an automatic colour is one, and not the
+    // base style's, and what Folio does not model comes too.
+    let more = "<w:smallCaps/><w:color w:val=\"auto\" w:themeColor=\"accent1\"/><w:u w:val=\"single\"/></w:rPr>";
+    let auto = own.replacen("</w:rPr>", more, 1);
+    assert_ne!(auto, own);
+    let auto = format!("{before}w:styleId=\"Kop1\"{auto}</w:style>{rest}");
+    let written = with_linked(with_entry(&school(), entry, auto.as_bytes()));
+    let linked = style(part(&written, entry), "Heading1Char");
+    assert!(
+        linked.contains("<w:smallCaps/><w:color w:val=\"auto\" w:themeColor=\"accent1\"/>"),
+        "{linked}"
+    );
+    assert!(
+        linked.contains("<w:u w:val=\"single\"/></w:rPr>"),
+        "{linked}"
+    );
+
+    // With a link to a style it lacks: the one written stands for it.
+    let link = "<w:link w:val=\"Kop1Teken\"/>";
+    let own = match own.contains("<w:qFormat/>") {
+        true => own.replacen("<w:qFormat/>", &format!("{link}<w:qFormat/>"), 1),
+        false => own.replacen("<w:pPr>", &format!("{link}<w:pPr>"), 1),
+    };
+    let dangling = format!("{before}w:styleId=\"Kop1\"{own}</w:style>{rest}");
+    let written = with_linked(with_entry(&school(), entry, dangling.as_bytes()));
+    let heading = style(part(&written, entry), "Kop1");
+    assert_eq!(heading.matches("<w:link ").count(), 1, "{heading}");
+    assert!(
+        heading.contains("<w:link w:val=\"Heading1Char\"/>"),
+        "{heading}"
+    );
+
+    // With a link: the template's own character style, whatever its name.
+    let linked = format!(
+        "{before}w:styleId=\"Kop1\"{own}</w:style><w:style w:type=\"character\" \
+         w:styleId=\"Kop1Teken\"><w:name w:val=\"Kop 1 Teken\"/><w:link w:val=\"Kop1\"/></w:style>{rest}"
+    );
+    let written = with_linked(with_entry(&school(), entry, linked.as_bytes()));
+    let document = part(&written, "word/document.xml");
+    assert!(
+        document.contains("<w:rStyle w:val=\"Kop1Teken\"/>"),
+        "{document}"
+    );
+    assert!(
+        !part(&written, entry).contains("Heading1Char"),
+        "{written:?}"
+    );
+}
