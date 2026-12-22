@@ -213,7 +213,9 @@ the foot of the layout's `body` area on every slide, write
 `align-content: center;` in the `body` of the slide master. A rule on a class
 of slides changes those: `slide.notes { align-content: start; }`.
 `end` puts the content at the foot. A slide with steps keeps its content
-still: every step stands where the last one does.
+still: every step stands where the last one does. In PowerPoint, text alone
+on its slide takes PowerPoint's own setting and stays centred as you edit it;
+text beside a table or a picture stands where Folio puts it.
 
 `slide-role` says what an element is on its slide:
 

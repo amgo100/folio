@@ -38,6 +38,7 @@ use folio_component::{
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
+use folio_core::layout::AlignContent;
 use folio_core::mapping::ComponentExports;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::steps::Effect;
@@ -200,6 +201,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pieces: Vec::new(),
         stepped: Vec::new(),
         opened: HashMap::new(),
+        left_out: HashSet::new(),
         in_text: HashSet::new(),
         in_text_spacers: 0,
         enclosing: Vec::new(),
@@ -737,7 +739,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             });
         }
         cx.step = None;
-        if std::mem::take(&mut cx.changes) {
+        // So are those of an aligned slide, whose content stands where its
+        // last step sets it (SPEC §11.3, D-1634-1).
+        let aligned = slide.steps > 1 && slide.align_content != AlignContent::Start;
+        if std::mem::take(&mut cx.changes) || aligned {
             changed.insert(index);
         }
     }
@@ -810,6 +815,23 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             _ => None,
         })
         .collect();
+    // How far down layout moves the content of each aligned slide, by its
+    // index and, where it has several, its step, in EMU on the slide.
+    let mut moves: HashMap<(usize, u32), i64> = HashMap::new();
+    let mut note_moves = |pages: &folio_core::layout::Pages, only: Option<(usize, u32)>| {
+        for aligned in &pages.aligned {
+            let Some(group) = slides.slides.iter().position(|s| s.start == aligned.slide) else {
+                continue;
+            };
+            let step = match only {
+                None => 0,
+                Some((of, step)) if of == group => step,
+                Some(_) => continue,
+            };
+            let moved = (aligned.moved.to_pt() * EMU_PER_PT * scale.1).round() as i64;
+            moves.insert((group, step), moved);
+        }
+    };
     let (boxes, extents, inline) = match wanted.is_empty() && measured.is_empty() {
         true => Default::default(),
         false => {
@@ -822,6 +844,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             folio_core::layout::pages(db, pass)
                 .as_ref()
                 .map(|pages| {
+                    note_moves(pages, None);
                     let (boxes, extents) = boxes(pages, &wanted, &measured, scale);
                     let inline = match inline_wanted.is_empty() {
                         true => InlineParts::new(),
@@ -913,6 +936,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // space there, as on its PDF step page.
             let at = pass.base(db).with_step(db, made.step);
             if let Some(laid) = folio_core::layout::pages(db, at).as_ref() {
+                note_moves(laid, Some((made.group, made.step)));
                 let measured: HashSet<Location> =
                     wanted.iter().chain(&wanted_extents).copied().collect();
                 step_extents.insert(
@@ -995,6 +1019,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         tighter: &tighter,
         keep_room: true,
     };
+    // The slides whose text PowerPoint's own anchor would not set where
+    // layout does on every step: those that place content beside their text
+    // on any step, and those whose steps hold different paragraphs.
+    let mut uneven: HashSet<usize> = deck_slides
+        .iter()
+        .filter(|made| !made.free.is_empty())
+        .map(|made| made.group)
+        .collect();
+    for pair in deck_slides.windows(2) {
+        if let [a, b] = pair
+            && a.group == b.group
+            && a.owners != b.owners
+        {
+            uneven.insert(a.group);
+        }
+    }
+    // The slides whose text stands where layout aligns it, for the export
+    // report.
+    let mut fixed: Vec<&Slide> = Vec::new();
     // The grids written as shapes already warned of as too tall.
     let mut overflowing: HashSet<Span> = HashSet::new();
     // The slides of one source slide's steps are fitted together.
@@ -1016,6 +1059,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // step page sets its text (#1274).
         let mut lifted: Option<Frame> = None;
         let mut own_lifts: Vec<Lift> = Vec::new();
+        // Whether its text stands where layout aligns it, rather than as
+        // PowerPoint anchors it.
+        let mut placed_text = false;
         // Whether every step with a body has its own step layout.
         let mut stepped = true;
         // The element of each shape each step places, for the planner.
@@ -1036,6 +1082,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 ..
             } = made;
             let mut own_lift = Lift::Nothing;
+            let align = slides
+                .slides
+                .get(group)
+                .map_or(AlignContent::Start, |s| s.align_content);
+            // Where layout aligns the slide's content (SPEC §11.3,
+            // D-1634-2): how far down it moves it.
+            let moved = moves.get(&(group, step)).copied();
             let step_extents = step_extents.get(&(group, step));
             let measured = match step_extents {
                 Some(extents) => Measured {
@@ -1076,7 +1129,27 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     stepped = false;
                 }
                 let lined = in_text || free.iter().any(|f| matches!(f.kind, FreeKind::Inline(_)));
-                own_lift = body_at_text(body_frame, &owners, (&laid, lined), measured, scale);
+                own_lift = body_at_text(
+                    body_frame,
+                    &owners,
+                    (&laid, lined),
+                    measured,
+                    scale,
+                    moved.map(|moved| (moved, uneven.contains(&group))),
+                );
+                // Text alone on its slide stands in its placeholder as
+                // PowerPoint's own anchor sets it, and follows edits; text
+                // beside what layout places stands where layout sets it.
+                if moved.is_some()
+                    && let Some(body) = &mut out.body
+                {
+                    if uneven.contains(&group) {
+                        body.anchor = Some(folio_ooxml::deck::Anchor::Top);
+                        placed_text = true;
+                    } else {
+                        body.anchor = anchor(align);
+                    }
+                }
                 if let Lift::At(at) = own_lift
                     && lifted.is_none_or(|l| at.y > l.y)
                 {
@@ -1182,6 +1255,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
         }
+        // Text that layout moved down is fitted to the room it had above,
+        // and its frame ends where its placeholder does.
+        if placed_text {
+            let foot = first_frame.y + first_frame.height + INSET_Y;
+            fixed.extend(slides.slides.get(group));
+            for (out, ..) in &mut steps {
+                if let Some(at) = &mut out.body_frame {
+                    at.height = at.height.min(foot - at.y);
+                }
+            }
+        }
         let start = fitted.len();
         let owners_of: Vec<Vec<Location>> = steps.iter().map(|(_, o, _)| o.clone()).collect();
         fit(
@@ -1247,6 +1331,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             planning,
             fitted: (fitted.len() - start) as u32,
             samples: 0,
+        });
+    }
+    for slide in fixed {
+        let at = cx.id(slide.span, slide.start);
+        cx.direct.push(folio_ooxml::docx::Direct {
+            property: "align-content".to_owned(),
+            element: "slide".to_owned(),
+            reason: folio_ooxml::report::DirectReason::FixedPlace,
+            at,
         });
     }
     // The motion paths of continuous animations (SPEC §10.3), on the
@@ -1977,6 +2070,17 @@ impl Measured<'_> {
     }
 }
 
+/// Where text stands in its shape, for the `align-content` of the slide,
+/// block or cell it is the content of (D-1634-2).
+fn anchor(align: AlignContent) -> Option<folio_ooxml::deck::Anchor> {
+    use folio_ooxml::deck::Anchor;
+    match align {
+        AlignContent::Start => None,
+        AlignContent::Center => Some(Anchor::Middle),
+        AlignContent::End => Some(Anchor::Bottom),
+    }
+}
+
 /// Where a slide's body starts relative to where Folio's layout sets its
 /// text ([`body_at_text`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2034,16 +2138,21 @@ fn laid_within(laid: &[(Location, usize, Frame)], page: usize, from: i64, to: i6
 /// `lined` is whether shapes stand on the text's own lines, as inline
 /// boxes do (SPEC §7.2), which the text must then start where layout
 /// starts it to meet.
+/// On a slide whose content layout aligns (`align-content`), `aligned` is
+/// how far down it moved it and whether text alone is placed too; the frame
+/// is then as tall as before the move, as far as the slide's body can be.
 fn body_at_text(
     frame: Frame,
     owners: &[Location],
     (laid, lined): (&[Location], bool),
     measured: Measured<'_>,
     scale: (f64, f64),
+    aligned: Option<(i64, bool)>,
 ) -> Lift {
     let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
     let laid = measured.laid(owners, laid);
-    if laid.is_empty() && !lined {
+    let (moved, alone) = aligned.unwrap_or_default();
+    if laid.is_empty() && !lined && !alone {
         return Lift::Nothing;
     }
     // The top of the text, on the first page it is on: below what is laid
@@ -2090,7 +2199,7 @@ fn body_at_text(
     if (at - frame.y).abs() <= TEXT_SLACK && (left - frame.x).abs() <= TEXT_SLACK {
         return Lift::Nothing;
     }
-    let end = frame.y + frame.height;
+    let end = frame.y + frame.height + moved;
     match end - at > 2 * INSET_Y + 457_200 {
         true => Lift::At(Frame {
             x: left,
@@ -2363,6 +2472,7 @@ fn split(
         let mut bodies: Vec<Vec<Paragraph>> = (0..tops.len()).map(|_| Vec::new()).collect();
         let mut part = 0;
         let columns = body.as_ref().and_then(|b| b.columns);
+        let anchor = body.as_ref().and_then(|b| b.anchor);
         let paragraphs = body.map(|b| b.paragraphs).unwrap_or_default();
         for (i, paragraph) in paragraphs.into_iter().enumerate() {
             if let Some(owner) = owners.get(i) {
@@ -2391,6 +2501,7 @@ fn split(
             }
             if !paragraphs.is_empty() {
                 slide.body = Some(TextBody {
+                    anchor,
                     paragraphs,
                     shrink: None,
                     columns,
@@ -2739,7 +2850,7 @@ fn one_slide(collected: &Collected) -> Slides {
         master: None,
         size: folio_core::pipeline::slides::DEFAULT_SLIDE_SIZE,
         slides: [Slide {
-            align_content: folio_core::layout::AlignContent::Start,
+            align_content: AlignContent::Start,
             start: collected.root.location,
             span: collected.root.span,
             blocks,
@@ -2871,6 +2982,9 @@ struct Cx<'a> {
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
+    /// The aligned blocks whose room is left out, noted for the export
+    /// report.
+    left_out: HashSet<Location>,
     /// The pictures among words, such as icons, placed over the text where
     /// layout sets them (D-1642-3): a slide with one sets its text where
     /// layout does, as a slide with inline boxes' shapes does.
@@ -4159,6 +4273,7 @@ impl<'a> Cx<'a> {
             if block.part.is_none() && block.backdrop.is_some() && self.hiding == 0 {
                 self.backdrop_left_out(block);
             }
+            self.room_left_out(block);
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
                 self.away.push(block.location);
@@ -4193,6 +4308,7 @@ impl<'a> Cx<'a> {
         if block.part.is_none()
             && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location))
         {
+            self.room_left_out(block);
             self.export_blocks(blocks, block, base, fonts, depth, body, free, lists);
             return;
         }
@@ -4281,6 +4397,7 @@ impl<'a> Cx<'a> {
             // title placeholder's.
             self.backdrop_left_out(block);
         }
+        self.room_left_out(block);
         let element = block.element.name.as_str();
         let item = block.part.is_none()
             && lists
@@ -4752,6 +4869,7 @@ impl<'a> Cx<'a> {
         let grouping = std::mem::replace(&mut self.grouping, true);
         let mut head = TextBody::default();
         let mut body = TextBody::default();
+        let placed = free.len();
         for child in &block.children {
             match child {
                 TextFlow::Block(b) if std::ptr::eq(b, header) => {
@@ -4785,12 +4903,53 @@ impl<'a> Cx<'a> {
             _ => self.under,
         };
         let header_look = Look::of(self.props, header, under);
+        // Its text stands in a box taller than it as `align-content` says.
+        let boxed = self.box_of(block);
+        // Not where it holds what layout places, which would not move with
+        // its text.
+        if boxed.min_height > Abs::zero() && anchor(boxed.align_content).is_some() {
+            if free.len() == placed {
+                body.anchor = anchor(boxed.align_content);
+            } else {
+                self.room_left_out(block);
+            }
+        }
         FreeKind::Group(Box::new(Grouped {
             name: block.element.name.to_string(),
             header: (head, header_look),
             body: (body, body_look),
             backdrop: self.backdrop(block),
         }))
+    }
+
+    /// Notes for the export report that a block's `align-content` is left
+    /// out (SPEC §11.3, D-1634-2): text a placeholder or a cell holds, a
+    /// table and a component's own output stand in no box of the block's,
+    /// so nothing holds the room its content is placed in.
+    fn room_left_out(&mut self, block: &TextBlock) {
+        let boxed = self.box_of(block);
+        if self.hiding == 0
+            && !matches!(block.table, Some(TableRole::Cell(_)))
+            && !boxed.is_slide()
+            && boxed.min_height > Abs::zero()
+            && anchor(boxed.align_content).is_some()
+            && self.left_out.insert(block.location)
+        {
+            let at = self.id(block.span, block.location);
+            let element = block.element.to_string();
+            self.render.unsupported.push(("align-content", element, at));
+        }
+    }
+
+    /// The box of a block, its margins left out.
+    fn box_of(&self, block: &TextBlock) -> folio_core::layout::BlockBox {
+        folio_core::layout::BlockBox::of(
+            &block.style,
+            self.props,
+            block.span,
+            Abs::zero(),
+            Abs::zero(),
+        )
     }
 
     /// A component's output for the instance whose block is `owner`: its
@@ -5860,7 +6019,10 @@ impl<'a> Cx<'a> {
                 );
                 continue;
             }
-            let mut body = TextBody::default();
+            let mut body = TextBody {
+                anchor: anchor(AlignContent::of(&cell.style, self.props).unwrap_or_default()),
+                ..TextBody::default()
+            };
             let mut free = Vec::new();
             // A cell's paragraphs are not the slide body's.
             let owners = self.owners.take();

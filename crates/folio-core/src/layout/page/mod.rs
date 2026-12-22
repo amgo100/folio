@@ -146,10 +146,30 @@ pub struct Pages {
     /// Office writers lay pages out, whatever master the page that shows
     /// one has in PDF (SPEC §7.1).
     pub spaces: EcoVec<SpaceHeight>,
+    /// The room that blocks with a `min-height` keep around their content
+    /// where their `align-content` moves it (SPEC §7.2, D-1634-2), for the
+    /// Office writers, measured as [`Self::spaces`] are.
+    pub rooms: EcoVec<Room>,
     /// Where the content of each slide with an `align-content` other than
     /// `start` stands (SPEC §11.3, D-1634-1), in the order of the pages:
     /// those that a page holds whole.
     pub aligned: EcoVec<Aligned>,
+}
+
+/// The room a block with a `min-height` keeps around its content where its
+/// `align-content` moves it (SPEC §7.2, D-1634-1). The spaces at the edges
+/// of the content are none of it: layout drops them.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Room {
+    /// The block's element.
+    pub location: Location,
+    /// The part of the element the block holds; `None` for its own block.
+    pub part: Option<Name>,
+    /// The room above the content, below the header a render template
+    /// makes.
+    pub above: Abs,
+    /// The room below it.
+    pub below: Abs,
 }
 
 /// Where the content of a slide stands on its page (`align-content`, SPEC
@@ -181,6 +201,7 @@ impl PartialEq for Pages {
             hashes,
             page_refs,
             spaces,
+            rooms,
             aligned,
         } = self;
         *hashes == other.hashes
@@ -190,6 +211,7 @@ impl PartialEq for Pages {
             && *transitions == other.transitions
             && *page_refs == other.page_refs
             && *spaces == other.spaces
+            && *rooms == other.rooms
             && *aligned == other.aligned
     }
 }
@@ -207,6 +229,7 @@ impl Hash for Pages {
             hashes,
             page_refs,
             spaces,
+            rooms,
             aligned,
         } = self;
         master.hash(state);
@@ -216,6 +239,7 @@ impl Hash for Pages {
         hashes.hash(state);
         page_refs.hash(state);
         spaces.hash(state);
+        rooms.hash(state);
         aligned.hash(state);
     }
 }
@@ -1010,12 +1034,8 @@ struct Aligning<'a> {
 /// The slides whose content a build aligns, if it has any. The build of the
 /// last step places its own, and so does a layout pass, which the last
 /// step's build is resolved after: where a slide's content stands on its
-/// page changes no page number. A PPTX build aligns none: its writer places
-/// text in its placeholders from their tops.
+/// page changes no page number.
 fn aligning<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<Aligning<'db>> {
-    if build.target(db) == folio_component::Target::Pptx {
-        return None;
-    }
     let slides = crate::pipeline::sequence(db, build)
         .as_ref()?
         .slides
@@ -3576,12 +3596,15 @@ fn build_pages(
     if last.is_none() {
         cache.record(run);
     }
+    let mut rooms = EcoVec::new();
+    flows[0].1.all_rooms(&mut rooms);
     let pages = Pages {
         master,
         pages,
         hashes,
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
+        rooms,
         aligned,
         labels: EcoVec::new(),
         transitions: EcoVec::new(),

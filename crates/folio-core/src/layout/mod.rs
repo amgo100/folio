@@ -125,9 +125,9 @@ pub use self::math::{
 };
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache,
-    PageStats, Pages, Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight,
-    deck_pages, handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts,
-    slide_step_pages,
+    PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel,
+    SpaceHeight, deck_pages, handout_slides, pages, pages_through, paginate, rounded_shapes,
+    slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
