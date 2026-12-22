@@ -308,6 +308,25 @@ impl Rect {
     pub const fn new(origin: Point, size: Size) -> Self {
         Self { origin, size }
     }
+
+    /// The smallest rectangle that holds this one and another.
+    #[must_use]
+    pub fn union(self, other: Self) -> Self {
+        let end = |rect: Self| Point {
+            x: rect.origin.x + rect.size.width,
+            y: rect.origin.y + rect.size.height,
+        };
+        let (a, b) = (end(self), end(other));
+        let origin = Point {
+            x: self.origin.x.min(other.origin.x),
+            y: self.origin.y.min(other.origin.y),
+        };
+        let size = Size {
+            width: a.x.max(b.x) - origin.x,
+            height: a.y.max(b.y) - origin.y,
+        };
+        Self { origin, size }
+    }
 }
 
 #[cfg(test)]

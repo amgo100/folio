@@ -992,15 +992,7 @@ struct MatchCx<'a, 'r> {
 
 fn match_rules(siblings: &[Child<'_>], i: usize, cx: &mut MatchCx<'_, '_>) {
     let child = siblings[i];
-    let view = |role| {
-        let mut view = plain_view(siblings, i, role, cx.needs);
-        if let Child::Element(element) = child
-            && let Some(column) = cx.columns.get(&element.location)
-        {
-            view.pos.column = *column;
-        }
-        view
-    };
+    let view = |role| plain_view(siblings, i, role, cx.needs, cx.columns);
     if let Child::Element(element) = child {
         let subject = view(Role::Subject);
         let views: Vec<&NodeView> = std::iter::once(&subject)

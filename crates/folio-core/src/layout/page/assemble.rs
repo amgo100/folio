@@ -1478,6 +1478,7 @@ impl super::Page {
             master_name: None,
             furniture: EcoVec::new(),
             backdrop: None,
+            whole: None,
         }
     }
 }

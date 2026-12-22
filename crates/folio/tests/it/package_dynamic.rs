@@ -504,3 +504,320 @@ fn a_list_that_shares_itself_on_a_slide_is_walked_once() {
     assert!(found.is_some(), "the document evaluates");
     assert!(start.elapsed() < std::time::Duration::from_secs(20));
 }
+
+/// The score's package with a hint that stands beside it.
+fn hinted(rules: &str, slide: &str) -> World {
+    let lib = format!("{LIB}#element hint() {{\n  kind: block\n}}\n");
+    let mut world = world(SCORE, &lib, slide);
+    world
+        .set_source("deck.fsty", &format!("{STYLE}{rules}"))
+        .unwrap();
+    world
+}
+
+/// The fill of the glyph runs of the slide's page as laid out and as the
+/// session has it.
+fn painted(world: &World, dynamics: &Dynamics, session: &Session) -> Fragment {
+    let variant = Name::new("slides").unwrap();
+    let slide = folio::live::slide(world, Some(&variant), 0)
+        .unwrap()
+        .unwrap();
+    let page = &slide.at(1).pages[0];
+    let painted = dynamics
+        .paint(world, page, 0, 1, |id| session.runtime().view(id))
+        .unwrap();
+    painted.map_or_else(|| page.fragment.clone(), |page| page.fragment)
+}
+
+/// The text of a fragment in a colour.
+fn in_colour(fragment: &Fragment, colour: folio_component::Color) -> String {
+    let mut out = String::new();
+    for (_, item) in fragment.items.iter() {
+        match item {
+            FragmentItem::Group(inner) => out.push_str(&in_colour(inner, colour)),
+            FragmentItem::Text(run) if run.fill == folio_component::Paint::Solid(colour) => {
+                out.push_str(&run.text);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A state of a package's element restyles what stands beside it (D-1712-1,
+/// #1712), and only in that state.
+#[test]
+fn a_package_s_state_restyles_its_neighbour() {
+    let red = folio_component::Color::rgb(0xd6, 0x27, 0x28);
+    let world = hinted(
+        "score:won + hint { color: #d62728; }\n",
+        "#score(target: 2)\n\n#hint[Well done]\n\n#hint[Another]",
+    );
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    let before = runs(&world, &dynamics, &session);
+    let lit = |session: &Session| in_colour(&painted(&world, &dynamics, session), red);
+    assert_eq!(lit(&session), "");
+    click(&dynamics, &mut session);
+    assert_eq!(lit(&session), "");
+    click(&dynamics, &mut session);
+    assert!(view(&dynamics, &session).is("won"));
+    assert_eq!(lit(&session), "Well done");
+    // Nothing but the score's own text moved.
+    let after = runs(&world, &dynamics, &session);
+    assert_eq!(before[before.len() - 2..], after[after.len() - 2..]);
+}
+
+/// What `visibility: hidden` hides keeps its space until a state shows it,
+/// and a state hides what it names, with nothing moving.
+#[test]
+fn a_state_shows_and_hides_text_in_its_place() {
+    let world = hinted(
+        "hint.end { visibility: hidden; }\n\
+         score:won + hint.end { visibility: visible; }\n\
+         slide:has(score:won) hint.start { visibility: hidden; }\n",
+        "#score(target: 1)\n\n#hint(class: \"end\")[Well *done*]\n\n\
+         #hint(class: \"start\")[Keep going]\n\n#hint[The end]",
+    );
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    let before = text(&world, &dynamics, &session);
+    assert!(before.contains("Keep going"), "{before}");
+    assert!(!before.contains("Well"), "{before}");
+    assert!(!before.contains("done"), "{before}");
+    let end = |session: &Session| runs(&world, &dynamics, session).last().cloned();
+    let last = end(&session);
+    click(&dynamics, &mut session);
+    let after = text(&world, &dynamics, &session);
+    assert!(after.contains("Well done"), "{after}");
+    assert!(!after.contains("Keep going"), "{after}");
+    assert_eq!(end(&session), last);
+}
+
+/// What starts hidden reaches no file: not the PDF, nor the package of Word
+/// or PowerPoint, in any form.
+#[test]
+fn hidden_text_is_in_no_file() {
+    let mut world = hinted(
+        "hint.end { visibility: hidden; }\nscore:won + hint.end { visibility: visible; }\n",
+        "#score(target: 1)\n\n#hint(class: \"end\")[Zebra]\n\n#hint[Giraffe]",
+    );
+    let manifest = MANIFEST.replace("[\"pdf\"]", "[\"pdf\", \"docx\", \"pptx\"]");
+    world.set_manifest(&manifest).unwrap();
+    let variant = Name::new("slides").unwrap();
+    let place = |world: &World| {
+        let pages = folio::pages(world, Target::Pdf, Some(&variant)).unwrap();
+        let page = &pages.unwrap().pages[0];
+        fn find(fragment: &Fragment, at: Point) -> Option<Point> {
+            fragment.items.iter().find_map(|(pos, item)| {
+                let at = Point::new(at.x + pos.x, at.y + pos.y);
+                match item {
+                    FragmentItem::Group(inner) => find(inner, at),
+                    FragmentItem::Text(run) if run.text.contains("Giraffe") => Some(at),
+                    _ => None,
+                }
+            })
+        }
+        find(&page.fragment, Point::default()).unwrap()
+    };
+    let hidden = place(&world);
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        let compiled = folio::compile(&world, target, Some(&variant)).unwrap();
+        let output = compiled.output.expect("an output");
+        let text = match target {
+            Target::Pdf => folio_pdf::extract_text(&output).unwrap().pages.join(" "),
+            _ => format!("{:?}", folio_ooxml::extract::extract_text(&output).unwrap()),
+        };
+        assert!(text.contains("Giraffe"), "{target:?}: {text}");
+        assert!(!text.contains("Zebra"), "{target:?}: {text}");
+    }
+    // Its space is kept.
+    world.set_source("deck.fsty", STYLE).unwrap();
+    assert_eq!(place(&world), hidden);
+}
+
+/// No rule on a state shows what the variant leaves out: it is on no page
+/// the live view can paint, and `display` in such a rule is an error.
+#[test]
+fn a_state_shows_nothing_the_variant_hides() {
+    let world = hinted(
+        "hint.end { display: none; }\n\
+         score:won + hint.end { visibility: visible; display: block; }\n",
+        "#score(target: 1)\n\n#hint(class: \"end\")[Zebra]\n\n\
+         #in-variant(\"other\")[Lion]\n\n#hint[Giraffe]",
+    );
+    let found = errors(&world);
+    assert!(
+        found
+            .iter()
+            .any(|e| e.contains("`display` affects layout, so it cannot be set in a state rule")),
+        "{found:?}"
+    );
+    let variant = Name::new("slides").unwrap();
+    let slide = folio::live::slide(&world, Some(&variant), 0)
+        .unwrap()
+        .unwrap();
+    let (dynamics, mut session) = live(&world);
+    click(&dynamics, &mut session);
+    let shown = text(&world, &dynamics, &session);
+    for text in [shown, format!("{:?}", slide.at(1).pages[0])] {
+        assert!(text.contains("Giraffe"));
+        assert!(!text.contains("Zebra") && !text.contains("Lion"), "{text}");
+    }
+}
+
+/// `visibility` hides no element that runs, and no step rule sets it.
+#[test]
+fn visibility_is_refused_where_it_cannot_work() {
+    let variant = Name::new("slides").unwrap();
+    let errors_of = |rules: &str| {
+        let mut world = hinted(rules, "#hint[#score(target: 1)]\n\n#hint[*Bold*]");
+        let manifest = MANIFEST.replace("[\"pdf\"]", "[\"live\"]");
+        world.set_manifest(&manifest).unwrap();
+        let found = folio::check(&world, Target::Live, Some(&variant)).unwrap();
+        let errors = found.diagnostics.into_iter().filter(|d| d.is_error());
+        errors.map(|d| d.message.to_string()).collect::<Vec<_>>()
+    };
+    let ran = "`visibility: hidden` hides this `quiz.score`, which would still run";
+    let runs = "this hides a `quiz.score`, which would still run while it is hidden";
+    let step = "`visibility` cannot be set in a `:step` rule";
+    for (rules, expected) in [
+        ("hint { visibility: hidden; }\n", &[ran][..]),
+        ("hint:has(score:won) { visibility: hidden; }\n", &[runs]),
+        ("score:won { visibility: hidden; }\n", &[runs]),
+        ("hint:step(1) { visibility: hidden; }\n", &[step]),
+        ("hint:has(score:won) + hint { visibility: hidden; }\n", &[]),
+    ] {
+        assert_eq!(errors_of(rules), expected, "{rules}");
+    }
+}
+
+/// A drawing that a state restyles keeps what the step hides hidden, a
+/// primitive as well as a label after a pause.
+#[test]
+fn a_restyled_drawing_shows_no_later_step() {
+    let world = hinted(
+        "slide:has(score:won) shape.now { fill: #d62728; }\n",
+        "#score(target: 1)\n\n#draw[\n  #shape(rect((0, 0), (1, 1)), class: \"now\")\n  \
+         #only(\"2\")[#label((2, 0))[Later]]\n  #arrow((3, 0), (5, 0), label: [Now #pause Then])\n]",
+    );
+    assert_eq!(errors(&world), Vec::<String>::new());
+    // A run keeps its text where a step leaves out some of its glyphs.
+    fn glyphs(fragment: &Fragment) -> usize {
+        let of = |item: &FragmentItem| match item {
+            FragmentItem::Group(inner) => glyphs(inner),
+            FragmentItem::Text(run) => run.glyphs.len(),
+            _ => 0,
+        };
+        fragment.items.iter().map(|(_, item)| of(item)).sum()
+    }
+    let (dynamics, mut session) = live(&world);
+    let laid = painted(&world, &dynamics, &session);
+    click(&dynamics, &mut session);
+    let after = painted(&world, &dynamics, &session);
+    // The shape is red: the drawing was drawn again.
+    let red = format!("{:?}", folio_component::Color::rgb(0xd6, 0x27, 0x28));
+    assert!(!format!("{laid:?}").contains(&red));
+    assert!(format!("{after:?}").contains(&red), "{after:?}");
+    // The score's text has as many glyphs before and after the click.
+    assert_eq!(glyphs(&laid), glyphs(&after));
+    let shown = text(&world, &dynamics, &session);
+    assert!(shown.contains("Now"), "{shown}");
+    assert!(!shown.contains("Later"), "{shown}");
+}
+
+/// The states of a package's element restyle the primitives it draws and
+/// those of another drawing, each by a rule on the primitive alone, two of
+/// one drawing at once.
+#[test]
+fn a_state_restyles_primitives_alone() {
+    let red = folio_component::Color::rgb(0xd6, 0x27, 0x28);
+    let blue = folio_component::Color::rgb(0x1f, 0x77, 0xb4);
+    let lib = LIB.replace(
+        "#let draw(it, now) = label",
+        "#let draw(it, now) = shape(rect((0, 0), (1, 1)), class: \"own\") + label",
+    );
+    let mut world = world(
+        SCORE,
+        &lib,
+        "#score(target: 1)\n\n#draw[\n  #shape(rect((0, 0), (1, 1)), class: \"a\")\n  \
+         #shape(rect((2, 0), (3, 1)), class: \"b\")\n]",
+    );
+    let count = |fragment: &Fragment, colour: folio_component::Color| {
+        let fill = format!("fill: Some(Solid({colour:?}))");
+        format!("{fragment:?}").matches(&fill).count()
+    };
+    for (rules, reds, blues) in [
+        (
+            "slide:has(score:won) shape.a { fill: #d62728; }\n\
+          slide:has(score:won) shape.b { fill: #1f77b4; }\n",
+            1,
+            1,
+        ),
+        ("score:won shape.own { fill: #d62728; }\n", 1, 0),
+        ("slide:has(score:won) shape { fill: #1f77b4; }\n", 0, 3),
+    ] {
+        let sheet = format!("{STYLE}{rules}");
+        world.set_source("deck.fsty", &sheet).unwrap();
+        assert_eq!(errors(&world), Vec::<String>::new());
+        let (dynamics, mut session) = live(&world);
+        click(&dynamics, &mut session);
+        let after = painted(&world, &dynamics, &session);
+        assert_eq!(
+            (count(&after, red), count(&after, blue)),
+            (reds, blues),
+            "{rules}"
+        );
+    }
+}
+
+/// The drawing a template draws of an element keeps its own look when a
+/// state restyles the element.
+#[test]
+fn a_restyled_element_keeps_its_template_s_drawing() {
+    let green = folio_component::Color::rgb(0x2c, 0xa0, 0x2c);
+    let badge = folio_component::Color::rgb(0xd6, 0x27, 0x28);
+    let world = hinted(
+        "hint { template: badged; }\n\
+         render hint as badged { body: shape(rect((0, 0), (1, 1)), class: \"badge\") slot(body); }\n\
+         hint shape.badge { fill: #d62728; }\n\
+         score:won + hint { color: #2ca02c; }\n",
+        "#score(target: 1)\n\n#hint[Well done]",
+    );
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    let fill = format!("fill: Some(Solid({badge:?}))");
+    let before = painted(&world, &dynamics, &session);
+    assert!(format!("{before:?}").contains(&fill), "{before:?}");
+    click(&dynamics, &mut session);
+    let after = painted(&world, &dynamics, &session);
+    assert_eq!(in_colour(&after, green), "Well done");
+    assert!(format!("{after:?}").contains(&fill), "{after:?}");
+}
+
+/// A state restyles nothing in a live region, and a build says so.
+#[test]
+fn a_state_rule_on_a_live_region_s_content_is_warned_of() {
+    let variant = Name::new("slides").unwrap();
+    let warnings = |rules: &str| {
+        let mut world = hinted(
+            rules,
+            "#score(target: 1)\n\n#hint[Well done]\n\n#live(samples: (), () => [#hint[Inside]])",
+        );
+        let manifest = MANIFEST.replace("[\"pdf\"]", "[\"live\"]");
+        world.set_manifest(&manifest).unwrap();
+        let found = folio::check(&world, Target::Live, Some(&variant)).unwrap();
+        let of = found.diagnostics.into_iter();
+        of.map(|d| d.message.to_string())
+            .filter(|m| !m.contains("is not locked"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warnings("score:won + hint { color: #d62728; }\n"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        warnings("slide:has(score:won) hint { color: #d62728; }\n"),
+        ["this rule matches content of a live region, which a state does not restyle"]
+    );
+}

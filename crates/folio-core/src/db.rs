@@ -535,7 +535,8 @@ impl<'db> Build<'db> {
     /// numbering group's common tree is: its base build ([`Build::base`])
     /// with [`Build::untargeted`] set. Nothing of it may depend on a
     /// format, so its target is fixed, PDF, and every target of a variant
-    /// whose common tree needs it shares it
+    /// whose common tree needs it shares it, but for a live build, whose
+    /// Select keeps what `visibility: hidden` hides
     /// ([`crate::variants::common::common_build`]).
     pub fn without_target_overlays(self, db: &'db dyn Db) -> Self {
         let base = self.base(db);
@@ -545,7 +546,10 @@ impl<'db> Build<'db> {
         Self::with_all(
             db,
             base.project(db),
-            Target::Pdf,
+            match base.target(db) {
+                Target::Live => Target::Live,
+                _ => Target::Pdf,
+            },
             base.variant(db).clone(),
             base.version(db).clone(),
             None,

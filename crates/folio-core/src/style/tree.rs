@@ -4073,54 +4073,65 @@ impl<'a> Restyler<'a> {
 }
 
 /// What selectors see of child `i` of `siblings`, as the style walk sees
-/// it but for the columns of a grid's blocks: for matching selectors
-/// outside the walk, those of `:step` rules (SPEC §10.2).
-pub(crate) fn plain_view(siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
+/// it: for matching selectors outside the walk, those of `:step` rules
+/// (SPEC §10.2) and of rules on component states (§3.2). `columns` gives
+/// the columns of a grid's blocks ([`cell_columns`]).
+pub(crate) fn plain_view(
+    siblings: &[Child<'_>],
+    i: usize,
+    role: Role,
+    needs: &Needs,
+    columns: &HashMap<Location, u32>,
+) -> NodeView {
+    plain_view_with(siblings, i, role, needs, columns, true)
+}
+
+/// [`plain_view`], with previous siblings only if `prev`: those of a
+/// previous sibling are not seen.
+fn plain_view_with(
+    siblings: &[Child<'_>],
+    i: usize,
+    role: Role,
+    needs: &Needs,
+    columns: &HashMap<Location, u32>,
+    prev: bool,
+) -> NodeView {
     let name = name_of(siblings[i]);
     let own = needs.of(&name);
     let need = own.need(role);
     let body = body_range(siblings);
-    let (full, prev) = if body.contains(&i) {
+    let full = if body.contains(&i) {
         let kind = kind_of(siblings[i]);
         let counted = |j: &usize| kind_of(siblings[*j]) == kind;
-        let rank = (body.start..=i)
-            .filter(|j| counted(j) && matches!(siblings[*j], Child::Element(_)))
-            .count();
-        let full = Position {
+        let rank = || {
+            (body.start..=i)
+                .filter(|j| counted(j) && matches!(siblings[*j], Child::Element(_)))
+                .count()
+        };
+        let column = match siblings[i] {
+            Child::Element(element) => columns.get(&element.location).copied(),
+            Child::Part(..) => None,
+        };
+        Position {
             first: need.first && !(body.start..i).any(|j| counted(&j)),
             last: need.last && !(i + 1..body.end).any(|j| counted(&j)),
             index: if need.index {
-                u32::try_from(rank).unwrap_or(u32::MAX)
+                u32::try_from(rank()).unwrap_or(u32::MAX)
             } else {
                 0
             },
+            column: column.unwrap_or(0),
             ..Position::default()
-        };
-        let prev = (body.start..i)
-            .rev()
-            .filter(counted)
-            .take(need.prev)
-            .map(|j| {
-                let name = name_of(siblings[j]);
-                let fields = &needs.of(&name).fields;
-                NodeView {
-                    pos: Position::default(),
-                    prev: EcoVec::new(),
-                    children: EcoVec::new(),
-                    subject: subject(siblings[j], name, fields),
-                }
-            })
-            .collect();
-        (full, prev)
+        }
     } else {
-        (Position::default(), EcoVec::new())
+        Position::default()
     };
+    let prev = plain_previous(siblings, i, if prev { need.prev } else { 0 })
+        .map(|j| plain_view_with(siblings, j, Role::Context, needs, columns, false))
+        .collect();
     let children = if need.children {
-        siblings[i]
-            .children()
-            .iter()
-            .filter(|&&c| !is_transparent(c))
-            .map(|&c| {
+        plain_children(siblings[i])
+            .map(|c| {
                 let name = name_of(c);
                 let fields = &needs.of(&name).fields;
                 subject(c, name, fields)
@@ -4135,6 +4146,27 @@ pub(crate) fn plain_view(siblings: &[Child<'_>], i: usize, role: Role, needs: &N
         children,
         subject: subject(siblings[i], name, &own.fields),
     }
+}
+
+/// The `count` siblings before child `i` that `+` steps through, nearest
+/// first, by index: none for a part.
+pub(crate) fn plain_previous(
+    siblings: &[Child<'_>],
+    i: usize,
+    count: usize,
+) -> impl Iterator<Item = usize> {
+    let body = body_range(siblings);
+    let from = if body.contains(&i) { body.start } else { i };
+    let kind = kind_of(siblings[i]);
+    (from..i)
+        .rev()
+        .filter(move |j| kind_of(siblings[*j]) == kind)
+        .take(count)
+}
+
+/// The children of a child that `:has(..)` tests, in order.
+pub(crate) fn plain_children(child: Child<'_>) -> impl Iterator<Item = Child<'_>> {
+    child.children().into_iter().filter(|c| !is_transparent(*c))
 }
 
 impl<'a> Child<'a> {

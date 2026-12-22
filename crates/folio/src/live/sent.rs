@@ -73,6 +73,10 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
                 for layout in &slide.layouts {
                     for page in &layout.pages {
                         sent.boxes.push((page.fragment.clone(), "a slide"));
+                        // What a state may show of it.
+                        if let Some(whole) = &page.whole {
+                            sent.boxes.push((whole.clone(), "a slide"));
+                        }
                     }
                 }
             }
@@ -176,23 +180,18 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
                 .iter()
                 .filter(|(site, _)| folio_core::runtime::area(&first.fragment, site).is_some())
                 .collect();
-            // The elements' states are independent, so painting the first
-            // of each, the second of each and so on paints them all.
+            // What a state can show stands on the page, seen or not, so
+            // the whole page holds what every set of states shows of it
+            // (D-1712-1); the elements' own text and drawings are painted
+            // for the first state of each, the second of each and so on.
             let states = shown.iter().map(|(_, views)| views.len()).max();
             for page in &layout.pages {
                 for state in 0..states.unwrap_or(0) {
-                    let mut painted: Option<Fragment> = None;
-                    for (site, views) in &shown {
-                        let Some(view) = views.get(state) else {
-                            continue;
-                        };
-                        let base = painted.as_ref().unwrap_or(&page.fragment);
-                        if let Some(next) =
-                            folio_core::runtime::paint(db, build, step, base, site, view)
-                        {
-                            painted = Some(next);
-                        }
-                    }
+                    let views: Vec<_> = shown
+                        .iter()
+                        .filter_map(|(site, views)| Some((site, views.get(state)?)))
+                        .collect();
+                    let painted = folio_core::runtime::paint(db, build, index, step, page, &views);
                     if let Some(painted) = painted {
                         sent.boxes
                             .push((painted, "a slide painted for its dynamic elements"));
