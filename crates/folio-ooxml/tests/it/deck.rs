@@ -189,7 +189,7 @@ fn deck() -> Deck {
     let mut second = DeckSlide::new(1);
     second.title = Some(body(&["A picture"], 7));
     second.pictures = vec![
-        (picture(8), content),
+        (picture(8), frame(w / 2, h / 4, w * 2 / 5, h / 2)),
         (picture(9), frame(0, 0, 914_400, 457_200)),
     ];
     second.shapes.push(Shape::Text {
