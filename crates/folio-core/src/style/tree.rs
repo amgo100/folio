@@ -173,7 +173,8 @@ pub struct PieceStyle {
     pub footer: bool,
     /// The item it is in (0 for `start`, 1 `center`, 2 `end`), if any.
     pub item: Option<usize>,
-    /// Its classes, as `piece(..)` writes them, separated by spaces.
+    /// Its classes, in order and each once, separated by spaces
+    /// ([`class_set`]).
     pub classes: EcoString,
     /// Its style.
     pub style: ComputedStyle,
@@ -188,12 +189,38 @@ impl FurnitureParts {
         item: Option<usize>,
         classes: &str,
     ) -> Option<&ComputedStyle> {
-        self.pieces
-            .iter()
-            .find(|p| p.footer == footer && p.item == item && p.classes == classes)
+        let classes = class_set(classes);
+        let here = || {
+            self.pieces
+                .iter()
+                .filter(move |p| p.footer == footer && p.item == item)
+        };
+        if let Some(piece) = here().find(|p| p.classes == classes) {
+            return Some(&piece.style);
+        }
+        // A piece of classes no style was computed for, as a package's
+        // function may print: that of the most of its classes there is.
+        let wanted: Vec<&str> = classes.split(' ').collect();
+        here()
+            .filter(|p| !p.classes.is_empty())
+            .filter(|p| p.classes.split(' ').all(|c| wanted.contains(&c)))
+            .max_by_key(|p| p.classes.split(' ').count())
             .map(|p| &p.style)
     }
 }
+
+/// `classes`, separated by spaces, in order and each once: the key a
+/// piece's style is kept under, whatever order a piece names them in.
+pub(crate) fn class_set(classes: &str) -> EcoString {
+    let mut set: Vec<&str> = classes.split_whitespace().collect();
+    set.sort_unstable();
+    set.dedup();
+    EcoString::from(set.join(" "))
+}
+
+/// The most classes a stylesheet's piece rules may name for every
+/// combination of them to be styled for a component's furniture.
+const PIECE_CLASS_SETS: usize = 6;
 
 impl Styled {
     /// The style of master `name` (`None` for the default master) on the
@@ -252,7 +279,7 @@ fn piece_classes(value: Option<&folio_component::Value>) -> Vec<EcoString> {
         .iter()
         .filter_map(|item| match item {
             Value::Call(name, args) if name.as_str() == "piece" => match args.get(1) {
-                Some(Value::Str(classes)) => Some(classes.clone()),
+                Some(Value::Str(classes)) => Some(class_set(classes)),
                 _ => Some(EcoString::new()),
             },
             _ => None,
@@ -904,8 +931,13 @@ impl<'a> Walker<'a> {
                 let content = place.value(&cascade.properties, content_id);
                 let mut wanted = piece_classes(content);
                 // A component's furniture function may print
-                // pieces of any class a rule styles (D-1638-1).
+                // pieces of any classes the rules style (D-1638-1): each
+                // combination of them where they are few, else the
+                // classes of each rule, and a piece of others takes the
+                // style of the most of its classes there is.
                 if calls_component(content) {
+                    let mut named: Vec<EcoString> = Vec::new();
+                    let mut sets: Vec<EcoString> = Vec::new();
                     for rule in cascade.rules.iter() {
                         let steps = &rule.selector.steps;
                         if super::rules::is_furniture_piece(steps)
@@ -913,15 +945,40 @@ impl<'a> Walker<'a> {
                         {
                             let classes: Vec<&str> =
                                 piece.classes.iter().map(EcoString::as_str).collect();
-                            let classes = EcoString::from(classes.join(" "));
-                            if !wanted.contains(&classes) {
-                                wanted.push(classes);
+                            sets.push(class_set(&classes.join(" ")));
+                            for class in &piece.classes {
+                                if !named.contains(class) {
+                                    named.push(class.clone());
+                                }
                             }
+                        }
+                    }
+                    named.sort_unstable();
+                    if named.len() <= PIECE_CLASS_SETS {
+                        sets = (1..1usize << named.len())
+                            .map(|mask| {
+                                let chosen: Vec<&str> = named
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(i, _)| mask & (1 << i) != 0)
+                                    .map(|(_, c)| c.as_str())
+                                    .collect();
+                                EcoString::from(chosen.join(" "))
+                            })
+                            .collect();
+                    }
+                    for classes in sets {
+                        if !wanted.contains(&classes) {
+                            wanted.push(classes);
                         }
                     }
                 }
                 for classes in wanted {
-                    if parts.piece(in_footer, item, &classes).is_some() {
+                    if parts
+                        .pieces
+                        .iter()
+                        .any(|p| p.footer == in_footer && p.item == item && p.classes == classes)
+                    {
                         continue;
                     }
                     let context = match item {

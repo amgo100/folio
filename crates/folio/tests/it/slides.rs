@@ -992,3 +992,19 @@ fn a_slide_s_field_is_plain_data() {
         "{found:?}"
     );
 }
+
+/// A slide's field holds text alone, with emphasis: furniture prints it in
+/// every variant, so nothing in it may be hidden in one (#1638).
+#[test]
+fn a_slide_s_field_holds_text_alone() {
+    let check = |text: &str| messages(&world("", "", text), "slides");
+    let kept = check("#slide(eyebrow: [Worked _example_ *now*])[Alpha.]\n");
+    assert!(kept.iter().all(|m| !m.contains("holds text")), "{kept:?}");
+    let refused = check("#slide(eyebrow: [Q3 #footnote[v = 12 m/s]])[Alpha.]\n");
+    assert!(
+        refused
+            .iter()
+            .any(|m| m.contains("a slide's field holds text, not `footnote`")),
+        "{refused:?}"
+    );
+}

@@ -1168,6 +1168,53 @@ fn a_package_s_furniture_prints_in_footers() {
     assert_eq!(furniture_of(&pages.pages[0]), "");
 }
 
+/// A piece a package's function prints takes the style of its classes in
+/// any order, and of each rule its classes meet, though no rule names them
+/// together (#1638).
+#[test]
+fn a_package_s_piece_of_several_classes_takes_their_rules() {
+    let package = format!("{PACKAGE}\n[furniture.page-label]\nfunction = \"page-label\"\n");
+    let lib =
+        format!("{LIB}\n#let page-label(page) = ((text: str(page.number), class: \"num big\"),)\n");
+    let fills = |style: &str| -> usize {
+        let style = format!("{STYLE}page footer {{ content: page-label(); }}\n{style}");
+        let world = world_with(
+            "",
+            &[
+                ("house/folio-package.toml", &package),
+                ("house/lib.fol", &lib),
+                ("styles/main.fsty", &style),
+            ],
+        );
+        assert_eq!(diagnostics(&world), Vec::<String>::new());
+        let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        fn count(fragment: &folio::Fragment) -> usize {
+            fragment
+                .items
+                .iter()
+                .map(|(_, item)| match item {
+                    folio::FragmentItem::Group(group) => count(group),
+                    folio::FragmentItem::Shape { .. } => 1,
+                    _ => 0,
+                })
+                .sum()
+        }
+        count(&pages.pages[0].fragment)
+    };
+    // Named the other way round by the rule.
+    assert_eq!(
+        fills("page footer piece.big.num { background: #eeeeee; }\n"),
+        1
+    );
+    // Each class by a rule of its own: the background and the border meet.
+    let both = fills(
+        "page footer piece.num { background: #eeeeee; }\n\
+         page footer piece.big { border: 0.5pt solid #000000; }\n",
+    );
+    let one = fills("page footer piece.num { background: #eeeeee; }\n");
+    assert!(both > one, "{both} {one}");
+}
+
 #[test]
 fn a_package_s_furniture_prints_runs_and_pieces() {
     // An array of strings and pieces (D-1638-1): each piece styled by the
