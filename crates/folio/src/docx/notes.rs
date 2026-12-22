@@ -388,6 +388,8 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
             // its anchor reaches it, as none reaches a cell.
             let root: &'a TextBlock = &cx.collected.root;
             let enclosing = std::mem::replace(&mut cx.enclosing, vec![root]);
+            // Nor does the frame of the document's root.
+            let floor = std::mem::replace(&mut cx.frame_floor, 1);
             let around = cx.enter_cell(super::styles::CellEdges::Kept);
             // Its floats, and the margin notes in it, stay in it: a text box
             // holds no text box (`render.floats.open`).
@@ -397,6 +399,7 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
             cx.notes.boxing = boxing;
             cx.render.floats.open -= 1;
             cx.leave_cell(around);
+            cx.frame_floor = floor;
             cx.enclosing = enclosing;
             cx.notes.boxes[index].drafts = start..cx.drafts.len();
         }
