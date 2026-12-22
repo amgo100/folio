@@ -87,6 +87,7 @@ pub use self::selector::{
     Asked, Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName,
     NodeView, Position, Pseudo, Role, Selector, Specificity, Spot, Subject, Ways,
 };
+pub(crate) use self::state::find_nodes;
 pub use self::state::{
     ActiveRules, Condition, Repainted, StateElement, StateGroup, StateMatch, StateStyle,
     StateStyles, invisible, is_invisible, repaint, state_style, state_styles,

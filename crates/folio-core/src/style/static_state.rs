@@ -10,18 +10,18 @@ use ecow::EcoVec;
 use folio_component::{Location, Name, Target, Value};
 
 use super::tree::{StepDecl, styled_with_steps};
-use super::{ComputedStyle, Properties, Styled, builtin_id, styles};
+use super::{ComputedStyle, Properties, Styled, StyledNode, builtin_id, styles};
 use crate::component::ComponentHost;
 use crate::db::{Build, Db, component_host};
 use crate::eval::Element;
 
-/// Whether a build shows its dynamic elements in their static states: a PDF
-/// or a Word build. A live build runs them. PowerPoint shows no element in a
-/// state until it plays what states restyle (#1712). A numbering group's
-/// common tree is counted with them, whatever the target
+/// Whether a build shows its dynamic elements in their static states: every
+/// build but a live one, which runs them. PowerPoint plays some of them by
+/// time ([`Build::played`]), each from the state it starts in. A numbering
+/// group's common tree is counted with all in their static states
 /// ([`crate::variants::common_build`]).
 pub(crate) fn shows_static(db: &dyn Db, build: Build<'_>) -> bool {
-    matches!(build.target(db), Target::Pdf | Target::Docx)
+    build.target(db) != Target::Live
 }
 
 /// Whether a build's document holds an element that can be in a state, so that
@@ -99,19 +99,16 @@ fn states_of(
     }
 }
 
-/// The declarations that the rules on component states give a build's
-/// elements in the static states of its dynamic elements, lowest priority
-/// first.
-#[salsa::tracked(returns(ref))]
-fn matched_decls(db: &dyn Db, build: Build<'_>) -> HashMap<Location, EcoVec<StepDecl>> {
-    let mut out: HashMap<Location, EcoVec<StepDecl>> = HashMap::new();
-    let (Some(matched), Some(styled), Some(host)) = (
-        super::state_styles(db, build).as_ref(),
-        styles(db, build).as_ref(),
-        component_host(db, build.project(db)).as_ref(),
-    ) else {
-        return out;
-    };
+/// The dynamic elements whose states a build's rules read, each with its
+/// states as it starts or in its `static-state`, as `is_static` says.
+pub(crate) fn read_states(
+    db: &dyn Db,
+    build: Build<'_>,
+    matched: &super::StateStyles,
+    is_static: bool,
+) -> Option<HashMap<Location, EcoVec<Name>>> {
+    let styled = styles(db, build).as_ref()?;
+    let host = component_host(db, build.project(db)).as_ref()?;
     let reads: HashSet<Location> = matched
         .groups
         .iter()
@@ -120,31 +117,42 @@ fn matched_decls(db: &dyn Db, build: Build<'_>) -> HashMap<Location, EcoVec<Step
         .flat_map(|rule| &rule.when)
         .flat_map(|when| when.iter().map(|(read, _)| *read))
         .collect();
+    let mut states: HashMap<Location, EcoVec<Name>> = HashMap::new();
     if reads.is_empty() {
-        return out;
+        return Some(states);
     }
-    let Some(root) = crate::pipeline::matched_root(db, build) else {
-        return out;
-    };
+    let root = crate::pipeline::matched_root(db, build)?;
     let mut nodes = HashMap::new();
     super::state::find_nodes(&styled.root, &reads, &mut nodes);
-    let mut states: HashMap<Location, EcoVec<Name>> = HashMap::new();
     crate::runtime::walk(root, &mut |element, _| {
         if reads.contains(&element.location) && !states.contains_key(&element.location) {
-            let node = nodes.get(&element.location);
+            let node = nodes.get(&element.location).filter(|_| is_static);
             let named = node.and_then(|node| named(&styled.properties, &node.style));
             let states_of = states_of(db, build, host, element, named);
             states.insert(element.location, states_of);
         }
     });
-    let states: HashMap<Location, &[Name]> =
-        states.iter().map(|(at, states)| (*at, &**states)).collect();
-    for group in &matched.groups {
-        for (element, rule) in &group.active(&states) {
-            let element = &group.elements[*element as usize];
-            let rule = &element.rules[*rule as usize].rule.rule;
+    Some(states)
+}
+
+/// The declarations that a build's rules on component states give its
+/// elements, lowest priority first: those of each rule with a way to match
+/// its element, which `holds` is asked of, that holds.
+pub(crate) fn decls_where(
+    matched: &super::StateStyles,
+    holds: &dyn Fn(Location, &super::Condition) -> bool,
+) -> HashMap<Location, EcoVec<StepDecl>> {
+    let mut out: HashMap<Location, EcoVec<StepDecl>> = HashMap::new();
+    for element in matched.groups.iter().flat_map(|group| &group.elements) {
+        for matched in &element.rules {
+            let rule = &matched.rule.rule;
             let order = rule.priority.order;
-            if !rule.declarations.is_empty() {
+            if !rule.declarations.is_empty()
+                && matched
+                    .when
+                    .iter()
+                    .any(|when| holds(element.location, when))
+            {
                 out.entry(element.location)
                     .or_default()
                     .extend(rule.declarations.iter().map(|d| (Some(order), d.clone())));
@@ -154,16 +162,51 @@ fn matched_decls(db: &dyn Db, build: Build<'_>) -> HashMap<Location, EcoVec<Step
     out
 }
 
-/// The styles of a build ([`styles`]) with its dynamic elements in their
-/// static states; `None` where no rule applies in them.
+/// Whether an element in `states` is in all of `names`.
+pub(crate) fn is_in(states: Option<&EcoVec<Name>>, names: &[Name]) -> bool {
+    states.is_some_and(|states| names.iter().all(|name| states.contains(name)))
+}
+
+/// The declarations that the rules on component states give a build's
+/// elements in the static states of its dynamic elements, lowest priority
+/// first; in a deck, with those that PowerPoint plays as they start
+/// ([`crate::runtime::moments`]).
 #[salsa::tracked(returns(ref))]
-fn restyled(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
-    let decls = matched_decls(db, build);
+fn matched_decls(db: &dyn Db, build: Build<'_>) -> HashMap<Location, EcoVec<StepDecl>> {
+    if build.played(db).is_some() {
+        return crate::runtime::moments(db, build).start.clone();
+    }
+    let decls = || {
+        let matched = super::state_styles(db, build).as_ref()?;
+        let states = read_states(db, build, matched, true)?;
+        Some(decls_where(matched, &|_, when| {
+            when.iter()
+                .all(|(read, names)| is_in(states.get(read), names))
+        }))
+    };
+    decls().unwrap_or_default()
+}
+
+/// The styled tree of a build ([`styles`]) with the declarations of some
+/// states over it.
+pub(crate) fn styled_with(
+    db: &dyn Db,
+    build: Build<'_>,
+    decls: &HashMap<Location, EcoVec<StepDecl>>,
+) -> Option<StyledNode> {
     let base = styles(db, build).as_ref()?;
     let targets: HashSet<Location> = decls.keys().copied().collect();
     let mut affected = HashSet::new();
     super::state::holding(&base.root, &targets, &mut Vec::new(), &mut affected);
-    let root = styled_with_steps(db, build, decls.clone(), &base.root, affected)?;
+    styled_with_steps(db, build, decls.clone(), &base.root, affected)
+}
+
+/// The styles of a build ([`styles`]) with its dynamic elements in their
+/// static states; `None` where no rule applies in them.
+#[salsa::tracked(returns(ref))]
+fn restyled(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
+    let root = styled_with(db, build, matched_decls(db, build))?;
+    let base = styles(db, build).as_ref()?;
     Some(Styled {
         root,
         ..base.clone()

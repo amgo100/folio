@@ -72,6 +72,8 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
     let Some(made) = crate::pipeline::pptx_made(db, build).as_ref() else {
         return Vec::new();
     };
+    // The build whose slides the deck shows.
+    let build = build.with_played(db, made.played.clone());
     let Some(slides) = sequence(db, build).as_ref().and_then(|s| s.slides.clone()) else {
         return Vec::new();
     };
@@ -105,7 +107,16 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
         None
     };
 
-    // The names of the elements a split names.
+    // What the states of its dynamic elements restyle that it does not play,
+    // each once.
+    let mut restyled: Vec<Location> = Vec::new();
+    for (_, target) in folio_core::runtime::left_still(db, build) {
+        if !restyled.contains(&target) {
+            restyled.push(target);
+        }
+    }
+
+    // The names of the elements a split names, and of those.
     let wanted: HashSet<Location> = plannings
         .values()
         .filter_map(|r| match &r.planning {
@@ -117,6 +128,7 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
             Some(Part::Shape(Some(at))) => Some(*at),
             _ => None,
         })
+        .chain(restyled.iter().copied())
         .collect();
     let names: HashMap<Location, String> = folio_core::mapping::elements_at(root, &wanted)
         .into_iter()
@@ -141,6 +153,12 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
         match played {
             Some((_, reason)) => entry.extend(reason.map(|reason| Still::new(element, reason))),
             None => entry.push(Still::new(element, StillReason::Fallback)),
+        }
+    }
+    for target in &restyled {
+        if let (Some(slide), Some(name)) = (slide_of(*target), names.get(target)) {
+            let entry = still.entry(slide).or_default();
+            entry.push(Still::new(name, StillReason::Restyled));
         }
     }
     for region in folio_core::live::runtime_regions(db, build) {

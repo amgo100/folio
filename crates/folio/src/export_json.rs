@@ -373,6 +373,7 @@ pub fn still_name(reason: StillReason) -> Option<&'static str> {
         StillReason::Live => "live",
         StillReason::Clicks => "clicks",
         StillReason::Figures => "figures",
+        StillReason::Restyled => "restyled",
         _ => return None,
     })
 }

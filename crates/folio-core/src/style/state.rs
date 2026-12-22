@@ -475,7 +475,7 @@ fn owners(
 
 /// Finds the nodes of the elements `wanted` in a styled tree: the first of
 /// each.
-pub(super) fn find_nodes<'a>(
+pub(crate) fn find_nodes<'a>(
     node: &'a StyledNode,
     wanted: &HashSet<Location>,
     out: &mut HashMap<Location, &'a StyledNode>,

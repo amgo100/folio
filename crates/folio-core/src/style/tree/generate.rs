@@ -229,8 +229,12 @@ pub(super) fn apply_into(
             properties,
             fonts: families,
             cases,
+            // One PowerPoint plays is drawn as it starts.
             state: site.state.clone().filter(|_| {
-                shows_static && site.element.field(crate::eval::dynamic::SUBJECT).is_some()
+                let played = build.played(db).as_ref();
+                shows_static
+                    && !played.is_some_and(|p| site.path.iter().any(|at| p.plays.contains(at)))
+                    && site.element.field(crate::eval::dynamic::SUBJECT).is_some()
             }),
         };
         let file = file_of(db, build, site.element.span);
@@ -482,6 +486,7 @@ fn other_trees<'db>(db: &'db dyn Db, build: Build<'db>) -> Vec<HashMap<Location,
             build.untargeted(db),
             false,
             false,
+            None,
         );
         let Some((tree, _)) = pre_pass(db, other).as_ref() else {
             continue;

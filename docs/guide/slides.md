@@ -648,9 +648,8 @@ score:won + hint {
 
 The state may stand on any part of a selector, or inside `:has(..)`, as in
 `slide:has(score:won) hint`. Nothing on the slide moves, since a state may
-change paint only. PowerPoint never shows the hint: it leaves its
-space blank, and its text is not in the file. So do PDF and Word, which show
-the score as it starts, unless a stylesheet names another state for it. With
+change paint only. PDF, Word and PowerPoint show the score as it starts: the
+hint's space stays blank, and its text is not in the file. With
 `score { static-state: won; }` they show the score won and the hint with it. A
 live build ignores `static-state`.
 
@@ -665,8 +664,12 @@ events come to an end without a click or a key, started with its slide, on
 a step or by a click: its states change at their times, and a ring that
 empties clockwise from its top does so smoothly. Text that counts, such as a timer's figures,
 stays as it starts until the last state, and the next click on the slide
-ends what is running. Any other element shows its first state there, and
-the export report says why (`folio check --report export`).
+ends what is running. What its states restyle on the slide plays with it: a
+hint comes into view at the warning, a paragraph changes colour, a box fades
+into another. A change of part of a paragraph does not play. Any other element
+shows its first state there, or the one `static-state` names, with what that
+restyles, and the export report says why and what else does not play
+(`folio check --report export`).
 
 [This project](examples/slides/score) holds the score. The one in
 [`tests/corpus/timers`](../../tests/corpus/timers) has a timer with a

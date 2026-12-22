@@ -624,7 +624,7 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
     // And what a dynamic element's state brings in.
     for timed in slide.timelines.iter().flat_map(|t| &t.effects) {
         first
-            .entry((timed.target, None))
+            .entry((timed.target, timed.paragraph))
             .or_insert(timed.effect.class);
     }
     let later = |target: Target, paragraph: Option<u32>| {

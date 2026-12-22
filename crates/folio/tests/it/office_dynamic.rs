@@ -519,3 +519,398 @@ fn the_static_state_s_description_is_its_own() {
         "{errors:?}"
     );
 }
+
+/// A deck whose stylesheet has `rules` after the example's.
+fn styled(rules: &str, text: &str) -> World {
+    let mut world = world(text);
+    world
+        .set_source("deck.fsty", &format!("{DECK}{rules}"))
+        .unwrap();
+    world
+}
+
+/// The paragraphs that effects of a class play on, by what they play:
+/// `(preset, delay, shape's id, paragraph)`.
+fn on_paragraphs(slide: &str, class: &str) -> Vec<(String, u64, String)> {
+    let until = |s: &str| s.split('"').next().unwrap().to_owned();
+    slide
+        .split("presetID=\"")
+        .skip(1)
+        .filter(|s| s.contains(&format!("presetClass=\"{class}\"")))
+        .filter_map(|s| {
+            let (_, paragraph) = s.split_once("<p:pRg st=\"")?;
+            let (_, delay) = s.split_once("delay=\"")?;
+            Some((until(s), until(delay).parse().unwrap(), until(paragraph)))
+        })
+        .collect()
+}
+
+const RESTYLED: &str = "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  \
+                        #hint(class: \"task\")[Finish the table.]\n\n  \
+                        #hint(class: \"tip\")[Use the gradient.]";
+
+/// What a timer's states restyle plays at the times of those states: text in
+/// another colour, and text that comes into view in its own place (SPEC
+/// §10.5, D-1712-2).
+#[test]
+fn a_timers_states_restyle_other_elements_at_their_times() {
+    let rules = ".task { visibility: visible; }\n\
+                 section:has(timer:warning) .task { color: #c00000; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }\n";
+    let world = styled(rules, &slide(RESTYLED));
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    let coloured = on_paragraphs(slide, "emph");
+    // In the last minute, and back again.
+    let at = |time| ("3".to_owned(), time, "0".to_owned());
+    assert_eq!(coloured, [at(120_000), at(180_000)]);
+    assert!(slide.contains("C00000"));
+    let entered = on_paragraphs(slide, "entr");
+    assert_eq!(entered, [("1".into(), 180_000, "1".into())]);
+    let report = report(&world, Target::Pptx);
+    assert!(!report.contains("Restyled"), "{report}");
+}
+
+/// How many effects a deck's report lists of a class and preset.
+fn listed(report: &str, class: &str, preset: &str) -> u32 {
+    let of = format!("EffectCount {{ class: {class:?}, preset: {preset:?}, count: ");
+    let Some((_, rest)) = report.split_once(&of) else {
+        return 0;
+    };
+    rest.split(' ').next().unwrap().parse().unwrap()
+}
+
+/// A shape's colour that a state gives is a copy that fades in over the
+/// first, a drawing's and a template's box alike.
+#[test]
+fn a_shape_a_state_repaints_fades_into_its_copy() {
+    let boxed = "task { background: #eef2f7; padding: 6pt; }\n\
+                 render task { header: strong(\"Task\"); body: slot(); }\n";
+    let light = "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  \
+                 #figure[#draw(alt: \"A box\")[#shape(rect((0, 0), (2, 1)))]]";
+    for (rules, body) in [
+        (
+            "shape { fill: #eef2f7; }\nsection:has(timer:warning) shape { fill: #fde7e7; }\n"
+                .to_owned(),
+            light,
+        ),
+        (
+            format!("{boxed}section:has(timer:warning) task {{ background: #fde7e7; }}\n"),
+            "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  #task[Finish the table.]",
+        ),
+    ] {
+        let text = format!("#element task() {{ kind: block }}\n\n{}", slide(body));
+        let world = styled(&rules, &text);
+        let slide = &slides(&world)[0];
+        let report = report(&world, Target::Pptx);
+        assert!(slide.contains("FDE7E7"), "{report}");
+        // Into the last minute's and back.
+        assert_eq!(listed(&report, "entrance", "Fade"), 2, "{report}");
+        assert_eq!(listed(&report, "exit", "Fade"), 2, "{report}");
+        assert!(!report.contains("Restyled"), "{report}");
+    }
+}
+
+/// What of a paragraph alone a state restyles stays as the static state has
+/// it, which the report lists, and the rest plays.
+#[test]
+fn part_of_a_paragraph_keeps_its_static_state() {
+    let rules = ".task { visibility: visible; }\n\
+                 section:has(timer:warning) strong { color: #c00000; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }\n";
+    let text = RESTYLED.replace("the table", "the *table*");
+    let first = styled(rules, &slide(&text));
+    let shown = &slides(&first)[0];
+    assert!(!shown.contains("C00000"));
+    assert_eq!(on_paragraphs(shown, "entr").len(), 1);
+    let listing = report(&first, Target::Pptx);
+    assert!(
+        listing.contains("element: \"strong\", reason: Restyled"),
+        "{listing}"
+    );
+    let named = format!("{rules}timer {{ static-state: warning; }}\n");
+    let named = styled(&named, &slide(&text));
+    let shown = &slides(&named)[0];
+    assert!(shown.contains("C00000"));
+    assert!(shown.contains(">3:00<"), "it plays from its start");
+}
+
+/// A timer PowerPoint cannot play is in its static state, with what that
+/// restyles, and what it hides is in no part of the file.
+#[test]
+fn a_timer_that_does_not_play_shows_its_static_state() {
+    let rules = ".task { visibility: visible; }\n\
+                 section:has(timer:warning) .task { color: #c00000; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }\n";
+    let text = RESTYLED.replace("on-step(1)", "manual");
+    let first = styled(rules, &slide(&text));
+    let shown = &slides(&first)[0];
+    assert!(shown.contains(">3:00<") && !shown.contains("gradient"));
+    assert!(!shown.contains("C00000") && !shown.contains("<p:timing"));
+    assert!(report(&first, Target::Pptx).contains("element: \"timer\", reason: Start"));
+    let named = format!("{rules}timer {{ static-state: over; }}\n");
+    let named = styled(&named, &slide(&text));
+    let shown = &slides(&named)[0];
+    assert!(shown.contains("gradient") && shown.contains("Pens down"));
+    assert!(!shown.contains(">3:00<"));
+}
+
+/// Restyling follows a timer's start: after the clicks of its slide, or on a
+/// click added for it.
+#[test]
+fn restyles_play_after_the_slides_steps() {
+    let rules = ".task { visibility: visible; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }\n";
+    for start in ["on-step(2)", "on-click"] {
+        let text = RESTYLED.replace("on-step(1)", start);
+        let text = format!("{text}\n\n  #pause\n\n  Then this.");
+        let world = styled(rules, &slide(&text));
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 1, "{start}");
+        let entered = on_paragraphs(&slides[0], "entr");
+        let tip = ("1".to_owned(), 180_000, "1".to_owned());
+        assert!(entered.contains(&tip), "{start}: {entered:?}");
+        assert_eq!(entered.len(), 2, "{start}: {entered:?}");
+        let report = report(&world, Target::Pptx);
+        assert!(report.contains("steps: 2, slides: 1"), "{report}");
+    }
+}
+
+/// Another slide's elements are as the static state has them.
+#[test]
+fn a_timer_restyles_its_own_slide_alone() {
+    let rules = ".task { visibility: visible; }\n\
+                 doc:has(timer:over) .task { color: #c00000; }\n";
+    let world = styled(rules, &slide(RESTYLED));
+    let slides = slides(&world);
+    assert!(!slides[0].contains("C00000"));
+}
+
+/// What a state hides comes and goes in the space it keeps: a drawing and a
+/// group of shapes as text does.
+#[test]
+fn shapes_a_state_shows_come_into_view() {
+    let rules = "figure, task { visibility: hidden; }\n\
+                 render task { header: strong(\"Task\"); body: slot(); }\n\
+                 section:has(timer:warning) figure { visibility: visible; }\n\
+                 section:has(timer:over) task { visibility: visible; }\n";
+    let body = "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  \
+                #figure[#draw(alt: \"A box\")[#shape(rect((0, 0), (2, 1)))]]\n\n  \
+                #task[Finish the table.]";
+    let text = format!("#element task() {{ kind: block }}\n\n{}", slide(body));
+    let hidden = styled(rules, &text);
+    let report = report(&hidden, Target::Pptx);
+    assert!(!report.contains("Restyled"), "{report}");
+    let slide = &slides(&hidden)[0];
+    assert!(slide.contains("A box") && slide.contains("Finish the table."));
+    // The timer's own three, the drawing, which leaves again, and the task.
+    assert_eq!(listed(&report, "entrance", "Appear"), 5, "{report}");
+    assert_eq!(listed(&report, "exit", "Disappear"), 3, "{report}");
+}
+
+/// What a variant hides is in no state's slide, and what a state alone shows
+/// is in the file only where it plays or its static state shows it.
+#[test]
+fn no_state_shows_what_the_variant_hides() {
+    let rules = ".task { visibility: visible; }\n\
+                 .tip { display: none; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }\n";
+    let world = styled(rules, &slide(RESTYLED));
+    assert!(!slides(&world)[0].contains("gradient"));
+    let leaks = folio::check_leaks(&world, Target::Pptx, Some(&variant()), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:?}");
+}
+
+/// Each slide's timer restyles its own slide, whatever another's is at then.
+#[test]
+fn timers_of_several_slides_restyle_each_its_own() {
+    let rules = ".task { visibility: visible; }\n\
+                 section:has(timer:waiting) .task { color: #0000c0; }\n\
+                 section:has(timer:warning) .task { color: #c00000; }\n";
+    let second = RESTYLED.replace("3min", "4min");
+    let world = styled(rules, &format!("{}\n{}", slide(RESTYLED), slide(&second)));
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 2);
+    let report = report(&world, Target::Pptx);
+    assert!(!report.contains("Restyled"), "{report}");
+    for (slide, warned) in slides.iter().zip([120_000, 180_000]) {
+        let coloured = on_paragraphs(slide, "emph");
+        assert!(coloured.iter().any(|(_, at, _)| *at == warned));
+        let end = warned + 60_000;
+        assert!(coloured.iter().all(|(_, at, _)| *at <= end), "{coloured:?}");
+    }
+}
+
+/// What a state brings into view gives nothing else another number: where it
+/// would, it stays as the static state has it, and the report says so.
+#[test]
+fn what_a_state_shows_moves_no_number() {
+    let rules = "task { visibility: hidden; }\n\
+                 section:has(timer:over) task { visibility: visible; }\n";
+    let figure = |name: &str| {
+        format!(
+            "#figure(caption: [{name}])[#draw(alt: \"{name}\")[\
+             #shape(rect((0, 0), (2, 1)))]]"
+        )
+    };
+    let deck = |body: String| {
+        let timer = "  #timer(3min, warn-at: 1min, start: on-step(1))";
+        let text = slide(&format!("{timer}\n\n  {body}"));
+        styled(
+            rules,
+            &format!("#element task() {{ kind: block }}\n\n{text}"),
+        )
+    };
+    let late = format!("#task[{}]", figure("Late"));
+    let before = deck(format!("{late}\n\n  {}", figure("Last")));
+    let shown = &slides(&before)[0];
+    assert!(!shown.contains("Late") && shown.contains("Last"));
+    let listed = report(&before, Target::Pptx);
+    assert!(listed.contains("Restyled"), "{listed}");
+    // After every other figure, it moves none.
+    let after = deck(format!("{}\n\n  {late}", figure("First")));
+    assert!(slides(&after)[0].contains("Late"));
+    let listed = report(&after, Target::Pptx);
+    assert!(!listed.contains("Restyled"), "{listed}");
+}
+
+/// A timer whose clock another's states restyle keeps its own look.
+#[test]
+fn a_timer_that_plays_is_not_restyled_by_another() {
+    let rules = "section:has(timer.first:warning) timer.second { visibility: hidden; }\n";
+    let body = "  #timer(3min, class: \"first\", warn-at: 1min, start: on-step(1))\n\n  \
+                #timer(3min, class: \"second\", warn-at: 1min, start: on-step(1))";
+    let world = styled(rules, &slide(body));
+    let _ = slides(&world);
+    let report = report(&world, Target::Pptx);
+    assert!(report.contains("Restyled"), "{report}");
+}
+
+/// A backdrop's shapes are not played, which the report says.
+#[test]
+fn a_backdrop_keeps_its_static_state() {
+    let rules = "task { padding: 6pt; }\n\
+                 render task { body: slot(); backdrop: shape(rect((0%, 0%), (100%, 100%)), \
+                 class: \"frame\"); }\n\
+                 task > backdrop shape.frame { stroke: none; }\n\
+                 task { fill: #eef2f7; }\n\
+                 section:has(timer:warning) task { fill: #fde7e7; }\n";
+    let body = "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  #task[Finish the table.]";
+    let text = format!("#element task() {{ kind: block }}\n\n{}", slide(body));
+    let world = styled(rules, &text);
+    let shown = &slides(&world)[0];
+    assert!(shown.contains("EEF2F7") && !shown.contains("FDE7E7"));
+    let report = report(&world, Target::Pptx);
+    assert!(report.contains("Restyled"), "{report}");
+}
+
+/// Of timers that start apart, the later plays what its states restyle; one
+/// that a click elsewhere starts stands still.
+#[test]
+fn of_timers_that_start_apart_the_last_restyles() {
+    let rules = ".task { visibility: visible; }\n\
+                 section:has(timer:warning) .task { color: #c00000; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }\n";
+    let first = RESTYLED.replace("on-step(1)", "manual");
+    let both = format!("{first}\n\n  #timer(4min, warn-at: 1min, start: on-click)");
+    let world = styled(rules, &slide(&both));
+    let shown = &slides(&world)[0];
+    let coloured = on_paragraphs(shown, "emph");
+    assert!(
+        coloured.iter().any(|(_, at, _)| *at == 180_000),
+        "{coloured:?}"
+    );
+    assert!(report(&world, Target::Pptx).contains("element: \"timer\", reason: "));
+}
+
+/// A timer that restyles the block it stands in plays, and text of a
+/// template's part keeps the part's look in the copy that fades in.
+#[test]
+fn a_timer_restyles_what_holds_it() {
+    let rules = "task { background: #eef2f7; padding: 6pt; }\n\
+                 render task { header: \"Task\"; body: slot(); }\n\
+                 task header { color: #123456; font-weight: bold; }\n\
+                 panel:has(timer:warning) { color: #c00000; }\n\
+                 panel:has(timer:warning) task { background: #fde7e7; }\n";
+    let body = "  #panel[\n#timer(3min, warn-at: 1min, start: on-step(1))\n\nA line.\n\n\
+                #task[Finish the table.]\n]";
+    let text = format!(
+        "#element task() {{ kind: block }}\n#element panel() {{ kind: block }}\n\n{}",
+        slide(body)
+    );
+    let world = styled(rules, &text);
+    let shown = &slides(&world)[0];
+    let report = report(&world, Target::Pptx);
+    assert!(
+        shown.contains("C00000") && shown.contains("FDE7E7"),
+        "{report}"
+    );
+    assert!(
+        !report.contains("reason: F") || report.contains("reason: Figures"),
+        "{report}"
+    );
+    // Of its run and its paragraph's end.
+    let headers = shown.matches("123456").count() / 2;
+    assert_eq!(headers, shown.matches(">Task</a:t>").count() - 1, "{shown}");
+}
+
+/// What the effects of a moment cannot show changed is as the static state
+/// has it, and listed: the slide's background, what a continuous animation
+/// moves and what an alert colours.
+#[test]
+fn what_no_effect_shows_keeps_its_static_state() {
+    let timer = "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n";
+    for (rules, body) in [
+        (
+            "slide:has(timer:over) { slide-background: #fde7e7; }\n",
+            "  A line.",
+        ),
+        (
+            "slide:has(timer:over) figure { visibility: hidden; }\n",
+            "  #figure[#draw(alt: \"A ball\")[#animate(from: 0s, to: 2s, \
+             start: on-step(1), t => shape(circle((t / 1s, 0), 0.2)))]]",
+        ),
+        (
+            ".task { visibility: visible; }\n\
+             slide:has(timer:warning) .task { color: #fde7e7; }\n",
+            "  #alert(on: \"1\")[#hint(class: \"task\")[Finish the table.]]",
+        ),
+    ] {
+        let world = styled(rules, &format!("#slide[\n{timer}{body}\n]\n"));
+        assert!(!slides(&world)[0].contains("FDE7E7"));
+        let report = report(&world, Target::Pptx);
+        assert!(report.contains("reason: Restyled"), "{rules} {report}");
+        assert!(report.contains("timed: 1"), "{rules} {report}");
+    }
+}
+
+/// A display formula takes the colour a state gives what holds it.
+#[test]
+fn a_display_formula_is_restyled() {
+    let rules = ".task { visibility: visible; }\n\
+                 section:has(timer:warning) .task { color: #c00000; }\n";
+    let body = "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  \
+                #hint(class: \"task\")[$ a = b $]";
+    let world = styled(rules, &slide(body));
+    let report = report(&world, Target::Pptx);
+    assert!(
+        slides(&world)[0].contains("C00000") || report.contains("Restyled"),
+        "{report}"
+    );
+}
+
+/// A `:step` rule's fill is no change of a state's.
+#[test]
+fn a_backdrop_a_step_fills_does_not_keep_its_text_still() {
+    let rules = "render task { body: slot(); backdrop: shape(rect((0%, 0%), (100%, 100%))); }\n\
+                 task:step(2) { fill: #eef2f7; }\n\
+                 section:has(timer:warning) task { color: #c00000; }\n";
+    let body = "  #timer(3min, warn-at: 1min, start: on-step(2))\n\n  #task[Finish the table.]\n\n  \
+                #pause\n\n  Then this.";
+    let text = format!("#element task() {{ kind: block }}\n\n{}", slide(body));
+    let world = styled(rules, &text);
+    let report = report(&world, Target::Pptx);
+    assert!(!report.contains("Restyled"), "{report}");
+    assert!(slides(&world).concat().contains("C00000"), "{report}");
+}

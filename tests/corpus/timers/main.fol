@@ -36,3 +36,13 @@
 
   Next: energy.
 ]
+
+#slide[
+  = Group task
+
+  #timer(3min, warn-at: 1min, start: on-step(1))
+
+  #hint(class: "task")[Finish the table in your books.]
+
+  #hint(class: "next")[Swap books with another group.]
+]
