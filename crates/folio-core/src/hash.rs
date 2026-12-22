@@ -19,10 +19,13 @@ pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::
 /// variant, several times faster than SipHash on the short writes values
 /// make, and as unlikely to collide by chance.
 ///
-/// Its key is chosen at random once per process, so a script cannot be
-/// written to make values collide, which would let its calls go uncounted
-/// against the limits of evaluation. Every hash of one process agrees, and
-/// two processes' do not: such a hash is only compared within a process,
+/// Its key is chosen once per process, at random as far as foldhash finds
+/// entropy: on a native target a script cannot be written to make values
+/// collide, which would let its calls go uncounted against the limits of
+/// evaluation; a WebAssembly module, which has no clock or address
+/// randomisation, may get the same key each time it starts, as SipHash
+/// with its fixed key did everywhere. Every hash of one process agrees, and
+/// two processes' may not: such a hash is only compared within a process,
 /// and never reaches an output or an order that shows (SPEC §2.4).
 pub(crate) fn keyed() -> impl Hasher {
     static KEY: OnceLock<foldhash::quality::RandomState> = OnceLock::new();
