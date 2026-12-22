@@ -163,6 +163,11 @@ fn first_pages(world: &World) -> Result<(), Cancelled> {
     stopped(folio::pages_through(world, Target::Pdf, None, usize::MAX))
 }
 
+/// The paragraphs of the DOCX build, collected.
+fn docx_text(world: &World) {
+    drop(folio::text(world, Target::Docx, None).unwrap().unwrap());
+}
+
 fn styles(world: &World) {
     drop(folio::styles(world, Target::Pdf, None).unwrap().unwrap());
 }
@@ -187,7 +192,7 @@ fn check(world: &World) {
 /// The long queries of a compilation, and the preview's first pages.
 /// Queries start before those they call, so each is warmed through the
 /// ones it calls: `pages` starts before `lines`, and `lines` before `text`.
-const STAGES: [Stage; 11] = [
+const STAGES: [Stage; 12] = [
     // Evaluation, in loops of the script and of the library (SPEC §4.4).
     Stage {
         source: script_loop,
@@ -238,6 +243,16 @@ const STAGES: [Stage; 11] = [
         name: "collect_text",
         query: "collect_text",
         warm: styles,
+        run: run_collect,
+        millis: true,
+    },
+    // Making the Word document of the collected paragraphs, and the
+    // characters of its fonts: an edit stops it between them.
+    Stage {
+        source: document,
+        name: "docx_made",
+        query: "docx_made",
+        warm: docx_text,
         run: run_collect,
         millis: true,
     },
