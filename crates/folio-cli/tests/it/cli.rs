@@ -1660,6 +1660,7 @@ fn report_export_lists_a_deck_s_animation_coverage() {
             "motions": 0,
             "flipbooks": 0,
             "timed": 0,
+            "interactive": 0,
             "frame_slides": 0,
             "samples": 0,
             "transition": "Fade",

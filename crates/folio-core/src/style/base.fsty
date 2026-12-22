@@ -63,6 +63,11 @@ header { space-after: 0.4em; }
 badge { font-size: 0.85em; padding: 0.1em 0.4em; border: 0.5pt solid; }
 rule { border-top: 0.5pt solid; space-before: 0.5em; space-after: 0.5em; }
 
+// Content collected at a named point (SPEC §6.2, D-1335-1): an entry for
+// each question or part it is written in, under a line with its number.
+collected-entry { space-before: 1em; space-after: 1em; }
+collected-entry header { font-weight: bold; keep-with-next: true; space-after: 0.4em; }
+
 // `strong` and `emph` say what text is (SPEC §4.3); this is how it looks.
 strong { font-weight: bold; }
 emph { font-style: italic; }
