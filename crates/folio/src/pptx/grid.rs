@@ -35,6 +35,81 @@ pub(super) struct Cells {
     master_text: bool,
 }
 
+/// The rounded corners of a grid that a cell stands in, whose inner edge
+/// the cell follows there (SPEC §7.2).
+pub(super) struct Corners {
+    /// The grid, its look, and which of its corners the cell stands in.
+    grid: Location,
+    look: Look,
+    stands: [bool; 4],
+}
+
+impl Corners {
+    /// Those of a cell at `place` in a grid of `tracks` rows and columns.
+    fn of(
+        grid: Location,
+        look: Look,
+        place: &folio_core::layout::Place,
+        tracks: (usize, usize),
+    ) -> Self {
+        Self {
+            grid,
+            look,
+            stands: stands(place, tracks),
+        }
+    }
+
+    /// Rounds the corners of a cell's own `radius` that follow the grid's.
+    pub(super) fn follow(&self, boxes: &Boxes, radius: &mut [folio_core::layout::Radius; 4]) {
+        if let Some((origin, size, _)) = boxes.get(&self.grid) {
+            follow(&self.look, frame_of(*origin, *size), self.stands, radius);
+        }
+    }
+}
+
+/// Which corners of its grid a cell at `place` stands in: top left, top
+/// right, bottom right and bottom left.
+fn stands(place: &folio_core::layout::Place, (rows, columns): (usize, usize)) -> [bool; 4] {
+    let (top, left) = (place.row == 0, place.column == 0);
+    let bottom = place.row + place.rowspan >= rows;
+    let right = place.column + place.colspan >= columns;
+    [top && left, top && right, bottom && right, bottom && left]
+}
+
+/// Rounds the corners of a cell, where it rounds none itself, in the
+/// corners of its grid that it `stands` in: they follow the inner edge of
+/// the grid, of `look` at `frame`.
+fn follow(
+    look: &Look,
+    frame: Frame,
+    stands: [bool; 4],
+    radius: &mut [folio_core::layout::Radius; 4],
+) {
+    if !radius.iter().all(folio_core::layout::Radius::is_zero) {
+        return;
+    }
+    let corners = look.radii(frame);
+    let [l, t, r, b] = look.padding;
+    let insets = [(l, t), (r, t), (r, b), (l, b)];
+    for i in 0..4 {
+        let inset = insets[i].0.max(insets[i].1) as f64 / EMU_PER_PT;
+        if stands[i] && corners[i] > inset {
+            radius[i].length = Abs::pt(corners[i] - inset);
+        }
+    }
+}
+
+/// Leaves to the box of a grid or a cell, drawn below its `backdrop`, its
+/// colour, and to one of them its borders: the backdrop's where it has a
+/// grid (`background-grid`), which lies below them, else the box's.
+fn share_box(look: &mut Look, backdrop: &mut Backdrop) {
+    backdrop.fill = None;
+    match backdrop.drawn.layers().0 {
+        Some(_) => look.borders = Default::default(),
+        None => backdrop.boxed.border = Default::default(),
+    }
+}
+
 /// A cell of [`Cells`].
 struct Cell {
     /// The cell, whose laid-out box it fills.
@@ -101,7 +176,6 @@ impl Cells {
             let panel = self.look.panel(grid, None, TextBody::default(), &mut lines);
             panels.extend(drawn(&panel).then_some(panel));
         }
-        let corners = self.look.radii(grid);
         for cell in self.cells {
             let place = &cell.place;
             let share = |from: i64, size: i64, first: usize, span: usize, of: usize| {
@@ -126,21 +200,9 @@ impl Cells {
                     ..Look::default()
                 },
             };
-            if cell.draws_box && look.radius.iter().all(folio_core::layout::Radius::is_zero) {
-                // A cell in a rounded corner of its grid follows the
-                // grid's inner edge there (SPEC §7.2).
-                let (top, left) = (place.row == 0, place.column == 0);
-                let bottom = place.row + place.rowspan >= rows;
-                let right = place.column + place.colspan >= columns;
-                let [l, t, r, b] = self.look.padding;
-                let insets = [(l, t), (r, t), (r, b), (l, b)];
-                let stands = [top && left, top && right, bottom && right, bottom && left];
-                for i in 0..4 {
-                    let inset = insets[i].0.max(insets[i].1) as f64 / EMU_PER_PT;
-                    if stands[i] && corners[i] > inset {
-                        look.radius[i].length = Abs::pt(corners[i] - inset);
-                    }
-                }
+            if cell.draws_box {
+                let stands = stands(place, self.tracks);
+                follow(&self.look, grid, stands, &mut look.radius);
             }
             if let Some((left, right)) = cell.text.as_ref().and_then(|t| t.sides) {
                 (look.padding[0], look.padding[2]) = (left, right);
@@ -371,7 +433,9 @@ impl<'a> Cx<'a> {
     /// holds text only, would leave out, whichever step is shown.
     fn beyond_text(&self, block: &'a TextBlock) -> Option<String> {
         let name = |block: &TextBlock| Some(block.element.name.to_string());
-        if matches!(block.table, Some(TableRole::Grid { .. })) || block.backdrop.is_some() {
+        if matches!(block.table, Some(TableRole::Grid { .. }))
+            || (block.part.is_none() && block.backdrop.is_some())
+        {
             return name(block);
         }
         let own = block.part.is_none();
@@ -443,7 +507,7 @@ impl<'a> Cx<'a> {
                 ungrouped: apart,
             });
         }
-        let look = Look::styled(
+        let mut look = Look::styled(
             self.props,
             self.step_style(block.location, &block.style),
             block.span,
@@ -478,6 +542,14 @@ impl<'a> Cx<'a> {
             let above = blocks.iter().zip(&places).filter(|(_, p)| p.row < headers);
             (outline, above.map(|(c, _)| c.location).collect())
         });
+        // The grid's backdrop over its box, below its cells.
+        let mut own = match block.part {
+            None => self.backdrop(block),
+            Some(_) => None,
+        };
+        if let Some(backdrop) = &mut own {
+            share_box(&mut look, backdrop);
+        }
         let master_text = self.cell_base.is_some();
         let base = self.cell_base.clone().unwrap_or_default();
         let grid_look = look.clone();
@@ -496,11 +568,6 @@ impl<'a> Cx<'a> {
         let put = |cells: Cells, location: Location| Free {
             location,
             kind: FreeKind::Cells(Box::new(cells)),
-        };
-        // The grid's backdrop over its box, below its cells.
-        let own = match block.part {
-            None => self.backdrop(block),
-            Some(_) => None,
         };
         let split_grid = apart || own.is_some();
         if split_grid {
@@ -530,7 +597,7 @@ impl<'a> Cx<'a> {
                 self.away.push(cell.location);
                 continue;
             }
-            let look = Look::styled(
+            let mut look = Look::styled(
                 self.props,
                 self.step_style(cell.location, &cell.style),
                 cell.span,
@@ -567,7 +634,15 @@ impl<'a> Cx<'a> {
                 .map(|f| Free {
                     location: f.location,
                     kind: match f.kind {
-                        FreeKind::Backdrop(b) => FreeKind::Over(b),
+                        FreeKind::Backdrop(mut b) => {
+                            if f.location == cell.location {
+                                share_box(&mut look, &mut b);
+                                let grid = grid_look.clone();
+                                let tracks = (rows, columns);
+                                b.corners = Some(Corners::of(block.location, grid, &place, tracks));
+                            }
+                            FreeKind::Over(b)
+                        }
                         FreeKind::Inline(b) => FreeKind::OverInline(b),
                         kind => kind,
                     },

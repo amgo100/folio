@@ -4313,7 +4313,10 @@ struct Backdrop {
     boxed: Box<folio_core::layout::BlockBox>,
     /// The colour under it, the element's `background`; the panel of an
     /// element written as grouped shapes, which lies over it, has none.
+    /// `None` where a box below it has the colour (a grid's or a cell's).
     fill: Option<Rgb>,
+    /// The corners of its grid that a cell with none of its own follows.
+    corners: Option<grid::Corners>,
 }
 
 impl Backdrop {
@@ -4351,10 +4354,11 @@ impl Backdrop {
                 crate::office_shapes::background_grid(grid, size, radii, None, self.id)
             })
             .collect();
-        if resolved.is_none() && under.is_empty() {
+        let (fill, borders) = self.frame(size);
+        // Borders over a grid too small to have lines are still its to draw.
+        if resolved.is_none() && under.is_empty() && (grid.is_none() || borders.is_empty()) {
             return None;
         }
-        let (fill, borders) = self.frame(size);
         let mark = |shape: &folio_component::Shape, part: &str| {
             let at = |p: folio_component::Point| (emu(p.x), emu(p.y));
             let name = format!("{} {part}", self.name);
@@ -5791,8 +5795,10 @@ impl<'a> Cx<'a> {
                 (key, self.id(item.span, item.location))
             })
             .collect();
-        // The element's colour lies under it, over the slide's.
-        let fill = match Look::of(self.props, block, self.under).fill {
+        // The element's colour, as the step shows it, lies under it, over
+        // the slide's.
+        let style = self.step_style(block.location, &block.style);
+        let fill = match Look::styled(self.props, style, block.span, self.under).fill {
             Some(Color::Rgb(rgb)) => Some(rgb),
             _ => None,
         };
@@ -5802,13 +5808,14 @@ impl<'a> Cx<'a> {
             id,
             ids,
             boxed: Box::new(folio_core::layout::BlockBox::of(
-                &block.style,
+                style,
                 self.props,
                 block.span,
                 Abs::zero(),
                 Abs::zero(),
             )),
             fill,
+            corners: None,
         })
     }
 
@@ -7688,7 +7695,10 @@ fn place(
                 slide.shapes.extend(cells.placed(boxes, area));
                 continue;
             }
-            FreeKind::Over(backdrop) => {
+            FreeKind::Over(mut backdrop) => {
+                if let Some(corners) = backdrop.corners.take() {
+                    corners.follow(boxes, &mut backdrop.boxed.radius);
+                }
                 if let Some((origin, size, fragment)) = boxes.get(&location) {
                     let frame = frame_of(*origin, *size);
                     let shape = backdrop.placed(fragment.size, frame, render);

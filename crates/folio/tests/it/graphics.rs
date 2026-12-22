@@ -2590,3 +2590,52 @@ fn label_avoid_says_which_lines_labels_clear() {
         paper
     ));
 }
+
+/// A grid behind a cell of a grid written as shapes lies over the cell's
+/// box, which alone has its colour, as the step shows it, and below its
+/// borders, which follow the corners of the grid the cell stands in.
+#[test]
+fn a_cell_s_grid_lies_over_its_box_in_powerpoint() {
+    let text = "#slide[\n= Paper\n\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[One] #cell[Two]\n  \
+                #cell[Three] #cell[Four]\n]\n\n#pause\n\nWords.\n]\n";
+    let deck = |style: &str| office(&world(style, text), Target::Pptx).0;
+    let style = "grid { pptx-grid: shapes; border-radius: 6mm; }\n\
+                 cell { background: #ff000080; border: 1pt solid #112233; \
+                 background-grid: 2mm; }\n";
+    let drawn = deck(style);
+    // Composited over the slide once, in the box below the lines.
+    assert!(drawn.contains("FF7F7F"), "{drawn}");
+    assert!(!drawn.contains("FF3F3F"), "{drawn}");
+    assert!(!drawn.contains("cell background"), "{drawn}");
+    in_order(&drawn, &["grid-paper level 1", "cell border"]);
+    assert!(
+        drawn.find("FF7F7F") < drawn.find("grid-paper level 1"),
+        "{drawn}"
+    );
+    // The corner cells' borders are rounded.
+    let border = drawn.split("cell border").nth(1).expect(&drawn);
+    let border = &border[..border.find("</p:sp>").expect(border)];
+    assert!(border.contains("cubicBezTo"), "{border}");
+
+    let stepped = deck(&format!("{style}cell:step(2) {{ background: #ffeeaa; }}\n"));
+    assert!(stepped.contains("FFEEAA"), "{stepped}");
+    assert!(!stepped.contains("cell background"), "{stepped}");
+
+    // A part's grid, which no slide has, leaves a table a table.
+    let table = EXAMPLE
+        .replace(
+            "#example(title: [Ball])",
+            "#slide[\n= Paper\n\n#grid[\n  #cell[#example(title: [Ball])",
+        )
+        .trim_end()
+        .to_owned()
+        + "]\n  #cell[Beside.]\n]\n]\n";
+    let style = "render example { body: box(slot()); }\n\
+                 example > box { background-grid: 5mm; }\n";
+    let (deck, messages) = office(&world(style, &table), Target::Pptx);
+    assert!(deck.contains("<a:tbl>"), "{deck}");
+    assert!(
+        messages.iter().any(|m| m.contains("grid is left out")),
+        "{messages:?}"
+    );
+}
