@@ -860,8 +860,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="3043809"/>
-            <a:ext cx="10728960" cy="3311271"/>
+            <a:off x="731520" y="3067945"/>
+            <a:ext cx="10728960" cy="3287135"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1611,7 +1611,7 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="25400" lIns="152400" rIns="152400" rtlCol="0" tIns="25400" wrap="square">
+            <a:bodyPr bIns="25400" lIns="152400" rIns="152400" rtlCol="0" tIns="132086" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle/>

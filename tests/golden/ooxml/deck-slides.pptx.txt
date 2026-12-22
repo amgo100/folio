@@ -2537,7 +2537,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="861466"/>
+            <a:ext cx="10972800" cy="894287"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -2567,8 +2567,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1204366"/>
-            <a:ext cx="10972800" cy="5104994"/>
+            <a:off x="609600" y="1237187"/>
+            <a:ext cx="10972800" cy="5072173"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -3038,7 +3038,7 @@
         <p:spPr/>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit fontScale="65000" lnSpcReduction="20000"/>
+            <a:normAutofit fontScale="77500" lnSpcReduction="20000"/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
@@ -3054,7 +3054,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="13369"/>
+                <a:spcPts val="3642"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -3280,8 +3280,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="4629556"/>
-            <a:ext cx="10972800" cy="1679804"/>
+            <a:off x="609600" y="4922727"/>
+            <a:ext cx="10972800" cy="1386633"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -3436,7 +3436,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="342900"/>
-            <a:ext cx="10972800" cy="861466"/>
+            <a:ext cx="10972800" cy="894287"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -3466,8 +3466,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1204366"/>
-            <a:ext cx="10972800" cy="5104994"/>
+            <a:off x="609600" y="1237187"/>
+            <a:ext cx="10972800" cy="5072173"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -3506,7 +3506,7 @@
               <a:noFill/>
             </p:spPr>
             <p:txBody>
-              <a:bodyPr rtlCol="0" wrap="square">
+              <a:bodyPr anchor="ctr" rtlCol="0" wrap="square">
                 <a:normAutofit/>
               </a:bodyPr>
               <a:lstStyle/>
@@ -4237,7 +4237,7 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="108000" lIns="163050" rIns="144000" rtlCol="0" tIns="693334" wrap="square">
+            <a:bodyPr bIns="108000" lIns="163050" rIns="144000" rtlCol="0" tIns="935705" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle/>
@@ -4316,7 +4316,7 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="36000" lIns="72000" rIns="72000" rtlCol="0" tIns="36000" wrap="square">
+            <a:bodyPr bIns="36000" lIns="72000" rIns="72000" rtlCol="0" tIns="151371" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle/>
