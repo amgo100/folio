@@ -97,6 +97,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
 | `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |
 | `rule-breakable` | `true`, `false`: a page break may fall between ruled lines | `false` | no | yes |
+| `rule-scale` | A ratio or a number above 0 and at most 100 (`50%`, `0.5`) that multiplies `rule-lines`, to whole lines and at least one, and a `space-height` that is a length | `100%` | no | yes |
 | `space-height` | `auto` (the height of the content it replaces), or a length | `auto` | no | yes |
 | `space-scale` | A number above 0 and at most 100 that multiplies the height of `display: space` and `overlay` | `1` | no | yes |
 | `space-breakable` | `true`, `false`: a page break may divide the space of `display: space` and `overlay` | `false` | no | yes |

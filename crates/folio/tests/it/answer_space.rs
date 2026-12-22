@@ -224,6 +224,66 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
     assert!((ratio - 1.5).abs() < 1e-6, "{ratio}");
 }
 
+/// `rule-scale` scales the ruled lines that are set, in whole lines and at
+/// least one, and a set `space-height`; neither it nor `space-scale` does
+/// the other's work (D-1336-1).
+#[test]
+fn a_rule_scale_scales_the_space_that_is_set() {
+    let text = "Before.\n\n#figure(class: \"s\")[One\n\nTwo\n\nThree]\n\nAfter.\n";
+    let exam = |style: &str| {
+        let world = world(
+            &format!("figure.s {{ display: space; rule-spacing: 10mm; {style} }}\n"),
+            SHOWN,
+            text,
+        );
+        assert_eq!(diagnostics(&world, "exam"), Vec::<String>::new());
+        pages(&world, "exam")
+    };
+    for (lines, scale, expected) in [
+        (6, "50%", 3),
+        (6, "0.5", 3),
+        // A half up, and to the nearest.
+        (5, "50%", 3),
+        (4, "30%", 1),
+        // 14.5, just below it in floats.
+        (50, "0.29", 15),
+        // At least one line.
+        (3, "1%", 1),
+        (3, "2", 6),
+        (4, "100%", 4),
+        // The content's scale leaves set lines alone.
+        (4, "100%; space-scale: 0.5", 4),
+        // No lines are still none.
+        (0, "200%", 0),
+    ] {
+        let pages = exam(&format!("rule-lines: {lines}; rule-scale: {scale};"));
+        assert_eq!(rules(&pages), expected, "{lines} lines at {scale}");
+        if expected > 0 {
+            let height = Abs::mm(10.0) * expected as f64;
+            assert!(close(pages.spaces[0].height, height), "{lines} at {scale}");
+        }
+    }
+    let height = |style: &str| exam(style).spaces[0].height;
+    assert!(close(
+        height("space-height: 30mm; rule-scale: 50%;"),
+        Abs::mm(15.0)
+    ));
+    assert!(close(height("rule-scale: 50%;"), height("")));
+}
+
+/// A variant halves the lines each answer asks for without restating them.
+#[test]
+fn a_variant_scales_the_lines_of_every_answer() {
+    let world = world(
+        "figure.s { display: space; }\n",
+        "figure.s { rule-scale: 50%; }\n",
+        "#figure(class: \"s\", override: (rule-lines: 4))[One]\n\n\
+         #figure(class: \"s\", override: (rule-lines: 7))[Two]\n",
+    );
+    assert_eq!(rules(&pages(&world, "exam")), 11);
+    assert_eq!(rules(&pages(&world, "markscheme")), 2 + 4);
+}
+
 /// An integer `space-scale` scales as the same number written as a float
 /// does (#569).
 #[test]

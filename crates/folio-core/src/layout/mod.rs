@@ -58,10 +58,10 @@
 //!   `space` left out is sized from the content it measures, whose
 //!   flow is built at the block's width and discarded: hidden content
 //!   keeps that height with nothing drawn; answer space keeps its box and
-//!   takes its ruled lines, its `space-height`, or the content's height
-//!   times `space-scale`, whole, or, with `space-breakable: true`, in
-//!   slices a page break may fall between. [`Pages::spaces`] holds the
-//!   heights, which the Office writers will take.
+//!   takes its ruled lines or its `space-height`, both times `rule-scale`,
+//!   or the content's height times `space-scale`, whole, or, with
+//!   `space-breakable: true`, in slices a page break may fall between.
+//!   [`Pages::spaces`] holds the heights, which the Office writers will take.
 //! - **Fragments**: each page a [`Fragment`](folio_component::Fragment)
 //!   of the master's size, holding its body, which holds a fragment for
 //!   each block with its background, borders, glyph runs, baselines and

@@ -599,8 +599,27 @@ impl Extend {
 /// build lay out lines without end.
 pub const MAX_RULE_LINES: usize = 15_000;
 
-/// Ruled lines of a block (SPEC §6.3): `rule-lines`, `rule-spacing`,
-/// `rule-stroke` and `rule-breakable`.
+/// How much a style's `rule-scale` scales its `rule-lines` and a
+/// `space-height` that is a length (SPEC §6.3, D-1336-1).
+pub(super) fn rule_scale(style: &ComputedStyle, props: &Properties) -> f64 {
+    style
+        .value(props, super::builtin(props, "rule-scale"))
+        .and_then(crate::style::scale)
+        .map_or(1.0, |n| n.clamp(0.0, super::MAX_ANSWER_SCALE))
+}
+
+/// `lines` ruled lines times `scale`, in whole lines: to the nearest, a
+/// half up, and at least one, so that a scaled space still asks for writing
+/// (D-1336-1).
+fn scaled_lines(lines: usize, scale: f64) -> usize {
+    // Without the float's last digits, so that 29% of 50 lines, 14.5, is
+    // 15 however the product falls.
+    let lines = (lines as f64 * scale * 1e6).round() / 1e6;
+    (lines.round() as usize).clamp(1, MAX_RULE_LINES)
+}
+
+/// Ruled lines of a block (SPEC §6.3): `rule-lines` times `rule-scale`,
+/// `rule-spacing`, `rule-stroke` and `rule-breakable`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Rules {
     /// How many lines there are: at least one.
@@ -622,10 +641,10 @@ impl Rules {
     fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
         let value = |name: &str| style.value(props, super::builtin(props, name));
         let count = match value("rule-lines") {
-            Some(Value::Int(n)) => usize::try_from(*n)
-                .ok()
-                .filter(|&n| n > 0)?
-                .min(MAX_RULE_LINES),
+            Some(Value::Int(n)) => {
+                let lines = usize::try_from(*n).ok().filter(|&n| n > 0)?;
+                scaled_lines(lines, rule_scale(style, props))
+            }
             _ => return None,
         };
         let stroke = match value("rule-stroke") {

@@ -836,6 +836,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("rule-spacing", Length, mm(8.0), Layout);
     prop("rule-stroke", Any, Value::Auto, Layout);
     prop("rule-breakable", Bool, Value::Bool(false), Layout);
+    // SPEC §6.3, D-1336-1: scales the sizes a source or a stylesheet sets
+    // for writing room, `rule-lines` (in whole lines) and a `space-height`
+    // that is a length; `space-scale` scales the height of the content.
+    prop(
+        "rule-scale",
+        any_of([Ratio, Number]),
+        Value::Ratio(folio_component::Ratio::new(1.0)),
+        Layout,
+    );
     // SPEC §6.3: the height of `display: space` without
     // `rule-lines`: a length, or `auto` for the answer's own height, as a
     // discarded layout measures it, times `space-scale`.

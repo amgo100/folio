@@ -220,6 +220,16 @@ pub(crate) fn number(value: &Value) -> Option<f64> {
     }
 }
 
+/// The factor a computed value holds, for a property that takes a ratio or
+/// a number: `50%` and `0.5` are the same. `None` for a value of another
+/// kind.
+pub(crate) fn scale(value: &Value) -> Option<f64> {
+    match value {
+        Value::Ratio(r) => Some(r.get()),
+        value => number(value),
+    }
+}
+
 /// Coerces a computed value to a property's type where it is written in
 /// another form: a zero without a unit is a length (`indent: 0`), and a
 /// single item of a property that takes a list is a list of one
@@ -703,6 +713,24 @@ fn out_of_range(
             )),
             _ => None,
         },
+        // SPEC §6.3, D-1336-1: a scale of the ruled lines and the height
+        // that are set.
+        "rule-scale" => {
+            let percent = matches!(computed, Value::Ratio(_));
+            match scale(computed) {
+                Some(n) if n > 0.0 && n <= MAX_ANSWER_SCALE => None,
+                Some(n) if percent => Some(eco_format!(
+                    "`rule-scale` is above 0% and at most {}%, not {}%",
+                    MAX_ANSWER_SCALE * 100.0,
+                    // As written, without the float's last digits.
+                    (n * 100.0 * 1e6).round() / 1e6
+                )),
+                Some(n) => Some(eco_format!(
+                    "`rule-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
+                )),
+                None => None,
+            }
+        }
         // D-640-1: a number of line widths or a ratio of the width
         // available; zero or less lays the image out with no width.
         "width" => match computed {

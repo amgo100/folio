@@ -60,7 +60,7 @@ use super::grid::{GridLayout, MeasureCx, Measurer, Place, bands, total};
 use super::inline::InlineBox;
 use super::master::{
     AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
-    Rules, Sides, length, stroke,
+    Rules, Sides, length, rule_scale, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
@@ -5008,9 +5008,9 @@ impl Builder<'_> {
     /// what it would there, so that it breaks where the content would. A
     /// hidden cell, which its band sets whole, is a box as tall as the
     /// content. Answer space keeps its box and its ruled lines; without
-    /// them, its content box is `space-height` tall, or, for `auto`, as
-    /// tall as the content's times `space-scale`, and at least its
-    /// `min-height`.
+    /// them, its content box is `space-height` times `rule-scale` tall, or,
+    /// for `auto`, as tall as the content's times `space-scale`, and at
+    /// least its `min-height`.
     fn space(
         &mut self,
         block: &TextBlock,
@@ -5574,8 +5574,9 @@ impl Builder<'_> {
     }
 
     /// How tall the content box of `block`'s space without ruled lines is
-    /// (SPEC §6.3): its `space-height`, or, for `auto`, as tall as
-    /// `content`, the block as it would be shown, times `space-scale`.
+    /// (SPEC §6.3): its `space-height` times `rule-scale`, or, for
+    /// `auto`, as tall as `content`, the block as it would be shown, times
+    /// `space-scale`.
     fn space_height(
         &self,
         block: &TextBlock,
@@ -5588,7 +5589,7 @@ impl Builder<'_> {
                 .value(self.props, super::builtin(self.props, name))
         };
         if let Some(Value::Length(height)) = value("space-height") {
-            return *height;
+            return *height * rule_scale(&block.style, self.props);
         }
         let scale = value("space-scale")
             .and_then(crate::style::number)

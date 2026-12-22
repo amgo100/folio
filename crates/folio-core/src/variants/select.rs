@@ -29,7 +29,7 @@
 //!   as a placeholder does, so that it never reaches the output (SPEC
 //!   §6.4). Layout gives the empty block its height ([`Space`]): `hidden`
 //!   the height of the content it held, `space` its ruled lines,
-//!   its `space-height`, or the content's height times `space-scale`.
+//!   its `space-height` times `rule-scale`, or the content's height times `space-scale`.
 //!   Where the height is the content's, Select keeps the content as the
 //!   variant would show it with `display: block`, for layout to measure in
 //!   a discarded layout ([`Space::measure`]). An inline element has no

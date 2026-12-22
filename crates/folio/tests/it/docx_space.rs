@@ -84,6 +84,27 @@ fn exact_empty<'a>(paragraphs: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
+/// Word has the lines and the height that `rule-scale` leaves (D-1336-1).
+#[test]
+fn scaled_space_is_as_layout_makes_it() {
+    let document = |style: &str| {
+        let world = world(
+            &format!("figure.space {{ display: space; rule-spacing: 10mm; {style} }}"),
+            "Find it.\n\n#figure(class: \"space\")[It is 4 m/s.]\n\nNext.\n",
+        );
+        let (document, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        document
+    };
+    let scaled = document("rule-lines: 5; rule-scale: 50%;");
+    assert_eq!(exact_empty(&paragraphs(&scaled)).len(), 3, "{scaled}");
+    assert_eq!(scaled, document("rule-lines: 3;"));
+    assert_eq!(
+        document("space-height: 40mm; rule-scale: 50%;"),
+        document("space-height: 20mm;")
+    );
+}
+
 #[test]
 fn ruled_lines_each_have_their_rule_and_stay_together() {
     let world = world(
