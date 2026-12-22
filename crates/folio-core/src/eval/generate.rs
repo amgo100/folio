@@ -18,7 +18,7 @@
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, AxisTitleForm, BODY, Geometry, GraphicCx, GraphicItem, Instance, LabelPiece, LabelText,
-    Location, Name, Part, Primitive, QualifiedName, Scalar, Size, Value as Plain,
+    Location, Name, Part, Primitive, QualifiedName, Scalar, Size, Value as Plain, View,
 };
 use folio_syntax::Span;
 use folio_text::{Paragraph, Segment, SegmentKind};
@@ -131,7 +131,7 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
         None => Mode::Shared,
     };
     let mut vm = Vm::new(db, project, key.file(db).clone(), mode, 0, Scope::default());
-    let outcome = vm.drawing(element, inputs);
+    let outcome = vm.drawing(element, inputs, None);
     for error in std::mem::take(&mut vm.recovered) {
         diag::report(db, error.into());
     }
@@ -154,6 +154,8 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
 /// The calls the generator samples are forgotten once it has drawn, as
 /// [`drawing`]'s are. `None` where the component draws nothing or fails,
 /// which the final state's drawing has reported where it fails there.
+/// `view` is the view it is drawn for where it shows a dynamic element of a
+/// package (SPEC §10.5).
 pub(crate) fn drawing_at_once(
     db: &dyn Db,
     project: Project,
@@ -161,13 +163,14 @@ pub(crate) fn drawing_at_once(
     mode: Option<(Option<Name>, Option<Name>)>,
     element: &Element,
     inputs: &DrawInputs,
+    view: Option<&View>,
 ) -> Option<Content> {
     let mode = match mode {
         Some((variant, version)) => Mode::Variant(variant, version),
         None => Mode::Shared,
     };
     let mut vm = Vm::new(db, project, file, mode, 0, Scope::default());
-    let outcome = vm.drawing(element, inputs);
+    let outcome = vm.drawing(element, inputs, view);
     vm.forget_made();
     match outcome {
         Ok(Some((body, _))) => Some(locate(body, element.location, element.origin)),
@@ -180,6 +183,30 @@ pub(crate) fn drawing_at_once(
 /// child's instance ([`drawn_from`]). It is the core's own, which no schema
 /// declares and no markup writes.
 pub(crate) const DRAWN_FROM: &str = "drawn-from";
+
+/// The field the core gives a primitive of a dynamic element that is shown
+/// in some of its states only (SPEC §10.5): the names of those states. The
+/// core's own, as [`DRAWN_FROM`] is.
+pub(crate) const SHOWN_IN: &str = "shown-in";
+
+/// The field that says whether a primitive with [`SHOWN_IN`] is left out of
+/// the view it was drawn for. The core's own, as [`DRAWN_FROM`] is.
+pub(crate) const HELD_BACK: &str = "held-back";
+
+/// The names a field of the core's own lists.
+pub(crate) fn state_names(element: &Element, field: &str) -> EcoVec<EcoString> {
+    match element.fields.get(field) {
+        Some(Value::Array(names)) => names
+            .as_slice()
+            .iter()
+            .filter_map(|name| match name {
+                Value::Str(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => EcoVec::new(),
+    }
+}
 
 /// The field the core gives a generated instance whose drawing has a scale
 /// of its own (`Graphic::unit`): how long its units along `x` and `y` are.
@@ -195,7 +222,10 @@ pub(crate) const DRAWN_FILL: &str = "drawn-fill";
 /// Whether a field is one the core keeps on a drawn element for itself, which
 /// lists of an element's fields leave out.
 pub fn is_core_field(name: &str) -> bool {
-    matches!(name, DRAWN_FROM | DRAWN_UNIT | DRAWN_FILL)
+    matches!(
+        name,
+        DRAWN_FROM | DRAWN_UNIT | DRAWN_FILL | SHOWN_IN | HELD_BACK | super::dynamic::SUBJECT
+    )
 }
 
 /// The value of [`DRAWN_FROM`] for a child: its instance, exactly.
@@ -222,12 +252,14 @@ pub(crate) fn instance_children(element: &Element) -> Vec<(Element, bool)> {
 
 impl Vm<'_> {
     /// The body of `element`, an instance of an element a component draws,
-    /// with what the component draws for it and the scale it gives;
-    /// `None` where it draws nothing.
+    /// with what the component draws for it, for the view `shown` of a
+    /// dynamic element where one is given, and the scale it gives; `None`
+    /// where it draws nothing.
     fn drawing(
         &mut self,
         element: &Element,
         inputs: &DrawInputs,
+        shown: Option<&View>,
     ) -> EvalResult<Option<(Content, Option<Value>)>> {
         let Some(host) = component_host(self.db, self.project) else {
             return Ok(None);
@@ -238,6 +270,11 @@ impl Vm<'_> {
         let Some(namespace) = element.name.namespace.clone() else {
             return Ok(None);
         };
+        // The drawing of a dynamic element of a package.
+        if element.field(super::dynamic::SUBJECT).is_some() {
+            let body = self.dynamic_drawing(element, shown)?;
+            return Ok(body.map(|body| (body, None)));
+        }
         let span = element.span;
         let all = children(element, &namespace);
         // The children the view holds: those some variant shows, each by

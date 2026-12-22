@@ -1220,10 +1220,11 @@ fn backdrops_in_office() {
         });
         (left_out.count(), slide.matches("example backdrop").count())
     };
-    // The example outside the grid keeps its own in both.
-    assert_eq!(warned(FRAME), (0, 4));
+    // The example outside the grid keeps its own in both, once: the
+    // document's title no longer names the whole document (#1687).
+    assert_eq!(warned(FRAME), (0, 2));
     let table = format!("{FRAME}grid {{ pptx-grid: table; }}\n");
-    assert_eq!(warned(&table), (1, 2));
+    assert_eq!(warned(&table), (1, 1));
 }
 
 /// The text of a part of a zip package.

@@ -89,7 +89,7 @@ fn size_of(pages: &Pages, word: &str) -> Abs {
 
 /// The example of SPEC §11.3, with the element that is the document named
 /// `doc`.
-const EXAMPLE: &str = "slide-master \"Akademeia\" {\n\
+const EXAMPLE: &str = "slide-master \"School\" {\n\
                        \x20 slide-size: 16:9;\n\
                        \x20 title  { font-size: 32pt; }\n\
                        \x20 body   { font-size: 20pt; bullet-levels: 3; }\n\
@@ -118,7 +118,7 @@ const LECTURE: &str = "#slide[\n  = Kinematics\n\n  How things move.\n]\n\n\
 fn the_example_of_the_spec_makes_a_slide_of_each_slide_element() {
     let world = world("", EXAMPLE, LECTURE);
     let found = slides(&world, "slides").expect("the build is sequenced into slides");
-    assert_eq!(found.master.as_deref(), Some("Akademeia"));
+    assert_eq!(found.master.as_deref(), Some("School"));
     assert_eq!(found.slides.len(), 5, "{found:#?}");
     assert!(found.slides.iter().all(|s| s.steps == 1));
     assert_eq!(
@@ -808,5 +808,211 @@ fn page_references_in_a_deck_show_slides() {
     assert!(
         !diagnostics.iter().any(|d| d.message.contains("on no page")),
         "{diagnostics:?}"
+    );
+}
+
+/// Furniture prints the number of the deck section a slide is in, among
+/// the deck's outermost sections, and how many there are; nothing before
+/// the first (#1638).
+#[test]
+fn furniture_counts_deck_sections() {
+    let text = "#slide[Opening.]\n\n= Forces\n\n#slide[Alpha.]\n\n== Detail\n\n#slide[Beta.]\n\n\
+                = Energy\n\n#slide[Gamma.]\n\n= Waves\n\n#slide[Delta.]\n";
+    let deck = world(
+        "page footer { content: \"Part \" section-number() \" of \" section-count(); }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(
+        shown,
+        vec![
+            "Opening. Part  of 3",
+            "Alpha. Part 1 of 3",
+            "Beta. Part 1 of 3",
+            "Gamma. Part 2 of 3",
+            "Delta. Part 3 of 3",
+        ],
+        "{shown:?}"
+    );
+    // A section-header slide is in its own section, and so are the pages
+    // of a slide that sets no running mark of its own.
+    let deck = world(
+        "slide-layout \"Section Header\" { title: area(10%, 30%, 80%, 40%); }\n\
+         heading[level=1] { slide-layout: \"Section Header\"; }\n\
+         slide { running-mark: false; }\n\
+         page footer { content: \"Part \" section-number(); }\n",
+        "",
+        "#slide[Opening.]\n\n= Forces\n\n#slide[Alpha.]\n",
+    );
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(
+        shown,
+        vec!["Opening. Part", "Forces Part 1", "Alpha. Part 1"],
+        "{shown:?}"
+    );
+    // A document, which has no slides, prints neither.
+    let document = world(
+        "page footer { content: \"Part \" section-number() \" of \" section-count(); }\n",
+        "",
+        "= Forces\n\nAlpha.\n",
+    );
+    let shown = texts(&pages(&document, "notes"));
+    assert!(
+        shown
+            .iter()
+            .all(|t| !t.contains("Part 1") && !t.contains("of 1")),
+        "{shown:?}"
+    );
+}
+
+/// A slide's named fields are what its header and footer print with
+/// `field(slide.<name>)`, a piece's text included; an array's items are
+/// joined by commas (D-1638-1).
+#[test]
+fn furniture_prints_the_slide_s_fields() {
+    let text = "#slide(eyebrow: [Worked example], mode: \"solo\", keywords: (\"momentum\", \"impulse\"))[Alpha.]\n\n\
+                #slide(eyebrow: [Practice])[Beta.]\n";
+    let deck = world(
+        "page header { content: field(slide.eyebrow) \" \" piece(field(slide.mode), class: \"chip\"); }\n\
+         page footer { content: field(slide.keywords); }\n\
+         page header piece.chip { border: 0.5pt solid #000000; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].contains("Worked example"), "{shown:?}");
+    // Once, in the header: a slide's own field is no part of its body.
+    assert_eq!(shown[0].matches("Worked example").count(), 1, "{shown:?}");
+    assert!(shown[0].contains("solo"), "{shown:?}");
+    assert!(shown[0].contains("momentum, impulse"), "{shown:?}");
+    assert!(shown[1].contains("Practice"), "{shown:?}");
+    assert!(
+        !shown[1].contains("solo") && !shown[1].contains("momentum"),
+        "{shown:?}"
+    );
+}
+
+/// A slide's header and footer are styled in the tokens the slide sets
+/// (D-1638-1): `slide.solo { $mode: .. }` colours the solo slide's footer,
+/// and the others keep the token's value.
+#[test]
+fn a_slide_s_furniture_takes_the_tokens_it_sets() {
+    let text =
+        "#slide(class: \"solo\")[Alpha.]\n\n#slide[Beta.]\n\n#slide(class: \"solo\")[Gamma.]\n";
+    let deck = world(
+        "$mode: #1f5fa8;\n$mode-solo: #c03020;\nslide.solo { $mode: $mode-solo; }\n\
+         page footer { content: \"Footer\"; color: $mode; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let shown = pages(&deck, "slides");
+    fn fill_of(fragment: &folio::Fragment, text: &str) -> Option<String> {
+        fragment.items.iter().find_map(|(_, item)| match item {
+            FragmentItem::Group(group) => fill_of(group, text),
+            FragmentItem::Text(run) if run.text.contains(text) => Some(format!("{:?}", run.fill)),
+            _ => None,
+        })
+    }
+    let fills: Vec<String> = shown
+        .pages
+        .iter()
+        .map(|page| fill_of(&page.fragment, "Footer").expect("a footer"))
+        .collect();
+    assert_eq!(fills.len(), 3);
+    assert_ne!(fills[0], fills[1], "{fills:?}");
+    assert_eq!(fills[0], fills[2], "{fills:?}");
+}
+
+/// A slide's field that no header or footer prints is warned of, unless a
+/// component's furniture function, which is given them all, is called.
+#[test]
+fn a_slide_s_field_nothing_prints_is_warned_of() {
+    let text = "#slide(eyebrow: [Worked example], mode: \"solo\")[Alpha.]\n";
+    let deck = world("page header { content: field(slide.eyebrow); }\n", "", text);
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| m.contains("is not printed"))
+        .collect();
+    assert_eq!(found, ["the slide's field `mode` is not printed"]);
+    // A field a selector tests is read, and is a field of the slide.
+    let deck = world(
+        "page header { content: field(slide.eyebrow); }\nslide[mode=\"solo\"] { color: #c03020; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| m.contains("is not printed") || m.contains("has no field"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// A slide a component declares reads no other slide's fields: it marks
+/// its own pages (D-1638-1).
+#[test]
+fn a_declared_slide_reads_no_other_slide_s_fields() {
+    let text = "#slide(eyebrow: [Intro])[Alpha.]\n\n#question(marks: 1)[First question.]\n";
+    let deck = world("page footer { content: field(slide.eyebrow); }\n", "", text);
+    let shown = texts(&pages(&deck, "slides"));
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[0].contains("Intro"), "{shown:?}");
+    assert!(!shown[1].contains("Intro"), "{shown:?}");
+}
+
+/// A slide's field holds plain data or content, not a function.
+#[test]
+fn a_slide_s_field_is_plain_data() {
+    let deck = world("", "", "#slide(eyebrow: x => x)[Alpha.]\n");
+    let found = messages(&deck, "slides");
+    assert!(
+        found.iter().any(|m| m.contains("a slide's field holds")),
+        "{found:?}"
+    ); // A field a letter from one a slide has is a typo, not a field.
+    let deck = world("", "", "#slide(handuot: \"x\")[Alpha.]\n");
+    let found = messages(&deck, "slides");
+    assert!(
+        found.iter().any(|m| m.contains("has no field `handuot`")),
+        "{found:?}"
+    );
+}
+
+/// A slide's field holds text alone: furniture prints it in
+/// every variant, so nothing in it may be hidden in one (#1638).
+#[test]
+fn a_slide_s_field_holds_text_alone() {
+    let check = |text: &str| messages(&world("", "", text), "slides");
+    let kept = check("#slide(eyebrow: [Worked \"example\" now])[Alpha.]\n");
+    assert!(kept.iter().all(|m| !m.contains("holds text")), "{kept:?}");
+    let refused = check("#slide(eyebrow: [Q3 #footnote[v = 12 m/s]])[Alpha.]\n");
+    assert!(
+        refused
+            .iter()
+            .any(|m| m.contains("a slide's field holds text, not `footnote`")),
+        "{refused:?}"
+    );
+    // Emphasis too, which a variant's rule could hide.
+    let refused = check("#slide(eyebrow: [Q3 *v = 12 m/s*])[Alpha.]\n");
+    assert!(
+        refused
+            .iter()
+            .any(|m| m.contains("a slide's field holds text, not `strong`")),
+        "{refused:?}"
     );
 }

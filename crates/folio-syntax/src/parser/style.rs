@@ -239,7 +239,7 @@ fn qualified_name(p: &mut Parser<'_>) {
 }
 
 /// Parses a slide master or a slide layout (SPEC §11.3):
-/// `slide-master "Akademeia" { .. }`, `slide-layout "Title and Content" { .. }`.
+/// `slide-master "School" { .. }`, `slide-layout "Title and Content" { .. }`.
 fn slide_block(p: &mut Parser<'_>) {
     let m = p.marker();
     let master = p.current_text() == "slide-master";
@@ -247,10 +247,8 @@ fn slide_block(p: &mut Parser<'_>) {
     p.assert(SyntaxKind::Str);
     if !p.at(SyntaxKind::LeftBrace) {
         p.expected("block");
-    } else if master {
-        master_block(p);
     } else {
-        rule_block(p);
+        master_block(p);
     }
     p.wrap(
         m,
@@ -668,8 +666,8 @@ fn master_block(p: &mut Parser<'_>) {
     block_of_declarations(p, true);
 }
 
-/// Parses a block of declarations, which in a slide master may also contain
-/// placeholder rules. The block is lexed as a stylesheet wherever it is, so
+/// Parses a block of declarations, which in a slide master or a slide
+/// layout may also contain placeholder rules. The block is lexed as a stylesheet wherever it is, so
 /// the declarations of a scoped rule in content are written as in a
 /// stylesheet (SPEC §5.4): `#d62728` is a colour and `$size` a token.
 fn block_of_declarations(p: &mut Parser<'_>, master: bool) {
@@ -682,17 +680,20 @@ fn block_of_declarations(p: &mut Parser<'_>, master: bool) {
                 placeholder_rule(p);
                 if !master {
                     p[m_rule].convert_to_error("nested rules are not supported here");
-                    p[m_rule].hint("only slide masters contain rules, for their placeholders");
+                    p[m_rule].hint(
+                        "only slide masters and slide layouts contain rules, for their \
+                         placeholders and areas",
+                    );
                 }
             } else if p.at(SyntaxKind::Ident) {
                 declaration(p);
             } else if p.at(SyntaxKind::TokenName) {
                 // A token set for the subtree of what the rule matches
-                // (SPEC §5.1, D-1636-1); a slide master sets none.
+                // (SPEC §5.1, D-1636-1); a slide master or layout sets none.
                 let m_token = p.marker();
                 token_decl(p);
                 if master {
-                    p[m_token].convert_to_error("a slide master cannot set a token");
+                    p[m_token].convert_to_error("a slide master or layout cannot set a token");
                     p[m_token].hint("set it in a rule on `slide` or `doc`");
                 }
             } else if !p.eat_if(SyntaxKind::Semicolon) {
@@ -711,7 +712,8 @@ fn block_of_declarations(p: &mut Parser<'_>, master: bool) {
     );
 }
 
-/// Parses a placeholder rule in a slide master: `title { font-size: 32pt; }`.
+/// Parses a placeholder rule in a slide master, `title { font-size: 32pt; }`,
+/// or the rule of an area in a slide layout, `timer { align-content: center; }`.
 fn placeholder_rule(p: &mut Parser<'_>) {
     let m = p.marker();
     p.assert(SyntaxKind::Ident);

@@ -1226,7 +1226,9 @@ fn json_duplicate_key(text: &str) -> Option<(String, std::ops::Range<usize>)> {
     None
 }
 
-fn from_json(value: serde_json::Value) -> Value {
+/// A JSON value as a script's value: `null` as `none`, numbers as integers
+/// where they are whole and fit, else floats.
+pub fn from_json(value: serde_json::Value) -> Value {
     match value {
         serde_json::Value::Null => Value::None,
         serde_json::Value::Bool(b) => Value::Bool(b),

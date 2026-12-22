@@ -61,7 +61,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, BODY, ElementKind, Location, Name, QualifiedName, Target, Value};
+use folio_component::{
+    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Target, Value,
+};
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
@@ -71,6 +73,7 @@ use crate::eval::{self, Content, Element, Node};
 use crate::fonts::{Fonts, Request, fonts};
 use crate::image::{LoadedImage, load_image};
 use crate::locate::StyledChildren;
+use crate::pipeline::slides::SlideAreas;
 use crate::pipeline::steps::ControlKind;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, UNRESOLVED};
@@ -85,7 +88,11 @@ pub use crate::variants::select::SpaceKind;
 pub use folio_text::Cache;
 
 mod draw;
-pub(crate) use self::draw::{GENERATED_WIDTH_CM, primitive_kind};
+pub(crate) use self::draw::{GENERATED_WIDTH_CM, look, primitive_kind};
+mod page_backdrop;
+
+pub(crate) use self::page_backdrop::{PageBackdropKey, text_page_backdrop};
+pub use self::page_backdrop::{TextPageBackdrop, TextPageBackdropItem, TextPageBackdropLabel};
 
 pub use self::draw::{
     BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,
@@ -315,6 +322,10 @@ pub struct TextBlock {
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
     pub backdrop: Option<Arc<TextBackdrop>>,
+    /// For the element's own block of a slide, the areas of its layout that
+    /// hold its blocks ([`Slide::areas`](crate::pipeline::slides::Slide),
+    /// SPEC §11.3, D-1640-1), each of which layout sets in its area.
+    pub areas: Option<Arc<SlideAreas>>,
     /// For an element set at the start of the paragraph that follows it
     /// (`display: run-in`, SPEC §7.2), where its text stands: its block
     /// holds no paragraph of its own. `None` for any other block.
@@ -377,6 +388,10 @@ pub const MAX_TRACKS: usize = 1000;
 
 /// What a block holds.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly every entry of a flow is read in order, and boxing blocks costs an allocation each"
+)]
 pub enum TextFlow {
     /// A paragraph, as an index into [`Text::paragraphs`].
     Paragraph(usize),
@@ -758,6 +773,13 @@ fn collector<'a>(
         reported: HashSet::new(),
         laid_out: matches!(build.target(db), Target::Pdf | Target::Live),
         handout: !build.deck(db) && crate::pipeline::slides::is_handout(styled),
+        areas: crate::pipeline::sequence(db, build)
+            .as_ref()
+            .and_then(|sequenced| sequenced.slides.as_ref())
+            .into_iter()
+            .flat_map(|slides| &slides.slides)
+            .filter_map(|slide| Some((slide.start, slide.areas.clone()?)))
+            .collect(),
         handout_slides: 0,
         pending: Vec::new(),
         trailers_set: Vec::new(),
@@ -904,6 +926,9 @@ struct Collector<'a> {
     /// Whether the build is a handout (SPEC §10.4): its slides are
     /// pictures, each a paragraph of its own.
     handout: bool,
+    /// The areas of the slides whose layouts' areas hold their blocks, by
+    /// the slides' elements ([`TextBlock::areas`]).
+    areas: HashMap<Location, Arc<SlideAreas>>,
     /// The slides of a handout collected so far.
     handout_slides: usize,
     pending: Vec<CollectedParagraph>,
@@ -1071,12 +1096,13 @@ impl Collector<'_> {
         if float {
             self.float_hints(element, style);
         }
+        let areas = match part {
+            None => self.areas.get(&element.location).cloned(),
+            Some(_) => None,
+        };
         let stays = part.is_none() && self.staying.take_if(|at| *at == element.location).is_some();
         let margin = part.is_none() && role == LayoutRole::Margin && !stays;
         let note = part.is_none() && declared_role(element) == LayoutRole::Margin;
-        if part.is_none() && !self.laid_out {
-            self.kept_by_kind(element, style);
-        }
         let backdrop = self.background_grid(element, style);
         self.blocks.push(TextBlock {
             style: style.clone(),
@@ -1090,6 +1116,7 @@ impl Collector<'_> {
             float,
             margin,
             note,
+            areas,
             backdrop,
             run_in: None,
         });
@@ -1159,6 +1186,18 @@ impl Collector<'_> {
             self.margin_block(element, node);
             return;
         }
+        // A dynamic block whose `fallback` a stylesheet sets shows that in
+        // place of its own, as an inline element does (SPEC §10.5).
+        let instead = match crate::runtime::static_fallback(
+            self.db,
+            self.project,
+            element,
+            node.style.value(self.props, builtin_id!("fallback")),
+        ) {
+            crate::runtime::Shown::Own => None,
+            crate::runtime::Shown::Nothing => return,
+            crate::runtime::Shown::Text(text) => Some(text),
+        };
         // A slide's block is as large as its master makes it, and the
         // block of an element sized as a picture as wide as its parent's
         // content: `width` sizes the picture (SPEC §7.2, §10.4). Any other
@@ -1189,6 +1228,19 @@ impl Collector<'_> {
             block.table = None;
         }
         let owner = self.own(element);
+        if let Some(text) = instead {
+            if space.is_none() {
+                let mut builder = self.builder();
+                builder.push_part(&text, &node.style, element.span, TextSource::WHOLE, false);
+                self.finish(builder, &node.style, element);
+            }
+            self.owner = owner;
+            self.close();
+            if let Some(space) = space {
+                self.space(space, element);
+            }
+            return;
+        }
         if let Some(expansion) = &node.template {
             // A block a variant shows as a space draws no backdrop (SPEC
             // §5.3, §6.3).
@@ -1239,45 +1291,9 @@ impl Collector<'_> {
         }
     }
 
-    /// Where layout puts `element`, styled `style`, in this build.
+    /// Where `element`, styled `style`, is put.
     fn role(&self, element: &Element, style: &ComputedStyle) -> LayoutRole {
-        if self.laid_out {
-            layout_role(element, style, self.props)
-        } else {
-            // Word and PowerPoint place elements by their kind.
-            declared_role(element)
-        }
-    }
-
-    /// Warns that Word and PowerPoint leave `element` where its kind puts
-    /// it, where its `placement` asks for another place (#966).
-    fn kept_by_kind(&mut self, element: &Element, style: &ComputedStyle) {
-        let asked = layout_role(element, style, self.props);
-        let declared = declared_role(element);
-        // Their floats stay in the flow with `placement: here`.
-        if asked == declared || (declared == LayoutRole::Float && asked == LayoutRole::Flow) {
-            return;
-        }
-        let key = eco_format!("kept-by-kind:{}:{asked:?}", element.name);
-        if !self.reported.insert(key) {
-            return;
-        }
-        let place = match declared {
-            LayoutRole::Flow => "in the text",
-            LayoutRole::Float => "as a float",
-            LayoutRole::Margin => "as a margin note",
-        };
-        diag::report(
-            self.db,
-            Diagnostic::warning(
-                element.span,
-                eco_format!(
-                    "the `placement` of `{}` is not implemented in Word and PowerPoint yet, so \
-                     it is set {place}",
-                    element.name
-                ),
-            ),
-        );
+        layout_role(element, style, self.props)
     }
 
     /// Whether the innermost blocks open are in a table cell.
@@ -1331,8 +1347,15 @@ impl Collector<'_> {
             _ => None,
         };
         if let Some(within) = within {
-            self.report_once(
-                eco_format!("margin-within:{:?}", element.location),
+            // In every target: its content is in none.
+            if !self
+                .reported
+                .insert(eco_format!("margin-within:{:?}", element.location))
+            {
+                return;
+            }
+            diag::report(
+                self.db,
                 Diagnostic::error(
                     element.span,
                     eco_format!(
@@ -1360,8 +1383,7 @@ impl Collector<'_> {
     /// collected, for any other element, and for a note whose number its
     /// anchor shows.
     fn anchors_only(&mut self, element: &Element, node: &StyledNode) -> bool {
-        if !self.laid_out
-            || self.in_note
+        if self.in_note
             || !is_builtin(&element.name, "paragraph")
             || node.template.is_some()
             || !self.markers.is_empty()
@@ -1511,6 +1533,7 @@ impl Collector<'_> {
                 margin: false,
                 note: false,
                 backdrop: None,
+                areas: None,
                 run_in: None,
             });
             self.pieces(element, node, &header.items, &header.style);
@@ -1867,6 +1890,7 @@ impl Collector<'_> {
             margin: false,
             note: false,
             backdrop: None,
+            areas: None,
             run_in: None,
         });
         self.pieces(element, node, &block.children, &block.style);
@@ -2427,10 +2451,6 @@ impl Collector<'_> {
         if !self.asks_run_in(node) {
             return false;
         }
-        // Word sets it in a paragraph of its own, in the element's style.
-        if self.build.target(self.db) == Target::Docx {
-            return false;
-        }
         // The first element after it that shows something and does not run
         // in itself.
         let next = elements[i + 1..].iter().find(|(e, n)| {
@@ -2519,6 +2539,16 @@ impl Collector<'_> {
             crate::layout::BreakBefore::Named(_)
         ) {
             return Some("only a block starts the pages of a named master");
+        }
+        // What its component writes for Word or PowerPoint itself, or a
+        // picture of it, stands in the element's place.
+        if let Some(mappings) = crate::mapping::target_mappings(self.db, self.build)
+            && let Some(Mapping::Component | Mapping::Picture | Mapping::Placeholder) =
+                mappings.get(&element.location)
+        {
+            return Some(
+                "its component writes it for this target itself, or it is a picture there",
+            );
         }
         // A slide's title goes to the title's place, not to a paragraph
         // (SPEC §11.3).
@@ -2644,7 +2674,7 @@ impl Collector<'_> {
         }
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
-            if crate::layout::draws_box(style, self.props) {
+            if crate::layout::paints_box(style, self.props) {
                 out.boxes.push(TextBox {
                     range: start..separator,
                     span: element.span,

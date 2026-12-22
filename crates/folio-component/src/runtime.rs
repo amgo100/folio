@@ -364,6 +364,12 @@ pub struct View {
     pub states: EcoVec<Name>,
     /// Its published values, by name.
     pub values: EcoVec<(Name, Value)>,
+    /// The state it shows, for an element whose drawing the core makes from
+    /// its state, as a package's is (SPEC §10.5); `None` for any other.
+    pub kept: Option<StateBlob>,
+    /// Why the last event could not be answered, for the presenter: a
+    /// package's function failed, and the element shows what it did before.
+    pub problem: Option<EcoString>,
 }
 
 impl View {
@@ -382,6 +388,7 @@ impl View {
                 .iter()
                 .map(|v| (v.name.clone(), v.default.clone()))
                 .collect(),
+            ..Self::default()
         }
     }
 

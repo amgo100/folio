@@ -9,6 +9,9 @@ use crate::{Frame, unit};
 pub enum Geometry {
     /// A rectangle between two opposite corners.
     Rect(Point, Point),
+    /// A rectangle between two opposite corners, its corners rounded by a
+    /// radius in units of `x`, half its shorter side at most.
+    RoundedRect(Point, Point, f64),
     /// A circle: its centre and its radius in units of `x`.
     Circle(Point, f64),
     /// An ellipse: its centre and its radii along `x` and `y`.
@@ -33,7 +36,11 @@ impl Geometry {
     /// Whether the outline is closed, so that it can be filled.
     pub fn is_closed(&self) -> bool {
         match self {
-            Self::Rect(..) | Self::Circle(..) | Self::Ellipse(..) | Self::Polygon(_) => true,
+            Self::Rect(..)
+            | Self::RoundedRect(..)
+            | Self::Circle(..)
+            | Self::Ellipse(..)
+            | Self::Polygon(_) => true,
             Self::Polyline(_) => false,
             Self::Path { closed, .. } => *closed,
         }
@@ -47,6 +54,15 @@ impl Geometry {
                 let (a, b) = (at(a), at(b));
                 let rect = kurbo::Rect::from_points(a, b);
                 kurbo::Shape::to_path(&rect, 0.1)
+            }
+            Self::RoundedRect(a, b, r) => {
+                let rect = kurbo::Rect::from_points(at(a), at(b));
+                let radius = (r * frame.unit_x)
+                    .min(rect.width().min(rect.height()) / 2.0)
+                    .max(0.0);
+                let mut path = crate::rounded_rect(rect.width(), rect.height(), [radius; 4]);
+                path.apply_affine(kurbo::Affine::translate(rect.origin().to_vec2()));
+                path
             }
             Self::Circle(c, r) => ellipse(at(c), r * frame.unit_x, r * frame.unit_x),
             Self::Ellipse(c, rx, ry) => ellipse(at(c), rx * frame.unit_x, ry * frame.unit_y),

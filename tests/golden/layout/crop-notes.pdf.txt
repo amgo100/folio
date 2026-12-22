@@ -1,11 +1,11 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
-page 1 419.53 × 595.28, 7 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..418.11
-    box (0.00, 0.00) 334.49 × 422.80 main.fol:1:2 baselines 19.83..418.11
+page 1 419.53 × 595.28, 6 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..376.96
+    box (0.00, 0.00) 334.49 × 380.31 main.fol:1:2 baselines 19.83..376.96
       box (0.00, 0.00) 334.49 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
         text (0.00, 19.83) SourceSerif4-Bold 16.00 w 118.66 14 glyph(s) "Cropped images"
-      box (0.00, 45.24) 334.49 × 338.32 main.fol:3:1 baselines 17.75..331.72
+      box (0.00, 45.24) 334.49 × 335.07 main.fol:3:1 baselines 17.75..331.72
         box (0.00, 0.00) 334.49 × 25.69 main.fol:3:1 baselines 17.75..17.75 keep penalty 10000
           text (0.00, 17.75) SourceSerif4-Bold 14.00 w 82.19 11 glyph(s) "Photographs"
         box (0.00, 32.69) 334.49 × 186.94 main.fol:5:1 baselines 86.87..180.34
@@ -17,33 +17,34 @@ page 1 419.53 × 595.28, 7 line(s)
           box (74.52, 96.72) 83.62 × 83.62 main.fol:8:2
             image (0.00, 0.00) 83.62 × 83.62 JPEG 1f4d42dec29fdebf main.fol:8:2
           text (158.14, 180.34) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-        box (0.00, 224.64) 334.49 × 113.68 main.fol:10:1 baselines 13.61..107.08
+        box (0.00, 224.64) 334.49 × 110.43 main.fol:10:1 baselines 13.61..107.08
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 334.49 67 glyph(s) "The whole photograph inside a square box, and stretched to fill one:"
           box (0.00, 23.46) 83.62 × 83.62 main.fol:11:2
             image (0.00, 0.00) 83.62 × 83.62 JPEG 1f4d42dec29fdebf main.fol:11:2
           text (83.62, 107.08) SourceSerif4-Regular 10.00 w 2.33 1 glyph(s) " "
           box (85.95, 23.46) 83.62 × 83.62 main.fol:12:2
             image (0.00, 0.00) 83.62 × 83.62 JPEG 1f4d42dec29fdebf main.fol:12:2
-      box (0.00, 400.36) 334.49 × 22.44 main.fol:14:1 baselines 17.75..17.75
-        box (0.00, 0.00) 334.49 × 22.44 main.fol:14:1 baselines 17.75..17.75 keep penalty 10000
-          text (0.00, 17.75) SourceSerif4-Bold 14.00 w 46.30 6 glyph(s) "Graphs"
-page 2 419.53 × 595.28, 0 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 122.88..447.65
-    box (0.00, 55.98) 334.49 × 96.36 main.fol:16:2 baselines 66.90..89.76
-      box (0.00, 0.00) 334.49 × 72.15 main.fol:16:10 baselines 66.90..66.90
-        box (33.45, 0.00) 267.59 × 66.90 main.fol:16:10
-          image (0.00, 0.00) 267.59 × 66.90 PNG 5ec2ff3884fea4d9 main.fol:16:10
-      box (0.00, 76.15) 334.49 × 20.21 main.fol:16:2 baselines 13.61..13.61
-        text (121.00, 13.61) SourceSerif4-Regular 10.00 w 92.48 21 glyph(s) "The start of the wave"
-    box (0.00, 162.34) 334.49 × 118.66 main.fol:18:2 baselines 89.20..112.06
-      box (0.00, 0.00) 334.49 × 94.45 main.fol:18:10 baselines 89.20..89.20
-        box (33.45, 0.00) 267.59 × 89.20 main.fol:18:10
-          image (0.00, 0.00) 267.59 × 89.20 JPEG 1f4d42dec29fdebf main.fol:18:10
-      box (0.00, 98.45) 334.49 × 20.21 main.fol:18:2 baselines 13.61..13.61
-        text (59.42, 13.61) SourceSerif4-Regular 10.00 w 215.64 46 glyph(s) "A band of the photograph, with rounded corners"
-    box (0.00, 291.00) 334.49 × 163.26 main.fol:20:2 baselines 133.80..156.66
-      box (0.00, 0.00) 334.49 × 139.05 main.fol:20:10 baselines 133.80..133.80
-        box (100.35, 0.00) 133.80 × 133.80 main.fol:20:10
-          image (0.00, 0.00) 133.80 × 133.80 SVG cf532f6a7df1d7bc main.fol:20:10
-      box (0.00, 143.05) 334.49 × 20.21 main.fol:20:2 baselines 13.61..13.61
-        text (91.22, 13.61) SourceSerif4-Regular 10.00 w 152.04 33 glyph(s) "The block on the ramp, cut square"
+page 2 419.53 × 595.28, 7 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 14.50..433.86
+    box (0.00, 0.00) 334.49 × 437.21 main.fol:1:2 baselines 14.50..433.86
+      box (0.00, 0.00) 334.49 × 437.21 main.fol:14:1 baselines 14.50..433.86
+        box (0.00, 0.00) 334.49 × 22.44 main.fol:14:1 baselines 14.50..14.50 keep penalty 10000
+          text (0.00, 14.50) SourceSerif4-Bold 14.00 w 46.30 6 glyph(s) "Graphs"
+        box (0.00, 32.44) 334.49 × 99.61 main.fol:16:2 baselines 70.15..93.01
+          box (0.00, 0.00) 334.49 × 75.40 main.fol:16:10 baselines 70.15..70.15
+            box (33.45, 3.25) 267.59 × 66.90 main.fol:16:10
+              image (0.00, 0.00) 267.59 × 66.90 PNG 5ec2ff3884fea4d9 main.fol:16:10
+          box (0.00, 79.40) 334.49 × 20.21 main.fol:16:2 baselines 13.61..13.61
+            text (121.00, 13.61) SourceSerif4-Regular 10.00 w 92.48 21 glyph(s) "The start of the wave"
+        box (0.00, 142.05) 334.49 × 121.91 main.fol:18:2 baselines 92.45..115.31
+          box (0.00, 0.00) 334.49 × 97.70 main.fol:18:10 baselines 92.45..92.45
+            box (33.45, 3.25) 267.59 × 89.20 main.fol:18:10
+              image (0.00, 0.00) 267.59 × 89.20 JPEG 1f4d42dec29fdebf main.fol:18:10
+          box (0.00, 101.70) 334.49 × 20.21 main.fol:18:2 baselines 13.61..13.61
+            text (59.42, 13.61) SourceSerif4-Regular 10.00 w 215.64 46 glyph(s) "A band of the photograph, with rounded corners"
+        box (0.00, 273.96) 334.49 × 163.26 main.fol:20:2 baselines 137.05..159.91
+          box (0.00, 0.00) 334.49 × 142.30 main.fol:20:10 baselines 137.05..137.05
+            box (100.35, 3.25) 133.80 × 133.80 main.fol:20:10
+              image (0.00, 0.00) 133.80 × 133.80 SVG cf532f6a7df1d7bc main.fol:20:10
+          box (0.00, 146.30) 334.49 × 16.96 main.fol:20:2 baselines 13.61..13.61
+            text (91.22, 13.61) SourceSerif4-Regular 10.00 w 152.04 33 glyph(s) "The block on the ramp, cut square"

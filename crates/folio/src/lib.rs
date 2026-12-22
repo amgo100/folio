@@ -62,14 +62,17 @@ pub mod loader;
 pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
+mod office_backdrops;
 mod office_shapes;
 pub mod outline;
+pub mod outputs;
 mod pipeline;
 pub mod portable;
 mod pptx;
 mod pptx_template;
 pub mod promote;
 pub mod query;
+pub mod regions;
 pub mod rename;
 pub mod served;
 pub mod span_map;
@@ -200,6 +203,7 @@ fn kept_compile(
                 sources,
                 files,
                 output: last.output,
+                packages: EcoVec::new(),
                 diagnostics: EcoVec::from([internal_error(
                     &panic,
                     kept_output.then_some("the last output this build was compiled to is kept"),
@@ -225,11 +229,28 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
     read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: None,
+        target,
+    };
+    let found = outputs::package_files(
+        world,
+        build,
+        &key,
+        built.output.is_some(),
+        &diagnostics,
+        runs_leak_check(world, true),
+    );
+    diagnostics.extend(found.diagnostics);
+    read.extend(found.reads);
+    let packages = found.files;
     let files = files(world, read);
     Compiled {
         sources: built.sources.clone(),
         files,
         output: built.output.clone(),
+        packages,
         diagnostics,
     }
 }
@@ -361,12 +382,22 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, false));
     strict_a11y(world, build, &mut diagnostics);
+    // A check computes the packages' files as the build would, to report
+    // their problems, but does not search them for leaks.
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: None,
+        target,
+    };
+    let found = outputs::package_files(world, build, &key, checked.writes, &diagnostics, false);
+    diagnostics.extend(found.diagnostics);
     Checked {
         sources: checked.sources.clone(),
         files: files(world, {
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
             read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
+            read.extend(found.reads);
             read
         }),
         writes: checked.writes,
@@ -650,6 +681,10 @@ pub struct Compiled {
     /// the document could not be styled, or the target writes no file or
     /// has no writer yet (DOCX and PPTX until M4 and M5, live until M7).
     pub output: Option<Bytes>,
+    /// The files packages write beside a PDF where its variant asks for
+    /// them (`outputs`, D-1645-1), in the order the variant names them:
+    /// none when the PDF is not written.
+    pub packages: EcoVec<outputs::PackageFile>,
     /// Every problem found, errors and warnings, in the order the queries
     /// that reported them first ran.
     pub diagnostics: EcoVec<Diagnostic>,
@@ -1428,10 +1463,27 @@ pub fn compile_versioned(
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
+        let key = BuildKey {
+            variant: variant.cloned(),
+            version: Some(version.clone()),
+            target,
+        };
+        let found = outputs::package_files(
+            world,
+            build,
+            &key,
+            built.output.is_some(),
+            &diagnostics,
+            runs_leak_check(world, true),
+        );
+        diagnostics.extend(found.diagnostics);
+        read.extend(found.reads);
+        let packages = found.files;
         Compiled {
             sources: built.sources.clone(),
             files: files(world, read),
             output: built.output.clone(),
+            packages,
             diagnostics,
         }
     };
@@ -1472,9 +1524,17 @@ pub fn check_versioned(
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, false));
         strict_a11y(world, build, &mut diagnostics);
+        let key = BuildKey {
+            variant: variant.cloned(),
+            version: Some(version.clone()),
+            target,
+        };
+        let found = outputs::package_files(world, build, &key, checked.writes, &diagnostics, false);
+        diagnostics.extend(found.diagnostics);
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));
+        read.extend(found.reads);
         Checked {
             sources: checked.sources.clone(),
             files: files(world, read),
@@ -1700,6 +1760,31 @@ pub fn text_versioned(
             version.cloned(),
         );
         folio_core::text::text(db, build).clone()
+    })
+}
+
+/// The faces, as indices into [`fonts`]' faces, that a build's page backdrops
+/// set their labels in (SPEC §7.1), which [`text_versioned`] does not hold.
+///
+/// # Errors
+///
+/// As [`text_versioned`].
+pub fn page_backdrop_faces(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<std::collections::BTreeSet<usize>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        folio_core::fonts::page_backdrop_faces(db, build)
     })
 }
 

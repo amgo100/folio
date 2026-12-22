@@ -25,18 +25,20 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{BlockBox, GridLayout, GridSnap, Place, Sides};
+use folio_core::layout::{AlignContent, BlockBox, GridLayout, GridSnap, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
-use folio_ooxml::docx::{Block, BuiltinStyle, Cell, ParagraphStyle, Row, RowMerge, Table};
+use folio_ooxml::docx::{
+    Block, BuiltinStyle, Cell, CellAlign, ParagraphStyle, Row, RowMerge, Table,
+};
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
 use super::Cx;
-use super::body::{Draft, Item};
+use super::body::{Draft, Hang, Item};
 use super::styles::{CellEdges, twips};
 
 /// What the tables of a document keep track of while it is written.
@@ -149,6 +151,16 @@ impl CellLook {
             },
             fill: boxed.background.as_ref().map(paint),
         }
+    }
+}
+
+/// Where Word sets the content of a cell or of a block written as one, for
+/// its `align-content`.
+fn cell_align(cx: &Cx<'_>, block: &TextBlock) -> Option<CellAlign> {
+    match AlignContent::of(&block.style, cx.props).unwrap_or_default() {
+        AlignContent::Start => None,
+        AlignContent::Center => Some(CellAlign::Center),
+        AlignContent::End => Some(CellAlign::Bottom),
     }
 }
 
@@ -265,13 +277,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         // its own look in its content.
         let look = match child {
             TextFlow::Block(cell) if matches!(cell.table, Some(TableRole::Cell(_))) => {
-                CellLook::of(&BlockBox::of(
-                    &cell.style,
-                    props,
-                    cell.span,
-                    Abs::zero(),
-                    Abs::zero(),
-                ))
+                CellLook::of(&BlockBox::for_office(&cell.style, props, cell.span))
             }
             _ => CellLook::default(),
         };
@@ -299,7 +305,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         })
         .map(|(l, _)| l.clone())
         .unwrap_or_default();
-    let grid_box = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let grid_box = BlockBox::for_office(&block.style, props, block.span);
     let grid_look = CellLook::of(&grid_box);
     // With `grid-snap: rows` on a page with a baseline grid, each row is
     // whole grid lines tall in Folio's layout (SPEC §7.3, §7.4): in Word,
@@ -356,7 +362,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     {
         *last += room;
     }
-    let widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
+    let mut widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
     let breakable = matches!(
         value(props, &block.style, "row-breakable"),
         Some(Value::Bool(true))
@@ -375,6 +381,19 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
     let (width, depth) = (cx.width, cx.depth);
+    // Trailers may hang past the last column of a table that fills its
+    // place and draws nothing at its end, which would move with it: the
+    // column grows by as much as they reach (D-1343-1).
+    let plain = |look: &CellLook| {
+        let sides = [look.top, look.right, look.bottom];
+        sides.iter().all(Option::is_none) && look.fill.is_none()
+    };
+    let hangs = cx.hanging() != Hang::Never
+        && (header_rows == 0 || header_rule.is_none())
+        && plain(&grid_look)
+        && cells
+            .iter()
+            .all(|(_, place, look)| place.column + place.colspan < columns || plain(look));
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
             header: r < header_rows,
@@ -451,6 +470,13 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 format.shading = Some(cell_look.fill);
                 direct.push("background");
             }
+            // Its content in a row taller than it (SPEC §7.4, D-1634-2).
+            if let TextFlow::Block(cell) = child {
+                format.align = cell_align(cx, cell);
+                if format.align.is_some() {
+                    direct.push("align-content");
+                }
+            }
             if place.row < r {
                 // A cell spanning from a row above: it continues there.
                 row.cells.push(CellDraft {
@@ -474,6 +500,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             // The blocks outside a cell give its paragraphs no spaces or
             // keeps.
             let around = cx.enter_cell(CellEdges::Dropped);
+            if hangs && c + span >= columns {
+                cx.hang = Hang::Cell(twips(cx.width));
+            }
             match child {
                 TextFlow::Block(cell) => {
                     let id = cx.id(cell.span, cell.location);
@@ -483,8 +512,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                     cx.block(cell);
                 }
                 TextFlow::Paragraph(p) => {
-                    let paragraph = &cx.collected.paragraphs[*p];
-                    cx.paragraph(paragraph);
+                    cx.text(*p);
                 }
             }
             cx.leave_cell(around);
@@ -510,6 +538,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let id = cx.id(block.span, block.location);
         cx.report_direct("header-rule", block, DirectReason::NoStyleEquivalent, id);
     }
+    if hangs {
+        widen_for_hung(cx, &mut widths, &mut rows_out, look.margins);
+    }
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
@@ -519,6 +550,30 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         end: cx.drafts.len(),
         keep_next,
     });
+}
+
+/// Makes the last column of a table as much wider as the trailers hung in
+/// its cells reach past it (D-1343-1), and its cells' right margins with
+/// it, so that nothing else in them moves. `common` is the table style's
+/// margins.
+fn widen_for_hung(cx: &Cx<'_>, widths: &mut [u32], rows: &mut [RowDraft], common: Margins) {
+    let over = rows
+        .iter()
+        .filter_map(|row| row.cells.last())
+        .flat_map(|cell| &cx.drafts[cell.content.clone()])
+        .filter_map(|draft| draft.format.overhang)
+        .max()
+        .unwrap_or(0);
+    if over == 0 {
+        return;
+    }
+    if let Some(last) = widths.last_mut() {
+        *last += over;
+    }
+    for cell in rows.iter_mut().filter_map(|row| row.cells.last_mut()) {
+        cell.width += over;
+        cell.format.margins.get_or_insert(common).right += over;
+    }
 }
 
 /// The height of each of a grid's `rows` with `grid-snap: rows`, in
@@ -638,7 +693,7 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
         .unwrap_or(1);
     let columns = given.max(asked).clamp(1, MAX_TRACKS);
     let (places, rows) = folio_core::layout::place(&specs, columns);
-    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, props, block.span);
     let inside = (cx.width - boxed.padding.left - boxed.padding.right).max(Abs::pt(1.0));
     let each = inside / columns as f64;
     let header_rows = match &block.table {
@@ -1065,7 +1120,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         items: vec![Item::Table(index)],
     });
     let props = cx.props;
-    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, props, block.span);
     let mut frame = CellLook::of(&boxed);
     // A backdrop of rectangles along the box's edges is the table's
     // borders ([`super::backdrop::edges`]), the padding the cell's margins
@@ -1102,28 +1157,16 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         frame.fill = None;
     }
     let mut head = match header {
-        Some(header) => CellLook::of(&BlockBox::of(
-            &header.style,
-            props,
-            header.span,
-            Abs::zero(),
-            Abs::zero(),
-        )),
+        Some(header) => CellLook::of(&BlockBox::for_office(&header.style, props, header.span)),
         None => CellLook::default(),
     };
     // A rounded header's background and border are shapes behind it too,
     // its border's width a margin of its cell.
     if behind
         && let Some(header) = header
-        && super::rounded::rounds(&BlockBox::of(
-            &header.style,
-            props,
-            header.span,
-            Abs::zero(),
-            Abs::zero(),
-        ))
+        && super::rounded::rounds(&BlockBox::for_office(&header.style, props, header.span))
     {
-        let header = BlockBox::of(&header.style, props, header.span, Abs::zero(), Abs::zero());
+        let header = BlockBox::for_office(&header.style, props, header.span);
         let thick = |side: &Option<Stroke>| side.as_ref().map_or(0, |s| twips(s.thickness));
         head.margins.top += thick(&header.border.top);
         head.margins.left += thick(&header.border.left);
@@ -1211,6 +1254,19 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             Some(rules) => rules.breakable || cx.space_breakable(block),
             None => cx.space_breakable(block),
         });
+    // A box taller than its content, which its `align-content` places
+    // (SPEC §7.2, D-1634-2): the body's row as tall, below its header.
+    let align = cell_align(cx, block);
+    let body_height = align.and(cx.aligned_box(block)).map(|(laid, _)| {
+        let header = header
+            .and_then(|_| super::rounded::part_box(laid, block.location))
+            .map_or(Abs::zero(), |(at, header, _)| at.y + header.size.height);
+        twips(laid.size.height - header)
+    });
+    if body_height.is_some() {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("align-content", block, DirectReason::NoStyleEquivalent, id);
+    }
     // A header that `width` makes narrower than its element is a tab: its
     // row is cut to its width once layout has set it ([`fit_tabs`]).
     if let Some(header) = header
@@ -1236,7 +1292,10 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             },
         )],
     };
-    for (first, format) in parts {
+    for (first, mut format) in parts {
+        if !first && body_height.is_some() {
+            format.align = align;
+        }
         let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
@@ -1259,10 +1318,13 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             _ => {
                 super::templates::body(cx, block);
                 // What content laid over a space leaves of it.
-                if boxed.overlay {
+                if boxed.overlay && (body_height.is_none() || boxed.rules.is_some()) {
                     cx.sized(block, start, true);
                 }
             }
+        }
+        if !first && body_height.is_some() {
+            cx.drop_edges(start, true, true);
         }
         cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);
@@ -1292,7 +1354,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             header: false,
             cant_split: first || !breakable,
             keep_next: false,
-            min_height: None,
+            min_height: body_height.filter(|_| !first),
             cells: vec![CellDraft {
                 low: false,
                 span: 1,

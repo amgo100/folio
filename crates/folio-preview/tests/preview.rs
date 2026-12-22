@@ -2854,6 +2854,41 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
 }
 
 #[test]
+fn a_presentation_runs_an_element_of_a_package() {
+    // `tests/corpus/timers`: a click on a score of the example package
+    // adds a point, which the package counts and draws.
+    let presenter = present_corpus("timers");
+    let mut ws = present_socket(&presenter);
+    let send = |ws: &mut WebSocket<TcpStream>, text: &str| ws.send(Message::text(text)).unwrap();
+    send(&mut ws, r#"{"type":"go","slide":2,"step":1,"seq":1}"#);
+    let (first, _) = views_until(&mut ws, |v| v["slide"] == 2);
+    // The slide's first element is the first score.
+    let element = &first["elements"][0];
+    assert_eq!(element["states"], serde_json::json!(["counting"]));
+    let rect: Vec<f64> = element["rect"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let (x, y) = (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0);
+    for _ in 0..3 {
+        for kind in ["down", "up", "click"] {
+            send(
+                &mut ws,
+                &format!(r#"{{"type":"input","pointer":"{kind}","at":[{x},{y}]}}"#),
+            );
+        }
+    }
+    let (won, _) = views_until(&mut ws, |v| {
+        v["elements"][0]["states"] == serde_json::json!(["won"])
+    });
+    assert_eq!(won["page"], true, "its drawing is painted");
+    assert_eq!(won["elements"][0]["problem"], Value::Null);
+    presenter.stop();
+}
+
+#[test]
 fn a_presentation_clips_a_live_region_that_outgrows_its_box_and_warns() {
     // A region that only an angle of 47°, which the overflow check does
     // not render, makes far taller than its box.

@@ -12,6 +12,7 @@
 //! entry = "lib.fol"            # default
 //! style = "house.fsty"         # optional
 //! formatting = "local"         # default; or "strict"
+//! uses = ["exam"]              # optional; components it builds on
 //!
 //! [properties.accent-bar]
 //! type = "color"
@@ -43,8 +44,21 @@
 //! type = "int"
 //! function = "count-words"
 //!
+//! [dynamic.score]              # see `package_dynamic`
+//! states = ["counting"]
+//! init = "init"
+//! on = "on"
+//! draw = "draw"
+//!
+//! [backdrops.margin-marks]          # see `package_backdrops`
+//! function = "margin-marks"
+//!
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
+//!
+//! [outputs.marking]            # see `package_outputs`
+//! function = "marking-file"
+//! extension = "marking.json"
 //!
 //! [mappings.callout]           # see `package_mappings`
 //! targets = ["pptx"]
@@ -56,11 +70,13 @@
 //! ```
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, Color, Effect, Em, PropertyType, Ratio, SUPPORTED_INTERFACES, Scalar};
+use folio_component::{
+    Abs, Color, Effect, Em, PropertyType, QualifiedName, Ratio, SUPPORTED_INTERFACES, Scalar,
+};
 use folio_syntax::FileId;
 
 use super::de::{Cx, Invalid, Table, list};
-use super::values::{Edition, Lang, parse_component_name, parse_name};
+use super::values::{Edition, Lang, parse_component_name, parse_name, parse_qualified_name};
 use super::{ComponentName, FormattingMode, Name, ProjectError, ProjectPath, Spanned};
 
 /// The file name of a package's manifest, in the package's directory.
@@ -93,6 +109,10 @@ pub struct PackageManifest {
     /// `package.formatting`: whether the package relies on local overrides
     /// (SPEC §5.5).
     pub formatting: Spanned<FormattingMode>,
+    /// `package.uses`: the components it builds on, whose elements its
+    /// lints and counters may name, qualified (`exam.part`; D-1338-1). The
+    /// project declares them too.
+    pub uses: Vec<Spanned<ComponentName>>,
     /// `[properties.<name>]`, in the order written.
     pub properties: Vec<PackageProperty>,
     /// `[words.<key>]`, in the order written.
@@ -120,9 +140,18 @@ pub struct PackageManifest {
     /// `[computed.<element>.<field>]`: the fields it computes for its
     /// elements' instances (SPEC §3.2, #1562).
     pub computed: Vec<super::PackageComputed>,
+    /// `[dynamic.<element>]`: its elements that change in a live
+    /// presentation (SPEC §10.5, D-1641-1).
+    pub dynamic: Vec<super::PackageDynamic>,
+    /// `[backdrops.<name>]`: the functions page masters call in `backdrop`
+    /// (D-1637-3).
+    pub backdrops: Vec<super::PackageBackdrop>,
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
+    /// `[outputs.<name>]`: the files it writes beside a build's PDF where
+    /// a variant asks for them (D-1645-1).
+    pub outputs: Vec<super::PackageOutput>,
     /// `[mappings.<element>]`: the Office targets it maps its elements to
     /// itself and what they fall back to elsewhere.
     pub mappings: Vec<super::PackageMapping>,
@@ -161,9 +190,10 @@ pub struct PackageWords {
 pub struct PackageLint {
     /// Its name: the code is the package's namespace, a dot, and the name.
     pub name: Spanned<Name>,
-    /// `element`: the package's elements whose instances it checks, one
-    /// name or a list of them (D-1588-2).
-    pub elements: Vec<Spanned<Name>>,
+    /// `element`: the elements whose instances it checks, one name or a
+    /// list of them (D-1588-2): the package's own, unqualified, or those of
+    /// a component it uses, qualified (`exam.part`; D-1338-1).
+    pub elements: Vec<Spanned<QualifiedName>>,
     /// `reads`: the fields it reads; every field when `None`.
     pub reads: Option<Vec<Spanned<Name>>>,
     /// `function`: the function of the package's entry file that it calls
@@ -207,8 +237,11 @@ impl PackageManifest {
                 "insert",
                 "templates",
                 "computed",
+                "dynamic",
+                "backdrops",
                 "furniture",
                 "mappings",
+                "outputs",
                 "studio",
             ],
         );
@@ -276,6 +309,16 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
             .map(|table| super::package_computed::read_computed(&mut cx, &table))
             .unwrap_or_default();
+        let dynamic = root
+            .get("dynamic")
+            .and_then(|v| v.table(&mut cx, "`[dynamic]`".into()))
+            .map(|table| super::package_dynamic::read_dynamic(&mut cx, &table))
+            .unwrap_or_default();
+        let backdrops = root
+            .get("backdrops")
+            .and_then(|v| v.table(&mut cx, "`[backdrops]`".into()))
+            .map(|table| super::package_backdrops::read_backdrops(&mut cx, &table))
+            .unwrap_or_default();
         let furniture = root
             .get("furniture")
             .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
@@ -285,6 +328,11 @@ impl PackageManifest {
             .get("mappings")
             .and_then(|v| v.table(&mut cx, "`[mappings]`".into()))
             .map(|table| super::package_mappings::read_mappings(&mut cx, &table))
+            .unwrap_or_default();
+        let outputs = root
+            .get("outputs")
+            .and_then(|v| v.table(&mut cx, "`[outputs]`".into()))
+            .map(|table| super::package_outputs::read_outputs(&mut cx, &table))
             .unwrap_or_default();
         let studio = root
             .get("studio")
@@ -303,8 +351,11 @@ impl PackageManifest {
             manifest.insert = insert;
             manifest.templates = templates;
             manifest.computed = computed;
+            manifest.dynamic = dynamic;
+            manifest.backdrops = backdrops;
             manifest.furniture = furniture;
             manifest.mappings = mappings;
+            manifest.outputs = outputs;
             manifest.studio = studio;
             manifest
         });
@@ -323,6 +374,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             "entry",
             "style",
             "formatting",
+            "uses",
         ],
     );
     let name = table
@@ -360,6 +412,10 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         }),
         None => Some(Spanned::detached(FormattingMode::Local)),
     };
+    let uses = table
+        .get("uses")
+        .map(|v| v.parse_list(cx, parse_component_name))
+        .unwrap_or_default();
     Some(PackageManifest {
         name: name?,
         version: version?,
@@ -371,6 +427,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             None => None,
         },
         formatting: formatting?,
+        uses,
         properties: Vec::new(),
         words: Vec::new(),
         lints: Vec::new(),
@@ -382,8 +439,11 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         insert: Vec::new(),
         templates: Vec::new(),
         computed: Vec::new(),
+        dynamic: Vec::new(),
+        backdrops: Vec::new(),
         furniture: Vec::new(),
         mappings: Vec::new(),
+        outputs: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })
 }
@@ -703,8 +763,8 @@ fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
         // One element, or several that the same check applies to
         // (D-1588-2).
         let elements = entry.require(cx, "element").map(|v| match v.is_array() {
-            true => v.parse_list(cx, parse_name),
-            false => v.parse(cx, parse_name).into_iter().collect(),
+            true => v.parse_list(cx, parse_qualified_name),
+            false => v.parse(cx, parse_qualified_name).into_iter().collect(),
         });
         let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
         let function = entry

@@ -449,6 +449,8 @@ pub struct Queried {
     /// For each match, how many matches the document tree holds it in: 0
     /// for a question, 1 for its part (`folio::contributions`).
     pub(crate) depths: Vec<usize>,
+    /// For each match, its instance (`folio::outputs`).
+    pub(crate) instances: Vec<Location2>,
 }
 
 impl Queried {
@@ -463,7 +465,13 @@ impl Queried {
 /// gave them. Fails as the stage functions fail ([`Failed`]): when an
 /// edit cancels it, or, in a long-lived world, when a query panics.
 pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Failed> {
-    crate::stage(world, || {
+    crate::stage(world, || run_in(world, build, query))
+}
+
+/// [`run`], letting cancellation and panics unwind: for a caller that is
+/// a stage itself.
+pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried {
+    {
         let db = world.db();
         let key = folio_core::db::Build::versioned(
             db,
@@ -521,6 +529,7 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
                 columns,
                 out: Vec::new(),
                 depths: Vec::new(),
+                instances: Vec::new(),
                 within: 0,
                 too_large: Default::default(),
                 budget: std::cell::Cell::new(MAX_JSON_ITEMS),
@@ -533,11 +542,18 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             let root = Child::Element(drawn.as_deref().unwrap_or(&full.root));
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
-            Some((walk.out, walk.depths, walk.too_large.into_inner()))
+            Some((
+                walk.out,
+                walk.depths,
+                walk.instances,
+                walk.too_large.into_inner(),
+            ))
         });
         let mut depths = Vec::new();
-        let matches = matches.map(|(matches, found, too_large)| {
+        let mut instances = Vec::new();
+        let matches = matches.map(|(matches, found, located, too_large)| {
             depths = found;
+            instances = located;
             for (span, key) in too_large {
                 diagnostics.push(Diagnostic::warning(
                     span,
@@ -553,8 +569,9 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             matches,
             diagnostics,
             depths,
+            instances,
         }
-    })
+    }
 }
 
 /// A node of the tree a selector sees: an element, or a part (a content
@@ -667,6 +684,8 @@ struct Walk<'a> {
     out: Vec<Match>,
     /// How many matches the tree holds each of `out` in.
     depths: Vec<usize>,
+    /// The instance of each of `out`.
+    instances: Vec<Location2>,
     /// How many matches hold the node visited.
     within: usize,
     /// The elements one of whose fields was too large to write, with the
@@ -733,6 +752,7 @@ impl Walk<'_> {
                 );
                 self.out.push(self.matched(shown, &computed));
                 self.depths.push(self.within);
+                self.instances.push(element.location);
                 matched = true;
             }
         }

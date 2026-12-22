@@ -195,3 +195,35 @@ pub(crate) fn without_file_ids(text: &str) -> String {
     out.push_str(rest);
     out
 }
+
+/// The exam's furniture belongs on paper: on a slide's page, in a deck,
+/// neither *Turn over* nor a continuation note prints (#1638).
+#[test]
+fn the_exam_s_furniture_prints_nothing_on_slides() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        lang = \"en\"\nstyles = [\"main.fsty\"]\n\n[components]\nexam = {}\n\n\
+        [variants.deck]\ntargets = [\"pdf\"]\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#slide[One.]\n\n#slide[Two.]\n\n#slide[Three.]\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "page footer { content: \"Foot\" turn-over() continuation-note(); }\n",
+        )
+        .unwrap();
+    let variant = folio::Name::new("deck");
+    let compiled = folio::compile(&world, Target::Pdf, variant.as_ref()).unwrap();
+    let pages = folio_pdf::extract_text(compiled.output.as_ref().unwrap())
+        .unwrap()
+        .pages;
+    assert_eq!(pages.len(), 3);
+    for page in &pages {
+        assert!(page.contains("Foot"), "{page}");
+        assert!(!page.contains("Turn over"), "{page}");
+    }
+}
