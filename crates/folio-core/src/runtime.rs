@@ -30,9 +30,11 @@ use crate::model::document;
 use crate::project::FormattingMode;
 
 mod animate;
+mod scenes;
 mod sites;
 
 pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
+pub use self::scenes::{Scene, SceneDrawing, Schedule, drawn, scene, schedule};
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
 
 /// The code of the checks' diagnostics.

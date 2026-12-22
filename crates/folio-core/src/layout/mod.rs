@@ -118,7 +118,7 @@ pub use self::master::{
     PageMaster, Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
-pub(crate) use self::math::{ChangedLabel, redraw};
+pub(crate) use self::math::{ChangedLabel, redraw, resolve_again};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,

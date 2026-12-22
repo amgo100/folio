@@ -734,6 +734,7 @@ fn frame_of(shape: &Shape) -> Frame {
         | Shape::Picture { frame, .. }
         | Shape::Table { frame, .. }
         | Shape::Drawing { frame, .. }
+        | Shape::Lone { frame, .. }
         | Shape::Group { frame, .. } => *frame,
     }
 }

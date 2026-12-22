@@ -30,6 +30,7 @@ pub mod effects;
 pub mod flipbook;
 pub mod motion;
 pub mod plan;
+pub mod timeline;
 pub mod transition;
 
 pub use crate::pptx::Frame;
@@ -510,6 +511,15 @@ pub enum Shape {
         /// The drawing.
         drawing: Box<crate::shapes::Drawing>,
     },
+    /// A shape of a drawing on its own, in no group, so that PowerPoint
+    /// plays effects on its line (SPEC §10.5): its geometry in the slide's
+    /// coordinates.
+    Lone {
+        /// Its box.
+        frame: Frame,
+        /// The shape. Heads and tails on its line are left out.
+        shape: Box<crate::shapes::Shape>,
+    },
     /// Shapes grouped as one, as an element shown with a template of a
     /// header and a body exports (SPEC §5.3): its panels back to front,
     /// then the lines of their borders.
@@ -678,6 +688,9 @@ pub struct DeckSlide {
     /// The flipbooks of its continuous animations' sampled frames (SPEC
     /// §10.3), which play in its build sequence after its motions.
     pub flipbooks: Vec<flipbook::Flipbook>,
+    /// The timelines of its dynamic elements (SPEC §10.5), which play in its build
+    /// sequence after its flipbooks.
+    pub timelines: Vec<timeline::Timeline>,
     /// How long it stays before PowerPoint moves on to the next slide by
     /// itself, in milliseconds (`advTm`), or `None` for a click: a split
     /// slide of a flipbook's frame (SPEC §10.3).
@@ -704,6 +717,7 @@ impl DeckSlide {
             transition: None,
             motions: Vec::new(),
             flipbooks: Vec::new(),
+            timelines: Vec::new(),
             advance: None,
         }
     }
@@ -745,6 +759,7 @@ impl DeckSlide {
                     }
                 }
                 Shape::Drawing { drawing, .. } => drawing.provenances_mut(f),
+                Shape::Lone { shape, .. } => shape.provenances_mut(f),
                 Shape::Math {
                     body: text,
                     fallback,
@@ -2660,7 +2675,11 @@ impl Deck {
         w.empty("a:masterClrMapping", &[]);
         w.end("p:clrMapOvr");
         transition::write(&mut w, slide.transition.as_ref(), slide.advance);
-        let animated_by = (&slide.motions[..], &slide.flipbooks[..]);
+        let animated_by = (
+            &slide.motions[..],
+            &slide.flipbooks[..],
+            &slide.timelines[..],
+        );
         effects::write_timing(&mut w, &slide.animation, animated_by, &|target| {
             animated
                 .iter()
@@ -2898,6 +2917,14 @@ impl Deck {
                     };
                     crate::shapes::write_slide_group(w, drawing, placed, id, &mut host, fallback);
                 });
+            }
+            Shape::Lone { shape, .. } => {
+                let mut host = DeckHost {
+                    language: &self.language,
+                    ids: std::slice::from_ref(&id).iter(),
+                    log: &mut cx.log,
+                };
+                crate::shapes::write_slide_shape(w, shape, &mut host);
             }
             Shape::Math {
                 frame,

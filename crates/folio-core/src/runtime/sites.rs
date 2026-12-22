@@ -92,7 +92,7 @@ pub struct Site {
     /// What a component draws of it, itself or an element its fallback
     /// made: each as written in the document, with what its generator was
     /// given, which a view draws again.
-    drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
+    pub(super) drawings: EcoVec<(Element, crate::style::GeneratedDrawing)>,
 }
 
 /// The dynamic elements that a build's variant shows on its slides, in
@@ -461,17 +461,12 @@ pub fn paint(
     let stepped = build.base(db).with_step(db, step.max(1));
     let mut out: Option<Fragment> = None;
     // The states, by the stylesheet's state rules.
-    let states: Vec<&str> = view.states.iter().map(|s| s.as_str()).collect();
-    let matched = crate::style::state_styles(db, build)
-        .as_ref()
-        .and_then(|s| s.element(location));
-    let style = matched
-        .map(|matched| matched.active(&states))
-        .filter(|active| !active.is_empty())
-        .and_then(|active| crate::style::state_style(db, stepped, location, active).as_ref());
+    let styled = state_style_of(db, build, step, site, view);
+    let style = styled.map(|(_, style)| style);
     // What generators drew of it, drawn again for the view.
     for (written, generated) in &site.drawings {
-        if let Some(items) = drawn_for(db, stepped, written, generated, view, style)
+        if let Some(again) = drawn_for(db, stepped, written, generated, view, style, false)
+            && let items = again.items()
             && let Some(drawn) = super::animate::replace(
                 out.as_ref().unwrap_or(fragment),
                 generated.location,
@@ -481,7 +476,7 @@ pub fn paint(
             out = Some(drawn);
         }
     }
-    if let (Some(matched), Some(style)) = (matched, style) {
+    if let Some((matched, style)) = styled {
         let base = out.as_ref().unwrap_or(fragment);
         let repainted = crate::style::repaint(base, matched, Some(style));
         if repainted.fragment != *base {
@@ -510,6 +505,58 @@ pub fn paint(
     out
 }
 
+/// The state rules that match a dynamic element and what they make of it in
+/// a view's states, at a step of its slide; `None` where no rule holds.
+pub(super) fn state_style_of<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    step: u32,
+    site: &Site,
+    view: &View,
+) -> Option<(
+    &'db crate::style::ElementStates,
+    &'db crate::style::StateStyle,
+)> {
+    let location = site.element.location;
+    let stepped = build.base(db).with_step(db, step.max(1));
+    let states: Vec<&str> = view.states.iter().map(|s| s.as_str()).collect();
+    let matched = crate::style::state_styles(db, build)
+        .as_ref()?
+        .element(location)?;
+    let active = matched.active(&states);
+    if active.is_empty() {
+        return None;
+    }
+    let style = crate::style::state_style(db, stepped, location, active).as_ref()?;
+    Some((matched, style))
+}
+
+/// A dynamic element's drawing, drawn for a view ([`drawn_for`]).
+pub(super) struct DrawnAgain {
+    /// The drawing, with the paragraphs of its labels those of the build
+    /// it was drawn in.
+    pub drawing: crate::layout::resolved::ResolvedDrawing,
+    /// Where its origin stands from that of the drawing as laid out.
+    pub shift: Point,
+    /// The text of each label that differs from the text laid out, by its
+    /// paragraph.
+    pub texts: HashMap<usize, EcoString>,
+}
+
+impl DrawnAgain {
+    /// What it draws, from the origin of the drawing as laid out.
+    fn items(self) -> EcoVec<(Point, FragmentItem)> {
+        let up = Point::new(Abs::zero(), self.drawing.size.height);
+        crate::layout::drawing_items(&self.drawing)
+            .into_iter()
+            .map(|(at, item)| {
+                let at = at + self.shift;
+                (Point::new(at.x - up.x, at.y - up.y), item)
+            })
+            .collect()
+    }
+}
+
 /// The font a run is set in.
 fn run_font(
     db: &dyn Db,
@@ -529,15 +576,18 @@ fn run_font(
 /// alone ([`label_text`]) with its text then, in the font, size and paint
 /// of the text layout set. `None` where
 /// the build's layout has no such drawing, or the generator draws other
-/// primitives than those laid out: it is then left as laid out.
-fn drawn_for(
+/// primitives than those laid out: it is then left as laid out. `kept`
+/// says to memoise what the generator draws, for a view that a build
+/// always shows, not one that a clock passes once.
+pub(super) fn drawn_for(
     db: &dyn Db,
     build: Build<'_>,
     written: &Element,
     generated: &crate::style::GeneratedDrawing,
     view: &View,
     style: Option<&crate::style::StateStyle>,
-) -> Option<EcoVec<(Point, FragmentItem)>> {
+    kept: bool,
+) -> Option<DrawnAgain> {
     let project = build.project(db);
     let collected = crate::text::collect_text(db, build).as_ref()?;
     let drawing = collected
@@ -550,15 +600,24 @@ fn drawn_for(
         .as_ref()?
         .maths
         .drawing(generated.location)?;
-    let body = crate::eval::drawing_at_once(
-        db,
-        project,
-        generated.file.clone(),
-        Some((build.variant(db).clone(), build.version(db).clone())),
-        written,
-        &generated.inputs,
-        Some(view),
-    )?;
+    let mode = Some((build.variant(db).clone(), build.version(db).clone()));
+    let body = match kept {
+        true => {
+            let (file, inputs) = (generated.file.clone(), generated.inputs.clone());
+            let key = crate::eval::DrawKey::new(db, project, file, written.clone(), inputs, mode);
+            let view = (view.states.clone(), view.values.clone(), view.kept.clone());
+            crate::eval::state_drawing(db, key, view).clone()?
+        }
+        false => crate::eval::drawing_at_once(
+            db,
+            project,
+            generated.file.clone(),
+            mode,
+            written,
+            &generated.inputs,
+            Some(view),
+        )?,
+    };
     let mut now: HashMap<Location, &Element> = HashMap::new();
     for element in crate::style::content_elements(&body) {
         collect(element, None, &HashMap::new(), &mut |element, _| {
@@ -576,6 +635,7 @@ fn drawn_for(
     let styled = crate::pipeline::step_styled(db, build)?;
     let props = &styled.properties;
     let mut labels = HashMap::new();
+    let mut texts = HashMap::new();
     for item in &drawing.items {
         let Some(label) = &item.label else {
             continue;
@@ -602,9 +662,10 @@ fn drawn_for(
             && let Some(changed) = relabelled(set, &paragraph.text, &text, &shape)
         {
             labels.insert(label.paragraph, changed);
+            texts.insert(label.paragraph, text);
         }
     }
-    Some(crate::layout::redraw(
+    let (drawing, shift) = crate::layout::resolve_again(
         drawing,
         resolved,
         &mut |item| {
@@ -621,7 +682,12 @@ fn drawn_for(
             }
         },
         &labels,
-    ))
+    );
+    Some(DrawnAgain {
+        drawing,
+        shift,
+        texts,
+    })
 }
 
 /// The text of a label that is text alone: what it writes and the numbers

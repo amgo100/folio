@@ -18,7 +18,7 @@
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, AxisTitleForm, BODY, Geometry, GraphicCx, GraphicItem, Instance, LabelPiece, LabelText,
-    Location, Name, Part, Primitive, QualifiedName, Scalar, Size, Value as Plain, View,
+    Location, Name, Part, Primitive, QualifiedName, Scalar, Size, StateBlob, Value as Plain, View,
 };
 use folio_syntax::Span;
 use folio_text::{Paragraph, Segment, SegmentKind};
@@ -176,6 +176,35 @@ pub(crate) fn drawing_at_once(
         Ok(Some((body, _))) => Some(locate(body, element.location, element.origin)),
         _ => None,
     }
+}
+
+/// What a view shows, as [`state_drawing`] keys on it: its states and its
+/// published values, with the state a package's function draws.
+pub(crate) type ViewKey = (EcoVec<Name>, EcoVec<(Name, Plain)>, Option<StateBlob>);
+
+/// What a generator draws of a dynamic element in a view (SPEC §10.5),
+/// memoised: a PowerPoint file shows the few states of the element's
+/// schedule, which an edit elsewhere does not change.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn state_drawing<'db>(
+    db: &'db dyn Db,
+    key: DrawKey<'db>,
+    view: ViewKey,
+) -> Option<Content> {
+    let (states, values, kept) = view;
+    let mut view = View::new();
+    view.kept = kept;
+    view.states = states;
+    view.values = values;
+    drawing_at_once(
+        db,
+        key.project(db),
+        key.file(db).clone(),
+        key.mode(db).clone(),
+        key.instance(db),
+        key.inputs(db),
+        Some(&view),
+    )
 }
 
 /// The field the core gives a primitive of a generated group that is drawn

@@ -43,6 +43,7 @@ pub mod diag;
 mod docx;
 pub mod docx_outline;
 pub mod drag;
+mod dynamic;
 pub mod edit;
 pub mod editable;
 pub mod explain;
@@ -2088,6 +2089,7 @@ impl ExportReport {
             sum.splits += c.splits.len() as u32;
             sum.motions += c.motions;
             sum.flipbooks += c.flipbooks;
+            sum.timed += c.timed;
             sum.frame_slides += c.frame_slides;
             sum.samples += c.samples;
             sum.transitions += u32::from(c.transition.is_some());
@@ -2123,6 +2125,8 @@ pub struct CoverageSummary {
     pub motions: u32,
     /// The flipbooks played on one slide.
     pub flipbooks: u32,
+    /// The dynamic elements played on one slide.
+    pub timed: u32,
     /// The slides of flipbooks' frames.
     pub frame_slides: u32,
     /// The slides of live regions' samples.

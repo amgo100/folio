@@ -758,7 +758,7 @@ pub(super) fn picture<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
 
 /// Writes the footnotes anchored in the paragraphs of a block, which a
 /// picture of the block leaves out.
-fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
+pub(super) fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     for child in &block.children {
         match child {
             TextFlow::Paragraph(index) => {

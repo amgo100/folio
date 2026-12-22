@@ -84,50 +84,7 @@ pub(crate) fn drawing(
                 },
             ));
         }
-        let mut made = primitive(item, &at, names);
-        // Its label, a text box after it, or the shape's own text.
-        for label in resolved
-            .labels
-            .iter()
-            .filter(|l| l.item == index && !item.hidden)
-        {
-            let box_at = at(label.origin);
-            let label_name = format!("{} label", shape_name(item));
-            let provenance = (names.id)(item.provenance.span, item.provenance.location);
-            let made_label = match (names.label)(label) {
-                Some(pieces) => {
-                    let label = shapes::Label {
-                        name: label_name,
-                        at: box_at,
-                        width: emu(label.size.width),
-                        height: emu(label.size.height),
-                        pieces,
-                        provenance,
-                    };
-                    // A label in the middle of its rectangle, circle or
-                    // ellipse is the shape's own text, so a disc's number
-                    // is edited inside the disc (#1644): where the shape is
-                    // all the primitive draws, so that no hatching or
-                    // symbol after it covers the text.
-                    match made.as_mut_slice() {
-                        [Item::Shape(shape)]
-                            if shape.text.is_none()
-                                && !label.has_math()
-                                && centred_in(&label, &shape.geometry) =>
-                        {
-                            shape.text = Some(Box::new(label));
-                            continue;
-                        }
-                        _ => Item::Label(label),
-                    }
-                }
-                None => Item::Unsupported {
-                    reason: "a label holding an image".into(),
-                    provenance,
-                },
-            };
-            made.push(made_label);
-        }
+        let made = item_shapes(resolved, index, &at, names);
         match stack.last_mut() {
             Some((_, group)) => group.items.extend(made),
             None => top.extend(made),
@@ -144,6 +101,62 @@ pub(crate) fn drawing(
         items: top,
         provenance,
     }
+}
+
+/// The shapes and labels of the primitive at `index`, back to front, with
+/// `at` where its points lie; none for a hidden one.
+pub(crate) fn item_shapes(
+    resolved: &ResolvedDrawing,
+    index: usize,
+    at: &dyn Fn(Point) -> shapes::Pt,
+    names: &mut Names<'_>,
+) -> Vec<Item> {
+    let Some(item) = resolved.items.get(index).filter(|item| !item.hidden) else {
+        return Vec::new();
+    };
+    let mut made = primitive(item, at, names);
+    // Its label, a text box after it, or the shape's own text.
+    for label in resolved.labels.iter().filter(|l| l.item == index) {
+        let box_at = at(label.origin);
+        let label_name = format!("{} label", shape_name(item));
+        let provenance = (names.id)(item.provenance.span, item.provenance.location);
+        let made_label = match (names.label)(label) {
+            Some(pieces) => {
+                let label = shapes::Label {
+                    name: label_name,
+                    at: box_at,
+                    width: emu(label.size.width),
+                    height: emu(label.size.height),
+                    pieces,
+                    wraps: false,
+                    centred: false,
+                    provenance,
+                };
+                // A label in the middle of its rectangle, circle or
+                // ellipse is the shape's own text, so a disc's number
+                // is edited inside the disc (#1644): where the shape is
+                // all the primitive draws, so that no hatching or
+                // symbol after it covers the text.
+                match made.as_mut_slice() {
+                    [Item::Shape(shape)]
+                        if shape.text.is_none()
+                            && !label.has_math()
+                            && centred_in(&label, &shape.geometry) =>
+                    {
+                        shape.text = Some(Box::new(label));
+                        continue;
+                    }
+                    _ => Item::Label(label),
+                }
+            }
+            None => Item::Unsupported {
+                reason: "a label holding an image".into(),
+                provenance,
+            },
+        };
+        made.push(made_label);
+    }
+    made
 }
 
 /// Whether a label's box lies inside a preset's box with its middle at
@@ -164,7 +177,7 @@ fn centred_in(label: &shapes::Label, geometry: &Geometry) -> bool {
 
 /// A primitive's name in the selection pane: its element and classes
 /// (`arrow.force`).
-fn shape_name(item: &ResolvedItem) -> String {
+pub(crate) fn shape_name(item: &ResolvedItem) -> String {
     let mut name = item.provenance.element.name.to_string();
     for class in &item.provenance.classes {
         name.push('.');
@@ -408,7 +421,7 @@ pub(crate) fn rgba(paint: &Paint) -> Rgba {
 }
 
 /// EMU of a length, rounded.
-fn emu(length: Abs) -> i64 {
+pub(crate) fn emu(length: Abs) -> i64 {
     (length.to_pt() * EMU_PER_PT as f64).round() as i64
 }
 

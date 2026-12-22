@@ -234,6 +234,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
+        shaped: folio_core::runtime::drawn(db, build),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
@@ -651,6 +652,9 @@ struct Cx<'a> {
     /// The decorated blocks whose frames are placed from Folio's pages,
     /// for the export report (D-1241-1).
     from_pages: Vec<(String, ProvenanceId)>,
+    /// The elements whose states follow a clock, such as a timer, written
+    /// as they start ([`crate::dynamic`]).
+    shaped: HashSet<Location>,
 }
 
 impl Cx<'_> {
