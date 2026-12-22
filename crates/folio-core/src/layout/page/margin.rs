@@ -209,7 +209,7 @@ pub(super) fn place(
         // Notes keep their order: after one moves on, the rest follow it.
         if !out.queue.is_empty() {
             if let Some(line) = anchor {
-                out.moved.push((laid.note.clone(), line.baseline));
+                out.moved.push((laid.note.clone(), line.place()));
             }
             out.queue.push(laid.note);
             continue;
@@ -315,7 +315,7 @@ pub(super) fn place(
             placed.push((laid, top, want, raise));
         } else {
             if let Some(line) = anchor {
-                out.moved.push((laid.note.clone(), line.baseline));
+                out.moved.push((laid.note.clone(), line.place()));
             }
             out.queue.push(laid.note);
         }

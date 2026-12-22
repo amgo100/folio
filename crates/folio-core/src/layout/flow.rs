@@ -458,6 +458,16 @@ impl ParagraphInfo {
             .map(|o| o.metrics.unwrap_or_default().ascent)
             .reduce(Abs::max)
     }
+
+    /// Whether it holds a formula, or anything else but pictures and spaces
+    /// that is not text, in `range`.
+    fn has_formula(&self, range: &Range<usize>) -> bool {
+        self.objects.iter().any(|o| {
+            !o.is_picture()
+                && range.contains(&o.at)
+                && o.metrics.is_some_and(|m| m.ascent > Abs::zero())
+        })
+    }
 }
 
 /// `layout` on the lines of the space it lies over, where it lies over any.
@@ -563,17 +573,21 @@ impl Level {
         let range = line.range.start..line.content_end;
         let paragraph = &info.shaped.paragraph;
         let segments = &paragraph.segments;
-        let heights = text_heights(&paragraph.text, segments, &info.metrics, &range);
-        // A picture's line: its baseline is the picture's foot, and its top
-        // that of the tallest picture, which spaces beside it may rise above.
-        if heights.is_none()
+        let heights =
+            |raised: bool| text_heights(&paragraph.text, segments, &info.metrics, &range, raised);
+        let level = heights(false);
+        // A picture's line, whatever raised marks stand by it: its baseline
+        // is the picture's foot, and its top that of the tallest picture,
+        // which spaces beside it may rise above.
+        if level.is_none()
+            && !info.has_formula(&range)
             && let Some(height) = info.picture_height(&range)
         {
             return Self::boxed(baseline - height, height, None);
         }
         // A line that is a formula alone, or empty, has the heights of the
         // text it stands in.
-        let (cap_height, x_height) = heights.unwrap_or_else(|| {
+        let (cap_height, x_height) = level.or_else(|| heights(true)).unwrap_or_else(|| {
             let i = segments.partition_point(|s| s.range.end <= range.start);
             let m = info.metrics.get(i).or(info.metrics.last());
             m.map_or((Abs::zero(), Abs::zero()), |m| (m.cap_height, m.x_height))
