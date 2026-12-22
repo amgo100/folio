@@ -58,6 +58,9 @@ fn results(world: &World, variant: &str) -> Vec<Vec<String>> {
         .iter()
         .map(|q| match &q.result {
             QueryResult::Total(text) => vec![text.to_string()],
+            QueryResult::Value(pieces) => {
+                vec![folio_core::resolve::pieces_text(pieces).to_string()]
+            }
             QueryResult::List(entries) => entries
                 .iter()
                 .map(|e| {

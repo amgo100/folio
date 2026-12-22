@@ -1,0 +1,39 @@
+#doc(title: [Forces and motion], subject: "Year 10 class test")
+
+#grid(column-tracks: (14mm, 1fr, 1fr))[
+  | Q | Marks | Awarded |
+  |---|---|---|
+  #list-of(question)[
+    | #counter() | #field("total") | |
+  ]
+  | Total | #exam.total-marks() | |
+]
+
+The figures in this paper are:
+
+#list-of(figure)[
+  - #term() #counter(), #field("caption")
+]
+
+#question[
+  A trolley rolls down a ramp.
+
+  #figure(caption: [The ramp])[
+    #draw(alt: "A ramp")[#path((0, 0), (4, 0), (4, 1.2), closed: true)]
+  ]
+
+  #part(marks: 2)[
+    State the forces on the trolley.
+    #answer(lines: 2)[Its weight and the normal force. #mark("B2")]
+  ]
+  #part(marks: 1)[
+    Name the force that slows it.
+    #answer(lines: 1)[Friction. #mark("B1")]
+  ]
+]
+
+#question(marks: 3)[
+  Calculate the force that gives a mass of #qty(2.0, "kg") an acceleration
+  of #qty(1.5, "m s^-2").
+  #answer(lines: 3)[$F = m a = 3.0$ N #mark("M2") #mark("A1")]
+]

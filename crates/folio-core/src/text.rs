@@ -1667,19 +1667,7 @@ impl Collector<'_> {
     /// formatted number, or its values as `1.1` would show them where it
     /// has no `numbering`. `None` for an element without a counter.
     fn counter_text(&self, element: &Element) -> Option<EcoString> {
-        let number = self
-            .resolution
-            .number(crate::resolve::Target::element(element.location))?;
-        Some(match &number.number {
-            Some(text) => text.clone(),
-            None => number
-                .values
-                .iter()
-                .map(|v| v.to_string())
-                .collect::<Vec<_>>()
-                .join(".")
-                .into(),
-        })
+        self.resolution.counter_text(element.location)
     }
 
     /// Adds the pieces of an inline element's template to the paragraph
@@ -2949,6 +2937,15 @@ impl Collector<'_> {
             Some(crate::resolve::QueryResult::Total(text)) => Some(text.as_str()),
             _ => None,
         };
+        // What an entry of a list shows of its instance (D-1328-1).
+        if is_builtin(&element.name, crate::model::listed::LIST_VALUE) {
+            let result = self.resolution.query(element.location);
+            if let Some(crate::resolve::QueryResult::Value(pieces)) = result.map(|q| &q.result) {
+                let pieces = pieces.clone();
+                self.title_pieces(&pieces, element, node, out);
+            }
+            return;
+        }
         let aggregate = || {
             element.name.namespace.as_ref().is_some_and(|namespace| {
                 crate::db::component_host(self.db, self.project)
@@ -3073,28 +3070,43 @@ impl Collector<'_> {
                 builder.push_part(text, style, element.span, TextSource::WHOLE, false);
             };
             part(&mut builder, entry.marker.as_deref().unwrap_or(""));
-            for piece in &entry.title {
-                match piece {
-                    crate::resolve::TitlePiece::Text(text) => part(&mut builder, text),
-                    crate::resolve::TitlePiece::Formula { math, .. } => {
-                        if let Some(formula) = self.formula(math, node, false) {
-                            let chunks =
-                                folio_math::layout::inline_chunks(&self.maths[formula].formula);
-                            for chunk in 0..chunks {
-                                builder.object_with(
-                                    style,
-                                    math,
-                                    node.location,
-                                    Some(MathChunk { formula, chunk }),
-                                    None,
-                                );
-                            }
+            self.title_pieces(&entry.title, element, node, &mut builder);
+            part(&mut builder, &eco_format!(", {}", entry.page));
+            self.finish(builder, style, element);
+        }
+    }
+
+    /// Adds the text and formulas that a query took from another element,
+    /// in the style of the query's.
+    fn title_pieces(
+        &mut self,
+        pieces: &[crate::resolve::TitlePiece],
+        element: &Element,
+        node: &StyledNode,
+        out: &mut Builder,
+    ) {
+        let style = &node.style;
+        for piece in pieces {
+            match piece {
+                crate::resolve::TitlePiece::Text(text) => {
+                    out.push_part(text, style, element.span, TextSource::WHOLE, false);
+                }
+                crate::resolve::TitlePiece::Formula { math, .. } => {
+                    if let Some(formula) = self.formula(math, node, false) {
+                        let chunks =
+                            folio_math::layout::inline_chunks(&self.maths[formula].formula);
+                        for chunk in 0..chunks {
+                            out.object_with(
+                                style,
+                                math,
+                                node.location,
+                                Some(MathChunk { formula, chunk }),
+                                None,
+                            );
                         }
                     }
                 }
             }
-            part(&mut builder, &eco_format!(", {}", entry.page));
-            self.finish(builder, style, element);
         }
     }
 

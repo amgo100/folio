@@ -86,6 +86,7 @@ mod leak_default;
 mod leaks;
 mod limits;
 mod links;
+mod listed;
 mod live;
 mod live_leaks;
 mod loader;
