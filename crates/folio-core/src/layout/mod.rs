@@ -119,7 +119,7 @@ pub(crate) use self::math::redraw;
 pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
-    clip_below, drawing_items, resolve_backdrop, resolved,
+    background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,
 };
 pub use self::page::{
     FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,

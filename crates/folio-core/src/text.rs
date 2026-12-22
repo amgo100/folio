@@ -1427,6 +1427,7 @@ impl Collector<'_> {
 
     fn templated_content(&mut self, element: &Element, node: &StyledNode, expansion: &Expansion) {
         if let Some(header) = &expansion.header {
+            let backdrop = self.background_grid(element, &header.style);
             self.blocks.push(TextBlock {
                 style: header.style.clone(),
                 span: element.span,
@@ -1439,7 +1440,7 @@ impl Collector<'_> {
                 float: false,
                 margin: false,
                 note: false,
-                backdrop: None,
+                backdrop,
             });
             self.pieces(element, node, &header.items, &header.style);
             self.close();
@@ -1794,6 +1795,7 @@ impl Collector<'_> {
         } else {
             element.location
         };
+        let backdrop = self.background_grid(element, &block.style);
         self.blocks.push(TextBlock {
             style: block.style.clone(),
             span: element.span,
@@ -1806,7 +1808,7 @@ impl Collector<'_> {
             float: false,
             margin: false,
             note: false,
-            backdrop: None,
+            backdrop,
         });
         self.pieces(element, node, &block.children, &block.style);
         self.close();

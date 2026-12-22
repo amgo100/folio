@@ -526,7 +526,10 @@ impl<'a> Cx<'a> {
                 at: Some(at),
             });
         }
-        (borders, shading, added)
+        // An anchored background is at the back of its own group, which
+        // Word draws below shading.
+        let anchored = block.part.is_none() && self.backgrounds.contains(&block.location);
+        (borders, shading.filter(|_| !anchored), added)
     }
 
     /// What a sized block (SPEC §6.3) adds after the drafts it wrote from
@@ -2081,7 +2084,13 @@ pub(super) fn finish(
         // For a space split into pieces, the space before and page break
         // its draft says, which its first piece takes.
         let mut split = None;
-        let only_space = draft.items.len() == 1;
+        // Of a grid anchored at it too: without its room, none is drawn.
+        let only_space = draft
+            .items
+            .iter()
+            .filter(|i| !matches!(i, Item::Inline(Inline::Anchored(_))))
+            .count()
+            == 1;
         for item in draft.items {
             match item {
                 Item::Inline(inline) => paragraph.content.push(inline),

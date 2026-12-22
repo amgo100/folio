@@ -2257,3 +2257,164 @@ fn disc_numbers_follow_the_numbering_group() {
         assert!(text.matches('3').count() >= 2, "{variant}: {text:?}");
     }
 }
+
+/// The document part of a build's Word file, or its first slide, with the
+/// messages of the build.
+fn office(world: &World, target: Target) -> (String, Vec<String>) {
+    let built = folio::compile(world, target, None).unwrap();
+    let part = match target {
+        Target::Docx => "word/document.xml",
+        _ => "ppt/slides/slide1.xml",
+    };
+    let messages = built
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    (zip_part(&built.output.expect("a file"), part), messages)
+}
+
+/// Where each of `names` first stands in `text`, which holds them in order.
+fn in_order(text: &str, names: &[&str]) {
+    let places: Vec<Option<usize>> = names
+        .iter()
+        .map(|n| text.find(&format!(r#"name="{n}""#)))
+        .collect();
+    assert!(
+        places.iter().all(Option::is_some) && places.is_sorted(),
+        "{names:?} {places:?}\n{text}"
+    );
+}
+
+/// An answer space's grid in Word and PowerPoint: a shape for each level,
+/// all of its lines one path, behind the room it keeps (SPEC §7.2, §11.2).
+#[test]
+fn an_answer_space_has_its_grid_in_office() {
+    let style = "working { display: space; space-height: 40mm; background: #eeeeee; \
+                 border: 1pt solid #000000; background-grid: 5mm, 10mm; }";
+    let (word, messages) = office(&world(style, WORKING), Target::Docx);
+    assert!(messages.is_empty(), "{messages:?}");
+    in_order(
+        &word,
+        &[
+            "working background",
+            "grid-paper level 1",
+            "grid-paper level 2",
+        ],
+    );
+    for level in 1..=2 {
+        let name = format!(r#"name="grid-paper level {level}""#);
+        assert_eq!(word.matches(&name).count(), 1, "{word}");
+    }
+    // Its group stands at the paragraph that keeps the room.
+    let group = word.find("<wpg:wgp>").unwrap();
+    let room = word[..group].rfind("<w:p>").unwrap();
+    assert!(
+        word[room..group].contains(r#"w:lineRule="exact""#),
+        "{word}"
+    );
+    // Shading would hide the group below it.
+    assert!(!word[room..].contains("<w:shd"), "{word}");
+    let (slide, _) = office(
+        &world(
+            style,
+            &WORKING.replace(
+                "#working[Words.]",
+                "#slide[\n= Paper\n\n#working[Words.]\n]",
+            ),
+        ),
+        Target::Pptx,
+    );
+    in_order(
+        &slide,
+        &[
+            "working background",
+            "grid-paper level 1",
+            "grid-paper level 2",
+            "working border",
+        ],
+    );
+}
+
+const WORKING: &str =
+    "#element working() {\n  kind: block\n  body: blocks\n}\n\n#working[Words.]\n";
+
+/// The heights, in points, of the lines down a grid's level in a file.
+fn heights(text: &str, name: &str) -> Vec<f64> {
+    text.split(&format!(r#"name="{name}""#))
+        .skip(1)
+        .map(|shape| {
+            let path = shape.split("</a:path>").next().unwrap();
+            path.split(r#" y=""#)
+                .skip(1)
+                .filter_map(|y| y.split('"').next()?.parse::<f64>().ok())
+                .fold(0.0, f64::max)
+                / 12_700.0
+        })
+        .collect()
+}
+
+/// A grid behind a block that Folio breaks across pages is a group on each,
+/// its lines ending at the break, and no picture (#1337).
+#[test]
+fn a_grid_broken_across_pages_is_shapes_on_each_in_word() {
+    let text = WORKING.replace("Words.", &"Words on squares.\n\n".repeat(90));
+    let style = "working { background-grid: 5mm; background: #eeeeee; }";
+    let w = world(style, &text);
+    let pages = folio::pages(&w, Target::Docx, None).unwrap().unwrap();
+    let (word, messages) = office(&w, Target::Docx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let levels = heights(&word, "grid-paper level 1");
+    assert!(pages.pages.len() > 1);
+    assert_eq!(levels.len(), pages.pages.len(), "{word}");
+    assert!(!word.contains("backdrop cut"), "{word}");
+    // The first page's lines reach the foot of its text and no further.
+    assert!(levels.iter().all(|h| *h < 800.0), "{levels:?}");
+}
+
+/// The grid of a rounded block lies over its background and below its
+/// border in Word, and over its fill in PowerPoint.
+#[test]
+fn a_grid_lies_over_the_fill_and_below_the_border_in_office() {
+    let style = "working { background-grid: 5mm; background: #eeeeee; border-radius: 6mm; \
+                 border: 1pt solid #000000; }";
+    let (word, _) = office(&world(style, WORKING), Target::Docx);
+    let grid = word.find(r#"name="grid-paper level 1""#).expect(&word);
+    let border = r#"name="working border""#;
+    assert_eq!(word[..grid].matches(border).count(), 1, "{word}");
+    assert!(word[grid..].contains(border), "{word}");
+
+    let panels = "render example { header: strong(field(title)); body: slot(); }\n\
+                  example { background: #ffeeaa; padding: 6pt; background-grid: 5mm; }\n";
+    let slide = EXAMPLE
+        .replace("#example(title", "#slide[\n= Paper\n\n#example(title")
+        .trim_end()
+        .to_owned()
+        + "\n]\n";
+    let (deck, _) = office(&world(panels, &slide), Target::Pptx);
+    in_order(&deck, &["example background", "grid-paper level 1"]);
+    // The colour is under the grid once, and in no panel over it.
+    assert_eq!(deck.matches("FFEEAA").count(), 1, "{deck}");
+}
+
+/// A part's own grid is left out of Word with an entry in the export
+/// report, and of PowerPoint with a warning.
+#[test]
+fn a_part_s_grid_is_reported_in_office() {
+    let style = "render example { header: strong(field(title)); body: slot(); }\n\
+                 example > header { background-grid: 5mm; }\n";
+    let w = world(style, EXAMPLE);
+    let report = folio::export_report(
+        &w,
+        [folio::BuildKey {
+            variant: None,
+            version: None,
+            target: Target::Docx,
+        }],
+    )
+    .unwrap();
+    assert!(
+        format!("{report:?}").contains("background-grid"),
+        "{report:?}"
+    );
+}

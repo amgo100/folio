@@ -142,6 +142,38 @@ pub(crate) fn drawing(
     }
 }
 
+/// A block's own grid (`background-grid`, SPEC §7.2) in a box of `size` with
+/// corners of `radii`: a shape for each level, all of its lines one path.
+/// For a slice of a block broken across pages, `size` is the box its slices
+/// make and `slice` how far down it the slice starts and how tall it is:
+/// the lines end at its breaks, from its own top.
+pub(crate) fn background_grid(
+    grid: &folio_core::text::TextBackdrop,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+    slice: Option<(Abs, Abs)>,
+    provenance: ProvenanceId,
+) -> Vec<Item> {
+    let Some((mut resolved, origin)) = folio_core::layout::resolve_backdrop(grid, size) else {
+        return Vec::new();
+    };
+    let band = slice.map(|(top, height)| (top, top + height));
+    folio_core::layout::trim_grid(&mut resolved, origin, size, radii, band);
+    let above = slice.map_or(Abs::zero(), |(top, _)| top);
+    drawing(
+        &resolved,
+        size,
+        Point::new(origin.x, origin.y - above),
+        "",
+        provenance,
+        &mut Names {
+            id: &mut |_, _| provenance,
+            label: &mut |_| None,
+        },
+    )
+    .items
+}
+
 /// Whether a label's box lies inside a preset's box with its middle at
 /// the preset's, within a point.
 fn centred_in(label: &shapes::Label, geometry: &Geometry) -> bool {
