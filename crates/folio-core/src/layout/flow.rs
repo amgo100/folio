@@ -444,6 +444,13 @@ pub(super) struct ParagraphInfo {
     pub run_ins: EcoVec<TextRunIn>,
 }
 
+impl ParagraphInfo {
+    /// Whether it holds a picture or drawing in `range` of its text.
+    fn has_picture(&self, range: &Range<usize>) -> bool {
+        (self.objects.iter()).any(|o| o.is_picture() && range.contains(&o.at))
+    }
+}
+
 /// `layout` on the lines of the space it lies over, where it lies over any.
 fn on_grid(grid: Option<&OnGrid>, layout: Arc<ParagraphLayout>) -> Arc<ParagraphLayout> {
     match grid {
@@ -550,15 +557,23 @@ impl Level {
         let baseline = y + line.ascent;
         let range = line.range.start..line.content_end;
         let segments = &info.shaped.paragraph.segments;
-        match text_heights(segments, &info.metrics, &range) {
-            Some((cap_height, x_height)) => Self {
-                top: baseline - cap_height,
-                middle: baseline - x_height / 2.0,
-                baseline,
-                text: true,
-            },
-            // A picture's line: its baseline is the picture's foot.
-            None => Self::boxed(y, line.ascent, None),
+        let heights = text_heights(segments, &info.metrics, &range);
+        // A picture's line: its baseline is the picture's foot.
+        if heights.is_none() && info.has_picture(&range) {
+            return Self::boxed(y, line.ascent, None);
+        }
+        // A line that is a formula alone, or empty, has the heights of the
+        // text it stands in.
+        let (cap_height, x_height) = heights.unwrap_or_else(|| {
+            let i = segments.partition_point(|s| s.range.end <= range.start);
+            let m = info.metrics.get(i).or(info.metrics.last());
+            m.map_or((Abs::zero(), Abs::zero()), |m| (m.cap_height, m.x_height))
+        });
+        Self {
+            top: baseline - cap_height,
+            middle: baseline - x_height / 2.0,
+            baseline,
+            text: true,
         }
     }
 
@@ -769,6 +784,13 @@ pub(super) struct InlineObject {
     /// element: drawn as an artifact, its tick numbers included (SPEC
     /// §5.3).
     pub decorative: bool,
+}
+
+impl InlineObject {
+    /// Whether it is a picture or drawing.
+    fn is_picture(&self) -> bool {
+        self.image.is_some() || self.drawing
+    }
 }
 
 /// The sizes of a paragraph's objects as the paragraph builder reads them:
@@ -1525,7 +1547,7 @@ impl Beside {
     /// picture's baseline is its foot.
     fn level(&mut self, plain: bool) {
         let auto = |m: MarginRules| m.point == AlignPoint::Auto;
-        if (plain && starts_plain(&self.note.flow)) || !self.note.margin.is_some_and(auto) {
+        if (plain && starts_with_text(&self.note.flow)) || !self.note.margin.is_some_and(auto) {
             return;
         }
         let mut note = (*self.note).clone();
@@ -1536,10 +1558,19 @@ impl Beside {
     }
 }
 
-/// Whether `flow` starts with a line of text that holds no picture or
-/// drawing.
-fn starts_plain(flow: &Flow) -> bool {
-    (flow.items.first()).is_some_and(|item| plain_line(&item.leaf, false))
+/// Whether `flow` starts with text: a paragraph with no picture or drawing
+/// before its first words. A picture after them does not count, as which
+/// line it is on depends on the width a note is set at.
+fn starts_with_text(flow: &Flow) -> bool {
+    flow.items.first().is_some_and(|item| match &item.leaf {
+        Leaf::Paragraph(info) => {
+            let text = info.shaped.text();
+            let words = text.len() - text.trim_start().len();
+            let first = info.objects.iter().find(|o| o.at >= words);
+            !first.is_some_and(|o| o.at == words && o.is_picture())
+        }
+        _ => false,
+    })
 }
 
 /// Whether the first line of `leaf`, or its last where `last`, is a line
@@ -1550,12 +1581,7 @@ fn plain_line(leaf: &Leaf, last: bool) -> bool {
     };
     let lines = &info.layout.lines;
     let line = if last { lines.last() } else { lines.first() };
-    line.is_some_and(|line| {
-        !info
-            .objects
-            .iter()
-            .any(|o| (o.image.is_some() || o.drawing) && line.range.contains(&o.at))
-    })
+    line.is_some_and(|line| !info.has_picture(&line.range))
 }
 
 impl Flow {
@@ -3711,7 +3737,7 @@ impl Builder<'_> {
             (Some(Value::Call(..)), _) => AlignPoint::Baseline,
             // A margin figure that starts with a picture stands level by its
             // top, not by the picture's foot (D-965-1).
-            _ if figure && !starts_plain(&flow) => AlignPoint::Top,
+            _ if figure && !starts_with_text(&flow) => AlignPoint::Top,
             _ => AlignPoint::Auto,
         };
         let no_part = part.filter(|_| found.get().is_none());

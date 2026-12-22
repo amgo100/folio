@@ -716,7 +716,7 @@ pub(super) fn lay_with(
                     asm.add(Point::new(pos.x + x, pos.y + top), item.clone());
                 }
                 if let Some((first, last)) = entry.laid.baselines {
-                    asm.baseline(top + first);
+                    asm.level(float_level(top, entry.laid.height, first));
                     asm.baseline(top + last);
                 }
             }
@@ -735,7 +735,7 @@ pub(super) fn lay_with(
                     asm.add(Point::new(pos.x, base + at + pos.y), item.clone());
                 }
                 if let Some((first, last)) = laid.baselines {
-                    asm.baseline(base + at + first);
+                    asm.level(float_level(base + at, laid.height, first));
                     asm.baseline(base + at + last);
                 }
             }
@@ -999,6 +999,16 @@ fn level_of(run: &Run<'_>, k: usize, end: usize, y: Abs) -> Level {
         _ => None,
     };
     Level::boxed(y, leaf.height(), first)
+}
+
+/// The heights of a float `height` tall whose top is at `y`, with its first
+/// baseline `first` below it, for a note moved past a keepout above it: it
+/// stands by its top, as a picture does.
+fn float_level(y: Abs, height: Abs, first: Abs) -> Level {
+    Level {
+        text: false,
+        ..Level::boxed(y, height, Some(first))
+    }
 }
 
 /// Draws the cells of a read of a band through `piece`, its last part on

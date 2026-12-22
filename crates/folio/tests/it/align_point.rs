@@ -266,3 +266,32 @@ fn a_note_beside_a_row_before_a_wide_block_stays_there() {
     let pages = pages(&world(style, &text));
     assert!(baseline(&pages, "Words") < baseline(&pages, "Inside"));
 }
+
+#[test]
+fn a_line_that_is_a_formula_alone_has_its_baseline() {
+    let text = format!("{BEFORE}$17 = (a/b)/c$#sidenote[Words.]\n");
+    let formula = pages(&world("", &text));
+    close(baseline(&formula, "Words"), baseline(&formula, "17"));
+}
+
+#[test]
+fn a_figure_stays_below_the_wide_block_before_its_line() {
+    let style = "wide { extend: outer; }\nmarginfigure { align-point: bottom; }\n";
+    let text = format!(
+        "#element wide() {{ kind: block\n body: blocks }}\n\n{BEFORE}\
+         #wide[Inside.]\n\nAfter#marginfigure[{PICTURE}][Caption].\n"
+    );
+    let pages = pages(&world(style, &text));
+    assert!(note(&pages).0 > baseline(&pages, "Inside"));
+}
+
+#[test]
+fn a_picture_after_the_first_words_leaves_a_figure_level_by_them() {
+    let text = format!("{BEFORE}Anchor#marginfigure[Some words before {PICTURE}][Caption].\n");
+    // The picture is on the second line, in the column's width.
+    let pages = pages(&world(
+        "marginfigure paragraph { font-size: 12pt; }\n",
+        &text,
+    ));
+    close(baseline(&pages, "Some"), baseline(&pages, "Anchor"));
+}

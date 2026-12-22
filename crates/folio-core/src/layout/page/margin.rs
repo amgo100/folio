@@ -155,7 +155,7 @@ pub(super) fn place(
     let free = free_intervals(height, keepouts);
     // Each note with where its top would stand by its anchor, and how far
     // above that it may move.
-    let mut wanted: Vec<(Laid, Abs, Abs, Option<Abs>)> = Vec::new();
+    let mut wanted: Vec<(Laid, Abs, Abs, Option<Level>)> = Vec::new();
     for note in carried {
         let laid = lay(note, column.size.width, body, caches, note_grid);
         wanted.push((laid, Abs::zero(), Abs::zero(), None));
@@ -177,7 +177,7 @@ pub(super) fn place(
         laid.bleed = bleed;
         let top = at.unwrap_or_else(|| laid.beside(*line).max(Abs::zero()));
         let raise = note.margin.map_or(Abs::zero(), |m| m.max_raise);
-        wanted.push((laid, top, raise, Some(line.place())));
+        wanted.push((laid, top, raise, Some(*line)));
     }
     let mut out = MarginPage {
         group: None,
@@ -208,8 +208,8 @@ pub(super) fn place(
         }
         // Notes keep their order: after one moves on, the rest follow it.
         if !out.queue.is_empty() {
-            if let Some(baseline) = anchor {
-                out.moved.push((laid.note.clone(), baseline));
+            if let Some(line) = anchor {
+                out.moved.push((laid.note.clone(), line.baseline));
             }
             out.queue.push(laid.note);
             continue;
@@ -243,14 +243,21 @@ pub(super) fn place(
         // no place beside its anchor: it stands in the first free stretch
         // after the block, level with the first line there.
         let mut jump = false;
-        if let Some(cut) = anchor.and_then(|baseline| {
+        let stands = anchor.map(Level::place);
+        if let Some(cut) = stands.and_then(|place| {
             keepouts.iter().find(|k| {
-                k.from.to_pt() <= baseline.to_pt() + EPSILON
-                    && baseline.to_pt() <= k.to.to_pt() + EPSILON
+                k.from.to_pt() <= place.to_pt() + EPSILON && place.to_pt() <= k.to.to_pt() + EPSILON
             })
         }) {
             top = top.max(cut.to);
             jump = true;
+        }
+        // One whose anchor is below a keepout stays below it, however far
+        // above its line its point puts its top.
+        else if let Some((from, ..)) = stands.and_then(|place| {
+            (free.iter().rev()).find(|(from, ..)| from.to_pt() <= place.to_pt() + EPSILON)
+        }) {
+            top = top.max(*from);
         }
         // A note whose top would pass the foot of the last stretch tries
         // that stretch, moving the notes before it up.
@@ -307,8 +314,8 @@ pub(super) fn place(
             }
             placed.push((laid, top, want, raise));
         } else {
-            if let Some(baseline) = anchor {
-                out.moved.push((laid.note.clone(), baseline));
+            if let Some(line) = anchor {
+                out.moved.push((laid.note.clone(), line.baseline));
             }
             out.queue.push(laid.note);
         }
