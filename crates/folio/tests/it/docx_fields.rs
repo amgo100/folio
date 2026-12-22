@@ -194,6 +194,41 @@ fn contents_are_toc_fields() {
     );
 }
 
+#[test]
+fn only_a_contents_entry_names_its_bookmark() {
+    // #1735: Word deletes the bookmarks a `TOC` field's entries name when
+    // it makes the entries again, so each outline or list has bookmarks of
+    // its own, and none of them is a label's.
+    let world = world(&format!("#outline(heading)\n\n{PAPER}"));
+    let parts = compile(&world, "markscheme");
+    let fields = instructions(&parts.document);
+    let linked: Vec<&str> = fields
+        .iter()
+        .filter_map(|f| {
+            f.strip_prefix("HYPERLINK \\l &quot;")?
+                .strip_suffix("&quot;")
+        })
+        .collect();
+    // Two headings in each outline, and two figures.
+    assert_eq!(linked.len(), 6, "{fields:?}");
+    for (i, name) in linked.iter().enumerate() {
+        assert!(name.starts_with("_Toc"), "{name}");
+        assert!(!linked[..i].contains(name), "{name} is named twice");
+        let start = format!(r#"w:name="{name}""#);
+        assert_eq!(parts.document.matches(&start).count(), 1, "{name}");
+        assert!(fields.contains(&format!(r"PAGEREF {name} \h \* MERGEFORMAT")));
+    }
+    // The references keep their labels' bookmarks, inside those.
+    for (label, text) in [("sec_forces", ">Forces<"), ("fig_cart", "SEQ Figure")] {
+        let own = format!(r#"w:name="{label}""#);
+        let at = parts.document.find(&own).unwrap();
+        let paragraph = parts.document[..at].rfind("<w:p>").unwrap();
+        assert!(parts.document[paragraph..at].contains(r#"w:name="_Toc"#));
+        let rest = &parts.document[at..];
+        assert!(rest.find(text).unwrap() < rest.find("<w:bookmarkEnd").unwrap());
+    }
+}
+
 /// A paragraph's text, its tabs as `\t`.
 fn tabbed(paragraph: &str) -> String {
     let mut out = String::new();

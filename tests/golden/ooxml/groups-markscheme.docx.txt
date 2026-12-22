@@ -195,7 +195,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_parts&quot; </w:instrText>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc4&quot; </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -213,7 +213,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> PAGEREF fig_parts \h \* MERGEFORMAT </w:instrText>
+        <w:instrText xml:space="preserve"> PAGEREF _Toc4 \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -239,7 +239,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc4&quot; </w:instrText>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc5&quot; </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -257,7 +257,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> PAGEREF _Toc4 \h \* MERGEFORMAT </w:instrText>
+        <w:instrText xml:space="preserve"> PAGEREF _Toc5 \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -283,7 +283,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_launch&quot; </w:instrText>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc6&quot; </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -301,7 +301,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> PAGEREF fig_launch \h \* MERGEFORMAT </w:instrText>
+        <w:instrText xml:space="preserve"> PAGEREF _Toc6 \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -370,6 +370,7 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048578" w:name="_Toc4"/>
       <w:bookmarkStart w:id="1048577" w:name="fig_parts"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -387,6 +388,7 @@
         <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:bookmarkEnd w:id="1048577"/>
+      <w:bookmarkEnd w:id="1048578"/>
       <w:r>
         <w:t xml:space="preserve">: Horizontal and vertical motion.</w:t>
       </w:r>
@@ -479,7 +481,7 @@
                 </w:rPr>
                 <m:t xml:space="preserve">(</m:t>
               </m:r>
-              <w:bookmarkStart w:id="1048578" w:name="eq_fall"/>
+              <w:bookmarkStart w:id="1048579" w:name="eq_fall"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -525,7 +527,7 @@
                 </w:rPr>
                 <w:fldChar w:fldCharType="end"/>
               </m:r>
-              <w:bookmarkEnd w:id="1048578"/>
+              <w:bookmarkEnd w:id="1048579"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -544,11 +546,11 @@
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048579" w:name="_Toc2"/>
+      <w:bookmarkStart w:id="1048580" w:name="_Toc2"/>
       <w:r>
         <w:t xml:space="preserve">Worked answer</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048579"/>
+      <w:bookmarkEnd w:id="1048580"/>
     </w:p>
     <w:p>
       <w:pPr>
@@ -669,7 +671,7 @@
                 </w:rPr>
                 <m:t xml:space="preserve">(</m:t>
               </m:r>
-              <w:bookmarkStart w:id="1048580" w:name="eq_time"/>
+              <w:bookmarkStart w:id="1048581" w:name="eq_time"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -715,7 +717,7 @@
                 </w:rPr>
                 <w:fldChar w:fldCharType="end"/>
               </m:r>
-              <w:bookmarkEnd w:id="1048580"/>
+              <w:bookmarkEnd w:id="1048581"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -737,7 +739,7 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="1048581" w:name="_Toc4"/>
+      <w:bookmarkStart w:id="1048582" w:name="_Toc5"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -753,7 +755,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="1048581"/>
+      <w:bookmarkEnd w:id="1048582"/>
       <w:r>
         <w:t xml:space="preserve">: The path, drawn to scale.</w:t>
       </w:r>
@@ -837,11 +839,11 @@
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048582" w:name="_Toc3"/>
+      <w:bookmarkStart w:id="1048583" w:name="_Toc3"/>
       <w:r>
         <w:t xml:space="preserve">Launch at an angle</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048582"/>
+      <w:bookmarkEnd w:id="1048583"/>
     </w:p>
     <w:p>
       <w:r>
@@ -884,7 +886,8 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="1048583" w:name="fig_launch"/>
+      <w:bookmarkStart w:id="1048585" w:name="_Toc6"/>
+      <w:bookmarkStart w:id="1048584" w:name="fig_launch"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -900,7 +903,8 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="1048583"/>
+      <w:bookmarkEnd w:id="1048584"/>
+      <w:bookmarkEnd w:id="1048585"/>
       <w:r>
         <w:t xml:space="preserve">: The launch, with the velocity resolved.</w:t>
       </w:r>
@@ -1003,7 +1007,7 @@
                 </w:rPr>
                 <m:t xml:space="preserve">(</m:t>
               </m:r>
-              <w:bookmarkStart w:id="1048584" w:name="eq_range"/>
+              <w:bookmarkStart w:id="1048586" w:name="eq_range"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -1049,7 +1053,7 @@
                 </w:rPr>
                 <w:fldChar w:fldCharType="end"/>
               </m:r>
-              <w:bookmarkEnd w:id="1048584"/>
+              <w:bookmarkEnd w:id="1048586"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>

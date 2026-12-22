@@ -312,12 +312,22 @@ impl Dynamic {
         let mut drawing = self.drawing(fragment, drawn)?;
         // Room at both sides of a line of its own, which not every
         // application keeps whole where the reader's font is wider.
+        let width = drawing.width;
         for item in &mut drawing.items {
             if let Item::Label(label) = item
                 && label.align != TextAlign::Start
                 && !label.wraps
             {
-                let room = label.width / 2;
+                // Within the frame, with the room the writer gives it too
+                // (half its line's height), or an application that takes
+                // the group's size from its shapes would squeeze them.
+                let left = label.at.0 - label.height / 2;
+                let right = width - label.at.0 - label.width - label.height / 2;
+                let free = match label.align {
+                    TextAlign::End => left / 2,
+                    _ => left.min(right),
+                };
+                let room = (label.width / 2).min(free).max(0);
                 label.at.0 -= match label.align {
                     TextAlign::End => 2 * room,
                     _ => room,
@@ -368,11 +378,12 @@ struct Walk<'a> {
 }
 
 /// The lines of a block's text on its box, in points: how far it reaches
-/// along them, and their baselines.
+/// along them, and their baselines, each with the reach of the largest run
+/// on it, whose baseline it is.
 #[derive(Default)]
 struct Lines {
     x: Option<(f64, f64)>,
-    baselines: Vec<f64>,
+    baselines: Vec<(f64, f64)>,
 }
 
 impl Lines {
@@ -383,8 +394,12 @@ impl Lines {
         let (a, b) = self.x.unwrap_or((x0, x1));
         self.x = Some((a.min(x0), b.max(x1)));
         let y = y.to_pt();
-        if !self.baselines.iter().any(|b| (b - y).abs() < reach) {
-            self.baselines.push(y);
+        // A raised run at the line's start comes before the line's own.
+        let on = |(b, r): &&mut (f64, f64)| (*b - y).abs() < reach.max(*r);
+        match self.baselines.iter_mut().find(on) {
+            Some(line) if reach > line.1 => *line = (y, reach),
+            Some(_) => {}
+            None => self.baselines.push((y, reach)),
         }
     }
 }
@@ -489,6 +504,10 @@ impl Walk<'_> {
                     wraps,
                     align: text.align,
                     turns: 0,
+                    baseline: match lines.baselines.as_slice() {
+                        [(line, _)] => emu(Abs::pt(*line)) - y - top,
+                        _ => 0,
+                    },
                     provenance: *id,
                 })],
             });
