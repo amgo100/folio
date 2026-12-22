@@ -12,6 +12,14 @@
 //! `tests/office` verified (instance boundaries of §11.2); and a `SEQ`
 //! field that would part from Folio's number takes a reset switch.
 //!
+//! A heading that is counted but shows no number of Word's, such as an
+//! unnumbered one above headings numbered 1.2.1, is an item too, of a level
+//! whose label is empty ([`count_unseen`]): Word takes a level a label
+//! shows from the last paragraph of that level and not from a start
+//! override, so without it 1.2.1 would be 1.1.1. Where no paragraph gives
+//! a level its value, the item starts a list of its own whose definition
+//! does ([`Counts`]).
+//!
 //! A number Word's formats cannot express (Folio's letters past z, its
 //! symbols, a pattern whose levels disagree) keeps its marker as text,
 //! listed in the export report.
@@ -174,8 +182,13 @@ struct Item {
     level: u8,
     /// Folio's values of its level and every level above it, from 0.
     values: Vec<u64>,
+    /// The first level whose value its label shows.
+    shows: u8,
     /// Whether it is a bullet, which shows no value.
     bullet: bool,
+    /// Whether it is a heading Word only counts, whose list and level's
+    /// definition [`hide_levels`] chooses.
+    unseen: bool,
     /// Its element, for the export report.
     element: String,
     provenance: ProvenanceId,
@@ -233,6 +246,101 @@ pub(super) fn start(
     paragraph: &CollectedParagraph,
     format: &mut ParagraphFormat,
 ) -> Start {
+    let start = marked(cx, paragraph, format);
+    if format.numbering.is_none() {
+        count_unseen(cx, paragraph, format);
+    }
+    start
+}
+
+/// Makes the first paragraph of a heading whose number is not Word's label
+/// an item that Word only counts, for the numbers of the headings below it.
+/// [`hide_levels`] keeps it one where such a number shows its value.
+fn count_unseen(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut ParagraphFormat) {
+    // Word shows the number of the first paragraph on a line alone.
+    if cx.note_style || cx.run_ins.follows() {
+        return;
+    }
+    let heading = |b: &&&TextBlock| {
+        b.part.is_none() && b.element.namespace.is_none() && b.element.name.as_str() == "heading"
+    };
+    let Some(block) = cx.enclosing.iter().rev().find(heading).copied() else {
+        return;
+    };
+    let location = block.location;
+    let Some(number) = folio_core::pipeline::resolution(cx.db, cx.build)
+        .and_then(|r| r.number(Target::element(location)))
+    else {
+        return;
+    };
+    let values = number.values.to_vec();
+    if values.is_empty()
+        || values.len() > MAX_LEVEL + 1
+        || values.contains(&0)
+        || cx.numbers.items.contains_key(&location)
+    {
+        return;
+    }
+    let level = (values.len() - 1) as u8;
+    let item = Item {
+        list: usize::MAX,
+        level,
+        values,
+        shows: level,
+        bullet: false,
+        unseen: true,
+        element: block.element.to_string(),
+        provenance: cx.id(paragraph.span, location),
+    };
+    cx.numbers.items.insert(location, item.clone());
+    cx.numbers.pending.push(item);
+    format.numbering = Some(NumRef {
+        instance: (cx.numbers.pending.len() - 1) as u32,
+        level,
+    });
+}
+
+/// Gives the headings Word only counts their list: the first whose items
+/// below them show their level's value and that has no items of its own at
+/// that level, which gets an empty label. The others stay out of the lists.
+fn hide_levels(state: &mut State) {
+    let headings = state.roots.get("heading").cloned().unwrap_or_default();
+    let mut lists: [Option<usize>; MAX_LEVEL + 1] = [None; MAX_LEVEL + 1];
+    for (level, chosen) in lists.iter_mut().enumerate() {
+        let shown = |list: usize| {
+            state.pending.iter().any(|i| {
+                i.list == list
+                    && usize::from(i.level) > level
+                    && usize::from(i.shows) <= level
+                    && !i.unseen
+            })
+        };
+        *chosen = headings
+            .iter()
+            .copied()
+            .find(|l| state.lists[*l].levels[level].is_none() && shown(*l));
+    }
+    for item in state.pending.iter_mut().filter(|i| i.unseen) {
+        let level = usize::from(item.level);
+        let Some(list) = lists[level] else {
+            continue;
+        };
+        item.list = list;
+        let list = &mut state.lists[list];
+        list.levels[level] = Some(Level {
+            format: list.formats[level].unwrap_or(NumFormat::Decimal),
+            text: String::new(),
+            start: 1,
+            style: None,
+            suffix: Suffix::Nothing,
+            indent: None,
+            run: RunFormat::default(),
+        });
+    }
+}
+
+/// The start of a paragraph by the markers it starts with.
+fn marked(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut ParagraphFormat) -> Start {
     let waiting = std::mem::take(&mut cx.numbers.waiting);
     // Footnotes go to their own part (#110), and furniture has none.
     if cx.note_style {
@@ -458,7 +566,8 @@ fn plan(
                 .iter()
                 .rev()
                 .filter(|b| b.location != location)
-                .find_map(|b| cx.numbers.items.get(&b.location));
+                .find_map(|b| cx.numbers.items.get(&b.location))
+                .filter(|i| !i.unseen);
             if let Some(parent) = parent
                 && usize::from(parent.level) < MAX_LEVEL
             {
@@ -547,7 +656,9 @@ fn plan(
             list,
             level: level as u8,
             values: all,
+            shows: first as u8,
             bullet: kind == Kind::Bullet,
+            unseen: false,
             element: block.element.to_string(),
             provenance,
         };
@@ -802,6 +913,42 @@ impl Pattern {
     }
 }
 
+/// Word's count of a list, and of the list of its own that stands in for
+/// it where a label shows a level at a value no paragraph gave it.
+#[derive(Debug, Clone, Default)]
+struct Counts {
+    main: Count,
+    own: Option<(usize, Count)>,
+}
+
+impl Counts {
+    /// The instance an item names, as [`place`] gives it, in the list
+    /// whose count shows the levels above the item at Folio's values:
+    /// its own, the one that stands in for it, or a new one, which `begin`
+    /// makes with the item's values as the starts of its levels.
+    fn place(
+        &mut self,
+        instances: &mut Vec<Instance>,
+        item: &Item,
+        boxed: bool,
+        begin: impl FnOnce(&Item) -> usize,
+    ) -> u32 {
+        // Word may count a text box's items in another order.
+        if boxed || self.main.shows(item) {
+            return place(&mut self.main, instances, item, boxed);
+        }
+        if self.own.as_ref().is_none_or(|(_, own)| !own.shows(item)) {
+            self.own = Some((begin(item), Count::starting(item)));
+        }
+        let (list, own) = self.own.as_mut().expect("a list of its own is open");
+        let item = Item {
+            list: *list,
+            ..item.clone()
+        };
+        place(own, instances, &item, false)
+    }
+}
+
 /// Word's count of one list as the body numbers it.
 #[derive(Debug, Clone, Default)]
 struct Count {
@@ -816,9 +963,40 @@ struct Count {
     values: [u64; MAX_LEVEL + 1],
     /// Whether a level starts again at its next item.
     fresh: [bool; MAX_LEVEL + 1],
+    /// The value a label shows for each level: its last paragraph's in any
+    /// instance of the list, since the last of a level above it, or
+    /// `None` for the start the list's definition gives the level. A start
+    /// override gives a level no value until a paragraph has it.
+    shown: [Option<u64>; MAX_LEVEL + 1],
+    /// The starts of the levels in the definition of a list that stands in
+    /// for another, for as long as it lasts; 1 for the levels past them.
+    begins: Vec<u64>,
     /// Whether an item in a text box was numbered since the last, which
     /// Word may count in another order: the next starts an instance.
     boxed: bool,
+}
+
+impl Count {
+    /// The count of a list whose definition starts at an item's values.
+    fn starting(item: &Item) -> Self {
+        Self {
+            begins: item.values.clone(),
+            ..Self::default()
+        }
+    }
+
+    /// The start the list's definition gives a level.
+    fn begin(&self, level: usize) -> u64 {
+        self.begins.get(level).copied().unwrap_or(1)
+    }
+
+    /// Whether the levels above an item that its label shows have Folio's
+    /// values.
+    fn shows(&self, item: &Item) -> bool {
+        (usize::from(item.shows)..usize::from(item.level).min(MAX_LEVEL)).all(|l| {
+            self.shown[l].unwrap_or(self.begin(l)) == item.values.get(l).copied().unwrap_or(1)
+        })
+    }
 }
 
 /// Numbers the body: each provisional reference made an instance and
@@ -831,9 +1009,13 @@ pub(super) fn finish(
     styles: &mut [ParagraphStyle],
     template: bool,
 ) -> Numbering {
-    let state = std::mem::take(&mut cx.numbers);
+    let mut state = std::mem::take(&mut cx.numbers);
+    hide_levels(&mut state);
     let mut instances: Vec<Instance> = Vec::new();
-    let mut counts: Vec<Count> = vec![Count::default(); state.lists.len()];
+    let mut counts: Vec<Counts> = vec![Counts::default(); state.lists.len()];
+    // The lists that stand in for others: the list and the starts of its
+    // levels.
+    let mut own: Vec<(usize, Vec<u64>)> = Vec::new();
     // The numbered paragraphs: their item and style, in order.
     let mut numbered: Vec<(usize, String)> = Vec::new();
     let mut seq_last: HashMap<String, (Option<u64>, bool)> = HashMap::new();
@@ -843,12 +1025,18 @@ pub(super) fn finish(
         if let Some(reference) = paragraph.format.numbering {
             let index = reference.instance as usize;
             let item = &state.pending[index];
-            let id = place(&mut counts[item.list], &mut instances, item, boxed);
-            paragraph.format.numbering = Some(NumRef {
-                instance: id,
-                level: item.level,
+            // A heading whose value no number shows has no list.
+            paragraph.format.numbering = counts.get_mut(item.list).map(|count| {
+                let id = count.place(&mut instances, item, boxed, |item| {
+                    own.push((item.list, item.values.clone()));
+                    state.lists.len() + own.len() - 1
+                });
+                numbered.push((index, paragraph.style.clone()));
+                NumRef {
+                    instance: id,
+                    level: item.level,
+                }
             });
-            numbered.push((index, paragraph.style.clone()));
         }
         for inline in &mut paragraph.content {
             let Inline::Field(field) = inline else {
@@ -912,6 +1100,14 @@ pub(super) fn finish(
             },
         })
         .collect();
+    for (id, (list, starts)) in own.into_iter().enumerate() {
+        let mut list = lists[list].clone();
+        list.id = (state.lists.len() + id) as u32;
+        for (level, start) in list.levels.iter_mut().zip(starts) {
+            level.start = u32::try_from(start).unwrap_or(u32::MAX);
+        }
+        lists.push(list);
+    }
     let mut linked: HashMap<(usize, u8), (String, u32)> = HashMap::new();
     if !template {
         let mut by_level: HashMap<(usize, u8), Vec<&str>> = HashMap::new();
@@ -1067,7 +1263,7 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
         count.boxed = true;
         return new(true);
     }
-    let start = |count: &Count, l: usize| count.starts.get(&l).copied().unwrap_or(1);
+    let start = |count: &Count, l: usize| count.starts.get(&l).copied().unwrap_or(count.begin(l));
     let predicted = match count.instance {
         Some(_) if !count.fresh[level] => count.values[level] + 1,
         _ => start(count, level),
@@ -1077,11 +1273,17 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
     if parts {
         // The first instance needs no overrides where Word's count starts
         // as Folio's does.
-        let plain = first && level == 0 && (item.bullet || value == 1);
+        let plain =
+            first && (!count.begins.is_empty() || level == 0 && (item.bullet || value == 1));
         let id = new(!plain);
         *count = Count {
             instance: Some(id),
-            from: if plain { 0 } else { level },
+            // A list that stands in for another had no paragraph at the
+            // levels above: the first there says its value.
+            from: match plain && count.begins.is_empty() {
+                true => 0,
+                false => level,
+            },
             starts: match plain {
                 true => HashMap::new(),
                 false => (0..=level)
@@ -1089,6 +1291,8 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
                     .collect(),
             },
             fresh: [true; MAX_LEVEL + 1],
+            shown: count.shown,
+            begins: std::mem::take(&mut count.begins),
             ..Count::default()
         };
         for l in 0..level {
@@ -1098,8 +1302,12 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
     }
     count.values[level] = if item.bullet { 1 } else { value };
     count.fresh[level] = false;
+    count.shown[level] = Some(count.values[level]);
     for fresh in &mut count.fresh[level + 1..] {
         *fresh = true;
+    }
+    for shown in &mut count.shown[level + 1..] {
+        *shown = None;
     }
     count.instance.expect("an instance is open")
 }
@@ -1113,7 +1321,9 @@ mod tests {
             list: 0,
             level,
             values: values.to_vec(),
+            shows: level,
             bullet: false,
+            unseen: false,
             element: "exam.question".into(),
             provenance: ProvenanceId(0),
         }
@@ -1178,6 +1388,75 @@ mod tests {
         let c = place(&mut count, &mut instances, &item(0, &[3]), false);
         assert_eq!((a, b, c), (1, 2, 3));
         assert_eq!(instances[2].starts, vec![(0, 3)]);
+    }
+
+    /// Headings 1, 1.1.1 and 1.2.1 to 1.2.2 where nothing in the file is
+    /// 1.1 or 1.2, then 2 and 2.1.1: Word shows 1 for a level no
+    /// paragraph has, whatever an override says (#1729).
+    #[test]
+    fn a_level_no_paragraph_has_starts_a_list_of_its_own() {
+        let heading = |values: &[u64]| Item {
+            shows: 0,
+            ..item(values.len() as u8 - 1, values)
+        };
+        let items = [
+            heading(&[1]),
+            heading(&[1, 1, 1]),
+            heading(&[1, 2, 1]),
+            heading(&[1, 2, 2]),
+            heading(&[2]),
+            heading(&[2, 1, 1]),
+        ];
+        let mut counts = Counts::default();
+        let mut instances = Vec::new();
+        let mut own = Vec::new();
+        let ids: Vec<u32> = items
+            .iter()
+            .map(|i| {
+                counts.place(&mut instances, i, false, |i| {
+                    own.push(i.values.clone());
+                    own.len()
+                })
+            })
+            .collect();
+        assert_eq!(ids, [1, 1, 2, 2, 1, 1]);
+        assert_eq!(own, [[1, 2, 1]]);
+        assert_eq!((instances[1].list, &instances[1].starts), (1, &vec![]));
+    }
+
+    /// 2.3.2, 2.4, 2.4.1, 2.5 and 2.5.1, with 2, 2.3 and 2.3.1 hidden: the
+    /// list of its own begins its third level at 2 for as long as it
+    /// lasts, so 2.5.1 needs an override as 2.4.1 does.
+    #[test]
+    fn a_list_of_its_own_keeps_its_starts() {
+        let heading = |values: &[u64]| Item {
+            shows: 0,
+            ..item(values.len() as u8 - 1, values)
+        };
+        let items = [
+            [2, 3, 2].as_slice(),
+            &[2, 4],
+            &[2, 4, 1],
+            &[2, 5],
+            &[2, 5, 1],
+        ];
+        let mut counts = Counts::default();
+        let mut instances = Vec::new();
+        for values in items {
+            counts.place(&mut instances, &heading(values), false, |_| 1);
+        }
+        assert!(instances.iter().all(|i| i.list == 1));
+        let starts: Vec<_> = instances.into_iter().map(|i| i.starts).collect();
+        assert_eq!(
+            starts,
+            [
+                vec![],
+                vec![(0, 2), (1, 4)],
+                vec![(0, 2), (1, 4), (2, 1)],
+                vec![(0, 2), (1, 5)],
+                vec![(0, 2), (1, 5), (2, 1)],
+            ]
+        );
     }
 
     #[test]
