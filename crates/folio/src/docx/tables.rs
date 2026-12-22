@@ -32,7 +32,7 @@ use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
 use folio_ooxml::docx::{
-    Block, BuiltinStyle, Cell, CellAlign, ParagraphStyle, Row, RowMerge, Table,
+    Block, BuiltinStyle, Cell, CellAlign, Inline, ParagraphStyle, Row, RowMerge, Table,
 };
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
@@ -106,6 +106,9 @@ struct CellDraft {
     /// An empty cell beside a fitted tab, which holds a paragraph as low
     /// as Word sets one, so that the tab's row is as tall as the tab.
     low: bool,
+    /// The rounded top or bottom of a block, anchored at that paragraph
+    /// ([`super::rounded::Cap`]).
+    cap: Option<Box<folio_ooxml::docx::drawing::Anchored>>,
 }
 
 /// A table style's look, without its id and name.
@@ -412,6 +415,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             let Some(k) = owners[c] else {
                 row.cells.push(CellDraft {
                     low: false,
+                    cap: None,
                     span: 1,
                     merge: RowMerge::None,
                     width: widths[c],
@@ -481,6 +485,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 // A cell spanning from a row above: it continues there.
                 row.cells.push(CellDraft {
                     low: false,
+                    cap: None,
                     span: span as u32,
                     merge: RowMerge::Continue,
                     width: cell_width,
@@ -519,6 +524,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             (cx.width, cx.depth) = (width, depth);
             row.cells.push(CellDraft {
                 low: false,
+                cap: None,
                 span: span as u32,
                 merge: match place.rowspan > 1 {
                     true => RowMerge::Restart,
@@ -917,7 +923,9 @@ fn blocks(
                         width: cell.width,
                         format: cell.format,
                         content: if cell.low {
-                            vec![Block::Paragraph(super::body::low(false))]
+                            let mut low = super::body::low(false);
+                            low.content.extend(cell.cap.map(Inline::Anchored));
+                            vec![Block::Paragraph(low)]
                         } else {
                             blocks(cell.content, made, tables, ids, marks, placed)
                         },
@@ -1008,6 +1016,7 @@ pub(super) fn part_padding(cx: &mut Cx<'_>, index: usize) {
             format: format.clone(),
             content: at..at,
             low: true,
+            cap: None,
         }],
     };
     if margins.bottom > 0 {
@@ -1222,6 +1231,7 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
             },
             content: content..content,
             low: true,
+            cap: None,
         };
         let start = cell.content.start;
         let end = cell.content.end;
@@ -1310,7 +1320,10 @@ pub(super) fn keep_with_next(cx: &mut Cx<'_>, body: &[usize], rest: bool) {
 /// ([`super::rounded`]) is such a table too, with or without a header: one
 /// without borders or fill, its border and padding its cells' margins, so
 /// that its text stands where Folio's layout sets it inside the shapes
-/// drawn behind it.
+/// drawn behind it. One that Word breaks across pages itself (#1755) has its
+/// background and side borders in the row of its text, half a border inside
+/// its box, as Word centres a border on its cell's edge; the padding above
+/// and below is low rows that hold its rounded top and bottom.
 pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&'a TextBlock>) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
@@ -1345,7 +1358,19 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     // Behind its text, its borders and background are shapes, its
     // border's width a margin of its cells.
     let behind = cx.behind.contains(&block.location);
+    let flowing = cx.flowing.remove(&block.location);
+    let mut filled = CellFormat::default();
     if behind {
+        if flowing.is_some() {
+            filled.shading = frame.fill.map(Some);
+            if frame.left.is_some() || frame.right.is_some() {
+                filled.borders = Some(CellBorders {
+                    left: frame.left.map(Some),
+                    right: frame.right.map(Some),
+                    ..CellBorders::default()
+                });
+            }
+        }
         let thick = |side: &Option<Stroke>| side.as_ref().map_or(0, |s| twips(s.thickness));
         frame.margins.top += thick(&boxed.border.top);
         frame.margins.left += thick(&boxed.border.left);
@@ -1357,6 +1382,23 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         frame.right = None;
         frame.fill = None;
     }
+    // How far inside its box the table of a block Word breaks stands, and
+    // from that box its text.
+    let half = |side: &Option<Stroke>| side.as_ref().map_or(0, |s| twips(s.thickness) / 2);
+    let (inside, text_at) = match &flowing {
+        Some(_) => (
+            (half(&boxed.border.left), half(&boxed.border.right)),
+            frame.margins.left,
+        ),
+        None => ((0, 0), 0),
+    };
+    frame.margins.left -= inside.0;
+    frame.margins.right -= inside.1;
+    // Its padding above and below is rows of their own.
+    if flowing.is_some() {
+        frame.margins.top = 0;
+        frame.margins.bottom = 0;
+    }
     let mut head = match header {
         Some(header) => CellLook::of(&BlockBox::for_office(&header.style, props, header.span)),
         None => CellLook::default(),
@@ -1365,7 +1407,8 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     // its border's width a margin of its cell.
     if behind
         && let Some(header) = header
-        && super::rounded::rounds(&BlockBox::for_office(&header.style, props, header.span))
+        && (flowing.is_some()
+            || super::rounded::rounds(&BlockBox::for_office(&header.style, props, header.span)))
     {
         let header = BlockBox::for_office(&header.style, props, header.span);
         let thick = |side: &Option<Stroke>| side.as_ref().map_or(0, |s| twips(s.thickness));
@@ -1446,6 +1489,21 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     };
     let name = super::styles::export_name(props, &block.style)
         .unwrap_or_else(|| block.element.name.to_string());
+    let column = cx.width;
+    let mut indent = 0;
+    if let Some(flowing) = &flowing {
+        indent = twips(flowing.indent) + inside.0;
+        cx.width = (flowing.width - super::styles::points(inside.0 + inside.1)).max(Abs::pt(1.0));
+        let id = cx.id(block.span, block.location);
+        for (property, given) in [
+            ("border", filled.borders.is_some()),
+            ("background", filled.shading.is_some()),
+        ] {
+            if given {
+                cx.report_direct(property, block, DirectReason::NoStyleEquivalent, id);
+            }
+        }
+    }
     let width = twips(cx.width).max(20);
     let breakable = !matches!(
         block.style.value(props, props.builtin("breakable")),
@@ -1462,7 +1520,16 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         let header = header
             .and_then(|_| super::rounded::part_box(laid, block.location))
             .map_or(Abs::zero(), |(at, header, _)| at.y + header.size.height);
-        twips(laid.size.height - header)
+        // The rows of its padding are none of its body's.
+        let caps = flowing.as_deref().map_or(Abs::zero(), |f| {
+            let row =
+                |cap: &Option<super::rounded::Cap>| cap.as_ref().map_or(Abs::zero(), |c| c.row);
+            match f.header {
+                Some(_) => row(&f.bottom),
+                None => row(&f.top) + row(&f.bottom),
+            }
+        });
+        twips(laid.size.height - header - caps)
     });
     if body_height.is_some() {
         let id = cx.id(block.span, block.location);
@@ -1496,6 +1563,10 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         )],
     };
     for (first, mut format) in parts {
+        if !first {
+            format.borders = filled.borders;
+            format.shading = filled.shading;
+        }
         if !first && body_height.is_some() {
             format.align = align;
         }
@@ -1557,9 +1628,14 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             header: false,
             cant_split: first || !breakable,
             keep_next: false,
-            min_height: body_height.filter(|_| !first),
+            // Its header's row as tall as the shapes behind it are drawn for.
+            min_height: match first {
+                true => flowing.as_ref().and_then(|f| f.header).map(twips),
+                false => body_height,
+            },
             cells: vec![CellDraft {
                 low: false,
+                cap: None,
                 span: 1,
                 merge: RowMerge::None,
                 width,
@@ -1577,6 +1653,58 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     if let [head, _, ..] = rows.as_mut_slice() {
         head.keep_next = true;
     }
+    if let Some(flowing) = flowing {
+        cx.width = column;
+        let sides = Margins {
+            top: 0,
+            bottom: 0,
+            ..frame.margins
+        };
+        let inset = i64::from(text_at) * (folio_ooxml::content::EMU_PER_PT / 20);
+        let row = |cx: &mut Cx<'a>, cap: &super::rounded::Cap, at: usize| {
+            let drawn = super::rounded::cap(cx, block, cap, inset);
+            if drawn.is_none() {
+                cx.warn_once(
+                    "backdrop-skipped",
+                    block.span,
+                    "the rounded edge of this element cannot be written to the Word file, so it \
+                     is left out",
+                );
+            }
+            RowDraft {
+                header: false,
+                cant_split: true,
+                keep_next: false,
+                min_height: Some(twips(cap.row)),
+                cells: vec![CellDraft {
+                    span: 1,
+                    merge: RowMerge::None,
+                    width,
+                    format: CellFormat {
+                        margins: Some(sides),
+                        ..CellFormat::default()
+                    },
+                    content: at..at,
+                    low: true,
+                    cap: drawn.map(Box::new),
+                }],
+            }
+        };
+        if let Some(cap) = &flowing.top {
+            let top = row(cx, cap, index + 1);
+            rows.insert(
+                0,
+                RowDraft {
+                    keep_next: true,
+                    ..top
+                },
+            );
+        }
+        if let Some(cap) = &flowing.bottom {
+            let end = cx.drafts.len();
+            rows.push(row(cx, cap, end));
+        }
+    }
     // Which Word's table style cannot say, its margins being every
     // cell's: the padding split between the header and the body.
     if rows.len() > 1 && (frame.margins.top > 0 || frame.margins.bottom > 0) {
@@ -1586,7 +1714,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
-        indent: 0,
+        indent,
         columns: vec![width],
         rows,
         end: cx.drafts.len(),

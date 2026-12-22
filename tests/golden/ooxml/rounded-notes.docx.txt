@@ -906,11 +906,12 @@
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="field2"/>
-        <w:tblW w:type="dxa" w:w="6690"/>
+        <w:tblW w:type="dxa" w:w="6674"/>
+        <w:tblInd w:type="dxa" w:w="8"/>
         <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
       </w:tblPr>
       <w:tblGrid>
-        <w:gridCol w:w="6690"/>
+        <w:gridCol w:w="6674"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -919,12 +920,12 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcW w:type="dxa" w:w="6674"/>
             <w:tcMar>
               <w:top w:type="dxa" w:w="0"/>
-              <w:left w:type="dxa" w:w="243"/>
+              <w:left w:type="dxa" w:w="235"/>
               <w:bottom w:type="dxa" w:w="0"/>
-              <w:right w:type="dxa" w:w="243"/>
+              <w:right w:type="dxa" w:w="235"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -934,24 +935,6 @@
               <w:pageBreakBefore w:val="0"/>
               <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="6690"/>
-            <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
-              <w:left w:type="dxa" w:w="243"/>
-              <w:bottom w:type="dxa" w:w="0"/>
-              <w:right w:type="dxa" w:w="243"/>
-            </w:tcMar>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal2"/>
-            </w:pPr>
             <w:r>
               <mc:AlternateContent>
                 <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
@@ -959,15 +942,15 @@
                     <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658249" simplePos="0">
                       <wp:simplePos x="0" y="0"/>
                       <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-154160</wp:posOffset>
+                        <wp:posOffset>-154305</wp:posOffset>
                       </wp:positionH>
                       <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>-118160</wp:posOffset>
+                        <wp:posOffset>0</wp:posOffset>
                       </wp:positionV>
-                      <wp:extent cx="4248000" cy="4310557"/>
+                      <wp:extent cx="4248000" cy="130860"/>
                       <wp:effectExtent b="0" l="0" r="0" t="0"/>
                       <wp:wrapNone/>
-                      <wp:docPr descr="" id="9" name="field backdrop"/>
+                      <wp:docPr descr="" id="9" name="field edge"/>
                       <wp:cNvGraphicFramePr/>
                       <a:graphic>
                         <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -976,9 +959,9 @@
                             <wpg:grpSpPr>
                               <a:xfrm>
                                 <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="4310557"/>
+                                <a:ext cx="4248000" cy="130860"/>
                                 <a:chOff x="0" y="0"/>
-                                <a:chExt cx="4248000" cy="4310557"/>
+                                <a:chExt cx="4248000" cy="130860"/>
                               </a:xfrm>
                             </wpg:grpSpPr>
                             <wps:wsp>
@@ -987,7 +970,7 @@
                               <wps:spPr>
                                 <a:xfrm>
                                   <a:off x="0" y="0"/>
-                                  <a:ext cx="4248000" cy="4310557"/>
+                                  <a:ext cx="4248000" cy="130860"/>
                                 </a:xfrm>
                                 <a:custGeom>
                                   <a:avLst/>
@@ -996,7 +979,7 @@
                                   <a:cxnLst/>
                                   <a:rect b="b" l="0" r="r" t="0"/>
                                   <a:pathLst>
-                                    <a:path h="4310557" stroke="0" w="4248000">
+                                    <a:path h="130860" stroke="0" w="4248000">
                                       <a:moveTo>
                                         <a:pt x="76200" y="0"/>
                                       </a:moveTo>
@@ -1009,10 +992,10 @@
                                         <a:pt x="4248000" y="76200"/>
                                       </a:cubicBezTo>
                                       <a:lnTo>
-                                        <a:pt x="4248000" y="4310557"/>
+                                        <a:pt x="4248000" y="130860"/>
                                       </a:lnTo>
                                       <a:lnTo>
-                                        <a:pt x="0" y="4310557"/>
+                                        <a:pt x="0" y="130860"/>
                                       </a:lnTo>
                                       <a:lnTo>
                                         <a:pt x="0" y="76200"/>
@@ -1041,7 +1024,7 @@
                               <wps:spPr>
                                 <a:xfrm>
                                   <a:off x="5080" y="5080"/>
-                                  <a:ext cx="4237840" cy="4305477"/>
+                                  <a:ext cx="4237840" cy="125780"/>
                                 </a:xfrm>
                                 <a:custGeom>
                                   <a:avLst/>
@@ -1050,9 +1033,9 @@
                                   <a:cxnLst/>
                                   <a:rect b="b" l="0" r="r" t="0"/>
                                   <a:pathLst>
-                                    <a:path fill="none" h="4305477" w="4237840">
+                                    <a:path fill="none" h="125780" w="4237840">
                                       <a:moveTo>
-                                        <a:pt x="0" y="4305477"/>
+                                        <a:pt x="0" y="125780"/>
                                       </a:moveTo>
                                       <a:lnTo>
                                         <a:pt x="0" y="71120"/>
@@ -1081,7 +1064,7 @@
                                         <a:pt x="4237840" y="71120"/>
                                       </a:cubicBezTo>
                                       <a:lnTo>
-                                        <a:pt x="4237840" y="4305477"/>
+                                        <a:pt x="4237840" y="125780"/>
                                       </a:lnTo>
                                     </a:path>
                                   </a:pathLst>
@@ -1108,21 +1091,21 @@
                     <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658249" simplePos="0">
                       <wp:simplePos x="0" y="0"/>
                       <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-154160</wp:posOffset>
+                        <wp:posOffset>-154305</wp:posOffset>
                       </wp:positionH>
                       <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>-118160</wp:posOffset>
+                        <wp:posOffset>0</wp:posOffset>
                       </wp:positionV>
-                      <wp:extent cx="4248000" cy="4310557"/>
+                      <wp:extent cx="4248000" cy="130860"/>
                       <wp:effectExtent b="0" l="0" r="0" t="0"/>
                       <wp:wrapNone/>
-                      <wp:docPr descr="" id="9" name="field backdrop"/>
+                      <wp:docPr descr="" id="9" name="field edge"/>
                       <wp:cNvGraphicFramePr/>
                       <a:graphic>
                         <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                           <pic:pic>
                             <pic:nvPicPr>
-                              <pic:cNvPr descr="" id="9" name="field backdrop"/>
+                              <pic:cNvPr descr="" id="9" name="field edge"/>
                               <pic:cNvPicPr/>
                             </pic:nvPicPr>
                             <pic:blipFill>
@@ -1140,7 +1123,7 @@
                             <pic:spPr>
                               <a:xfrm>
                                 <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="4310557"/>
+                                <a:ext cx="4248000" cy="130860"/>
                               </a:xfrm>
                               <a:prstGeom prst="rect">
                                 <a:avLst/>
@@ -1154,6 +1137,37 @@
                 </mc:Fallback>
               </mc:AlternateContent>
             </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6674"/>
+            <w:tcBorders>
+              <w:left w:color="1F5FA8" w:space="0" w:sz="6" w:val="single"/>
+              <w:right w:color="1F5FA8" w:space="0" w:sz="6" w:val="single"/>
+            </w:tcBorders>
+            <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="235"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="235"/>
+            </w:tcMar>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal2"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
             </w:r>
@@ -1174,9 +1188,29 @@
               <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
             </w:r>
           </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+          <w:trHeight w:hRule="atLeast" w:val="186"/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6674"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="235"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="235"/>
+            </w:tcMar>
+          </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
             <w:r>
               <mc:AlternateContent>
@@ -1185,15 +1219,15 @@
                     <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658252" simplePos="0">
                       <wp:simplePos x="0" y="0"/>
                       <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-154160</wp:posOffset>
+                        <wp:posOffset>-154305</wp:posOffset>
                       </wp:positionH>
-                      <wp:positionV relativeFrom="margin">
-                        <wp:posOffset>0</wp:posOffset>
+                      <wp:positionV relativeFrom="paragraph">
+                        <wp:posOffset>-12700</wp:posOffset>
                       </wp:positionV>
-                      <wp:extent cx="4248000" cy="6461125"/>
+                      <wp:extent cx="4248000" cy="130860"/>
                       <wp:effectExtent b="0" l="0" r="0" t="0"/>
                       <wp:wrapNone/>
-                      <wp:docPr descr="" id="12" name="field backdrop"/>
+                      <wp:docPr descr="" id="12" name="field edge"/>
                       <wp:cNvGraphicFramePr/>
                       <a:graphic>
                         <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -1202,9 +1236,9 @@
                             <wpg:grpSpPr>
                               <a:xfrm>
                                 <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="6461125"/>
+                                <a:ext cx="4248000" cy="130860"/>
                                 <a:chOff x="0" y="0"/>
-                                <a:chExt cx="4248000" cy="6461125"/>
+                                <a:chExt cx="4248000" cy="130860"/>
                               </a:xfrm>
                             </wpg:grpSpPr>
                             <wps:wsp>
@@ -1213,7 +1247,7 @@
                               <wps:spPr>
                                 <a:xfrm>
                                   <a:off x="0" y="0"/>
-                                  <a:ext cx="4248000" cy="6461125"/>
+                                  <a:ext cx="4248000" cy="130860"/>
                                 </a:xfrm>
                                 <a:custGeom>
                                   <a:avLst/>
@@ -1222,7 +1256,7 @@
                                   <a:cxnLst/>
                                   <a:rect b="b" l="0" r="r" t="0"/>
                                   <a:pathLst>
-                                    <a:path h="6461125" stroke="0" w="4248000">
+                                    <a:path h="130860" stroke="0" w="4248000">
                                       <a:moveTo>
                                         <a:pt x="0" y="0"/>
                                       </a:moveTo>
@@ -1230,11 +1264,21 @@
                                         <a:pt x="4248000" y="0"/>
                                       </a:lnTo>
                                       <a:lnTo>
-                                        <a:pt x="4248000" y="6461125"/>
+                                        <a:pt x="4248000" y="54660"/>
                                       </a:lnTo>
+                                      <a:cubicBezTo>
+                                        <a:pt x="4248000" y="96744"/>
+                                        <a:pt x="4213884" y="130860"/>
+                                        <a:pt x="4171800" y="130860"/>
+                                      </a:cubicBezTo>
                                       <a:lnTo>
-                                        <a:pt x="0" y="6461125"/>
+                                        <a:pt x="76200" y="130860"/>
                                       </a:lnTo>
+                                      <a:cubicBezTo>
+                                        <a:pt x="34116" y="130860"/>
+                                        <a:pt x="0" y="96744"/>
+                                        <a:pt x="0" y="54660"/>
+                                      </a:cubicBezTo>
                                       <a:lnTo>
                                         <a:pt x="0" y="0"/>
                                       </a:lnTo>
@@ -1256,8 +1300,8 @@
                               <wps:cNvSpPr/>
                               <wps:spPr>
                                 <a:xfrm>
-                                  <a:off x="4242920" y="0"/>
-                                  <a:ext cx="1" cy="6461125"/>
+                                  <a:off x="5080" y="0"/>
+                                  <a:ext cx="4237840" cy="125780"/>
                                 </a:xfrm>
                                 <a:custGeom>
                                   <a:avLst/>
@@ -1266,46 +1310,36 @@
                                   <a:cxnLst/>
                                   <a:rect b="b" l="0" r="r" t="0"/>
                                   <a:pathLst>
-                                    <a:path fill="none" h="6461125" w="1">
+                                    <a:path fill="none" h="125780" w="4237840">
                                       <a:moveTo>
-                                        <a:pt x="0" y="0"/>
+                                        <a:pt x="4237840" y="0"/>
                                       </a:moveTo>
                                       <a:lnTo>
-                                        <a:pt x="0" y="6461125"/>
+                                        <a:pt x="4237840" y="54660"/>
                                       </a:lnTo>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:noFill/>
-                                <a:ln cap="flat" w="10160">
-                                  <a:solidFill>
-                                    <a:srgbClr val="1F5FA8"/>
-                                  </a:solidFill>
-                                  <a:prstDash val="solid"/>
-                                  <a:miter lim="800000"/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                            <wps:wsp>
-                              <wps:cNvPr id="15" name="field border"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="5080" y="0"/>
-                                  <a:ext cx="1" cy="6461125"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path fill="none" h="6461125" w="1">
-                                      <a:moveTo>
-                                        <a:pt x="0" y="6461125"/>
-                                      </a:moveTo>
+                                      <a:cubicBezTo>
+                                        <a:pt x="4237840" y="74299"/>
+                                        <a:pt x="4229880" y="92079"/>
+                                        <a:pt x="4217009" y="104949"/>
+                                      </a:cubicBezTo>
+                                      <a:cubicBezTo>
+                                        <a:pt x="4204139" y="117820"/>
+                                        <a:pt x="4186359" y="125780"/>
+                                        <a:pt x="4166720" y="125780"/>
+                                      </a:cubicBezTo>
+                                      <a:lnTo>
+                                        <a:pt x="71120" y="125780"/>
+                                      </a:lnTo>
+                                      <a:cubicBezTo>
+                                        <a:pt x="51481" y="125780"/>
+                                        <a:pt x="33701" y="117820"/>
+                                        <a:pt x="20831" y="104949"/>
+                                      </a:cubicBezTo>
+                                      <a:cubicBezTo>
+                                        <a:pt x="7960" y="92079"/>
+                                        <a:pt x="0" y="74299"/>
+                                        <a:pt x="0" y="54660"/>
+                                      </a:cubicBezTo>
                                       <a:lnTo>
                                         <a:pt x="0" y="0"/>
                                       </a:lnTo>
@@ -1334,21 +1368,21 @@
                     <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658252" simplePos="0">
                       <wp:simplePos x="0" y="0"/>
                       <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-154160</wp:posOffset>
+                        <wp:posOffset>-154305</wp:posOffset>
                       </wp:positionH>
-                      <wp:positionV relativeFrom="margin">
-                        <wp:posOffset>0</wp:posOffset>
+                      <wp:positionV relativeFrom="paragraph">
+                        <wp:posOffset>-12700</wp:posOffset>
                       </wp:positionV>
-                      <wp:extent cx="4248000" cy="6461125"/>
+                      <wp:extent cx="4248000" cy="130860"/>
                       <wp:effectExtent b="0" l="0" r="0" t="0"/>
                       <wp:wrapNone/>
-                      <wp:docPr descr="" id="12" name="field backdrop"/>
+                      <wp:docPr descr="" id="12" name="field edge"/>
                       <wp:cNvGraphicFramePr/>
                       <a:graphic>
                         <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                           <pic:pic>
                             <pic:nvPicPr>
-                              <pic:cNvPr descr="" id="12" name="field backdrop"/>
+                              <pic:cNvPr descr="" id="12" name="field edge"/>
                               <pic:cNvPicPr/>
                             </pic:nvPicPr>
                             <pic:blipFill>
@@ -1366,7 +1400,7 @@
                             <pic:spPr>
                               <a:xfrm>
                                 <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="6461125"/>
+                                <a:ext cx="4248000" cy="130860"/>
                               </a:xfrm>
                               <a:prstGeom prst="rect">
                                 <a:avLst/>
@@ -1380,239 +1414,6 @@
                 </mc:Fallback>
               </mc:AlternateContent>
             </w:r>
-            <w:r>
-              <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, downwards. Resolve every motion into these two components before you use the equations of motion. A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is the acceleration of free fall, </w:t>
-            </w:r>
-            <w:r>
-              <mc:AlternateContent>
-                <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658256" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-154160</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="margin">
-                        <wp:posOffset>0</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="805611"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="16" name="field backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
-                          <wpg:wgp>
-                            <wpg:cNvGrpSpPr/>
-                            <wpg:grpSpPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="805611"/>
-                                <a:chOff x="0" y="0"/>
-                                <a:chExt cx="4248000" cy="805611"/>
-                              </a:xfrm>
-                            </wpg:grpSpPr>
-                            <wps:wsp>
-                              <wps:cNvPr id="17" name="field border"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="0" y="0"/>
-                                  <a:ext cx="4248000" cy="805611"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path h="805611" stroke="0" w="4248000">
-                                      <a:moveTo>
-                                        <a:pt x="0" y="0"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="729411"/>
-                                      </a:lnTo>
-                                      <a:cubicBezTo>
-                                        <a:pt x="4248000" y="771495"/>
-                                        <a:pt x="4213884" y="805611"/>
-                                        <a:pt x="4171800" y="805611"/>
-                                      </a:cubicBezTo>
-                                      <a:lnTo>
-                                        <a:pt x="76200" y="805611"/>
-                                      </a:lnTo>
-                                      <a:cubicBezTo>
-                                        <a:pt x="34116" y="805611"/>
-                                        <a:pt x="0" y="771495"/>
-                                        <a:pt x="0" y="729411"/>
-                                      </a:cubicBezTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="0"/>
-                                      </a:lnTo>
-                                      <a:close/>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:solidFill>
-                                  <a:srgbClr val="E8EEF7"/>
-                                </a:solidFill>
-                                <a:ln>
-                                  <a:noFill/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                            <wps:wsp>
-                              <wps:cNvPr id="18" name="field border"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="5080" y="0"/>
-                                  <a:ext cx="4237840" cy="800531"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path fill="none" h="800531" w="4237840">
-                                      <a:moveTo>
-                                        <a:pt x="4237840" y="0"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="4237840" y="729411"/>
-                                      </a:lnTo>
-                                      <a:cubicBezTo>
-                                        <a:pt x="4237840" y="749050"/>
-                                        <a:pt x="4229880" y="766830"/>
-                                        <a:pt x="4217009" y="779700"/>
-                                      </a:cubicBezTo>
-                                      <a:cubicBezTo>
-                                        <a:pt x="4204139" y="792571"/>
-                                        <a:pt x="4186359" y="800531"/>
-                                        <a:pt x="4166720" y="800531"/>
-                                      </a:cubicBezTo>
-                                      <a:lnTo>
-                                        <a:pt x="71120" y="800531"/>
-                                      </a:lnTo>
-                                      <a:cubicBezTo>
-                                        <a:pt x="51481" y="800531"/>
-                                        <a:pt x="33701" y="792571"/>
-                                        <a:pt x="20831" y="779700"/>
-                                      </a:cubicBezTo>
-                                      <a:cubicBezTo>
-                                        <a:pt x="7960" y="766830"/>
-                                        <a:pt x="0" y="749050"/>
-                                        <a:pt x="0" y="729411"/>
-                                      </a:cubicBezTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="0"/>
-                                      </a:lnTo>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:noFill/>
-                                <a:ln cap="flat" w="10160">
-                                  <a:solidFill>
-                                    <a:srgbClr val="1F5FA8"/>
-                                  </a:solidFill>
-                                  <a:prstDash val="solid"/>
-                                  <a:miter lim="800000"/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                          </wpg:wgp>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Choice>
-                <mc:Fallback>
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658256" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-154160</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="margin">
-                        <wp:posOffset>0</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="805611"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="16" name="field backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                          <pic:pic>
-                            <pic:nvPicPr>
-                              <pic:cNvPr descr="" id="16" name="field backdrop"/>
-                              <pic:cNvPicPr/>
-                            </pic:nvPicPr>
-                            <pic:blipFill>
-                              <a:blip r:embed="rId10">
-                                <a:extLst>
-                                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId11"/>
-                                  </a:ext>
-                                </a:extLst>
-                              </a:blip>
-                              <a:stretch>
-                                <a:fillRect/>
-                              </a:stretch>
-                            </pic:blipFill>
-                            <pic:spPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="805611"/>
-                              </a:xfrm>
-                              <a:prstGeom prst="rect">
-                                <a:avLst/>
-                              </a:prstGeom>
-                            </pic:spPr>
-                          </pic:pic>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Fallback>
-              </mc:AlternateContent>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">downwards. Resolve every motion into these two components before you use the equations of motion.</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:trPr>
-          <w:cantSplit/>
-          <w:trHeight w:hRule="atLeast" w:val="186"/>
-        </w:trPr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="6690"/>
-            <w:tcMar>
-              <w:top w:type="dxa" w:w="0"/>
-              <w:left w:type="dxa" w:w="243"/>
-              <w:bottom w:type="dxa" w:w="0"/>
-              <w:right w:type="dxa" w:w="243"/>
-            </w:tcMar>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:keepNext w:val="0"/>
-              <w:keepLines w:val="0"/>
-              <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
-            </w:pPr>
           </w:p>
         </w:tc>
       </w:tr>
@@ -1636,8 +1437,6 @@
   <Relationship Id="rId7" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId8" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId9" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId10" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId11" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1844,10 +1643,10 @@
         <w:insideV w:val="nil"/>
       </w:tblBorders>
       <w:tblCellMar>
-        <w:top w:type="dxa" w:w="186"/>
-        <w:left w:type="dxa" w:w="243"/>
-        <w:bottom w:type="dxa" w:w="186"/>
-        <w:right w:type="dxa" w:w="243"/>
+        <w:top w:type="dxa" w:w="0"/>
+        <w:left w:type="dxa" w:w="235"/>
+        <w:bottom w:type="dxa" w:w="0"/>
+        <w:right w:type="dxa" w:w="235"/>
       </w:tblCellMar>
     </w:tblPr>
   </w:style>
@@ -1977,14 +1776,10 @@
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 448 bytes, sha256 a2abff769689e3e1ff8e61cbc2ce036ba052f898bf70e403088c46f52e37acd9
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-12174 bytes, sha256 a25d6e2adbc5125ce7f751c38c2a5b0abcb72d53dbede215fce24713f0f35788
+1398 bytes, sha256 806b5fd336f629d47bf9a884039f8a265dea9175c33f81f0468038bbaf2d3cc4
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-562 bytes, sha256 dec1818e4ab30150602860c4e6451f3a556962c70c2881cc9f36bcb37cdbcb75
+556 bytes, sha256 f815733a26d61110cf20a6047c29db13dd7126ec151217007a00d023af2f69c3
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-16515 bytes, sha256 ccd60c0496d7f9708692ce8e72de1bafa6a556b24e93dca4bae2d987a06e64ef
+1371 bytes, sha256 575106a08eeff0b560c7184a67f1a8a8e514914b0ee40ee31956aff3b59eda22
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-445 bytes, sha256 ba51c0484b472d29330c2f86eaf8f6cd086617cb2e094c4b54ce6e47ec03519e
-== word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3167 bytes, sha256 cdd17470e47fdae1f6e29364d7825a57cde3cd6ce4a04530d42f4d0186fc3d17
-== word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-596 bytes, sha256 6a385033d9d28cc1faec123535169953a5e52496125f5f39e04334f61e08c3df
+578 bytes, sha256 a64d913764fa41c913c602f2b72e326e965932a81d7ffdea25b6d23788bc3ba4

@@ -195,6 +195,11 @@ pub(super) enum Placement {
 pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
     // A rounded block's corners drawn behind its text are a group as a
     // backdrop is ([`super::rounded`]), whether or not it has one.
+    // But one Word breaks across pages itself has no backdrop, and Word
+    // draws its background.
+    if cx.flowing.contains_key(&block.location) {
+        return Placement::None;
+    }
     let rounded = block.part.is_none() && cx.behind.contains(&block.location);
     if !rounded && (block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some())
     {

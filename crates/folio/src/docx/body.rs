@@ -175,6 +175,10 @@ impl<'a> Cx<'a> {
             Some(super::rounded::Rounding::TextBox(boxed)) => {
                 self.boxes.insert(block.location, boxed);
             }
+            Some(super::rounded::Rounding::Flowing(flowing)) => {
+                self.behind.insert(block.location);
+                self.flowing.insert(block.location, flowing);
+            }
             Some(super::rounded::Rounding::Behind) => {
                 self.behind.insert(block.location);
             }

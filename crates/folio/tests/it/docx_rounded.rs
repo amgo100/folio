@@ -161,14 +161,21 @@ fn a_tab_moves_with_its_box() {
     assert!(paragraph.contains(r#"w:before="0""#), "{paragraph}");
 }
 
-/// A rounded block broken across pages is drawn behind its text on every
-/// page it is on, one that holds only the middle of a paragraph too: each
+/// Squares behind a field, which Word draws from Folio's layout: a cell's
+/// shading would cover them.
+const SQUARES: &str = "field { background-grid: 5mm 0.3pt #c4c4c4; }\n";
+
+/// A rounded block broken across pages whose background Word cannot draw is
+/// drawn behind its text on every page it is on, one that holds only the middle of a paragraph too: each
 /// later slice from the top of its page's body, anchored in the text that
 /// stands on that page (#1727).
 #[test]
 fn a_long_block_is_drawn_on_every_page() {
     let sentence = "A step of the reasoning that runs on for several lines of the block. ";
-    let w = world(FIELD, &format!("#field[\n  {}\n]\n", sentence.repeat(110)));
+    let w = world(
+        &format!("{FIELD}{SQUARES}"),
+        &format!("#field[\n  {}\n]\n", sentence.repeat(110)),
+    );
     let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
     let lines: Vec<usize> = pages.pages.iter().map(|p| p.lines.len()).collect();
     assert!(lines.len() >= 3, "{lines:?}");
@@ -306,7 +313,7 @@ fn a_box_clears_a_wrapped_float() {
 fn a_slice_is_not_anchored_in_a_table_it_holds() {
     let sentence = "A step of the reasoning that runs on for several lines of the block. ";
     let w = world(
-        FIELD,
+        &format!("{FIELD}{SQUARES}"),
         &format!(
             "#field[\n  {}\n\n  #grid(column-tracks: (1fr, 1fr))[\n    | One | Two |\n    | Three | Four |\n  ]\n\n  {}\n]\n",
             sentence.repeat(55),
@@ -378,4 +385,139 @@ fn a_slice_is_not_anchored_in_a_box_it_holds() {
         .count();
     assert_eq!(slices, pages.pages.len(), "{messages:?}");
     assert!(slices > 1);
+}
+
+/// The rows of the last table of a document part, each its XML.
+fn rows(document: &str) -> Vec<&str> {
+    let table = &document[document.rfind("<w:tbl>").expect("a table")..];
+    table
+        .split("<w:tr>")
+        .skip(1)
+        .map(|row| &row[..row.find("</w:tr>").unwrap()])
+        .collect()
+}
+
+/// A field long enough for three pages.
+fn long(call: &str) -> String {
+    let sentence = "A step of the reasoning that runs on for several lines of the block. ";
+    format!("{call}[\n  {}\n]\n", sentence.repeat(110))
+}
+
+/// Word draws the background and the side borders of a rounded block broken
+/// across pages, in the row of its text, which it breaks where it breaks the
+/// text; its rounded top and bottom are a shape each in a low row, whose
+/// lines meet the row's borders (#1755).
+#[test]
+fn word_draws_the_background_of_a_long_block() {
+    let w = world(
+        &format!("{FIELD}field {{ border: 2pt solid #1f5fa8; }}\n"),
+        &long("#field"),
+    );
+    let (document, _) = document(&w);
+    let rows = rows(&document);
+    assert_eq!(rows.len(), 3, "{document}");
+    let shading = "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"E8EEF7\"/>";
+    assert!(rows[1].contains(shading) && !rows[1].contains("<w:drawing>"));
+    let borders = between(rows[1], "<w:tcBorders>", "</w:tcBorders>");
+    assert!(borders.contains("<w:left ") && borders.contains("<w:right "));
+    assert!(!borders.contains("<w:top ") && !borders.contains("<w:bottom "));
+    // A row that may break, its cell with no margin Word would repeat on
+    // each page.
+    assert!(!rows[1].contains("cantSplit"));
+    let margins = between(rows[1], "<w:tcMar>", "</w:tcMar>");
+    assert!(margins.contains("<w:top w:w=\"0\"") && margins.contains("<w:bottom w:w=\"0\""));
+    // Its border and padding: 10pt above and below.
+    for row in [rows[0], rows[2]] {
+        assert!(row.contains("<w:trHeight w:val=\"200\""), "{row}");
+        assert!(!row.contains("<w:shd"), "{row}");
+    }
+    assert!(rows[0].contains("<w:keepNext/>"));
+    // One shape each, none of them placed from a page.
+    let caps = placed(&document);
+    assert_eq!(caps.len(), 2, "{caps:#?}");
+    assert!(caps.iter().all(|c| c.from == "paragraph"), "{caps:#?}");
+    // The table stands half a border inside the shapes on each side, as Word
+    // centres a border on its cell's edge.
+    let twips = |xml: &str, from: &str| between(xml, from, "\"").parse::<i64>().unwrap() * 635;
+    let indent = twips(&document, "<w:tblInd w:w=\"");
+    let wide = twips(&document, "<w:tblW w:w=\"");
+    let text = twips(margins, "<w:left w:w=\"");
+    for cap in &caps {
+        let across = between(&cap.xml, "<wp:positionH ", "</wp:positionH>");
+        let at: i64 = between(across, "<wp:posOffset>", "<").parse().unwrap();
+        let width: i64 = between(&cap.xml, "<wp:extent cx=\"", "\"").parse().unwrap();
+        let left = indent + text + at;
+        assert_eq!(indent - left, 12_700);
+        let right = left + width - (indent + wide);
+        assert!((right - 12_700).abs() <= 635, "{right}");
+    }
+}
+
+/// So does one that holds a heading and a footnote, or whose border is on
+/// one side; the export report says nothing of Folio's pages.
+#[test]
+fn a_long_block_with_a_heading_follows_words_pages() {
+    let w = world(
+        &format!("{FIELD}field {{ border-left: 3pt solid #1f5fa8; }}\n"),
+        &long("#field").replacen("[\n", "[\n  == Inside\n\n  Noted.#footnote[A note.]\n\n", 1),
+    );
+    let (xml, _) = document(&w);
+    assert_eq!(rows(&xml).len(), 3);
+    let borders = between(rows(&xml)[1], "<w:tcBorders>", "</w:tcBorders>");
+    assert!(borders.contains("<w:left ") && !borders.contains("<w:right "));
+    assert!(rows(&xml)[1].contains("<w:footnoteReference"));
+    let report = folio::export_report(
+        &w,
+        [folio::BuildKey {
+            variant: None,
+            version: None,
+            target: Target::Docx,
+        }],
+    )
+    .unwrap();
+    assert!(!format!("{report:?}").contains("FromPages"), "{report:?}");
+}
+
+/// A template's header has a row of its own above the text's, unshaded, as
+/// tall as Folio sets it, with the header's box drawn in the top shape.
+#[test]
+fn a_long_block_with_a_header_keeps_it_in_the_top_shape() {
+    let w = world(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
+         card > header { background: #1f5fa8; border-radius: 3pt; padding: 2pt 6pt; }\n",
+        &long("#card()"),
+    );
+    let (document, messages) = document(&w);
+    let rows = rows(&document);
+    assert_eq!(rows.len(), 4, "{messages:?}");
+    assert!(rows[0].contains("1F5FA8") && rows[0].contains("E8EEF7"));
+    assert!(rows[1].contains("Key idea") && rows[1].contains("<w:trHeight "));
+    assert!(!rows[1].contains("<w:shd"), "{}", rows[1]);
+    assert!(rows[2].contains("<w:shd"));
+    assert_eq!(placed(&document).len(), 2);
+}
+
+/// A corner deeper than the padding makes its low row as tall as it, as the
+/// row of the text is square; one much deeper, and a translucent background,
+/// which a cell cannot have, are drawn from Folio's layout as before.
+#[test]
+fn a_corner_word_cannot_draw_in_a_row() {
+    let slices = |style: &str| {
+        let w = world(&format!("{FIELD}{style}"), &long("#field"));
+        let (xml, _) = document(&w);
+        let heights: Vec<String> = xml
+            .split("<w:trHeight w:val=\"")
+            .skip(1)
+            .map(|rest| rest[..rest.find('"').unwrap()].to_owned())
+            .collect();
+        (xml.contains("<w:shd"), heights)
+    };
+    let heights = |of: [&str; 2]| of.map(str::to_owned).to_vec();
+    let grown = slices("field { border-radius: 14pt 14pt 4pt 4pt; }\n");
+    assert_eq!(grown, (true, heights(["280", "160"])));
+    let deep = slices("field { border-radius: 40pt; }\n");
+    assert_eq!(deep, (false, heights(["160", "160"])));
+    let clear = slices("field { background: #1f5fa840; }\n");
+    assert_eq!(clear, (false, heights(["160", "160"])));
 }

@@ -13,12 +13,17 @@
 //!   anchored at the same paragraph in front of the first at its top,
 //!   which the first's top margin leaves room for: Word grows no shape in
 //!   a group, so the two are not grouped.
-//! - Where Word could not keep it in a text box, as shapes behind its
-//!   text from Folio's layout, as a backdrop is drawn ([`Rounding::Behind`];
-//!   [`super::backdrop`]): a block broken across pages, one holding a
+//! - Broken across pages, which no text box is, as a one-cell table whose
+//!   background and side borders Word draws itself, in the row of its
+//!   text, so that they follow Word's own page breaks and later edits, with
+//!   its rounded top and bottom a shape each in a low row above and below
+//!   that one ([`Rounding::Flowing`], #1755).
+//! - Where Word could not keep it in a text box otherwise, as shapes behind
+//!   its text from Folio's layout, as a backdrop is drawn
+//!   ([`Rounding::Behind`]; [`super::backdrop`]): a block holding a
 //!   heading, a footnote or a margin note, which Word sets in no text box,
-//!   one with a backdrop and one whose border differs by side, which a
-//!   shape's one outline cannot draw.
+//!   one with a backdrop, which the shading of a cell would cover, and one
+//!   whose border differs by side, which a shape's one outline cannot draw.
 //! - Square, as Word frames paragraphs, where Word anchors no drawing: in
 //!   a table's cell, a float or a note, with an export-report entry
 //!   ([`Rounding::Square`]).
@@ -36,6 +41,8 @@ use super::Cx;
 pub(super) enum Rounding {
     /// As a rounded text box holding its text, which Word grows.
     TextBox(Box<Boxed>),
+    /// As a table Word breaks across pages, which draws its background.
+    Flowing(Box<Flowing>),
     /// As shapes behind its text, from Folio's layout.
     Behind,
     /// Square, where Word anchors no drawing.
@@ -66,6 +73,49 @@ pub(super) struct Tab {
     /// starts there, below the tab.
     pub(super) below: i64,
 }
+
+/// A block Word breaks across pages itself, in a one-cell table (#1755).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Flowing {
+    /// How far from the start of its column the block's box stands.
+    pub(super) indent: Abs,
+    /// How wide its box is.
+    pub(super) width: Abs,
+    /// Its rounded top and bottom, where it has a border, padding or a
+    /// corner there.
+    pub(super) top: Option<Cap>,
+    pub(super) bottom: Option<Cap>,
+    /// How tall its template's header is, with the space below it.
+    pub(super) header: Option<Abs>,
+}
+
+/// The top or the bottom of a [`Flowing`] block: what Word's cells cannot
+/// draw, as shapes behind the low row it stands in, and the header's row.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Cap {
+    /// The height of its low row.
+    pub(super) row: Abs,
+    /// How far above its row it starts.
+    above: Abs,
+    size: Size,
+    /// What it draws, back to front, each from its top-left corner.
+    shapes: Vec<(Point, folio_component::Shape)>,
+}
+
+/// How much deeper than its padding a corner may be for the rows above and
+/// below the text to grow to it: a corner in the row of the text would be
+/// square, as the row's shading is.
+const DEEPER: Abs = Abs::pt(12.0);
+
+/// The lowest row Word sets, as tall as a paragraph's lowest line.
+const LOWEST: Abs = Abs::pt(1.0);
+
+/// How far a cap reaches behind the row of the text, whose shading covers
+/// it, so that no seam shows between them.
+const LAP: Abs = Abs::pt(1.0);
+
+/// The thickest border Word draws.
+const THICKEST: Abs = Abs::pt(12.0);
 
 /// EMU of a length in points.
 fn emu(length: Abs) -> i64 {
@@ -217,6 +267,200 @@ pub(super) fn part_box(element: &Fragment, location: Location) -> Option<(Point,
 /// How Word draws `block`'s rounded corners, or `None` where it has none
 /// to draw, or where a picture of the element shows them.
 pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
+    match on_one_page(cx, block) {
+        Some(Rounding::Behind) => Some(match flowing(cx, block) {
+            Some(flowing) => Rounding::Flowing(Box::new(flowing)),
+            None => Rounding::Behind,
+        }),
+        rounding => rounding,
+    }
+}
+
+/// How Word breaks `block`, a rounded block no text box holds, across pages
+/// itself: where Folio breaks it too, and Word's cells can draw its sides.
+fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
+    // A backdrop and a grid are drawn behind the text, below the shading.
+    if block.backdrop.is_some() {
+        return None;
+    }
+    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
+    let border = &boxed.border;
+    // A cell's shading and borders are opaque.
+    let opaque = |paint: &folio_component::Paint| crate::office_shapes::rgba(paint).alpha == 255;
+    let drawn = |side: &Option<Stroke>| {
+        side.as_ref()
+            .is_none_or(|s| s.thickness <= THICKEST && opaque(&s.paint))
+    };
+    if !boxed.background.as_ref().is_none_or(opaque)
+        || ![&border.top, &border.left, &border.bottom, &border.right]
+            .into_iter()
+            .all(drawn)
+    {
+        return None;
+    }
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let pages = folio_core::layout::pages(cx.db, pass).as_ref()?;
+    let (laid, count) = laid(pages, block.location)?;
+    if count < 2 {
+        return None;
+    }
+    let width = laid.size.width;
+    // In a column Word measures from its side, which layout's box does not
+    // tell.
+    let indent = match super::sections::current_columns(cx) {
+        Some(_) => Abs::zero(),
+        None => {
+            let wanted = std::iter::once(block.location).collect();
+            super::drawing::places(pages, &wanted)
+                .get(&block.location)?
+                .at
+                .x
+        }
+    };
+    if indent < Abs::pt(-0.05) {
+        return None;
+    }
+    let inset = boxed.inset();
+    // As it is broken: a ratio is of its width, on every page alike. Word
+    // breaks it where it will, so no slice's height narrows a corner.
+    let tall = Size::new(width, width.max(Abs::pt(1000.0)));
+    let radii = |starts| boxed.radii(tall, starts, !starts);
+    // The low row of `room` (a border and padding), taller by what a corner
+    // `deep` needs beyond what the cap covers, `room` and `more`; with how
+    // much taller it is.
+    let row = |room: Abs, more: Abs, deep: f64| {
+        let grown = (Abs::pt(deep) - room - more).max(Abs::zero());
+        let row = (room + grown).max(LOWEST);
+        (grown <= DEEPER).then_some((row, row - room))
+    };
+    let cap = |starts: bool, row: Abs, height: Abs| {
+        let size = Size::new(width, height + LAP);
+        Cap {
+            row,
+            above: if starts { Abs::zero() } else { LAP },
+            size,
+            shapes: folio_core::layout::rounded_shapes(
+                &boxed,
+                size,
+                radii(starts),
+                starts,
+                !starts,
+            )
+            .into_iter()
+            .map(|shape| (Point::zero(), shape))
+            .collect(),
+        }
+    };
+    let header = match cx.mapping(&block.location) {
+        Some(folio_component::Mapping::Template(folio_component::ExportClass::HeaderBody)) => {
+            super::templates::template_header(block).filter(|h| !h.children.is_empty())
+        }
+        _ => None,
+    };
+    let deep = radii(true)[0].max(radii(true)[1]);
+    let (top, header) = match header {
+        Some(header) => {
+            let (at, part, below) = part_box(laid, block.location)?;
+            let below = below.max(inset.top);
+            let (row, lower) = row(inset.top, below - inset.top, deep)?;
+            let mut cap = cap(true, row, below + lower);
+            let head = BlockBox::for_office(&header.style, cx.props, header.span);
+            let radii = head.radii(part.size, true, true);
+            cap.shapes.extend(
+                folio_core::layout::rounded_shapes(&head, part.size, radii, true, true)
+                    .into_iter()
+                    .map(|shape| (Point::new(at.x, at.y + lower), shape)),
+            );
+            (Some(cap), Some(below - inset.top))
+        }
+        None if inset.top <= Abs::zero() && deep <= 0.0 => (None, None),
+        None => {
+            let (row, _) = row(inset.top, Abs::zero(), deep)?;
+            (Some(cap(true, row, row)), None)
+        }
+    };
+    let deep = radii(false)[2].max(radii(false)[3]);
+    let bottom = match inset.bottom <= Abs::zero() && deep <= 0.0 {
+        true => None,
+        false => {
+            let (row, _) = row(inset.bottom, Abs::zero(), deep)?;
+            Some(cap(false, row, row))
+        }
+    };
+    Some(Flowing {
+        indent: indent.max(Abs::zero()),
+        width,
+        top,
+        bottom,
+        header,
+    })
+}
+
+/// A cap's shapes anchored in its row, whose text stands `inset` EMU from
+/// the start of the block's box; `None` where their picture, which
+/// applications that do not read Word's groups show, cannot be made.
+pub(super) fn cap(
+    cx: &mut Cx<'_>,
+    block: &TextBlock,
+    cap: &Cap,
+    inset: i64,
+) -> Option<folio_ooxml::docx::drawing::Anchored> {
+    use folio_ooxml::docx::drawing::{
+        Anchored, Distance, Floated, InlineDrawing, Position, Relative, Wrap,
+    };
+    let id = cx.id(block.span, block.location);
+    let name = block.element.name.to_string();
+    let mut fragment = Fragment::new(cap.size);
+    let mut items = Vec::new();
+    for (offset, shape) in &cap.shapes {
+        fragment.push(
+            *offset,
+            FragmentItem::shape(shape.clone(), folio_core::span_map::source_ref(block.span)),
+        );
+        let at = |p: Point| (emu(p.x + offset.x), emu(p.y + offset.y));
+        items.extend(
+            crate::office_shapes::mark_shape(shape, format!("{name} border"), id, &at)
+                .map(folio_ooxml::shapes::Item::Shape),
+        );
+    }
+    let (width, height) = (emu(cap.size.width), emu(cap.size.height));
+    let image = cx.render.svg_of(&fragment, Some(""))?;
+    let drawing = folio_ooxml::shapes::Drawing {
+        width,
+        height,
+        name: format!("{name} edge"),
+        alt: String::new(),
+        items,
+        provenance: id,
+    };
+    let fallback = folio_ooxml::content::Picture {
+        image,
+        width,
+        height,
+        alt: String::new(),
+        provenance: id,
+        clip: None,
+    };
+    Some(Anchored {
+        content: Floated::Drawing(Box::new(InlineDrawing { drawing, fallback })),
+        width,
+        height,
+        horizontal: Position::Offset(Relative::Column, -inset),
+        vertical: Position::Offset(Relative::Paragraph, -emu(cap.above)),
+        wrap: Wrap::Behind,
+        distance: Distance::default(),
+        name: format!("{name} edge"),
+        alt: String::new(),
+        overlap: true,
+        look: None,
+        provenance: id,
+    })
+}
+
+/// How Word draws the rounded corners of a block on one page, and
+/// [`Rounding::Behind`] of one broken across pages.
+fn on_one_page(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     // A table, whose corners [`super::body`] reports, and the space
     // `hidden` and `space` keep.
     if block.part.is_some()
