@@ -7,14 +7,15 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
-use super::super::flow::{KEEP, Leaf, Note, Part, Walk};
+use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
-use super::super::master::{BlockBox, Radius};
+use super::super::master::{BlockBox, MAX_RULE_LINES, Radius};
 use super::super::math::from_bez;
+use super::super::overlay::Over;
 use super::super::set::set_line;
 use super::State;
 use super::floats::{Area, FloatSet, Step, walk_here};
-use super::run::{Break, Piece, Reach, Run};
+use super::run::{Break, Piece, Placed, Placing, Reach, Run};
 use crate::span_map::source_ref;
 use crate::text::TextBackdrop;
 
@@ -48,6 +49,11 @@ pub(in crate::layout) struct Slice {
     /// Where among the items of the slice's fragment the backdrop goes:
     /// after its background and borders, before its content.
     pub(in crate::layout) index: usize,
+    /// Where the block's own grid goes: after its background, below its
+    /// borders.
+    pub(in crate::layout) below: usize,
+    /// The radii of the slice's corners, which the grid keeps inside.
+    pub(in crate::layout) radii: [Abs; 4],
 }
 
 /// A page's body assembled: its fragment, how tall its content is, the
@@ -78,8 +84,19 @@ pub(super) struct OpenBox {
     /// Whether it, or a block around it, takes in the page's margin
     /// column (SPEC §7.1): its box is widened into the column.
     extended: bool,
+    /// How the blocks inside it are placed against the flow (#1649).
+    inside: Placing,
     /// Its content, positioned from the top-left of the body.
     items: Vec<(Point, FragmentItem)>,
+    /// The ruled lines its content lies over (`display: overlay`, SPEC
+    /// §6.3), drawn behind it.
+    rules: Items,
+    /// Where the first of those lines not drawn yet is, once a leaf that
+    /// lies over them is laid on the page.
+    next_rule: Option<Abs>,
+    /// Where it is taken to be while no leaf laid on the page says: a step
+    /// below the top of the page.
+    rough_rule: Option<Abs>,
     /// Its first and last baselines, from the top of the body.
     baselines: Option<(Abs, Abs)>,
 }
@@ -129,6 +146,14 @@ pub(super) struct Assembler {
     outer: Option<[Radius; 4]>,
 }
 
+/// A ruled line of `block`, `width` wide.
+fn rule(block: &BlockBox, stroke: &Stroke, width: Abs) -> FragmentItem {
+    let mut path = Path::new();
+    path.move_to(Point::zero());
+    path.line_to(Point::new(width, Abs::zero()));
+    FragmentItem::shape(Shape::stroked(path, stroke.clone()), source_ref(block.span))
+}
+
 impl Assembler {
     /// Handles a block that ends or starts at `y`.
     fn event(&mut self, part: &Part, y: Abs) {
@@ -143,13 +168,15 @@ impl Assembler {
     /// `continued`: widened into the margin column where it or a block
     /// around it takes the column in (SPEC §7.1).
     fn open_box(&mut self, block: &Arc<BlockBox>, location: Location, y: Abs, continued: bool) {
-        let around = self.open.last().is_some_and(|o| o.extended);
-        let (block, extended) = match self.extent {
-            Some((reach, outer)) if around || block.extend.covers(outer) => {
-                (reach.widen(block), true)
-            }
-            _ => (block.clone(), false),
-        };
+        let at = self
+            .open
+            .last()
+            .map_or(Placing::body(self.widen), |o| o.inside);
+        let (reach, outer) = self.extent.unwrap_or_default();
+        let (block, inside) = at.place(block, reach, |b| {
+            self.extent.is_some() && b.extend.covers(outer)
+        });
+        let extended = inside.extended;
         let block = match self.outer {
             Some(outer) if self.open.is_empty() => rounded_at(&block, outer),
             _ => block,
@@ -160,27 +187,59 @@ impl Assembler {
             top: y,
             continued,
             extended,
+            inside,
             items: Vec::new(),
+            rules: Vec::new(),
+            next_rule: None,
+            rough_rule: None,
             baselines: None,
         });
     }
 
-    /// The innermost of the blocks `stack`, widened as the blocks open on
-    /// the page are (SPEC §7.1).
+    /// The innermost of the blocks `stack`, placed as the blocks open on
+    /// the page are: widened with the page's body and into the margin
+    /// column (SPEC §3.3, §7.1), and placed again where `width` sizes it
+    /// (#1649).
     fn innermost(&self, stack: &[(Arc<BlockBox>, Location)]) -> Option<Arc<BlockBox>> {
-        let (last, _) = stack.last()?;
-        Some(match self.extent {
-            Some((reach, outer)) if stack.iter().any(|(b, _)| b.extend.covers(outer)) => {
-                reach.widen(last)
-            }
-            _ => last.clone(),
-        })
+        self.placed(stack).0
+    }
+
+    /// How the blocks inside the innermost of `stack` are placed, as
+    /// [`Self::innermost`] places it.
+    fn placing(&self, stack: &[(Arc<BlockBox>, Location)]) -> Placing {
+        self.placed(stack).1
+    }
+
+    fn placed(&self, stack: &[(Arc<BlockBox>, Location)]) -> (Option<Arc<BlockBox>>, Placing) {
+        let (reach, outer) = self.extent.unwrap_or_default();
+        let covers = |b: &BlockBox| self.extent.is_some() && b.extend.covers(outer);
+        Placing::of(stack.iter().map(|(b, _)| b), self.widen, reach, covers)
+    }
+
+    /// How many items the innermost open block, or the body, holds.
+    fn added(&self) -> usize {
+        self.open.last().map_or(self.items.len(), |o| o.items.len())
+    }
+
+    /// Moves the items added to the innermost open block, or the body,
+    /// since it held `mark`, `dx` to the right.
+    fn shift_since(&mut self, mark: usize, dx: Abs) {
+        if dx == Abs::zero() {
+            return;
+        }
+        let items = match self.open.last_mut() {
+            Some(open) => &mut open.items,
+            None => &mut self.items,
+        };
+        for (pos, _) in &mut items[mark..] {
+            pos.x += dx;
+        }
     }
 
     /// Ends the innermost block at `y`: where its box ends, or the foot of
     /// the page's content when it continues on the next page.
     fn close(&mut self, y: Abs, continues: bool) {
-        let Some(open) = self.open.pop() else {
+        let Some(mut open) = self.open.pop() else {
             return;
         };
         let y = if self.open.is_empty() {
@@ -190,6 +249,29 @@ impl Assembler {
         };
         let block = &open.block;
         let top = open.top;
+        // The next leaf over its ruled lines is on another page: it draws
+        // those down to the foot of this one itself, such as beside what a
+        // block in it with a `min-height` leaves empty.
+        if continues
+            && let Some(grid) = block.lines()
+            && let Some(stroke) = block.rules.as_ref().and_then(|r| r.stroke.as_ref())
+        {
+            let (x, width) = block.content();
+            // Without a leaf on the page, such as in a cell that finished on
+            // an earlier one, a block that started before it has none.
+            let first = (!open.continued).then(|| top + block.inset().top + grid.step);
+            let mut next = open.next_rule.or(open.rough_rule).or(first);
+            while let Some(line) = next
+                && (line - y).to_pt() <= 1e-6
+                && open.rules.len() < MAX_RULE_LINES
+            {
+                open.rules.push((
+                    Point::new(x, line - stroke.thickness / 2.0),
+                    rule(block, stroke, width),
+                ));
+                next = Some(line + grid.step);
+            }
+        }
         // The outermost block that reaches into the margin column keeps
         // notes out of the column beside its margin box (SPEC §7.6).
         if open.extended && !self.open.last().is_some_and(|o| o.extended) {
@@ -202,7 +284,7 @@ impl Assembler {
             self.keepouts.push((from.max(Abs::zero()), to));
         }
         let height = (y - top).max(Abs::zero());
-        let size = Size::new((block.width + self.widen).max(Abs::zero()), height);
+        let size = Size::new(block.width.max(Abs::zero()), height);
         let mut fragment = Fragment::new(size).with_location(open.location);
         let (starts, ends) = (!open.continued, !continues);
         // A slice of a block broken across pages cuts its backdrop at its
@@ -219,10 +301,12 @@ impl Assembler {
                 starts,
                 ends,
                 index: fragment.items.len(),
+                below: usize::from(block.background.is_some()),
+                radii: block.radii(size, starts, ends).map(Abs::pt),
             });
         }
         let origin = Point::new(block.x, top);
-        for (pos, item) in open.items {
+        for (pos, item) in open.rules.into_iter().chain(open.items) {
             fragment.push(Point::new(pos.x - origin.x, pos.y - origin.y), item);
         }
         if let Some((first, last)) = open.baselines {
@@ -234,6 +318,92 @@ impl Assembler {
             fragment.break_penalty_after = KEEP as i32;
         }
         self.add(origin, FragmentItem::Group(fragment));
+    }
+
+    /// Draws the ruled lines that leaf `leaf` of `item`, its top at `y`,
+    /// lies over (`display: overlay`, SPEC §6.3), across the content of the
+    /// block they are of and behind what is in it.
+    fn rules(&mut self, item: &Item, leaf: &Placed, y: Abs) {
+        let over = item.stack.iter().rposition(|(b, _)| b.lines().is_some());
+        let (Some(at), Some(over)) = (item.over, over) else {
+            return;
+        };
+        // Where the leaf's part starts, and where the part before it ends:
+        // the leading between two lines is the lower one's.
+        let (start, before) = match (&leaf.line, &leaf.piece) {
+            (Some((info, line)), _) => {
+                let lines = &info.layout.lines;
+                let above = line.checked_sub(1).map(|l| &lines[l]);
+                (
+                    lines[*line].baseline - lines[*line].ascent,
+                    above.map(|l| l.baseline + l.descent),
+                )
+            }
+            (None, Some(piece)) if piece.from > Abs::zero() => (piece.from, Some(piece.from)),
+            _ => (Abs::zero(), None),
+        };
+        // The rest of a row or of a layout container from the page before
+        // starts on a line.
+        let rest = match &leaf.piece {
+            Some(piece) => !piece.fresh,
+            None => {
+                leaf.container.is_some()
+                    && self
+                        .open
+                        .get(over)
+                        .is_some_and(|o| o.continued && y <= o.top)
+            }
+        };
+        let around = at.around().filter(|_| !rest);
+        self.rules_around(&item.stack[..over], around.map(|a| y - start + a));
+        let Some(open) = self.open.get_mut(over) else {
+            return;
+        };
+        let block = &open.block;
+        let Some((grid, stroke)) = block
+            .lines()
+            .zip(block.rules.as_ref().and_then(|r| r.stroke.as_ref()))
+        else {
+            return;
+        };
+        let at = if rest { Over::default() } else { at };
+        let (x, width) = block.content();
+        let end = start + leaf.height();
+        open.next_rule = Some(y + at.next(end, grid.step) - start);
+        for line in at.lines(before, end, grid.step) {
+            let y = y + line - start - stroke.thickness / 2.0;
+            if y < open.top {
+                continue;
+            }
+            open.rules
+                .push((Point::new(x, y), rule(block, stroke, width)));
+        }
+    }
+
+    /// Notes where the ruled lines go on, on a page they continue on, of
+    /// the blocks `stack` that lie over lines, before any leaf of their own
+    /// does: a leaf over the lines of a block in them says so. The content
+    /// of the innermost starts at `top`, where that is known; the lines of
+    /// any other go on from the top of the page.
+    fn rules_around(&mut self, stack: &[(Arc<BlockBox>, Location)], mut top: Option<Abs>) {
+        for open in self.open[..stack.len()].iter_mut().rev() {
+            let Some(grid) = open.block.lines() else {
+                continue;
+            };
+            let known = top.take();
+            if !open.continued {
+                continue;
+            }
+            match known {
+                Some(top) if open.next_rule.is_none() => {
+                    let above = (open.top - top).to_pt() / grid.step.to_pt();
+                    let lines = (above + 1e-6).floor().max(0.0) + 1.0;
+                    open.next_rule = Some(top + grid.step * lines);
+                }
+                Some(_) => {}
+                None => open.rough_rule = Some(open.top + grid.step),
+            }
+        }
     }
 
     /// Adds an item to the innermost open block, or to the body.
@@ -546,13 +716,15 @@ pub(super) fn lay_with(
     // parts laid but not yet drawn.
     let mut band_top: Option<Abs> = None;
     let mut waiting: Vec<usize> = Vec::new();
-    // Whether the grid last asked about stands whole on the page.
-    let mut whole_grid: Option<(Location, bool)> = None;
+    // Whether the grid last asked about stands whole on the page, with its
+    // radii there.
+    let mut whole_grid: Option<(Location, Option<[f64; 4]>)> = None;
     let mut top_of_read = y;
     for k in 0..end {
         let leaf = &run.leaves[k];
         // A leaf snapped to the baseline grid stands lower (SPEC §7.3).
         y += leaf.shift;
+        asm.rules(&run.flow.items[leaf.item], leaf, y);
         if run.is_main() {
             beside(run, k, y, false, asm);
         }
@@ -567,7 +739,16 @@ pub(super) fn lay_with(
                     .as_ref()
                     .is_none_or(|next| next.read != piece.read);
             if ends {
-                let whole = grid_whole(run, k, end, asm, &mut whole_grid);
+                // Moved with the blocks around it that `width` sizes,
+                // where the page places them again (#1649).
+                let stack = &run.flow.items[leaf.item].stack;
+                let shift = asm.placing(stack).fitted();
+                let mark = asm.added();
+                let fitted = grid_whole(run, k, end, floats, asm, &mut whole_grid);
+                let whole = fitted.as_ref().and_then(|fitted| {
+                    let (grid, _) = run.flow.items[leaf.item].stack.last()?;
+                    Some((&**grid, fitted))
+                });
                 draw_band(run, piece, top, whole, asm);
                 // A note moved past a keepout may stand level with a
                 // table's top, as with a line (SPEC §7.6).
@@ -575,6 +756,7 @@ pub(super) fn lay_with(
                     asm.lines.push(top);
                 }
                 draw_rule(piece, top, asm);
+                asm.shift_since(mark, shift);
                 band_top = None;
                 for waited in waiting.drain(..) {
                     after(waited, asm);
@@ -650,7 +832,7 @@ pub(super) fn lay_with(
             // A ruled line draws its rule at its foot, across its block's
             // content (SPEC §6.3).
             if let (Some(stroke), Some(block)) = (&object.rule, &innermost) {
-                let width = (block.content().1 + asm.widen).max(Abs::zero());
+                let width = block.content().1.max(Abs::zero());
                 let at = y + object.size.height - stroke.thickness / 2.0;
                 let mut path = Path::new();
                 path.move_to(Point::new(Abs::zero(), Abs::zero()));
@@ -756,11 +938,24 @@ fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
 /// which reaches the foot of the band's part where the cell continues or
 /// its last row is the band's last, and the bottom of its last row where
 /// the read is the band's whole. A header band set again is drawn as a
-/// copy, whose boxes name no element instance. `whole` is whether the
-/// grid stands whole on the page, which its cells' rounded corners follow.
-pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, whole: bool, asm: &mut Assembler) {
-    let page = run.cell_page();
+/// copy, whose boxes name no element instance. `whole` is the grid's box
+/// and its fitted radii where it stands whole on the page, which its cells'
+/// rounded corners follow.
+pub(super) fn draw_band(
+    run: &Run<'_>,
+    piece: &Piece,
+    top: Abs,
+    whole: Option<(&BlockBox, &[f64; 4])>,
+    asm: &mut Assembler,
+) {
+    let pages = run.band_pages(&piece.band);
     let height = piece.to;
+    // The areas of a slide lie on its page, wherever its flow stands
+    // (SPEC §11.3, D-1640-1).
+    let top = match &piece.band.areas {
+        Some(_) => Abs::zero(),
+        None => top,
+    };
     for (c, cell) in piece.band.cells.iter().enumerate() {
         let kept = piece.kept[c];
         let start = &piece.starts[c];
@@ -783,7 +978,15 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, whole: bool, asm
                         top: top + start.wait,
                         continued: true,
                         extended: false,
+                        inside: Placing::body(Abs::zero()),
                         items: Vec::new(),
+                        rules: Vec::new(),
+                        // The lines of one that goes on do too.
+                        next_rule: block
+                            .lines()
+                            .filter(|_| !finished)
+                            .map(|grid| top + start.wait + grid.step),
+                        rough_rule: None,
                         baselines: None,
                     }],
                     items: Vec::new(),
@@ -805,13 +1008,24 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, whole: bool, asm
             }
             continue;
         }
-        let mut cell_run = Run::new(&page, &cell.flow, start.state.clone(), false);
+        let mut cell_run = Run::new(
+            pages.get(c).unwrap_or(&pages[0]),
+            &cell.flow,
+            start.state.clone(),
+            false,
+        );
         // The boundary after the part is the one before the next leaf,
         // which the run gives without reading it, not the flow's end,
         // which closes every block of the cell (#593).
         cell_run.get(kept - 1);
+        if piece.band.areas.is_some() {
+            cell_run.snap_area(kept);
+        }
         let complete = kept == piece.total[c];
-        let floor = if !complete || (cell.last && !piece.fresh) {
+        let floor = if piece.band.areas.is_some() {
+            // An area's content is as tall as it is, wherever the area ends.
+            Abs::zero()
+        } else if !complete || (cell.last && !piece.fresh) {
             top + height
         } else if piece.fresh {
             top + cell.bottom.min(height)
@@ -871,8 +1085,15 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, whole: bool, asm
 /// broken (D-1630-1): none at the top where the piece is a header band set
 /// again on a page that continues the grid, whose box has no top corners
 /// there.
-fn outer(piece: &Piece, cell: &super::super::flow::BandCell, whole: bool) -> [Radius; 4] {
-    let mut outer = if whole { cell.whole } else { cell.outer };
+fn outer(
+    piece: &Piece,
+    cell: &super::super::flow::BandCell,
+    whole: Option<(&BlockBox, &[f64; 4])>,
+) -> [Radius; 4] {
+    let mut outer = match whole {
+        Some((grid, fitted)) => super::super::flow::grid_cell_radii(grid, fitted, cell.corners),
+        None => cell.outer,
+    };
     if piece.repeat {
         outer[0] = Radius::default();
         outer[1] = Radius::default();
@@ -880,25 +1101,27 @@ fn outer(piece: &Piece, cell: &super::super::flow::BandCell, whole: bool) -> [Ra
     outer
 }
 
-/// Whether the grid whose band is the leaf of `run`'s leaf `k` stands
-/// whole on the page that `run`'s first `end` leaves fill: its box opened on
-/// the page, not continued from the one before, and its last band ends
-/// there, so that its box closes on the page. `known` keeps the answer for
-/// the grid last asked about, which its other bands ask again.
+/// The radii of the rounded corners of the grid whose band is `run`'s leaf
+/// `k`, fitted to its box, where it stands whole on the page that `run`'s
+/// first `end` leaves fill: its box opened on the page, not continued from
+/// the one before, and its last band ends there, so that its box closes on
+/// the page. A ratio is of the shorter side of its box as laid out there,
+/// its rows as tall as the page made them (`grid-snap: rows`, SPEC §7.3),
+/// as the grid's own box takes it (D-1630-1, #1668). `known` keeps the
+/// answer for the grid last asked about, which its other bands ask again.
 fn grid_whole(
     run: &Run<'_>,
     k: usize,
     end: usize,
+    floats: Option<&FloatSet<'_>>,
     asm: &Assembler,
-    known: &mut Option<(Location, bool)>,
-) -> bool {
+    known: &mut Option<(Location, Option<[f64; 4]>)>,
+) -> Option<[f64; 4]> {
     let items = &run.flow.items;
     let item = run.leaves[k].item;
-    let Some((block, grid)) = items[item].stack.last() else {
-        return false;
-    };
+    let (block, grid) = items[item].stack.last()?;
     if block.radius.iter().all(Radius::is_zero) {
-        return false;
+        return None;
     }
     if let Some((at, whole)) = *known
         && at == *grid
@@ -911,8 +1134,11 @@ fn grid_whole(
             .get(i)
             .is_some_and(|next| next.stack.get(depth - 1).is_some_and(|(_, l)| l == grid))
     };
-    // The grid's last band, and the last read of it on the page.
-    let mut last = item;
+    // The grid's first and last bands, and the last read of it on the page.
+    let (mut first, mut last) = (item, item);
+    while first > 0 && within(first - 1) {
+        first -= 1;
+    }
     while within(last + 1) {
         last += 1;
     }
@@ -928,7 +1154,28 @@ fn grid_whole(
         .rev()
         .find(|open| open.location == *grid)
         .is_some_and(|open| !open.continued);
-    let whole = ends && opened;
+    let whole = (ends && opened).then(|| {
+        // Its height on the page: its bands as the page laid them, with
+        // their shifts onto the baseline grid, what stands between them,
+        // floats placed here included, and its border and padding.
+        let inset = block.inset();
+        let inside = |j: usize| (first..=last).contains(&run.leaves[j].item);
+        let height = (0..end)
+            .filter(|&j| inside(j))
+            .fold(inset.top + inset.bottom, |sum, j| {
+                let leaf = &run.leaves[j];
+                let between = if j > 0 && inside(j - 1) {
+                    let here = floats.map(|f| f.here(j)).unwrap_or_default();
+                    let sizes: Vec<(usize, Abs, Abs, Abs)> =
+                        here.iter().map(|(_, e)| e.here()).collect();
+                    walk_here(run.boundary(j), Walk::Through, &sizes, &mut |_| {})
+                } else {
+                    Abs::zero()
+                };
+                sum + between + leaf.shift + leaf.height()
+            });
+        super::super::flow::grid_radii(block, Some(height))
+    });
     *known = Some((*grid, whole));
     whole
 }
@@ -1007,12 +1254,33 @@ pub(super) fn decorate(
         square(fragment, block, starts, ends);
     }
     // Its template's backdrop, fitted to this slice, behind its content
-    // (SPEC §5.3).
+    // (SPEC §5.3), and its own grid between its background, the first item
+    // where it has one, and its borders (SPEC §7.2).
     if let Some(backdrop) = block.backdrop.as_ref().filter(|_| backdrop) {
-        for (at, item) in super::super::math::backdrop(backdrop, size) {
+        let (grid, drawn) = backdrop.layers();
+        if let Some(grid) = grid {
+            let below = usize::from(block.background.is_some());
+            insert(
+                fragment,
+                below,
+                super::super::math::background_grid(&grid, size, radii),
+            );
+        }
+        for (at, item) in drawn
+            .iter()
+            .flat_map(|drawn| super::super::math::backdrop(drawn, size))
+        {
             fragment.push(at, item);
         }
     }
+}
+
+/// Inserts `items` among a fragment's own, from its item `at` on.
+pub(super) fn insert(fragment: &mut Fragment, at: usize, items: Vec<(Point, FragmentItem)>) {
+    let at = at.min(fragment.items.len());
+    let mut all: Vec<(Point, FragmentItem)> = fragment.items.iter().cloned().collect();
+    all.splice(at..at, items);
+    fragment.items = all.into_iter().collect();
 }
 
 /// Draws a block's background and borders with square corners.

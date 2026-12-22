@@ -387,6 +387,22 @@ fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
     }
 }
 
+/// Whether a value holds a length relative to a font size.
+fn relative(declared: &Declared) -> bool {
+    fn value(v: &eval::Value) -> bool {
+        match v {
+            eval::Value::Length(l) => l.em.get() != 0.0 || l.rem.get() != 0.0,
+            eval::Value::Array(items) => items.iter().any(value),
+            _ => false,
+        }
+    }
+    match declared {
+        Declared::Value(v) => value(v),
+        Declared::List(items) => items.iter().any(relative),
+        _ => false,
+    }
+}
+
 /// The signs of each length of a value that is a length or a list of
 /// them, as [`signs`] gives them: the items as written where the value
 /// is a list.
@@ -490,6 +506,12 @@ fn out_of_range(
             )),
             _ => None,
         },
+        // SPEC §11.3 (D-1640-1): an area's name is any name.
+        "slide-area" => match computed {
+            Value::Auto | Value::Keyword(_) => None,
+            Value::Str(name) if Name::new(name).is_some() => None,
+            _ => Some("`slide-area` takes `auto` or the name of an area of the layout".into()),
+        },
         // SPEC §10.3: an animation samples 2 to 60 frames.
         "animation-frames" => match computed {
             Value::Int(n) if !(2..=60).contains(n) => Some(eco_format!(
@@ -591,6 +613,16 @@ fn out_of_range(
             ),
             _ => None,
         },
+        // The levels of a grid (SPEC §7.2, §9.2, D-1337-1).
+        "grid-levels" | "background-grid" => {
+            // Lengths in `em` are ordered at the element's own font size,
+            // which the text stage checks.
+            if relative(declared) {
+                None
+            } else {
+                folio_component::GridLevel::list(computed).err()
+            }
+        }
         // A symbol and optionally its size (SPEC §9.2).
         "symbol" => match computed {
             Value::Array(items)

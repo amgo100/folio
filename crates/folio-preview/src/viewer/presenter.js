@@ -503,4 +503,5 @@ function connect() {
 }
 
 showClock();
-connect();
+// Once `effects.js`, loaded after this one, has run, as in `present.js`.
+document.addEventListener("DOMContentLoaded", connect);

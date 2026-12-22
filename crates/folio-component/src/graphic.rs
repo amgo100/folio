@@ -171,6 +171,7 @@
 
 use ecow::{EcoString, EcoVec};
 
+use crate::draw::Color;
 use crate::geom::{Abs, Size};
 use crate::names::{Name, QualifiedName};
 use crate::value::Value;
@@ -271,6 +272,11 @@ pub struct Graphic {
     /// What the generator could not draw, each a warning at the instance
     /// or at one of its children.
     pub problems: EcoVec<GraphicProblem>,
+    /// How long a unit along `x` and one along `y` are on the page, for a
+    /// graphic drawn to a scale of its own, such as a plot whose values
+    /// fall on the squares of graph paper: `width`, `height` and `aspect`
+    /// do not size it (SPEC §9.2). `None`, the default, for one they size.
+    pub unit: Option<(Abs, Abs)>,
 }
 
 impl Graphic {
@@ -282,6 +288,12 @@ impl Graphic {
     /// Adds a primitive.
     pub fn push(&mut self, item: GraphicItem) {
         self.items.push(item);
+    }
+
+    /// Draws it to a scale of its own: a unit along `x` is `x` long on the
+    /// page and one along `y` is `y` long, both above zero.
+    pub fn set_unit(&mut self, x: Abs, y: Abs) {
+        self.unit = Some((x, y));
     }
 
     /// Reports a problem at child `within`, or at the instance.
@@ -526,6 +538,113 @@ pub enum Primitive {
         /// The text.
         text: LabelText,
     },
+    /// Graph paper between two opposite corners (`grid-paper`), its lines
+    /// counted from the first: the levels of its `grid-levels`, at their
+    /// printed size ([`GridLevel`]). It fills the box between them, its far
+    /// squares cut where they do not fit.
+    GridPaper {
+        /// The corner its lines are counted from.
+        from: GraphicPoint,
+        /// The corner across it.
+        to: GraphicPoint,
+    },
+}
+
+/// A level of a grid (SPEC §9.2): what `grid-levels` and `background-grid`
+/// list, finest first, each a spacing and, optionally, its line.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct GridLevel {
+    /// How far apart its lines are on the page.
+    pub spacing: Abs,
+    /// How wide its lines are, where the value says.
+    pub width: Option<Abs>,
+    /// The colour of its lines, where the value says.
+    pub color: Option<Color>,
+    /// The dash style of its lines, where the value says: `solid`,
+    /// `dashed` or `dotted`.
+    pub dash: Option<EcoString>,
+}
+
+impl GridLevel {
+    /// The least distance between a level's lines.
+    pub const MIN_SPACING_MM: f64 = 0.5;
+    /// The widest line a level takes, in points: a length after a spacing
+    /// that is wider is a mistake, such as levels written coarsest first.
+    pub const MAX_WIDTH_PT: f64 = 2.0;
+
+    /// The levels a computed value lists, `none` for no level: a length
+    /// that is more than the level's before it starts the next, and one
+    /// that is less is the width of its line, so `2mm 0.3pt, 10mm 0.6pt`
+    /// is two levels and so is `2mm, 10mm`. An error says what is wrong
+    /// with the value, for a diagnostic.
+    pub fn list(value: &Value) -> Result<EcoVec<Self>, EcoString> {
+        let mut out = EcoVec::new();
+        if *value != Value::None {
+            Self::read(value, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    fn read(value: &Value, out: &mut EcoVec<Self>) -> Result<(), EcoString> {
+        let wrong = || {
+            EcoString::from(
+                "a grid is a list of levels, finest first, each the distance between its lines \
+                 and, optionally, their width, colour and style: `2mm 0.3pt #c4c4c4, 10mm 0.6pt \
+                 #808080`",
+            )
+        };
+        if let Value::Array(items) = value {
+            return items.iter().try_for_each(|item| Self::read(item, out));
+        }
+        let start = |spacing: Abs| {
+            if spacing < Abs::mm(Self::MIN_SPACING_MM) {
+                return Err(EcoString::from(format!(
+                    "the lines of a grid are at least {}mm apart",
+                    Self::MIN_SPACING_MM
+                )));
+            }
+            Ok(Self {
+                spacing,
+                width: None,
+                color: None,
+                dash: None,
+            })
+        };
+        let first = out.is_empty();
+        match (value, out.make_mut().last_mut()) {
+            (Value::Length(length), _) if first => out.push(start(*length)?),
+            (Value::Length(length), Some(last)) if *length > last.spacing => {
+                out.push(start(*length)?);
+            }
+            (Value::Length(length), Some(last)) if last.width.is_none() => {
+                if *length <= Abs::zero() || length.to_pt() > Self::MAX_WIDTH_PT {
+                    return Err(format!(
+                        "a grid's levels are written finest first, and the line of a level is \
+                         above 0 and at most {}pt wide",
+                        Self::MAX_WIDTH_PT
+                    )
+                    .into());
+                }
+                last.width = Some(*length);
+            }
+            (Value::Color(color), Some(last)) if last.color.is_none() => last.color = Some(*color),
+            (Value::Keyword(word), Some(last)) if last.dash.is_none() => {
+                last.dash = Some(dash_style(word.as_str()).ok_or_else(wrong)?);
+            }
+            // Content writes a keyword as text.
+            (Value::Str(word), Some(last)) if last.dash.is_none() => {
+                last.dash = Some(dash_style(word).ok_or_else(wrong)?);
+            }
+            _ => return Err(wrong()),
+        }
+        Ok(())
+    }
+}
+
+/// A dash style's name, if `word` is one.
+fn dash_style(word: &str) -> Option<EcoString> {
+    matches!(word, "solid" | "dashed" | "dotted").then(|| word.into())
 }
 
 /// The geometry of a [`Primitive::Shape`] (SPEC §9.1), in the drawing's own

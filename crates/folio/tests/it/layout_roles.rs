@@ -150,6 +150,55 @@ fn a_margin_block_at_the_end_stands_level_with_the_line_before_it() {
 }
 
 #[test]
+fn a_margin_block_that_ends_an_answer_stands_beside_its_last_line() {
+    for space in ["rule-lines: 6;", "space-height: 60mm;"] {
+        let pages = set(
+            &format!(
+                "equipment {{ placement: margin; }}\n\
+                 figure {{ display: overlay; {space} }}\n"
+            ),
+            "Before stands here.\n\n#figure[First stands here.\n\nLast stands here.\n\n\
+             #equipment[Apparatus list.]]\n\nAfter stands here.\n",
+        );
+        let [last, note] = ["Last", "Apparatus"].map(|w| find(&pages, w).1);
+        assert!(in_margin(note), "{space}: {note:?}");
+        assert!(close(note.y, last.y), "{space}: {note:?} {last:?}");
+    }
+}
+
+#[test]
+fn a_margin_figure_with_bleed_leaves_an_answers_lines_alone() {
+    let answer = |inside: &str| {
+        set(
+            "figure.rig { placement: margin; bleed: body 20mm; }\n\
+             figure.answer { display: overlay; rule-lines: 6; }\n",
+            &format!(
+                "Before stands here.\n\n#figure(class: \"answer\")[{inside}First stands here.\n\n\
+                 Last stands here.]\n\nAfter stands here.\n"
+            ),
+        )
+    };
+    let pages = answer("#figure(class: \"rig\")[Apparatus list.]\n\n");
+    assert!(in_margin(find(&pages, "Apparatus").1));
+    assert_eq!(body(&pages), body(&answer("")));
+    // Nor does one written before the answer, which stands where the
+    // paper's empty space does.
+    let outside = |bleed: &str| {
+        let pages = set(
+            &format!(
+                "figure.rig {{ placement: margin; {bleed} }}\n\
+                 figure.answer {{ display: overlay; rule-lines: 6; }}\n"
+            ),
+            "Before stands here.\n\n#figure(class: \"rig\")[Apparatus list.]\n\n\
+             #figure(class: \"answer\")[First stands here.]\n",
+        );
+        assert!(in_margin(find(&pages, "Apparatus").1));
+        body(&pages)
+    };
+    assert_eq!(outside("bleed: body 20mm;"), outside(""));
+}
+
+#[test]
 fn a_margin_note_on_its_own_leaves_no_empty_line() {
     let alone = set(
         "",
@@ -668,6 +717,64 @@ fn a_slide_shows_what_stands_in_the_margin_as_shapes() {
         let x: i64 = x[..x.find('"').unwrap()].parse().unwrap();
         assert!(x > 12_192_000 * 6 / 10, "{x}: {xml}");
     }
+}
+
+/// The left edge and the top of the shape that holds `text`, in EMU.
+fn shape_at(xml: &str, text: &str) -> (i64, i64) {
+    assert_eq!(xml.matches(text).count(), 1, "{text}: {xml}");
+    let shape = xml.split("<p:sp>").find(|sp| sp.contains(text)).unwrap();
+    let off = shape.split("<a:off ").nth(1).unwrap();
+    let side = |name: &str| {
+        let at = off.split(name).nth(1).unwrap();
+        at[..at.find('"').unwrap()].parse().unwrap()
+    };
+    (side("x=\""), side("y=\""))
+}
+
+#[test]
+fn a_slide_set_by_areas_keeps_the_margin_beside_them() {
+    // The text of each area starts where it does without the margin block.
+    let style = format!(
+        "{DECK}equipment {{ placement: margin; }}
+        slide-layout \"Task\" {{
+            title: area(5%, 5%, 60%, 12%);
+            body: area(5%, 25%, 60%, 40%);
+            foot: area(5%, 70%, 60%, 20%);
+        }}
+        slide {{ slide-layout: \"Task\"; }}
+        equipment.foot {{ placement: here; slide-area: foot; }}\n"
+    );
+    let slide = |list: &str| {
+        let text = format!("{list}The body text.\n\n#equipment(class: \"foot\")[The foot text.]\n");
+        let world = world("", &style, &format!("#slide[\n{text}]\n"));
+        let (xml, messages) = office(&world, Target::Pptx, "ppt/slides/slide1.xml");
+        assert_eq!(messages, Vec::<String>::new());
+        xml
+    };
+    let (with, without) = (slide("#equipment[Apparatus list.]\n\n"), slide(""));
+    assert!(shape_at(&with, "Apparatus list.").0 > 12_192_000 * 6 / 10);
+    let shape = |xml: &str, text: &str| {
+        let shape = xml.split("<p:sp>").find(|sp| sp.contains(text)).unwrap();
+        shape.split("</p:sp>").next().unwrap().to_owned()
+    };
+    for text in ["The body text.", "The foot text."] {
+        assert_eq!(shape(&with, text), shape(&without, text));
+    }
+}
+
+#[test]
+fn a_margin_note_of_a_grid_written_as_shapes_is_left_out_with_a_warning() {
+    let style = format!("{DECK}grid {{ pptx-grid: shapes; }}\n");
+    let text = "#grid[\n#cell[The cell's text.#recall[Reminder.]]\n#cell[Another cell.]\n]\n";
+    let world = world("", &style, &format!("#slide[\n{text}]\n"));
+    let (xml, messages) = office(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    assert!(xml.contains("Another cell."), "{xml}");
+    assert!(!xml.contains("Reminder."), "{xml}");
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(
+        messages[0].starts_with("PowerPoint gets no margin note from inside a table"),
+        "{messages:?}"
+    );
 }
 
 #[test]

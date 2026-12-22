@@ -34,3 +34,7 @@ chip.centre { align: center; }
 chip.end { align: end; }
 aside { width: 60%; align: center; background: $accent-tint; padding: 2mm; space-before: 6pt; space-after: 6pt; }
 aside.fixed { width: 50mm; align: end; }
+
+// A section in two columns, whose tabs, chips and asides are sized and
+// placed in their columns (#1649).
+.two-col { columns: 2; column-gap: 6mm; }

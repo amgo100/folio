@@ -507,14 +507,11 @@ fn count_pauses(node: &LinkedNode<'_>, before: usize, count: &mut usize) {
 fn outside_markup(node: &LinkedNode<'_>) -> bool {
     let mut up = node.parent().cloned();
     while let Some(n) = up {
+        if folio_edit::repeats(&n) {
+            return true;
+        }
         match n.kind() {
-            SyntaxKind::ForLoop
-            | SyntaxKind::WhileLoop
-            | SyntaxKind::Closure
-            | SyntaxKind::LetBinding
-            | SyntaxKind::Raw
-            | SyntaxKind::Str
-            | SyntaxKind::Equation => return true,
+            SyntaxKind::Raw | SyntaxKind::Str | SyntaxKind::Equation => return true,
             SyntaxKind::FuncCall
                 if n.children().next().is_some_and(|callee| {
                     matches!(

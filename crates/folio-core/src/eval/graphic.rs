@@ -220,7 +220,7 @@ impl Vm<'_> {
 /// The arguments of a primitive call with its geometry spread into fields:
 /// a geometry function's value given to `shape` by position becomes its
 /// `geometry`, `points` and radii, and the points given by position to
-/// `path`, `arrow` and `axis` become their `points`.
+/// `path`, `arrow`, `axis` and `grid-paper` become their `points`.
 fn spread(name: &QualifiedName, args: Args) -> Args {
     {
         let mut items: Vec<Arg> = args.items.iter().cloned().collect();
@@ -248,7 +248,7 @@ fn spread(name: &QualifiedName, args: Args) -> Args {
                     }
                 }
             }
-            "path" | "arrow" | "axis" => {
+            "path" | "arrow" | "axis" | "grid-paper" => {
                 let given: Vec<usize> = items
                     .iter()
                     .enumerate()
@@ -396,6 +396,7 @@ pub(super) fn check(
         // A path of one point shows its symbol.
         "path" => Some((n >= 1, "one point or more".into())),
         "axis" => Some((n == 2, "two points, its ends".into())),
+        "grid-paper" => Some((n == 2, "two points, opposite corners".into())),
         "shape" => match fields.get("geometry") {
             Some(Value::Str(kind)) => match kind.as_str() {
                 "rect" => Some((n == 2, "two corners".into())),

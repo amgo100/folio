@@ -60,6 +60,12 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Whether a draft is a note's that leaves the flow: a footnote's or a
+    /// text box's.
+    pub(super) fn holds(&self, draft: usize) -> bool {
+        (self.footnotes.iter().chain(&self.boxes)).any(|n| n.drafts.contains(&draft))
+    }
+
     /// The drafts of the notes written as text boxes in the margin, where
     /// a drawing is its picture, as Word nests no text box in another:
     /// those planned as boxes less those whose drafts hold a table, which

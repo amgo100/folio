@@ -89,13 +89,16 @@ mod inline;
 pub mod linebreak;
 mod master;
 mod math;
+mod overlay;
 mod page;
 mod paragraph;
+
 mod set;
 pub mod typing;
 
 use crate::db::component_host;
-use container::Containers;
+pub(crate) use container::Containers;
+pub(crate) use flow::draws_no_box;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -111,20 +114,21 @@ pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_t
 pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
-    BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Radius, Region, Rules, Sides,
+    AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
+    PageMaster, Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;
-pub use self::math::{Display, LaidMath, Maths, Number};
+pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     clip_below, drawing_items, resolve_backdrop, resolved,
 };
 pub use self::page::{
-    FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,
-    Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages,
-    handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts, slide_step_pages,
+    Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache,
+    PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel,
+    SpaceHeight, deck_pages, handout_slides, pages, pages_through, paginate, rounded_shapes,
+    slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
@@ -744,6 +748,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         protrusion: matches!(value("protrusion"), Some(Value::Bool(true))),
         font_size: length(style, props, "font-size"),
         hang,
+        hung_from: paragraph.hung_from,
     }
 }
 

@@ -997,6 +997,7 @@ fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
                 | super::fields::Mark::FieldEnd { format },
             ) => remap_run(format),
             Inline::Note(mark) => remap_run(&mut mark.format),
+            Inline::FormattedPicture(_, format) => remap_run(format),
             Inline::Mark(_)
             | Inline::Picture(_)
             | Inline::Drawing(_)
