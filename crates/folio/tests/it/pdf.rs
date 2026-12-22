@@ -1236,7 +1236,10 @@ fn formulas_in_mathml(pdf: &[u8]) -> usize {
     };
     let mut formulas = 0;
     let mut maths = 0;
-    for element in text.split("endobj").filter(|o| o.contains("/Type/StructElem")) {
+    for element in text
+        .split("endobj")
+        .filter(|o| o.contains("/Type/StructElem"))
+    {
         match role(element).as_str() {
             "Formula" => {
                 assert!(element.contains("/AF"), "{element}");
