@@ -155,6 +155,31 @@ fn lints_totals_and_furniture_are_the_golden_ones() {
     }
 }
 
+/// A question's total counts the nearest questions and parts inside it:
+/// those inside an answer too, a part without marks of its own by its
+/// parts, and not the parts of a part that has marks (#1625).
+#[test]
+fn a_total_counts_the_nearest_marks_inside() {
+    let main = "\
+#question[
+  #answer[#part(marks: 0.1)[In an answer.] #part(marks: 0.2)[Also.]]
+  #part[#part[#part(marks: 3)[Deep.]] #part[No marks.]]
+  #part(marks: 4)[#part(marks: 1)[Not counted.] #part(marks: 3)[Nor this.]]
+]
+
+Paper: #exam.total-marks() in all.
+";
+    let sheet = "part { display: block; }\n";
+    for (key, lines) in full(&world("en", main, sheet)) {
+        let text = lines.join("\n");
+        assert!(!text.contains("exam.marks-sum"), "{key}: {text}");
+        if key.contains("Pdf") {
+            assert!(text.contains("Paper: 7.3 in all."), "{key}: {text}");
+            assert!(text.contains("Question 1: 7.3 marks"), "{key}: {text}");
+        }
+    }
+}
+
 /// Marks past what a float holds: the native exam's sums are infinite, which
 /// a script's are never, so the package keeps them at the largest float and
 /// still warns, with no error.

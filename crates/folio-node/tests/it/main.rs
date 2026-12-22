@@ -37,6 +37,23 @@ use std::path::{Path, PathBuf};
 
 use folio_node::host::Host;
 
+/// Notes that a test of Folio Studio is skipped, and why. Hosted CI has
+/// everything the tests need, so there it is a failure: a job never passes
+/// without running them.
+pub(crate) fn skip_studio(why: &str, what: &str) {
+    assert!(std::env::var_os("CI").is_none(), "{why}: {what}");
+    eprintln!("{why}: {what}");
+}
+
+/// Held while a test shows Studio's windows on the system's own screen, as
+/// on Windows and macOS: Chromium stops drawing a window that another one
+/// covers, so two Studios at once stall each other. On Linux each test has
+/// an `xvfb-run` display of its own.
+pub(crate) fn studio_screen() -> Option<std::sync::MutexGuard<'static, ()>> {
+    static SCREEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    (!cfg!(target_os = "linux")).then(|| SCREEN.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// The acceptance lesson of SPEC §15.
 pub(crate) fn lesson_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson")

@@ -1,0 +1,4 @@
+#figure[
+  #rule @variant[audience=teacher] @target pdf strong { font-weight: 400; }
+  A *ball*.
+] <fig:ball>

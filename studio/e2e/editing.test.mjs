@@ -34,15 +34,15 @@ test("keys typed on the page change the source, and undo and redo round-trip it"
 
   // One undo takes the typed word back (a word is one step); the source
   // is as it was.
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo takes the word back", shows(disk));
   // Redo makes it again, and undo again takes it back: the round trip
   // ends where it started, twice.
-  await window.keyboard.press("Control+Shift+KeyZ");
+  await window.keyboard.press("ControlOrMeta+Shift+KeyZ");
   await until("redo types the word again", shows(typed));
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("a second undo takes it back", shows(disk));
-  await window.keyboard.press("Control+Shift+KeyZ");
+  await window.keyboard.press("ControlOrMeta+Shift+KeyZ");
   s = await until("a second redo types it again", shows(typed));
   assert.ok(s.pageOne?.exact || s.pages > 0);
 });
@@ -57,9 +57,9 @@ test("a deletion and a newline undo one at a time, in order", { skip }, async ()
   await until("Backspace deletes a letter", shows(deleted));
   await window.keyboard.press("Enter");
   await until("Enter splits the paragraph", (s) => s.text !== deleted && s.text.length > deleted.length && s.laidOut);
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo takes the split back", shows(deleted));
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo takes the deletion back", shows(start));
 });
 
@@ -72,7 +72,7 @@ test("the semantic toolbar makes the caret's paragraph a heading, as one undo st
   const line = (s) => s.text.split("\n").find((l) => l.includes(MARK));
   await until("the paragraph becomes a heading", (s) => line(s)?.startsWith("== ") && s.laidOut);
   assert.equal(await bar.getByRole("button", { name: "H2", exact: true }).getAttribute("aria-pressed"), "true");
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo makes it a paragraph again", shows(start));
 });
 
@@ -90,7 +90,7 @@ test("the local formatting panel makes a part bold with a tracked override, as o
   await window.waitForFunction(() => document.getElementById("local-formatting")
     ?.shadowRoot?.querySelector("[data-key=bold]")?.getAttribute("aria-pressed") === "true");
   await window.locator("#editor").focus();
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo takes it away", shows(start));
 });
 

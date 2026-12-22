@@ -25,7 +25,8 @@ pub enum LineStyle {
 }
 
 impl LineStyle {
-    fn val(self) -> &'static str {
+    /// Its name in WordprocessingML.
+    pub(super) fn val(self) -> &'static str {
         match self {
             Self::Single => "single",
             Self::Dashed => "dashed",
