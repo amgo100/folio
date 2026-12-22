@@ -264,6 +264,11 @@ impl<'a> Cx<'a> {
                 "heading" | "raw" | "grid" | "math"
             )
             || block.table.is_some();
+        // The lines of what lies over a space are as wide as the space.
+        let whole = clearing && !matches!(block.element.name.as_str(), "heading" | "raw");
+        if !whole && block_box(self.props, block).overlay {
+            return true;
+        }
         clearing
             && !matches!(
                 block
@@ -485,6 +490,15 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Notes that the drafts written next are the answer space of `block`,
+    /// which the text before it is kept with ([`keep_with_answers`]).
+    fn answer(&mut self, block: &TextBlock) {
+        let at = self.drafts.len();
+        let floor = self.render.cells.last().copied().unwrap_or(0);
+        let provenance = self.id(block.span, block.location);
+        self.render.answers.push((at, floor, provenance));
+    }
+
     /// The space a block keeps (SPEC §6.3): an answer space's ruled lines
     /// as paragraphs of their height with a rule below; else a space as
     /// tall as layout makes it, framed as an answer space's box is, and
@@ -493,10 +507,7 @@ impl<'a> Cx<'a> {
     fn space(&mut self, block: &TextBlock, kind: SpaceKind) {
         match kind {
             SpaceKind::Sized => {
-                let at = self.drafts.len();
-                let floor = self.render.cells.last().copied().unwrap_or(0);
-                let provenance = self.id(block.span, block.location);
-                self.render.answers.push((at, floor, provenance));
+                self.answer(block);
             }
             SpaceKind::Hidden => {
                 self.render.hidden.insert(self.drafts.len());
@@ -638,38 +649,98 @@ impl<'a> Cx<'a> {
     /// `start`: its ruled lines; or, where it wrote nothing, an empty box
     /// of its `min-height`, framed as its box is.
     fn sized(&mut self, block: &TextBlock, start: usize) {
-        if self.ruled_lines(block, false) || self.drafts.len() > start {
+        let props = self.props;
+        let boxed = block_box(props, block);
+        let space = match block.style.value(props, props.builtin("space-height")) {
+            Some(Value::Length(l)) if boxed.overlay => *l,
+            _ => Abs::zero(),
+        };
+        // What `display: overlay` shows is set without the space under it.
+        let lost = match &boxed.rules {
+            Some(_) => Some("rule-lines"),
+            None => (space > Abs::zero()).then_some("space-height"),
+        };
+        if boxed.overlay
+            && self.drafts.len() > start
+            && let Some(property) = lost
+        {
+            let at = self.id(block.span, block.location);
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: property.into(),
+                element: block.element.to_string(),
+                at: Some(at),
+            });
             return;
         }
-        let props = self.props;
-        let height = block_box(props, block).min_height;
+        if boxed.overlay
+            && self.drafts.len() == start
+            && (lost.is_some() || boxed.min_height > Abs::zero())
+        {
+            self.answer(block);
+        }
+        if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {
+            return;
+        }
+        let height = boxed.min_height.max(space);
         if height <= Abs::zero() {
             return;
         }
         let (borders, shading, frame) = self.frame(block);
         let provenance = self.id(block.span, block.location);
-        let line = twips(height).clamp(20, MAX_LINE);
-        let flow = self.body_flow();
-        let style = self.styles.exact_paragraph(&self.defaults, flow);
-        super::grid::note(
-            self,
-            super::grid::Snap::new(
-                super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
-                line + frame,
-            ),
-        );
-        self.drafts.push(Draft {
-            style,
-            format: ParagraphFormat {
-                line_exact: Some(line),
-                borders,
-                shading,
-                ..ParagraphFormat::default()
-            },
-            items: Vec::new(),
-        });
+        // No taller than the page, as layout sets it, or, where it may
+        // break, in slices of `rule-spacing` as layout divides it, of which
+        // there are a thousand at most.
+        let breakable = (space > Abs::zero() || boxed.overlay)
+            && matches!(
+                block.style.value(props, props.builtin("space-breakable")),
+                Some(Value::Bool(true))
+            );
+        // Not clamped as `twips` clamps, since it may take several pages.
+        let mut left = (height.to_pt() * 20.0)
+            .round()
+            .clamp(20.0, f64::from(u32::MAX)) as u32;
+        let page = self.page.text_height().saturating_sub(frame);
+        let slice = match block.style.value(props, props.builtin("rule-spacing")) {
+            Some(Value::Length(l)) if breakable => twips(*l).max(left / 1000).min(page),
+            _ => page,
+        }
+        .clamp(20, MAX_LINE);
+        loop {
+            let line = left.min(slice);
+            left -= line;
+            let last = !breakable || left < 20;
+            let flow = self.body_flow();
+            let style = self.styles.exact_paragraph(&self.defaults, flow);
+            super::grid::note(
+                self,
+                super::grid::Snap::new(
+                    match last {
+                        true => super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                        false => super::grid::SnapKind::Part,
+                    },
+                    // Word draws one frame around them all.
+                    if last { line + frame } else { line },
+                ),
+            );
+            self.drafts.push(Draft {
+                style,
+                format: ParagraphFormat {
+                    line_exact: Some(line),
+                    borders,
+                    shading,
+                    ..ParagraphFormat::default()
+                },
+                items: Vec::new(),
+            });
+            if last {
+                break;
+            }
+        }
         self.report_direct(
-            "min-height",
+            match space > boxed.min_height {
+                true => "space-height",
+                false => "min-height",
+            },
             block,
             DirectReason::NoStyleEquivalent,
             provenance,
@@ -2644,6 +2715,10 @@ fn keep_with_answers(
         .collect();
     let is_text = |b: &Block| matches!(b, Block::Paragraph(p) if !p.content.is_empty());
     for (answer, floor, provenance) in answers {
+        // One in a float is kept with nothing in the body.
+        if off_flow(answer) {
+            continue;
+        }
         let mut kept = None;
         for draft in (floor..answer).rev() {
             let Some((mark, written)) = blocks.get(draft) else {

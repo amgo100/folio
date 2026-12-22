@@ -4421,10 +4421,13 @@ mod tests {
             min_height: Abs::zero(),
             align_content: AlignContent::Start,
             rules: None,
+            overlay: false,
+            squares: None,
             extend: Default::default(),
             grid_snap: Default::default(),
             grid_align: Default::default(),
             backdrop: None,
+            fit: None,
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

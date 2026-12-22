@@ -1641,7 +1641,10 @@ impl<'a> Walker<'a> {
         let shown = match style.value(props, builtin_id!("display")) {
             None | Some(folio_component::Value::Auto) => true,
             Some(folio_component::Value::Keyword(k)) => {
-                matches!(k.as_str(), "block" | "inline" | "run-in" | "auto")
+                matches!(
+                    k.as_str(),
+                    "block" | "inline" | "run-in" | "overlay" | "auto"
+                )
             }
             Some(_) => false,
         };
@@ -1741,7 +1744,7 @@ impl<'a> Walker<'a> {
         let shown = match style.value(props, builtin_id!("display")) {
             None | Some(folio_component::Value::Auto) => true,
             Some(folio_component::Value::Keyword(k)) => {
-                matches!(k.as_str(), "block" | "run-in" | "auto")
+                matches!(k.as_str(), "block" | "run-in" | "overlay" | "auto")
             }
             Some(_) => false,
         };
