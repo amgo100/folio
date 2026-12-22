@@ -146,6 +146,9 @@ pub struct PageView {
     /// (D-1638-1), by name: content as its plain text, text, numbers,
     /// booleans and arrays of them.
     pub slide: EcoVec<(EcoString, crate::Value)>,
+    /// Whether the page is a slide's, in a deck: furniture that belongs on
+    /// paper, such as a note to turn the page, prints nothing there.
+    pub deck: bool,
 }
 
 impl PageView {
@@ -161,6 +164,7 @@ impl PageView {
             section: None,
             sections: EcoVec::new(),
             slide: EcoVec::new(),
+            deck: false,
         }
     }
 
@@ -195,6 +199,12 @@ impl PageView {
     /// (D-1638-1).
     pub fn with_slide(mut self, slide: EcoVec<(EcoString, crate::Value)>) -> Self {
         self.slide = slide;
+        self
+    }
+
+    /// The same view, of a slide's page in a deck or of a document's page.
+    pub fn with_deck(mut self, deck: bool) -> Self {
+        self.deck = deck;
         self
     }
 
