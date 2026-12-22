@@ -27,7 +27,9 @@ inside it and next to it: `pdftotext` puts a space between glyphs by the
 gap between them, and math layout spaces a formula's atoms by gaps, not by
 space characters. The rest of the text is compared with its spaces, but for a word space
 that raw mode leaves out where Poppler's default mode keeps it between the
-same two words (see `separated_gaps`, #1186).
+same two words (see `separated_gaps`, #1186). An edge of an inline box is
+marked as an empty formula, as its padding and border are a gap that
+`pdftotext` may read as a space (#1631).
 """
 
 import argparse

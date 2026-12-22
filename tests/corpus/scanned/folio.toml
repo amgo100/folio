@@ -8,8 +8,8 @@ styles = ["styles/shared.fsty"]
 # Page backdrops (`backdrop`, SPEC §7.1, #1637): the graphics a page master draws
 # on each of its pages. The paper is one a school scans: a package computes
 # four corner brackets on white plates, the plate for the page's code, a
-# rounded scan backdrop and the note set into each side edge from a marker
-# profile in a data file, and reserves the code's plate and the backdrop by
+# rounded scan border and the note set into each side edge from a marker
+# profile in a data file, and reserves the code's plate and the border by
 # name. The slides have a backdrop on their slide master: a copper bar across
 # the top and the mode along the foot.
 [components]

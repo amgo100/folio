@@ -2,12 +2,12 @@
 //! drawn on every page of the master, behind all it shows, at ratios and
 //! lengths of the page or of its body.
 //!
-//! `page.scan { backdrop: shape(rect(..)) label(..); }` is a value of graphic
+//! `page.paper { backdrop: shape(rect(..)) label(..); }` is a value of graphic
 //! primitives as a template's `backdrop` holds them, compiled where a page
 //! master computes it ([`Compile::backdrop`]), its calls of packages' backdrop
 //! functions (`house.margin-marks()`) made for the page's size and body. The
 //! primitives are styled below the part `backdrop` of the page, by rules that
-//! name the page alone, as its header and footer are (`page.scan backdrop
+//! name the page alone, as its header and footer are (`page.paper backdrop
 //! shape.edge { .. }`), and inherit from the document.
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -20,9 +20,6 @@ use super::template::{BoxGeometry, BoxGraphic, BoxLen, BoxOf, BoxPoint, Compile}
 use super::value::Declared;
 use crate::diag::Diagnostic;
 use crate::eval;
-
-/// The part of a page its backdrop's primitives stand in.
-pub const FRAME_PART: &str = "frame";
 
 /// What only the backdrop of a page master gives a graphic primitive.
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
@@ -160,7 +157,12 @@ impl Compile<'_> {
         out
     }
 
-    fn page_backdrop_item(&self, expr: ast::Expr<'_>, page: BackdropPage, out: &mut EcoVec<BoxGraphic>) {
+    fn page_backdrop_item(
+        &self,
+        expr: ast::Expr<'_>,
+        page: BackdropPage,
+        out: &mut EcoVec<BoxGraphic>,
+    ) {
         match expr {
             ast::Expr::Sequence(seq) => {
                 for item in seq.items() {
@@ -300,7 +302,7 @@ const MAX_NESTING: usize = 32;
 
 /// The primitives of the value a package's backdrop function gives
 /// (D-1637-3): an array of dictionaries, each a primitive named by its key,
-/// `(shape: rect((17, 17), (193, 280)), radius: 2, class: "scan")`, its
+/// `(shape: rect((17, 17), (193, 280)), radius: 2, class: "border")`, its
 /// numbers in millimetres from the page's bottom left corner.
 fn given(
     value: &eval::Value,
@@ -346,7 +348,7 @@ fn given_in(
             eco_format!("a value of type {} is no primitive", other.type_name()),
             Some(
                 "a backdrop function returns an array of dictionaries, such as \
-                 `((shape: rect((17, 17), (193, 280)), class: \"scan\"),)`",
+                 `((shape: rect((17, 17), (193, 280)), class: \"border\"),)`",
             ),
         )),
     }
@@ -542,8 +544,10 @@ fn length(value: &eval::Value) -> Result<BoxLen<eval::Length>, Wrong> {
 }
 
 /// Whether a selector names what stands in the backdrop of a page: the part
-/// (`page.scan backdrop`) or a primitive in it (`page backdrop shape.edge`).
-pub(super) fn is_page_backdrop(steps: &[(Option<ast::Combinator>, super::selector::Compound)]) -> bool {
+/// (`page.paper backdrop`) or a primitive in it (`page backdrop shape.edge`).
+pub(super) fn is_page_backdrop(
+    steps: &[(Option<ast::Combinator>, super::selector::Compound)],
+) -> bool {
     use super::selector::NodeName;
     let [
         (_, page),
@@ -554,7 +558,7 @@ pub(super) fn is_page_backdrop(steps: &[(Option<ast::Combinator>, super::selecto
         return false;
     };
     page.name == Some(NodeName::Page)
-        && matches!(&part.name, Some(NodeName::Part(name)) if name.as_str() == BACKDROP_PART)
+        && matches!(&part.name, Some(NodeName::Part(name)) if name.as_str() == super::BACKDROP_PART)
         && rest
             .iter()
             .all(|(_, compound)| compound.name != Some(NodeName::Page))
@@ -584,8 +588,9 @@ pub(crate) fn unknown_function(
     );
     match crate::project::suggest(function, declared) {
         Some(close) => error.with_hint(eco_format!("did you mean `{namespace}.{close}()`?")),
-        None if declared.is_empty() => error
-            .with_hint("a package declares its page backdrops in its manifest: `[backdrops.margin-marks]`"),
+        None if declared.is_empty() => error.with_hint(
+            "a package declares its page backdrops in its manifest: `[backdrops.margin-marks]`",
+        ),
         None => error.with_hint(eco_format!(
             "it declares {}",
             declared

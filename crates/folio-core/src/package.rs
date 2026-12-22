@@ -27,14 +27,14 @@
 //! element, as a dictionary of the instance's fields ([`lint`]), and an
 //! aggregate calls one with all the package's instances ([`aggregate`]).
 
-mod computed;
 mod backdrops;
+mod computed;
 mod furniture;
 mod insert;
 mod mappings;
 
-pub use self::computed::compute;
 pub(crate) use self::backdrops::backdrop;
+pub use self::computed::compute;
 pub use self::furniture::{FurnitureRuns, furniture};
 pub use self::mappings::export;
 
