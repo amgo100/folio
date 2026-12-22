@@ -23,8 +23,9 @@ The component comes with Folio; a project that uses it declares it in
 page are in [`examples/exam`](examples/exam/):
 [`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
-table) and [`grid`](examples/exam/grid/) (a class test with a marks grid,
-and marks in the margin). The full rules are in
+table), [`grid`](examples/exam/grid/) (a class test with a marks grid,
+and marks in the margin) and [`collected`](examples/exam/collected/) (mark
+schemes printed after the paper). The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
 ## A project for an exam
@@ -260,6 +261,76 @@ styles = ["styles/markscheme.fsty"]
 parts and leaves out the question's own text, so a row holds the number,
 the answer, the notes for the marker, in a column of their own, and the
 marks.
+
+## Mark schemes after the paper
+
+A mark scheme written inside its question can be printed at the end of the
+document instead, after the whole paper. Declare an element for it, and
+write it where it belongs:
+
+```fol
+#element scheme() {
+  kind: block
+  body: blocks
+}
+```
+
+```fol
+#scheme[
+  - No resultant force.
+  - No resultant moment about any point.
+]
+```
+
+The stylesheet hides it in the paper and collects it, under a name of your
+own, in the variant that prints it at the end:
+
+```fsty
+scheme, teachernote { display: none; }
+```
+
+```fsty
+@variant booklet {
+  scheme, teachernote { display: block; collect: "schemes"; }
+  collected header { color: #1f5fa8; }
+}
+```
+
+`#collected` prints them where it stands:
+
+```fol
+#in-variant("booklet")[
+  = Mark schemes
+
+  #collected("schemes")
+]
+```
+
+Each question or part that has some gets a line with its number in full,
+*Question 1(b)*, which rules style as `collected header`. Several kinds of
+element can share a name, and they keep the order they are written in.
+Question and figure numbers and the paper's total are the same in every
+variant, and a reference to something in a mark scheme leads to the end.
+
+To set the entries your own way, give `#collected` a body, which is set
+once for each question or part. `#slot()` is what is collected there, and
+`#full-number()` the number, *1(b)*. `#counter()`, `#term()` and
+`#field("marks")` show the question or part as in a
+[marks grid](#a-marks-grid). In a grid, each entry is a row:
+
+```fol
+#grid(column-tracks: (18mm, 1fr, 16mm))[
+  | Part | Scheme | Marks |
+  |---|---|---|
+  #collected("schemes")[
+    | #full-number() | #slot() | #field("marks") |
+  ]
+]
+```
+
+A variant prints each collection once. What is collected but printed
+nowhere is left out, with a warning. Slide steps, live regions and controls
+cannot be collected.
 
 ## A deck of the questions
 

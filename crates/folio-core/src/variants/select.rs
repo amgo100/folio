@@ -327,6 +327,9 @@ pub(super) struct Edits {
     pub(super) removed: HashSet<Location>,
     /// The elements replaced, by location, with their new nodes.
     pub(super) replaced: HashMap<Location, StyledNode>,
+    /// The elements left out whose place others take, by location, with the
+    /// nodes of those.
+    pub(super) inserted: HashMap<Location, Vec<StyledNode>>,
     /// The parts left out (`None`) or replaced, by name.
     pub(super) parts: HashMap<EcoString, Option<StyledNode>>,
 }
@@ -334,10 +337,13 @@ pub(super) struct Edits {
 impl Edits {
     /// `node` with the edits made to its children.
     pub(super) fn apply(&self, node: &StyledNode) -> StyledNode {
-        let children = node
-            .children
-            .iter()
-            .filter_map(|child| match &child.name {
+        let mut children = Vec::with_capacity(node.children.len());
+        for child in &node.children {
+            let child = match &child.name {
+                NodeName::Element(_) if let Some(inserted) = self.inserted.get(&child.location) => {
+                    children.extend(inserted.iter().cloned());
+                    None
+                }
                 NodeName::Element(_) if self.removed.contains(&child.location) => None,
                 NodeName::Element(_) => {
                     Some(self.replaced.get(&child.location).unwrap_or(child).clone())
@@ -348,10 +354,11 @@ impl Edits {
                     None => Some(child.clone()),
                 },
                 NodeName::Page => Some(child.clone()),
-            })
-            .collect();
+            };
+            children.extend(child);
+        }
         StyledNode {
-            children,
+            children: children.into_iter().collect(),
             ..node.clone()
         }
     }

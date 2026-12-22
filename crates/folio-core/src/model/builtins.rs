@@ -312,7 +312,9 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         element(super::collected::COLLECTED, Block, true)
             .fields([FieldDecl::required(name("name"), FieldType::Str)])
             .positional(["name"])
+            .body(content(Blocks))
             .build(),
+        element(super::collected::SLOT, Block, false).build(),
         element(super::collected::ENTRY, Block, false)
             .fields([optional(super::collected::HEADER, FieldType::Content)])
             .body(content(Blocks))

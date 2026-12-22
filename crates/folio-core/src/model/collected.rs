@@ -7,9 +7,10 @@
 //! the document, and Select copies it for each entry the variant prints
 //! ([`crate::variants::collect`]).
 
+use ecow::EcoString;
 use folio_component::{BODY, ElementKind, Location, QualifiedName};
 
-use crate::eval::{Content, Dict, Element, Node, Value};
+use crate::eval::{Array, Content, Dict, Element, Node, Value};
 use crate::locate::Origin;
 
 use super::listed::LIST_VALUE;
@@ -30,15 +31,113 @@ pub(crate) const HEADER: &str = "header";
 /// number, *Question 3(b)(ii)*.
 pub(crate) const FULL: &str = "term-full-number";
 
+/// What `full-number()` shows in the body of a `#collected`: the full number
+/// alone, *3(b)(ii)*.
+pub(crate) const FULL_NUMBER: &str = "full-number";
+
+/// The name of the element that stands for what is collected in an entry,
+/// which `slot()` makes and Select replaces.
+pub(crate) const SLOT: &str = "collected-slot";
+
+/// The field that the document model gives each cell of the entry of a
+/// `#collected` written directly in a grid's body, which the cells take the
+/// place of: the collection's name and the cell's index in the entry, as an
+/// array. No schema declares it.
+const ROW: &str = "collected-row";
+
 /// Whether an element prints a collection.
 pub(crate) fn is_collected(element: &Element) -> bool {
     is_builtin_named(element, COLLECTED)
 }
 
-/// Whether an element shows the word and full number of an entry.
-pub(crate) fn is_full_number(element: &Element) -> bool {
+/// Whether an element stands for what is collected in an entry.
+pub(crate) fn is_slot(element: &Element) -> bool {
+    is_builtin_named(element, SLOT)
+}
+
+/// Whether an element shows something of an entry's numbered element.
+pub(crate) fn is_value(element: &Element) -> bool {
     is_builtin_named(element, LIST_VALUE)
-        && matches!(element.field("show"), Some(Value::Str(show)) if show == FULL)
+}
+
+/// Whether an element shows the full number of an entry, and if so, whether
+/// after its word.
+pub(crate) fn full_number(element: &Element) -> Option<bool> {
+    match element.field("show") {
+        Some(Value::Str(show)) if is_value(element) => match show.as_str() {
+            FULL => Some(true),
+            FULL_NUMBER => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The collection that a cell of a grid is of the entry of, and its index
+/// in the entry.
+pub(crate) fn row(element: &Element) -> Option<(&EcoString, i64)> {
+    match element.field(ROW)? {
+        Value::Array(items) => match (items.first()?, items.get(1)?) {
+            (Value::Str(name), Value::Int(index)) => Some((name, *index)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// How many slots content holds, or `None` where it holds another
+/// `#collected`.
+pub(crate) fn slots(content: &Content) -> Option<usize> {
+    let mut count = 0;
+    for node in content.nodes() {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        if is_collected(element) || row(element).is_some() {
+            return None;
+        }
+        count += usize::from(is_slot(element));
+        for (_, value) in element.fields.iter() {
+            if let Value::Content(content) = value {
+                count += slots(content)?;
+            }
+        }
+    }
+    Some(count)
+}
+
+/// The entry of a `#collected` with a body written directly in a grid's
+/// body, whose place its cells take; `None` for any other.
+pub(super) fn rows(element: &Element) -> Option<Vec<Node>> {
+    let (Some(Value::Str(name)), Some(Value::Content(body))) =
+        (element.field("name"), element.field(BODY))
+    else {
+        return None;
+    };
+    let [Node::Element(entry)] = body.nodes() else {
+        return None;
+    };
+    let Some(Value::Content(body)) = entry.field(BODY).filter(|_| is_collected(element)) else {
+        return None;
+    };
+    // The entry of one without a body stays in one cell.
+    if entry.field(HEADER).is_some() {
+        return None;
+    }
+    let mut index = 0;
+    let cells = body.nodes().iter().map(|node| match node {
+        Node::Element(cell) => {
+            let mut cell = cell.clone();
+            let row: Array = [Value::Str(name.clone()), Value::Int(index)]
+                .into_iter()
+                .collect();
+            cell.fields.insert(ROW.into(), Value::Array(row));
+            index += 1;
+            Node::Element(cell)
+        }
+        other => other.clone(),
+    });
+    Some(cells.collect())
 }
 
 /// Gives a `#collected` its entry.
@@ -56,11 +155,19 @@ pub(super) fn prepare(element: &mut Element) {
         })
     };
     let mut fields = Dict::new();
-    fields.insert("show".into(), Value::Str(FULL.into()));
-    let number = Content::node(made(LIST_VALUE, ElementKind::Inline, fields));
-    let mut fields = Dict::new();
-    fields.insert(HEADER.into(), Value::Content(number));
-    fields.insert(BODY.into(), Value::Content(Content::new()));
+    match element.field(BODY) {
+        Some(Value::Content(body)) => {
+            fields.insert(BODY.into(), Value::Content(body.clone()));
+        }
+        _ => {
+            let mut show = Dict::new();
+            show.insert("show".into(), Value::Str(FULL.into()));
+            let number = Content::node(made(LIST_VALUE, ElementKind::Inline, show));
+            fields.insert(HEADER.into(), Value::Content(number));
+            let slot = Content::node(made(SLOT, ElementKind::Block, Dict::new()));
+            fields.insert(BODY.into(), Value::Content(slot));
+        }
+    }
     let entry = Content::node(made(ENTRY, ElementKind::Block, fields));
     element.fields.insert(BODY.into(), Value::Content(entry));
 }

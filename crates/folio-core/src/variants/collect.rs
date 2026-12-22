@@ -26,7 +26,7 @@ use crate::db::{Build, Db, Project};
 use crate::diag::Diagnostic;
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::{StyledChildren, derived};
-use crate::model::collected::{ENTRY, HEADER, is_collected, is_full_number};
+use crate::model::collected::{ENTRY, HEADER, SLOT, is_collected, is_slot, is_value, row};
 use crate::resolve::{Pattern, ScopeDecl, WithinDecl, scope_decls, within_decls};
 use crate::style::{Child, NodeName, PropId, Properties, StyledNode, builtin_id, styled_children};
 
@@ -42,7 +42,8 @@ pub(crate) struct Point<'a> {
 /// The numbered element an entry of a collection is of.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Numbered {
-    /// The element in the entry's header that shows the number.
+    /// The element in the entry that shows the number, or something else of
+    /// the numbered element.
     pub location: Location,
     /// The element's number in full: the elements whose numbers it is made
     /// of, outermost first, such as a question, its part and that part's.
@@ -157,12 +158,17 @@ pub(super) fn collect(
     selection.styled = styled;
 }
 
-/// The elements of content.
-fn elements(content: &Content) -> impl Iterator<Item = &Element> {
-    content.nodes().iter().filter_map(|node| match node {
+/// A node that is an element.
+fn as_element(node: &Node) -> Option<&Element> {
+    match node {
         Node::Element(element) => Some(element),
         _ => None,
-    })
+    }
+}
+
+/// The elements of content.
+fn elements(content: &Content) -> impl Iterator<Item = &Element> {
+    content.nodes().iter().filter_map(as_element)
 }
 
 /// The children of an element with their styled nodes, those in its parts
@@ -181,6 +187,27 @@ fn children<'a>(element: &'a Element, node: &'a StyledNode) -> Vec<(&'a Element,
         }
     }
     out
+}
+
+/// How many of the elements of a grid's body, the first of which is a cell
+/// of the entry of a collection, are cells of that entry.
+fn run<'a>(elements: impl Iterator<Item = Option<&'a Element>>) -> usize {
+    let mut last = None;
+    let mut len = 0;
+    for (i, element) in elements.enumerate() {
+        let Some(element) = element else {
+            continue;
+        };
+        match (row(element), last) {
+            (Some(next), None) => last = Some(next),
+            (Some((name, index)), Some((before, n))) if name == before && index > n => {
+                last = Some((name, index));
+            }
+            _ => break,
+        }
+        len = i + 1;
+    }
+    len
 }
 
 /// A piece of collected content.
@@ -260,43 +287,61 @@ impl<'a> Gather<'a> {
             let Some(Value::Str(name)) = element.field("name") else {
                 return;
             };
-            // Nor is one whose entries a stylesheet hides.
-            let entry = match element.field(BODY) {
-                Some(Value::Content(body)) => elements(body).next(),
-                _ => None,
-            };
-            if entry.is_none_or(|entry| self.stay.contains(&entry.location)) {
-                return;
-            }
-            let problem = if inside {
-                Some((
-                    eco_format!("`#collected(\"{name}\")` stands in content that is collected"),
-                    "print a collection outside what stylesheets collect",
-                ))
-            } else if self.points.contains_key(name) {
-                Some((
-                    eco_format!("the collection `{name}` is printed twice"),
-                    "print each collection once, or show only one of the two in this variant",
-                ))
-            } else {
-                None
-            };
-            match problem {
-                Some((message, hint)) => self.diagnostics.push(
-                    Diagnostic::error(element.span, message)
-                        .with_code("collect")
-                        .with_hint(hint),
-                ),
-                None => {
-                    self.points.insert(name.clone(), element.location);
-                }
+            if self.has_slot(element) {
+                self.point(name, element, inside);
             }
             return;
         }
         let inside = inside || self.name(node).is_some();
-        for (child, node) in children(element, node) {
-            self.points(child, node, inside);
+        let children = children(element, node);
+        let mut rest = &children[..];
+        while let [(child, node), ..] = rest {
+            if let Some((name, _)) = row(child) {
+                let run = run(rest.iter().map(|(child, _)| Some(*child)));
+                if rest[..run].iter().any(|(cell, _)| self.has_slot(cell)) {
+                    self.point(name, child, inside);
+                }
+                rest = &rest[run..];
+            } else {
+                self.points(child, node, inside);
+                rest = &rest[1..];
+            }
         }
+    }
+
+    /// Whether an element of an entry shows what is collected there: a
+    /// collection whose entries a stylesheet hides prints nothing.
+    fn has_slot(&self, element: &Element) -> bool {
+        !self.stay.contains(&element.location)
+            && (is_slot(element)
+                || element.fields.iter().any(|(_, value)| match value {
+                    Value::Content(content) => elements(content).any(|child| self.has_slot(child)),
+                    _ => false,
+                }))
+    }
+
+    /// Prints the collection `name` at an element: a `#collected`, or the
+    /// first cell of one in a grid.
+    fn point(&mut self, name: &EcoString, element: &Element, inside: bool) {
+        let (message, hint) = if inside {
+            (
+                eco_format!("`#collected(\"{name}\")` stands in content that is collected"),
+                "print a collection outside what stylesheets collect",
+            )
+        } else if self.points.contains_key(name) {
+            (
+                eco_format!("the collection `{name}` is printed twice"),
+                "print each collection once, or show only one of the two in this variant",
+            )
+        } else {
+            self.points.insert(name.clone(), element.location);
+            return;
+        };
+        self.diagnostics.push(
+            Diagnostic::error(element.span, message)
+                .with_code("collect")
+                .with_hint(hint),
+        );
     }
 
     /// Gathers what an element holds, and the element itself where it is
@@ -389,6 +434,7 @@ impl<'a> Gather<'a> {
                     | "terms-item"
                     | "collected"
                     | ENTRY
+                    | SLOT
                     | "live-rendering"
             );
         if (is_block(element) || element.kind == ElementKind::Float) && !part {
@@ -582,7 +628,32 @@ impl Place<'_> {
         let nodes = content.nodes();
         let mut out: Option<Vec<Node>> = None;
         let mut removed = false;
+        let mut end = 0;
         for (i, node) in nodes.iter().enumerate() {
+            // A cell of an entry, printed with the first of its entry.
+            if i < end && matches!(node, Node::Element(_)) {
+                continue;
+            }
+            if let Node::Element(first) = node
+                && row(first).is_some()
+            {
+                end = i + run(nodes[i..].iter().map(as_element));
+                let cells: Vec<_> = nodes[i..end]
+                    .iter()
+                    .filter_map(as_element)
+                    .filter_map(|cell| Some((cell, kids.element(cell)?)))
+                    .collect();
+                edits
+                    .removed
+                    .extend(cells.iter().map(|(cell, _)| cell.location));
+                let (new, styled): (Vec<_>, Vec<_>) =
+                    self.entries(first.location, &cells).into_iter().unzip();
+                edits.inserted.insert(first.location, styled);
+                removed = true;
+                out.get_or_insert_with(|| nodes[..i].to_vec())
+                    .extend(new.into_iter().map(Node::Element));
+                continue;
+            }
             let made = match node {
                 Node::Element(child) => match kids.element(child) {
                     Some(styled) => self.child(child, styled),
@@ -622,10 +693,23 @@ impl Place<'_> {
     /// What stands in the place of an element.
     fn child(&mut self, element: &Element, node: &StyledNode) -> Out {
         if is_collected(element) && !self.stay.contains(&element.location) {
-            return match self.entries(element, node) {
-                Some(entries) => Out::Changed(Box::new(entries)),
-                None => Out::Removed,
+            let entry = match element.field(BODY) {
+                Some(Value::Content(body)) => elements(body).zip(&node.children).collect(),
+                _ => Vec::new(),
             };
+            let (new, styled): (Vec<_>, Vec<_>) =
+                self.entries(element.location, &entry).into_iter().unzip();
+            if new.is_empty() {
+                return Out::Removed;
+            }
+            let mut element = element.clone();
+            let body = new.into_iter().map(Node::Element).collect();
+            element.fields.insert(BODY.into(), Value::Content(body));
+            let node = StyledNode {
+                children: styled.into_iter().collect(),
+                ..node.clone()
+            };
+            return Out::Changed(Box::new((element, node)));
         }
         if self.moved.contains(&(element.location, false))
             || (!self.counted && self.moved.contains(&(element.location, true)))
@@ -641,17 +725,18 @@ impl Place<'_> {
         }
     }
 
-    /// A `#collected` with its entries: one for each numbered element that
-    /// holds what it prints, where the first of it stands, and one for each
-    /// run of content in no numbered element. `None` where it prints
-    /// nothing.
-    fn entries(&mut self, element: &Element, node: &StyledNode) -> Option<(Element, StyledNode)> {
-        let items = self.items.get(&element.location)?;
-        let Some(Value::Content(body)) = element.field(BODY) else {
-            return None;
+    /// The entries of the collection printed at `point`, each a copy of
+    /// `entry`: one for each numbered element that holds what is collected,
+    /// where the first of it stands, and one for each run of content in no
+    /// numbered element.
+    fn entries(
+        &mut self,
+        point: Location,
+        entry: &[(&Element, &StyledNode)],
+    ) -> Vec<(Element, StyledNode)> {
+        let Some(items) = self.items.get(&point) else {
+            return Vec::new();
         };
-        let entry = elements(body).next()?;
-        let entry_node = node.children.first()?;
         // The entries, each with the location that tells it apart: that of
         // its numbered element, or of its first piece of content.
         let mut entries: Vec<(Location, &EcoVec<Link>, Vec<&Item<'_>>)> = Vec::new();
@@ -674,91 +759,102 @@ impl Place<'_> {
                 }
             }
         }
-        let mut nodes = Vec::with_capacity(entries.len());
-        let mut styled = Vec::with_capacity(entries.len());
+        let mut out = Vec::with_capacity(entries.len() * entry.len());
         for (of, links, items) in entries {
-            let (mut entry, mut entry_node) = copy(entry, entry_node, of);
-            if links.is_empty() {
-                entry.fields.remove(HEADER);
-                entry_node
-                    .children
-                    .retain(|child| !matches!(&child.name, NodeName::Part(_)));
-            } else if !self.counted
-                && let Some(Value::Content(header)) = entry.field(HEADER)
-                && let Some(number) = elements(header).find(|e| is_full_number(e))
-            {
-                self.numbered.push(Numbered {
-                    location: number.location,
-                    links: links.clone(),
-                });
-            }
-            if !self.counted {
-                let mut content = Vec::with_capacity(items.len());
-                for item in items {
-                    let (element, node) = self
-                        .element(item.element, item.node)
-                        .unwrap_or_else(|| (item.element.clone(), item.node.clone()));
-                    content.push(Node::Element(element));
-                    entry_node.children.push(node);
+            // The counted tree holds what is collected where it is written.
+            let content = if self.counted { Vec::new() } else { items }
+                .into_iter()
+                .map(|item| {
+                    self.element(item.element, item.node)
+                        .unwrap_or_else(|| (item.element.clone(), item.node.clone()))
+                })
+                .collect();
+            let mut copy = Copy {
+                of,
+                content,
+                values: Vec::new(),
+            };
+            for (element, node) in entry {
+                let (mut element, mut node) = (copy.element(element), copy.node(node));
+                if links.is_empty() && is_builtin(&element, ENTRY) {
+                    element.fields.remove(HEADER);
+                    node.children
+                        .retain(|child| !matches!(&child.name, NodeName::Part(_)));
                 }
-                entry
-                    .fields
-                    .insert(BODY.into(), Value::Content(content.into_iter().collect()));
+                out.push((element, node));
             }
-            nodes.push(Node::Element(entry));
-            styled.push(entry_node);
+            if !self.counted && !links.is_empty() {
+                let numbered = |location| Numbered {
+                    location,
+                    links: links.clone(),
+                };
+                self.numbered.extend(copy.values.into_iter().map(numbered));
+            }
         }
-        let mut element = element.clone();
-        element
-            .fields
-            .insert(BODY.into(), Value::Content(nodes.into_iter().collect()));
-        let node = StyledNode {
-            children: styled.into_iter().collect(),
-            ..node.clone()
-        };
-        Some((element, node))
+        out
     }
 }
 
-/// A copy of an entry, with everything in it, for the numbered element or
-/// the content at `of`: the same in every variant and format, so that the
+/// Copies an entry, with everything in it, for the numbered element or the
+/// content at `of`: the same in every variant and format, so that the
 /// entries of a numbering group's variants pair.
-fn copy(element: &Element, node: &StyledNode, of: Location) -> (Element, StyledNode) {
-    fn locate(location: Location, of: Location) -> Location {
-        derived(derived(location, of.source.0), of.instance)
+struct Copy {
+    of: Location,
+    /// What is collected in the entry, which takes the place of its slot.
+    content: Vec<(Element, StyledNode)>,
+    /// The elements copied that show something of the numbered element.
+    values: Vec<Location>,
+}
+
+impl Copy {
+    fn locate(&self, location: Location) -> Location {
+        derived(derived(location, self.of.source.0), self.of.instance)
     }
-    fn element_at(element: &Element, of: Location) -> Element {
-        let mut element = element.clone();
-        element.location = locate(element.location, of);
-        let keys: Vec<EcoString> = element
-            .fields
-            .iter()
-            .filter(|(_, value)| matches!(value, Value::Content(_)))
-            .map(|(key, _)| key.clone())
-            .collect();
-        for key in keys {
-            element.fields.update(&key, false, |value| {
-                if let Value::Content(content) = value {
-                    for child in content.elements_mut() {
-                        *child = element_at(child, of);
-                    }
-                }
-            });
+
+    fn element(&mut self, element: &Element) -> Element {
+        let mut out = element.clone();
+        out.location = self.locate(element.location);
+        if is_value(element) {
+            self.values.push(out.location);
         }
-        element
+        for (key, value) in element.fields.iter() {
+            let Value::Content(content) = value else {
+                continue;
+            };
+            let mut nodes = Vec::with_capacity(content.nodes().len());
+            for node in content.nodes() {
+                match node {
+                    Node::Element(child) if is_slot(child) => {
+                        let content = self.content.iter();
+                        nodes.extend(content.map(|(e, _)| Node::Element(e.clone())));
+                    }
+                    Node::Element(child) => nodes.push(Node::Element(self.element(child))),
+                    other => nodes.push(other.clone()),
+                }
+            }
+            let content = nodes.into_iter().collect();
+            out.fields.insert(key.clone(), Value::Content(content));
+        }
+        out
     }
-    fn node_at(node: &StyledNode, of: Location) -> StyledNode {
+
+    fn node(&self, node: &StyledNode) -> StyledNode {
+        let mut children = Vec::with_capacity(node.children.len());
+        for child in &node.children {
+            if matches!(&child.name, NodeName::Element(name)
+                if name.namespace.is_none() && name.name.as_str() == SLOT)
+            {
+                children.extend(self.content.iter().map(|(_, node)| node.clone()));
+            } else {
+                children.push(self.node(child));
+            }
+        }
         StyledNode {
-            location: locate(node.location, of),
-            children: node
-                .children
-                .iter()
-                .map(|child| node_at(child, of))
-                .collect(),
+            location: self.locate(node.location),
+            children: children.into_iter().collect(),
             ..node.clone()
         }
     }
-    (element_at(element, of), node_at(node, of))
 }
 
 /// What an element makes of all it holds that changes on a slide or in the

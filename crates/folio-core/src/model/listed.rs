@@ -234,6 +234,12 @@ impl Expand<'_> {
                 Node::Element(child) if grid && is_listing(child) => {
                     Some(self.entries(child).nodes().to_vec())
                 }
+                // The cells of its entry, which Select copies.
+                Node::Element(child) if grid && let Some(rows) = super::collected::rows(child) => {
+                    let rows: Content = rows.into_iter().collect();
+                    let new = self.content(&rows, false).unwrap_or(rows);
+                    Some(new.nodes().to_vec())
+                }
                 Node::Element(child) => self.element(child).map(|new| vec![Node::Element(new)]),
                 _ => None,
             };

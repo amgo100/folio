@@ -105,7 +105,7 @@ use crate::model::{document, schema};
 use crate::style::{
     Child, ComputedStyle, PropId, Properties, Styled, StyledNode, content_elements, styled_children,
 };
-use crate::variants::collect::Link;
+use crate::variants::collect::{Link, Numbered};
 use crate::variants::select::{Measure, Space};
 
 /// The no-break space between a word and its number, and after a marker,
@@ -1812,8 +1812,8 @@ impl Walk<'_> {
     fn query(&mut self, element: &Element, style: &ComputedStyle) {
         let list = is_builtin(&element.name, "outline") || is_builtin(&element.name, "list-of");
         let total = is_builtin(&element.name, "total");
-        if collected::is_full_number(element) {
-            self.full_number_query(element, style);
+        if let Some(word) = collected::full_number(element) {
+            self.full_number_query(element, style, word);
             return;
         }
         if is_builtin(&element.name, LIST_VALUE) {
@@ -1869,8 +1869,16 @@ impl Walk<'_> {
     /// Takes a `counter()`, `term()` or `field(..)` of an entry of a list
     /// (D-1328-1), to resolve once the whole tree is walked.
     fn value_query(&mut self, element: &Element, style: &ComputedStyle) {
-        let Some((target, instance)) = listed::value_instance(element) else {
-            return;
+        let (target, instance) = match listed::value_instance(element) {
+            Some((target, n)) => (target, query::Instance::Number(n)),
+            // Of an entry of a collection, its numbered element.
+            None => match self.numbered(element).and_then(|n| n.links.last()) {
+                Some(link) => (
+                    link.element.to_string().into(),
+                    query::Instance::At(link.location),
+                ),
+                None => return,
+            },
         };
         let Some(name) = QualifiedName::new(&target) else {
             return;
@@ -1899,17 +1907,24 @@ impl Walk<'_> {
         });
     }
 
-    /// Takes the word and number of an entry of a collection (D-1335-1),
-    /// to resolve once the whole tree is walked.
-    fn full_number_query(&mut self, element: &Element, style: &ComputedStyle) {
-        let Some(numbered) = crate::pipeline::select(self.db, self.build.base(self.db))
-            .as_ref()
-            .and_then(|s| s.numbered.iter().find(|n| n.location == element.location))
-        else {
+    /// The numbered element that an element in an entry of a collection
+    /// shows something of.
+    fn numbered(&self, element: &Element) -> Option<&Numbered> {
+        crate::pipeline::select(self.db, self.build.base(self.db))
+            .as_ref()?
+            .numbered
+            .iter()
+            .find(|n| n.location == element.location)
+    }
+
+    /// Takes the full number of an entry of a collection (D-1335-1), after
+    /// its word where `word`, to resolve once the whole tree is walked.
+    fn full_number_query(&mut self, element: &Element, style: &ComputedStyle, word: bool) {
+        let Some(links) = self.numbered(element).map(|n| n.links.clone()) else {
             return;
         };
         let lang = self.lang(style);
-        let word = numbered.links.first().and_then(|first| {
+        let word = links.first().filter(|_| word).and_then(|first| {
             let counted = self.counted(&first.element);
             self.word(&first.element, &counted, &lang)
         });
@@ -1919,7 +1934,7 @@ impl Walk<'_> {
             target: EcoString::new(),
             kind: query::Kind::FullNumber {
                 word: word.map(|(word, _)| capitalise(&word)),
-                links: numbered.links.clone(),
+                links,
             },
         });
     }
@@ -2159,7 +2174,10 @@ impl Walk<'_> {
             };
             // An instance the variant does not show has no entry but in
             // content that is only measured.
-            let written = listed.get(&q.target).and_then(|list| list.get(*instance));
+            let written = listed.get(&q.target).and_then(|list| match instance {
+                query::Instance::Number(n) => list.get(*n),
+                query::Instance::At(at) => list.iter().find(|e| e.location == *at),
+            });
             let pieces = match written.and_then(|w| Some((*in_root.get(&w.location)?, *w))) {
                 Some(pair) => {
                     let (pieces, paged) = self.list_value(pair, q.span, show, *number, lang);

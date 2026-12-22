@@ -601,3 +601,167 @@ fn content_in_a_slide_step_is_not_collected() {
         )]
     );
 }
+
+/// A body sets each entry, with what is collected in place of its slot and
+/// what it shows of the question or part it is of.
+#[test]
+fn a_body_sets_each_entry() {
+    let world = world(&PAPER.replace(
+        "#collected(\"schemes\")",
+        "#collected(\"schemes\")[Answer to #full-number(), #term() #counter(), of \
+         #field(\"marks\"):\n\n#slot()\n\nDone.]",
+    ));
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    let at = found.iter().position(|p| p == "Mark schemes").unwrap();
+    assert_eq!(
+        &found[at + 1..],
+        [
+            "Answer to 1, Question 1, of 2:",
+            "It falls at nine point eight metres per second squared.",
+            "Done.",
+            "Answer to 2(a), Part (a), of 1:",
+            "Because gravity pulls it down towards the ground.",
+            "Accept weight.",
+            "Done.",
+            "Answer to 2(b)(i), Part (i), of 1:",
+            "Two seconds after it was let go.",
+            "Done.",
+            "The end.",
+        ],
+        "{found:?}"
+    );
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        assert_eq!(diagnostics(&world, target, "teacher"), []);
+    }
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(&found[found.len() - 2..], ["Mark schemes", "The end."]);
+}
+
+const TABLE: &str = "#grid(column-tracks: (20mm, 1fr, 1fr))[\n  | Part | Scheme | Marks |\n  \
+     |---|---|---|\n  #collected(\"schemes\")[\n    | #full-number() | #slot() | #field(\"marks\") |\n  ]\n  \
+     | Total | | 4 |\n]";
+
+/// Directly in a grid, the rows of the body are the grid's.
+#[test]
+fn rows_of_a_body_are_the_grids() {
+    let world = world(&PAPER.replace("#collected(\"schemes\")", TABLE));
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    let at = found.iter().position(|p| p == "Mark schemes").unwrap();
+    assert_eq!(
+        &found[at + 1..],
+        [
+            "Part",
+            "Scheme",
+            "Marks",
+            "1",
+            "It falls at nine point eight metres per second squared.",
+            "2",
+            "2(a)",
+            "Because gravity pulls it down towards the ground.",
+            "Accept weight.",
+            "1",
+            "2(b)(i)",
+            "Two seconds after it was let go.",
+            "1",
+            "Total",
+            "4",
+            "The end.",
+        ],
+        "{found:?}"
+    );
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        assert_eq!(diagnostics(&world, target, "teacher"), []);
+    }
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    let at = found.iter().position(|p| p == "Mark schemes").unwrap();
+    assert_eq!(
+        &found[at + 1..],
+        ["Part", "Scheme", "Marks", "Total", "4", "The end."],
+        "{found:?}"
+    );
+    for name in ["exam", "teacher", "markscheme", "unprinted"] {
+        let leaks = folio::check_leaks(&world, Target::Pdf, Some(&variant(name)), None).unwrap();
+        assert!(leaks.is_empty(), "{name}: {leaks:?}");
+    }
+    assert_eq!(diagnostics(&world, Target::Pdf, "unprinted").len(), 1);
+}
+
+/// Two collections may share a grid, but not a name; and one whose slot a
+/// stylesheet hides prints nothing.
+#[test]
+fn rows_of_two_collections_stay_apart() {
+    let style = ".a { collect: \"x\"; }\n.b { collect: \"y\"; }\n";
+    let text = "#block(class: \"a\")[One.]\n\n#block(class: \"b\")[Two.]\n\n\
+        #grid(column-tracks: (1fr, 1fr))[\n  #collected(\"y\")[\n    | Y | #slot() |\n  ]\n  \
+        #collected(\"x\")[\n    | X | #slot() |\n  ]\n]\n";
+    let world = world_with(style, text);
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    assert_eq!(
+        paragraphs(&world, Target::Pdf, "teacher"),
+        ["Y", "Two.", "X", "One."]
+    );
+    let world = world_with(style, &text.replace("(\"y\")", "(\"x\")"));
+    let found: Vec<_> = diagnostics(&world, Target::Pdf, "teacher")
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "the collection `x` is printed twice",
+            "this is collected in `y`, which nothing prints, so it is left out"
+        ]
+    );
+    let world = world_with(
+        &format!("{style}cell:nth-col(2) {{ display: hidden; }}\n"),
+        text,
+    );
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    assert!(
+        !found.iter().any(|p| p == "One." || p == "Two."),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_body_has_one_slot_and_no_other_collection() {
+    let style = ".a { collect: \"x\"; }\n";
+    for (body, message) in [
+        (
+            "Nothing",
+            "the body of `collected` has no `#slot()`, so what is collected would not be printed",
+        ),
+        (
+            "#slot() #slot()",
+            "the body of `collected` has more than one `#slot()`, and content is printed once",
+        ),
+        (
+            "#slot() #collected(\"y\")",
+            "the body of a `collected` cannot hold another collection",
+        ),
+    ] {
+        let world = world_with(
+            style,
+            &format!("#block(class: \"a\")[One.]\n\n#collected(\"x\")[{body}]\n"),
+        );
+        let found = diagnostics(&world, Target::Pdf, "teacher");
+        assert!(
+            found.contains(&(Severity::Error, message.into())),
+            "{found:?}"
+        );
+    }
+}
+
+/// Entries in no question show nothing of one.
+#[test]
+fn a_body_shows_no_number_outside_questions() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        "#block(class: \"a\")[One.]\n\n#collected(\"x\")[No. #full-number()#counter():\n\n#slot()]\n",
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    assert_eq!(
+        paragraphs(&world, Target::Pdf, "teacher"),
+        ["No. :", "One."]
+    );
+}

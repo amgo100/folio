@@ -185,7 +185,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     let point = crate::variants::collect::Point {
         db,
         build,
-        printed: doc.uses.builtin(crate::model::collected::COLLECTED),
+        printed: doc.uses.collected,
     };
     let selection = select(
         root,
