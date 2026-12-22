@@ -191,6 +191,14 @@ pub struct TextMath {
     pub lead: Option<usize>,
 }
 
+impl TextMath {
+    /// Whether it is an inline formula that its style or its LaTeX sets in
+    /// display style (SPEC §8.2, D-1333-1).
+    pub fn display_style(&self) -> bool {
+        !self.display && (self.settings.display_style || self.formula.display_style())
+    }
+}
+
 /// What a formula is set with, from its element's style.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct MathSettings {
@@ -207,6 +215,9 @@ pub struct MathSettings {
     /// How the numbers of its quantities are written: by its language and
     /// `decimal-marker`.
     pub number: folio_math::NumberFormat,
+    /// Whether it is set in display style where it is inline:
+    /// `math-display`.
+    pub display_style: bool,
     /// The language of its text, as a BCP 47 tag: what its speech is
     /// said in (`folio_math::speech`, #164).
     pub lang: EcoString,
@@ -261,6 +272,10 @@ pub(crate) fn math_settings(
         families,
         vector,
         number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
+        display_style: matches!(
+            value(style, "math-display"),
+            Some(Value::Keyword(k)) if k.as_str() == "display"
+        ),
         lang: lang.as_str().into(),
     }
 }
@@ -3350,7 +3365,32 @@ impl Collector<'_> {
             display,
             lead: None,
         });
+        self.check_display_style();
         Some(self.maths.len() - 1)
+    }
+
+    /// Warns, once per Word or PowerPoint build, of an inline formula that
+    /// asks for display style and would look different in it: Office sets
+    /// inline equations in text style (D-1333-3).
+    fn check_display_style(&mut self) {
+        let Some(math) = self.maths.last() else {
+            return;
+        };
+        if self.laid_out || !math.display_style() || !math.formula.differs_in_display_style() {
+            return;
+        }
+        let span = math.span;
+        if self.reported.insert("math-display".into()) {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    span,
+                    "Word and PowerPoint set inline formulas in text style, so this one and any \
+                     others in display style have small fractions and operators there",
+                )
+                .with_hint("write a display formula, `$ .. $`, where its size matters"),
+            );
+        }
     }
 
     /// Warns, once per build and element, that layout does not draw an

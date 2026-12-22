@@ -46,7 +46,7 @@ impl GroupId {
     pub const SLIDES: Self = Self(10);
     /// `export-name`, `export-as`, `docx-*`, `pptx-*`.
     pub const EXPORT: Self = Self(11);
-    /// `math-font`, `math-style`, `decimal-marker`.
+    /// `math-font`, `math-display`, `math-style`, `decimal-marker`.
     pub const MATH: Self = Self(12);
     /// `extend` (SPEC §7.1).
     pub const EXTENT: Self = Self(13);
@@ -1529,6 +1529,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Array(EcoVec::from([Value::Str(
             "New Computer Modern Math".into(),
         )])),
+        Layout,
+    );
+    // The style inline formulas are set in (SPEC §8.2, D-1333-1): `inline`
+    // is TeX's text style, `display` that of displays, whose fractions keep
+    // the size of the text.
+    prop(
+        "math-display",
+        kw(&["inline", "display"]),
+        Value::Keyword(n("inline")),
         Layout,
     );
     // How a vector is set: `math.vector { math-style: bold-upright; }`.
