@@ -181,6 +181,7 @@ mod style;
 mod style_checks;
 mod style_edit;
 mod style_values;
+mod switches;
 mod target_mappings;
 mod templates;
 mod tex;

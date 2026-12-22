@@ -54,6 +54,7 @@ use crate::project::Manifest;
 use crate::style::{
     MINOR_TICK_PART, NOTE_PART, NodeName, PropId, Properties, StyledNode, TICK_PART, VECTOR_PART,
 };
+use crate::variants::condition;
 
 /// What Select made of a document.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -373,6 +374,8 @@ impl Unseen<'_> {
 struct Select<'a> {
     db: &'a dyn Db,
     manifest: &'a Manifest,
+    /// The value of each switch in the variant.
+    switches: Vec<(Name, Name)>,
     variant: Option<&'a Name>,
     /// The sample of live regions the build shows, 0 for the defaults.
     sample: u32,
@@ -421,6 +424,7 @@ impl<'a> Select<'a> {
         Self {
             db,
             manifest,
+            switches: manifest.switch_values(variant),
             variant,
             sample,
             grid: false,
@@ -1100,41 +1104,44 @@ impl<'a> Select<'a> {
             }
             return !multiples && crate::eval::rendering_shown(element, self.sample);
         }
-        let inside = match element.name.name.as_str() {
-            "in-variant" => true,
-            "except-variant" => false,
-            _ => return true,
-        };
-        let Some(Value::Str(name)) = element.field("variant") else {
+        let Some((condition, inside)) = condition::condition(element) else {
             return true;
         };
-        if self.manifest.variant(name).is_none() {
+        let unknown: Vec<&EcoString> = condition
+            .names
+            .iter()
+            .filter(|name| self.manifest.variant(name).is_none())
+            .collect();
+        for name in &unknown {
             let declared: Vec<String> = self
                 .manifest
                 .variants
                 .iter()
                 .map(|v| format!("`{}`", v.name.v))
                 .collect();
-            let diagnostic = Diagnostic::warning(
-                element.span,
+            let message = eco_format!("no variant `{name}` is declared");
+            // Where it names a declared variant too, it still does something.
+            let message = if unknown.len() < condition.names.len() {
+                message
+            } else {
                 eco_format!(
-                    "no variant `{name}` is declared, so this `{}` is {}",
+                    "{message}, so this `{}` is {}",
                     element.name,
                     if inside {
                         "never shown"
                     } else {
                         "always shown"
                     }
-                ),
-            );
+                )
+            };
+            let diagnostic = Diagnostic::warning(element.span, message);
             self.report(if declared.is_empty() {
                 diagnostic.with_hint("variants are declared as `[variants.<name>]` in folio.toml")
             } else {
                 diagnostic.with_hint(eco_format!("the manifest declares {}", declared.join(", ")))
             });
         }
-        let here = self.variant.is_some_and(|v| v.as_str() == name.as_str());
-        here == inside
+        condition.holds(&self.switches, self.variant) == inside
     }
 
     /// The names a node's `show-only` keeps, or `None` if it is `none`.

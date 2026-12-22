@@ -30,6 +30,7 @@ use crate::component::{Kind, Reason};
 use crate::db::{Db, Project, component_host, missing_source, source_file};
 use crate::locate::{Frame, Origin, item_key};
 use crate::project::{Date, ProjectPath};
+use crate::variants::condition;
 
 /// How many steps evaluation takes between checks for cancellation: a
 /// check reads an atomic flag, and this many steps take well under a
@@ -1750,6 +1751,17 @@ impl<'a> Vm<'a> {
             ast::Expr::FieldAccess(access) => {
                 // A field is read without keeping the value it is read
                 // from, unless it is that value (D-677-1).
+                if let Some(switch) = self.switch_of(expr)
+                    && let Some((message, hint)) = condition::undeclared(
+                        condition::declared(self.db, self.project),
+                        switch.get(),
+                        None,
+                    )
+                {
+                    return Err(EvalError::new(switch.span(), message)
+                        .with_hint(hint)
+                        .into());
+                }
                 let target = self.operand(access.target())?;
                 let before = Storage::of(&target);
                 let result = self.field(target, access.field().get(), access.field().span());
@@ -1798,9 +1810,12 @@ impl<'a> Vm<'a> {
                 self.flow = Some(Flow::Return(span, value));
                 Ok(Value::None)
             }
-            ast::Expr::ScopedRule(rule) => Ok(Value::Content(Content::node(Node::Rule(
-                rule.to_untyped().clone(),
-            )))),
+            ast::Expr::ScopedRule(rule) => {
+                self.check_scopes(rule)?;
+                Ok(Value::Content(Content::node(Node::Rule(
+                    rule.to_untyped().clone(),
+                ))))
+            }
             ast::Expr::ElementDecl(decl) => self.element_decl(decl),
         }
     }
@@ -1911,6 +1926,7 @@ impl<'a> Vm<'a> {
         match name.as_str() {
             "variant" => return self.variant(),
             "version" => return self.version(),
+            "switch" => return self.switches(),
             "today" => {
                 return match today(self.db, self.project) {
                     Some(date) => Ok(Value::Date(date)),
@@ -2054,6 +2070,57 @@ impl<'a> Vm<'a> {
         }
     }
 
+    /// The value of `switch`: a dictionary of the value each switch of the
+    /// project has in the variant being built (SPEC §6.1). Like `variant`,
+    /// it stops evaluation for all variants at once.
+    fn switches(&self) -> EvalResult<Value> {
+        let Mode::Variant(variant, _) = &self.mode else {
+            return Err(Stop::NeedsVariant);
+        };
+        let values = condition::values(self.db, self.project, variant.clone());
+        Ok(Value::Dict(
+            values
+                .iter()
+                .map(|(name, value)| (name.as_str().into(), Value::Str(value.as_str().into())))
+                .collect(),
+        ))
+    }
+
+    /// The switch that `switch.audience` reads, where the script binds no
+    /// `switch` of its own.
+    fn switch_of<'e>(&self, expr: ast::Expr<'e>) -> Option<ast::Ident<'e>> {
+        let ast::Expr::FieldAccess(access) = expr else {
+            return None;
+        };
+        match access.target() {
+            ast::Expr::Ident(ident)
+                if ident.get() == "switch"
+                    && self.scopes.get("switch").is_none()
+                    && !self.poisoned.contains("switch") =>
+            {
+                Some(access.field())
+            }
+            _ => None,
+        }
+    }
+
+    /// Checks that a value a switch is compared with is one of its values,
+    /// so that a misspelt one is an error where it is written.
+    fn check_switch(&self, expr: ast::Expr<'_>, value: &Value, at: Span) -> EvalResult<()> {
+        let Some(switch) = self.switch_of(expr) else {
+            return Ok(());
+        };
+        let declared = condition::declared(self.db, self.project);
+        for value in condition::strings(value).unwrap_or_default() {
+            if let Some((message, hint)) =
+                condition::undeclared(declared, switch.get(), Some(&value))
+            {
+                return Err(EvalError::new(at, message).with_hint(hint).into());
+            }
+        }
+        Ok(())
+    }
+
     /// The value of `version`: the shuffled version being built,
     /// or `none` for a project without versions (SPEC §6.4). Like
     /// `variant`, it stops evaluation for all variants and versions at once.
@@ -2187,6 +2254,12 @@ impl<'a> Vm<'a> {
                         ops::token_error(if op == Eq { "==" } else { "!=" }, &lhs, &rhs)
                 {
                     bail!(span, "{message}");
+                }
+                if let Eq | Neq | In | NotIn = op {
+                    self.check_switch(binary.lhs(), &rhs, binary.rhs().span())?;
+                    if let Eq | Neq = op {
+                        self.check_switch(binary.rhs(), &lhs, binary.lhs().span())?;
+                    }
                 }
                 let result = match op {
                     Eq => ops::equal(&lhs, &rhs),
@@ -3232,13 +3305,38 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// `#in-variant(name)[..]` or `#except-variant(name)[..]` standing
-    /// directly in a grid's body (SPEC §7.4, D-596-2): its body, as the
-    /// grid's body, in the variants it is shown in, and nothing in the
-    /// others. It reads `variant`, as `#if variant == name` does, so the
-    /// file is evaluated per variant. The name must be a declared variant,
-    /// and the call takes only the name and the body, since there is no
-    /// element left to give fields to.
+    /// Checks that the switches a scoped rule tests are declared, with the
+    /// values it tests (SPEC §6.1).
+    fn check_scopes(&self, rule: ast::ScopedRule<'_>) -> EvalResult<()> {
+        for scope in rule.scopes() {
+            for test in scope.tests() {
+                let ast::ScopeTest::Switches(tests) = test else {
+                    continue;
+                };
+                for test in tests {
+                    let word = test.word();
+                    if let Some((message, hint)) = condition::undeclared(
+                        condition::declared(self.db, self.project),
+                        test.field().get(),
+                        word.as_deref(),
+                    ) {
+                        return Err(EvalError::new(test.to_untyped().span(), message)
+                            .with_hint(hint)
+                            .into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `#in-variant(..)[..]` or `#except-variant(..)[..]` standing directly
+    /// in a grid's body (SPEC §7.4, D-596-2): its body, as the grid's body,
+    /// in the variants it is shown in, and nothing in the others. It reads
+    /// `variant` or the variant's switches, as `#if variant == name` does,
+    /// so the file is evaluated per variant. A name must be a declared
+    /// variant, and the call takes only the condition and the body, since
+    /// there is no element left to give fields to.
     fn variant_rows(&mut self, call: ast::FuncCall<'_>) -> EvalResult<Content> {
         let span = call.span();
         self.step(span)?;
@@ -3250,71 +3348,73 @@ impl<'a> Vm<'a> {
             EvalError::new(
                 span,
                 eco_format!(
-                    "in a grid's body, `#{element}` takes only a variant and its rows or cells"
+                    "in a grid's body, `#{element}` takes only variants or switches, and its \
+                     rows or cells"
                 ),
             )
             .with_hint(eco_format!("write `#{element}(\"markscheme\")[| a | b |]`"))
         };
-        let mut name = None;
+        let mut items = EcoVec::new();
         let mut body = None;
         for arg in call.args().items() {
-            match arg {
-                ast::Arg::Pos(ast::Expr::ContentBlock(block)) if body.is_none() => {
-                    body = Some(block);
-                }
-                ast::Arg::Pos(expr) if name.is_none() => name = Some(expr),
+            let (name, expr) = match arg {
+                ast::Arg::Pos(expr) => (None, expr),
                 ast::Arg::Named(named)
-                    if name.is_none()
-                        && named.scope().is_none()
-                        && named.name().get().as_str() == "variant" =>
+                    if named.scope().is_none()
+                        && !UNIVERSAL_FIELDS.contains(&named.name().get().as_str()) =>
                 {
-                    name = Some(named.expr());
-                }
-                ast::Arg::Named(named)
-                    if body.is_none()
-                        && named.scope().is_none()
-                        && named.name().get().as_str() == "body" =>
-                {
-                    match named.expr() {
-                        ast::Expr::ContentBlock(block) => body = Some(block),
-                        _ => return Err(usage().into()),
-                    }
+                    (Some(named.name().get().clone()), named.expr())
                 }
                 _ => return Err(usage().into()),
+            };
+            match (name.as_deref(), expr) {
+                (None | Some(BODY), ast::Expr::ContentBlock(block)) if body.is_none() => {
+                    body = Some(block);
+                }
+                (Some(BODY), _) | (_, ast::Expr::ContentBlock(_)) => return Err(usage().into()),
+                _ => {
+                    let value = self.expr(expr)?;
+                    items.push(Arg {
+                        span: expr.span(),
+                        name,
+                        scope: None,
+                        value,
+                        spelling: None,
+                    });
+                }
             }
         }
-        let (Some(name_expr), Some(body)) = (name, body) else {
+        let (Some(body), false) = (body, items.is_empty()) else {
             return Err(usage().into());
         };
-        let name = match self.expr(name_expr)? {
-            Value::Str(name) => name,
-            other => bail!(
-                name_expr.span(),
-                "expected a string, found {}",
-                a_type(other.type_name())
-            ),
-        };
+        let spans: Vec<Span> = items.iter().map(|arg: &Arg| arg.span).collect();
+        let (condition, _) = self.variant_args(element, Args::new(span, items), span)?;
         let manifest = self.project.manifest(self.db);
-        if manifest.variant(&name).is_none() {
+        for name in &condition.names {
+            if manifest.variant(name).is_some() {
+                continue;
+            }
             let declared: Vec<String> = manifest
                 .variants
                 .iter()
                 .map(|v| format!("`{}`", v.name.v))
                 .collect();
-            return Err(EvalError::new(
-                name_expr.span(),
-                eco_format!("no variant `{name}` is declared"),
-            )
-            .with_hint(if declared.is_empty() {
-                eco_format!("declare it as `[variants.{name}]` in folio.toml")
-            } else {
-                eco_format!("the declared variants are {}", declared.join(", "))
-            })
-            .into());
+            return Err(
+                EvalError::new(spans[0], eco_format!("no variant `{name}` is declared"))
+                    .with_hint(if declared.is_empty() {
+                        eco_format!("declare it as `[variants.{name}]` in folio.toml")
+                    } else {
+                        eco_format!("the declared variants are {}", declared.join(", "))
+                    })
+                    .into(),
+            );
         }
-        let current = self.variant()?;
-        let is_current = matches!(&current, Value::Str(v) if *v == name);
-        if is_current != (element == "in-variant") {
+        let Mode::Variant(variant, _) = &self.mode else {
+            return Err(Stop::NeedsVariant);
+        };
+        let values = condition::values(self.db, self.project, variant.clone());
+        let holds = condition.holds(values, variant.as_ref());
+        if holds != (element == "in-variant") {
             return Ok(Content::new());
         }
         match self.branch_body(ast::Expr::ContentBlock(body), true)? {

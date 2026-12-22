@@ -39,6 +39,7 @@ use crate::model::document;
 use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, master_name};
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
+use crate::variants::condition;
 
 mod frames;
 mod generate;
@@ -2485,7 +2486,9 @@ impl<'a> Walker<'a> {
         let applies = rule.scopes().all(|scope| {
             let mut names = scope.names().map(|n| n.get().clone());
             match scope.kind() {
-                "variant" => names.any(|n| self.variant.as_ref().is_some_and(|v| v.as_str() == n)),
+                "variant" => {
+                    condition::scope_applies(self.switches(), self.variant.as_ref(), scope)
+                }
                 "target" => {
                     names.any(|n| self.target.is_some() && Target::from_name(&n) == self.target)
                 }
@@ -2694,20 +2697,13 @@ impl<'a> Walker<'a> {
     /// conditions say: `#in-variant` of this variant, `#except-variant` of
     /// another (SPEC §6.2).
     fn kept(&self, element: &Element) -> bool {
-        let inside = match element.name.name.as_str() {
-            _ if element.name.namespace.is_some() => return true,
-            "in-variant" => true,
-            "except-variant" => false,
-            _ => return true,
-        };
-        let Some(Value::Str(name)) = element.field("variant") else {
-            return true;
-        };
-        let this = self
-            .variant
-            .as_ref()
-            .is_some_and(|v| v.as_str() == name.as_str());
-        this == inside
+        condition::shows(self.switches(), self.variant.as_ref(), element)
+    }
+
+    /// The value of each switch in the build's variant.
+    fn switches(&self) -> &'a condition::Values {
+        let project = self.build.project(self.db);
+        condition::values(self.db, project, self.variant.clone())
     }
 
     /// Whether child `i` of a grid, whose style is `parent`, computes

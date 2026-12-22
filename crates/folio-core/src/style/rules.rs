@@ -33,6 +33,7 @@ use crate::pipeline::slides::{
     checked_slide_size,
 };
 use crate::project::{Manifest, ProjectPath};
+use crate::variants::condition;
 
 /// Where a rule comes from. Later origins win over earlier ones, whatever
 /// their specificity (SPEC §5.1).
@@ -1060,6 +1061,13 @@ fn sheet_items<'a>(
             StyleItem::Overlay(overlay) => {
                 let depth = blocks.len();
                 for scope in overlay.scopes() {
+                    if scope
+                        .tests()
+                        .iter()
+                        .any(|t| matches!(t, ast::ScopeTest::Switches(_)))
+                    {
+                        refuse(scope.to_untyped().span(), "a test of a switch");
+                    }
                     blocks.push((
                         scope.kind().into(),
                         scope.names().map(|n| n.get().into()).collect(),
@@ -1359,7 +1367,23 @@ impl Gather<'_> {
                     if raises {
                         origin = origin.max(Origin::Variant);
                     }
-                    let mut any = false;
+                    // A component's own sheet may test what the project does
+                    // not declare: it does not match.
+                    if !component {
+                        for test in scope.tests() {
+                            let ast::ScopeTest::Switches(tests) = test else {
+                                continue;
+                            };
+                            for test in tests {
+                                report_switch(self.db, self.project, test);
+                            }
+                        }
+                    }
+                    matches &= condition::scope_applies(
+                        condition::values(self.db, self.project, self.variant.clone()),
+                        self.variant.as_ref(),
+                        scope,
+                    );
                     for name in names {
                         let declared = self
                             .manifest
@@ -1378,12 +1402,7 @@ impl Gather<'_> {
                                 ),
                             );
                         }
-                        any |= self
-                            .variant
-                            .as_ref()
-                            .is_some_and(|v| v.as_str() == name.get());
                     }
-                    matches &= any;
                 }
                 "target" => {
                     if raises {
@@ -1411,6 +1430,21 @@ impl Gather<'_> {
             }
         }
         (origin, matches)
+    }
+}
+
+/// Reports a test of a switch, or of a value of one, that the project does
+/// not declare.
+fn report_switch(db: &dyn Db, project: Project, test: ast::AttrSelector<'_>) {
+    let declared = condition::declared(db, project);
+    let word = test.word();
+    if let Some((message, hint)) =
+        condition::undeclared(declared, test.field().get(), word.as_deref())
+    {
+        diag::report(
+            db,
+            Diagnostic::error(test.to_untyped().span(), message).with_hint(hint),
+        );
     }
 }
 

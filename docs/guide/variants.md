@@ -15,7 +15,8 @@ targets = ["pdf"]
 `out/main-markscheme.pdf`. The examples on this page are in
 [`examples/variants`](examples/variants/):
 [`markscheme`](examples/variants/markscheme/) (a paper and its mark scheme
-with a stylesheet of their own), [`versions`](examples/variants/versions/)
+with a stylesheet of their own), [`switches`](examples/variants/switches/)
+(a worksheet for students and two copies for teachers), [`versions`](examples/variants/versions/)
 (shuffled versions) and [`leaks`](examples/variants/leaks/) (the leak check).
 The full rules are in [SPEC §6](../SPEC.md#6-variants).
 
@@ -94,6 +95,9 @@ With a blank line or a block inside, they are blocks of their own:
 ]
 ```
 
+`#in-variant` takes several names too, and shows its content in each of
+them: `#in-variant("key", "markscheme")[...]`.
+
 ### 3. By script
 
 Scripts can read the variant's name as `variant`. Use it only for content a
@@ -103,6 +107,71 @@ suggests `#in-variant` instead:
 ```text
 warning[variant-condition]: this `if` only tests whether the variant is "markscheme", which the content can say without a script
 ```
+
+## Switches
+
+With more than two or three variants, lists of names become hard to keep:
+a note for any teacher's copy has to name every teacher's variant, and a new
+variant means finding all those lists again. Name what differs instead. A
+switch is declared once, with its values, the usual one first:
+
+```toml
+[switches]
+audience = ["student", "teacher"]
+answers = ["none", "overlay", "appendix"]
+```
+
+Each variant then gives only what is not usual. The handout is a student's
+copy without answers, so it says nothing:
+
+```toml
+[variants.handout]
+targets = ["pdf"]
+
+[variants.key]
+targets = ["pdf"]
+audience = "teacher"
+answers = "overlay"
+```
+
+A stylesheet asks for a switch in brackets:
+
+```fsty
+@variant[audience=teacher] {
+  figure.note { display: block; border: 0.5pt solid; padding: 4pt; }
+}
+@variant[answers=overlay] {
+  figure.answer { display: overlay; color: #b03030; }
+}
+```
+
+and content by its name:
+
+```fol
+#in-variant(audience: "teacher")[Allow 10 minutes for this sheet.]
+```
+
+- For copies that match both of two switches, write them together:
+  `@variant[audience=teacher][answers=appendix]`, or
+  `#in-variant(audience: "teacher", answers: "appendix")[...]`.
+- For copies that match either, use a comma in a stylesheet,
+  `@variant handout, [answers=overlay]`, and a list of values in content:
+  `#in-variant(answers: ("overlay", "appendix"))[...]`.
+- `#except-variant` takes the same, and shows its content everywhere else.
+- A script reads `switch.audience`.
+
+A misspelt switch or value is an error with the closest name, so a note for
+teachers cannot go missing because of a typo:
+
+```text
+error: the switch `audience` has no value `techer`
+  = hint: did you mean `teacher`?
+```
+
+A new copy, say one for students to mark themselves, is then a few lines in
+`folio.toml`. Nothing changes in the stylesheets or the content. If its
+numbers must agree with the others', add its name to their
+[numbering group](#numbering-groups) as well.
 
 ## Stylesheets for one variant
 

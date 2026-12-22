@@ -231,19 +231,22 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .body(content(Inline))
             .build(),
         // Content for one variant, or for all but one (SPEC §6.2):
-        // `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]`. The Select
+        // `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]`. A call may
+        // also name several variants, or switches (`audience: "teacher"`,
+        // D-1329-1), which evaluation gathers in the fields `variants` and
+        // `switches` (`eval::element`). The Select
         // stage leaves it out of the variants it is not for; elsewhere it
         // is styled like any element (`in-variant { .. }`). Its kind is
         // chosen per instance: a block where its body holds a paragraph
         // break or a block, whose body is then blocks, and inline
         // otherwise (evaluation's `element`, the document model).
         element("in-variant", ElementKind::Inline, true)
-            .fields([FieldDecl::required(name("variant"), FieldType::Str)])
+            .fields(variant_condition())
             .positional(["variant", "body"])
             .body(content(Inline))
             .build(),
         element("except-variant", ElementKind::Inline, true)
-            .fields([FieldDecl::required(name("variant"), FieldType::Str)])
+            .fields(variant_condition())
             .positional(["variant", "body"])
             .body(content(Inline))
             .build(),
@@ -560,6 +563,17 @@ fn side() -> FieldDecl {
             .collect(),
         ),
     )
+}
+
+/// What `#in-variant` and `#except-variant` name (SPEC §6.2): one variant,
+/// several, any of which is enough, or switches, each with a value or an
+/// array of values, all of which must match.
+fn variant_condition() -> [FieldDecl; 3] {
+    [
+        optional("variant", FieldType::Str),
+        optional("variants", FieldType::Array(Box::new(FieldType::Str))),
+        optional("switches", FieldType::Dict(Box::new(FieldType::Any))),
+    ]
 }
 
 fn optional(field: &str, ty: FieldType) -> FieldDecl {
