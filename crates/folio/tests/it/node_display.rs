@@ -518,3 +518,133 @@ fn a_hidden_header_stays_in_its_frame_in_word() {
         );
     }
 }
+
+/// Neither does one that a node in a line held first.
+#[test]
+fn content_a_node_in_a_line_holds_is_not_shown_by_a_later_one() {
+    let template = render("body: slot(stem) box(strong(field(law))) box(slot(law) \"end\");");
+    for mode in ["hidden", "space", "placeholder(\"[blank]\")"] {
+        let world = world(&template, &format!("task strong {{ display: {mode}; }}\n"));
+        assert_nothing_leaks(&world, mode);
+        assert!(shown(&pages(&world, "paper")).contains("end"));
+    }
+    // What a node before it shows stays shown.
+    let template = render("body: slot(stem) box(slot(law)) box(strong(field(law)) \"end\");");
+    let world = world(&template, "task strong { display: hidden; }\n");
+    assert!(shown(&pages(&world, "paper")).contains("SECRETLAW"));
+}
+
+/// A label shows none of the content that a node holds, wherever it stands.
+#[test]
+fn a_label_shows_nothing_of_held_content() {
+    let disc = "stack(shape(circle((0, 0), 1), label: field(law)))";
+    for body in [
+        format!("body: slot(stem) box(slot(law)) {disc};"),
+        format!("body: slot(stem) {disc} box(slot(law));"),
+        format!("body: slot(stem) {disc} box(strong(field(law)));"),
+    ] {
+        for rules in [
+            "task box, task strong { display: hidden; }\n",
+            "task box, task strong { display: placeholder(\"[blank]\"); }\n",
+        ] {
+            let world = world(&render(&body), rules);
+            assert!(shown(&pages(&world, "key")).contains("SECRETLAW"));
+            assert_nothing_leaks(&world, &body);
+        }
+    }
+}
+
+/// The template of a note is set in blocks, which keep their room in the
+/// margin.
+#[test]
+fn a_hidden_node_of_a_margin_note_keeps_its_room() {
+    let content = "#element rem(more: str) { kind: note; body: blocks }\n\n\
+                   Text#rem(more: \"MORE\")[SECRETNOTE] here.\n\nAfter.\n";
+    let world = world_of(
+        "page { margin-outer: 60mm; margin-column: outer width 45mm; }\n\
+         render rem { body: \"Note\" box(slot()) field(more); }\n",
+        "rem box { display: hidden; }\n",
+        content,
+    );
+    assert_nothing_leaks(&world, "note");
+    assert_eq!(diagnostics(&world), [] as [String; 0]);
+    for word in ["Note", "MORE"] {
+        assert_same_place(&world, word);
+    }
+}
+
+/// Lists show of a title what the page shows: nothing of a hidden one, and
+/// the text that stands for one replaced.
+#[test]
+fn lists_follow_the_nodes_that_hold_a_title() {
+    let figures = |rules: &str| {
+        let world = world_of(
+            "figure { placement: here; }\n\
+             render figure { body: slot() box(field(caption)); }\n",
+            rules,
+            "#list-of(target: figure)\n\n#figure(caption: [SECRETCAPTION])[Inside]\n",
+        );
+        assert!(shown(&pages(&world, "key")).starts_with("SECRETCAPTION"));
+        shown(&pages(&world, "paper"))
+    };
+    assert_eq!(figures("figure box { display: hidden; }\n"), "Inside");
+    let replaced = figures("figure box { display: placeholder(\"[gap]\"); }\n");
+    assert!(replaced.starts_with("[gap]"), "{replaced}");
+
+    let headings = |rules: &str| {
+        let world = world_of(
+            "render heading { body: counter() \" \" box(slot()); }\n",
+            rules,
+            "#outline(target: heading)\n\n= SECRETTITLE\n",
+        );
+        shown(&pages(&world, "paper"))
+    };
+    let replaced = headings("heading box { display: placeholder(\"[gap]\"); }\n");
+    assert_eq!(replaced.matches("[gap]").count(), 2, "{replaced}");
+    let hidden = headings("heading box { display: hidden; }\n");
+    assert!(!hidden.contains("SECRET"), "{hidden}");
+}
+
+/// A package's element that shows only a placeholder's text exports it, in
+/// a block or in a line.
+#[test]
+fn a_placeholder_is_content_to_a_mapping() {
+    for node in ["strong", "box"] {
+        let mut world = world_of(
+            &format!("render house.lead {{ body: {node}(slot()); }}\n"),
+            &format!("house.lead {node} {{ display: placeholder(\"[blank]\"); }}\n"),
+            "#house.lead[SECRETLEAD]\n",
+        );
+        let manifest = world.manifest_text().to_string();
+        world
+            .set_manifest(&format!(
+                "{manifest}\n[components]\n\"@school/house\" = {{ path = \"house\" }}\n"
+            ))
+            .unwrap();
+        world
+            .set_file(
+                "house/folio-package.toml",
+                b"[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
+                  folio-component = \"1\"\nedition = \"2027\"\n\n\
+                  [mappings.lead]\nfallback = \"text\"\n"
+                    .to_vec(),
+            )
+            .unwrap();
+        world
+            .set_source(
+                "house/lib.fol",
+                "#element lead() { kind: block; body: inline }\n",
+            )
+            .unwrap();
+        for target in [Target::Docx, Target::Pptx] {
+            let compiled = folio::compile(&world, target, Some(&name("paper"))).unwrap();
+            let text =
+                folio_ooxml::extract::extract_text(compiled.output.as_deref().unwrap()).unwrap();
+            let text = format!("{text:?}");
+            assert!(
+                text.contains("[blank]") && !text.contains("SECRET"),
+                "{text}"
+            );
+        }
+    }
+}

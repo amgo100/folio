@@ -173,8 +173,7 @@ impl<'a> Walk<'a> {
                 // placeholder for what Select took out (D-880-1).
                 let content = component.aggregate_decl(element).is_some()
                     || node.template.as_ref().is_some_and(|t| {
-                        !t.spaces().is_empty()
-                            || t.withheld.as_ref().is_some_and(|w| !w.replaced.is_empty())
+                        !t.spaces().is_empty() || t.withheld.as_ref().is_some_and(|w| w.says)
                     })
                     || self.content.get(&node.location).copied().unwrap_or(false);
                 let facts = MappingFacts::new(

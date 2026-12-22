@@ -104,7 +104,7 @@ use crate::model::{document, schema};
 use crate::style::{
     Child, ComputedStyle, PropId, Properties, Styled, StyledNode, content_elements, styled_children,
 };
-use crate::variants::select::{Measure, Space};
+use crate::variants::select::{Measure, Space, WithheldTitle};
 
 /// The no-break space between a word and its number, and after a marker,
 /// so that neither is left alone at the end of a line.
@@ -2036,6 +2036,7 @@ impl Walk<'_> {
         // Only the instances the build styled are shown, so only they are
         // listed.
         let mut shown = HashSet::new();
+        let mut stands: HashMap<Location, EcoString> = HashMap::new();
         if pending
             .iter()
             .any(|q| matches!(q.kind, query::Kind::List { .. }))
@@ -2058,6 +2059,19 @@ impl Walk<'_> {
                     .filter(|s| s.part.as_ref().is_none_or(|p| p.as_str() == "caption"))
                 {
                     shown.remove(&space.location);
+                }
+                // So has one whose title a node of its template withholds,
+                // unless a placeholder's text stands for it (D-880-1).
+                for of in &selected.withheld {
+                    match &of.title {
+                        WithheldTitle::Shown => {}
+                        WithheldTitle::Hidden => {
+                            shown.remove(&of.location);
+                        }
+                        WithheldTitle::Replaced(text) => {
+                            stands.insert(of.location, text.clone());
+                        }
+                    }
                 }
             }
         }
@@ -2143,7 +2157,10 @@ impl Walk<'_> {
                             let query::Title {
                                 pieces: title,
                                 no_alt: images,
-                            } = query::title(element, &reader);
+                            } = match stands.get(&element.location) {
+                                Some(text) => query::Title::of_text(text),
+                                None => query::title(element, &reader),
+                            };
                             let title = if *drop_stop {
                                 query::drop_stop(title)
                             } else {

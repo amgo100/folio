@@ -103,6 +103,20 @@ pub struct WithheldText {
     pub text: EcoVec<EcoString>,
     /// The plain fields that no other node of the template shows.
     pub fields: EcoVec<Name>,
+    /// How a list shows the title of the instance, its caption or else its
+    /// body.
+    pub title: WithheldTitle,
+}
+
+/// What the nodes of an instance's render template withhold of its title.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum WithheldTitle {
+    /// Nothing.
+    Shown,
+    /// All of it: a list leaves the instance out.
+    Hidden,
+    /// All of it, with a placeholder's text in its place.
+    Replaced(EcoString),
 }
 
 impl Selection {
@@ -667,12 +681,17 @@ impl<'a> Select<'a> {
             let mut both = [&node.template, &node.trailer].into_iter().flatten();
             !both.any(|e| e.shown_fields.contains(name))
         });
-        if !text.is_empty() || !fields.is_empty() {
+        let title = node
+            .template
+            .as_ref()
+            .map_or(WithheldTitle::Shown, |t| withheld_title(element, t));
+        if !text.is_empty() || !fields.is_empty() || title != WithheldTitle::Shown {
             self.withheld.push(WithheldText {
                 location: element.location,
                 span: element.span,
                 text,
                 fields,
+                title,
             });
         }
         let Some(expansion) = node.template.as_ref().filter(|t| t.withheld.is_some()) else {
@@ -689,19 +708,11 @@ impl<'a> Select<'a> {
             expansion
                 .withheld
                 .iter()
-                .flat_map(|w| w.replaced.iter().cloned()),
+                .flat_map(|w| w.replaced.iter().map(|(p, _)| p.clone())),
         );
-        let kept = expansion.withheld.as_ref().map_or(&[][..], |w| &w.kept[..]);
-        fn held(blocks: &[TemplateBlock], kept: &[Name], all: &mut Vec<Placement>) {
-            for block in blocks {
-                placements(&block.children, kept, all);
-                let mut inner = Vec::new();
-                spaces_in(&block.children, &mut inner);
-                held(&inner, kept, all);
-            }
-        }
         let blocks = expansion.spaces();
-        held(&blocks, kept, &mut all);
+        let kept = expansion.withheld.as_ref().map_or(&[][..], |w| &w.kept[..]);
+        held_placements(&blocks, kept, &mut all);
         for block in blocks {
             self.node_space(&full, &full_node, block, &all);
         }
@@ -1360,6 +1371,41 @@ pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
 pub(crate) fn is_block(element: &Element) -> bool {
     crate::model::is_block(element.kind)
         && !(element.name.namespace.is_none() && element.name.name.as_str() == "doc")
+}
+
+/// What blocks whose space a render template keeps place.
+fn held_placements(blocks: &[TemplateBlock], kept: &[Name], out: &mut Vec<Placement>) {
+    for block in blocks {
+        placements(&block.children, kept, out);
+        let mut inner = Vec::new();
+        spaces_in(&block.children, &mut inner);
+        held_placements(&inner, kept, out);
+    }
+}
+
+/// What the nodes of its template withhold of an element's title: its
+/// caption, or else its body.
+fn withheld_title(element: &Element, expansion: &Expansion) -> WithheldTitle {
+    let Some(withheld) = &expansion.withheld else {
+        return WithheldTitle::Shown;
+    };
+    let title = match element.field("caption") {
+        Some(Value::Content(_)) => "caption",
+        _ => BODY,
+    };
+    let is = |(name, only): &Placement| name.as_str() == title && only.is_none();
+    if expansion.shown_placements().iter().any(is) {
+        return WithheldTitle::Shown;
+    }
+    if let Some((_, text)) = withheld.replaced.iter().find(|(p, _)| is(p)) {
+        return WithheldTitle::Replaced(text.clone());
+    }
+    let mut held = withheld.held.to_vec();
+    held_placements(&expansion.spaces(), &withheld.kept, &mut held);
+    match held.iter().any(is) {
+        true => WithheldTitle::Hidden,
+        false => WithheldTitle::Shown,
+    }
 }
 
 /// Empties the blocks in a piece whose space a render template keeps.
