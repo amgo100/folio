@@ -85,6 +85,11 @@ pub struct Selected {
 }
 
 impl Selected {
+    /// Whether something is printed elsewhere than where it is counted.
+    pub(crate) fn collects(&self) -> bool {
+        self.counted.is_some()
+    }
+
     /// The `doc` element's node of the styled tree that counters, totals
     /// and lints read: the tree shown, with collected content where it is
     /// written (SPEC §6.2, D-1335-1).

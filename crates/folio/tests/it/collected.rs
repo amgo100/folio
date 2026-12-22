@@ -414,8 +414,11 @@ fn edits_give_what_a_fresh_world_gives() {
 /// in it is left out; one that is a space keeps no content.
 #[test]
 fn a_hidden_collection_leaves_its_content_out() {
-    for display in ["none", "hidden", "space", "placeholder(\"Later\")"] {
-        let style = format!(".a {{ collect: \"x\"; }}\ncollected {{ display: {display}; }}\n");
+    for (element, display) in ["collected", "collected-entry"]
+        .into_iter()
+        .flat_map(|e| ["none", "hidden", "space", "placeholder(\"Later\")"].map(|d| (e, d)))
+    {
+        let style = format!(".a {{ collect: \"x\"; }}\n{element} {{ display: {display}; }}\n");
         let world = world_with(
             &style,
             "Start.\n\n#block(class: \"a\")[A long secret answer that nobody may read here.]\n\n\
@@ -456,6 +459,30 @@ fn ghosts_stay_where_they_are_written() {
     assert_eq!(&found[found.len() - 2..], ["Mark schemes", "The end."]);
 }
 
+/// Each variant's own place prints a collection in the editor's view of
+/// what the variant hides, whatever the other variants' places.
+#[test]
+fn a_ghost_of_another_variants_place_prints_nothing() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        "#block(class: \"a\")[One.]\n\n#in-variant(\"exam\")[For the exam. #collected(\"x\")]\n\n\
+         Middle.\n\n#in-variant(\"teacher\")[#collected(\"x\")]\n",
+    );
+    let ghosts = folio::ghosts::ghost_pages(&world, Target::Pdf, Some(&variant("teacher")), None)
+        .unwrap()
+        .unwrap();
+    let fragments: Vec<_> = ghosts.pages.pages.iter().map(|p| &p.fragment).collect();
+    let text = world.source("main.fol").unwrap().text().to_string();
+    let y = |needle: &str| {
+        let at = text.find(needle).unwrap();
+        let found = folio::span_map::find(&world, &fragments, "main.fol", at..at + needle.len());
+        assert_eq!(found.len(), 1, "{needle}: {found:?}");
+        found[0].pos.y
+    };
+    assert!(y("For the exam") < y("Middle"));
+    assert!(y("One.") > y("Middle"));
+}
+
 /// The pages that print a scheme lead back to where it is written.
 #[test]
 fn a_collected_scheme_is_found_from_its_source() {
@@ -484,7 +511,70 @@ fn step_rules_reach_what_a_slide_prints() {
         "#slide[= One\n\nFirst.\n\n#block(class: \"a\")[Answer.]]\n\n\
          #slide[= Two\n\nThen. #uncover(on: \"2\")[More.]\n\n#collected(\"x\")]\n",
     );
-    for target in [Target::Pdf, Target::Pptx] {
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    let steps = folio::steps(&world, Target::Pdf, Some(&variant("teacher")))
+        .unwrap()
+        .unwrap();
+    let restyled: Vec<_> = steps
+        .slides
+        .iter()
+        .map(|slide| {
+            slide
+                .steps
+                .iter()
+                .map(|s| s.restyled.len())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    // The block and what it holds, on the second step of the second slide.
+    assert_eq!(restyled[0], [0]);
+    assert_eq!(restyled[1][0], 0);
+    assert!(restyled[1][1] > 0, "{restyled:?}");
+}
+
+/// Footnotes in what is collected are numbered as they are printed, on
+/// each page anew where the pages number them.
+#[test]
+fn footnotes_are_numbered_where_they_are_printed() {
+    let text = "Start.\n\n#block(class: \"a\")[Scheme.#footnote[In the scheme.]]\n\n\
+         Body.#footnote[In the body.]\n\n#collected(\"x\")\n\n\
+         End.#footnote[At the end.]\n";
+    let notes = |style: &str, target| {
+        let style =
+            format!(".a {{ collect: \"x\"; }}\ncollected {{ break-before: page; }}\n{style}");
+        let world = world_with(&style, text);
         assert_eq!(diagnostics(&world, target, "teacher"), []);
-    }
+        let found = paragraphs(&world, target, "teacher");
+        ["In the body.", "In the scheme.", "At the end."].map(|note| {
+            let found = found.iter().find(|p| p.contains(note)).unwrap();
+            found
+                .split(note)
+                .next()
+                .unwrap()
+                .trim_matches('~')
+                .trim()
+                .to_string()
+        })
+    };
+    assert_eq!(notes("", Target::Pdf), ["1", "2", "3"]);
+    assert_eq!(notes("", Target::Docx), ["1", "2", "3"]);
+    let page = "page { counter-reset: footnote; }\n";
+    assert_eq!(notes(page, Target::Pdf), ["1", "1", "2"]);
+}
+
+/// What stands in a slide step would leave it.
+#[test]
+fn content_in_a_slide_step_is_not_collected() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        "#slide[= One\n\n#uncover(on: \"2\")[#block(class: \"a\")[Later.]]]\n\n\
+         #slide[= Two\n\n#collected(\"x\")]\n",
+    );
+    assert_eq!(
+        diagnostics(&world, Target::Pptx, "teacher"),
+        [(
+            Severity::Error,
+            "a `project.block` in a slide step cannot be collected".into()
+        )]
+    );
 }

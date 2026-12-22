@@ -92,6 +92,7 @@ pub(super) fn collect(
         unprinted: Vec::new(),
         links: Vec::new(),
         enums: Vec::new(),
+        step: None,
         diagnostics: Vec::new(),
     };
     gather.points(&shown, &node, false);
@@ -227,6 +228,8 @@ struct Gather<'a> {
     links: Vec<Outer>,
     /// The patterns of the `+` lists around it.
     enums: Vec<Option<Pattern>>,
+    /// The slide step, live region or animation around it.
+    step: Option<&'static str>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -234,7 +237,7 @@ impl<'a> Gather<'a> {
     /// The collection an element goes to.
     fn name(&self, node: &StyledNode) -> Option<EcoString> {
         match node.style.value(self.props, self.collect)? {
-            Style::Str(name) if !self.stay.contains(&node.location) => Some(name.clone()),
+            Style::Str(name) => Some(name.clone()),
             _ => None,
         }
     }
@@ -249,11 +252,20 @@ impl<'a> Gather<'a> {
     /// Finds the `#collected` of each name. `inside` says that the element
     /// is in content that is collected.
     fn points(&mut self, element: &Element, node: &StyledNode, inside: bool) {
+        // Nothing in what is not shown is a place to print at.
+        if self.stay.contains(&element.location) {
+            return;
+        }
         if is_collected(element) {
             let Some(Value::Str(name)) = element.field("name") else {
                 return;
             };
-            if self.stay.contains(&element.location) {
+            // Nor is one whose entries a stylesheet hides.
+            let entry = match element.field(BODY) {
+                Some(Value::Content(body)) => elements(body).next(),
+                _ => None,
+            };
+            if entry.is_none_or(|entry| self.stay.contains(&entry.location)) {
                 return;
             }
             let problem = if inside {
@@ -290,6 +302,19 @@ impl<'a> Gather<'a> {
     /// Gathers what an element holds, and the element itself where it is
     /// collected. `within` is the collection of the content around it.
     fn element(&mut self, element: &'a Element, node: &'a StyledNode, within: Option<&EcoString>) {
+        // What an editor's ghost holds stays in it.
+        if self.stay.contains(&element.location) {
+            return;
+        }
+        let step = self.step;
+        if let Some(what) = steps(element) {
+            self.step = Some(what);
+        }
+        self.inner(element, node, within);
+        self.step = step;
+    }
+
+    fn inner(&mut self, element: &'a Element, node: &'a StyledNode, within: Option<&EcoString>) {
         let own = self
             .name(node)
             .filter(|name| Some(name) != within && self.check(element, name));
@@ -367,7 +392,19 @@ impl<'a> Gather<'a> {
                     | "live-rendering"
             );
         if (is_block(element) || element.kind == ElementKind::Float) && !part {
-            return true;
+            // One that is a step itself is reported by what it holds.
+            let Some(what) = self.step.filter(|_| steps(element).is_none()) else {
+                return true;
+            };
+            self.diagnostics.push(
+                Diagnostic::error(
+                    element.span,
+                    eco_format!("a `{}` in {what} cannot be collected", element.name),
+                )
+                .with_code("collect")
+                .with_hint("it would leave that behind; show it where it is written"),
+            );
+            return false;
         }
         self.diagnostics.push(
             Diagnostic::error(
@@ -386,18 +423,16 @@ impl<'a> Gather<'a> {
     /// Whether an element holds what changes on a slide or in the live
     /// view, which cannot be collected yet. Reports it.
     fn holds_steps(&mut self, element: &Element) -> bool {
-        let what = if element.name.namespace.is_none() {
-            match element.name.name.as_str() {
-                "slide" | "speaker" => Some("a slide or its speaker notes"),
-                "pause" | "only" | "uncover" | "alert" => Some("a slide step"),
-                "live" => Some("a live region"),
-                "animate" => Some("an animation"),
-                _ => None,
+        let what = match element.name.namespace {
+            None if matches!(element.name.name.as_str(), "slide" | "speaker") => {
+                Some("a slide or its speaker notes")
             }
-        } else {
-            crate::runtime::is_dynamic(self.db, self.project, element).then_some("a live element")
-        }
-        .or_else(|| element.field("steps").map(|_| "a slide step"));
+            None if is_builtin(element, "pause") => Some("a slide step"),
+            Some(_) if crate::runtime::is_dynamic(self.db, self.project, element) => {
+                Some("a live element")
+            }
+            _ => steps(element),
+        };
         if let Some(what) = what {
             self.diagnostics.push(
                 Diagnostic::error(
@@ -724,6 +759,23 @@ fn copy(element: &Element, node: &StyledNode, of: Location) -> (Element, StyledN
         }
     }
     (element_at(element, of), node_at(node, of))
+}
+
+/// What an element makes of all it holds that changes on a slide or in the
+/// live view.
+fn steps(element: &Element) -> Option<&'static str> {
+    let named = |names: &[&str]| {
+        element.name.namespace.is_none() && names.contains(&element.name.name.as_str())
+    };
+    if named(&["only", "uncover", "alert"]) || element.field("steps").is_some() {
+        Some("a slide step")
+    } else if named(&["live", "live-rendering"]) {
+        Some("a live region")
+    } else if named(&["animate"]) {
+        Some("an animation")
+    } else {
+        None
+    }
 }
 
 /// Whether an element is the built-in element of a name.

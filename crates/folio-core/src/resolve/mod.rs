@@ -231,14 +231,16 @@ pub struct Resolution {
     /// footnotes are numbered per page, the footnotes. Empty when the build
     /// has neither.
     pub pages: PageNumbers,
-    /// The footnotes, in document order.
+    /// The footnotes, in document order; where content is collected (SPEC
+    /// §6.2), in the order they are printed in.
     pub footnotes: EcoVec<Footnote>,
     /// Whether footnotes are numbered from 1 on every page: `page {
     /// counter-reset: footnote; }`.
     pub footnotes_per_page: bool,
     /// Whether a footnote is anchored in a float, whose note goes to the
-    /// page the float is placed on: footnotes are then numbered in the
-    /// order of their pages (SPEC §7.8, D-80-8).
+    /// page the float is placed on, or in content that is collected:
+    /// footnotes are then numbered in the order of their pages (SPEC §7.8,
+    /// D-80-8).
     pub footnotes_in_floats: bool,
     /// The queries: totals, outlines and figure lists (SPEC §4.5), in
     /// document order.
@@ -620,6 +622,52 @@ impl Resolution {
         self.nested = nested;
     }
 
+    /// Puts the footnotes in the order that `root`, the tree the variant
+    /// prints, holds them in, with the values they have in it, and says
+    /// whether that changed it.
+    fn print_order(&mut self, root: &Element) -> bool {
+        fn walk(element: &Element, places: &mut HashMap<Location, usize>) {
+            if is_builtin(&element.name, "footnote") {
+                let n = places.len();
+                places.entry(element.location).or_insert(n);
+            }
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for child in crate::style::content_elements(content) {
+                        walk(child, places);
+                    }
+                }
+            }
+        }
+        let mut places = HashMap::new();
+        walk(root, &mut places);
+        // One that a space measures stays after the one before it.
+        let mut last = 0;
+        let mut order: Vec<(usize, usize)> = Vec::with_capacity(self.footnotes.len());
+        for (i, footnote) in self.footnotes.iter().enumerate() {
+            last = places.get(&footnote.location).copied().unwrap_or(last);
+            order.push((last, i));
+        }
+        if order.is_sorted() {
+            return false;
+        }
+        order.sort_unstable();
+        let old = std::mem::take(&mut self.footnotes);
+        let mut value = 0;
+        self.footnotes = order
+            .iter()
+            .map(|&(_, i)| {
+                let mut footnote = old[i].clone();
+                // The counter goes on, but where an element restarts it.
+                let restarted = i > 0 && footnote.value == 1;
+                value = if restarted { 1 } else { value + 1 };
+                footnote.value = value;
+                footnote
+            })
+            .collect();
+        true
+    }
+
     /// Numbers the footnotes by their pages: in the order of their pages,
     /// in document order within a page, so that a note a float moved is
     /// numbered where it is set (D-80-8); and from 1 on each page where
@@ -846,6 +894,15 @@ fn resolve_with(
     if walk.out.footnotes_in_floats && shares_footnotes(db, build, &mut walk) {
         walk.out.footnotes_in_floats = false;
     }
+    // Footnotes in what is collected are numbered where they are printed
+    // (SPEC §6.2), as those a float moves are, unless a group shares them.
+    let moved = crate::pipeline::select(db, build.base(db))
+        .as_ref()
+        .is_some_and(crate::pipeline::Selected::collects)
+        && !walk.out.footnotes.is_empty()
+        && !shares_footnotes(db, build, &mut walk)
+        && crate::pipeline::selected_root(db, build).is_some_and(|root| walk.out.print_order(root));
+    walk.out.footnotes_in_floats |= moved;
     // Numbers and labels are looked up as references resolve.
     // Reference text first: a supplement shows a citation's text (#495).
     walk.references_text(&styled.root.style);
@@ -856,6 +913,9 @@ fn resolve_with(
     walk.queries(root, &styled.root);
     let mut out = walk.out;
     out.reindex();
+    if moved {
+        out.number_footnotes(&PageNumbers::default());
+    }
     out
 }
 
