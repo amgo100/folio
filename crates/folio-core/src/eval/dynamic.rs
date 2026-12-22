@@ -19,7 +19,7 @@
 //! frame ([`LIVE`]), in the build too, so that what runs in one runs in the
 //! other.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -275,11 +275,7 @@ pub(crate) fn explored<'db>(db: &'db dyn Db, key: DynamicKey<'db>) -> Option<Exp
         out.moments.clear();
     }
     while let Some(kept) = now.take() {
-        let known = out
-            .moments
-            .iter()
-            .any(|m| m.kept.started && m.kept.now == kept.now);
-        if known {
+        if out.moments.iter().any(|m| m.kept.alike(&kept, &subject)) {
             break;
         }
         out.moments.push(Moment {
@@ -316,9 +312,7 @@ pub(crate) fn explored<'db>(db: &'db dyn Db, key: DynamicKey<'db>) -> Option<Exp
     let mut waiting: VecDeque<Kept> = out.moments.iter().map(|m| m.kept.clone()).collect();
     let mut last = out.moments.last().map(|m| m.kept.clone());
     let meet = |kept: Kept, moments: &mut Vec<Moment>| -> bool {
-        let new = !moments
-            .iter()
-            .any(|m| m.kept.started == kept.started && m.kept.now == kept.now);
+        let new = !moments.iter().any(|m| m.kept.alike(&kept, &subject));
         if new {
             moments.push(Moment { at: None, kept });
         }
@@ -607,6 +601,48 @@ pub(super) fn met(db: &dyn Db, project: Project, element: &Element, name: &str) 
     (0..9).map(|k| values[last * k / 8].clone()).collect()
 }
 
+/// The values it publishes under `names` in the views of a build's tries,
+/// those of one view together, each once: a live region that binds several
+/// values of one element is checked at those it can show at one time. Past
+/// 64, a view for each value [`met`] gives. `defaults` stand for what a view
+/// does not publish.
+pub(super) fn met_together(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+    names: &[EcoString],
+    defaults: &[Value],
+) -> Vec<Vec<Value>> {
+    let mut all = vec![defaults.to_vec()];
+    for view in views(db, project, element) {
+        let values = names
+            .iter()
+            .zip(defaults)
+            .map(|(name, default)| {
+                let value = view.get(name).map(crate::package::from_plain);
+                value.unwrap_or_else(|| default.clone())
+            })
+            .collect();
+        if !all.contains(&values) {
+            all.push(values);
+        }
+    }
+    if all.len() <= 64 {
+        return all;
+    }
+    let mut out = vec![defaults.to_vec()];
+    for (i, name) in names.iter().enumerate() {
+        for value in met(db, project, element, name) {
+            if let Some(values) = all.iter().find(|values| values[i] == value)
+                && !out.contains(values)
+            {
+                out.push(values.clone());
+            }
+        }
+    }
+    out
+}
+
 impl Vm<'_> {
     /// The body of a dynamic element of a package (SPEC §10.5): its drawing
     /// in the state it starts in, and a block for each of its content
@@ -819,24 +855,32 @@ impl Vm<'_> {
     /// `slide` with the values its dynamic elements of packages bind filled
     /// in ([`Subject::bound`]), at the ends of their ranges, from the
     /// elements `labelled` on it.
-    pub(super) fn bind_dynamic(
+    pub(super) fn bind_dynamic(&self, slide: &mut Element, labelled: &HashMap<EcoString, Element>) {
+        self.bind_fields(slide, labelled, &mut HashMap::new());
+    }
+
+    fn bind_fields(
         &self,
-        slide: &mut Element,
-        labelled: &std::collections::HashMap<EcoString, Element>,
+        element: &mut Element,
+        labelled: &HashMap<EcoString, Element>,
+        lists: &mut HashMap<(usize, usize), (Value, Value)>,
     ) {
-        let keys: Vec<EcoString> = slide.fields.iter().map(|(key, _)| key.clone()).collect();
+        let keys: Vec<EcoString> = element.fields.iter().map(|(key, _)| key.clone()).collect();
         for key in keys {
-            slide
+            element
                 .fields
-                .update(&key, false, |value| self.bind_value(value, labelled));
+                .update(&key, false, |value| self.bind_value(value, labelled, lists));
         }
     }
 
-    /// In a field's content, or that of an array's items.
+    /// In a field's content, or that of an array's items. A list shared in a
+    /// value is filled in once, as a live region's are (#491): `lists` keeps
+    /// it, so that no other takes its place in memory.
     fn bind_value(
         &self,
         value: &mut Value,
-        labelled: &std::collections::HashMap<EcoString, Element>,
+        labelled: &HashMap<EcoString, Element>,
+        lists: &mut HashMap<(usize, usize), (Value, Value)>,
     ) {
         if !binds_value(value) {
             return;
@@ -844,18 +888,24 @@ impl Vm<'_> {
         match value {
             Value::Content(content) => {
                 for element in content.elements_mut() {
-                    self.bind_in(element, labelled);
+                    self.bind_in(element, labelled, lists);
                 }
             }
             Value::Array(items) => {
-                *items = items
-                    .iter()
-                    .cloned()
-                    .map(|mut item| {
-                        self.bind_value(&mut item, labelled);
-                        item
-                    })
-                    .collect();
+                let key = (items.storage(), items.len());
+                let done = match lists.get(&key) {
+                    Some((_, done)) => done.clone(),
+                    None => {
+                        let bound = items.iter().cloned().map(|mut item| {
+                            self.bind_value(&mut item, labelled, lists);
+                            item
+                        });
+                        let done = Value::Array(bound.collect());
+                        lists.insert(key, (Value::Array(items.clone()), done.clone()));
+                        done
+                    }
+                };
+                *value = done;
             }
             _ => {}
         }
@@ -864,7 +914,8 @@ impl Vm<'_> {
     fn bind_in(
         &self,
         element: &mut Element,
-        labelled: &std::collections::HashMap<EcoString, Element>,
+        labelled: &HashMap<EcoString, Element>,
+        lists: &mut HashMap<(usize, usize), (Value, Value)>,
     ) {
         if let (Some(mut subject), Some(Value::Dict(bind))) =
             (subject_of(element), element.field(BIND).cloned())
@@ -893,7 +944,7 @@ impl Vm<'_> {
                 });
             }
         }
-        self.bind_dynamic(element, labelled);
+        self.bind_fields(element, labelled, lists);
     }
 }
 
@@ -929,11 +980,9 @@ pub(super) fn binds(element: &Element) -> bool {
 }
 
 fn binds_value(value: &Value) -> bool {
-    match value {
-        Value::Content(content) => content.nodes().iter().any(binds_node),
-        Value::Array(items) => items.iter().any(binds_value),
-        _ => false,
-    }
+    super::live::contents(value)
+        .into_iter()
+        .any(|content| content.nodes().iter().any(binds_node))
 }
 
 /// The primitives of what a package's `draw` returns, with what lies

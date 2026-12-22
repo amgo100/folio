@@ -412,3 +412,95 @@ fn two_pictures_of_one_state_do_not_push_each_other_s_labels() {
     assert_eq!(before, after);
     assert_eq!(after.len(), 1);
 }
+
+#[test]
+fn an_event_while_the_drawing_fails_keeps_the_last_picture() {
+    // A click raises a score beside the clock, which it leaves running.
+    let lib = TIMER_LIB
+        .replace(
+            "(state: \"running\", next: 10s)",
+            "(state: \"running\", next: 10s, score: 0)",
+        )
+        .replace(
+            "{ (state: \"over\") } else { now }",
+            "{ (state: \"over\") } else if now.state == \"running\" {\n  \
+             (..now, score: now.score + 1)\n} else { now }",
+        )
+        .replace("#let draw(it, now) = ", "#let picture(now) = ")
+        + "#let draw(it, now) = if now.left != none and now.left < 3s and now.left > 2s \
+           { nothing } else { picture(now) }\n";
+    let world = world(TIMER, &lib, "#timer()");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    click(&dynamics, &mut session);
+    play(&mut session, 0.0, 7.5);
+    assert_eq!(text(&world, &dynamics, &session), "3");
+    click(&dynamics, &mut session);
+    assert_eq!(text(&world, &dynamics, &session), "3");
+}
+
+#[test]
+fn clicks_after_the_time_is_up_and_after_a_skip_are_both_tried() {
+    // `over` is reached by time, where a click starts the timer again, and
+    // by a click, where more clicks show the answers one by one.
+    let states = "[\"ready\", \"running\", \"over\", \"one\", \"two\", \"three\"]";
+    let dynamic = TIMER.replace("[\"ready\", \"running\", \"over\"]", states);
+    let lib = "\
+#element timer(start: start = none) { kind: block }
+#let init(it) = (state: \"ready\")
+#let on(it, now, event) = if event.kind == \"start\" {
+  (state: \"running\", next: 10s)
+} else if event.kind == \"time\" { (state: \"over\") } else {
+  let after = (running: \"over\", over: \"one\", one: \"two\", two: \"three\", three: \"three\")
+  (state: after.at(now.state))
+}
+#let draw(it, now) = {
+  label((0, 0))[#now.state]
+  if now.state == \"three\" { shape(circle((0, 0), 9)) }
+}
+#let alt(it, now) = \"A timer\"
+";
+    let world = world(&dynamic, lib, "#timer()");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    for state in ["running", "over", "one", "two", "three"] {
+        click(&dynamics, &mut session);
+        let view = view(&dynamics, &session);
+        assert_eq!(view.problem, None);
+        assert!(view.is(state), "{:?} is not {state}", view.states);
+    }
+}
+
+#[test]
+fn a_live_region_is_checked_at_values_an_element_has_at_one_time() {
+    // The two always add up to 3, whatever the clicks.
+    let lib = LIB
+        .replace("points: 0)", "points: 0, todo: 3)")
+        .replace(
+            "#let on(it, now, event) = if",
+            "#let both(now) = (..now, todo: 3 - now.points)\n\
+             #let on(it, now, event) = both(if",
+        )
+        .replace("} else { now }", "} else { now })");
+    let slide = "#score() <score>\n\n#live(reserve: (6cm, 2cm), \
+                 bind: (p: <score>.points, t: <score>.todo), (p, t) => [\
+                 #if p + t != 3 { nothing } else [Three]])";
+    assert_eq!(errors(&world(SCORE, &lib, slide)), Vec::<String>::new());
+}
+
+/// A list of 2^40 items that shares its parts is walked in the time its
+/// parts take (#491).
+#[test]
+fn a_list_that_shares_itself_on_a_slide_is_walked_once() {
+    let doubled = "#let a = (a, a)\n".repeat(40);
+    let lib = format!("{LIB}#element notes(items: any) {{ kind: block }}\n");
+    let slide = "#notes(items: a)\n\n#slider(\"v\", min: 0, max: 2, value: 1) <v>\n\n\
+                 #score(bind: (points: <v>.value))";
+    let mut world = world(SCORE, &lib, slide);
+    let main = format!("#let a = ([x],)\n{doubled}#slide[\n{slide}\n]\n");
+    world.set_source("main.fol", &main).unwrap();
+    let start = std::time::Instant::now();
+    let found = folio::evaluate(&world, None).unwrap();
+    assert!(found.is_some(), "the document evaluates");
+    assert!(start.elapsed() < std::time::Duration::from_secs(20));
+}

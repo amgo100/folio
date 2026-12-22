@@ -447,6 +447,14 @@ impl Kept {
         subject.starts == Starts::Click && (!self.started || self.ended)
     }
 
+    /// Whether every event does to it what it does to `other`, which its
+    /// clock may have run in longer.
+    pub(crate) fn alike(&self, other: &Self, subject: &Subject) -> bool {
+        self.started == other.started
+            && self.waits(subject) == other.waits(subject)
+            && self.now == other.now
+    }
+
     /// What a click on it is to its package.
     pub(crate) fn clicked(&self, subject: &Subject) -> Happened {
         if self.waits(subject) {
@@ -491,6 +499,9 @@ impl Kept {
         if !same || matches!(happened, Happened::Start | Happened::Time) {
             self.spent = Duration::ZERO;
             self.last = None;
+            // The new state was drawn at its start before it was taken.
+            self.pictured = Duration::ZERO;
+            self.undrawn = None;
         } else if is_true(&self.now, PAUSED) != is_true(&new, PAUSED) {
             // It counts on from here, not from its last tick.
             self.last = None;
@@ -498,11 +509,6 @@ impl Kept {
         let ends = matches!(happened, Happened::Time)
             || self.ended && !matches!(happened, Happened::Start);
         self.ended = ends && !is_timed(&new);
-        if !same || self.now != new {
-            // The new state was drawn before it was taken.
-            self.pictured = self.spent;
-            self.undrawn = None;
-        }
         self.now = new;
         true
     }

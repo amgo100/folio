@@ -52,6 +52,10 @@
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
 //!
+//! [outputs.marking]            # see `package_outputs`
+//! function = "marking-file"
+//! extension = "marking.json"
+//!
 //! [mappings.callout]           # see `package_mappings`
 //! targets = ["pptx"]
 //! function = "callout-slide"
@@ -132,6 +136,9 @@ pub struct PackageManifest {
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
+    /// `[outputs.<name>]`: the files it writes beside a build's PDF where
+    /// a variant asks for them (D-1645-1).
+    pub outputs: Vec<super::PackageOutput>,
     /// `[mappings.<element>]`: the Office targets it maps its elements to
     /// itself and what they fall back to elsewhere.
     pub mappings: Vec<super::PackageMapping>,
@@ -219,6 +226,7 @@ impl PackageManifest {
                 "dynamic",
                 "furniture",
                 "mappings",
+                "outputs",
                 "studio",
             ],
         );
@@ -301,6 +309,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[mappings]`".into()))
             .map(|table| super::package_mappings::read_mappings(&mut cx, &table))
             .unwrap_or_default();
+        let outputs = root
+            .get("outputs")
+            .and_then(|v| v.table(&mut cx, "`[outputs]`".into()))
+            .map(|table| super::package_outputs::read_outputs(&mut cx, &table))
+            .unwrap_or_default();
         let studio = root
             .get("studio")
             .and_then(|v| v.table(&mut cx, "`[studio]`".into()))
@@ -321,6 +334,7 @@ impl PackageManifest {
             manifest.dynamic = dynamic;
             manifest.furniture = furniture;
             manifest.mappings = mappings;
+            manifest.outputs = outputs;
             manifest.studio = studio;
             manifest
         });
@@ -401,6 +415,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         dynamic: Vec::new(),
         furniture: Vec::new(),
         mappings: Vec::new(),
+        outputs: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })
 }
