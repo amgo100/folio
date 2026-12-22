@@ -15,6 +15,9 @@ const LEAST: f64 = 0.1;
 /// How far, in points, a drawing may reach past the box it is made for.
 const NEAR: f64 = 0.01;
 
+/// How much of the box, in points, it may leave free where more would fit.
+const CLOSE: f64 = 0.2;
+
 /// The drawing of an element instance as one build of a slide has it, to be
 /// laid out at other sizes ([`refitted`]).
 #[derive(Debug)]
@@ -99,33 +102,39 @@ impl Refit {
     /// of its own: `None` where its text leaves it no room.
     pub fn fit(&self, db: &dyn Db, share: f64) -> Option<f64> {
         let (width, height) = (self.size.width.to_pt(), self.size.height.to_pt());
-        // How far it reaches past the box.
+        // How far it reaches past the box, less than nothing inside it.
         let over = |at: f64| {
-            let (laid, _) = self.at(db, at);
-            let size = laid.metrics;
+            let size = self.at(db, at).0.metrics;
             let across = size.width.to_pt() - width * share;
-            (across, size.ascent.to_pt() - height * share)
+            across.max(size.ascent.to_pt() - height * share)
         };
-        let fits = |(across, down): (f64, f64)| across <= NEAR && down <= NEAR;
+        let whole = over(share);
+        if whole <= NEAR {
+            return Some(share);
+        }
+        let least = over(LEAST);
+        if least > NEAR || share <= LEAST {
+            return None;
+        }
         // Its text and lines add about as much at every size, so what is
-        // over says about how much smaller its geometry must be.
-        let mut at = share;
-        for _ in 0..12 {
-            let (across, down) = over(at);
-            if fits((across, down)) {
-                return Some(at);
-            }
-            let less = |over: f64, whole: f64| match whole > 0.0 {
-                true => (over + 0.1) / whole,
-                false => 0.0,
-            };
-            let less = less(across, width).max(less(down, height));
-            at -= less.max(0.002);
-            if at < LEAST {
+        // over grows about evenly between a size that fits and one that
+        // does not; every third try halves what is between them instead.
+        let (mut fits, mut past) = ((LEAST, least), (share, whole));
+        for turn in 1..=12 {
+            if fits.1 > -CLOSE || past.0 - fits.0 < 1e-4 {
                 break;
             }
+            let part = match turn % 3 {
+                0 => 0.5,
+                _ => (-CLOSE / 2.0 - fits.1) / (past.1 - fits.1),
+            };
+            let at = fits.0 + (past.0 - fits.0) * part;
+            match over(at) {
+                reach if reach <= NEAR => fits = (at, reach),
+                reach => past = (at, reach),
+            }
         }
-        fits(over(LEAST)).then_some(LEAST)
+        Some(fits.0)
     }
 
     /// The drawing with its geometry `share` of its size, from the top-left

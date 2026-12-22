@@ -142,7 +142,13 @@ fn an_animated_drawing_is_scaled_with_a_warning() {
                 #draw(width: 300pt)[\n      #shape(rect((0, 0), (30, 30)))\n      \
                 #shape(circle((t / 1s, 5), 1))\n    ]\n  ])\n\n  Below\n";
     let (pictures, warnings) = compiled(&world("", text));
-    assert!(!pictures.is_empty());
+    // Its box is as wide as before, and its frame on the slide smaller: the
+    // pictures of what moves are made in it.
+    assert!(
+        (first_width(&pictures[0]) - 300.0).abs() < 1.0,
+        "{}",
+        pictures[0]
+    );
     assert!(
         warnings
             .iter()
@@ -162,4 +168,16 @@ fn a_drawing_is_one_size_on_every_step_and_leaves_out_what_a_step_does() {
     assert_eq!(shown, [(1, 1), (2, 2)]);
     let widths = [first_width(&pictures[0]), first_width(&pictures[1])];
     assert!((widths[0] - widths[1]).abs() < 0.01, "{widths:?}");
+}
+
+#[test]
+fn a_drawing_with_a_wide_label_is_as_large_as_fits() {
+    // Its label, about half of its width, stands beside its geometry.
+    let text = "  = Title\n\n  Above\n\n  #draw(width: 300pt)[\n    #shape(rect((0, 0), (10, 10)))\n    \
+                #label((10, 10))[A label with many words in it]\n  ]\n\n  Below\n";
+    let (pictures, warnings) = compiled(&world("label { label-side: right; }\n", text));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Its geometry and its label, about 101pt, fill the picture's 141pt.
+    let width = first_width(&pictures[0]);
+    assert!((36.0..40.0).contains(&width), "{width}");
 }

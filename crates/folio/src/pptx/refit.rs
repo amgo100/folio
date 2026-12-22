@@ -31,7 +31,7 @@ pub(super) fn redraw(
         .iter()
         .flat_map(|animation| animation.tracks.iter().map(|track| track.drawing))
         .collect();
-    let mut warned: Vec<folio_core::diag::Diagnostic> = Vec::new();
+    let mut warned: Vec<Diagnostic> = Vec::new();
     for &(picture, group, share) in smaller {
         // The picture as the build draws it, then as each of its slide's
         // steps does that is laid out by itself.
@@ -58,23 +58,30 @@ pub(super) fn redraw(
         if drawings.is_empty() {
             continue;
         }
-        for (_, fragment) in &mut shown {
-            **fragment = folio_core::layout::scaled(fragment, share);
+        // A picture with a drawing whose frames play is as it is, scaled by
+        // its smaller frame: they are made from its box as layout has it.
+        let plays = |drawing: &Location| {
+            let own = |step: &Option<(usize, u32)>| refitted(db, pass, *step, *drawing).is_none();
+            moving.contains(drawing)
+                || shown
+                    .iter()
+                    .any(|(step, fragment)| holds(fragment, *drawing) && own(step))
+        };
+        let playing = drawings.iter().any(plays);
+        if !playing {
+            for (_, fragment) in &mut shown {
+                **fragment = folio_core::layout::scaled(fragment, share);
+            }
         }
         for drawing in drawings {
-            let plays = moving.contains(&drawing);
             // Not on a step that leaves it out.
             let mut on: Vec<_> = shown
                 .iter_mut()
-                .filter(|(_, fragment)| {
-                    let mut holds = false;
-                    walk(fragment, &mut |l| holds |= l == drawing);
-                    holds
-                })
+                .filter(|(_, fragment)| holds(fragment, drawing))
                 .collect();
             let made: Option<Vec<Refit>> = on
                 .iter()
-                .map(|(step, _)| refitted(db, pass, *step, drawing).filter(|_| !plays))
+                .map(|(step, _)| refitted(db, pass, *step, drawing).filter(|_| !playing))
                 .collect();
             // Its geometry is one size on every step.
             let fit = made.as_ref().and_then(|made| {
@@ -92,7 +99,7 @@ pub(super) fn redraw(
                 };
                 let why = match made {
                     Some(_) => "it leaves the drawing no room at its own size",
-                    None => "the frames of its animation or states share one layout",
+                    None => "its picture shows the frames of an animation or a dynamic element",
                 };
                 let warning = Diagnostic::warning(
                     span,
@@ -124,7 +131,7 @@ pub(super) fn redraw(
         }
     }
     for warning in warned {
-        folio_core::diag::report(db, warning);
+        diag::report(db, warning);
     }
 }
 
@@ -136,6 +143,13 @@ fn walk(fragment: &Fragment, each: &mut dyn FnMut(Location)) {
             walk(group, each);
         }
     }
+}
+
+/// Whether a fragment holds a box of an instance.
+fn holds(fragment: &Fragment, location: Location) -> bool {
+    let mut holds = false;
+    walk(fragment, &mut |l| holds |= l == location);
+    holds
 }
 
 /// Puts what a drawing of `size` draws, `items`, in the innermost boxes of
