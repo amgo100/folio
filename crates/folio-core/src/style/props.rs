@@ -928,6 +928,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("show-only", Any, Value::None, Layout);
+    // SPEC §6.2, D-1335-1: the collection a shown block moves to, which
+    // `#collected` of that name prints.
+    prop(
+        "collect",
+        any_of([PropertyType::None, Str]),
+        Value::None,
+        Layout,
+    );
     // SPEC §6.3, D-1712-1: whether an element, with all it holds, is seen.
     // Its space is the same either way, so a component's state may show or
     // hide it.

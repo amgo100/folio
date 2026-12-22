@@ -14,6 +14,7 @@
 //! shuffle that reorders a different number of items in the variants of a
 //! group, whose versions would then take different orders (§6.4).
 
+pub(crate) mod collect;
 pub mod common;
 pub mod select;
 

@@ -1739,6 +1739,7 @@ impl<'a> Compiler<'a> {
                         ("reveal", super::builtin_id!("reveal")),
                         ("step", super::builtin_id!("step")),
                         ("visibility", super::builtin_id!("visibility")),
+                        ("collect", super::builtin_id!("collect")),
                     ];
                     let numbers = |prop| numbering.iter().find(|(_, id)| *id == prop);
                     if rule.declarations.iter().any(|d| numbers(d.prop).is_some()) {
@@ -1758,6 +1759,10 @@ impl<'a> Compiler<'a> {
                                     "visibility" => "show and hide what a slide holds step by \
                                                      step with `#only`, `#uncover` or the \
                                                      `steps:` field"
+                                        .into(),
+                                    "collect" => "content is moved to its collection before \
+                                                  `:step` rules apply; set `collect` in a rule \
+                                                  without `:step`"
                                         .into(),
                                     _ => eco_format!(
                                         "steps are numbered before `:step` rules apply; set \

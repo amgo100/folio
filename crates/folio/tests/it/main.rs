@@ -22,6 +22,7 @@ mod cascade_origins;
 mod check;
 mod citations;
 mod clock;
+mod collected;
 mod comments;
 mod complete;
 mod component_defaults;
