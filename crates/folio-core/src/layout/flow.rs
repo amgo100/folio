@@ -2582,8 +2582,8 @@ struct Builder<'a> {
     over: Option<Overlay>,
     /// How many of the blocks open ask for a width of their own (SPEC
     /// §7.2, D-1632-1): their paragraphs are broken in the box the builder
-    /// gives them, which a layout container's child flow keeps as wide as
-    /// its region ([`Builder::child_box`]).
+    /// gives them, and again where a page places it in another width
+    /// ([`Builder::child_box`], #1649).
     sized: usize,
 }
 
@@ -2809,7 +2809,7 @@ impl Builder<'_> {
         while i < children.len() {
             if names(&children[i]) {
                 if let TextFlow::Block(b) = &children[i] {
-                    let child = boxed.child(&b.style, self.props, b.span);
+                    let child = self.child_box(boxed, b);
                     let child = self.shared.block(child, self.now);
                     self.block(b, child);
                 }
@@ -4164,7 +4164,7 @@ impl Builder<'_> {
             match child {
                 TextFlow::Paragraph(i) => builder.paragraph(*i),
                 TextFlow::Block(b) => {
-                    let child = content.child(&b.style, self.props, b.span);
+                    let child = builder.child_box(&content, b);
                     let child = self.shared.block(child, self.now);
                     builder.block(b, child);
                 }
@@ -4478,16 +4478,11 @@ impl Builder<'_> {
     /// out in regions of widths the flow does not know, from blocks as
     /// wide as the flow (SPEC §3.3), and a block that `extend` widens into
     /// a margin column on the pages that have one widens the blocks inside
-    /// it (§7.1): in both, `width` sizes no block, which is as wide as its
-    /// parent's content, its paragraphs broken in it ([`Builder::sized`],
-    /// #1649).
+    /// it (§7.1): a block that `width` sizes keeps how it was sized
+    /// ([`BlockBox::fit`]), so that the page places it again in the width
+    /// there is, and breaks its paragraphs there (#1649).
     fn child_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
-        let plain = || parent.child(&child.style, self.props, child.span);
-        let extended = self.stack.iter().any(|(b, _)| b.extend != Extend::None);
-        if self.columns || extended {
-            return plain();
-        }
-        let own = plain();
+        let own = parent.child(&child.style, self.props, child.span);
         if own.extend != Extend::None {
             return own;
         }
@@ -5829,5 +5824,6 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         grid_snap: Default::default(),
         grid_align: Default::default(),
         backdrop: None,
+        fit: None,
     }
 }
