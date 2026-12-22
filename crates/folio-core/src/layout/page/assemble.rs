@@ -9,7 +9,7 @@ use folio_component::{
 
 use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
-use super::super::master::{BlockBox, Radius};
+use super::super::master::{BlockBox, MAX_RULE_LINES, Radius};
 use super::super::math::from_bez;
 use super::super::overlay::Over;
 use super::super::set::set_line;
@@ -89,6 +89,9 @@ pub(super) struct OpenBox {
     /// The ruled lines its content lies over (`display: overlay`, SPEC
     /// §6.3), drawn behind it.
     rules: Items,
+    /// Where the first of those lines not drawn yet is, once a leaf that
+    /// lies over them is laid on the page.
+    next_rule: Option<Abs>,
     /// Its first and last baselines, from the top of the body.
     baselines: Option<(Abs, Abs)>,
 }
@@ -138,6 +141,14 @@ pub(super) struct Assembler {
     outer: Option<[Radius; 4]>,
 }
 
+/// A ruled line of `block`, `width` wide.
+fn rule(block: &BlockBox, stroke: &Stroke, width: Abs) -> FragmentItem {
+    let mut path = Path::new();
+    path.move_to(Point::zero());
+    path.line_to(Point::new(width, Abs::zero()));
+    FragmentItem::shape(Shape::stroked(path, stroke.clone()), source_ref(block.span))
+}
+
 impl Assembler {
     /// Handles a block that ends or starts at `y`.
     fn event(&mut self, part: &Part, y: Abs) {
@@ -171,6 +182,7 @@ impl Assembler {
             extended,
             items: Vec::new(),
             rules: Vec::new(),
+            next_rule: None,
             baselines: None,
         });
     }
@@ -190,7 +202,7 @@ impl Assembler {
     /// Ends the innermost block at `y`: where its box ends, or the foot of
     /// the page's content when it continues on the next page.
     fn close(&mut self, y: Abs, continues: bool) {
-        let Some(open) = self.open.pop() else {
+        let Some(mut open) = self.open.pop() else {
             return;
         };
         let y = if self.open.is_empty() {
@@ -200,6 +212,29 @@ impl Assembler {
         };
         let block = &open.block;
         let top = open.top;
+        // The next leaf over its ruled lines is on another page: it draws
+        // those down to the foot of this one itself, such as beside what a
+        // block in it with a `min-height` leaves empty.
+        if continues
+            && let Some(grid) = block.lines()
+            && let Some(stroke) = block.rules.as_ref().and_then(|r| r.stroke.as_ref())
+        {
+            let inside = if open.continued {
+                Abs::zero()
+            } else {
+                block.inset().top
+            };
+            let (x, width) = block.content();
+            let width = (width + self.widen).max(Abs::zero());
+            let mut line = open.next_rule.unwrap_or(top + inside + grid.step);
+            while (line - y).to_pt() <= 1e-6 && open.rules.len() < MAX_RULE_LINES {
+                open.rules.push((
+                    Point::new(x, line - stroke.thickness / 2.0),
+                    rule(block, stroke, width),
+                ));
+                line += grid.step;
+            }
+        }
         // The outermost block that reaches into the margin column keeps
         // notes out of the column beside its margin box (SPEC §7.6).
         if open.extended && !self.open.last().is_some_and(|o| o.extended) {
@@ -290,18 +325,15 @@ impl Assembler {
         let at = if rest { Over::default() } else { at };
         let (x, width) = block.content();
         let width = (width + widen).max(Abs::zero());
-        for line in at.lines(before, start + leaf.height(), grid.step) {
+        let end = start + leaf.height();
+        open.next_rule = Some(y + at.next(end, grid.step) - start);
+        for line in at.lines(before, end, grid.step) {
             let y = y + line - start - stroke.thickness / 2.0;
             if y < open.top {
                 continue;
             }
-            let mut path = Path::new();
-            path.move_to(Point::zero());
-            path.line_to(Point::new(width, Abs::zero()));
-            open.rules.push((
-                Point::new(x, y),
-                FragmentItem::shape(Shape::stroked(path, stroke.clone()), source_ref(block.span)),
-            ));
+            open.rules
+                .push((Point::new(x, y), rule(block, stroke, width)));
         }
     }
 
@@ -867,6 +899,7 @@ pub(super) fn draw_band(
                         extended: false,
                         items: Vec::new(),
                         rules: Vec::new(),
+                        next_rule: None,
                         baselines: None,
                     }],
                     items: Vec::new(),

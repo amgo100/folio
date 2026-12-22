@@ -1224,3 +1224,60 @@ fn an_answer_that_breaks_onto_a_wider_page_has_the_papers_lines() {
         |p: &Pages| -> Vec<usize> { p.pages.iter().map(|p| page_shapes(p).len()).collect() };
     assert_eq!(count(&paper), count(&key));
 }
+
+#[test]
+fn a_breakable_answer_breaks_where_its_space_does() {
+    let mut broken = 0;
+    for words in (90..240).step_by(6) {
+        let text = format!(
+            "{}\n\n#figure(class: \"space\")[{}]\n\nAfter.\n",
+            prose(words),
+            prose(12)
+        );
+        let of = |display: &str| {
+            let style = format!(
+                "figure.space {{ space-height: 80mm; space-breakable: true; \
+                 display: {display}; }}\n"
+            );
+            let last = pages(&world(&style, &text)).pages.last().cloned();
+            page_baselines(&last.unwrap())
+        };
+        let (paper, key) = (of("space"), of("overlay"));
+        let (Some(a), Some(b)) = (paper.last(), key.last()) else {
+            panic!("{paper:?} {key:?}");
+        };
+        assert!(close(*a, *b), "{words} {paper:?} {key:?}");
+        broken += usize::from(key.len() == 1);
+    }
+    assert!(broken > 3);
+}
+
+#[test]
+fn an_answer_that_breaks_after_a_sized_block_keeps_the_rules_above_the_break() {
+    for inner in [
+        "min-height: 40mm;",
+        "display: overlay; rule-lines: 5; rule-spacing: 8mm;",
+    ] {
+        let style = format!(
+            "figure.answer {{ rule-lines: 12; rule-breakable: true; }}\nfigure.box {{ {inner} }}\n"
+        );
+        // The break moves through the answer.
+        for words in (90..190).step_by(6) {
+            let text = format!(
+                "{}\n\n#figure(class: \"answer\")[#figure(class: \"box\")[First.]\n\n{}]\n\n\
+                 After.\n",
+                prose(words),
+                prose(12)
+            );
+            let (paper, key) = paper_and_key(&style, &text);
+            for (paper, key) in paper.pages.iter().zip(&key.pages) {
+                let drawn = page_shapes(key);
+                let foot = drawn.iter().map(|(p, _)| p.y).fold(Abs::zero(), Abs::max);
+                for (rule, _) in page_shapes(paper) {
+                    let found = drawn.iter().any(|(p, _)| close(p.y, rule.y));
+                    assert!(found || rule.y > foot, "{inner} {words} {rule:?} {drawn:?}");
+                }
+            }
+        }
+    }
+}

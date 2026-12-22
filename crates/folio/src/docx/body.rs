@@ -247,6 +247,10 @@ impl<'a> Cx<'a> {
     /// Whether layout clears a block below a `wrap` float that meets it,
     /// as the page builder decides (SPEC §7.7).
     fn clears_wraps(&self, block: &TextBlock) -> bool {
+        // What lies over a space has the space's width.
+        if block_box(self.props, block).overlay {
+            return true;
+        }
         let clearing = block.element.namespace.is_none()
             && matches!(
                 block.element.name.as_str(),
@@ -641,7 +645,10 @@ impl<'a> Cx<'a> {
             });
             return;
         }
-        if boxed.overlay && (lost.is_some() || boxed.min_height > Abs::zero()) {
+        if boxed.overlay
+            && self.drafts.len() == start
+            && (lost.is_some() || boxed.min_height > Abs::zero())
+        {
             self.answer(block);
         }
         if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {

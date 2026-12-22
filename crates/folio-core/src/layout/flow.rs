@@ -2373,27 +2373,34 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
 /// on either side costs [`WIDOW`], as between ruled lines with
 /// `rule-breakable: true`. Past [`MAX_RULE_LINES`] slices, the space is
 /// cut short.
-fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
+///
+/// Where content lies over the first `above` of it (`display: overlay`),
+/// the leaves are the rest of it: the space breaks where it would without
+/// the content, at the same costs.
+fn slices(height: Abs, above: Abs, spacing: Abs, body: Abs) -> Blanks {
     let spacing = spacing.min(body).max(Abs::pt(1.0));
     // A height a whole number of slices tall is that many, not one more.
     let slices = height.to_pt() / spacing.to_pt() - 1e-9;
     let count = (slices.ceil().max(1.0) as usize).min(MAX_RULE_LINES);
-    let leaves = (0..count)
+    let first = (above.to_pt() / spacing.to_pt() + 1e-9).floor().max(0.0) as usize;
+    let leaves = (first..count)
         .map(|i| {
             let below = spacing * i as f64;
+            let covered = (above - below).max(Abs::zero());
             let mut penalty = 0.0;
-            if i > 0 && i < 2 {
+            if (i > 0 || covered > Abs::zero()) && i < 2 {
                 penalty += WIDOW;
             }
             if i > 0 && count - i < 2 {
                 penalty += WIDOW;
             }
+            let slice = if i + 1 == count {
+                (height - below).max(Abs::zero()).min(spacing)
+            } else {
+                spacing
+            };
             Blank {
-                height: if i + 1 == count {
-                    (height - below).max(Abs::zero()).min(spacing)
-                } else {
-                    spacing
-                },
+                height: (slice - covered).max(Abs::zero()),
                 gap: Abs::zero(),
                 solid: Abs::zero(),
                 penalty,
@@ -3580,10 +3587,10 @@ impl Builder<'_> {
             self.end_beside();
         }
         if let Some(rest) = &rest {
-            let content = rest.content.or_else(|| self.reached());
-            let left = rest.full - content.unwrap_or_default();
-            if left.to_pt() > 1e-6 {
-                self.blanks(block, &boxed, &slices(left, rest.spacing, rest.room));
+            let content = rest.content.or_else(|| self.reached()).unwrap_or_default();
+            if (rest.full - content).to_pt() > 1e-6 {
+                let blanks = slices(rest.full, content, rest.spacing, rest.room);
+                self.blanks(block, &boxed, &blanks);
             }
         }
         if let Some(outer) = around {
@@ -4416,7 +4423,7 @@ impl Builder<'_> {
                     // ruled lines with `rule-breakable: true`.
                     let spacing =
                         length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
-                    blanks = slices(full, spacing, self.room(Some(&sized)));
+                    blanks = slices(full, Abs::zero(), spacing, self.room(Some(&sized)));
                     sized.min_height = Abs::zero();
                     blanks.height()
                 } else {

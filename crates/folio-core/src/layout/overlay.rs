@@ -285,4 +285,11 @@ impl Over {
             .take(super::MAX_RULE_LINES)
             .map(move |line| step * line as f64 - self.top)
     }
+
+    /// How far below the leaf's top the first line is that the part of it
+    /// ending `end` below it leaves to what follows.
+    pub(super) fn next(self, end: Abs, step: Abs) -> Abs {
+        let drawn = ((self.top + end).to_pt() / step.to_pt() + FUZZ).floor();
+        step * (drawn.max(0.0) + 1.0) - self.top
+    }
 }

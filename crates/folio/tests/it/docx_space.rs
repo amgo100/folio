@@ -544,3 +544,14 @@ fn text_of_an_answer_in_a_float_does_not_snap_to_the_page_in_word() {
     };
     assert_eq!((of("block"), of("overlay")), (false, false));
 }
+
+#[test]
+fn an_answer_with_text_is_not_kept_with_what_follows_it() {
+    let world = world(
+        "figure.answer { display: overlay; min-height: 30mm; }",
+        "Find it.\n\n#figure(class: \"answer\")[It is 4.]\n\nAfter.\n",
+    );
+    let (document, _) = compile(&world);
+    let answer = paragraph_with(&document, "It is 4.");
+    assert!(!answer.contains("<w:keepNext/>"), "{document}");
+}
