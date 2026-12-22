@@ -46,7 +46,7 @@ use folio_ooxml::shapes::{self, Drawing, Geometry, Item, Preset as Outline, Rgba
 use folio_syntax::Span;
 
 use super::Boxes;
-use crate::dynamic::{Dynamic, Faces, Key, Part};
+use crate::dynamic::{Drawn, Dynamic, Key, Part};
 
 /// The dynamic elements of a deck, by location: each as the last of its slides' steps
 /// made it.
@@ -61,9 +61,9 @@ pub(super) struct Cx<'a> {
     /// The deck's provenance, by id.
     pub provenance: &'a [(Span, Location)],
     pub dynamics: &'a Dynamics,
-    /// The boxes of the build's own layout, and its faces.
+    /// The boxes of the build's own layout, and its drawings.
     pub boxes: &'a Boxes,
-    pub faces: &'a Faces,
+    pub drawn: &'a Drawn,
 }
 
 /// Plays the build's dynamic elements on its slides (see the module docs), as
@@ -236,7 +236,7 @@ fn layers(
         return Err(still);
     };
     // One that a step changes is not the build's own, whose states follow.
-    let start = dynamic.parts(fragment, cx.faces, None);
+    let start = dynamic.parts(fragment, cx.drawn, None);
     let items = start.iter().flat_map(|p| p.items.clone()).collect();
     let (corner, plain) = dynamic.grouped(fragment, items).trimmed().ok_or(still)?;
     if unnamed(&plain) != unnamed(drawing) {
@@ -252,8 +252,8 @@ fn layers(
         .ok_or(still)?;
     let end = scenes.last().map_or(0, |(at, _)| *at).max(1);
     // What follows its clock: what the time alone has changed half way.
-    let halfway = dynamic.parts(fragment, cx.faces, Some(&half));
-    let ring = ring(&start, cx.faces, (&half, &halfway));
+    let halfway = dynamic.parts(fragment, cx.drawn, Some(&half));
+    let ring = ring(&start, cx.drawn, (&half, &halfway));
     let follows: HashSet<&Key> = start
         .iter()
         .filter(|part| {
@@ -281,7 +281,7 @@ fn layers(
         .and_then(|p| line_color(&p.items));
     for (n, (at, scene)) in scenes.iter().enumerate() {
         let last = n + 1 == scenes.len();
-        let mut parts = dynamic.parts(fragment, cx.faces, Some(scene));
+        let mut parts = dynamic.parts(fragment, cx.drawn, Some(scene));
         if parts
             .iter()
             .flat_map(|p| &p.items)
@@ -309,7 +309,7 @@ fn layers(
             let place = playing.iter().position(|p| p.part.key == ring.key);
             for (n, mut part) in left.into_iter().enumerate() {
                 // Not the ring itself, which leaves.
-                part.key = Key::Face(ring.face, "ring at the end".into(), n);
+                part.key = Key::Primitive(ring.of, "ring at the end".into(), n);
                 playing.insert(
                     place.map_or(0, |p| p + 1 + n),
                     Playing {
@@ -492,7 +492,7 @@ fn unnamed(drawing: &Drawing) -> Drawing {
     out
 }
 
-/// Whether two parts look the same: the primitives a face draws for two
+/// Whether two parts look the same: the primitives a drawing draws for two
 /// states are of two instances.
 fn alike(a: &Part, b: &Part) -> bool {
     let bare = |part: &Part| {
@@ -551,11 +551,11 @@ fn geometry(part: &Part) -> Vec<Item> {
     items
 }
 
-/// A ring that empties: a primitive of a face, and its circle.
+/// A ring that empties: a primitive of a drawing, and its circle.
 struct Ring {
     key: Key,
-    face: Location,
-    /// From the origin of the face as laid out, in points.
+    of: Location,
+    /// From the origin of the drawing as laid out, in points.
     centre: (f64, f64),
     radius: f64,
 }
@@ -564,9 +564,9 @@ struct Ring {
 /// element starts and an arc of that circle half way, or that another
 /// primitive, an arc of it, has taken the place of by then, as where the
 /// warning has begun.
-fn ring(start: &[Part], faces: &Faces, (half, halfway): (&Scene, &[Part])) -> Option<Ring> {
+fn ring(start: &[Part], drawn: &Drawn, (half, halfway): (&Scene, &[Part])) -> Option<Ring> {
     start.iter().find_map(|part| {
-        let Key::Face(face, ..) = part.key else {
+        let Key::Primitive(of, ..) = part.key else {
             return None;
         };
         // A line alone, as one shape.
@@ -576,16 +576,16 @@ fn ring(start: &[Part], faces: &Faces, (half, halfway): (&Scene, &[Part])) -> Op
         if shape.fill.is_some() || shape.line.is_none() || shape.text.is_some() {
             return None;
         }
-        let (centre, radius) = circle(faces.get(&face)?, part.index)?;
+        let (centre, radius) = circle(drawn.get(&of)?, part.index)?;
         let ring = Ring {
             key: part.key.clone(),
-            face,
+            of,
             centre,
             radius,
         };
         let own = halfway.iter().find(|h| h.key == part.key);
         let empties = |part: &Part| {
-            matches!(part.key, Key::Face(at, ..) if at == face)
+            matches!(part.key, Key::Primitive(at, ..) if at == of)
                 && ring.sweep(part.index, half).is_some_and(|s| s < 350.0)
         };
         let found = match own {
@@ -635,11 +635,11 @@ fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 impl Ring {
-    /// How far round it a line of its face in a scene goes, in degrees;
+    /// How far round it a line of its drawing in a scene goes, in degrees;
     /// `None` for one that is not an arc of it.
     fn sweep(&self, index: usize, scene: &Scene) -> Option<f64> {
-        let face = scene.drawings.get(&self.face)?;
-        let points = points(&face.drawing, index, face.shift)?;
+        let of = scene.drawings.get(&self.of)?;
+        let points = points(&of.drawing, index, of.shift)?;
         let on =
             |p: &(f64, f64)| (distance(*p, self.centre) - self.radius).abs() <= self.radius * 0.02;
         if points.len() < 2 || !points.iter().all(on) {
@@ -658,8 +658,8 @@ impl Ring {
 
     /// Whether a part of a scene is an arc of it.
     fn holds(&self, part: &Part, scene: &Scene) -> bool {
-        matches!(part.key, Key::Face(face, ..)
-            if face == self.face && self.sweep(part.index, scene).is_some())
+        matches!(part.key, Key::Primitive(of, ..)
+            if of == self.of && self.sweep(part.index, scene).is_some())
     }
 
     /// Its line all the way round as a circle on its own, whose line

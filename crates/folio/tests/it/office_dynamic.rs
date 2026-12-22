@@ -115,28 +115,27 @@ fn report(world: &World, target: Target) -> String {
 fn a_ring_empties_over_the_timers_time() {
     let text =
         slide("  #timer(6min, warn-at: 1min, start: on-step(1), after: [Next: *question 3*])");
-    for world in [world(&text)] {
-        let slides = slides(&world);
-        assert_eq!(slides.len(), 1);
-        let slide = &slides[0];
-        let effects = effects(slide);
-        // With the slide, by one wheel exit over the whole time.
-        assert!(slide.contains("evt=\"onBegin\""), "{slide}");
-        assert_eq!(slide.matches("filter=\"wheel(1)\"").count(), 1);
-        assert!(slide.contains("dur=\"360000\""), "{slide}");
-        assert_eq!(count(&effects, "exit", 0), 1, "{effects:?}");
-        // At the end, the figures leave and the words come in.
-        assert!(count(&effects, "exit", 360_000) >= 1, "{effects:?}");
-        assert!(count(&effects, "entr", 360_000) >= 1, "{effects:?}");
-        assert!(slide.contains(">6:00<"), "{slide}");
-        assert!(slide.contains("question 3"), "{slide}");
-        // The figures' counting is what it does not play.
-        assert!(
-            report(&world, Target::Pptx).contains("Figures"),
-            "{}",
-            report(&world, Target::Pptx)
-        );
-    }
+    let world = world(&text);
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    let effects = effects(slide);
+    // With the slide, by one wheel exit over the whole time.
+    assert!(slide.contains("evt=\"onBegin\""), "{slide}");
+    assert_eq!(slide.matches("filter=\"wheel(1)\"").count(), 1);
+    assert!(slide.contains("dur=\"360000\""), "{slide}");
+    assert_eq!(count(&effects, "exit", 0), 1, "{effects:?}");
+    // At the end, the figures leave and the words come in.
+    assert!(count(&effects, "exit", 360_000) >= 1, "{effects:?}");
+    assert!(count(&effects, "entr", 360_000) >= 1, "{effects:?}");
+    assert!(slide.contains(">6:00<"), "{slide}");
+    assert!(slide.contains("question 3"), "{slide}");
+    // The figures' counting is what it does not play.
+    assert!(
+        report(&world, Target::Pptx).contains("Figures"),
+        "{}",
+        report(&world, Target::Pptx)
+    );
 }
 
 #[test]
@@ -234,15 +233,14 @@ fn a_timer_shapes_cannot_show_is_its_picture() {
 
 #[test]
 fn a_ring_in_its_warning_half_way_empties_all_the_same() {
-    // Its warning begins half way, where the face draws another arc.
+    // Its warning begins half way, where the package draws another arc.
     let text = slide("  #timer(2min, start: on-step(1))");
-    for world in [world(&text)] {
-        let slides = slides(&world);
-        let effects = effects(&slides[0]);
-        assert_eq!(slides[0].matches("filter=\"wheel(1)\"").count(), 1);
-        assert_eq!(count(&effects, "exit", 0), 1, "{effects:?}");
-        assert_eq!(count(&effects, "emph", 60_000), 1, "{effects:?}");
-    }
+    let deck = world(&text);
+    let slides = slides(&deck);
+    let effects = effects(&slides[0]);
+    assert_eq!(slides[0].matches("filter=\"wheel(1)\"").count(), 1);
+    assert_eq!(count(&effects, "exit", 0), 1, "{effects:?}");
+    assert_eq!(count(&effects, "emph", 60_000), 1, "{effects:?}");
     // Without a warning, its figures still count down in no effect.
     let short = world(&slide_of_a_minute());
     assert!(report(&short, Target::Pptx).contains("Figures"));

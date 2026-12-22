@@ -42,8 +42,8 @@ type Ids = HashMap<(Span, Location), ProvenanceId>;
 type Texts = HashMap<usize, Option<Vec<Piece>>>;
 /// What [`Host::drawing`] gives.
 pub(crate) type DrawingParts = (Ids, Texts);
-/// The drawings of a dynamic element's faces as layout resolved them, by location.
-pub(crate) type Faces = HashMap<Location, Arc<ResolvedDrawing>>;
+/// The drawings of dynamic elements as layout resolved them, by location.
+pub(crate) type Drawn = HashMap<Location, Arc<ResolvedDrawing>>;
 
 /// A dynamic element, with what its writer knows of it before layout places it.
 #[derive(Debug, Clone)]
@@ -60,13 +60,13 @@ pub(crate) struct Dynamic {
     blocks: HashMap<Location, (String, ProvenanceId)>,
     /// The text of its paragraphs, by the block each is the content of.
     texts: HashMap<Location, Text>,
-    /// Its faces: the drawings in its blocks.
-    pub faces: HashSet<Location>,
+    /// The drawings in its blocks.
+    pub drawings: HashSet<Location>,
     /// What it holds that shapes cannot show, which makes it its picture.
     uncovered: Option<Uncovered>,
 }
 
-/// A paragraph of a dynamic element outside its faces.
+/// A paragraph of a dynamic element outside its drawings.
 #[derive(Debug, Clone)]
 struct Text {
     pieces: Vec<Piece>,
@@ -84,10 +84,10 @@ pub(crate) enum Key {
     Box(Location, usize),
     /// A block's text.
     Text(Location),
-    /// A primitive of a face, by its element and classes, and which of
-    /// those the state shows it is: a package's face is drawn once for
+    /// A primitive of a drawing, by its element and classes, and which of
+    /// those the state shows it is: a package's drawing is drawn once for
     /// each state, each time as primitives of its own.
-    Face(Location, EcoString, usize),
+    Primitive(Location, EcoString, usize),
 }
 
 /// A part of a dynamic element: its shapes, in EMU from the top-left corner of the
@@ -95,7 +95,7 @@ pub(crate) enum Key {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Part {
     pub key: Key,
-    /// For a primitive of a face, its index in the face's drawing.
+    /// For a primitive of a drawing, its index in the drawing.
     pub index: usize,
     pub items: Vec<Item>,
 }
@@ -118,7 +118,7 @@ impl Dynamic {
             labels: HashMap::new(),
             blocks: HashMap::new(),
             texts: HashMap::new(),
-            faces: HashSet::new(),
+            drawings: HashSet::new(),
             uncovered: None,
         };
         dynamic.block(props, collected, block, host);
@@ -172,7 +172,7 @@ impl Dynamic {
             return;
         };
         let blank = |c: char| c.is_whitespace() || c == '\u{fffc}';
-        // A paragraph of a drawing alone: a face.
+        // A paragraph of a drawing alone.
         if let [object] = paragraph.objects.as_slice()
             && let Some(drawing) = object.drawing.as_deref()
             && paragraph.paragraph.text.chars().all(blank)
@@ -180,7 +180,7 @@ impl Dynamic {
             let (ids, labels) = host.drawing(object, drawing);
             self.ids.extend(ids);
             self.labels.extend(labels);
-            self.faces.insert(object.location);
+            self.drawings.insert(object.location);
             self.say(drawing.alt.as_deref().unwrap_or(""));
             return;
         }
@@ -238,18 +238,18 @@ impl Dynamic {
     }
 
     /// Its parts, back to front, from its laid-out box: as it starts, or in
-    /// a scene, its faces then those the scene has and its boxes those the
+    /// a scene, its drawings then those the scene has and its boxes those the
     /// scene repainted. A primitive the state does not show has no part.
     pub(crate) fn parts(
         &self,
         fragment: &Fragment,
-        faces: &Faces,
+        drawn: &Drawn,
         scene: Option<&Scene>,
     ) -> Vec<Part> {
         let mut walk = Walk {
             dynamic: self,
             plain: fragment,
-            faces,
+            drawn,
             scene,
             boxes: HashMap::new(),
             parts: Vec::new(),
@@ -264,7 +264,7 @@ impl Dynamic {
     pub(crate) fn drawing(
         &self,
         fragment: &Fragment,
-        faces: &Faces,
+        drawn: &Drawn,
     ) -> Result<Drawing, shapes::Fallback> {
         let fallback = |uncovered| shapes::Fallback {
             element: self.name.clone(),
@@ -273,7 +273,7 @@ impl Dynamic {
         if let Some(uncovered) = &self.uncovered {
             return Err(fallback(uncovered.clone()));
         }
-        let parts = self.parts(fragment, faces, None);
+        let parts = self.parts(fragment, drawn, None);
         let drawing = self.grouped(fragment, parts.into_iter().flat_map(|p| p.items).collect());
         match shapes::coverage(&drawing) {
             Ok(()) => Ok(drawing),
@@ -288,9 +288,9 @@ impl Dynamic {
     pub(crate) fn framed(
         &self,
         fragment: &Fragment,
-        faces: &Faces,
+        drawn: &Drawn,
     ) -> Result<Drawing, shapes::Fallback> {
-        let mut drawing = self.drawing(fragment, faces)?;
+        let mut drawing = self.drawing(fragment, drawn)?;
         // Room at both sides of a line of its own, which not every
         // application keeps whole where the reader's font is wider.
         for item in &mut drawing.items {
@@ -338,7 +338,7 @@ struct Walk<'a> {
     dynamic: &'a Dynamic,
     /// Its box as laid out.
     plain: &'a Fragment,
-    faces: &'a Faces,
+    drawn: &'a Drawn,
     scene: Option<&'a Scene>,
     /// How many shapes each block's box has drawn.
     boxes: HashMap<Location, usize>,
@@ -367,10 +367,10 @@ impl Walk<'_> {
             Location::DETACHED => around,
             own => own,
         };
-        // The box of a face is the innermost of its instance, as the block
+        // The box of a drawing is the innermost of its instance, as the block
         // around it may share it.
-        if self.dynamic.faces.contains(&own) && !holds(fragment, own) {
-            self.face(own, at);
+        if self.dynamic.drawings.contains(&own) && !holds(fragment, own) {
+            self.primitives(own, at);
             return;
         }
         let text = (own != around)
@@ -457,12 +457,12 @@ impl Walk<'_> {
         }
     }
 
-    /// The primitives of a face whose box stands at `at`.
-    fn face(&mut self, face: Location, at: Point) {
-        let Some(plain) = self.faces.get(&face) else {
+    /// The primitives of a drawing whose box stands at `at`.
+    fn primitives(&mut self, of: Location, at: Point) {
+        let Some(plain) = self.drawn.get(&of) else {
             return;
         };
-        let scene = self.scene.and_then(|s| s.drawings.get(&face));
+        let scene = self.scene.and_then(|s| s.drawings.get(&of));
         // Its labels name the paragraphs of the build whose text the shapes
         // write, in the same order.
         let again = scene.map(|scene| {
@@ -525,7 +525,7 @@ impl Walk<'_> {
                 continue;
             }
             // Set about the middle of their places, so that a font in the
-            // place of one the reader lacks stays centred in the face.
+            // place of one the reader lacks stays centred in the drawing.
             for item in &mut items {
                 if let Item::Label(label) = item {
                     label.centred = true;
@@ -534,7 +534,7 @@ impl Walk<'_> {
             let name = EcoString::from(shape_name(item));
             let nth = seen.entry(name.clone()).or_insert(0);
             self.parts.push(Part {
-                key: Key::Face(face, name, *nth),
+                key: Key::Primitive(of, name, *nth),
                 index,
                 items,
             });

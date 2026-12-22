@@ -13,6 +13,7 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/ppt/theme/theme1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide2.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide3.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml" PartName="/ppt/tableStyles.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -30,6 +31,7 @@
   <p:sldIdLst>
     <p:sldId id="256" r:id="rId2"/>
     <p:sldId id="257" r:id="rId3"/>
+    <p:sldId id="258" r:id="rId4"/>
   </p:sldIdLst>
   <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
@@ -40,8 +42,9 @@
   <Relationship Id="rId1" Target="slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
   <Relationship Id="rId2" Target="slides/slide1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
   <Relationship Id="rId3" Target="slides/slide2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
-  <Relationship Id="rId4" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId5" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
+  <Relationship Id="rId4" Target="slides/slide3.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
+  <Relationship Id="rId5" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId6" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -775,28 +778,28 @@
       </p:sp>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr descr="Timer: 6 min. Next: projectiles" id="4" name="Folio: timer"/>
+          <p:cNvPr descr="A timer of 6 min. Next: projectiles" id="4" name="Folio: timer"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="4998244" y="2499919"/>
-            <a:ext cx="2195512" cy="2746515"/>
+            <a:off x="609600" y="2595169"/>
+            <a:ext cx="2509613" cy="3530296"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="2195512" cy="2746515"/>
+            <a:chExt cx="2509613" cy="3530296"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="5" name="timer.timer-panel"/>
+            <p:cNvPr id="5" name="theme.timer"/>
             <p:cNvSpPr/>
             <p:nvPr/>
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="2195512" cy="2746515"/>
+              <a:ext cx="2509613" cy="3530296"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -805,33 +808,33 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path h="2746515" stroke="0" w="2195512">
+                <a:path h="3530296" stroke="0" w="2509613">
                   <a:moveTo>
                     <a:pt x="123825" y="0"/>
                   </a:moveTo>
                   <a:lnTo>
-                    <a:pt x="2071687" y="0"/>
+                    <a:pt x="2385788" y="0"/>
                   </a:lnTo>
                   <a:cubicBezTo>
-                    <a:pt x="2140074" y="0"/>
-                    <a:pt x="2195512" y="55438"/>
-                    <a:pt x="2195512" y="123825"/>
+                    <a:pt x="2454174" y="0"/>
+                    <a:pt x="2509613" y="55438"/>
+                    <a:pt x="2509613" y="123825"/>
                   </a:cubicBezTo>
                   <a:lnTo>
-                    <a:pt x="2195512" y="2622690"/>
+                    <a:pt x="2509613" y="3406471"/>
                   </a:lnTo>
                   <a:cubicBezTo>
-                    <a:pt x="2195512" y="2691076"/>
-                    <a:pt x="2140074" y="2746515"/>
-                    <a:pt x="2071687" y="2746515"/>
+                    <a:pt x="2509613" y="3474858"/>
+                    <a:pt x="2454174" y="3530296"/>
+                    <a:pt x="2385788" y="3530296"/>
                   </a:cubicBezTo>
                   <a:lnTo>
-                    <a:pt x="123825" y="2746515"/>
+                    <a:pt x="123825" y="3530296"/>
                   </a:lnTo>
                   <a:cubicBezTo>
-                    <a:pt x="55438" y="2746515"/>
-                    <a:pt x="0" y="2691076"/>
-                    <a:pt x="0" y="2622690"/>
+                    <a:pt x="55438" y="3530296"/>
+                    <a:pt x="0" y="3474858"/>
+                    <a:pt x="0" y="3406471"/>
                   </a:cubicBezTo>
                   <a:lnTo>
                     <a:pt x="0" y="123825"/>
@@ -862,7 +865,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="354806" y="340519"/>
-              <a:ext cx="1485900" cy="1485900"/>
+              <a:ext cx="1800000" cy="1800000"/>
             </a:xfrm>
             <a:prstGeom prst="ellipse">
               <a:avLst/>
@@ -886,7 +889,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5472170" y="3406566"/>
+            <a:off x="1240576" y="3658866"/>
             <a:ext cx="1247661" cy="353644"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="1247661" cy="353644"/>
@@ -951,8 +954,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="5353050" y="2840438"/>
-            <a:ext cx="1485900" cy="1485900"/>
+            <a:off x="964406" y="2935688"/>
+            <a:ext cx="1800000" cy="1800000"/>
           </a:xfrm>
           <a:prstGeom prst="ellipse">
             <a:avLst/>
@@ -975,7 +978,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5687149" y="3297752"/>
+            <a:off x="1455555" y="3550052"/>
             <a:ext cx="817702" cy="571271"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="817702" cy="571271"/>
@@ -1040,7 +1043,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5805983" y="4418387"/>
+            <a:off x="1574389" y="4870020"/>
             <a:ext cx="580034" cy="215951"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="580034" cy="215951"/>
@@ -1105,7 +1108,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5636362" y="4757344"/>
+            <a:off x="1404768" y="5102836"/>
             <a:ext cx="919277" cy="217627"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="919277" cy="217627"/>
@@ -1170,10 +1173,10 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5353279" y="4757344"/>
-            <a:ext cx="1485442" cy="1088669"/>
+            <a:off x="1452240" y="5102836"/>
+            <a:ext cx="824332" cy="217627"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="1485442" cy="1088669"/>
+            <a:chExt cx="824332" cy="217627"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
@@ -1184,7 +1187,7 @@
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
-              <a:off x="330555" y="0"/>
+              <a:off x="0" y="0"/>
               <a:ext cx="824332" cy="217627"/>
             </a:xfrm>
             <a:prstGeom prst="rect">
@@ -1226,16 +1229,31 @@
             </a:p>
           </p:txBody>
         </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="18" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="914400" y="5518265"/>
+            <a:ext cx="1900013" cy="1"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1900013" cy="1"/>
+          </a:xfrm>
+        </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="18" name="timer.timer-after"/>
+            <p:cNvPr id="19" name="theme.timer-after"/>
             <p:cNvSpPr/>
             <p:nvPr/>
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
-              <a:off x="0" y="580530"/>
-              <a:ext cx="1485442" cy="508139"/>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1900013" cy="1"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -1244,136 +1262,20 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path h="508139" stroke="0" w="1485442">
+                <a:path fill="none" h="1" w="1900013">
                   <a:moveTo>
-                    <a:pt x="76200" y="0"/>
+                    <a:pt x="0" y="0"/>
                   </a:moveTo>
                   <a:lnTo>
-                    <a:pt x="1409242" y="0"/>
+                    <a:pt x="1900013" y="0"/>
                   </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="1451326" y="0"/>
-                    <a:pt x="1485442" y="34116"/>
-                    <a:pt x="1485442" y="76200"/>
-                  </a:cubicBezTo>
-                  <a:lnTo>
-                    <a:pt x="1485442" y="431939"/>
-                  </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="1485442" y="474023"/>
-                    <a:pt x="1451326" y="508139"/>
-                    <a:pt x="1409242" y="508139"/>
-                  </a:cubicBezTo>
-                  <a:lnTo>
-                    <a:pt x="76200" y="508139"/>
-                  </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="34116" y="508139"/>
-                    <a:pt x="0" y="474023"/>
-                    <a:pt x="0" y="431939"/>
-                  </a:cubicBezTo>
-                  <a:lnTo>
-                    <a:pt x="0" y="76200"/>
-                  </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="0" y="34116"/>
-                    <a:pt x="34116" y="0"/>
-                    <a:pt x="76200" y="0"/>
-                  </a:cubicBezTo>
-                  <a:close/>
-                </a:path>
-              </a:pathLst>
-            </a:custGeom>
-            <a:solidFill>
-              <a:srgbClr val="FFFFFF"/>
-            </a:solidFill>
-            <a:ln>
-              <a:noFill/>
-            </a:ln>
-          </p:spPr>
-        </p:sp>
-        <p:sp>
-          <p:nvSpPr>
-            <p:cNvPr id="19" name="timer.timer-after"/>
-            <p:cNvSpPr/>
-            <p:nvPr/>
-          </p:nvSpPr>
-          <p:spPr>
-            <a:xfrm>
-              <a:off x="9525" y="590055"/>
-              <a:ext cx="1466392" cy="489089"/>
-            </a:xfrm>
-            <a:custGeom>
-              <a:avLst/>
-              <a:gdLst/>
-              <a:ahLst/>
-              <a:cxnLst/>
-              <a:rect b="b" l="0" r="r" t="0"/>
-              <a:pathLst>
-                <a:path fill="none" h="489089" w="1466392">
-                  <a:moveTo>
-                    <a:pt x="19528" y="19528"/>
-                  </a:moveTo>
-                  <a:cubicBezTo>
-                    <a:pt x="31594" y="7463"/>
-                    <a:pt x="48263" y="0"/>
-                    <a:pt x="66675" y="0"/>
-                  </a:cubicBezTo>
-                  <a:lnTo>
-                    <a:pt x="1399717" y="0"/>
-                  </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="1418129" y="0"/>
-                    <a:pt x="1434798" y="7463"/>
-                    <a:pt x="1446864" y="19528"/>
-                  </a:cubicBezTo>
-                  <a:cubicBezTo>
-                    <a:pt x="1458930" y="31594"/>
-                    <a:pt x="1466392" y="48263"/>
-                    <a:pt x="1466392" y="66675"/>
-                  </a:cubicBezTo>
-                  <a:lnTo>
-                    <a:pt x="1466392" y="422414"/>
-                  </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="1466392" y="440826"/>
-                    <a:pt x="1458930" y="457495"/>
-                    <a:pt x="1446864" y="469561"/>
-                  </a:cubicBezTo>
-                  <a:cubicBezTo>
-                    <a:pt x="1434798" y="481627"/>
-                    <a:pt x="1418129" y="489089"/>
-                    <a:pt x="1399717" y="489089"/>
-                  </a:cubicBezTo>
-                  <a:lnTo>
-                    <a:pt x="66675" y="489089"/>
-                  </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="48263" y="489089"/>
-                    <a:pt x="31594" y="481627"/>
-                    <a:pt x="19528" y="469561"/>
-                  </a:cubicBezTo>
-                  <a:cubicBezTo>
-                    <a:pt x="7462" y="457495"/>
-                    <a:pt x="0" y="440826"/>
-                    <a:pt x="0" y="422414"/>
-                  </a:cubicBezTo>
-                  <a:lnTo>
-                    <a:pt x="0" y="66675"/>
-                  </a:lnTo>
-                  <a:cubicBezTo>
-                    <a:pt x="0" y="48263"/>
-                    <a:pt x="7462" y="31594"/>
-                    <a:pt x="19528" y="19528"/>
-                  </a:cubicBezTo>
-                  <a:close/>
                 </a:path>
               </a:pathLst>
             </a:custGeom>
             <a:noFill/>
-            <a:ln cap="flat" w="19050">
+            <a:ln cap="flat" w="12700">
               <a:solidFill>
-                <a:srgbClr val="1A1A1A"/>
+                <a:srgbClr val="EAF1F8"/>
               </a:solidFill>
               <a:prstDash val="solid"/>
               <a:miter lim="800000"/>
@@ -1389,22 +1291,436 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5494249" y="5471224"/>
-            <a:ext cx="1203502" cy="279540"/>
+            <a:off x="914400" y="5511915"/>
+            <a:ext cx="1900013" cy="442100"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="1203502" cy="279540"/>
+            <a:chExt cx="1900013" cy="442100"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="21" name="paragraph text"/>
+            <p:cNvPr id="21" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1900013" cy="442100"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path h="442100" stroke="0" w="1900013">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="1900013" y="0"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="1900013" y="442100"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="442100"/>
+                  </a:lnTo>
+                  <a:close/>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:solidFill>
+              <a:srgbClr val="FFFFFF"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="22" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="914400" y="5947665"/>
+            <a:ext cx="1900013" cy="1"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1900013" cy="1"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="23" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1900013" cy="1"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="1" w="1900013">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="1900013" y="0"/>
+                  </a:lnTo>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="EAF1F8"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="24" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="914400" y="5518265"/>
+            <a:ext cx="1900013" cy="1"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1900013" cy="1"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="25" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1900013" cy="1"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="1" w="1900013">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="1900013" y="0"/>
+                  </a:lnTo>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="1A1A1A"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="26" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="920750" y="5511915"/>
+            <a:ext cx="1" cy="442100"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1" cy="442100"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="27" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1" cy="442100"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="442100" w="1">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="442100"/>
+                  </a:lnTo>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="EAF1F8"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="28" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="914400" y="5947665"/>
+            <a:ext cx="1900013" cy="1"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1900013" cy="1"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="29" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1900013" cy="1"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="1" w="1900013">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="1900013" y="0"/>
+                  </a:lnTo>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="1A1A1A"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="30" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="2808063" y="5511915"/>
+            <a:ext cx="1" cy="442100"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1" cy="442100"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="31" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1" cy="442100"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="442100" w="1">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="442100"/>
+                  </a:lnTo>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="EAF1F8"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="32" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="920750" y="5511915"/>
+            <a:ext cx="1887313" cy="442100"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1887313" cy="442100"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="33" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1" cy="442100"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="442100" w="1">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="442100"/>
+                  </a:lnTo>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="1A1A1A"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="34" name="theme.timer-after"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="1887313" y="0"/>
+              <a:ext cx="1" cy="442100"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="442100" w="1">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="442100"/>
+                  </a:lnTo>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="1A1A1A"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="35" name="Folio: timer"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="1262655" y="5631295"/>
+            <a:ext cx="1203503" cy="279540"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1203503" cy="279540"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="36" name="paragraph text"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="1203502" cy="279540"/>
+              <a:ext cx="1203503" cy="279540"/>
             </a:xfrm>
             <a:prstGeom prst="rect">
               <a:avLst/>
@@ -1692,6 +2008,222 @@
                                   </p:childTnLst>
                                 </p:cTn>
                               </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="21" nodeType="withEffect" presetClass="exit" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="22">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="18"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="hidden"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="23" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="24">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="20"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="visible"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="25" nodeType="withEffect" presetClass="exit" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="26">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="22"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="hidden"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="27" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="28">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="24"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="visible"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="29" nodeType="withEffect" presetClass="exit" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="30">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="26"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="hidden"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="31" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="32">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="28"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="visible"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="33" nodeType="withEffect" presetClass="exit" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="34">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="30"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="hidden"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
+                              <p:par>
+                                <p:cTn fill="hold" grpId="0" id="35" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                  <p:stCondLst>
+                                    <p:cond delay="360000"/>
+                                  </p:stCondLst>
+                                  <p:childTnLst>
+                                    <p:set>
+                                      <p:cBhvr>
+                                        <p:cTn dur="1" fill="hold" id="36">
+                                          <p:stCondLst>
+                                            <p:cond delay="0"/>
+                                          </p:stCondLst>
+                                        </p:cTn>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="32"/>
+                                        </p:tgtEl>
+                                        <p:attrNameLst>
+                                          <p:attrName>style.visibility</p:attrName>
+                                        </p:attrNameLst>
+                                      </p:cBhvr>
+                                      <p:to>
+                                        <p:strVal val="visible"/>
+                                      </p:to>
+                                    </p:set>
+                                  </p:childTnLst>
+                                </p:cTn>
+                              </p:par>
                             </p:childTnLst>
                           </p:cTn>
                         </p:par>
@@ -1727,6 +2259,14 @@
       <p:bldP animBg="1" grpId="0" spid="10"/>
       <p:bldP animBg="1" grpId="1" spid="14"/>
       <p:bldP animBg="1" grpId="0" spid="16"/>
+      <p:bldP animBg="1" grpId="0" spid="18"/>
+      <p:bldP animBg="1" grpId="0" spid="20"/>
+      <p:bldP animBg="1" grpId="0" spid="22"/>
+      <p:bldP animBg="1" grpId="0" spid="24"/>
+      <p:bldP animBg="1" grpId="0" spid="26"/>
+      <p:bldP animBg="1" grpId="0" spid="28"/>
+      <p:bldP animBg="1" grpId="0" spid="30"/>
+      <p:bldP animBg="1" grpId="0" spid="32"/>
     </p:bldLst>
   </p:timing>
 </p:sld>
@@ -1781,28 +2321,28 @@
       </p:sp>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr descr="Timer: 45 s" id="3" name="Folio: timer"/>
+          <p:cNvPr descr="A timer of 45 s" id="3" name="Folio: timer"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="4998244" y="1090409"/>
-            <a:ext cx="2195512" cy="2684602"/>
+            <a:off x="609600" y="1103109"/>
+            <a:ext cx="2509613" cy="2934844"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="2195512" cy="2684602"/>
+            <a:chExt cx="2509613" cy="2934844"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="4" name="timer.timer-panel"/>
+            <p:cNvPr id="4" name="theme.timer"/>
             <p:cNvSpPr/>
             <p:nvPr/>
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
               <a:off x="0" y="0"/>
-              <a:ext cx="2195512" cy="2684602"/>
+              <a:ext cx="2509613" cy="2934844"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -1811,33 +2351,33 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path h="2684602" stroke="0" w="2195512">
+                <a:path h="2934844" stroke="0" w="2509613">
                   <a:moveTo>
                     <a:pt x="123825" y="0"/>
                   </a:moveTo>
                   <a:lnTo>
-                    <a:pt x="2071687" y="0"/>
+                    <a:pt x="2385788" y="0"/>
                   </a:lnTo>
                   <a:cubicBezTo>
-                    <a:pt x="2140074" y="0"/>
-                    <a:pt x="2195512" y="55438"/>
-                    <a:pt x="2195512" y="123825"/>
+                    <a:pt x="2454174" y="0"/>
+                    <a:pt x="2509613" y="55438"/>
+                    <a:pt x="2509613" y="123825"/>
                   </a:cubicBezTo>
                   <a:lnTo>
-                    <a:pt x="2195512" y="2560777"/>
+                    <a:pt x="2509613" y="2811019"/>
                   </a:lnTo>
                   <a:cubicBezTo>
-                    <a:pt x="2195512" y="2629164"/>
-                    <a:pt x="2140074" y="2684602"/>
-                    <a:pt x="2071687" y="2684602"/>
+                    <a:pt x="2509613" y="2879406"/>
+                    <a:pt x="2454174" y="2934844"/>
+                    <a:pt x="2385788" y="2934844"/>
                   </a:cubicBezTo>
                   <a:lnTo>
-                    <a:pt x="123825" y="2684602"/>
+                    <a:pt x="123825" y="2934844"/>
                   </a:lnTo>
                   <a:cubicBezTo>
-                    <a:pt x="55438" y="2684602"/>
-                    <a:pt x="0" y="2629164"/>
-                    <a:pt x="0" y="2560777"/>
+                    <a:pt x="55438" y="2934844"/>
+                    <a:pt x="0" y="2879406"/>
+                    <a:pt x="0" y="2811019"/>
                   </a:cubicBezTo>
                   <a:lnTo>
                     <a:pt x="0" y="123825"/>
@@ -1868,7 +2408,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="354806" y="340519"/>
-              <a:ext cx="1485900" cy="1485900"/>
+              <a:ext cx="1800000" cy="1800000"/>
             </a:xfrm>
             <a:prstGeom prst="ellipse">
               <a:avLst/>
@@ -1892,7 +2432,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5472170" y="1997056"/>
+            <a:off x="1240576" y="2166806"/>
             <a:ext cx="1247661" cy="353644"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="1247661" cy="353644"/>
@@ -1957,8 +2497,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="5353050" y="1430928"/>
-            <a:ext cx="1485900" cy="1485900"/>
+            <a:off x="964406" y="1443628"/>
+            <a:ext cx="1800000" cy="1800000"/>
           </a:xfrm>
           <a:prstGeom prst="ellipse">
             <a:avLst/>
@@ -1981,7 +2521,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5687149" y="1888242"/>
+            <a:off x="1455555" y="2057992"/>
             <a:ext cx="817702" cy="571271"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="817702" cy="571271"/>
@@ -2046,7 +2586,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5864885" y="3008877"/>
+            <a:off x="1633292" y="3377960"/>
             <a:ext cx="462229" cy="215951"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="462229" cy="215951"/>
@@ -2111,7 +2651,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5736793" y="3347834"/>
+            <a:off x="1505199" y="3610776"/>
             <a:ext cx="718414" cy="217627"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="718414" cy="217627"/>
@@ -2176,7 +2716,7 @@
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="5683834" y="3347834"/>
+            <a:off x="1452240" y="3610776"/>
             <a:ext cx="824332" cy="217627"/>
             <a:chOff x="0" y="0"/>
             <a:chExt cx="824332" cy="217627"/>
@@ -2504,6 +3044,547 @@
   </p:timing>
 </p:sld>
 == ppt/slides/_rels/slide2.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+</Relationships>
+== ppt/slides/slide3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr>
+        <p:cNvPr id="1" name=""/>
+        <p:cNvGrpSpPr/>
+        <p:nvPr/>
+      </p:nvGrpSpPr>
+      <p:grpSpPr>
+        <a:xfrm>
+          <a:off x="0" y="0"/>
+          <a:ext cx="0" cy="0"/>
+          <a:chOff x="0" y="0"/>
+          <a:chExt cx="0" cy="0"/>
+        </a:xfrm>
+      </p:grpSpPr>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="2" name="Title"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph type="title"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB"/>
+              <a:t>Quiz</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="A score, out of 3. Team A" id="3" name="Folio: score"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="609600" y="1161847"/>
+            <a:ext cx="666560" cy="1138550"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="666560" cy="1138550"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="4" name="shape.counting"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="9525" y="0"/>
+              <a:ext cx="540000" cy="540000"/>
+            </a:xfrm>
+            <a:prstGeom prst="ellipse">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="19050">
+              <a:solidFill>
+                <a:srgbClr val="1F5FA8"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="5" name="label label"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="231900" y="135030"/>
+              <a:ext cx="95250" cy="269939"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr algn="ctr" indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr b="0" i="0" lang="en-GB" sz="1500">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="New Computer Modern"/>
+                  <a:ea typeface="New Computer Modern"/>
+                  <a:cs typeface="New Computer Modern"/>
+                </a:rPr>
+                <a:t>0</a:t>
+              </a:r>
+              <a:endParaRPr b="0" i="0" lang="en-GB" sz="1500">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="New Computer Modern"/>
+                <a:ea typeface="New Computer Modern"/>
+                <a:cs typeface="New Computer Modern"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="6" name="paragraph text"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="744787"/>
+              <a:ext cx="666560" cy="393763"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr b="0" i="0" lang="en-GB" sz="1500">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="New Computer Modern"/>
+                  <a:ea typeface="New Computer Modern"/>
+                  <a:cs typeface="New Computer Modern"/>
+                </a:rPr>
+                <a:t>Team A</a:t>
+              </a:r>
+              <a:endParaRPr b="0" i="0" lang="en-GB" sz="1500">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="New Computer Modern"/>
+                <a:ea typeface="New Computer Modern"/>
+                <a:cs typeface="New Computer Modern"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="A score, out of 3. Team B" id="7" name="Folio: score"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="609600" y="2467086"/>
+            <a:ext cx="658559" cy="1138551"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="658559" cy="1138551"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="8" name="shape.counting"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="9525" y="0"/>
+              <a:ext cx="540000" cy="540000"/>
+            </a:xfrm>
+            <a:prstGeom prst="ellipse">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="19050">
+              <a:solidFill>
+                <a:srgbClr val="1F5FA8"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="9" name="label label"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="231900" y="135030"/>
+              <a:ext cx="95250" cy="269939"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr algn="ctr" indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr b="0" i="0" lang="en-GB" sz="1500">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="New Computer Modern"/>
+                  <a:ea typeface="New Computer Modern"/>
+                  <a:cs typeface="New Computer Modern"/>
+                </a:rPr>
+                <a:t>0</a:t>
+              </a:r>
+              <a:endParaRPr b="0" i="0" lang="en-GB" sz="1500">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="New Computer Modern"/>
+                <a:ea typeface="New Computer Modern"/>
+                <a:cs typeface="New Computer Modern"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="10" name="paragraph text"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="744787"/>
+              <a:ext cx="658559" cy="393764"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr b="0" i="0" lang="en-GB" sz="1500">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="New Computer Modern"/>
+                  <a:ea typeface="New Computer Modern"/>
+                  <a:cs typeface="New Computer Modern"/>
+                </a:rPr>
+                <a:t>Team B</a:t>
+              </a:r>
+              <a:endParaRPr b="0" i="0" lang="en-GB" sz="1500">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="New Computer Modern"/>
+                <a:ea typeface="New Computer Modern"/>
+                <a:cs typeface="New Computer Modern"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="A traffic light" id="11" name="Folio: traffic-light"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="613410" y="3766608"/>
+            <a:ext cx="360000" cy="1000000"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="360000" cy="1000000"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="12" name="shape.case"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="360000" cy="1000000"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="1A1A1A"/>
+            </a:solidFill>
+            <a:ln cap="flat" w="7620">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="13" name="shape.lit.red"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="60000" y="60000"/>
+              <a:ext cx="240000" cy="240000"/>
+            </a:xfrm>
+            <a:prstGeom prst="ellipse">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="D62828"/>
+            </a:solidFill>
+            <a:ln cap="flat" w="7620">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="14" name="shape.unlit"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="60000" y="380000"/>
+              <a:ext cx="240000" cy="240000"/>
+            </a:xfrm>
+            <a:prstGeom prst="ellipse">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="555555"/>
+            </a:solidFill>
+            <a:ln cap="flat" w="7620">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="15" name="shape.unlit"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="60000" y="700000"/>
+              <a:ext cx="240000" cy="240000"/>
+            </a:xfrm>
+            <a:prstGeom prst="ellipse">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="555555"/>
+            </a:solidFill>
+            <a:ln cap="flat" w="7620">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="A stopwatch" id="16" name="Folio: stopwatch"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="613410" y="4936153"/>
+            <a:ext cx="1080000" cy="432001"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="1080000" cy="432001"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="17" name="shape.stopped"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="1080000" cy="432001"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="7620">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="18" name="label label"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="370646" y="81031"/>
+              <a:ext cx="338709" cy="269939"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr algn="ctr" indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr b="0" i="0" lang="en-GB" sz="1500">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="New Computer Modern"/>
+                  <a:ea typeface="New Computer Modern"/>
+                  <a:cs typeface="New Computer Modern"/>
+                </a:rPr>
+                <a:t>0:00</a:t>
+              </a:r>
+              <a:endParaRPr b="0" i="0" lang="en-GB" sz="1500">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="New Computer Modern"/>
+                <a:ea typeface="New Computer Modern"/>
+                <a:cs typeface="New Computer Modern"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+      </p:grpSp>
+    </p:spTree>
+  </p:cSld>
+  <p:clrMapOvr>
+    <a:masterClrMapping/>
+  </p:clrMapOvr>
+</p:sld>
+== ppt/slides/_rels/slide3.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>

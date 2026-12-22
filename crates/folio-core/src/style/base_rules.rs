@@ -29,7 +29,7 @@ pub(super) fn rules(b: &mut Builder<'_>) {
     b.rule(12, sel(vec![(None, compound(el("enum"), &[], None, vec![], vec![]))]), vec![("numbering", val(str("1.")))]);
     b.rule(13, sel(vec![(None, compound(el("enum"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("enum"), &[], None, vec![], vec![]))]), vec![("numbering", val(str("(a)")))]);
     b.rule(14, sel(vec![(None, compound(el("enum"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("enum"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("enum"), &[], None, vec![], vec![]))]), vec![("numbering", val(str("(i)")))]);
-    b.rule(15, sel(vec![(None, compound(el("figure"), &[], None, vec![], vec![]))]), vec![("space-before", val(len(0.0, 1.0))), ("space-after", val(len(0.0, 1.0))), ("align", kw("center"))]);
+    b.rule(15, sel(vec![(None, compound(el("figure"), &[], None, vec![], vec![]))]), vec![("space-before", val(len(0.0, 1.0))), ("space-after", val(len(0.0, 1.0))), ("align", kw("center")), ("placement", kw("here"))]);
     b.rule(16, sel(vec![(None, compound(el("figure"), &[], None, vec![attr("caption", None)], vec![]))]), vec![("keep-together", val(eval::Value::Bool(true)))]);
     b.rule(17, sel(vec![(None, compound(el("icon"), &[], None, vec![], vec![]))]), vec![("height", val(len(0.0, 1.0)))]);
     b.rule(18, sel(vec![(None, compound(el("grid"), &[], None, vec![], vec![]))]), vec![("space-before", val(len(0.0, 1.0))), ("space-after", val(len(0.0, 1.0))), ("border-top", list(vec![val(len(0.8, 0.0)), kw("solid")])), ("border-bottom", list(vec![val(len(0.8, 0.0)), kw("solid")])), ("header-rule", list(vec![val(len(0.4, 0.0)), kw("solid")]))]);

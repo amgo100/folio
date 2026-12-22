@@ -521,6 +521,7 @@ impl<'a> Cx<'a> {
         let set_span = self.set_span.take();
         let set_columns = self.columns.take();
         let grouping = std::mem::replace(&mut self.grouping, false);
+        let in_cell = std::mem::replace(&mut self.in_cell, true);
         let mut together = Vec::new();
         let mut backdrops = Vec::new();
         let mut contents = Vec::new();
@@ -623,6 +624,7 @@ impl<'a> Cx<'a> {
         self.set_span = set_span;
         self.columns = set_columns;
         self.grouping = grouping;
+        self.in_cell = in_cell;
         self.under = slide_under;
         if apart {
             if rule.is_some() {
