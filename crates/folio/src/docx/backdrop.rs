@@ -285,7 +285,7 @@ fn skipped(cx: &mut Cx<'_>, block: &TextBlock) {
 /// where its top-left corner stands on the page, and its fragment. Each
 /// outermost fragment of a box is a slice: one a page, or one a region
 /// where a layout container sets it in several, such as columns.
-fn slices<'p>(
+pub(super) fn slices<'p>(
     pages: &'p folio_core::layout::Pages,
     wanted: &[Location],
 ) -> HashMap<Location, Vec<(usize, Point, &'p Fragment)>> {

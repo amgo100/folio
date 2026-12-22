@@ -328,17 +328,28 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     }
     // One as tall as its `min-height`, which is more than its text: Word
     // would draw it around the text alone.
+    let slices = super::backdrop::slices(pages, &[block.location]).remove(&block.location)?;
+    let inset = boxed.inset();
     if !boxed.overlay && boxed.min_height > Abs::zero() {
-        let tall: Abs = (pages.pages.iter())
-            .filter_map(|page| find(&page.fragment, block.location))
-            .fold(Abs::zero(), |sum, slice| sum + slice.size.height);
-        if tall <= boxed.min_height + Abs::pt(0.5) {
+        let tall = (slices.iter()).fold(Abs::zero(), |sum, (.., slice)| sum + slice.size.height);
+        if tall <= boxed.min_height + inset.top + inset.bottom + Abs::pt(0.5) {
             return None;
         }
     }
     let width = laid.size.width;
     // In a column Word measures from its side.
     let column = cx.in_column();
+    // One table is as wide on every page and stands at one place in the
+    // text; pages of other masters may set the block otherwise.
+    let from =
+        |(page, at, _): &(usize, Point, &Fragment)| at.x - pages.pages[*page].master.body.origin.x;
+    let near = |a: Abs, b: Abs| (a - b).to_pt().abs() < 0.05;
+    let first = from(slices.first()?);
+    if !slices.iter().all(|slice| {
+        near(slice.2.size.width, width) && (column.is_some() || near(from(slice), first))
+    }) {
+        return None;
+    }
     let wanted = std::iter::once(block.location)
         .chain(column.iter().filter_map(|c| Some(c.set.as_ref()?.0)))
         .collect();
@@ -351,7 +362,6 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     if indent < Abs::pt(-0.05) {
         return None;
     }
-    let inset = boxed.inset();
     // As it is broken: a ratio is of its width, on every page alike. Word
     // breaks it where it will, so no slice's height narrows a corner.
     let tall = Size::new(width, width.max(Abs::pt(1000.0)));

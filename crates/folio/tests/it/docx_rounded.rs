@@ -533,8 +533,9 @@ fn a_corner_word_cannot_draw_in_a_row() {
 
 /// Blocks whose box Word's cells cannot take over keep the shapes drawn from
 /// Folio's layout: one whose template's header is written among its
-/// paragraphs, one that opens a column set, and one whose own ruled lines or
-/// `min-height`, not its text, make it long.
+/// paragraphs, one that opens a column set, one whose own ruled lines or
+/// `min-height`, not its text, make it long, and one its pages set at
+/// different widths.
 #[test]
 fn a_long_block_no_table_holds_keeps_its_shapes() {
     let list = "list { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
@@ -556,6 +557,18 @@ fn a_long_block_no_table_holds_keeps_its_shapes() {
                 "Above it.\n\n".repeat(14),
                 "  Inside it.\n\n".repeat(16)
             ),
+        ),
+        (
+            format!("{FIELD}field {{ min-height: 170mm; padding: 20pt; }}\n"),
+            format!(
+                "{}#field[\n{}]\n",
+                "Above it.\n\n".repeat(14),
+                "  Inside it.\n\n".repeat(16)
+            ),
+        ),
+        (
+            format!("{FIELD}page:first {{ margin-inner: 35mm; margin-outer: 35mm; }}\n"),
+            long("#field"),
         ),
     ] {
         let mut w = world(&style, &text);
