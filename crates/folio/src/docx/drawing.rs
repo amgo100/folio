@@ -8,7 +8,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use folio_component::{
-    Fragment, FragmentItem, ImageBox, ImageFormat, Location, Orientation, Point, Size,
+    Abs, Fragment, FragmentItem, ImageBox, ImageFormat, Location, Orientation, Point, Size,
 };
 use folio_core::db::{Build, Db};
 use folio_core::text::TextImage;
@@ -130,7 +130,7 @@ impl<'a> Render<'a> {
     pub(super) fn picture(
         &mut self,
         image: &TextImage,
-        line: folio_component::Abs,
+        line: Abs,
         provenance: ProvenanceId,
     ) -> Option<Picture> {
         let loaded = &image.loaded;
@@ -190,13 +190,9 @@ fn capped(size: Size) -> Size {
 /// The size of an image's box in lines `line` wide, as layout sizes it
 /// (`folio_core::layout::image_size`, its `aspect-ratio` included). A side
 /// longer than Word's largest page narrows both in proportion.
-fn image_size(image: &TextImage, line: folio_component::Abs) -> Size {
-    let line = line.max(folio_component::Abs::zero());
-    capped(folio_core::layout::image_size(
-        image,
-        line,
-        folio_component::Abs::zero(),
-    ))
+fn image_size(image: &TextImage, line: Abs) -> Size {
+    let line = line.max(Abs::zero());
+    capped(folio_core::layout::image_size(image, line, Abs::zero()))
 }
 
 /// The fonts of a [`Render`], as `folio-render` reads them.
@@ -297,12 +293,12 @@ fn stacked(mut slices: Vec<Fragment>) -> Fragment {
     let width = slices
         .iter()
         .map(|s| s.size.width)
-        .fold(folio_component::Abs::zero(), folio_component::Abs::max);
-    let mut y = folio_component::Abs::zero();
+        .fold(Abs::zero(), Abs::max);
+    let mut y = Abs::zero();
     let mut items = Vec::with_capacity(slices.len());
     for slice in slices {
         let height = slice.size.height;
-        items.push((Point::new(folio_component::Abs::zero(), y), slice));
+        items.push((Point::new(Abs::zero(), y), slice));
         y += height;
     }
     let mut whole = Fragment::new(Size::new(width, y));
@@ -324,7 +320,7 @@ pub(super) fn crop_width(fragment: &Fragment) -> Fragment {
             FragmentItem::Object(object) => object.size.width,
             FragmentItem::Image(image) => image.size.width,
             // A shape's extent is its path's; its origin is taken.
-            _ => folio_component::Abs::zero(),
+            _ => Abs::zero(),
         };
         let (from, to) = (at.x.to_pt(), at.x.to_pt() + width.to_pt());
         span = Some(match span {
@@ -337,15 +333,11 @@ pub(super) fn crop_width(fragment: &Fragment) -> Fragment {
     };
     let from = from.max(0.0);
     let to = to.min(fragment.size.width.to_pt()).max(from);
-    let mut cropped = Fragment::new(Size::new(
-        folio_component::Abs::pt(to - from),
-        fragment.size.height,
-    ));
+    let mut cropped = Fragment::new(Size::new(Abs::pt(to - from), fragment.size.height));
     for (at, item) in &fragment.items {
-        cropped.items.push((
-            Point::new(at.x - folio_component::Abs::pt(from), at.y),
-            item.clone(),
-        ));
+        cropped
+            .items
+            .push((Point::new(at.x - Abs::pt(from), at.y), item.clone()));
     }
     cropped
 }
@@ -397,7 +389,7 @@ pub(super) struct Float {
     pub(super) drafts: std::ops::Range<usize>,
     pub(super) kind: FloatKind,
     /// The space before and after its block, which the text keeps from it.
-    pub(super) space: (folio_component::Abs, folio_component::Abs),
+    pub(super) space: (Abs, Abs),
     /// The frame of its text box, for a rounded block's (#1630).
     pub(super) look: Option<Box<folio_ooxml::docx::drawing::BoxLook>>,
 }
@@ -414,14 +406,21 @@ pub(super) enum FloatKind {
         /// Whether text takes both sides (`wrap-sides: both`).
         both: bool,
         /// The gap between it and the text (`wrap-gap`).
-        gap: folio_component::Abs,
+        gap: Abs,
         /// Whether it stands level with its anchor's line rather than
         /// with the top of its paragraph (`wrap-align: anchor-line`).
         line: bool,
     },
-    /// A rounded block in the flow, in a text box of its own where layout
-    /// sets it, with the text above and below it ([`super::rounded`]).
-    Framed,
+    /// A rounded block in the flow, in a text box of its own where it
+    /// stands, with the text above and below it ([`super::rounded`]).
+    /// `lacking` is the width it wants beyond layout's for its one line of
+    /// text, to be taken from beside it on the start and end sides `open`, in
+    /// the `column` the block stands in, if any.
+    Framed {
+        lacking: Abs,
+        open: (bool, bool),
+        column: Option<super::body::InColumn>,
+    },
     /// The header of a rounded block, in a text box in front of the
     /// block's at `at` in it, `size` large ([`super::rounded`]).
     Tab { at: Point, size: Size },
@@ -597,6 +596,65 @@ pub(super) fn pages_holding(pages: &folio_core::layout::Pages, location: Locatio
         .iter()
         .filter(|page| holds(&page.fragment, location))
         .count()
+}
+
+/// How far below what stands above it on its page the box of `location`
+/// starts, in the flow of the page's body: the lowest box over some of its
+/// width that ends above it, the body's top where there is none. `None`
+/// where that is a float's, one of `floats` that is not in the flow, whose
+/// own distance Word keeps.
+pub(super) fn above(
+    page: &folio_core::layout::Page,
+    location: Location,
+    place: &Place,
+    floats: &HashSet<Location>,
+) -> Option<Abs> {
+    /// Walks the boxes of `fragment` for the lowest that ends above `top`,
+    /// with whether it is a float's; the box itself and those around it are
+    /// none.
+    fn walk(
+        fragment: &Fragment,
+        origin: Point,
+        location: Location,
+        (left, right, top): (Abs, Abs, Abs),
+        floats: &HashSet<Location>,
+        low: &mut (Abs, bool),
+    ) {
+        for (at, item) in &fragment.items {
+            let FragmentItem::Group(group) = item else {
+                continue;
+            };
+            let here = Point::new(origin.x + at.x, origin.y + at.y);
+            if group.location() == location {
+                continue;
+            }
+            let foot = here.y + group.size.height;
+            if foot <= top + Abs::pt(0.01)
+                && here.x < right
+                && here.x + group.size.width > left
+                && foot > low.0
+            {
+                *low = (foot, floats.contains(&group.location()));
+            }
+            // Below it, only what is inside a box that goes on past it.
+            if foot > top {
+                walk(group, here, location, (left, right, top), floats, low);
+            }
+        }
+    }
+    let body = page.master.body.origin;
+    let at = Point::new(body.x + place.at.x, body.y + place.at.y);
+    let mut low = (body.y, false);
+    let across = (at.x, at.x + place.size.width, at.y);
+    walk(
+        &page.fragment,
+        Point::zero(),
+        location,
+        across,
+        floats,
+        &mut low,
+    );
+    (!low.1).then_some(at.y - low.0)
 }
 
 /// The first place layout gives each wanted instance's box in a build's
