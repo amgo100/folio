@@ -1098,6 +1098,55 @@ fn a_figure_in_a_figure_is_on_the_slide_once() {
     }
 }
 
+/// A figure that only arranges its images in a grid leaves no grid behind
+/// when a placeholder takes its image (#1772).
+#[test]
+fn a_grid_of_images_leaves_no_empty_cells() {
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 60pt)";
+    let text = format!("  = Title\n\n  #figure[#grid[\n  #cell[{image}]\n  ]][The box]\n");
+    let slide = slides(&captioned("", &text)).remove(0);
+    assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+    assert_eq!(slide.matches("The box").count(), 1, "{slide}");
+    assert!(!slide.contains("<p:graphicFrame>"), "{slide}");
+    assert!(!slide.contains("<p:grpSp>"), "{slide}");
+}
+
+/// In a grid's cell too, words beside an image sized by its line stand clear
+/// under it (#1772).
+#[test]
+fn words_in_a_cell_stand_under_an_image_sized_by_its_line() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  grid { pptx-grid: shapes; }\n";
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 25%)";
+    let text = format!(
+        "  = Title\n\n  #grid[\n  #cell[#figure[{image} Beside it][The box]]\n  #cell[Two]\n  ]\n"
+    );
+    let slide = slides(&captioned(styles, &text)).remove(0);
+    let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
+    let body = shape(&slide, "Beside it");
+    let inset = body.split("tIns=\"").nth(1).unwrap();
+    let inset: f64 = inset.split('"').next().unwrap().parse().unwrap();
+    let top = frame(body)[1] + inset / 12_700.0;
+    let foot = picture[1] + picture[3];
+    assert!(top >= foot - 0.1, "{top} above {foot}: {slide}");
+}
+
+/// The caption of a figure that runs onto a second page of its slide stands
+/// under all the figure holds (#1772).
+#[test]
+fn a_caption_on_a_second_page_stands_under_its_figure() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  grid { pptx-grid: table; }\n";
+    let text = "  = Title\n\n  #figure[\n  Read this:\n\n  #image(\"a.svg\", alt: \"A box\", width: 150pt)\n\n  \
+                #grid[\n  #cell[One]\n  #cell[Two]\n  ]\n  ][The box]\n";
+    let slide = slides(&captioned(styles, text)).remove(0);
+    let body = shape(&slide, "The box");
+    let space = f64::from(space_before(body, "The box").unwrap()) / 100.0;
+    // Past the picture and the table, which are over 100pt with their
+    // spaces.
+    assert!(space > 100.0, "{space}: {slide}");
+}
+
 /// The words of a line whose image is sized by it stand clear under the
 /// image, at their size, whatever is above (#1772).
 #[test]

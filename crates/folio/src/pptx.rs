@@ -856,7 +856,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     // such as words beside an image, is written as the body
                     // writes any figure, but for the images drawn here
                     // (#1772).
-                    let mixed = cx.holds_more(block);
+                    let mixed = cx.writes_text(block) && cx.holds_more(block);
                     let area = area_of(location);
                     // On a slide set by areas, a picture without a caption
                     // alone in the area `picture`: others stand where
@@ -3070,6 +3070,37 @@ fn inner_extents(extents: &Extents, insides: &HashMap<Location, Inside>) -> Exte
     out
 }
 
+/// Where the part of a block that holds its own text starts on a page whose
+/// box of the block is `frame`, if other text of `owners` stands in the
+/// block above it, as words in a figure do above its caption (#1772).
+fn own_part(
+    extents: &Extents,
+    owners: &[Location],
+    owner: Location,
+    page: usize,
+    frame: Frame,
+) -> Option<i64> {
+    let on_page = |l: &Location| {
+        let boxes = extents.get(l).map_or(&[][..], |e| e.as_slice());
+        boxes.iter().filter(|(p, _)| *p == page).map(|(_, f)| *f)
+    };
+    let line = extents
+        .first_lines
+        .get(&owner)
+        .filter(|f| f.page == page)?
+        .baseline;
+    let part = on_page(&owner)
+        .filter(|f| f.y > frame.y && f.y <= line && line <= f.y + f.height)
+        .map(|f| f.y)
+        .max()?;
+    owners
+        .iter()
+        .filter(|o| **o != owner)
+        .flat_map(on_page)
+        .any(|f| f.y >= frame.y && f.y + f.height <= part && f.height > 0)
+        .then_some(part)
+}
+
 /// The space layout keeps above each block of a text, in EMU, but for the
 /// topmost: down from the foot of what is nearest above it, another block
 /// or something that leaves the text (`elsewhere`), on its page, with the
@@ -3093,9 +3124,12 @@ fn natural_spaces(
         if owners[..i].contains(owner) {
             continue;
         }
-        let Some((page, frame)) = first(owner) else {
+        let Some((page, mut frame)) = first(owner) else {
             continue;
         };
+        if let Some(part) = own_part(extents, owners, *owner, page, frame) {
+            frame.y = part;
+        }
         if topmost == Some((page, frame.y)) {
             continue;
         }
@@ -3481,26 +3515,8 @@ impl Measured<'_> {
         {
             top = below;
         }
-        let boxes = |l: &Location| self.extents.get(l).map_or(&[][..], |e| e.as_slice());
-        let on_page = |l: &Location| boxes(l).iter().filter(|(p, _)| *p == page).map(|(_, f)| *f);
-        let first = self.extents.first_lines.get(&owner);
-        let Some(line) = first.filter(|f| f.page == page).map(|f| f.baseline) else {
-            return top;
-        };
-        // The part's box, inside the block's.
-        let Some(part) = on_page(&owner)
-            .filter(|f| f.y > top && f.y <= line && line <= f.y + f.height)
-            .map(|f| f.y)
-            .max()
-        else {
-            return top;
-        };
-        let above = owners
-            .iter()
-            .filter(|o| **o != owner)
-            .flat_map(on_page)
-            .any(|f| f.y >= frame.y && f.y + f.height <= part && f.height > 0);
-        if above { part } else { top }
+        let part = own_part(self.extents, owners, owner, page, frame);
+        part.map_or(top, |part| part.max(top))
     }
 
     /// The boxes of what leaves the body (`elsewhere`), with their pages.
@@ -7296,9 +7312,11 @@ impl<'a> Cx<'a> {
                     let before = free.len();
                     let runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
                     let around = self.enclosing.iter().rev().nth(1).copied();
-                    for item in &free[before..] {
-                        self.opened
-                            .insert(item.location, [Some(block.location), around]);
+                    let drawn = (paragraph.objects.iter())
+                        .map(|o| o.location)
+                        .filter(|l| self.drawn.contains(l));
+                    for location in free[before..].iter().map(|f| f.location).chain(drawn) {
+                        self.opened.insert(location, [Some(block.location), around]);
                     }
                     let math = std::mem::take(&mut self.inline_math);
                     // The margin notes anchored in it, each a shape of its
@@ -8000,8 +8018,20 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Whether the body writes what a block holds, not its component's own
+    /// output, a picture of it or its name.
+    fn writes_text(&self, block: &TextBlock) -> bool {
+        self.exports
+            .is_none_or(|e| e.get(&block.location).is_none())
+            && !matches!(
+                self.mappings.and_then(|m| m.get(&block.location)),
+                Some(Mapping::Picture | Mapping::Placeholder)
+            )
+    }
+
     /// Whether a figure holds anything but images outside its parts, such
-    /// as its caption: words beside an image, a formula, a table, a drawing.
+    /// as its caption: words beside an image, a formula, a drawing, in a
+    /// grid's cells or not.
     /// A footnote's mark is not enough, as a slide gets no footnotes.
     fn holds_more(&self, figure: &TextBlock) -> bool {
         figure.children.iter().any(|child| match child {
@@ -8018,7 +8048,6 @@ impl<'a> Cx<'a> {
             TextFlow::Block(child) => {
                 child.part.is_none()
                     && (child.margin
-                        || child.table.is_some()
                         // The caption of a figure in this one.
                         || child.children.iter().any(|c| match c {
                             TextFlow::Block(c) => {
@@ -8840,6 +8869,10 @@ impl<'a> Cx<'a> {
                                 self.picture(object.span, object.location, image)
                             };
                             let placed = drawn || picture.is_some();
+                            // The cell's text stands clear of it.
+                            if drawn && self.in_cell && in_text.is_none() {
+                                self.away.push(object.location);
+                            }
                             if let Some(picture) = picture {
                                 let image = Some(Box::new(image.clone()));
                                 free.push(Free {
