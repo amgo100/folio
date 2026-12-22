@@ -958,7 +958,12 @@ impl<'a> Walker<'a> {
                             sets.push(class_set(&classes.join(" ")));
                             // A class a rule leaves out needs a style of its
                             // own (`piece:not(.stamp)`).
-                            sets.extend(piece.negated().flat_map(|n| n.classes.iter().cloned()));
+                            for out in piece.negated().filter(|n| !n.classes.is_empty()) {
+                                let out: Vec<&str> =
+                                    out.classes.iter().map(EcoString::as_str).collect();
+                                sets.push(class_set(&out.join(" ")));
+                                sets.push(class_set(&[&classes[..], &out[..]].concat().join(" ")));
+                            }
                             for class in piece.tested_classes() {
                                 if !named.contains(class) {
                                     named.push(class.clone());

@@ -373,7 +373,8 @@ fn what_a_negation_cannot_test() {
             "the child in `:has(..)` cannot have pseudo-classes, but for `:not(..)` without any",
             "`:left` tells pages apart by their side, so it matches only `page`; the rule is \
              ignored",
-            "`heading` has no field `levle`, so this test matches nothing",
+            "`heading` has no field `levle`, so `:not(..)` would leave nothing out; the rule is \
+             ignored",
             "unknown element `figrue`; the rule matches nothing",
         ]
     );

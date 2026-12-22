@@ -2996,7 +2996,16 @@ impl<'a> Compiler<'a> {
                 SimpleSelector::Id(id) => out.label = Some(id.label().into()),
                 SimpleSelector::Attr(attr) => {
                     let test = self.attr(values, attr)?;
-                    self.lint_attr_field(about(&out).as_ref(), &test.field, attr.field().span());
+                    let known = self.lint_attr_field(
+                        about(&out).as_ref(),
+                        &test.field,
+                        attr.field().span(),
+                        place.negated,
+                    );
+                    // As for an unknown element's name.
+                    if place.negated && !known {
+                        return None;
+                    }
                     out.attrs.push(test);
                 }
                 SimpleSelector::Pseudo(pseudo) => {
@@ -3492,12 +3501,20 @@ impl<'a> Compiler<'a> {
     /// compound does not have, so it matches nothing (SPEC §5.1, #591):
     /// neither a field of its schema, its body or a slot, nor a field every
     /// element takes. A compound without an element's name is not judged.
-    fn lint_attr_field(&self, name: Option<&NodeName>, field: &EcoString, span: Span) {
+    /// Whether the field is one it may have; in a `:not(..)` (`negated`),
+    /// the rule is left out otherwise.
+    fn lint_attr_field(
+        &self,
+        name: Option<&NodeName>,
+        field: &EcoString,
+        span: Span,
+        negated: bool,
+    ) -> bool {
         let Some(NodeName::Element(element)) = name else {
-            return;
+            return true;
         };
         let Some(schema) = crate::model::schema(self.db, self.values.project, element) else {
-            return;
+            return true;
         };
         let mut known: Vec<EcoString> = schema
             .fields
@@ -3529,11 +3546,18 @@ impl<'a> Compiler<'a> {
         if known.contains(field)
             || (element.namespace.is_none() && element.name.as_str() == "slide")
         {
-            return;
+            return true;
         }
         let mut diagnostic = Diagnostic::warning(
             span,
-            eco_format!("`{element}` has no field `{field}`, so this test matches nothing"),
+            if negated {
+                eco_format!(
+                    "`{element}` has no field `{field}`, so `:not(..)` would leave nothing out; \
+                     the rule is ignored"
+                )
+            } else {
+                eco_format!("`{element}` has no field `{field}`, so this test matches nothing")
+            },
         );
         if field.as_str() == "label" {
             diagnostic = diagnostic.with_hint("select an element by its label with `#name`");
@@ -3541,6 +3565,7 @@ impl<'a> Compiler<'a> {
             diagnostic = diagnostic.with_hint(eco_format!("did you mean `{close}`?"));
         }
         self.report(diagnostic);
+        false
     }
 
     fn attr(&self, values: &Values<'_>, attr: ast::AttrSelector<'_>) -> Option<AttrTest> {

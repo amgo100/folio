@@ -1224,6 +1224,12 @@ fn a_package_s_piece_of_several_classes_takes_their_rules() {
         fills("page footer piece:not(.stamp) { background: #eeeeee; }\n"),
         1
     );
+    // Beside more classes than have each combination of them styled.
+    let many: String = ["a", "b", "c", "d", "e", "f"]
+        .map(|c| format!("page footer piece.{c} {{ color: #333333; }}\n"))
+        .concat();
+    let rule = "page footer piece.num:not(.big) { background: #eeeeee; }\n";
+    assert_eq!(fills(&format!("{many}{rule}")), 0);
 }
 
 #[test]
