@@ -239,9 +239,12 @@ test("the panels draw their models, make their edits, and the source pane edits 
     assert.equal(s.text, s.core);
     assert.equal(s.pane, s.core);
 
-    // Completion from the core, accepted with Enter.
+    // Completion from the core, accepted with Enter, which CodeMirror takes
+    // as a line break until its list has been open for `interactionDelay`,
+    // 75 ms.
     await tab.keyboard.type(" #qu");
     await tab.locator("#source .cm-tooltip-autocomplete").waitFor();
+    await tab.waitForTimeout(150);
     await tab.keyboard.press("Enter");
     s = await settled();
     assert.ok(s.core.endsWith("Typed in the pane. #question"), s.core);
