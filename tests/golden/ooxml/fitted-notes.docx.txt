@@ -623,7 +623,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:ind w:left="0" w:right="5411"/>
+        <w:ind w:left="130" w:right="5541"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Conserved</w:t>
@@ -632,7 +632,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal7"/>
-        <w:ind w:left="1487" w:right="1486"/>
+        <w:ind w:left="1617" w:right="1616"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Elastic: kinetic energy conserved too</w:t>
@@ -641,7 +641,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal8"/>
-        <w:ind w:left="5601" w:right="0"/>
+        <w:ind w:left="5731" w:right="130"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Inelastic</w:t>
@@ -658,7 +658,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal10"/>
-        <w:ind w:left="1338" w:right="1338"/>
+        <w:ind w:left="1443" w:right="1443"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">An aside six tenths of the body wide, centred: its text breaks at that width.</w:t>
@@ -667,7 +667,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal11"/>
-        <w:ind w:left="3855" w:right="0"/>
+        <w:ind w:left="3960" w:right="105"/>
         <w:sectPr>
           <w:pgSz w:h="11906" w:w="8391"/>
           <w:pgMar w:bottom="850" w:footer="305" w:gutter="0" w:header="305" w:left="850" w:right="850" w:top="850"/>
@@ -769,6 +769,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
+        <w:ind w:left="130" w:right="1486"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Newton seconds</w:t>
@@ -777,6 +778,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal8"/>
+        <w:ind w:left="2410" w:right="130"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Vector</w:t>
@@ -793,6 +795,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal10"/>
+        <w:ind w:left="740" w:right="740"/>
         <w:sectPr>
           <w:type w:val="continuous"/>
           <w:pgSz w:h="11906" w:w="8391"/>
@@ -911,7 +914,15 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:left w:color="E8EEF7" w:space="8" w:sz="2" w:val="single"/>
+        <w:bottom w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:right w:color="E8EEF7" w:space="8" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
       <w:spacing w:after="0" w:before="100"/>
+      <w:ind w:left="165" w:right="165"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -970,7 +981,14 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+      </w:pBdr>
       <w:spacing w:before="160"/>
+      <w:ind w:left="130" w:right="130"/>
     </w:pPr>
     <w:rPr>
       <w:color w:val="000000"/>
@@ -982,6 +1000,13 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:ind w:left="130" w:right="130"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
@@ -994,6 +1019,13 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:ind w:left="130" w:right="130"/>
       <w:jc w:val="right"/>
     </w:pPr>
     <w:rPr>
@@ -1005,6 +1037,15 @@
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:ind w:left="130" w:right="130"/>
+    </w:pPr>
     <w:rPr>
       <w:color w:val="000000"/>
     </w:rPr>
@@ -1015,7 +1056,15 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:left w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:bottom w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:right w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
       <w:spacing w:after="120" w:before="120"/>
+      <w:ind w:left="105" w:right="105"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
@@ -1028,7 +1077,15 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:left w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:bottom w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:right w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
       <w:spacing w:after="120" w:before="120"/>
+      <w:ind w:left="105" w:right="105"/>
       <w:jc w:val="right"/>
     </w:pPr>
     <w:rPr>

@@ -726,7 +726,7 @@
                           </w:p>
                         </w:txbxContent>
                       </wps:txbx>
-                      <wps:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                      <wps:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" tIns="0" wrap="square">
                         <a:noAutofit/>
                       </wps:bodyPr>
                     </wps:wsp>
@@ -1354,7 +1354,7 @@
                           </w:p>
                         </w:txbxContent>
                       </wps:txbx>
-                      <wps:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                      <wps:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" tIns="0" wrap="square">
                         <a:noAutofit/>
                       </wps:bodyPr>
                     </wps:wsp>
