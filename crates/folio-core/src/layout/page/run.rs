@@ -501,7 +501,7 @@ impl<'a> Run<'a> {
         });
         // Over the lines of a space, on those (SPEC §6.3, #1679).
         let grid = match leaf.over {
-            Some((over, _)) if resume.is_none() => Some(over),
+            Some((Some(over), _)) if resume.is_none() => Some(over),
             _ => grid,
         };
         let laid = lay_container(

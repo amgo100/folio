@@ -259,9 +259,10 @@ pub(super) struct ContainerLeaf {
     pub height: Abs,
     /// Over the lines of a space (`display: overlay`, SPEC §6.3, #1679),
     /// those lines as a baseline grid from the top of its regions, which
-    /// its lines stand on, and how tall it is laid out in one region, which
-    /// the lines it takes of the space are counted by; `None` elsewhere.
-    pub over: Option<(BaselineGrid, Option<Abs>)>,
+    /// its lines stand on unless its `grid-snap` keeps them apart, and how
+    /// tall it is laid out in one region, which the lines it takes of the
+    /// space are counted by; `None` elsewhere.
+    pub over: Option<(Option<BaselineGrid>, Option<Abs>)>,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.

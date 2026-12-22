@@ -1393,3 +1393,41 @@ fn a_column_set_with_a_footnote_in_an_answer_keeps_the_papers_lines() {
     };
     assert_eq!(count(&paper), count(&key));
 }
+
+#[test]
+fn a_spanning_block_inside_a_section_of_a_set_counts_an_answer_at_the_sets_width() {
+    let text = format!(
+        "#section(class: \"two\")[#section[Question.\n\n#section(class: \"wide\")[#figure(class: \"answer\")[{}]]]\n\nAfter.]\n",
+        prose(30)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n.wide { column-span: all; }\n\
+                 figure.answer { rule-lines: 6; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| {
+        pages(&world_in_columns(
+            &format!("{ANSWER}{style}{variant}"),
+            &text,
+        ))
+    };
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_column_set_that_snaps_as_a_block_counts_as_tall_as_its_columns() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; grid-snap: block; }\n\
+                 figure.answer { rule-lines: 10; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| {
+        pages(&world_in_columns(
+            &format!("{ANSWER}{style}{variant}"),
+            &text,
+        ))
+    };
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
