@@ -1241,8 +1241,9 @@ pub fn page_backdrop_pieces(
         },
         host: host.as_ref(),
         call: None,
-        // A backdrop prints no fields.
+        // A backdrop prints no fields nor a deck's sections.
         doc: &[],
+        deck: None,
     }
     .page_backdrop_pieces(text, master)
 }
