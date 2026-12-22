@@ -97,13 +97,11 @@ pub(super) fn item_row(cx: &Cx<'_>, draft: &Draft) -> Option<(usize, ItemRow)> {
 /// before its end, in a block with a `width`: the formula's cell takes the
 /// difference.
 pub(super) fn fit_item(cx: &mut Cx<'_>, table: usize, indent: i32, right: i32) {
-    let (Some(row), Some(Some(draft))) = (
-        cx.tables.items.get_mut(&table),
-        cx.tables.drafts.get_mut(table),
-    ) else {
+    let (Some(row), Some(Some(draft))) =
+        (cx.tables.items.get(&table), cx.tables.drafts.get_mut(table))
+    else {
         return;
     };
-    (row.indent, row.right) = (indent, right);
     draft.indent = indent.max(0) as u32;
     let first = draft.columns[0] as i32;
     let rest = (row.column - indent - right - first).max(20) as u32;
@@ -970,10 +968,14 @@ pub(super) fn formula_item<'a>(
         return false;
     };
     // The gutter its marker hangs in, a level of Word's lists where that is
-    // the item's, or, in the line, the marker's width.
+    // a component's item's, or, in the line, the marker's width.
+    let level = match super::numbering::waits(cx) {
+        Some(item) if item.element.namespace.is_some() => cx.place.level(),
+        _ => 0,
+    };
     let gutter = match paragraph.hang {
         Some(hang) => twips(hang.gutter) as i32,
-        None => cx.place.level(),
+        None => level,
     };
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
@@ -1032,7 +1034,7 @@ pub(super) fn formula_item<'a>(
                 content: start..cx.drafts.len(),
             });
         };
-    let number = place.number_cell();
+    let number = super::numbering::Place::number_cell(level > 0);
     cell(cx, widths[0], Margins::default(), number, &|cx| {
         let from = cx.drafts.len();
         cx.text(lead);

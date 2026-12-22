@@ -4399,7 +4399,8 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
                 continue;
             };
             if let Some((table, row)) = super::tables::item_row(cx, draft) {
-                let indent = start + (row.indent - outer.0).max(0);
+                // Before the box by its gutter, where the item is around it.
+                let indent = (start + row.indent - outer.0).max(0);
                 let right = end + (row.right - outer.1).max(0);
                 super::tables::fit_item(cx, table, indent, right);
                 continue;

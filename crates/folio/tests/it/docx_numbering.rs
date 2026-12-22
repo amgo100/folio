@@ -611,6 +611,49 @@ fn a_formula_item_takes_the_width_around_it() {
     assert!(one.contains(r#"w:left="560""#), "{one}");
 }
 
+/// The innermost `width` around the row holds, and one of the formula's own
+/// leaves the number in the gutter before it.
+#[test]
+fn a_formula_item_stands_in_nested_and_its_own_widths() {
+    let row = |styles: &str, text: &str| {
+        let parts = compile(&world(&format!("{HUNG}{styles}"), text), "markscheme");
+        let row = rows(&parts.document)[0].to_owned();
+        let widths: i32 = (row.split("<w:gridCol ").skip(1))
+            .map(|c| value(c, "w:w"))
+            .sum();
+        let indent = row.split_once("<w:tblInd w:w=\"");
+        let indent = indent.map_or(0, |(_, i)| i.split('"').next().unwrap().parse().unwrap());
+        (indent, widths)
+    };
+    let nested = "#section(class: \"wide\")[\nAbove.\n\n#section(class: \"slim\")[\n\
+                  + $ s = u t $\n]\n]\n";
+    let widths = ".wide { width: 300pt; }\n.slim { width: 200pt; }\n";
+    assert_eq!(row(widths, nested), (0, 4000));
+    // The gutter of 18pt, then the formula's box.
+    let own = "math { width: 200pt; }\n";
+    assert_eq!(row(own, "+ $ s = u t $\n"), (0, 4360));
+}
+
+/// A list's own item in a component's stands where the list's text items
+/// do, its number in its line.
+#[test]
+fn a_formula_item_in_a_part_starts_with_its_list() {
+    let text = "#question(marks: 2)[Find it. #part(marks: 2)[Two.\n\n+ One.\n+ $ s = u t $\n]]\n";
+    let parts = compile(&world("", text), "exam");
+    let rows = rows(&parts.document);
+    let row = rows.iter().rfind(|r| r.contains("<m:oMathPara ")).unwrap();
+    let one = paragraph(&parts.document, ">One.<");
+    let hanging = match one.contains("w:hanging") {
+        true => value(one, "w:hanging"),
+        false => 0,
+    };
+    assert_eq!(
+        value(row, "<w:tblInd w:w"),
+        value(one, "w:left") - hanging,
+        "{one}"
+    );
+}
+
 /// On a baseline grid the row is whole grid lines tall, and it is kept with
 /// what follows where its list is.
 #[test]

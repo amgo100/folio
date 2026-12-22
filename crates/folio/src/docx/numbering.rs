@@ -251,11 +251,11 @@ impl Place {
     }
 
     /// The place of a paragraph in a cell that holds only the number of an
-    /// item in it, its gutter the cell's width: a level of Word's lists
-    /// where layout has none ([`Self::deeper`]).
-    pub(super) fn number_cell(&self) -> Self {
+    /// item, its gutter the cell's width: a `level` of Word's lists where
+    /// layout has none ([`Self::deeper`]).
+    pub(super) fn number_cell(level: bool) -> Self {
         let mut place = Self::default();
-        if self.levels > Abs::zero() {
+        if level {
             place.deeper();
         }
         place
@@ -469,6 +469,15 @@ pub(super) fn leave(cx: &mut Cx<'_>, block: &TextBlock) {
     cx.numbers
         .waiting
         .retain(|w| *w != (block.location, caption));
+}
+
+/// The element whose one marker the next paragraph takes: `None` where
+/// none waits, or several, which stay text together.
+pub(super) fn waits<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
+    match cx.numbers.waiting[..] {
+        [(location, false)] => own_block(cx, location),
+        _ => None,
+    }
 }
 
 /// Notes in the export report that the markers which layout sets beside a
