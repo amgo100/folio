@@ -1308,8 +1308,11 @@ impl Find<'_> {
                     }
                     inside = true;
                 }
-                // Inline content, floats and notes hold no slide.
-                let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide));
+                // Inline content, floats and notes hold no slide. Content
+                // for some variants holds blocks where it stands as a
+                // block (SPEC §6.2), and the slides among them (#1687).
+                let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide))
+                    || crate::model::is_block(element.kind);
                 if !above.is_empty() && !block {
                     return;
                 }

@@ -1236,7 +1236,7 @@ Animation is a sequence of discrete **steps** on a slide, declared in content; h
 
 ### 10.1 Slides and steps
 
-Slides come from `#slide` elements and nothing else (§11.3, D-1014-1), except the elements a component declares slides, which are slides in a deck build (§3.2, D-1314-1). `#slide[..]` holds the blocks of one slide, whatever they are; a `#slide` inside another is part of it. What stands outside the slides is on no slide: a heading there starts a deck section, and the other blocks are handout notes (§11.3). Each slide has steps 1 to *n*.
+Slides come from `#slide` elements and nothing else (§11.3, D-1014-1), except the elements a component declares slides, which are slides in a deck build (§3.2, D-1314-1). `#slide[..]` holds the blocks of one slide, whatever they are; a `#slide` inside another is part of it, and one inside content for some variants (`#in-variant`, `#except-variant`) or a step control that stands as a block is a slide as it would be outside it. What stands outside the slides is on no slide: a heading there starts a deck section, and the other blocks are handout notes (§11.3). The document's title is on no slide either, and a PowerPoint build of a document with no `#slide`, which is one slide of its blocks, leaves the title out too (#1687). Each slide has steps 1 to *n*.
 
 ```
 #slide[
