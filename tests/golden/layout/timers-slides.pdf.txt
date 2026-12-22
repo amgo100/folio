@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 960.00 × 540.00, 3 page(s)
+master 960.00 × 540.00, 4 page(s)
 page 1 960.00 × 540.00, 5 line(s)
   box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 70.20..434.88
     box (0.00, 33.60) 864.00 × 421.72 main.fol:1:2 baselines 36.60..401.28
@@ -93,3 +93,22 @@ page 3 960.00 × 540.00, 7 line(s)
                 shape (0.00, 34.62) M(0.30, -34.32) L(85.34, -34.32) L(85.34, -0.30) L(0.30, -0.30) Z stroke #000000ff 0.60 Butt Miter main.fol:27:4
                 box (29.48, 6.68) 26.67 × 21.26 main.fol:27:4 baselines 16.91..16.91
                   text (0.00, 16.91) NewCM10-Regular 15.00 w 26.67 4 glyph(s) "0:00"
+page 4 960.00 × 540.00, 4 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.72..222.08
+    box (0.00, 0.00) 864.00 × 226.43 main.fol:1:2 baselines 31.72..222.08
+      box (0.00, 0.00) 864.00 × 226.43 main.fol:30:2 baselines 31.72..222.08
+        box (0.00, 0.00) 864.00 × 226.43 main.fol:31:3 baselines 31.72..222.08
+          box (0.00, 0.00) 864.00 × 44.86 main.fol:31:3 baselines 31.72..31.72 keep penalty 10000
+            text (0.00, 31.72) NewCM10-Bold 28.00 w 170.66 11 glyph(s) "Bonus point"
+          box (0.00, 58.86) 52.06 × 95.27 main.fol:33:4 baselines 48.89..86.05
+            box (0.00, 0.00) 52.06 × 56.77 main.fol:33:4 baselines 48.89..48.89
+              box (0.00, 4.88) 44.02 × 44.02 main.fol:33:4
+                shape (0.00, 44.02) M(43.27, -22.01) C(43.27, -10.27)(33.75, -0.75)(22.01, -0.75) C(10.27, -0.75)(0.75, -10.27)(0.75, -22.01) C(0.75, -33.75)(10.27, -43.27)(22.01, -43.27) C(33.75, -43.27)(43.27, -33.75)(43.27, -22.01) Z stroke #1f5fa8ff 1.50 Butt Miter main.fol:33:4
+                box (18.26, 11.38) 7.50 × 21.26 main.fol:33:4 baselines 16.91..16.91
+                  text (0.00, 16.91) NewCM10-Regular 15.00 w 7.50 1 glyph(s) "0"
+            box (0.00, 64.27) 52.06 × 31.00 main.fol:33:4 baselines 21.78..21.78
+              box (0.00, 0.00) 52.06 × 31.00 main.fol:33:11 baselines 21.78..21.78
+                text (0.00, 21.78) NewCM10-Regular 15.00 w 52.06 6 glyph(s) "Team C"
+          box (0.00, 161.63) 864.00 × 31.17 main.fol:35:4
+          box (0.00, 200.30) 864.00 × 26.13 main.fol:37:3 baselines 21.78..21.78
+            text (0.00, 21.78) NewCM10-Regular 15.00 w 86.71 13 glyph(s) "Next: energy."

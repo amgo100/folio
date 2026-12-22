@@ -3,9 +3,10 @@ version = 1
 [[component]]
 name = "@school/theme"
 version = "1.0.0"
-hash = "sha256:cf41524241fb04cad6328339fdeb9715965aede02192f0a34597135e9925e25f"
+hash = "sha256:5eb81c9eb286ba48ce35296dda54da651414cf9362c96883b82035eb485ccd87"
 
 [bindings.elements]
+"hint" = "@school/theme"
 "score" = "@school/theme"
 "score-drawing" = "@school/theme"
 "score-team" = "@school/theme"

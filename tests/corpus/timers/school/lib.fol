@@ -112,6 +112,9 @@
 
 #let score-alt(it, now) = "A score, out of " + str(it.target)
 
+// What appears beside a score that is won.
+#element hint() { kind: block }
+
 // A traffic light that goes round as long as its slide is shown.
 #element traffic-light() { kind: block }
 
