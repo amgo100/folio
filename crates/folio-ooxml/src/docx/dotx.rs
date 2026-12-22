@@ -503,8 +503,15 @@ fn read_run_property(run: &mut RunFormat, name: &str, start: &BytesStart<'_>) {
         "caps" => run.caps = Some(on(start)),
         "sz" => run.size = attr(start, "val").and_then(|v| v.parse().ok()),
         "color" => {
+            // Automatic is black, and not the colour of the style's base.
             run.color = attr(start, "val")
-                .and_then(|v| rgb(&v))
+                .and_then(|v| {
+                    if v == "auto" {
+                        Some(Rgb(0, 0, 0))
+                    } else {
+                        rgb(&v)
+                    }
+                })
                 .map(super::styles::Color::Rgb);
         }
         _ => {}
@@ -851,7 +858,8 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
                 name,
                 ..style.clone()
             };
-            // The two of a linked pair have one look: the template's.
+            // The two of a linked pair have one look: the template's, whole,
+            // so that the document's own base adds nothing to it.
             if style.kind == StyleKind::Character
                 && let Some(look) = style
                     .link
@@ -860,6 +868,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
                     .and_then(|id| own_look(sheet, id))
             {
                 style.run = look;
+                style.based_on = None;
             }
             defined.push(style);
         }

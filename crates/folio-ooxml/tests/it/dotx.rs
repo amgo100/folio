@@ -511,6 +511,8 @@ fn with_linked(template: Vec<u8>) -> Vec<(String, String)> {
     let mut linked = ParagraphStyle::character("Heading1Char", "Heading 1 Char");
     linked.link = Some("Heading1".into());
     linked.run.size = Some(99);
+    linked.based_on = Some("Emphatic".into());
+    let emphatic = ParagraphStyle::character("Emphatic", "Emphatic");
     let mut after = Run::new(". ", ProvenanceId(2));
     after.format.style = Some("Heading1Char".into());
     let mut line = Paragraph::new(BuiltinStyle::Normal);
@@ -520,7 +522,7 @@ fn with_linked(template: Vec<u8>) -> Vec<(String, String)> {
             folio_ooxml::docx::Block::Paragraph(text("Heading1", "Inertia", 1)),
             folio_ooxml::docx::Block::Paragraph(line),
         ],
-        styles: vec![heading, linked],
+        styles: vec![heading, emphatic, linked],
         template: Some(DocxTemplate::new(Arc::new(dotx))),
         ..Docx::default()
     };
@@ -567,11 +569,25 @@ fn a_linked_style_follows_the_template_s_paragraph_style() {
         style(styles, "Heading1Char").contains("<w:sz w:val=\"32\"/>"),
         "{styles}"
     );
+    // And in all of it: based on none of the document's styles.
+    assert!(
+        style(styles, "Heading1Char").contains("<w:basedOn w:val=\"DefaultParagraphFont\"/>")
+            && !style(styles, "Heading1Char").contains("Emphatic"),
+        "{styles}"
+    );
     let document = part(&written, "word/document.xml");
     assert!(
         document.contains("<w:rStyle w:val=\"Heading1Char\"/>"),
         "{document}"
     );
+
+    // An automatic colour is one, and not the base style's.
+    let auto = own.replacen("</w:rPr>", "<w:color w:val=\"auto\"/></w:rPr>", 1);
+    assert_ne!(auto, own);
+    let auto = format!("{before}w:styleId=\"Kop1\"{auto}</w:style>{rest}");
+    let written = with_linked(with_entry(&school(), entry, auto.as_bytes()));
+    let linked = style(part(&written, entry), "Heading1Char");
+    assert!(linked.contains("<w:color w:val=\"000000\"/>"), "{linked}");
 
     // With a link to a style it lacks: the one written stands for it.
     let link = "<w:link w:val=\"Kop1Teken\"/>";
