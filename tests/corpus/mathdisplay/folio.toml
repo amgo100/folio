@@ -1,0 +1,13 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/mathdisplay.fsty"]
+
+# Inline formulas in display style (SPEC §8.2, #1333): by the property
+# `math-display` on a class, by `\displaystyle` in LaTeX, and beside
+# formulas in text style, in paragraphs and a list, with lines as tall as
+# their formulas and a formula that breaks across lines.
+[variants.notes]
+targets = ["pdf"]

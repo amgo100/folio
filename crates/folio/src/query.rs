@@ -960,7 +960,7 @@ impl Walk<'_> {
     }
 
     fn write_text(&self, content: &Content, out: &mut String) {
-        for node in content.nodes() {
+        for node in eval::read_nodes(content.nodes()) {
             match node {
                 eval::Node::Text { text, .. } => out.push_str(text),
                 eval::Node::Space(_) | eval::Node::Linebreak(_) | eval::Node::Parbreak(_) => {
