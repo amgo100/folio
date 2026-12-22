@@ -2493,22 +2493,29 @@ impl Measured<'_> {
             .filter_map(|o| self.extents.get(o)?.first())
             .map(|(_, f)| (x(f.x), x(f.x + f.width)))
             .collect();
-        let left = boxes.iter().map(|(left, _)| *left).min()?;
-        // The first column's right edge and the next's, which no indent
-        // moves, tell how wide a column is.
-        let (first, _) = boxes.iter().min_by_key(|(left, _)| *left)?;
-        let own = boxes.iter().filter(|(l, _)| l == first).map(|(_, r)| *r);
-        let right = own.max()?;
-        let in_first = boxes.iter().filter(|(l, _)| *l < right).map(|(_, r)| *r);
-        let right = in_first.max().unwrap_or(right);
-        let next = boxes.iter().filter(|(l, _)| *l >= right).map(|(_, r)| *r);
-        let width = next
-            .min()
-            .map_or(right - left, |next| next - right - columns.space)
-            .max(right - left);
+        let near = |a: i64, b: i64| (a - b).abs() <= TEXT_SLACK;
+        let first = *boxes.iter().min_by_key(|(l, r)| (*l, -*r))?;
+        let next = boxes.iter().filter(|(l, _)| *l >= first.1);
+        let next = next.min_by_key(|(l, r)| (*l, -*r));
+        let widest = *boxes.iter().max_by_key(|(l, r)| (r - l, -*l))?;
+        let (left, width) = match next {
+            // Boxes alike in both columns, such as a list's items: they are
+            // as far apart as the columns are, and end where those do.
+            Some(next) if near(next.0 - first.0, next.1 - first.1) => {
+                let width = next.0 - first.0 - columns.space;
+                (first.1 - width, width)
+            }
+            // Else the widest is as wide as its column.
+            _ => {
+                let width = widest.1 - widest.0;
+                let step = (width + columns.space).max(1);
+                // To the nearest column, past any indent.
+                let at = (widest.0 - first.0 + step / 2) / step;
+                (widest.0 - at * step, width)
+            }
+        };
         let count = i64::from(columns.count.max(1));
-        let set = width * count + columns.space * (count - 1);
-        Some((right - width, set))
+        Some((left, width * count + columns.space * (count - 1)))
     }
 
     /// Where the text of a block starts on a page whose box of it is
@@ -7861,20 +7868,25 @@ struct FirstLine {
 
 /// How many lines a fragment's own text has: a run is on the line of
 /// another within half the size of the larger, as a raised or lowered one
-/// is.
+/// is, and a line may hold only an image or a formula.
 fn line_count(fragment: &Fragment) -> usize {
     let mut runs: Vec<(f64, f64)> = fragment
         .items
         .iter()
         .filter_map(|(at, item)| match item {
             FragmentItem::Text(run) => Some((at.y.to_pt(), run.size.to_pt())),
+            // Images stand on the baseline, and formulas have one.
+            FragmentItem::Image(image) => Some(((at.y + image.size.height).to_pt(), 0.0)),
+            FragmentItem::Group(group) => Some(((at.y + group.first_baseline).to_pt(), 0.0)),
             _ => None,
         })
         .collect();
     // The largest first, whose baselines are their lines'.
     runs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    let largest = runs.first().map_or(0.0, |(_, size)| *size);
     let mut lines: Vec<(f64, f64)> = Vec::new();
     for (y, size) in runs {
+        let size = if size > 0.0 { size } else { largest };
         if !lines.iter().any(|(line, s)| (line - y).abs() < 0.5 * s) {
             lines.push((y, size));
         }

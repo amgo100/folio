@@ -437,3 +437,52 @@ fn a_tall_icon_in_a_line_does_not_change_how_many_lines_a_slide_counts() {
     let (plain, tall) = (spacing(""), spacing("icon { height: 2.5em; }\n"));
     assert!((plain - tall).abs() <= 1, "{plain} {tall}");
 }
+
+#[test]
+fn a_column_set_on_a_slide_spans_its_columns_whatever_they_hold() {
+    // Where the first column holds prose and the second a list, and where
+    // the first is padded on the right, the text spans the same columns.
+    let frame = |content: &str| -> (String, String) {
+        let parts = office(
+            &format!(
+                "#element notes() {{\n  kind: block\n  body: blocks\n}}\n\n\
+                 #slide[\n#notes(class: \"two\")[\n{content}]\n]\n"
+            ),
+            ".two { columns: 2; column-gap: 24pt; }\n.in { padding: 0pt 20pt; }\n",
+            "deck",
+            Target::Pptx,
+        );
+        let slide = text_of(&parts, "ppt/slides/slide1.xml");
+        let content = &slide[slide.find("name=\"Content\"").unwrap()..];
+        let number = |attribute: &str| {
+            let start = content.find(attribute).unwrap() + attribute.len();
+            content[start..].split('"').next().unwrap().to_owned()
+        };
+        (number("<a:off x=\""), number("<a:ext cx=\""))
+    };
+    let icon = "#icon(\"clock.svg\")";
+    let prose = frame(&format!("{icon} One.\n\n{icon} Two.\n"));
+    let mixed = frame(&format!(
+        "{icon} Prose.\n\n- {icon} One\n- {icon} Two\n- {icon} Three\n"
+    ));
+    let padded = frame(&format!(
+        "#notes(class: \"in\")[\n{icon} One.\n]\n\n{icon} Two.\n"
+    ));
+    assert_eq!(prose, mixed);
+    assert_eq!(prose, padded);
+}
+
+#[test]
+fn a_line_of_an_icon_alone_counts_as_a_line() {
+    let parts = office(
+        "#slide[\nOne line \\\n#icon(\"clock.svg\") \\\nand a third.\n]\n",
+        "",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    let spacing = slide.split("<a:lnSpc><a:spcPts val=\"").nth(1).unwrap();
+    let spacing: i64 = spacing[..spacing.find('"').unwrap()].parse().unwrap();
+    // Not twice the pitch of its 10pt text.
+    assert!((1_300..2_400).contains(&spacing), "{spacing}");
+}
