@@ -1278,7 +1278,12 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
         let id = new(!plain);
         *count = Count {
             instance: Some(id),
-            from: if plain { 0 } else { level },
+            // A list that stands in for another had no paragraph at the
+            // levels above: the first there says its value.
+            from: match plain && count.begins.is_empty() {
+                true => 0,
+                false => level,
+            },
             starts: match plain {
                 true => HashMap::new(),
                 false => (0..=level)
@@ -1440,9 +1445,18 @@ mod tests {
         for values in items {
             counts.place(&mut instances, &heading(values), false, |_| 1);
         }
-        let last = instances.last().unwrap();
-        assert_eq!(last.list, 1);
-        assert_eq!(last.starts, [(0, 2), (1, 5), (2, 1)]);
+        assert!(instances.iter().all(|i| i.list == 1));
+        let starts: Vec<_> = instances.into_iter().map(|i| i.starts).collect();
+        assert_eq!(
+            starts,
+            [
+                vec![],
+                vec![(0, 2), (1, 4)],
+                vec![(0, 2), (1, 4), (2, 1)],
+                vec![(0, 2), (1, 5)],
+                vec![(0, 2), (1, 5), (2, 1)],
+            ]
+        );
     }
 
     #[test]
