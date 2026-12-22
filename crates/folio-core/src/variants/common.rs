@@ -35,7 +35,7 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
 use crate::model::document;
-use crate::pipeline::{select, selected_root};
+use crate::pipeline::{counted_root, select};
 use crate::resolve::{Target, count_common};
 use crate::style::cascade;
 use crate::style::{NodeName, PropId, Properties, StyledNode};
@@ -100,10 +100,10 @@ pub fn common_tree(db: &dyn Db, build: Build<'_>) -> Option<CommonTree> {
             build.version(db).clone(),
         );
         let each = common_build(db, own);
-        let root = selected_root(db, each)?;
+        let root = counted_root(db, each)?;
         let selected = select(db, each).as_ref()?;
         props.get_or_insert(&selected.styled.properties);
-        trees.push((root, &selected.styled.root));
+        trees.push((root, selected.counted_node()));
     }
     let props = props?;
     // Each variant's document before Select, in document order: it holds
