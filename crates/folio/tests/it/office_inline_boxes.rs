@@ -291,7 +291,7 @@ fn text_top(fragment: &folio::Fragment, y: f64) -> Option<f64> {
 }
 
 #[test]
-fn an_inline_formula_keeps_its_line_where_layout_starts_it() {
+fn a_line_with_an_inline_formula_stands_on_layouts_baseline() {
     let text = "#slide[\nA formula $x^2$ and #pill[Higher] here.\n]\n";
     let slide = parts(&world("pptx", text), Target::Pptx, "ppt/slides/slide1.xml");
     let content = &slide[slide.find("name=\"Content\"").unwrap()..];
@@ -300,11 +300,15 @@ fn an_inline_formula_keeps_its_line_where_layout_starts_it() {
     let pages = folio::pages(&world("pdf", text), Target::Pdf, Some(&name))
         .unwrap()
         .unwrap();
-    // Below half the leading, 0.65em, which PowerPoint's own spacing leaves
-    // out above a line.
-    let laid = text_top(&pages.pages[0].fragment, 0.0).unwrap() + 0.65 * 11.0 / 2.0;
-    let top = numbers(content, "<a:off ", "y=\"")[0] / 12_700.0 + 3.6;
-    assert!((laid - top).abs() < 0.1, "{top} for {laid}: {slide}");
+    // Its baseline in layout: below half the leading, 0.65em, and the
+    // font's ascent, 1.036em beside a descent of 0.335em.
+    let (ascent, descent) = (1.036, 0.335);
+    let line = text_top(&pages.pages[0].fragment, 0.0).unwrap() + 0.65 * 11.0 / 2.0;
+    let laid = line + ascent * 11.0;
+    // PowerPoint's own spacing is 1.2em, which the two share.
+    let drop = 1.2 * 11.0 * ascent / (ascent + descent);
+    let set = numbers(content, "<a:off ", "y=\"")[0] / 12_700.0 + 3.6 + drop;
+    assert!((laid - set).abs() < 0.1, "{set} for {laid}: {slide}");
 }
 
 #[test]
