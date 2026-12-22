@@ -76,15 +76,15 @@ impl Function {
 
     /// Evaluate the function with the given input.
     pub fn eval(&self, input: Values) -> Option<Values> {
-        // Folio: each evaluation is charged for by what it computes, as a
-        // file can have a long one done for every pixel.
+        // Folio: each evaluation is counted by the steps it takes, as a file
+        // can have a long one done for every pixel.
         let cost = match self.0.as_ref() {
             FunctionType::Type0(t0) => t0.cost(),
             FunctionType::Type2(t2) => t2.cost(),
-            FunctionType::Type3(_) => 16,
+            FunctionType::Type3(_) => 0,
             FunctionType::Type4(t4) => t4.cost(),
         };
-        if !self.1.charge(cost) {
+        if !self.1.step(1 + cost) {
             return None;
         }
 

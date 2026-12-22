@@ -30,7 +30,7 @@ impl Type2 {
 
     /// What an evaluation costs (Folio).
     pub(super) fn cost(&self) -> u64 {
-        self.c0.len() as u64 * 4
+        self.c0.len() as u64
     }
 
     /// Evaluate the function with the given input.

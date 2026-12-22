@@ -74,7 +74,8 @@ are trusted:
 - `src/data.rs`: an object stream is kept with its offsets, read once.
 - `src/object/dict.rs`, `src/object/array.rs`: dictionaries and arrays are
   charged for each time they are read; `Dict::charge` and `Dict::limits`,
-  with which `hayro-interpret` counts what it builds and computes.
+  with which `hayro-interpret` counts what it builds, and the steps
+  functions take (`Limits::step`).
 - `src/page.rs`: page trees nest at most `MAX_NESTING` deep, each node and
   page is charged for, and a page's content streams, joined, are no longer
   than one may be.

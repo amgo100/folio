@@ -110,7 +110,9 @@ impl Type0 {
     /// What an evaluation costs: a step for every corner of a cell of the
     /// grid (Folio).
     pub(super) fn cost(&self) -> u64 {
-        (64 + self.range.len() as u64 * 4).saturating_mul(1 << self.sizes.len())
+        let inputs = self.sizes.len() as u64;
+        let step = 1 + inputs / 4 + self.range.len() as u64 / 8;
+        step.saturating_mul(1 << inputs)
     }
 
     /// Evaluate a type 0 function with the given input.

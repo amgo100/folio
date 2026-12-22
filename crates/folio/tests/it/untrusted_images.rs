@@ -642,7 +642,14 @@ fn streams_that_fail_count() {
         "runs.pdf",
     );
     wears(form("", &vec![b' '; 5 << 20]), "plain.pdf");
-    // Four bytes from each `z`.
+    // Four bytes from each `z`, then a byte that is not one of the filter's.
+    let mut z = vec![b'z'; 50 << 20];
+    z.push(b'{');
+    let z = deflate(&z, z.len());
+    wears(
+        form("/Filter [/FlateDecode /ASCII85Decode]", &z),
+        "broken.pdf",
+    );
     let z = deflate(&[b'z'; 1 << 20], 100 << 20);
     bursts(form("/Filter [/FlateDecode /ASCII85Decode]", &z), "z.pdf");
 }
@@ -662,32 +669,56 @@ fn long_functions() {
     wears(pdf(page, b"/S sh", &functions), "long.pdf");
 }
 
-/// A colour of 20 inks takes a million steps to work out from samples, for
-/// each pixel of an image.
+/// Colours that functions give, from samples or by a program: 32 inks take four billion steps for each pixel of an image, and ordinary
+/// images in four are drawn.
 #[test]
-fn sampled_functions_of_many_inputs() {
+fn colours_that_functions_give() {
     let page = "/Resources << /XObject << /X 5 0 R >> >>";
-    let names: String = (0..20).map(|i| format!("/Ink{i} ")).collect();
-    let function = stream(
-        &format!(
-            "/FunctionType 0 /BitsPerSample 8 /Range [0 1] /Domain [{}] /Size [{}] {FLATE}",
-            "0 1 ".repeat(20),
-            "2 ".repeat(20)
-        ),
-        &deflate(&[0; 1 << 20], 1 << 20),
-    );
-    let figure = |side: usize| {
+    let figure = |inks: usize, side: usize, function: Vec<u8>| {
+        let names: String = (0..inks).map(|i| format!("/Ink{i} ")).collect();
         let image = stream(
             &format!(
                 "/Type /XObject /Subtype /Image /Width {side} /Height {side} \
-                 /ColorSpace [/DeviceN [{names}] /DeviceGray 6 0 R] /BitsPerComponent 8 {FLATE}"
+                 /ColorSpace [/DeviceN [{names}] /DeviceCMYK 6 0 R] /BitsPerComponent 8 {FLATE}"
             ),
-            &deflate(&[128; 1 << 10], side * side * 20),
+            &deflate(&[128; 1 << 10], side * side * inks),
         );
-        pdf(page, b"/X Do", &[image, function.clone()])
+        pdf(page, b"/X Do", &[image, function])
     };
-    read(figure(1), "small.pdf");
-    wears(figure(1000), "large.pdf");
+    let head = |inks: usize| {
+        format!(
+            "/BitsPerSample 8 /Range [0 1 0 1 0 1 0 1] /Domain [{}] /Size [{}]",
+            "0 1 ".repeat(inks),
+            "2 ".repeat(inks)
+        )
+    };
+    let samples = |inks: usize| {
+        let dict = format!("/FunctionType 0 {} {FLATE}", head(inks));
+        stream(&dict, &deflate(&[0; 64], 64))
+    };
+    let program = format!("{{{}}}", "dup pop ".repeat(128));
+    let program = stream(&format!("/FunctionType 4 {}", head(4)), program.as_bytes());
+    read(figure(4, 1500, samples(4)), "sampled.pdf");
+    read(figure(4, 1500, program), "program.pdf");
+    wears(figure(32, 1, samples(32)), "inks.pdf");
+}
+
+/// A large object read for every operator, also as something it is not, and
+/// a large root that every trailer of a file without a table names.
+#[test]
+fn objects_read_over_and_over() {
+    let page = "/Resources << /ExtGState << /G 5 0 R >> >>";
+    let content = "/G gs ".repeat(500_000);
+    let space = " ".repeat(10 << 20);
+    for (name, object) in [
+        ("dict.pdf", format!("<<{space}>>")),
+        ("array.pdf", format!("[{space}]")),
+    ] {
+        wears(pdf(page, content.as_bytes(), &[object.into_bytes()]), name);
+    }
+    let trailers = "<</Root 1 0 R>>\n".repeat(200_000);
+    let file = format!("%PDF-1.7\n1 0 obj\n<<{space}>>\nendobj\n{trailers}");
+    cannot_be_read(&error(file.into_bytes(), "roots.pdf"), "PDF");
 }
 
 /// Meshes of many colour components, and of rows of no vertices, which had

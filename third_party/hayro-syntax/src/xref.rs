@@ -204,6 +204,11 @@ fn fallback_xref_map_inner<'a>(
     let mut trailer_dict = None;
 
     for dict in trailer_dicts {
+        // Any number of them can name one root.
+        if limits.reached().is_some() {
+            break;
+        }
+
         if let Some(root_id) = dict.get_raw::<Dict<'_>>(ROOT) {
             let check = |dict: &Dict<'_>| -> bool { dict.contains_key(PAGES) };
 
@@ -211,9 +216,10 @@ fn fallback_xref_map_inner<'a>(
                 MaybeRef::Ref(r) => match xref_map.get(&r.into()) {
                     Some(EntryType::Normal(offset)) => {
                         let mut reader = Reader::new(&data.as_ref()[*offset..]);
+                        let root = reader.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx);
+                        limits.charge(reader.offset() as u64);
 
-                        if let Some(obj) =
-                            reader.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx)
+                        if let Some(obj) = root
                             && {
                                 let obj = obj.get();
                                 check(&obj)
@@ -578,6 +584,11 @@ impl XRef {
             return None;
         };
 
+        // Folio: a file past a limit is refused, so nothing more is read.
+        if repr.limits.reached().is_some() {
+            return None;
+        }
+
         let locked = repr.map.try_get().unwrap();
 
         let mut r = Reader::new(repr.data.get().as_ref());
@@ -605,7 +616,8 @@ impl XRef {
                 } else {
                     // There is a valid object at the offset, it's just not of the type the caller
                     // expected, which is fine.
-                    if r.skip::<IndirectObject<Object<'_>>>(false).is_some() {
+                    if let Some(skipped) = r.skip::<IndirectObject<Object<'_>>>(false) {
+                        repr.limits.charge(skipped.len() as u64);
                         return None;
                     }
                 };

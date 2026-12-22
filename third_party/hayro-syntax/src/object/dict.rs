@@ -219,6 +219,11 @@ fn read_inner<'a>(
     start_tag: Option<&[u8]>,
     end_tag: &[u8],
 ) -> Option<Dict<'a>> {
+    // Folio: a file past a limit is refused, so nothing more is read.
+    if !ctx.in_content_stream() && ctx.xref().limits().reached().is_some() {
+        return None;
+    }
+
     // TODO: Figure out how to
     // 1) Make dictionaries easily cloneable without wrapping in Arc.
     // 2) Maybe have an efficient per-document allocator pool for hashmaps

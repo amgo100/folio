@@ -70,8 +70,8 @@ too (#376, #382):
   long chain of references no longer overflows the stack; every function
   read is charged to the file's limit (`Dict::charge` of `hayro-syntax`),
   with the numbers it keeps (also `src/function/type2.rs`), as functions
-  can name each other many times over, and so is every evaluation, by what
-  it computes: a sampled function's takes a step for each corner of a cell
+  can name each other many times over, and every evaluation counts the
+  steps it takes (`Limits::step`), up to 2^31 for a file: a sampled function's takes a step for each corner of a cell
   of its grid, two to the power of its inputs.
 - `src/function/type4.rs`: the procedures of a calculator function nest at
   most `MAX_NESTING` deep, and its program is charged for.

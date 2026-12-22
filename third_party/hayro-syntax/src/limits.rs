@@ -16,6 +16,11 @@ pub const MAX_STREAM_BYTES: u64 = crate::MAX_IMAGE_BYTES;
 /// each stream counted as often as it is read.
 pub const MAX_READ_BYTES: u64 = 2 << 30;
 
+/// The most steps that evaluating a file's functions may take, a step being
+/// some ten nanoseconds: enough for an image of 8,192 × 8,192 pixels in four
+/// inks, whose color each pixel takes from a table of samples.
+pub(crate) const MAX_STEPS: u64 = 1 << 31;
+
 /// The most objects a file may have: the limit of PDF 1.7, annex C.
 pub(crate) const MAX_OBJECTS: usize = 8_388_607;
 
@@ -24,7 +29,8 @@ pub(crate) const MAX_OBJECTS: usize = 8_388_607;
 pub enum Limit {
     /// The streams take more than [`MAX_STREAM_BYTES`] decompressed.
     Stream,
-    /// Reading the file takes more than [`MAX_READ_BYTES`].
+    /// Reading the file takes more than [`MAX_READ_BYTES`], or its functions
+    /// too many steps.
     Read,
 }
 
@@ -66,6 +72,8 @@ impl Room {
 struct Meter {
     /// What was decompressed and built, counted every time.
     read: u64,
+    /// The steps that functions took.
+    steps: u64,
     /// The bytes of the streams in `seen`.
     streams: u64,
     seen: HashMap<ObjectIdentifier, ()>,
@@ -137,6 +145,27 @@ impl Limits {
         meter.read = meter.read.saturating_add(bytes);
         if meter.read > MAX_READ_BYTES {
             meter.reached.get_or_insert(Limit::Read);
+            return false;
+        }
+        true
+    }
+
+    /// Counts `steps` of evaluating functions; `false` when that is more than
+    /// the file may take.
+    pub fn step(&self, steps: u64) -> bool {
+        let Some(meter) = &self.0 else {
+            return true;
+        };
+        let mut meter = meter.get();
+        if meter.lifted {
+            return true;
+        }
+        if meter.reached.is_some() {
+            return false;
+        }
+        meter.steps = meter.steps.saturating_add(steps);
+        if meter.steps > MAX_STEPS {
+            meter.reached = Some(Limit::Read);
             return false;
         }
         true

@@ -93,10 +93,7 @@ impl Filter {
             Self::AsciiHexDecode => ascii_hex::decode(data)
                 .map(FilterResult::from_data)
                 .ok_or(DecodeFailure::StreamDecode),
-            Self::Ascii85Decode => ascii_85::decode(data, room.max)
-                .ok_or(DecodeFailure::StreamDecode)
-                .and_then(|data| room.fit(data))
-                .map(FilterResult::from_data),
+            Self::Ascii85Decode => ascii_85::decode(data, room).map(FilterResult::from_data),
             Self::RunLengthDecode => run_length::decode(data, room).map(FilterResult::from_data),
             Self::LzwDecode => {
                 lzw_flate::lzw::decode(data, params, room).map(FilterResult::from_data)
