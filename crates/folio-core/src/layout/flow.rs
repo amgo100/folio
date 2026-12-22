@@ -2317,7 +2317,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
 /// space it lies over, each band ending on one (SPEC §6.3, #1679), rather
 /// than standing among them as a block.
 fn on_lines(snap: GridSnap) -> bool {
-    matches!(snap, GridSnap::Auto | GridSnap::Lines | GridSnap::Rows)
+    !matches!(snap, GridSnap::None | GridSnap::Block)
 }
 
 /// The blank leaves of answer space that may break across pages (SPEC
@@ -3967,10 +3967,14 @@ impl Builder<'_> {
         }
         let end = builder.boundary(None);
         // Over the lines of a space, the band draws them, behind its cells;
-        // a space inside a cell draws its own.
+        // a ruled space inside a cell draws its own.
         if builder.over.is_some() {
             for item in &mut builder.items {
-                if !item.stack.iter().any(|(b, _)| b.overlay) {
+                if !item
+                    .stack
+                    .iter()
+                    .any(|(b, _)| b.overlay && b.lines().is_some())
+                {
                     item.over = None;
                 }
             }
