@@ -915,13 +915,13 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:top w:color="E8EEF7" w:space="8" w:sz="2" w:val="single"/>
         <w:left w:color="E8EEF7" w:space="8" w:sz="2" w:val="single"/>
-        <w:bottom w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
+        <w:bottom w:color="E8EEF7" w:space="2" w:sz="2" w:val="single"/>
         <w:right w:color="E8EEF7" w:space="8" w:sz="2" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
-      <w:spacing w:after="0" w:before="100"/>
+      <w:spacing w:after="0" w:before="100" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="165" w:right="165"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -936,13 +936,13 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="1F5FA8" w:space="3" w:sz="2" w:val="single"/>
+        <w:top w:color="1F5FA8" w:space="6" w:sz="2" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="8" w:sz="2" w:val="single"/>
-        <w:bottom w:color="1F5FA8" w:space="3" w:sz="2" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="0" w:sz="2" w:val="single"/>
         <w:right w:color="1F5FA8" w:space="8" w:sz="2" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="1F5FA8" w:val="clear"/>
-      <w:spacing w:after="0"/>
+      <w:spacing w:after="0" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="165" w:right="165"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -982,12 +982,12 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:top w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
-        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
         <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
       </w:pBdr>
-      <w:spacing w:before="160"/>
+      <w:spacing w:before="160" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="130" w:right="130"/>
     </w:pPr>
     <w:rPr>
@@ -1010,11 +1010,12 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:top w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
-        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
         <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
       </w:pBdr>
+      <w:spacing w:line="354" w:lineRule="auto"/>
       <w:ind w:left="130" w:right="130"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -1029,11 +1030,12 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:top w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
-        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
         <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
       </w:pBdr>
+      <w:spacing w:line="354" w:lineRule="auto"/>
       <w:ind w:left="130" w:right="131"/>
     </w:pPr>
     <w:rPr>
@@ -1047,13 +1049,13 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="E8EEF7" w:space="10" w:sz="2" w:val="single"/>
+        <w:top w:color="E8EEF7" w:space="13" w:sz="2" w:val="single"/>
         <w:left w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
-        <w:bottom w:color="E8EEF7" w:space="8" w:sz="2" w:val="single"/>
+        <w:bottom w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
         <w:right w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
-      <w:spacing w:after="120" w:before="120"/>
+      <w:spacing w:after="120" w:before="120" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="105" w:right="105"/>
       <w:jc w:val="center"/>
     </w:pPr>
@@ -1068,13 +1070,13 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="E8EEF7" w:space="10" w:sz="2" w:val="single"/>
+        <w:top w:color="E8EEF7" w:space="13" w:sz="2" w:val="single"/>
         <w:left w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
-        <w:bottom w:color="E8EEF7" w:space="8" w:sz="2" w:val="single"/>
+        <w:bottom w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
         <w:right w:color="E8EEF7" w:space="5" w:sz="2" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
-      <w:spacing w:after="120" w:before="120"/>
+      <w:spacing w:after="95" w:before="120" w:line="354" w:lineRule="auto"/>
       <w:ind w:left="105" w:right="106"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -1098,11 +1100,12 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:top w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
-        <w:bottom w:color="1F5FA8" w:space="3" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
         <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
       </w:pBdr>
+      <w:spacing w:line="354" w:lineRule="auto"/>
       <w:ind w:left="130" w:right="130"/>
       <w:jc w:val="center"/>
     </w:pPr>

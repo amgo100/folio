@@ -972,7 +972,7 @@ fn furniture(
     }
     let run = styles::run_format(props, style, &cx.refs);
     let mut paragraph = styles::paragraph_format(props, style);
-    paragraph.line_at_least = Some(styles::line_height(props, style, cx.faces));
+    paragraph.line = Some(styles::line_height(props, style, cx.faces).at_least());
     let shown = match has_items {
         true => Value::Array(
             item_values

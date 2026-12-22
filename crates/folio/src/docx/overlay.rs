@@ -16,7 +16,7 @@ use folio_component::{Abs, ExportClass, Location, Mapping, Value};
 use folio_core::layout::{BreakBefore, GridSnap, Line, SpaceHeight};
 use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow, TextMath};
-use folio_ooxml::docx::{Border, Inline, ParagraphBorders, ParagraphFormat, Run};
+use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Run};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
@@ -380,7 +380,7 @@ impl<'a> Cx<'a> {
             _ => false,
         };
         match items.iter().any(tall) {
-            true => format.line_at_least = Some(line),
+            true => format.line = Some(LineHeight::AtLeast(line)),
             false => format.line_exact = Some(line),
         }
         format.border_bottom = over.rule;
