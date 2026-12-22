@@ -3,6 +3,8 @@
 // A short class test whose paper is scanned and marked on screen: each
 // question, part and answer space has a region in the marking file.
 
+= Mechanics
+
 #question[
   A ball is thrown vertically upwards at 12 m/s.
 
