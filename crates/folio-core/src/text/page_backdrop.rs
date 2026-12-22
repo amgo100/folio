@@ -1,4 +1,4 @@
-//! The frame of a page master in the text stage (SPEC §7.1, D-1637-1): its
+//! The backdrop of a page master in the text stage (SPEC §7.1, D-1637-1): its
 //! primitives with their looks resolved, and its labels set in fonts.
 
 use std::sync::Arc;
@@ -12,27 +12,27 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Element};
 use crate::locate::Origin;
 use crate::pipeline::{resolution, step_styled};
-use crate::style::{ComputedStyle, PageFrame, Turn};
+use crate::style::{ComputedStyle, PageBackdrop, Turn};
 
-/// A page master's frame in a build.
+/// A page master's backdrop in a build.
 #[salsa::interned(debug)]
-pub(crate) struct FrameKey<'db> {
+pub(crate) struct PageBackdropKey<'db> {
     #[returns(copy)]
     build: Build<'db>,
     #[returns(ref)]
-    frame: Arc<PageFrame>,
+    backdrop: Arc<PageBackdrop>,
 }
 
-/// The frame of a page master (SPEC §7.1) as layout places it.
+/// The backdrop of a page master (SPEC §7.1) as layout places it.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub struct TextFrame {
+pub struct TextPageBackdrop {
     /// Its primitives, in the order they are written.
-    pub items: EcoVec<TextFrameItem>,
+    pub items: EcoVec<TextPageBackdropItem>,
 }
 
-/// A primitive of a page master's frame.
+/// A primitive of a page master's backdrop.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub struct TextFrameItem {
+pub struct TextPageBackdropItem {
     /// The primitive, its geometry on the page or its body.
     pub item: BackdropItem,
     /// Whether its coordinates are of the body rather than the page.
@@ -40,12 +40,12 @@ pub struct TextFrameItem {
     /// The name its bounding box is reserved under (`region:`).
     pub region: Option<EcoString>,
     /// Its text, for a label.
-    pub label: Option<TextFrameLabel>,
+    pub label: Option<TextPageBackdropLabel>,
 }
 
-/// A label of a page master's frame.
+/// A label of a page master's backdrop.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub struct TextFrameLabel {
+pub struct TextPageBackdropLabel {
     /// Its text.
     pub text: EcoString,
     /// How it is turned.
@@ -57,10 +57,13 @@ pub struct TextFrameLabel {
     pub set: Option<Text>,
 }
 
-/// The frame of a page master with the looks of its primitives and the
+/// The backdrop of a page master with the looks of its primitives and the
 /// text of its labels. `None` when the document could not be styled.
 #[salsa::tracked(returns(ref))]
-pub(crate) fn text_frame<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Option<TextFrame> {
+pub(crate) fn text_page_backdrop<'db>(
+    db: &'db dyn Db,
+    key: PageBackdropKey<'db>,
+) -> Option<TextPageBackdrop> {
     let build = key.build(db);
     let styled = step_styled(db, build)?;
     let resolution = resolution(db, build)?;
@@ -73,7 +76,7 @@ pub(crate) fn text_frame<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Option<Tex
         std::collections::HashMap::new(),
     );
     let mut items = EcoVec::new();
-    for drawn in &key.frame(db).items {
+    for drawn in &key.backdrop(db).items {
         let element = QualifiedName::unqualified(drawn.name.clone());
         let primitive = Element {
             name: element.clone(),
@@ -90,7 +93,7 @@ pub(crate) fn text_frame<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Option<Tex
                 db,
                 Diagnostic::warning(
                     drawn.span,
-                    "this primitive of a page's frame reaches far outside the page, and is \
+                    "this primitive of a page's backdrop reaches far outside the page, and is \
                      left out where it would make the drawing more than 14400pt across",
                 )
                 .with_hint("keep its coordinates on the page, between 0% and 100%"),
@@ -108,14 +111,14 @@ pub(crate) fn text_frame<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Option<Tex
             if let Some(set) = &set {
                 crate::fonts::check_label(db, build, &styled.properties, set, drawn.span);
             }
-            TextFrameLabel {
+            TextPageBackdropLabel {
                 text: text.clone(),
                 turn: *turn,
                 style: drawn.style.clone(),
                 set,
             }
         });
-        items.push(TextFrameItem {
+        items.push(TextPageBackdropItem {
             item: BackdropItem {
                 geometry: drawn.geometry.clone(),
                 look,
@@ -129,5 +132,5 @@ pub(crate) fn text_frame<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Option<Tex
             label,
         });
     }
-    Some(TextFrame { items })
+    Some(TextPageBackdrop { items })
 }

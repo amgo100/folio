@@ -3,7 +3,7 @@ doc { presentation: deck; }
 section.cover, section.questions { display: none; }
 slide-master "Physics" {
   slide-size: 16:9;
-  frame:
+  backdrop:
     shape(rect((0%, 100% - 3mm), (100%, 100%)), class: "top")
     group(
       shape(rect((8mm, 6mm), (38mm, 12mm), radius: 3mm), class: "mode"),
@@ -15,8 +15,8 @@ slide-master "Physics" {
 }
 slide-layout "Title and Content" { title: area(6%, 8%, 86%, 14%); body: area(6%, 25%, 86%, 60%); }
 
-page frame { font: "Source Sans 3"; font-size: 11pt; }
-page frame shape.top { stroke: none; fill: $copper; }
-page frame shape.mode { stroke: none; fill: $ink; }
-page frame label.mode { color: #ffffff; }
-page frame label.side { color: $copper; font-size: 9pt; }
+page backdrop { font: "Source Sans 3"; font-size: 11pt; }
+page backdrop shape.top { stroke: none; fill: $copper; }
+page backdrop shape.mode { stroke: none; fill: $ink; }
+page backdrop label.mode { color: #ffffff; }
+page backdrop label.side { color: $copper; font-size: 9pt; }

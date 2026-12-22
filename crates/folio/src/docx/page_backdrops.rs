@@ -1,8 +1,8 @@
-//! Page frames in Word (SPEC §7.1, §11.2, D-1637-4): the graphics a page
+//! Page backdrops in Word (SPEC §7.1, §11.2, D-1637-4): the graphics a page
 //! master draws on each of its pages, as shapes anchored in the headers of
 //! its section, behind the text and placed from the page's corner, so that
 //! Word repeats them on every page of the section. The first page and even
-//! pages have a header of their own where their frame differs.
+//! pages have a header of their own where their backdrop differs.
 
 use folio_core::layout::PageMaster;
 use folio_core::style::MasterStyle;
@@ -14,19 +14,20 @@ use folio_ooxml::docx::{Inline, Paragraph, ParagraphFormat};
 
 use super::Cx;
 
-/// The frame of a master on its pages as drawings anchored in a header,
+/// The backdrop of a master on its pages as drawings anchored in a header,
 /// back to front; `mirrored` on the left-hand pages of a two-sided
 /// document.
 pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> Vec<Anchored> {
-    let Some(frame) = &style.frame else {
+    let Some(backdrop) = &style.backdrop else {
         return Vec::new();
     };
     let master = PageMaster::of(&style.page, cx.props);
     let master = if mirrored { master.mirrored() } else { master };
     let (db, build) = (cx.db, cx.build);
-    let pieces = crate::office_frames::pieces(db, build, frame, &master, &mut |span, location| {
-        cx.id(span, location)
-    });
+    let pieces =
+        crate::office_backdrops::pieces(db, build, backdrop, &master, &mut |span, location| {
+            cx.id(span, location)
+        });
     let emu = |length: folio_component::Abs| {
         (length.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64
     };
@@ -77,20 +78,20 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
     out
 }
 
-/// Lists a frame, or a part of it, that the document leaves out.
+/// Lists a backdrop, or a part of it, that the document leaves out.
 pub(super) fn omit(cx: &mut Cx<'_>, style: &MasterStyle) {
     let element = match &style.name {
         Some(name) => format!("page.{name}"),
         None => "page".to_owned(),
     };
     cx.omitted.push(folio_ooxml::docx::Omitted {
-        property: "frame".to_owned(),
+        property: "backdrop".to_owned(),
         element,
         at: None,
     });
 }
 
-/// Anchors a frame in a header: in its first paragraph, or in an empty one
+/// Anchors a backdrop in a header: in its first paragraph, or in an empty one
 /// a point high where the header prints nothing.
 pub(super) fn into_header(header: &mut Vec<Paragraph>, anchors: Vec<Anchored>) {
     if anchors.is_empty() {

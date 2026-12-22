@@ -1267,7 +1267,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .unwrap_or_default();
     // The footer's text, in the theme's body font, and the master's
     // slide-number prompt, which the deck's fonts take too (#1075).
-    // The graphics of the masters' frames (SPEC §7.1, D-1637-4), and the
+    // The graphics of the masters' backdrops (SPEC §7.1, D-1637-4), and the
     // faces their labels need.
     let deck_master = sheet.deck_master(
         styled
@@ -1278,13 +1278,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let masters: Vec<Option<usize>> = std::iter::once(deck_master)
         .chain(others.iter().map(|(name, _)| sheet.named(name)))
         .collect();
-    let frames = frames::frames(&mut cx, sheet, &masters, &layouts, scale, on_template);
-    let mut frame_text = Vec::new();
-    for shape in frames
+    let backdrops = backdrops::backdrops(&mut cx, sheet, &masters, &layouts, scale, on_template);
+    let mut backdrop_text = Vec::new();
+    for shape in backdrops
         .iter()
         .flat_map(|f| f.master.iter().chain(f.layouts.iter().flatten()))
     {
-        crate::docx::embed::labels(&shape.drawing.items, &mut frame_text);
+        crate::docx::embed::labels(&shape.drawing.items, &mut backdrop_text);
     }
     let footer_text = notes_font.as_deref().and_then(|family| {
         let text = footer_text(&footer)?;
@@ -1319,7 +1319,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 db,
                 build,
                 &slides,
-                cx.stepped.iter().chain(&footer_text).chain(&frame_text),
+                cx.stepped.iter().chain(&footer_text).chain(&backdrop_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
@@ -1330,7 +1330,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             direct: std::mem::take(&mut cx.direct),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
-            frames,
+            backdrops,
         },
         provenance: cx.provenance,
         groups,
@@ -6517,9 +6517,9 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
+mod backdrops;
 pub(crate) mod coverage;
 mod flipbook;
-mod frames;
 mod motion;
 mod native;
 

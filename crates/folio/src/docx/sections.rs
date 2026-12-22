@@ -439,8 +439,8 @@ pub(super) struct Made {
     /// footers' default, first and even kinds.
     furniture: Vec<[Option<usize>; 6]>,
     /// For each section, the drawings its headers' default, first and even
-    /// kinds hold: its master's frame ([`super::frames`]).
-    frames: Vec<[Vec<Anchored>; 3]>,
+    /// kinds hold: its master's backdrop ([`super::backdrops`]).
+    backdrops: Vec<[Vec<Anchored>; 3]>,
     /// The first furniture draft: the body's drafts are those before it.
     first_draft: usize,
     /// The running marks' fields.
@@ -518,13 +518,13 @@ pub(super) fn make(
             );
             differs(&right.header, &left.header)
                 || differs(&right.footer, &left.footer)
-                || right.frame != left.frame
+                || right.backdrop != left.backdrop
         });
 
     let first_draft = cx.drafts.len();
     let mut pending = Vec::new();
     let mut furnished = Vec::with_capacity(plans.len());
-    let mut frames = Vec::with_capacity(plans.len());
+    let mut backdrops = Vec::with_capacity(plans.len());
     // The masters whose pages have been checked, so that what is left out
     // of each is reported once.
     let mut checked: Vec<Option<EcoString>> = Vec::new();
@@ -539,7 +539,7 @@ pub(super) fn make(
         let title_page = index == 0
             && (differs(&first.header, &right.header)
                 || differs(&first.footer, &right.footer)
-                || first.frame != right.frame);
+                || first.backdrop != right.backdrop);
         let label = |prefix: &str| match name {
             Some(name) => format!("page.{name}{prefix}"),
             None => format!("page{prefix}"),
@@ -588,7 +588,7 @@ pub(super) fn make(
             }
         }
         furnished.push(drafts);
-        // A frame is placed on Folio's page and written in a header of the
+        // A backdrop is placed on Folio's page and written in a header of the
         // document's own: a template that gives the page another size or
         // margins, or the section its headers, leaves it out.
         let kept = template.is_none_or(|template| {
@@ -597,20 +597,20 @@ pub(super) fn make(
             page == section.page
                 && (drafts[..3].iter().any(Option::is_some) || !template.lends_headers())
         });
-        let mut frame = |on: bool, style: &MasterStyle, mirrored| {
-            if !on || style.frame.is_none() {
+        let mut backdrop = |on: bool, style: &MasterStyle, mirrored| {
+            if !on || style.backdrop.is_none() {
                 return Vec::new();
             }
             if !kept {
-                super::frames::omit(cx, style);
+                super::page_backdrops::omit(cx, style);
                 return Vec::new();
             }
-            super::frames::anchors(cx, style, mirrored)
+            super::page_backdrops::anchors(cx, style, mirrored)
         };
-        frames.push([
-            frame(true, right, false),
-            frame(title_page, first, false),
-            frame(even_and_odd, left, mirrored),
+        backdrops.push([
+            backdrop(true, right, false),
+            backdrop(title_page, first, false),
+            backdrop(even_and_odd, left, mirrored),
         ]);
         section.from = plan.from;
         sections.push(section);
@@ -633,8 +633,8 @@ pub(super) fn make(
         omit(cx, "content", "page.blank");
     }
     // A blank page Word adds is one of the section before it.
-    if (multiple || breaks) && blank.frame != default.frame {
-        super::frames::omit(cx, blank);
+    if (multiple || breaks) && blank.backdrop != default.backdrop {
+        super::page_backdrops::omit(cx, blank);
     }
     if multiple || breaks {
         let (default, left) = (
@@ -661,7 +661,7 @@ pub(super) fn make(
     Made {
         sections,
         furniture: furnished,
-        frames,
+        backdrops,
         first_draft,
         pending,
         mirrored,
@@ -798,8 +798,8 @@ pub(super) fn finish(
     made.sections
         .into_iter()
         .zip(made.furniture)
-        .zip(made.frames)
-        .map(|((mut section, drafts), frames)| {
+        .zip(made.backdrops)
+        .map(|((mut section, drafts), backdrops)| {
             section.from = match blocks.get(section.from) {
                 Some(&block) if section.from < made.first_draft => block,
                 // After the body's last draft: at its end.
@@ -810,10 +810,10 @@ pub(super) fn finish(
                 set.first = paragraphs(drafts[at + 1]);
                 set.even = paragraphs(drafts[at + 2]);
             }
-            let [default, first, even] = frames;
-            super::frames::into_header(&mut section.headers.default, default);
-            super::frames::into_header(&mut section.headers.first, first);
-            super::frames::into_header(&mut section.headers.even, even);
+            let [default, first, even] = backdrops;
+            super::page_backdrops::into_header(&mut section.headers.default, default);
+            super::page_backdrops::into_header(&mut section.headers.first, first);
+            super::page_backdrops::into_header(&mut section.headers.even, even);
             section
         })
         .collect()

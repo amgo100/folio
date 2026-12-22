@@ -43,8 +43,8 @@
 //! type = "int"
 //! function = "count-words"
 //!
-//! [frames.scan-frame]          # see `package_frames`
-//! function = "scan-frame"
+//! [backdrops.margin-marks]          # see `package_backdrops`
+//! function = "margin-marks"
 //!
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
@@ -123,9 +123,9 @@ pub struct PackageManifest {
     /// `[computed.<element>.<field>]`: the fields it computes for its
     /// elements' instances (SPEC §3.2, #1562).
     pub computed: Vec<super::PackageComputed>,
-    /// `[frames.<name>]`: the functions page masters call in `frame`
+    /// `[backdrops.<name>]`: the functions page masters call in `backdrop`
     /// (D-1637-3).
-    pub frames: Vec<super::PackageFrame>,
+    pub backdrops: Vec<super::PackageBackdrop>,
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
@@ -213,7 +213,7 @@ impl PackageManifest {
                 "insert",
                 "templates",
                 "computed",
-                "frames",
+                "backdrops",
                 "furniture",
                 "mappings",
                 "studio",
@@ -283,10 +283,10 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
             .map(|table| super::package_computed::read_computed(&mut cx, &table))
             .unwrap_or_default();
-        let frames = root
-            .get("frames")
-            .and_then(|v| v.table(&mut cx, "`[frames]`".into()))
-            .map(|table| super::package_frames::read_frames(&mut cx, &table))
+        let backdrops = root
+            .get("backdrops")
+            .and_then(|v| v.table(&mut cx, "`[backdrops]`".into()))
+            .map(|table| super::package_backdrops::read_backdrops(&mut cx, &table))
             .unwrap_or_default();
         let furniture = root
             .get("furniture")
@@ -315,7 +315,7 @@ impl PackageManifest {
             manifest.insert = insert;
             manifest.templates = templates;
             manifest.computed = computed;
-            manifest.frames = frames;
+            manifest.backdrops = backdrops;
             manifest.furniture = furniture;
             manifest.mappings = mappings;
             manifest.studio = studio;
@@ -395,7 +395,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         insert: Vec::new(),
         templates: Vec::new(),
         computed: Vec::new(),
-        frames: Vec::new(),
+        backdrops: Vec::new(),
         furniture: Vec::new(),
         mappings: Vec::new(),
         studio: folio_component::StudioContributions::new(),

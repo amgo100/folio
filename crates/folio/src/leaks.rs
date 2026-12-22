@@ -322,7 +322,7 @@ fn check_deck(
             }
         }
     }
-    // What the slide masters' frames say (SPEC §7.1), which the
+    // What the slide masters' backdrops say (SPEC §7.1), which the
     // stylesheets give, as they give a page's headers.
     let unhidden = |id: folio_ooxml::provenance::ProvenanceId| {
         made.provenance
@@ -333,8 +333,12 @@ fn check_deck(
                     && !hidden.common.contains(&source_ref(*at))
             })
     };
-    for frames in &made.deck.frames {
-        for shape in frames.master.iter().chain(frames.layouts.iter().flatten()) {
+    for backdrops in &made.deck.backdrops {
+        for shape in backdrops
+            .master
+            .iter()
+            .chain(backdrops.layouts.iter().flatten())
+        {
             shown_drawing(&shape.drawing, &unhidden, false, found);
         }
     }

@@ -62,7 +62,7 @@ pub mod loader;
 pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
-mod office_frames;
+mod office_backdrops;
 mod office_shapes;
 pub mod outline;
 mod pipeline;
@@ -1704,13 +1704,13 @@ pub fn text_versioned(
     })
 }
 
-/// The faces, as indices into [`fonts`]' faces, that a build's page frames
+/// The faces, as indices into [`fonts`]' faces, that a build's page backdrops
 /// set their labels in (SPEC §7.1), which [`text_versioned`] does not hold.
 ///
 /// # Errors
 ///
 /// As [`text_versioned`].
-pub fn frame_faces(
+pub fn page_backdrop_faces(
     world: &World,
     target: Target,
     variant: Option<&Name>,
@@ -1725,7 +1725,7 @@ pub fn frame_faces(
             variant.cloned(),
             version.cloned(),
         );
-        folio_core::fonts::frame_faces(db, build)
+        folio_core::fonts::page_backdrop_faces(db, build)
     })
 }
 
