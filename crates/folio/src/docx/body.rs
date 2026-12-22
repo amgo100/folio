@@ -562,7 +562,7 @@ impl<'a> Cx<'a> {
             });
             return;
         }
-        if boxed.overlay && lost.is_some() {
+        if boxed.overlay && (lost.is_some() || boxed.min_height > Abs::zero()) {
             self.answer(block);
         }
         if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {
@@ -577,7 +577,7 @@ impl<'a> Cx<'a> {
         // No taller than the page, as layout sets it, or, where it may
         // break, in slices of `rule-spacing` as layout divides it, of which
         // there are a thousand at most.
-        let breakable = space > Abs::zero()
+        let breakable = (space > Abs::zero() || boxed.overlay)
             && matches!(
                 block.style.value(props, props.builtin("space-breakable")),
                 Some(Value::Bool(true))

@@ -1416,6 +1416,25 @@ impl Flow {
             )
         };
         let wanted = key(self, item);
+        // The empty lines below what lies over a space (§6.3) are as many
+        // as it leaves, which may differ: as many are left in both.
+        let below = |flow: &Flow, i: usize| {
+            let block = flow.items[i].stack.last();
+            let blank = matches!(&flow.items[i].leaf, Leaf::Box(o) if o.display.is_none());
+            blank && block.is_some_and(|(b, _)| b.overlay)
+        };
+        if below(self, item) {
+            let left = |flow: &Flow, from: usize| -> Vec<usize> {
+                let blanks = from..flow.items.len();
+                blanks
+                    .filter(|&i| below(flow, i) && key(flow, i) == wanted)
+                    .collect()
+            };
+            let (here, there) = (left(self, item).len(), left(other, 0));
+            if let Some(&first) = there.get(there.len().saturating_sub(here)) {
+                return first;
+            }
+        }
         let nth = (0..item).filter(|&i| key(self, i) == wanted).count();
         let mut last = None;
         for (n, i) in (0..other.items.len())
@@ -2703,6 +2722,20 @@ struct Opened<'a> {
     style: ComputedStyle,
 }
 
+/// What a space that may break, without ruled lines, has besides the
+/// content over it (`display: overlay`, SPEC §6.3).
+struct Rest {
+    /// How tall the space is.
+    full: Abs,
+    /// How tall its content is; `None` where it stands on the lines of the
+    /// space, so that its height is known once it is set.
+    content: Option<Abs>,
+    /// How tall the slices of what it leaves empty are.
+    spacing: Abs,
+    /// The room a page has for it.
+    room: Abs,
+}
+
 /// A block with a `min-height` (SPEC §6.3): the leaves it holds, and how
 /// deep it is in their stacks.
 #[derive(Clone)]
@@ -3442,6 +3475,7 @@ impl Builder<'_> {
         // written, and over the lines of the space where it has any.
         let floats = self.floats;
         self.floats &= !boxed.overlay;
+        let outside = self.over.as_ref().map(|over| over.height);
         let around = Overlay::of(&boxed).map(|over| {
             if let (Some(top), Some(outer)) = (inside, &mut self.over) {
                 outer.height = top;
@@ -3546,7 +3580,11 @@ impl Builder<'_> {
             self.end_beside();
         }
         if let Some(rest) = &rest {
-            self.blanks(block, &boxed, rest);
+            let content = rest.content.or_else(|| self.reached());
+            let left = rest.full - content.unwrap_or_default();
+            if left.to_pt() > 1e-6 {
+                self.blanks(block, &boxed, &slices(left, rest.spacing, rest.room));
+            }
         }
         if let Some(outer) = around {
             if let Some(rules) = &boxed.rules {
@@ -3555,6 +3593,10 @@ impl Builder<'_> {
             let inner = std::mem::replace(&mut self.over, outer);
             if let (Some(outer), Some(inner)) = (&mut self.over, inner) {
                 outer.take(&inner);
+                // With nothing set in it, the block has yet to open.
+                if self.items.len() == before {
+                    outer.height = outside.unwrap_or_default();
+                }
             }
         } else if let Some(rules) = &boxed.rules {
             self.rules(block, &boxed, rules);
@@ -3623,7 +3665,13 @@ impl Builder<'_> {
                 }
             }
         }
-        self.align(before);
+        let above = self.align(before);
+        if min_height > Abs::zero()
+            && let Some(fill) = self.fills.last_mut()
+        {
+            // It is no part of what the block's content fills.
+            fill.min += above;
+        }
         self.stack.pop();
         self.sized -= usize::from(sized);
         self.clears.pop();
@@ -3649,11 +3697,14 @@ impl Builder<'_> {
     /// which ends now and whose leaves are the items from `first` on, over
     /// the lines of a space (SPEC §6.3): above its first leaf, as on a
     /// page's grid. A block whose lines are on the grid, and one that only
-    /// holds others, has nothing to place.
-    fn align(&mut self, first: usize) {
-        let Some(end) = self.reached() else { return };
+    /// holds others, has nothing to place. Returns how much it placed.
+    fn align(&mut self, first: usize) -> Abs {
+        let none = Abs::zero();
+        let Some(end) = self.reached() else {
+            return none;
+        };
         let (Some(over), Some((block, _))) = (&mut self.over, self.stack.last()) else {
-            return;
+            return none;
         };
         let depth = self.stack.len();
         let leaves = &mut self.items[first..];
@@ -3664,12 +3715,12 @@ impl Builder<'_> {
                 item.stack.len() == depth
                     && !matches!(&item.leaf, Leaf::Paragraph(p) if p.on_grid.is_some())
             });
-        if leaves.is_empty() || !whole || end <= Abs::zero() {
-            return;
+        if leaves.is_empty() || !whole || end <= none {
+            return none;
         }
         let above = over.above(block, end + block.inset().bottom);
-        if above <= Abs::zero() {
-            return;
+        if above <= none {
+            return none;
         }
         leaves[0].before.parts.push(Part::Lead(above));
         if !nested {
@@ -3680,6 +3731,7 @@ impl Builder<'_> {
             }
         }
         over.shift(leaves.len(), above, !nested);
+        above
     }
 
     /// The bands of grid `block`, laid out as `layout` (SPEC §7.4): each
@@ -4665,7 +4717,7 @@ impl Builder<'_> {
     /// the space alone would be, and as whole. With it, the slices of a
     /// space that may break, without ruled lines, that its content leaves
     /// empty below it.
-    fn overlaid(&self, block: &TextBlock, boxed: Arc<BlockBox>) -> (Arc<BlockBox>, Option<Blanks>) {
+    fn overlaid(&self, block: &TextBlock, boxed: Arc<BlockBox>) -> (Arc<BlockBox>, Option<Rest>) {
         if !boxed.overlay {
             return (boxed, None);
         }
@@ -4685,12 +4737,16 @@ impl Builder<'_> {
                 // Over the lines of an outer space, its content is set on
                 // those, and the block grows below it as a whole.
                 if breakable && self.over.is_none() {
-                    let left = full - self.content_height(block, &sized);
-                    if left.to_pt() > 1e-6 {
-                        let spacing =
-                            length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
-                        rest = Some(slices(left, spacing, self.room(Some(&sized))));
-                    }
+                    rest = Some(Rest {
+                        full,
+                        // On lines of its own, as tall as they turn out.
+                        content: match sized.lines() {
+                            Some(_) => None,
+                            None => Some(self.content_height(block, &sized)),
+                        },
+                        spacing: length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0)),
+                        room: self.room(Some(&sized)),
+                    });
                     sized.min_height = Abs::zero();
                 } else {
                     sized.min_height = full;

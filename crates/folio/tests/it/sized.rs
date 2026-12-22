@@ -1142,3 +1142,85 @@ fn box_top(page: &Page) -> Abs {
     let tops = page_shapes(page).into_iter().map(|(p, _)| p.y.to_pt());
     Abs::pt(tops.fold(f64::INFINITY, f64::min))
 }
+
+#[test]
+fn a_breakable_space_of_graph_paper_is_as_tall_as_the_papers() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"space\")[{}]\n\nAfter.\n",
+        prose(40)
+    );
+    let of = |display: &str| {
+        let style = format!(
+            "figure.space {{ background-grid: 10mm; space-height: 60mm; \
+             space-breakable: true; display: {display}; }}\n"
+        );
+        pages(&world(&style, &text))
+    };
+    assert_same_end(&of("space"), &of("overlay"));
+}
+
+#[test]
+fn what_is_above_a_sized_block_in_an_answer_is_no_part_of_its_height() {
+    let text = "#figure(class: \"answer\")[First.\n\n#figure(class: \"box\")[$ 1 / 2 $]\n\n\
+                Third.]\n\nAfter.\n";
+    for align in ["below", "above", "centre"] {
+        let style = format!(
+            "figure.answer {{ rule-lines: 6; }}\n\
+             figure.box {{ min-height: 18mm; grid-snap: block; grid-snap-align: {align}; }}\n\
+             math {{ grid-snap: block; grid-snap-align: {align}; }}\n"
+        );
+        let (paper, key) = paper_and_key(&style, text);
+        assert_same_end(&paper, &key);
+        let rules = page_shapes(&paper.pages[0]);
+        let lines = page_baselines(&key.pages[0]);
+        let third = lines[lines.len() - 2];
+        let on = rules
+            .iter()
+            .any(|(p, _)| (2.0..5.5).contains(&(p.y - third).to_pt()));
+        assert!(on, "{align} {third:?} {rules:?}");
+    }
+}
+
+#[test]
+fn an_empty_space_in_an_answer_leaves_the_text_after_it_on_the_rules() {
+    let text = "#figure(class: \"answer\")[First.\n\n#figure(class: \"inner\")[]\n\n\
+                Last.]\n\nAfter.\n";
+    let style = "figure.answer { rule-lines: 6; }\n\
+                 figure.inner { display: overlay; background-grid: 5mm; padding: 4pt; \
+                 space-height: 20mm; }\n";
+    let (paper, key) = paper_and_key(style, text);
+    assert_same_end(&paper, &key);
+    let of = |p: &Pages| page_baselines(&p.pages[0]);
+    let lines = of(&key);
+    let gap = (lines[1] - lines[0]).to_pt() / Abs::mm(10.0).to_pt();
+    assert!((gap - gap.round()).abs() < 0.01, "{lines:?}");
+}
+
+#[test]
+fn an_answer_with_an_unsnapped_one_in_it_snaps_to_the_page_as_the_paper_does() {
+    let text = "Question.\n\n#figure(class: \"answer\")[First.\n\n\
+                #figure(class: \"inner\")[Second.]\n\nThird.]\n\nAfter.\n";
+    let style = "page { baseline-grid: 14pt; }\n\
+                 figure.answer { rule-lines: 6; grid-snap-align: above; }\n\
+                 figure.inner { display: overlay; space-height: 5mm; grid-snap: none; }\n";
+    let (paper, key) = paper_and_key(style, text);
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn an_answer_that_breaks_onto_a_wider_page_has_the_papers_lines() {
+    let text = format!(
+        "{}\n\n#figure(class: \"answer\")[{}]\n\nAfter.\n",
+        prose(100),
+        prose(10)
+    );
+    let style = "page:left { margin-inner: 5mm; margin-outer: 5mm; }\n\
+                 page:right { margin-inner: 30mm; margin-outer: 30mm; }\n\
+                 figure.answer { rule-lines: 14; rule-breakable: true; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert!(page_shapes(&paper.pages[0]).len() > 3);
+    let count =
+        |p: &Pages| -> Vec<usize> { p.pages.iter().map(|p| page_shapes(p).len()).collect() };
+    assert_eq!(count(&paper), count(&key));
+}

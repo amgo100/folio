@@ -504,3 +504,43 @@ fn an_answer_space_in_a_float_keeps_nothing_with_it() {
         assert!(!before.contains("<w:keepNext/>"), "{display} {before}");
     }
 }
+
+#[test]
+fn an_empty_answer_sized_by_its_least_height_breaks_as_its_space_does() {
+    let of = |breakable: bool| {
+        let world = world(
+            &format!(
+                "figure.answer {{ display: overlay; min-height: 400mm; \
+                 space-breakable: {breakable}; }}"
+            ),
+            "Find it.\n\n#figure(class: \"answer\")[]\n",
+        );
+        let (document, _) = compile(&world);
+        let find = paragraph_with(&document, "Find it.").contains("<w:keepNext/>");
+        assert!(find, "{document}");
+        let paragraphs = paragraphs(&document);
+        let heights = exact_empty(&paragraphs).into_iter().map(|p| {
+            let (_, line) = p.split_once("w:line=\"").unwrap();
+            line.split('"').next().unwrap().parse::<u32>().unwrap()
+        });
+        heights.sum::<u32>()
+    };
+    // 400mm in twips.
+    assert!(of(true).abs_diff(22677) < 30, "{}", of(true));
+    assert!(of(false) < 17000);
+}
+
+#[test]
+fn text_of_an_answer_in_a_float_does_not_snap_to_the_page_in_word() {
+    let of = |display: &str| {
+        let world = world(
+            &format!(
+                "page {{ baseline-grid: 23pt; }}\nfigure.out {{ placement: auto; }}\n\
+                 figure.answer {{ display: {display}; space-height: 20mm; }}"
+            ),
+            "Before.\n\n#figure(class: \"out\")[#figure(class: \"answer\")[Text.]]\n\nAfter.\n",
+        );
+        paragraph_with(&compile(&world).0, "Text.").contains("w:line=\"460\"")
+    };
+    assert_eq!((of("block"), of("overlay")), (false, false));
+}

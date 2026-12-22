@@ -443,7 +443,12 @@ pub(super) fn float_kind(
             Some(folio_component::Value::Keyword(k)) if k.as_str() == "overlay"
         )
     };
-    if overlaid(block) || cx.enclosing.iter().any(|b| overlaid(b)) {
+    // Where `block` encloses what is written, those around it alone.
+    let mut around = cx
+        .enclosing
+        .iter()
+        .take_while(|b| !std::ptr::eq(**b, block));
+    if overlaid(block) || around.any(|b| overlaid(b)) {
         return None;
     }
     FloatKind::of(cx.props, &block.style)
