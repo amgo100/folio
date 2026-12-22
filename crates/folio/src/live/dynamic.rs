@@ -155,6 +155,7 @@ impl Dynamics {
             })?;
             let hosted: Arc<dyn Component> = if packaged {
                 let calls = calls.get_or_insert_with(|| Arc::new(Mutex::new(world.detached())));
+                super::package::ready(calls, &site.element.name, &site.fields)?;
                 Arc::new(super::package::LivePackage::new(
                     component.component().clone(),
                     site.element.name.clone(),

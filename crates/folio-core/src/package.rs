@@ -1729,7 +1729,7 @@ fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
 }
 
 /// A component's plain value as a script's.
-fn from_plain(value: &Plain) -> Value {
+pub(crate) fn from_plain(value: &Plain) -> Value {
     use crate::eval::{Angle, Duration, Fraction, Length};
     match value {
         Plain::None => Value::None,

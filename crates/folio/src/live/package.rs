@@ -18,10 +18,22 @@ use folio_component::{
     RuntimeSignature, StateBlob, StaticFallback, Target, View,
 };
 
-use crate::{World, stage};
+use crate::{Failed, World, stage};
 
 /// The world the packages of a deck are called in, shared by its elements.
 pub(super) type Calls = Arc<Mutex<World>>;
+
+/// Works out in `calls` what an element's first event would else wait for.
+pub(super) fn ready(
+    calls: &Calls,
+    element: &QualifiedName,
+    fields: &Instance,
+) -> Result<(), Failed> {
+    let world = calls.lock().unwrap_or_else(PoisonError::into_inner);
+    stage(&world, || {
+        folio_core::runtime::ready(world.db(), world.project(), element, fields);
+    })
+}
 
 /// The component of a package with one of its dynamic elements live.
 pub(super) struct LivePackage {

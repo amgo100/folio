@@ -305,15 +305,15 @@ fn bind_sites(value: &Value) -> EcoVec<BindSite> {
 
 /// The plain text of an element's `label` field, or its `name`.
 fn accessible_name(element: &Element) -> Option<EcoString> {
-    let text = |value: &Value| match value {
+    let text = |field: &str| match element.field(field)? {
         Value::Content(content) => Some(content.plain_text()),
         Value::Str(s) => Some(s.clone()),
+        // A package's dynamic element holds it in a part of its own.
+        Value::Array(_) => crate::eval::dynamic::moved(element, field).map(|c| c.plain_text()),
         _ => None,
     };
-    element
-        .field("label")
-        .and_then(text)
-        .or_else(|| element.field("name").and_then(text))
+    text("label")
+        .or_else(|| text("name"))
         .map(|s| s.trim().into())
         .filter(|s: &EcoString| !s.is_empty())
 }

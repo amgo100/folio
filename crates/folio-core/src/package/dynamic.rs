@@ -55,6 +55,10 @@ const START: &str = "start";
 const RETRIGGER: &str = "retrigger";
 pub(crate) const BIND: &str = "bind";
 
+/// What the core adds to the fields its functions receive: the project's
+/// language.
+pub(crate) const LANG: &str = "lang";
+
 /// What the name of an element's drawing adds to its own.
 const DRAWING: &str = "-drawing";
 
@@ -242,6 +246,14 @@ pub(crate) fn checked(value: Value, states: &[Name]) -> Result<Dict, EcoString> 
             return Err(eco_format!("`{key}` is `true` or `false`"));
         }
     }
+    for key in ["elapsed", "left"] {
+        if dict.get(key).is_some() {
+            return Err(eco_format!(
+                "`{key}` is what the core gives with a state: how long its clock has run, and how \
+                 long is left; keep the value under another name"
+            ));
+        }
+    }
     for (key, value) in dict.iter() {
         if encode(value).is_none() {
             return Err(eco_format!(
@@ -284,8 +296,16 @@ pub(crate) struct Kept {
     pub started: bool,
     /// Whether the presenter holds its clock.
     held: bool,
+    /// Whether time brought its clock to an end, so that what starts it
+    /// starts it again.
+    ended: bool,
     /// Why the last event was not answered.
     pub problem: Option<EcoString>,
+    /// How long its clock had run at the last drawing of it, and why there
+    /// has been none since; `None` while it can be drawn.
+    undrawn: Option<(Duration, EcoString)>,
+    /// How long its clock had run when it was last drawn.
+    pictured: Duration,
 }
 
 impl Kept {
@@ -302,7 +322,10 @@ impl Kept {
             last: None,
             started,
             held: false,
+            ended: false,
             problem: None,
+            undrawn: None,
+            pictured: Duration::ZERO,
         }
     }
 
@@ -317,6 +340,12 @@ impl Kept {
         dict.insert("held".into(), Value::Bool(self.held));
         let problem = self.problem.clone().map_or(Value::None, Value::Str);
         dict.insert("problem".into(), problem);
+        dict.insert("ended".into(), Value::Bool(self.ended));
+        dict.insert("pictured".into(), time(self.pictured));
+        if let Some((spent, why)) = &self.undrawn {
+            dict.insert("undrawn-at".into(), time(*spent));
+            dict.insert("undrawn".into(), Value::Str(why.clone()));
+        }
         // A state is checked to be plain before it is kept.
         StateBlob::from_bytes(encode(&Value::Dict(dict)).unwrap_or_default().as_bytes())
     }
@@ -329,6 +358,10 @@ impl Kept {
             Some(Value::Int(micros)) => u64::try_from(*micros).ok(),
             _ => None,
         };
+        let text = |key: &str| match dict.get(key) {
+            Some(Value::Str(text)) => Some(text.clone()),
+            _ => None,
+        };
         Some(Self {
             now: match dict.get("now") {
                 Some(Value::Dict(now)) => now.clone(),
@@ -338,10 +371,12 @@ impl Kept {
             last: time("last").map(SessionTime::from_micros),
             started: is_true(&dict, "started"),
             held: is_true(&dict, "held"),
-            problem: match dict.get("problem") {
-                Some(Value::Str(problem)) => Some(problem.clone()),
-                _ => None,
-            },
+            ended: is_true(&dict, "ended"),
+            problem: text("problem"),
+            undrawn: time("undrawn-at")
+                .map(Duration::from_micros)
+                .zip(text("undrawn")),
+            pictured: Duration::from_micros(time("pictured")?),
         })
     }
 
@@ -383,6 +418,44 @@ impl Kept {
         now
     }
 
+    /// Records whether it could be drawn as it stands, or why not.
+    pub(crate) fn drew(&mut self, failed: Option<EcoString>) {
+        match failed {
+            None => {
+                self.pictured = self.spent;
+                self.undrawn = None;
+            }
+            Some(why) => {
+                let at = self.undrawn.as_ref().map_or(self.pictured, |(at, _)| *at);
+                self.undrawn = Some((at, why));
+            }
+        }
+    }
+
+    /// Where it stood when it could last be drawn.
+    pub(crate) fn pictured(&self) -> Self {
+        let mut kept = self.clone();
+        if let Some((at, _)) = &self.undrawn {
+            kept.spent = *at;
+        }
+        kept
+    }
+
+    /// Whether a click starts it, as its start condition, rather than
+    /// reaching the package as a click.
+    fn waits(&self, subject: &Subject) -> bool {
+        subject.starts == Starts::Click && (!self.started || self.ended)
+    }
+
+    /// What a click on it is to its package.
+    pub(crate) fn clicked(&self, subject: &Subject) -> Happened {
+        if self.waits(subject) {
+            Happened::Start
+        } else {
+            Happened::Click
+        }
+    }
+
     /// Asks the package for its state after an event, `spent` into its
     /// state; the state it had stays where the package fails.
     fn answer(&mut self, happened: Happened, on: &mut Answer<'_>) -> bool {
@@ -422,6 +495,14 @@ impl Kept {
             // It counts on from here, not from its last tick.
             self.last = None;
         }
+        let ends = matches!(happened, Happened::Time)
+            || self.ended && !matches!(happened, Happened::Start);
+        self.ended = ends && !is_timed(&new);
+        if !same || self.now != new {
+            // The new state was drawn before it was taken.
+            self.pictured = self.spent;
+            self.undrawn = None;
+        }
         self.now = new;
         true
     }
@@ -439,7 +520,7 @@ impl Kept {
 
     /// Answers an event of the live runtime.
     pub(crate) fn deliver(&mut self, subject: &Subject, event: &Event, on: &mut Answer<'_>) {
-        let waits = subject.starts == Starts::Click && !self.started;
+        let waits = self.waits(subject);
         match event {
             Event::StepEnter(_) if subject.starts == Starts::Shown => self.started = true,
             // The click that starts it comes as a trigger too.
@@ -561,7 +642,10 @@ impl Kept {
             view.values.push((value.name, now.unwrap_or(value.default)));
         }
         view.kept = Some(self.encode());
-        view.problem = self.problem.clone();
+        view.problem = self
+            .problem
+            .clone()
+            .or_else(|| self.undrawn.as_ref().map(|(_, why)| why.clone()));
         view
     }
 }
@@ -595,10 +679,8 @@ fn published(subject: &Subject) -> Vec<PublishedValue> {
             out.push(PublishedValue::new(name, kind, value));
         }
     };
-    let clock = |name: &str| matches!(name, "elapsed" | "left");
     for (name, value) in subject.first.iter() {
         if !matches!(name.as_str(), NEXT | RUNS | PAUSED)
-            && !clock(name)
             && let Some(value) = plain(value)
         {
             add(name, value);
@@ -708,6 +790,15 @@ pub(super) fn declare(
                 eco_format!("`{element}`, a dynamic element, is a block without slots"),
                 "its content is what the package draws; give it `kind: block`, and a field of \
                  type `content` for each thing it shows beside its drawing",
+            );
+            continue;
+        }
+        if schema.fields.iter().any(|f| f.name.as_str() == LANG) {
+            wrong(
+                decl.element.span,
+                eco_format!("`{element}`, a dynamic element, has a field `lang`"),
+                "its functions receive the project's language as `it.lang`; give the field \
+                 another name, such as `language`",
             );
             continue;
         }

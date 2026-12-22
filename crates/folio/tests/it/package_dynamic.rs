@@ -5,7 +5,8 @@
 
 use folio::live::Dynamics;
 use folio::{Diagnostic, Name, Target, World};
-use folio_component::{Key, Value};
+use folio_component::{Fragment, FragmentItem, Key, Point, PointerKind, SessionTime, Value, View};
+use folio_runtime::Session;
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"deck.fsty\"]\n\n\
@@ -52,6 +53,75 @@ fn errors(world: &World) -> Vec<String> {
         .collect();
     out.dedup();
     out
+}
+
+/// The deck's dynamic elements and a session at its first step.
+fn live(world: &World) -> (Dynamics, Session) {
+    let variant = Name::new("slides").unwrap();
+    let dynamics = Dynamics::new(world, Some(&variant), |i| {
+        Ok(folio::live::slide(world, Some(&variant), i)?.map(Into::into))
+    })
+    .unwrap();
+    let mut session = dynamics.session();
+    session.start();
+    (dynamics, session)
+}
+
+/// Clicks the first element of the deck.
+fn click(dynamics: &Dynamics, session: &mut Session) {
+    let rect = dynamics.elements()[0].placement.rect;
+    let at = Point::new(
+        rect.origin.x + rect.size.width * 0.5,
+        rect.origin.y + rect.size.height * 0.5,
+    );
+    session.pointer(PointerKind::Click, at);
+}
+
+/// The first element's view.
+fn view(dynamics: &Dynamics, session: &Session) -> View {
+    session.runtime().view(dynamics.elements()[0].id).unwrap()
+}
+
+/// Moves the clock on to `seconds`, a frame at a time.
+fn play(session: &mut Session, from: f64, to: f64) {
+    let mut at = from;
+    while at < to {
+        at = (at + 0.05).min(to);
+        session.advance_to(SessionTime::from_micros((at * 1e6).round() as u64));
+    }
+}
+
+/// The glyph runs of the slide as the session has it: text and place.
+fn runs(world: &World, dynamics: &Dynamics, session: &Session) -> Vec<(String, Point)> {
+    fn collect(fragment: &Fragment, at: Point, out: &mut Vec<(String, Point)>) {
+        for (pos, item) in fragment.items.iter() {
+            let at = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(inner) => collect(inner, at, out),
+                FragmentItem::Text(run) if !run.text.trim().is_empty() => {
+                    out.push((run.text.to_string(), at));
+                }
+                _ => {}
+            }
+        }
+    }
+    let variant = Name::new("slides").unwrap();
+    let slide = folio::live::slide(world, Some(&variant), 0)
+        .unwrap()
+        .unwrap();
+    let page = &slide.at(1).pages[0];
+    let painted = dynamics
+        .paint(world, page, 0, 1, |id| session.runtime().view(id))
+        .unwrap();
+    let mut out = Vec::new();
+    let fragment = painted.as_ref().map_or(&page.fragment, |p| &p.fragment);
+    collect(fragment, Point::default(), &mut out);
+    out
+}
+
+fn text(world: &World, dynamics: &Dynamics, session: &Session) -> String {
+    let runs = runs(world, dynamics, session);
+    runs.into_iter().map(|(text, _)| text).collect()
 }
 
 #[test]
@@ -167,13 +237,7 @@ fn a_package_s_element_reads_and_publishes_values() {
                  #live(reserve: (6cm, 1cm), bind: (p: <score>.points), (p) => [has #p])";
     let world = world(SCORE, LIB, slide);
     assert_eq!(errors(&world), Vec::<String>::new());
-    let variant = Name::new("slides").unwrap();
-    let dynamics = Dynamics::new(&world, Some(&variant), |i| {
-        Ok(folio::live::slide(&world, Some(&variant), i)?.map(Into::into))
-    })
-    .unwrap();
-    let mut session = dynamics.session();
-    session.start();
+    let (dynamics, mut session) = live(&world);
     let score = dynamics.labelled("score").unwrap();
     session.tab(false);
     session.key(Key::Right);
@@ -188,4 +252,163 @@ fn an_unknown_published_value_is_an_error() {
                  #live(reserve: (6cm, 1cm), bind: (p: <score>.goals), (p) => [has #p])";
     let found = errors(&world(SCORE, LIB, slide));
     assert!(found.iter().any(|e| e.contains("goals")), "{found:?}");
+}
+
+#[test]
+fn an_element_without_a_drawing_takes_a_state_no_build_met() {
+    // Only the ends of the slider are tried, and the state between them
+    // needs no room of its own.
+    let dynamic = "[dynamic.level]\nstates = [\"low\", \"mid\", \"high\"]\n\
+                   init = \"init\"\non = \"on\"\n";
+    let lib = "#element level(text: content = none, bind: dict(published) = none) { kind: block }\n\
+               #let init(it) = (state: \"low\")\n\
+               #let on(it, now, event) = if event.kind == \"input\" {\n\
+               (state: if event.value < 3 { \"low\" } else if event.value < 6 { \"mid\" } \
+               else { \"high\" })\n} else { now }\n";
+    let slide = "#level(text: [Level], bind: (v: <v>.value)) <level>\n\n\
+                 #slider(\"v\", min: 0, max: 8, step: 1, value: 2) <v>";
+    let world = world(dynamic, lib, slide);
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    session.tab(false);
+    session.tab(false);
+    session.key(Key::Right);
+    let view = view(&dynamics, &session);
+    assert_eq!(view.problem, None);
+    assert!(view.is("mid"), "{:?}", view.states);
+}
+
+#[test]
+fn a_content_field_names_an_element() {
+    let lib = LIB.replace("target: int = 3", "label: content = none, target: int = 3");
+    let world = world(SCORE, &lib, "#score(label: [Team *A*])");
+    let (dynamics, _) = live(&world);
+    let label = dynamics.elements()[0].placement.label.clone();
+    assert_eq!(label.as_deref(), Some("Team A"));
+}
+
+#[test]
+fn a_live_region_is_checked_at_the_values_a_build_meets() {
+    let slide = "#score() <score>\n\n#live(reserve: (6cm, 1cm), bind: (p: <score>.points), \
+                 (p) => [#for i in range(1 + 2 * p) [Line #i.\\\n]])";
+    let found = errors(&world(SCORE, LIB, slide));
+    assert!(
+        found
+            .iter()
+            .any(|e| e.contains("points") || e.contains("reserve")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_bound_value_reaches_an_element_in_a_table() {
+    // The mistake is in the answer to the slider alone.
+    let lib = LIB.replace("points: int(event.value)", "points: nothing");
+    let slide = "#slider(\"angle\", min: 0, max: 8, step: 1, value: 2) <angle>\n\n\
+                 #grid(rows: (([#score(bind: (angle: <angle>.value))], [Team]),))";
+    let found = errors(&world(SCORE, &lib, slide));
+    assert!(found.iter().any(|e| e.contains("nothing")), "{found:?}");
+}
+
+#[test]
+fn names_the_core_gives_are_refused() {
+    let lib = LIB.replace("target: int = 3", "lang: str = \"en\", target: int = 3");
+    let found = errors(&world(SCORE, &lib, "#score()"));
+    assert!(
+        found.iter().any(|e| e.contains("a field `lang`")),
+        "{found:?}"
+    );
+    let lib = LIB.replace("points: 0)", "points: 0, left: 3)");
+    let found = errors(&world(SCORE, &lib, "#score()"));
+    assert!(
+        found
+            .iter()
+            .any(|e| e.contains("`left` is what the core gives")),
+        "{found:?}"
+    );
+}
+
+/// A timer of ten seconds that a click starts and starts again.
+const TIMER: &str = "[dynamic.timer]\nstates = [\"ready\", \"running\", \"over\"]\n\
+                     init = \"init\"\non = \"on\"\ndraw = \"draw\"\nalt = \"alt\"\n";
+const TIMER_LIB: &str = "\
+#element timer(start: start = none) { kind: block }
+#let init(it) = (state: \"ready\")
+#let on(it, now, event) = if event.kind == \"start\" {
+  (state: \"running\", next: 10s)
+} else if event.kind == \"time\" { (state: \"over\") } else { now }
+#let draw(it, now) = label((0, 0))[#if now.left == none { now.state } else { str(calc.ceil(now.left / 1s)) }]
+#let alt(it, now) = \"A timer\"
+";
+
+#[test]
+fn a_click_starts_a_timer_again_once_it_is_over() {
+    let world = world(TIMER, TIMER_LIB, "#timer()");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    click(&dynamics, &mut session);
+    play(&mut session, 0.0, 5.0);
+    // While it runs, a click is the package's, which ignores it.
+    click(&dynamics, &mut session);
+    play(&mut session, 5.0, 11.0);
+    assert!(view(&dynamics, &session).is("over"));
+    click(&dynamics, &mut session);
+    assert!(view(&dynamics, &session).is("running"));
+    play(&mut session, 11.0, 12.0);
+    assert_eq!(text(&world, &dynamics, &session), "9");
+}
+
+#[test]
+fn a_drawing_that_fails_as_the_clock_runs_leaves_the_last_one() {
+    // It fails with three seconds left, which no build draws.
+    let lib = TIMER_LIB.replace("#let draw(it, now) = ", "#let picture(now) = ");
+    let lib = lib
+        + "#let draw(it, now) = if now.left != none and now.left < 3s and now.left > 2s \
+           { nothing } else { picture(now) }\n";
+    let world = world(TIMER, &lib, "#timer()");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    click(&dynamics, &mut session);
+    play(&mut session, 0.0, 7.5);
+    assert_eq!(text(&world, &dynamics, &session), "3");
+    let problem = view(&dynamics, &session).problem.expect("a problem");
+    assert!(problem.contains("nothing"), "{problem}");
+    play(&mut session, 7.5, 8.5);
+    assert_eq!(text(&world, &dynamics, &session), "2");
+    assert_eq!(view(&dynamics, &session).problem, None);
+    play(&mut session, 8.5, 11.0);
+    assert!(view(&dynamics, &session).is("over"));
+}
+
+#[test]
+fn a_label_that_starts_empty_shows_its_text_later() {
+    let lib = LIB.replace(
+        "[#now.points points]",
+        "[#if now.points == 1 { \"One!\" } else { \"\" }]",
+    );
+    let lib = lib.replace("= label(", "= {\n  shape(circle((0, 0), 9))\n  label(") + "";
+    let lib = lib.replace("{ \"\" }]", "{ \"\" }]\n}");
+    let world = world(SCORE, &lib, "#score()");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    assert_eq!(text(&world, &dynamics, &session), "");
+    click(&dynamics, &mut session);
+    assert_eq!(view(&dynamics, &session).problem, None);
+    assert_eq!(text(&world, &dynamics, &session), "One!");
+}
+
+#[test]
+fn two_pictures_of_one_state_do_not_push_each_other_s_labels() {
+    let lib = LIB.replace(
+        "label((0, 0))[#now.points points]",
+        "if now.points == 0 { label((0, 0))[a] } else { label((0, 0), class: \"high\")[a] }",
+    );
+    let world = world(SCORE, &lib, "#score()");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    let before = runs(&world, &dynamics, &session);
+    click(&dynamics, &mut session);
+    let after = runs(&world, &dynamics, &session);
+    assert_eq!(before, after);
+    assert_eq!(after.len(), 1);
 }

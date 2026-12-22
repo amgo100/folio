@@ -693,7 +693,7 @@ impl Vm<'_> {
         Ok(signature
             .get(&value)
             .map_or((Value::None, Vec::new()), |v| {
-                (from_plain(&v.default), checked_values(v, element))
+                (from_plain(&v.default), self.tried_values(v, element))
             }))
     }
 
@@ -712,8 +712,10 @@ impl Vm<'_> {
         let Some((value, element)) = published else {
             return Vec::new();
         };
-        let mut values = checked_values(&value, element);
-        if value.range.is_some() && values.len() > 2 {
+        let mut values = self.tried_values(&value, element);
+        use folio_component::ValueKind;
+        let ranged = matches!(value.kind, ValueKind::Number | ValueKind::Duration);
+        if ranged && values.len() > 2 {
             let number = |v: &Value| match v {
                 Value::Int(n) => *n as f64,
                 Value::Float(n) => n.get(),
@@ -728,6 +730,22 @@ impl Vm<'_> {
                 .collect();
         }
         values
+    }
+
+    /// The values a published value is checked at ([`checked_values`]), or
+    /// those a package's element takes as the build tries it.
+    fn tried_values(
+        &self,
+        value: &folio_component::PublishedValue,
+        element: &Element,
+    ) -> Vec<Value> {
+        let mut out = checked_values(value, element);
+        for met in super::dynamic::met(self.db, self.project, element, value.name.as_str()) {
+            if !out.contains(&met) {
+                out.push(met);
+            }
+        }
+        out
     }
 
     fn signature(&self, element: &Element) -> Option<folio_component::RuntimeSignature> {

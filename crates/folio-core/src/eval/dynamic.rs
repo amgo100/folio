@@ -36,7 +36,7 @@ use super::{Limits, Mode, Scope};
 use crate::db::{Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::package::dynamic::{
-    Happened, Kept, PAUSED, Starts, Subject, checked, drawing_name, drawn_element, encode,
+    Happened, Kept, LANG, PAUSED, Starts, Subject, checked, drawing_name, drawn_element, encode,
     is_timed, next_of, part_name, state_of,
 };
 use crate::package::{Package, packages};
@@ -329,9 +329,11 @@ pub(crate) fn explored<'db>(db: &'db dyn Db, key: DynamicKey<'db>) -> Option<Exp
             break;
         };
         let mut happenings = events.clone();
-        // A click that starts it is the start, tried above.
         if !kept.started && subject.starts == Starts::Click {
+            // A click that starts it is the start, tried above.
             happenings.remove(0);
+        } else {
+            happenings[0] = kept.clicked(&subject);
         }
         if kept.started && next_of(&kept.now).is_some() {
             happenings.push(Happened::Time);
@@ -347,7 +349,10 @@ pub(crate) fn explored<'db>(db: &'db dyn Db, key: DynamicKey<'db>) -> Option<Exp
         }
     }
     for _ in 0..MORE_CLICKS {
-        let Some(next) = last.take().and_then(|kept| send(&kept, Happened::Click)) else {
+        let Some(next) = last.take().and_then(|kept| {
+            let click = kept.clicked(&subject);
+            send(&kept, click)
+        }) else {
             break;
         };
         meet(next.clone(), &mut out.moments);
@@ -527,7 +532,7 @@ pub(crate) fn respond(
         let next = functions
             .on(&subject, now, event)
             .map_err(|error| error.message)?;
-        if next != *now {
+        if next != *now && functions.decl.draw.is_some() {
             // Its drawing is tried before it is shown, against those the
             // slide was laid out with.
             let kept = Kept::at(next.clone(), true);
@@ -551,7 +556,55 @@ pub(crate) fn respond(
         Ok(next)
     };
     kept.deliver(&subject, event, &mut on);
+    // As the clock runs, its drawing may fail where no build drew it: the
+    // last one that did not stays, and the presenter is told.
+    kept.drew(functions.draw(&subject, &kept).err().map(|e| e.message));
     kept.encode()
+}
+
+/// Tries a dynamic element of a package out and draws its states, which
+/// the first event of a live presentation would else wait for ([`laid`]).
+pub(crate) fn ready(
+    db: &dyn Db,
+    project: Project,
+    namespace: &Name,
+    element: &Name,
+    fields: &folio_component::Instance,
+) {
+    if let Some(folio_component::Value::Str(text)) = fields.field(SUBJECT) {
+        let (namespace, element) = (namespace.clone(), element.clone());
+        laid(
+            db,
+            DynamicKey::new(db, project, namespace, element, text.clone()),
+        );
+    }
+}
+
+/// The values a dynamic element of a package publishes under `name` as a
+/// build tries it, nine at most from the least to the greatest: what a live
+/// region that binds one is checked at (SPEC §10.6). Empty for any other
+/// element.
+pub(super) fn met(db: &dyn Db, project: Project, element: &Element, name: &str) -> Vec<Value> {
+    let mut values: Vec<Value> = Vec::new();
+    for view in views(db, project, element) {
+        if let Some(value) = view.get(name).map(crate::package::from_plain)
+            && !values.contains(&value)
+        {
+            values.push(value);
+        }
+    }
+    let number = |value: &Value| match value {
+        Value::Int(n) => *n as f64,
+        Value::Float(n) => n.get(),
+        Value::Duration(d) => d.seconds(),
+        _ => 0.0,
+    };
+    values.sort_by(|a, b| number(a).total_cmp(&number(b)));
+    let last = values.len().saturating_sub(1);
+    if last < 9 {
+        return values;
+    }
+    (0..9).map(|k| values[last * k / 8].clone()).collect()
 }
 
 impl Vm<'_> {
@@ -579,7 +632,7 @@ impl Vm<'_> {
             }
         }
         let lang = project.manifest(db).project.lang.v.as_str();
-        it.insert("lang".into(), Value::Str(lang.into()));
+        it.insert(LANG.into(), Value::Str(lang.into()));
         let first = functions
             .state(&functions.decl.init, [Value::Dict(it.clone())])
             .map_err(reported)?;
@@ -724,7 +777,9 @@ impl Vm<'_> {
             let subject = subject_of(element);
             let kept = view.kept.as_ref().and_then(Kept::decode);
             let drawn = match (&functions, &subject, &kept) {
-                (Some(functions), Some(subject), Some(kept)) => functions.draw(subject, kept).ok(),
+                (Some(functions), Some(subject), Some(kept)) => {
+                    functions.draw(subject, &kept.pictured()).ok()
+                }
                 _ => None,
             };
             let same = |(states, drawing): &(EcoVec<Name>, Content)| {
@@ -751,7 +806,11 @@ impl Vm<'_> {
                 Some(now) if i == current => std::mem::take(now),
                 _ => drawing.clone(),
             };
-            mark(&mut drawing, states, i != current, element.span);
+            let states: Vec<&str> = states.iter().map(|s| s.as_str()).collect();
+            // Two pictures of one state are never shown together, so each
+            // has a name of its own.
+            let look = eco_format!("{} {i}", states.join(" "));
+            mark(&mut drawing, &look, i != current, element.span);
             out.extend(drawing);
         }
         Ok(Some(out))
@@ -767,15 +826,38 @@ impl Vm<'_> {
     ) {
         let keys: Vec<EcoString> = slide.fields.iter().map(|(key, _)| key.clone()).collect();
         for key in keys {
-            slide.fields.update(&key, false, |value| {
-                if let Value::Content(content) = value
-                    && content.nodes().iter().any(binds_node)
-                {
-                    for element in content.elements_mut() {
-                        self.bind_in(element, labelled);
-                    }
+            slide
+                .fields
+                .update(&key, false, |value| self.bind_value(value, labelled));
+        }
+    }
+
+    /// In a field's content, or that of an array's items.
+    fn bind_value(
+        &self,
+        value: &mut Value,
+        labelled: &std::collections::HashMap<EcoString, Element>,
+    ) {
+        if !binds_value(value) {
+            return;
+        }
+        match value {
+            Value::Content(content) => {
+                for element in content.elements_mut() {
+                    self.bind_in(element, labelled);
                 }
-            });
+            }
+            Value::Array(items) => {
+                *items = items
+                    .iter()
+                    .cloned()
+                    .map(|mut item| {
+                        self.bind_value(&mut item, labelled);
+                        item
+                    })
+                    .collect();
+            }
+            _ => {}
         }
     }
 
@@ -815,6 +897,22 @@ impl Vm<'_> {
     }
 }
 
+/// The content of a field of a dynamic element of a package, which its part
+/// holds ([`Vm::dynamic`]).
+pub(crate) fn moved<'e>(element: &'e Element, field: &str) -> Option<&'e Content> {
+    let part = part_name(&element.name.name, &Name::new(field)?)?;
+    let Some(Value::Content(body)) = element.field(BODY) else {
+        return None;
+    };
+    body.nodes().iter().find_map(|node| match node {
+        Node::Element(held) if held.name.name == part => match held.field(BODY) {
+            Some(Value::Content(content)) => Some(content),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
 /// Whether a node is or holds a dynamic element that binds a value.
 pub(super) fn binds_node(node: &Node) -> bool {
     match node {
@@ -827,10 +925,15 @@ pub(super) fn binds_node(node: &Node) -> bool {
 /// a value.
 pub(super) fn binds(element: &Element) -> bool {
     (element.field(SUBJECT).is_some() && matches!(element.field(BIND), Some(Value::Dict(_))))
-        || element.fields.iter().any(|(_, value)| match value {
-            Value::Content(content) => content.nodes().iter().any(binds_node),
-            _ => false,
-        })
+        || element.fields.iter().any(|(_, value)| binds_value(value))
+}
+
+fn binds_value(value: &Value) -> bool {
+    match value {
+        Value::Content(content) => content.nodes().iter().any(binds_node),
+        Value::Array(items) => items.iter().any(binds_value),
+        _ => false,
+    }
 }
 
 /// The primitives of what a package's `draw` returns, with what lies
@@ -860,26 +963,25 @@ fn primitives(content: Content) -> Result<Content, EcoString> {
     Ok(out)
 }
 
-/// Marks each primitive with the states it is shown in, all of them at once,
-/// as one name (a view in some of them draws other primitives), and whether
-/// the view it was drawn for is in others; and gives it the place of the
+/// Marks each primitive with the look it belongs to, one of the pictures
+/// drawn of the states, and whether another is shown; and gives it the place
+/// of the
 /// dynamic element: a step that hides the element hides its drawing, and a
 /// click on it finds it.
-fn mark(content: &mut Content, states: &EcoVec<Name>, held_back: bool, span: Span) {
+fn mark(content: &mut Content, look: &EcoString, held_back: bool, span: Span) {
     for element in content.elements_mut() {
         element.span = span;
         if element.name.name.as_str() == "group" {
             element.fields.update(BODY, false, |body| {
                 if let Value::Content(body) = body {
-                    mark(body, states, held_back, span);
+                    mark(body, look, held_back, span);
                 }
             });
             continue;
         }
-        let names: Vec<&str> = states.iter().map(|s| s.as_str()).collect();
         element.fields.insert(
             SHOWN_IN.into(),
-            Value::Array(std::iter::once(Value::Str(names.join(" ").into())).collect()),
+            Value::Array(std::iter::once(Value::Str(look.clone())).collect()),
         );
         element
             .fields
@@ -916,9 +1018,13 @@ fn same_shape(a: &Content, b: &Content) -> bool {
                         name == other
                             && match (x, y) {
                                 (Value::Content(x), Value::Content(y)) if group => same_shape(x, y),
-                                // A label's words, and where a primitive
-                                // stands.
-                                (Value::Content(_), Value::Content(_)) => true,
+                                // A label's words, but not whether it has
+                                // any: text takes the place of text.
+                                (Value::Content(x), Value::Content(y)) => {
+                                    x.plain_text().trim().is_empty()
+                                        == y.plain_text().trim().is_empty()
+                                }
+                                // Where a primitive stands.
                                 (Value::Array(_), Value::Array(_)) => true,
                                 (Value::Float(_), Value::Float(_)) => true,
                                 (Value::Int(_), Value::Int(_)) => true,

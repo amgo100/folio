@@ -243,6 +243,20 @@ pub fn respond(
     }
 }
 
+/// Makes a dynamic element of a package ready to answer events: what
+/// [`respond`] reads of the build's trying it is worked out now and not at
+/// its first event, while an audience waits.
+pub fn ready(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+) {
+    if let Some(namespace) = &element.namespace {
+        crate::eval::dynamic::ready(db, project, namespace, &element.name, fields);
+    }
+}
+
 /// The views a dynamic element of a package was tried in as its document
 /// was built, the first the one it starts in; empty for any other element.
 pub fn tried_views(db: &dyn Db, project: Project, site: &Site) -> Vec<folio_component::View> {

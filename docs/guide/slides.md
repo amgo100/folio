@@ -601,7 +601,8 @@ since the state began, so a drawing can move as the clock runs. `runs: true`
 starts a clock with no end, for a stopwatch, and `paused: true` holds it.
 
 A field of type `start` lets the page say when the clock starts, as for a
-countdown. Without one, it starts when the slide is shown.
+countdown. Without one, it starts when the slide is shown. Left out of the call,
+it is a click, and a click starts the element again once its time is up.
 
 The drawing is an element named after yours, `score-drawing`, and so is each
 content field. A stylesheet can paint them by state:
