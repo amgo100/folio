@@ -33,7 +33,7 @@ pub enum StyleItem<'a> {
     Export(ExportBlock<'a>),
     /// A render template: `render example { .. }`.
     Render(RenderBlock<'a>),
-    /// A slide master: `slide-master "Akademeia" { .. }`.
+    /// A slide master: `slide-master "School" { .. }`.
     SlideMaster(SlideMaster<'a>),
     /// A slide layout: `slide-layout "Title and Content" { .. }`.
     SlideLayout(SlideLayout<'a>),
@@ -264,7 +264,7 @@ impl<'a> RenderBlock<'a> {
 }
 
 node! {
-    /// A slide master (SPEC §11.3): `slide-master "Akademeia" { .. }`.
+    /// A slide master (SPEC §11.3): `slide-master "School" { .. }`.
     struct SlideMaster
 }
 

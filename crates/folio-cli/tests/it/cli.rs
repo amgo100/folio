@@ -5,6 +5,7 @@
 //! diagnostics and writes nothing; `folio fmt` formats a project's sources
 //! without changing what they mean.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -58,16 +59,60 @@ fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
 const MANIFEST: &str =
     "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
 
+/// The digests the determinism check recorded, in the format of
+/// `sha256sum`, project after project. Every corpus project has a file of
+/// them, which names outputs of that project only, so none goes unchecked.
+fn recorded_digests() -> String {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../folio/tests/determinism/digests");
+    let mut projects: Vec<String> = fs::read_dir(corpus())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("folio.toml").exists())
+        .map(|p| p.file_name().unwrap().to_str().unwrap().to_owned())
+        .collect();
+    projects.sort();
+    let mut files: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    let expected: Vec<String> = projects.iter().map(|p| format!("{p}.txt")).collect();
+    assert_eq!(files, expected, "a digest file for each corpus project");
+    let mut digests = String::new();
+    for project in &projects {
+        let text = fs::read_to_string(dir.join(format!("{project}.txt"))).unwrap();
+        assert!(!text.is_empty(), "{project}.txt records no output");
+        for line in text.lines() {
+            let (_, name) = line.split_once("  ").unwrap();
+            let (of, _) = name.split_once(['-', '.']).unwrap();
+            assert_eq!(of, project, "{project}.txt names {name}");
+        }
+        digests.push_str(&text);
+    }
+    digests
+}
+
+/// The documents `folio build` wrote in a project's `out`, as
+/// `out/{name}`.
+fn documents(root: &Path) -> BTreeSet<String> {
+    fs::read_dir(root.join("out"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|name| {
+            let extension = Path::new(name).extension().and_then(|e| e.to_str());
+            matches!(extension, Some("pdf" | "docx" | "pptx"))
+        })
+        .map(|name| format!("out/{name}"))
+        .collect()
+}
+
 #[test]
 fn builds_the_corpus() {
-    let digests = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../folio/tests/determinism/digests.txt"),
-    )
-    .unwrap();
+    let digests = recorded_digests();
     let dir = tempfile::tempdir().unwrap();
     copy_dir(&corpus(), dir.path());
     build_projects_in_parallel(dir.path(), &digests);
-    let mut checked = 0;
+    let mut checked: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     for line in digests.lines() {
         let (digest, name) = line.split_once("  ").unwrap();
         // The determinism check names outputs
@@ -90,9 +135,12 @@ fn builds_the_corpus() {
             .map(|b| format!("{b:02x}"))
             .collect();
         assert_eq!(actual, digest, "{built} of {project}");
-        checked += 1;
+        checked.entry(project).or_default().insert(built);
     }
-    assert_eq!(checked, 142);
+    // Nothing the command wrote is missing from the digests.
+    for (project, outputs) in &checked {
+        assert_eq!(&documents(&dir.path().join(project)), outputs, "{project}");
+    }
     // A package's output file is written beside its PDF (D-1645-1).
     let marking =
         fs::read_to_string(dir.path().join("marking/out/main-paper.marking.json")).unwrap();
