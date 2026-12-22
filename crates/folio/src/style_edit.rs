@@ -205,7 +205,7 @@ pub fn stylesheets(world: &World) -> Vec<EcoString> {
 pub enum RuleKind {
     /// A style rule: `heading { .. }`, `page.landscape footer { .. }`.
     Style,
-    /// A slide master's own declarations: `slide-master "Akademeia" { .. }`.
+    /// A slide master's own declarations: `slide-master "School" { .. }`.
     SlideMaster,
     /// A placeholder rule in a slide master: `title { .. }`.
     Placeholder {
@@ -1910,7 +1910,7 @@ pub fn set_master_property(
     }
 }
 
-/// A name as a stylesheet string: `"Akademeia"`.
+/// A name as a stylesheet string: `"School"`.
 fn quoted(name: &str) -> EcoString {
     eco_format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }

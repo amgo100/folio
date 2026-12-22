@@ -1,0 +1,2 @@
+0ee574eb61e9ece6a12535684757b9fe30f79127d17fad410deb5c05e584edc0  scanned-paper.pdf
+8a7a9f61c4a759ecbb2a6b222f65c27f64b33883bf5ce0fb674655fa2c46865b  scanned-slides.pdf
