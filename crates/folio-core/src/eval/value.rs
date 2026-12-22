@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter, Write};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -289,6 +289,27 @@ impl Value {
         }
     }
 
+    /// What the content and the text the value holds cost where it is
+    /// placed, in the bytes counted against the memory limit (D-1782-1): a
+    /// string's length, content's [`Content::placed_size`], a formula's
+    /// nodes and their text, and for an array or a dictionary that of its
+    /// values, each as often as it occurs. Cached, so this takes constant
+    /// time, and at most [`MAX_PLACED`].
+    pub(crate) fn placed_size(&self) -> u64 {
+        let size = match self {
+            Self::Str(s) => s.len() as u64,
+            Self::Content(c) => c.placed_size(),
+            Self::Array(a) | Self::Call(_, a) => a.nesting.placed,
+            Self::Dict(d) => d.placed_size(),
+            Self::Math(formula) => formula
+                .size()
+                .saturating_mul(NODE)
+                .saturating_add(formula.text_len()),
+            _ => 0,
+        };
+        size.min(MAX_PLACED)
+    }
+
     /// Where the value's storage is, for a string, array, content or
     /// dictionary: its address and length, which tell whether two values
     /// share it without holding either ([`Value::same_storage`]).
@@ -359,7 +380,8 @@ impl Value {
     /// (SPEC §4.4): the length of a string, and a fixed size per item of an
     /// array ([`ITEM`]) or of a dictionary, content sequence or arguments
     /// ([`NODE`]). Items are not counted recursively, because they are
-    /// shared rather than copied.
+    /// shared rather than copied; what they hold counts where markup places
+    /// them ([`Value::placed_size`]).
     pub(crate) fn shallow_size(&self) -> u64 {
         let (len, size) = match self {
             Self::Str(s) => return s.len() as u64,
@@ -384,6 +406,11 @@ pub(crate) const ITEM: u64 = 64;
 /// counts against the memory limit ([`Value::shallow_size`]): at least what
 /// each takes.
 pub(crate) const NODE: u64 = 144;
+
+/// The most [`Value::placed_size`] tells: far more than any memory limit,
+/// and little enough that a sum of as many as an array can hold is exact, so
+/// that taking a value out leaves what the others count.
+pub(crate) const MAX_PLACED: u64 = 1 << 36;
 
 /// Writes a string as code writes it, or fails without writing it when it
 /// would make `out` longer than `limit` bytes: escaping can make a string
@@ -496,7 +523,7 @@ impl LazyHash {
     pub(crate) fn write<H: Hasher>(&self, state: &mut H, parts: impl FnOnce(&mut dyn Hasher)) {
         match &self.0 {
             Some(cell) => state.write_u64(*cell.get_or_init(|| {
-                let mut hasher = DefaultHasher::new();
+                let mut hasher = crate::hash::keyed();
                 parts(&mut hasher);
                 hasher.finish()
             })),
@@ -665,14 +692,14 @@ impl Array {
 
     /// Appends an item.
     pub fn push(&mut self, value: Value) {
-        self.nesting.added(value.depth());
+        self.nesting.added(&value);
         self.items.push(value);
         self.changed();
     }
 
     /// Inserts an item at an index, shifting the ones after it.
     pub fn insert(&mut self, index: usize, value: Value) {
-        self.nesting.added(value.depth());
+        self.nesting.added(&value);
         self.items.insert(index, value);
         self.changed();
     }
@@ -680,7 +707,7 @@ impl Array {
     /// Removes and returns the last item.
     pub fn pop(&mut self) -> Option<Value> {
         let value = self.items.pop()?;
-        self.removed(value.depth());
+        self.removed(Counted::of(&value));
         self.changed();
         Some(value)
     }
@@ -688,7 +715,7 @@ impl Array {
     /// Removes and returns the item at an index.
     pub fn remove(&mut self, index: usize) -> Value {
         let value = self.items.remove(index);
-        self.removed(value.depth());
+        self.removed(Counted::of(&value));
         self.changed();
         value
     }
@@ -697,11 +724,10 @@ impl Array {
     /// returns.
     pub(crate) fn update<R>(&mut self, index: usize, f: impl FnOnce(&mut Value) -> R) -> R {
         let item = &mut self.items.make_mut()[index];
-        let before = item.depth();
+        let before = Counted::of(item);
         let result = f(item);
-        let after = item.depth();
         // The changed item counts as removed and added again.
-        self.nesting.added(after);
+        self.nesting.added(item);
         self.removed(before);
         self.changed();
         result
@@ -712,11 +738,11 @@ impl Array {
         self.hash.reset(self.nesting.depth >= 2);
     }
 
-    /// Uncounts an item of depth `depth` that was removed or replaced.
-    fn removed(&mut self, depth: u32) {
+    /// Uncounts an item that was removed or replaced.
+    fn removed(&mut self, item: Counted) {
         let items = &self.items;
         self.nesting
-            .removed(depth, || Nesting::measure(items.iter()));
+            .removed(item, || Nesting::measure(items.iter()));
     }
 }
 
@@ -725,7 +751,26 @@ pub(crate) fn depth_of<'a>(values: impl IntoIterator<Item = &'a Value>) -> u32 {
     Nesting::measure(values).depth
 }
 
-/// The depth of an array or a dictionary, kept exact as values come and go:
+/// What a value counts in the array or dictionary that holds it.
+#[derive(Copy, Clone)]
+struct Counted {
+    /// [`Value::depth`].
+    depth: u32,
+    /// [`Value::placed_size`].
+    placed: u64,
+}
+
+impl Counted {
+    fn of(value: &Value) -> Self {
+        Self {
+            depth: value.depth(),
+            placed: value.placed_size(),
+        }
+    }
+}
+
+/// The depth of an array or a dictionary, and what placing its values costs
+/// ([`Value::placed_size`]), kept exact as values come and go. The depth is
 /// one more than its deepest value, and how many values are that deep. Only
 /// removing the last of those lowers the depth, so only that rescans the
 /// values, and taking items one by one from an array whose items are all
@@ -733,7 +778,9 @@ pub(crate) fn depth_of<'a>(values: impl IntoIterator<Item = &'a Value>) -> u32 {
 #[derive(Copy, Clone)]
 struct Nesting {
     depth: u32,
-    deepest: usize,
+    /// As many as an array can hold in 256 GB.
+    deepest: u32,
+    placed: u64,
 }
 
 impl Nesting {
@@ -741,31 +788,35 @@ impl Nesting {
     const EMPTY: Self = Self {
         depth: 1,
         deepest: 0,
+        placed: 0,
     };
 
     /// The nesting of some values.
     fn measure<'a>(values: impl IntoIterator<Item = &'a Value>) -> Self {
         let mut nesting = Self::EMPTY;
         for value in values {
-            nesting.added(value.depth());
+            nesting.added(value);
         }
         nesting
     }
 
-    /// Counts a value of depth `depth` that was added.
-    fn added(&mut self, depth: u32) {
-        let depth = depth.saturating_add(1);
+    /// Counts a value that was added.
+    fn added(&mut self, value: &Value) {
+        self.placed = self.placed.saturating_add(value.placed_size());
+        let depth = value.depth().saturating_add(1);
         if depth > self.depth {
-            *self = Self { depth, deepest: 1 };
+            self.depth = depth;
+            self.deepest = 1;
         } else if depth == self.depth {
             self.deepest += 1;
         }
     }
 
-    /// Uncounts a value of depth `depth` that was removed, rescanning the
-    /// values that are left when it was the last of the deepest.
-    fn removed(&mut self, depth: u32, values: impl FnOnce() -> Self) {
-        if depth.saturating_add(1) == self.depth {
+    /// Uncounts a value that was removed, rescanning the values that are
+    /// left when it was the last of the deepest.
+    fn removed(&mut self, value: Counted, values: impl FnOnce() -> Self) {
+        self.placed = self.placed.saturating_sub(value.placed);
+        if value.depth.saturating_add(1) == self.depth {
             self.deepest -= 1;
             if self.deepest == 0 && self.depth > 1 {
                 *self = values();
@@ -894,6 +945,13 @@ impl From<Abs> for Length {
 }
 
 impl Length {
+    /// Whether it is less than nothing at any font size: a part of it is
+    /// negative and none is positive.
+    pub fn is_negative(&self) -> bool {
+        let parts = [self.abs.to_pt(), self.em.get(), self.rem.get()];
+        parts.iter().any(|p| *p < 0.0) && parts.iter().all(|p| *p <= 0.0)
+    }
+
     /// An absolute length.
     pub fn abs(abs: Abs) -> Self {
         Self {
@@ -999,6 +1057,11 @@ impl Dict {
         self.nesting.depth
     }
 
+    /// What placing its values costs ([`Value::placed_size`]).
+    pub(crate) fn placed_size(&self) -> u64 {
+        self.nesting.placed
+    }
+
     /// The number of pairs.
     pub fn len(&self) -> usize {
         self.map.len()
@@ -1031,9 +1094,9 @@ impl Dict {
 
     /// Inserts a pair, replacing the value of an existing key in place.
     pub fn insert(&mut self, key: EcoString, value: Value) {
-        self.nesting.added(value.depth());
+        self.nesting.added(&value);
         if let Some(old) = Arc::make_mut(&mut self.map).insert(key, value) {
-            self.removed(old.depth());
+            self.removed(Counted::of(&old));
         }
         self.changed();
     }
@@ -1041,7 +1104,7 @@ impl Dict {
     /// Removes a key, keeping the order of the others.
     pub fn remove(&mut self, key: &str) -> Option<Value> {
         let value = Arc::make_mut(&mut self.map).remove(key)?;
-        self.removed(value.depth());
+        self.removed(Counted::of(&value));
         self.changed();
         Some(value)
     }
@@ -1064,12 +1127,11 @@ impl Dict {
             None => return None,
         };
         let value = map.value_at(slot);
-        let before = value.depth();
+        let before = Counted::of(value);
         let result = f(value);
-        let after = value.depth();
         // The changed value counts as removed and added again. A key that
         // was inserted held `none`, which counts as added.
-        self.nesting.added(after);
+        self.nesting.added(value);
         if existed {
             self.removed(before);
         }
@@ -1082,11 +1144,11 @@ impl Dict {
         self.hash.reset(self.nesting.depth >= 2);
     }
 
-    /// Uncounts a value of depth `depth` that was removed or replaced.
-    fn removed(&mut self, depth: u32) {
+    /// Uncounts a value that was removed or replaced.
+    fn removed(&mut self, value: Counted) {
         let map = &self.map;
         self.nesting
-            .removed(depth, || Nesting::measure(map.values()));
+            .removed(value, || Nesting::measure(map.values()));
     }
 }
 
@@ -1149,7 +1211,9 @@ impl Debug for Dict {
 
 impl FromIterator<(EcoString, Value)> for Dict {
     fn from_iter<T: IntoIterator<Item = (EcoString, Value)>>(iter: T) -> Self {
+        let iter = iter.into_iter();
         let mut map = Pairs::default();
+        map.slots.reserve_exact(iter.size_hint().0);
         for (key, value) in iter {
             map.insert(key, value);
         }
@@ -1593,7 +1657,7 @@ impl Hash for NativeFunc {
 #[derive(Clone)]
 pub struct Closure(Arc<(u64, ClosureRepr)>);
 
-#[derive(Hash, Eq, PartialEq)]
+#[derive(Eq, PartialEq)]
 struct ClosureRepr {
     /// The `Closure` syntax node: parameters and body.
     node: SyntaxNode,
@@ -1607,6 +1671,46 @@ struct ClosureRepr {
     defaults: EcoVec<Value>,
     /// One more than the deepest value it captured or holds as a default.
     depth: Depth,
+}
+
+impl Hash for ClosureRepr {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            node,
+            file,
+            name,
+            captured,
+            defaults,
+            depth,
+        } = self;
+        hash_syntax(node, state);
+        file.hash(state);
+        name.hash(state);
+        captured.hash(state);
+        defaults.hash(state);
+        depth.hash(state);
+    }
+}
+
+/// Hashes the syntax under `node` without recursion: a chain of a math
+/// operator such as `1/1/…/x` nests the syntax up to 2,048 levels deep
+/// (#380), and the frames of a hasher that is not optimised would fill a
+/// thread's stack on the way down.
+///
+/// A node counts by its span, kind, number of children and own text. The
+/// messages of errors and warnings are left out, which equality compares.
+fn hash_syntax(node: &SyntaxNode, state: &mut impl Hasher) {
+    let mut left = vec![node];
+    while let Some(node) = left.pop() {
+        let children = node.children();
+        node.span().hash(state);
+        node.kind().hash(state);
+        children.len().hash(state);
+        if children.len() == 0 {
+            node.leaf_text().hash(state);
+        }
+        left.extend(children);
+    }
 }
 
 impl Closure {
@@ -1626,7 +1730,7 @@ impl Closure {
             defaults,
             depth: Depth(depth),
         };
-        let mut state = DefaultHasher::new();
+        let mut state = crate::hash::keyed();
         repr.hash(&mut state);
         Self(Arc::new((state.finish(), repr)))
     }
@@ -1880,6 +1984,8 @@ pub struct Arg {
 
 #[cfg(test)]
 mod tests {
+    use std::hash::DefaultHasher;
+
     use super::*;
 
     /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and
@@ -2216,6 +2322,33 @@ mod tests {
         };
         assert_eq!(hash(&a), hash(&b));
         assert_eq!(a.depth(), b.depth());
+    }
+
+    #[test]
+    fn what_values_place_is_kept_exact_as_they_change() {
+        let string = |len: usize| Value::Str("x".repeat(len).into());
+        // Forty doublings hold more than is ever counted.
+        let mut huge = string(1);
+        for _ in 0..40 {
+            huge = Value::Array([huge.clone(), huge].into());
+        }
+        assert_eq!(huge.placed_size(), MAX_PLACED);
+        let mut array = Array::from([string(5), huge.clone(), string(7)]);
+        array.push(string(1));
+        array.insert(0, huge.clone());
+        assert_eq!(array.remove(0), huge);
+        assert_eq!(array.remove(1), huge);
+        array.update(0, |item| *item = string(20));
+        assert_eq!(Value::Array(array.clone()).placed_size(), 28);
+        array.pop();
+        assert_eq!(Value::Array(array).placed_size(), 27);
+        let mut dict = Dict::new();
+        dict.insert("a".into(), string(5));
+        dict.insert("a".into(), string(6));
+        dict.insert("b".into(), huge);
+        dict.update("c", true, |value| *value = string(3));
+        dict.remove("b");
+        assert_eq!(dict.placed_size(), 9);
     }
 
     #[test]

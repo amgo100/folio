@@ -46,7 +46,7 @@ impl GroupId {
     pub const SLIDES: Self = Self(10);
     /// `export-name`, `export-as`, `docx-*`, `pptx-*`.
     pub const EXPORT: Self = Self(11);
-    /// `math-font`, `math-style`, `decimal-marker`.
+    /// `math-font`, `math-display`, `math-style`, `decimal-marker`.
     pub const MATH: Self = Self(12);
     /// `extend` (SPEC §7.1).
     pub const EXTENT: Self = Self(13);
@@ -838,9 +838,18 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("rule-breakable", Bool, Value::Bool(false), Layout);
     // SPEC §6.3: the height of `display: space` without
     // `rule-lines`: a length, or `auto` for the answer's own height, as a
-    // discarded layout measures it, times `space-scale`.
+    // discarded layout measures it, times `space-allowance`, the room
+    // handwriting takes beyond print. `space-scale` scales the whole space,
+    // `rule-lines`, in whole lines, among it (D-1336-1).
     prop("space-height", any_of([Auto, Length]), Value::Auto, Layout);
-    prop("space-scale", Number, Value::Number(1.0.into()), Layout);
+    for name in ["space-allowance", "space-scale"] {
+        prop(
+            name,
+            any_of([Ratio, Number]),
+            Value::Number(1.0.into()),
+            Layout,
+        );
+    }
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
     // page; `space-breakable: true` lets a page break divide it.
     prop("space-breakable", Bool, Value::Bool(false), Layout);
@@ -928,6 +937,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("show-only", Any, Value::None, Layout);
+    // SPEC §6.2, D-1335-1: the collection a shown block moves to, which
+    // `#collected` of that name prints.
+    prop(
+        "collect",
+        any_of([PropertyType::None, Str]),
+        Value::None,
+        Layout,
+    );
     // SPEC §6.3, D-1712-1: whether an element, with all it holds, is seen.
     // Its space is the same either way, so a component's state may show or
     // hide it.
@@ -1529,6 +1546,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Array(EcoVec::from([Value::Str(
             "New Computer Modern Math".into(),
         )])),
+        Layout,
+    );
+    // The style inline formulas are set in (SPEC §8.2, D-1333-1): `inline`
+    // is TeX's text style, `display` that of displays, whose fractions keep
+    // the size of the text.
+    prop(
+        "math-display",
+        kw(&["inline", "display"]),
+        Value::Keyword(n("inline")),
         Layout,
     );
     // How a vector is set: `math.vector { math-style: bold-upright; }`.

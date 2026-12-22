@@ -1,0 +1,24 @@
+/* Switches on variants, SPEC §6.1. */
+@variant[audience=teacher] {
+  teacher-note {
+    display: block;
+  }
+}
+
+@variant[answers=overlay], [answers=appendix] {
+  answer {
+    display: block;
+  }
+}
+
+@variant[audience=teacher][answers=none] {
+  answer {
+    display: none;
+  }
+}
+
+@variant handout, [answers=none] @target pdf {
+  marks {
+    color: gray;
+  }
+}

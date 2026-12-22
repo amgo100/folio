@@ -17,18 +17,20 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{ElementKind, Location, Name, QualifiedName};
 use folio_syntax::{Span, SyntaxNode};
 
-use super::value::{Dict, Equality, LazyHash, TooLong, Value, compare_once, write_str_repr};
+use super::value::{Dict, Equality, LazyHash, NODE, TooLong, Value, compare_once, write_str_repr};
 use crate::locate::Origin;
 
 /// A sequence of content nodes.
 ///
-/// It caches its depth ([`Content::depth`]), and its hash when it holds
+/// It caches its depth ([`Content::depth`]), what its nodes hold
+/// (`Content::placed_size`), and its hash when it holds
 /// content that holds other content. Equality, hashing and debug output are
 /// those of its nodes.
 #[derive(Clone, Default)]
 pub struct Content {
     nodes: EcoVec<Node>,
     depth: u32,
+    held: u64,
     hash: LazyHash,
 }
 
@@ -43,6 +45,7 @@ impl Content {
         let depth = node.depth();
         Self {
             depth,
+            held: node.held(),
             nodes: EcoVec::from([node]),
             hash: LazyHash::for_depth(depth),
         }
@@ -62,6 +65,16 @@ impl Content {
         self.depth
     }
 
+    /// What placing the content costs, in the bytes counted against the
+    /// memory limit: its nodes, their text, and what its elements hold,
+    /// each as often as it occurs (D-1782-1). Content shares its parts, so
+    /// it can hold far more than the memory it takes, but the stages after
+    /// evaluation walk, copy and set it for each place. Cached, so this
+    /// takes constant time.
+    pub(crate) fn placed_size(&self) -> u64 {
+        (NODE * self.len() as u64).saturating_add(self.held)
+    }
+
     /// The number of nodes at the top level.
     pub fn len(&self) -> usize {
         self.nodes.len()
@@ -78,6 +91,7 @@ impl Content {
             *self = other;
         } else {
             self.depth = self.depth.max(other.depth);
+            self.held = self.held.saturating_add(other.held);
             self.nodes.extend(other.nodes);
             self.changed();
         }
@@ -105,7 +119,7 @@ impl Content {
     }
 
     /// The last element, skipping spaces, to attach a label to. Only its
-    /// label may be changed, since the content caches its depth. A number
+    /// label may be changed, since the content caches its depth and what it holds. A number
     /// a script shows stands for its text, and takes no label.
     pub(crate) fn last_element_mut(&mut self) -> Option<&mut Element> {
         let index = self
@@ -124,7 +138,7 @@ impl Content {
     }
 
     /// Its elements at the top level, to change. Only their locations may
-    /// be changed, since the content caches its depth.
+    /// be changed, since the content caches its depth and what it holds.
     pub(crate) fn elements_mut(&mut self) -> impl Iterator<Item = &mut Element> {
         self.changed();
         self.nodes
@@ -252,7 +266,7 @@ impl Content {
     }
 
     fn write_plain(&self, out: &mut EcoString) {
-        for node in &self.nodes {
+        for node in read_nodes(&self.nodes) {
             match node {
                 Node::Text { text, .. } => out.push_str(text),
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
@@ -298,7 +312,7 @@ impl Content {
     }
 
     fn write_reading(&self, reader: &Reader<'_>, out: &mut Reading) {
-        for node in &self.nodes {
+        for node in read_nodes(&self.nodes) {
             match node {
                 Node::Text { text, .. } => out.push(text),
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
@@ -369,10 +383,13 @@ impl Content {
 impl FromIterator<Node> for Content {
     fn from_iter<T: IntoIterator<Item = Node>>(iter: T) -> Self {
         let nodes: EcoVec<Node> = iter.into_iter().collect();
-        let depth = nodes.iter().map(Node::depth).max().unwrap_or(0);
+        let (depth, held) = nodes.iter().fold((0, 0u64), |(depth, held), node| {
+            (depth.max(node.depth()), held.saturating_add(node.held()))
+        });
         Self {
             nodes,
             depth,
+            held,
             hash: LazyHash::for_depth(depth),
         }
     }
@@ -567,6 +584,18 @@ impl Node {
             _ => 0,
         }
     }
+
+    /// What the node holds, which placing it costs beside the node itself
+    /// ([`Content::placed_size`]): text, or what an element's fields or a
+    /// slot's body hold.
+    fn held(&self) -> u64 {
+        match self {
+            Self::Text { text, .. } => text.len() as u64,
+            Self::Element(element) => element.fields.placed_size(),
+            Self::Slot(slot) => slot.body.placed_size(),
+            _ => 0,
+        }
+    }
 }
 
 /// A slot's sub-block: `#solution[..]` in the body of `#example[..]`.
@@ -625,6 +654,28 @@ impl Element {
         self.fields.get(name)
     }
 }
+
+/// The nodes of content as a reader of its text takes them: without the
+/// spaces beside a horizontal space, which are part of it (SPEC §4.2,
+/// D-1345-2).
+pub fn read_nodes(nodes: &[Node]) -> impl Iterator<Item = &Node> {
+    let is_gap = |i: Option<usize>| {
+        matches!(
+            i.and_then(|i| nodes.get(i)),
+            Some(Node::Element(e)) if e.name.namespace.is_none() && e.name.name.as_str() == HSPACE
+        )
+    };
+    nodes
+        .iter()
+        .enumerate()
+        .filter(move |(i, node)| {
+            !matches!(node, Node::Space(_)) || !(is_gap(i.checked_sub(1)) || is_gap(Some(i + 1)))
+        })
+        .map(|(_, node)| node)
+}
+
+/// The name of the element of a horizontal space, `#h(18pt)` (SPEC §4.2).
+pub(crate) const HSPACE: &str = "h";
 
 /// The name of the element a number a script shows in markup becomes
 /// (SPEC §4.4, D-575-2), which the text stage writes in the language of
@@ -907,6 +958,28 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    #[test]
+    fn placing_content_counts_shared_parts_as_often_as_they_occur() {
+        let text = Content::node(Node::Text {
+            text: "x".repeat(100).into(),
+            span: Span::detached(),
+        });
+        assert_eq!(text.placed_size(), NODE + 100);
+        // Two elements that hold it, made at once and one after the other.
+        let twice = doubled(&text);
+        assert_eq!(twice.placed_size(), 4 * NODE + 200);
+        let mut joined = text.clone();
+        joined.extend(twice.clone());
+        joined.extend(text);
+        assert_eq!(joined.placed_size(), 6 * NODE + 400);
+        // More than can be counted.
+        let mut deep = twice;
+        for _ in 0..80 {
+            deep = doubled(&deep);
+        }
+        assert!(Value::Content(deep).placed_size() == super::super::value::MAX_PLACED);
     }
 
     #[test]

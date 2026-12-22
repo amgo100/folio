@@ -27,8 +27,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use folio_component::{Location, Value};
+use folio_component::{Abs, Location, Value};
 use folio_core::resolve::{NBSP, Target};
+use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TextBlock};
 use folio_ooxml::docx::{
     AbstractList, Block, Field, Inline, Instance, Level, NumFormat, NumRef, Numbering,
@@ -40,6 +41,7 @@ use folio_ooxml::report::DirectReason;
 pub(super) use folio_ooxml::docx::numbering::LIST_INDENT;
 
 use super::Cx;
+use super::styles::twips;
 
 /// The deepest level of Word's lists, from 0.
 const MAX_LEVEL: usize = 8;
@@ -93,23 +95,19 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
 /// `w:ind` and PowerPoint's `marL` take it, with the gutter as the first
 /// line's hang (D-1332-4).
 pub(crate) fn hanging_start<'b>(
-    props: &folio_core::style::Properties,
+    props: &Properties,
     blocks: impl Iterator<Item = &'b TextBlock>,
-) -> folio_component::Abs {
-    use folio_component::Abs;
+) -> Abs {
     // A run-in element's box is an inline element's: it moves no paragraph.
     let blocks: Vec<&TextBlock> = blocks.filter(|b| b.run_in.is_none()).collect();
-    let list = |b: &TextBlock| {
-        b.part.is_none()
-            && ((b.element.namespace.is_none()
-                && matches!(b.element.name.as_str(), "list" | "enum" | "terms"))
-                || folio_core::layout::hanging(&b.style, props).is_some())
-    };
     // A block aligned in the body's box leaves the lists around it
     // (D-1646-1).
     let body = |b: &&TextBlock| folio_core::layout::in_body(b, props);
     let blocks = &blocks[blocks.iter().rposition(body).unwrap_or(0)..];
-    let from = blocks.iter().position(|b| list(b)).unwrap_or(blocks.len());
+    let from = blocks
+        .iter()
+        .position(|b| is_list(props, b))
+        .unwrap_or(blocks.len());
     blocks[from..]
         .iter()
         .map(|b| {
@@ -126,10 +124,118 @@ pub(crate) fn hanging_start<'b>(
         .fold(Abs::zero(), |a, b| a + b)
 }
 
-/// The indent of the paragraphs of a list item `depth` levels deep, at
-/// most nine levels, as Word's lists have.
-pub(super) fn indent(depth: u8) -> i32 {
-    LIST_INDENT * i32::from(depth.min(9))
+/// Where the blocks being written stand in the lists around them, as
+/// layout sets them (D-1741-1): Word's paragraphs in a list take their
+/// indents from it. A cell, a note and a block aligned in the body's box
+/// start anew.
+#[derive(Debug, Copy, Clone, Default, PartialEq)]
+pub(super) struct Place {
+    /// Whether they are in a list, or an element whose markers hang.
+    within: bool,
+    /// Where their text starts, from the start of the outermost.
+    left: Abs,
+    /// The innermost block that has a border or a fill: where its box
+    /// starts, and its border and padding there, which Word's frame adds to
+    /// the indents of its paragraphs itself.
+    frame: Option<(Abs, Abs)>,
+}
+
+impl Place {
+    /// Enters `block`: the outermost list or a block in one moves the text
+    /// by its border and padding, the gutter of its markers among them.
+    pub(super) fn enter(&mut self, props: &Properties, block: &TextBlock) {
+        // A run-in element's box is an inline element's: it moves no
+        // paragraph.
+        if block.run_in.is_some() {
+            return;
+        }
+        // A block aligned in the body's box leaves the lists around it
+        // (D-1646-1).
+        if folio_core::layout::in_body(block, props) {
+            *self = Self::default();
+        }
+        self.within |= is_list(props, block);
+        let boxed = super::body::block_box(props, block);
+        // Outside a list, a component's item gives a level's indent, and
+        // the boxes in it move no text.
+        let inset = match self.within {
+            true => boxed.content().0,
+            false => Abs::zero(),
+        };
+        if boxed.border != Default::default() || boxed.background.is_some() {
+            self.frame = Some((self.left, inset));
+        }
+        self.left += inset;
+    }
+
+    /// Enters an item a level deeper that has no box of its own to say
+    /// where its text starts, as an exam's part in Word.
+    pub(super) fn deeper(&mut self) {
+        self.left += super::styles::points(LIST_INDENT as u32);
+    }
+
+    /// The indent of the paragraphs in it, in twentieths of a point, whose
+    /// style draws a frame where `framed`; none where they start at the
+    /// edge of the text around the list.
+    pub(super) fn indent(&self, framed: bool) -> Option<i32> {
+        let inset = match self.frame {
+            Some((_, inset)) if framed => inset,
+            _ => Abs::zero(),
+        };
+        Some(twips(self.left - inset) as i32).filter(|i| *i != 0)
+    }
+
+    /// How far the frame or fill around the paragraphs in it starts before
+    /// their text, in twentieths of a point, as [`Self::indent`] counts it.
+    fn past_frame(&self) -> i32 {
+        let (edge, inset) = self.frame.unwrap_or_default();
+        twips(self.left - inset - edge) as i32
+    }
+
+    /// Whether a label that hangs by `gutter` stands inside the frame or
+    /// fill around the paragraphs in it, not at its edge.
+    fn label_inside(&self, gutter: i32) -> bool {
+        self.past_frame() > gutter
+    }
+
+    /// Hangs the first line of an item whose label is `tabbed` from the
+    /// edge of the frame or fill around it: Word starts a paragraph's frame
+    /// at the first of its lines, and draws one frame around paragraphs
+    /// only where theirs start together. The tab in the label takes it to
+    /// its place, and one after the label its text to the indent.
+    pub(super) fn hang(&self, format: &mut ParagraphFormat) {
+        let gutter = format.hanging.replace(self.past_frame()).unwrap_or(0);
+        format.label_tab = Some(self.past_frame() - gutter);
+    }
+
+    /// Hangs the first line of a paragraph without a label from the edge of
+    /// the frame or fill around it, for the reason [`Self::hang`] gives
+    /// (D-1759-1), and returns how many tabs take its text from there to
+    /// `first` past its indent, or before it where that is negative. Word
+    /// stops a tab at the indent of the lines below too. None for text that
+    /// starts at the edge.
+    pub(super) fn lead(&self, format: &mut ParagraphFormat, first: i32) -> usize {
+        let past = self.past_frame();
+        if past <= 0 || past + first <= 0 {
+            return 0;
+        }
+        format.hanging = Some(past);
+        if first != 0 {
+            format.text_tab = Some(format.indent_start.unwrap_or(0) + first);
+        }
+        match first > 0 {
+            true => 2,
+            false => 1,
+        }
+    }
+}
+
+/// Whether a block is a list, or an element whose markers hang.
+fn is_list(props: &Properties, block: &TextBlock) -> bool {
+    block.part.is_none()
+        && ((block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "list" | "enum" | "terms"))
+            || folio_core::layout::hanging(&block.style, props).is_some())
 }
 
 /// What the walk keeps track of for lists and numbers.
@@ -214,6 +320,8 @@ pub(super) struct Start {
     /// Whether the paragraph is a list item's, written even where nothing
     /// is left of its text, as a number in a cell of its own is.
     pub(super) numbered: bool,
+    /// Whether its label starts with a tab, for [`Place::hang`].
+    pub(super) tabbed: bool,
 }
 
 /// Notes the markers a block's paragraph will start with: its element's,
@@ -240,13 +348,15 @@ pub(super) fn leave(cx: &mut Cx<'_>, block: &TextBlock) {
 }
 
 /// Plans the start of a paragraph about to be written: a list item's
-/// marker made its numbering, or a figure's number made a field.
+/// marker made its numbering, or a figure's number made a field. `framed`
+/// says whether its style draws a frame or a fill.
 pub(super) fn start(
     cx: &mut Cx<'_>,
     paragraph: &CollectedParagraph,
     format: &mut ParagraphFormat,
+    framed: bool,
 ) -> Start {
-    let start = marked(cx, paragraph, format);
+    let start = marked(cx, paragraph, format, framed);
     if format.numbering.is_none() {
         count_unseen(cx, paragraph, format);
     }
@@ -340,7 +450,12 @@ fn hide_levels(state: &mut State) {
 }
 
 /// The start of a paragraph by the markers it starts with.
-fn marked(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut ParagraphFormat) -> Start {
+fn marked(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    format: &mut ParagraphFormat,
+    framed: bool,
+) -> Start {
     let waiting = std::mem::take(&mut cx.numbers.waiting);
     // Footnotes go to their own part (#110), and furniture has none.
     if cx.note_style {
@@ -383,16 +498,30 @@ fn marked(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut Paragrap
         omit(cx, block, provenance);
         return Start::default();
     }
-    match plan(cx, block, kind, &joined, RunFormat::default(), provenance) {
+    let gutter = match paragraph.hang {
+        Some(hang) => twips(hang.gutter) as i32,
+        None if block.element.namespace.is_some() => LIST_INDENT,
+        None => 0,
+    };
+    let tabbed = framed && kind != Kind::Heading && cx.place.label_inside(gutter);
+    let look = Look {
+        run: RunFormat::default(),
+        tabbed,
+    };
+    match plan(cx, block, kind, &joined, look, provenance) {
         Some(reference) => {
             format.numbering = Some(reference);
-            if kind != Kind::Heading && format.indent_start.is_some() {
+            // A component's item hangs its number in its level's indent; a
+            // list's stands where layout sets it, with its lines after the
+            // first below it (SPEC §4.5).
+            if block.element.namespace.is_some() && format.indent_start.is_some() {
                 format.hanging = Some(LIST_INDENT);
             }
             Start {
                 skip: joined.len(),
                 field: None,
                 numbered: true,
+                tabbed,
             }
         }
         None => {
@@ -475,10 +604,13 @@ fn counter_cell(
         .first()
         .map(|s| super::styles::run_format(cx.props, &s.style, &cx.refs))
         .unwrap_or_default();
-    let label = RunFormat {
-        bold: run.bold.filter(|b| *b),
-        italic: run.italic.filter(|i| *i),
-        ..RunFormat::default()
+    let label = Look {
+        run: RunFormat {
+            bold: run.bold.filter(|b| *b),
+            italic: run.italic.filter(|i| *i),
+            ..RunFormat::default()
+        },
+        tabbed: false,
     };
     let provenance = cx.id(paragraph.span, location);
     let marker = format!("{number}{NBSP}");
@@ -489,6 +621,7 @@ fn counter_cell(
                 skip: text.len(),
                 field: None,
                 numbered: true,
+                tabbed: false,
             }
         }
         None => {
@@ -496,6 +629,13 @@ fn counter_cell(
             Start::default()
         }
     }
+}
+
+/// How the label of an item looks beyond its number.
+struct Look {
+    run: RunFormat,
+    /// Whether it starts with a tab ([`Place::hang`]).
+    tabbed: bool,
 }
 
 /// Makes an element an item of a list, its level defined by its numbering
@@ -507,7 +647,7 @@ fn plan(
     block: &TextBlock,
     kind: Kind,
     marker: &str,
-    label: RunFormat,
+    label: Look,
     provenance: ProvenanceId,
 ) -> Option<NumRef> {
     let resolution = folio_core::pipeline::resolution(cx.db, cx.build)?;
@@ -592,7 +732,9 @@ fn plan(
         Kind::Heading if !hangs => Suffix::Space,
         Kind::Heading => Suffix::Tab,
         Kind::Cell => Suffix::Nothing,
-        Kind::Item | Kind::Bullet => Suffix::Tab,
+        Kind::Item | Kind::Bullet if hangs || block.element.namespace.is_some() => Suffix::Tab,
+        // As in Folio's lines, a space after the marker (D-1741-1).
+        Kind::Item | Kind::Bullet => Suffix::Space,
     };
     for (list, level, all) in candidates {
         let (text, formats) = match &pattern {
@@ -608,6 +750,13 @@ fn plan(
         let Some(&format) = formats.last() else {
             continue;
         };
+        // LibreOffice shows only the first character of a bullet, so one
+        // after a tab is a number whose text has no value.
+        let (text, format) = match (label.tabbed, format) {
+            (false, _) => (text, format),
+            (true, NumFormat::Bullet) => (format!("\t{text}"), NumFormat::Decimal),
+            (true, _) => (format!("\t{text}"), format),
+        };
         let definition = Level {
             format,
             text,
@@ -615,7 +764,7 @@ fn plan(
             style: None,
             suffix,
             indent: None,
-            run: label.clone(),
+            run: label.run.clone(),
         };
         let state = &mut cx.numbers;
         let list = match list {
@@ -722,6 +871,7 @@ fn caption_field(
                 skip: 0,
                 field: Some((from..from + shown.value.len(), field)),
                 numbered: false,
+                tabbed: false,
             }
         }
         None => {

@@ -83,6 +83,11 @@ fn stylesheet_places_are_read_past_comments_and_blocks() {
     // A comment before an `@variant` block: selectors there.
     let found = offered("$ink: #000;\n// Exam only\n@variant exam {\n  fig");
     assert!(found.contains(&"figure".to_owned()), "{found:?}");
+    // The compound a `:not(..)` leaves out, and the child in one.
+    let found = offered("paragraph:not(fig");
+    assert_eq!(found, ["figure"]);
+    let found = offered("paragraph:not(.a):not(:has(fig");
+    assert_eq!(found, ["figure"]);
     // A comment with a colon in a rule's block: properties still.
     let found = offered("figure {\n  // Note: spacing\n  space-be");
     assert_eq!(found, ["space-before"]);

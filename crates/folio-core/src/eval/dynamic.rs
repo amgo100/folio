@@ -670,6 +670,56 @@ pub(crate) fn schedule(
     Some((moments, half))
 }
 
+/// The views a dynamic element of a package shows as it is clicked again
+/// and again, from the one it starts in to its last, where every further
+/// click changes nothing. `None` where clicks bring it to no end, or where
+/// something else changes it too: a clock, another start or a value it
+/// binds.
+pub(crate) fn clicks(db: &dyn Db, project: Project, element: &Element) -> Option<Vec<View>> {
+    let subject = subject_of(element)?;
+    let key = key(db, project, &element.name.name, element)?;
+    let views = clicked(db, key).as_ref()?.iter().map(|k| k.view(&subject));
+    Some(views.collect())
+}
+
+/// Where the clicks of [`clicks`] bring an instance, from its start.
+#[salsa::tracked(returns(ref))]
+fn clicked<'db>(db: &'db dyn Db, key: DynamicKey<'db>) -> Option<Vec<Kept>> {
+    let element = key.element(db);
+    let functions = Functions::of(db, key.project(db), key.namespace(db), element.as_str())?;
+    let subject = Subject::decode(key.subject(db))?;
+    if subject.starts == Starts::Other || !subject.bound.is_empty() {
+        return None;
+    }
+    let mut now = Kept::at(subject.first.clone(), subject.starts == Starts::Shown);
+    let mut met = Vec::new();
+    let mut failed = false;
+    for _ in 0..=MAX_EVENTS {
+        if is_timed(&now.now) || met.iter().any(|m: &Kept| m.alike(&now, &subject)) {
+            return None;
+        }
+        let mut next = now.clone();
+        let click = now.clicked(&subject);
+        next.happen(click, &mut |state: &Dict, event: Dict| {
+            functions.on(&subject, state, event).map_err(|error| {
+                failed = true;
+                error.message
+            })
+        });
+        // The build says why, where it tries the element out.
+        if failed {
+            return None;
+        }
+        let ends = next.alike(&now, &subject);
+        met.push(now);
+        if ends {
+            return (met.len() > 1).then_some(met);
+        }
+        now = next;
+    }
+    None
+}
+
 fn subject_of(element: &Element) -> Option<Subject> {
     match element.field(SUBJECT) {
         Some(Value::Str(text)) => Subject::decode(text),

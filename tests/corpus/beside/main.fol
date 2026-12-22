@@ -1,0 +1,51 @@
+#doc(title: [Words beside pictures], subject: "Year 12 physics")
+
+#slide[
+= A wave
+
+#figure[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 6cm) Its crests are 4 cm apart.][Displacement against distance]
+
+The wave moves to the right.
+]
+
+#slide[
+= A circuit
+
+#figure[#image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 40%) The lamp is dim.][A series circuit]
+
+The same current flows through both.
+]
+
+#slide(class: "beside")[
+= The same wave in its placeholder
+
+#figure[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 6cm) The amplitude is the height of a crest.][Displacement and amplitude]
+
+It does not depend on the wavelength.
+]
+
+#slide[
+= What the graph shows
+
+#figure[
+Read from the axes:
+
+#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths", width: 2.5cm)
+
+- the wavelength $lambda$
+
+#grid[
+#cell[Amplitude] #cell[1.5 cm]
+]
+][Two readings]
+]
+
+#slide(class: "beside")[
+= One step at a time
+
+First, describe the circuit.
+
+#pause
+
+#figure[#image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 5cm) Current is the same all the way round.][The circuit again]
+]

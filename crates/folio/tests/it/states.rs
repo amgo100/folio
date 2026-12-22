@@ -426,6 +426,58 @@ fn a_rule_follows_every_element_it_can_match() {
     );
 }
 
+/// A rule on states may leave elements out with `:not(..)`, beside the
+/// state, on another compound or in the `:has(..)` that names it
+/// (D-1342-2); a state cannot stand inside one.
+#[test]
+fn a_negation_beside_a_state() {
+    let text = "One #lamps.lamp(class: \"dim\")[a] #lamps.lamp[b]_next_ *c*.\n\nTwo.\n\nThree.\n";
+    for (selector, element, dim, bright) in [
+        ("lamp:not(.dim):on", "lamp", &[][..], &[1][..]),
+        ("lamp:on:not(.dim)", "lamp", &[], &[1]),
+        ("lamp:on:not(:first)", "lamp", &[], &[1]),
+        ("lamp:on + emph:not(.x)", "emph", &[], &[0]),
+        ("paragraph:has(lamp:not(.dim):on)", "paragraph", &[], &[0]),
+        ("paragraph:has(lamp:on):not(:last)", "paragraph", &[0], &[0]),
+        ("paragraph:has(lamp:on):not(:first)", "paragraph", &[], &[]),
+    ] {
+        let world = world(&format!("{selector} {{ color: #d62728; }}\n"), text);
+        assert_eq!(diagnostics(&world), "", "{selector}");
+        let styles = Styles::of(&world);
+        let lamps = styles.locations("lamp");
+        for (lamp, expected) in lamps.iter().zip([dim, bright]) {
+            let lit = styles.states_of(&world, &[(*lamp, &["on"])]);
+            assert_eq!(red(&styles, element, &lit), expected, "{selector}");
+        }
+    }
+
+    let world = world(
+        "lamp:not(:on) { color: #d62728; }\n\
+         emph:not(lamp:on) { color: #d62728; }\n\
+         paragraph:not(:has(lamp:on)) { color: #d62728; }\n\
+         paragraph:has(lamp:not(:on)) { color: #d62728; }\n\
+         paragraph:not(:on) { color: #d62728; }\n",
+        text,
+    );
+    let found = diagnostics(&world);
+    let refused = |at: &str| {
+        let line =
+            format!("error: `:on`, a component state, cannot stand in `:not(..)` @ {at} \":on\"");
+        assert!(found.lines().any(|l| l == line), "{at}: {found}");
+    };
+    for at in ["1:10", "2:14", "3:24", "4:24"] {
+        refused(at);
+    }
+    assert!(
+        found.contains("warning: unknown pseudo-class `:on`; the rule is ignored @ 5:15"),
+        "{found}"
+    );
+    assert_eq!(found.lines().count(), 5, "{found}");
+    let styles = Styles::of(&world);
+    assert!(styles.states.groups.is_empty());
+    assert_eq!(styles.static_color(styles.locations("emph")[0]), None);
+}
+
 /// Restyled elements that hold one another are styled together: the inner
 /// one inherits what the outer one's rule sets, and its own rules win over
 /// it, whichever elements the rules read.

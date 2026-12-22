@@ -188,12 +188,18 @@ fn paint(paint: &Paint) -> Rgb {
 /// A border as Word draws it: its width in eighths of a point.
 fn line(stroke: &Stroke) -> Line {
     let width = (stroke.thickness.to_pt() * 8.0).round().clamp(0.0, 96.0) as u32;
-    let style = match &stroke.dash {
+    Line::new(width, paint(&stroke.paint), line_style(stroke))
+}
+
+/// A stroke's dashes or dots as Word's own (D-1761-1): its dashes are three
+/// widths long and one apart, where Folio's are two apart, and its dots
+/// square, one every two widths.
+pub(super) fn line_style(stroke: &Stroke) -> LineStyle {
+    match &stroke.dash {
         None => LineStyle::Single,
         Some(_) if stroke.cap == folio_component::LineCap::Round => LineStyle::Dotted,
         Some(_) => LineStyle::Dashed,
-    };
-    Line::new(width, paint(&stroke.paint), style)
+    }
 }
 
 /// A rule from its value, as layout reads a border: a thickness, a style
@@ -394,7 +400,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     }
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
-    let (width, depth) = (cx.width, cx.depth);
+    let (width, lists) = (cx.width, cx.place);
     // Trailers may hang past the last column of a table that fills its
     // place and draws nothing at its end, which would move with it: the
     // column grows by as much as they reach (D-1343-1).
@@ -513,7 +519,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             let margins = cell_look.margins;
             cx.width = (cell_length - super::styles::points(margins.left + margins.right))
                 .max(Abs::pt(1.0));
-            cx.depth = 0;
+            cx.place = Default::default();
             // The blocks outside a cell give its paragraphs no spaces or
             // keeps.
             let around = cx.enter_cell(CellEdges::Dropped);
@@ -533,7 +539,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 }
             }
             cx.leave_cell(around);
-            (cx.width, cx.depth) = (width, depth);
+            (cx.width, cx.place) = (width, lists);
             row.cells.push(CellDraft {
                 low: false,
                 cap: None,
@@ -1586,7 +1592,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         cx.tabs
             .push((block.location, header.location, index, align));
     }
-    let (outer, depth) = (cx.width, cx.depth);
+    let (outer, place) = (cx.width, cx.place);
     let mut rows = Vec::with_capacity(2);
     let mut header_cell = 0;
     // Without a header, its one row is the body, with every margin.
@@ -1611,7 +1617,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
-        cx.depth = 0;
+        cx.place = Default::default();
         // Nor do the element's and those around it its cells'.
         // A header's own padding or border below it parts what is inside
         // it from the body.
@@ -1642,7 +1648,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             cx.drop_edges(start, true, first);
         }
         cx.leave_cell(around);
-        (cx.width, cx.depth) = (outer, depth);
+        (cx.width, cx.place) = (outer, place);
         // A body that hiding left empty is no row: the padding below it is
         // the header's.
         // Without a header, an empty body is an empty paragraph: a table

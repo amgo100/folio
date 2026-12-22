@@ -211,6 +211,10 @@ pub enum Event {
     /// An edit has asked the queries still running on other handles to
     /// stop.
     Cancel,
+    /// A query is about to wait for one that another handle is running, on
+    /// the thread that calls the hook. The hook must not use the world: the
+    /// query database is locked until it returns.
+    Block,
 }
 
 type Hook = Arc<dyn Fn(&Event) + Send + Sync>;
@@ -1868,6 +1872,7 @@ impl Database {
                         }
                     }
                     salsa::EventKind::DidSetCancellationFlag => Event::Cancel,
+                    salsa::EventKind::WillBlockOn { .. } => Event::Block,
                     _ => return,
                 };
                 hook(&event);

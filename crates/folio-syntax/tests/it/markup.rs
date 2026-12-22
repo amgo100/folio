@@ -609,6 +609,35 @@ fn scoped_rule_with_scopes_and_compound_selector() {
     assert_eq!(values, ["outer", "width", "32mm", "gap", "6mm"]);
 }
 
+/// A bracket straight after a switch test is another test; after a space, it
+/// starts the rule's selector (SPEC §6.1).
+#[test]
+fn scoped_rule_for_switches() {
+    for (text, scope, selector) in [
+        (
+            "#rule @variant[a=b] heading { color: red; }",
+            "variant[a=b]",
+            "heading",
+        ),
+        (
+            "#rule @variant[a=b][c=d] [level=1] { color: red; }",
+            "variant[a=b][c=d]",
+            "[level=1]",
+        ),
+        (
+            "#rule @variant exam [level=1] { color: red; }",
+            "variant exam",
+            "[level=1]",
+        ),
+    ] {
+        ok(text);
+        let root = root(text);
+        let rule: ast::ScopedRule<'_> = first(&root);
+        assert_eq!(rule.scopes().next().unwrap().text(), scope);
+        assert_eq!(rule.selectors().to_untyped().full_text(), selector);
+    }
+}
+
 #[test]
 fn scoped_rule_with_other_selectors() {
     for (text, selector) in [

@@ -49,6 +49,7 @@ use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
 use folio_core::style::OfficeClass;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
+use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
     Border, FrameSide, Inline, ParagraphBorders, ParagraphFormat, Run, RunFormat,
 };
@@ -69,8 +70,6 @@ pub(super) struct State {
     alts: Option<HashMap<Location, EcoString>>,
     /// The elements whose fallback to a picture has been reported.
     warned: HashSet<QualifiedName>,
-    /// The elements whose dashed frame has been reported.
-    dashed: HashSet<QualifiedName>,
     /// The blocks whose frame or fill does not go round all they hold,
     /// which the export report lists once each ([`frame`]).
     unframed: HashSet<(Location, Option<Name>)>,
@@ -113,10 +112,11 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                         false => "•\t".to_owned(),
                     };
                     let first = cx.drafts.len();
-                    cx.depth = cx.depth.saturating_add(1);
+                    let place = cx.place;
+                    cx.place.deeper();
+                    let indent = cx.place.indent(false).unwrap_or(0);
                     export_blocks(cx, item, owner);
-                    cx.depth = cx.depth.saturating_sub(1);
-                    let indent = super::numbering::indent(cx.depth.saturating_add(1));
+                    cx.place = place;
                     // A nested list's items keep their own, deeper indent.
                     for draft in &mut cx.drafts[first..] {
                         draft.format.indent_start.get_or_insert(indent);
@@ -169,7 +169,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                 };
                 let provenance = cx.id(owner.span, owner.location);
                 let line = cx.width;
-                if let Some(picture) = cx.render.picture(&image, line, provenance) {
+                if let Some(picture) = cx.render.picture(&image, line, Abs::zero(), provenance) {
                     let style = paragraph_style(cx, owner);
                     cx.drafts.push(Draft {
                         style,
@@ -398,7 +398,6 @@ fn frame_of(
 ) -> Option<Framed> {
     let mut found = None;
     let props = cx.props;
-    let mut dashed = None;
     let mut lost = Vec::new();
     // What is out of the flow is out of the frames around its anchor.
     let floor = cx.frame_floor.min(cx.enclosing.len());
@@ -459,15 +458,9 @@ fn frame_of(
         }
         let boxed = BlockBox::for_office(&block.style, props, block.span);
         let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
-            stroke.as_ref().map(|stroke| {
-                let folio_component::Paint::Solid(color) = &stroke.paint;
-                FrameSide {
-                    border: Border {
-                        width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
-                        color: Rgb(color.r, color.g, color.b),
-                    },
-                    space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
-                }
+            stroke.as_ref().map(|stroke| FrameSide {
+                border: super::body::stroke_border(stroke),
+                space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
             })
         };
         let fill = boxed.background.as_ref().map(|paint| {
@@ -491,6 +484,7 @@ fn frame_of(
                 border: Border {
                     width: (thickness.to_pt() * 8.0).round() as u32,
                     color,
+                    style: LineStyle::Single,
                 },
                 space: (padding - thickness).to_pt().round().clamp(0.0, 31.0) as u32,
             })
@@ -519,19 +513,6 @@ fn frame_of(
             lost.push((*block, bordered, fill.is_some() && !anchored));
             continue;
         };
-        // A paragraph's border is a solid line.
-        let sides = [
-            &boxed.border.top,
-            &boxed.border.left,
-            &boxed.border.bottom,
-            &boxed.border.right,
-        ];
-        if sides
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()))
-        {
-            dashed = Some((element.element.clone(), block.element.to_string()));
-        }
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
         }
@@ -554,16 +535,6 @@ fn frame_of(
                 });
             }
         }
-    }
-    // Once an element.
-    if let Some((name, element)) = dashed
-        && cx.templates.dashed.insert(name)
-    {
-        cx.omitted.push(folio_ooxml::docx::Omitted {
-            property: "border-style".into(),
-            element,
-            at: None,
-        });
     }
     found
 }
@@ -626,6 +597,9 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         if let Some(indent) = &mut paragraph.format.indent_start {
             *indent += left;
         }
+        if let Some(at) = &mut paragraph.format.text_tab {
+            *at += left;
+        }
         // A fitted block's indent from the end (D-1632-1).
         if let Some(indent) = &mut paragraph.format.indent_end {
             *indent += right + shift(&styles, &paragraph.style, right);
@@ -653,6 +627,7 @@ pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide>
         border: Border {
             width: HAIRLINE,
             color,
+            style: LineStyle::Single,
         },
         space: space.min(31.0) as u32,
     })
@@ -805,21 +780,9 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     else {
         return;
     };
-    let folio_component::Paint::Solid(color) = &stroke.paint;
-    let border = Border {
-        width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
-        color: Rgb(color.r, color.g, color.b),
-    };
+    let border = super::body::stroke_border(stroke);
     let space = |abs: Abs| Some(twips(abs.max(Abs::zero())));
     let provenance = cx.id(block.span, block.location);
-    // A paragraph's border is a solid line.
-    if stroke.dash.is_some() {
-        cx.omitted.push(folio_ooxml::docx::Omitted {
-            property: "border-style".into(),
-            element: format!("{} rule", block.element),
-            at: Some(provenance),
-        });
-    }
     let mut format = ParagraphFormat {
         space_before: space(boxed.space_before),
         space_after: space(boxed.space_after),
