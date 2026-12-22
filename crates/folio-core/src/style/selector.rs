@@ -737,7 +737,9 @@ impl Compound {
                 Pseudo::Not(inner) => {
                     matches!(inner.name, None | Some(NodeName::Page)) && inner.tells_pages_apart()
                 }
-                _ => true,
+                Pseudo::First | Pseudo::Left | Pseudo::Right => true,
+                // The same of every page.
+                Pseudo::Last | Pseudo::Nth(_) | Pseudo::NthCol(_) | Pseudo::Has(_) => false,
             })
     }
 

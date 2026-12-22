@@ -2130,6 +2130,12 @@ impl<'a> Compiler<'a> {
         match applies {
             Applies::Furniture if is_furniture(&selector.steps) => None,
             Applies::Furniture => Some(Inapplicable::OffFurniture(vec![describe(subject)])),
+            // So does `:not(:first)`, for some pages.
+            Applies::DocumentPages
+                if selector.matches(&[&page_view()]) && subject.tells_pages_apart() =>
+            {
+                Some(Inapplicable::SomePages)
+            }
             // A selector that matches the page's view, as `[level!=1]`
             // does, sets the page.
             Applies::Pages | Applies::DocumentPages => (!selector.matches(&[&page_view()]))

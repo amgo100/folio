@@ -948,6 +948,8 @@ impl<'a> Walker<'a> {
                 if calls_component(content) {
                     let mut named: Vec<EcoString> = Vec::new();
                     let mut sets: Vec<EcoString> = Vec::new();
+                    // The classes a `:not(..)` of a rule leaves out.
+                    let mut left_out: BTreeSet<EcoString> = BTreeSet::new();
                     for rule in cascade.rules.iter() {
                         let steps = &rule.selector.steps;
                         if super::rules::is_furniture_piece(steps)
@@ -956,14 +958,12 @@ impl<'a> Walker<'a> {
                             let classes: Vec<&str> =
                                 piece.classes.iter().map(EcoString::as_str).collect();
                             sets.push(class_set(&classes.join(" ")));
-                            // A class a rule leaves out needs a style of its
-                            // own (`piece:not(.stamp)`).
-                            for out in piece.negated().filter(|n| !n.classes.is_empty()) {
-                                let out: Vec<&str> =
-                                    out.classes.iter().map(EcoString::as_str).collect();
-                                sets.push(class_set(&out.join(" ")));
-                                sets.push(class_set(&[&classes[..], &out[..]].concat().join(" ")));
-                            }
+                            left_out.extend(
+                                piece
+                                    .negated()
+                                    .filter(|n| !n.classes.is_empty())
+                                    .map(|n| EcoString::from(n.classes.join(" "))),
+                            );
                             for class in piece.tested_classes() {
                                 if !named.contains(class) {
                                     named.push(class.clone());
@@ -984,6 +984,17 @@ impl<'a> Walker<'a> {
                                 EcoString::from(chosen.join(" "))
                             })
                             .collect();
+                    } else {
+                        // What one rule leaves out may be of the classes of
+                        // another, whose style alone would take the rule
+                        // (`piece:not(.stamp)`, `piece.num`).
+                        let named_sets = sets.clone();
+                        for out in &left_out {
+                            for own in &named_sets {
+                                sets.push(class_set(&format!("{own} {out}")));
+                            }
+                        }
+                        sets.extend(left_out.iter().map(|out| class_set(out)));
                     }
                     // And a piece of no class, or of classes no rule
                     // names, which `page footer piece` rules style.

@@ -465,6 +465,15 @@ fn page_rules_leave_masters_out() {
 /// only a `:not(..)` names is left out all the same (#1342).
 #[test]
 fn a_rule_that_leaves_pages_out_is_not_the_documents() {
+    let nameless = world(
+        ":not(:first) { sides: two; }\n:not(:has(strong)) { page-count-multiple: 2; }\n",
+        "Text.\n",
+    );
+    let found = messages(&nameless);
+    assert!(
+        found.len() == 1 && found[0].contains("all of a document's pages"),
+        "{found:?}"
+    );
     let world = world(
         "page:not(.wide) { sides: two; margin-top: 20mm; }\n\
          figure { break-before: page(wide); }\n",

@@ -1230,6 +1230,9 @@ fn a_package_s_piece_of_several_classes_takes_their_rules() {
         .concat();
     let rule = "page footer piece.num:not(.big) { background: #eeeeee; }\n";
     assert_eq!(fills(&format!("{many}{rule}")), 0);
+    let rules = "page footer piece:not(.big) { background: #eeeeee; }\n\
+                 page footer piece.num { color: #333333; }\n";
+    assert_eq!(fills(&format!("{many}{rules}")), 0);
 }
 
 #[test]
