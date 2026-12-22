@@ -17,3 +17,9 @@ crates/folio-component-*/src/*.fsty text eol=lf
 crates/folio/packages/** text eol=lf
 # The exam package's golden files are compared byte for byte.
 crates/folio/tests/exam/** text eol=lf
+# The TypeScript packages and Studio: the viewer's bundle is compared with
+# what its sources make, Studio's accessibility snapshots with what it
+# shows. Fonts and images among them stay bytes.
+packages/** text=auto eol=lf
+studio/** text=auto eol=lf
+crates/folio-preview/src/viewer/** text=auto eol=lf

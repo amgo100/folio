@@ -85,7 +85,12 @@ export async function launch(corpus) {
     try {
       await app.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      // Windows holds the profile's files a moment after Studio has ended.
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+      } catch (error) {
+        console.warn(`${dir} was left behind: ${error.message}`);
+      }
     }
   };
   try {

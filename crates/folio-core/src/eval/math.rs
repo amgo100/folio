@@ -137,7 +137,7 @@ impl Vm<'_> {
             });
         }
         let formula = Formula::new(lines);
-        if formula_size(&formula) > MAX_FORMULA_NODES {
+        if formula.size() > MAX_FORMULA_NODES {
             return Err(too_large(span).into());
         }
         Ok(formula)
@@ -182,16 +182,15 @@ impl Vm<'_> {
         if formula.depth() > MAX_NESTING {
             return Err(nesting_exceeded(body.span(), "math is").into());
         }
-        let size = formula_size(&formula);
+        let size = formula.size();
         if size > MAX_FORMULA_NODES {
             return Err(too_large(body.span()).into());
         }
         // Its rows are not made by `row_of`, so their text counts here.
-        let text_len = formula
-            .lines()
-            .iter()
-            .fold(0u64, |len, line| len.saturating_add(line.row.text_len()));
-        self.alloc(size.saturating_mul(NODE).saturating_add(text_len), span)?;
+        self.alloc(
+            size.saturating_mul(NODE).saturating_add(formula.text_len()),
+            span,
+        )?;
         Ok(formula)
     }
 
@@ -1377,14 +1376,6 @@ impl Vm<'_> {
         out.extend(row.nodes().iter().cloned());
         Ok(())
     }
-}
-
-/// The number of nodes in a formula's lines ([`Row::size`]).
-fn formula_size(formula: &Formula) -> u64 {
-    formula
-        .lines()
-        .iter()
-        .fold(0u64, |size, line| size.saturating_add(line.row.size()))
 }
 
 /// A formula of more than [`MAX_FORMULA_NODES`] nodes.
