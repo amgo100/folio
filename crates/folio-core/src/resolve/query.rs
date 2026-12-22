@@ -375,7 +375,7 @@ impl Pieces {
         } else if let Some(address) = crate::eval::link_address(child) {
             // A link without text shows its address (SPEC §11.1).
             self.text(address);
-        } else if builtin(child, "image") && !has_content {
+        } else if (builtin(child, "image") || builtin(child, "icon")) && !has_content {
             match child.field("alt") {
                 Some(Value::Str(alt)) if !alt.trim().is_empty() => self.text(alt),
                 _ => self.no_alt.push(child.span),

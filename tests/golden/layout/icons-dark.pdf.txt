@@ -1,0 +1,44 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 595.28 × 841.89, 1 page(s)
+page 1 595.28 × 841.89, 6 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 23.52..284.77
+    box (0.00, 0.00) 481.89 × 291.53 main.fol:1:2 baselines 23.52..284.77
+      box (0.00, 0.00) 481.89 × 32.28 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
+        text (0.00, 23.52) NewCM10-Bold 17.60 w 46.02 5 glyph(s) fill #1b1b1bff "Icons"
+      box (0.00, 50.76) 481.89 × 240.77 main.fol:8:1 baselines 21.02..234.00
+        box (0.00, 0.00) 481.89 × 29.14 main.fol:8:1 baselines 21.02..21.02 keep penalty 10000
+          box (0.00, 5.62) 15.40 × 15.40 main.fol:8:4
+            image (0.00, 0.00) 15.40 × 15.40 SVG ca692068c8681154 main.fol:8:4
+          text (15.40, 21.02) NewCM10-Bold 15.40 w 175.61 20 glyph(s) fill #b5487aff " Timing the pendulum"
+        box (0.00, 36.84) 481.89 × 45.47 main.fol:10:1 baselines 15.97..38.71
+          shape (408.84, 2.47) M(3.30, 0.00) L(69.75, 0.00) C(71.58, 0.00)(73.05, 1.48)(73.05, 3.30) L(73.05, 14.49) C(73.05, 16.31)(71.58, 17.79)(69.75, 17.79) L(3.30, 17.79) C(1.48, 17.79)(0.00, 16.31)(0.00, 14.49) L(0.00, 3.30) C(0.00, 1.48)(1.48, 0.00)(3.30, 0.00) Z fill #b5487aff NonZero main.fol:10:174
+          text (0.00, 15.97) NewCM10-Regular 11.00 w 30.61 6 glyph(s) fill #1b1b1bff "Allow "
+          box (30.61, 4.97) 11.00 × 11.00 main.fol:10:8
+            image (0.00, 0.00) 11.00 × 11.00 SVG 52fc4cb8ee52ebf1 main.fol:10:8
+          text (41.61, 15.97) NewCM10-Regular 11.00 w 166.04 36 glyph(s) fill #1b1b1bff " 10 minutes for this task and use a "
+          box (207.65, 4.97) 11.00 × 11.00 main.fol:10:82
+            image (0.00, 0.00) 11.00 × 11.00 SVG 895fb923a70af78e main.fol:10:82
+          text (218.65, 15.97) NewCM10-Regular 11.00 w 190.19 43 glyph(s) fill #1b1b1bff " calculator for the last part. The task is "
+          box (413.24, 4.97) 11.00 × 11.00 main.fol:10:180
+            image (0.00, 0.00) 11.00 × 11.00 SVG 617c6bf38ee4d46b main.fol:10:180
+          text (424.24, 15.97) NewCM10-Regular 11.00 w 53.25 11 glyph(s) fill #ffffffff " Calculator"
+          text (0.00, 38.71) NewCM10-Regular 11.00 w 26.31 5 glyph(s) fill #1b1b1bff "work."
+        box (0.00, 87.82) 481.89 × 47.67 main.fol:12:1 baselines 15.97..40.91
+          box (16.50, 0.00) 465.39 × 22.74 main.fol:12:1 baselines 15.97..15.97
+            box (0.00, 0.00) 465.39 × 22.74 main.fol:12:4 baselines 15.97..15.97
+              text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) fill #1b1b1bff "•\u{a0}"
+              box (14.06, 4.97) 11.00 × 11.00 main.fol:12:4
+                image (0.00, 0.00) 11.00 × 11.00 SVG 52fc4cb8ee52ebf1 main.fol:12:4
+              text (25.06, 15.97) NewCM10-Regular 11.00 w 128.44 26 glyph(s) fill #1b1b1bff " Time ten swings, not one."
+          box (16.50, 24.94) 465.39 × 22.74 main.fol:13:1 baselines 15.97..15.97
+            box (0.00, 0.00) 465.39 × 22.74 main.fol:13:4 baselines 15.97..15.97
+              text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 2 glyph(s) fill #1b1b1bff "•\u{a0}"
+              box (14.06, 4.97) 14.67 × 11.00 main.fol:13:4
+                image (0.00, 0.00) 14.67 × 11.00 SVG dc9f62e3f4c0fdd7 main.fol:13:4
+              text (28.72, 15.97) NewCM10-Regular 11.00 w 151.75 31 glyph(s) fill #1b1b1bff " A badge keeps its own colours."
+        box (0.00, 146.49) 481.89 × 94.28 main.fol:15:2 baselines 60.27..87.51
+          box (0.00, 0.00) 481.89 × 66.04 main.fol:16:4 baselines 60.27..60.27
+            box (212.60, 3.58) 56.69 × 56.69 main.fol:16:4
+              image (0.00, 0.00) 56.69 × 56.69 SVG b78ef4ee4d66ddfa main.fol:16:4
+          box (0.00, 71.54) 481.89 × 22.74 main.fol:15:2 baselines 15.97..15.97
+            text (121.38, 15.97) NewCM10-Regular 11.00 w 239.13 50 glyph(s) fill #6a1b9aff "The clock icon drawn large, in the figure’s colour."

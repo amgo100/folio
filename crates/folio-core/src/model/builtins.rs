@@ -164,6 +164,16 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             ])
             .positional(["path"])
             .build(),
+        // An icon (SPEC §7.2, #1642): an image beside words, `1em` high
+        // by the base stylesheet, an SVG drawing in it painting
+        // `currentColor` in the colour of its text.
+        element("icon", ElementKind::Inline, true)
+            .fields([
+                FieldDecl::required(name("path"), FieldType::Str),
+                optional("alt", FieldType::Str),
+            ])
+            .positional(["path"])
+            .build(),
         // A footnote (SPEC §7.8): a marker at its anchor, and its blocks
         // at the foot of the anchor's page.
         element("footnote", Note, true)

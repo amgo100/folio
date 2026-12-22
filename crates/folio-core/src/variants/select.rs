@@ -1336,7 +1336,7 @@ fn replaced(element: &Element, body: Content) -> Element {
         let shown: &[&str] = match element.name.name.as_str() {
             "raw" => &["text"],
             "math" => &["tree", "tex"],
-            "image" => &["path", "alt"],
+            "image" | "icon" => &["path", "alt"],
             "link" => &["dest"],
             crate::eval::SCRIPT_NUMBER | crate::eval::SCRIPT_DATE => &["value"],
             _ => &[],

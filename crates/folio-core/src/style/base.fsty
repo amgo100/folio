@@ -45,6 +45,9 @@ enum enum enum { numbering: "(i)"; }
 figure { space-before: 1em; space-after: 1em; align: center; }
 figure[caption] { keep-together: true; }
 
+// An icon stands beside words as tall as their font (SPEC §7.2, #1642).
+icon { height: 1em; }
+
 // Tables (SPEC §7.4, decision D-62-2): light rules, as books set them:
 // small padding in the cells, a rule above and below the grid and one
 // under its header rows, and no vertical lines.
