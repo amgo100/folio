@@ -218,7 +218,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         furniture_looks: Vec::new(),
         width: sections::body_width(styled),
         direct: Vec::new(),
-        depth: 0,
+        place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
         cells: 0,
         hang: body::Hang::Page,
@@ -608,8 +608,8 @@ struct Cx<'a> {
     width: folio_component::Abs,
     /// What is formatted directly, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
-    /// How deep in lists the blocks being written are.
-    depth: u8,
+    /// Where the blocks being written stand in lists.
+    place: numbering::Place,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's
     /// number (both 0 outside tables), and how the spaces at its edges

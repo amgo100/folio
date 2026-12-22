@@ -334,7 +334,7 @@ test("a window reaches only its calls", () => {
     "dropBlock", "editSettings", "elementStyle", "exportBuilds", "exportPlan", "filePaths", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
-    "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
+    "layout", "liveSamples", "marginColumn", "marginNotes", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
     "newFile", "noteAnchor", "open", "outline", "outlineDrop", "pageMirror", "pageOf",
     "promote", "redo", "rename", "renameFile", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
     "setSteps", "settings", "sourceAreas", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",

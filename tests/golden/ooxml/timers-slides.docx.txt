@@ -38,7 +38,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="450"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">State Newton’s second law.</w:t>
@@ -51,7 +51,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="450"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A 2 kg trolley accelerates at 3 m/s². Find the resultant force.</w:t>
@@ -2985,6 +2985,7 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
+      <w:suff w:val="space"/>
       <w:lvlText w:val="%1."/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
