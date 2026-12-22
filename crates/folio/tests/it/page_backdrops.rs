@@ -272,13 +272,16 @@ fn what_a_backdrop_does_not_take_is_an_error() {
     for (backdrop, message) in [
         (
             "axis((0%, 0%), (100%, 0%))",
-            "a backdrop does not draw `axis`",
+            "a page backdrop does not draw `axis`",
         ),
         (
             "\"text\"",
             "a page's backdrop holds graphic primitives only",
         ),
-        ("shape(rect((1, 2), (3, 4)))", "a backdrop's coordinate is"),
+        (
+            "shape(rect((1, 2), (3, 4)))",
+            "a page backdrop's coordinate is",
+        ),
         (
             "label((50%, 50%), \"x\", rotate: 45deg)",
             "turns by quarter turns",

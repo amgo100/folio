@@ -131,6 +131,7 @@ pub use self::page::{
 pub use self::page_backdrop::{
     PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion,
 };
+pub use self::page_backdrop::{PageBackdropLabel, PlacedPageBackdrop, ReservedRegion};
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
     ParagraphLayout, ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph,
