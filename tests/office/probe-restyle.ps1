@@ -78,8 +78,9 @@ function Get-RestyleText($range) {
 # The parts of paragraph `$p`, as ranges in order: the paragraph itself,
 # unless it holds style separators, the hidden paragraph marks that end
 # run-in headings. Word counts what such marks join as one paragraph, but
-# gives a position inside it the paragraph of its own part, so the parts
-# are found from the last one back.
+# gives a position inside it the paragraph of its own part to a range that
+# reads hidden text, so the parts are found from the last one back. The
+# ranges keep that setting, which `Paragraphs` needs to name a part's style.
 function Get-RestyleParts($p) {
   $whole = $p.Range
   if (-not $p.IsStyleSeparator) { return ,@($whole) }
@@ -87,6 +88,7 @@ function Get-RestyleParts($p) {
   $end = $whole.End
   while ($end -gt $whole.Start) {
     $part = $whole.Duplicate
+    $part.TextRetrievalMode.IncludeHiddenText = $true
     $part.SetRange($end - 1, $end)
     $start = [Math]::Max([int]$part.Paragraphs.Item(1).Range.Start, [int]$whole.Start)
     if ($start -ge $end) { throw "no start found for the part that ends at $end" }
@@ -98,24 +100,30 @@ function Get-RestyleParts($p) {
 }
 
 # Every paragraph of every story, in a fixed order, one with style
-# separators as its parts. `start` is the colour of the first character of
-# a part after a separator, and null elsewhere.
+# separators as its parts. Where Word shows hidden text or all marks, a
+# setting of the user's that the check leaves alone, it counts the parts as
+# paragraphs, so they are numbered here as it joins them otherwise: the
+# result does not depend on the setting. `start` is the colour of the first
+# character of a part after a separator, and null elsewhere.
 function Get-RestyleParagraphs($doc) {
   $out = New-Object System.Collections.ArrayList
   foreach ($s in (Get-RestyleStories $doc)) {
     $n = 0
+    $part = 0  # the parts read of a paragraph that goes on, else 0
     foreach ($p in $s[1].Paragraphs) {
-      $n += 1
+      if ($part -eq 0) { $n += 1 }
       $parts = Get-RestyleParts $p
+      # One part that ends with a separator: the next paragraph goes on.
+      $open = $parts.Count -eq 1 -and $p.IsStyleSeparator
       for ($i = 0; $i -lt $parts.Count; $i += 1) {
         $r = $parts[$i]
         $where = "story $($s[0]), paragraph $n"
-        $style = $p.Style
+        $style = if ($parts.Count -gt 1) { $r.Paragraphs.Item(1).Style } else { $p.Style }
         $first = $null
-        if ($parts.Count -gt 1) {
-          $where += ", part $($i + 1)"
-          $style = $r.Paragraphs.Item(1).Style
-          if ($i -gt 0) {
+        if ($parts.Count -gt 1 -or $open -or $part -gt 0) {
+          $part += 1
+          $where += ", part $part"
+          if ($part -gt 1) {
             $c = $r.Duplicate
             $c.SetRange($r.Start, $r.Start + 1)
             $first = [int]$c.Font.Color
@@ -132,6 +140,7 @@ function Get-RestyleParagraphs($doc) {
           start = $first
         })
       }
+      if (-not $open) { $part = 0 }
     }
   }
   ,$out
@@ -143,6 +152,9 @@ function Get-RestyleRuns($doc, $name) {
   $out = New-Object System.Collections.ArrayList
   foreach ($s in (Get-RestyleStories $doc)) {
     $r = $s[1].Duplicate
+    # So that a run ends at a style separator, and its paragraph is the
+    # part Get-RestyleParts gives.
+    $r.TextRetrievalMode.IncludeHiddenText = $true
     $f = $r.Find
     $f.ClearFormatting()
     $f.Text = ""
