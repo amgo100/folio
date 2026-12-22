@@ -268,6 +268,18 @@ fn a_pause_and_a_box_before_it_keep_their_places() {
         let gap = between(&self::world(&format!("#slide[{source}]"), ""), 'A', 'B');
         assert!(close(gap, 18.0), "{source}: {gap}");
     }
+    // Nor does the text of an element that starts with the gap lose any.
+    let slide = "#slide[A #pause #strong[#h(18pt)B]]";
+    let world = self::world(slide, sheet);
+    let text = folio::text(&world, Target::Pdf, Some(&name))
+        .unwrap()
+        .unwrap();
+    let boxed: Vec<&str> = text
+        .paragraphs
+        .iter()
+        .flat_map(|p| p.boxes.iter().map(|b| &p.shaped.text()[b.range.clone()]))
+        .collect();
+    assert_eq!(boxed, ["B"]);
 }
 
 #[test]

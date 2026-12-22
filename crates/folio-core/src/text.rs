@@ -1035,6 +1035,9 @@ struct Builder {
     /// The innermost inline element instance that text appended now is
     /// in, or [`Location::DETACHED`] for the paragraph's own element.
     within: Location,
+    /// Where the text of each inline element being collected starts, the
+    /// innermost last.
+    open: Vec<usize>,
     /// The boxes of the inline elements that draw one, in the order they
     /// close.
     boxes: Vec<TextBox>,
@@ -2679,7 +2682,6 @@ impl Collector<'_> {
         if out.text.len() > start {
             out.trim_space();
         }
-        let start = out.boundary(start);
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
             if crate::layout::paints_box(style, self.props) {
@@ -2871,9 +2873,9 @@ impl Collector<'_> {
         // A quotation mark waiting before the element is written by its
         // first text, at its start, but is not what it shows.
         let quoted = out.quote.is_some();
-        let start = out.text.len();
+        out.open.push(out.text.len());
         self.inline_instance(element, node, out, anchored);
-        let start = out.boundary(start);
+        let start = out.open.pop().unwrap_or(out.text.len());
         let start = match out.text[start..].chars().next() {
             Some(mark) if quoted => start + mark.len_utf8(),
             _ => start,
@@ -4148,15 +4150,6 @@ impl Builder {
         }
     }
 
-    /// Where text that started at `at` starts now: a horizontal space that
-    /// took the place of the space before it may reach past `at`, and is
-    /// then not in it, as spaces at the ends of a box are not.
-    fn boundary(&self, at: usize) -> usize {
-        (at..self.text.len())
-            .find(|&i| self.text.is_char_boundary(i))
-            .unwrap_or(self.text.len())
-    }
-
     /// Whether the text ends in a horizontal space.
     fn ends_in_gap(&self) -> bool {
         self.quote.is_none()
@@ -4175,7 +4168,12 @@ impl Builder {
         for held in &mut self.boxes {
             held.range = held.range.start.min(end)..held.range.end.min(end);
         }
-        for (at, _) in &mut self.pauses {
+        for at in self
+            .pauses
+            .iter_mut()
+            .map(|(at, _)| at)
+            .chain(&mut self.open)
+        {
             *at = (*at).min(end);
         }
         if let Some(last) = self.pieces.last_mut() {
