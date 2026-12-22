@@ -9,13 +9,13 @@ page 1 960.00 × 540.00, 5 line(s)
             text (0.00, 36.60) NewCM10-Bold 28.00 w 169.90 12 glyph(s) "Entry ticket"
           box (0.00, 63.73) 864.00 × 65.01 main.fol:6:3 baselines 21.78..55.78
             box (22.50, 0.00) 841.50 × 31.00 main.fol:6:3 baselines 21.78..21.78
-              box (0.00, 0.00) 841.50 × 31.00 main.fol:6:5 baselines 21.78..21.78
-                text (0.00, 21.78) NewCM10-Regular 15.00 w 19.17 3 glyph(s) "1.\u{a0}"
-                text (19.17, 21.78) NewCM10-Regular 15.00 w 179.31 26 glyph(s) "State Newton’s second law."
+              box (22.50, 0.00) 819.00 × 31.00 main.fol:6:5 baselines 21.78..21.78
+                text (-22.50, 21.78) NewCM10-Regular 15.00 w 19.17 3 glyph(s) "1.\u{a0}"
+                text (0.00, 21.78) NewCM10-Regular 15.00 w 179.31 26 glyph(s) "State Newton’s second law."
             box (22.50, 34.00) 841.50 × 31.00 main.fol:7:3 baselines 21.78..21.78
-              box (0.00, 0.00) 841.50 × 31.00 main.fol:7:5 baselines 21.78..21.78
-                text (0.00, 21.78) NewCM10-Regular 15.00 w 19.17 3 glyph(s) "2.\u{a0}"
-                text (19.17, 21.78) NewCM10-Regular 15.00 w 402.63 63 glyph(s) "A 2 kg trolley accelerates at 3 m/s². Find the resultant force."
+              box (22.50, 0.00) 819.00 × 31.00 main.fol:7:5 baselines 21.78..21.78
+                text (-22.50, 21.78) NewCM10-Regular 15.00 w 19.17 3 glyph(s) "2.\u{a0}"
+                text (0.00, 21.78) NewCM10-Regular 15.00 w 402.63 63 glyph(s) "A 2 kg trolley accelerates at 3 m/s². Find the resultant force."
           box (0.00, 143.74) 197.61 × 277.98 main.fol:9:4 baselines 214.59..257.54
             shape (0.00, 0.00) M(9.75, 0.00) L(187.86, 0.00) C(193.24, 0.00)(197.61, 4.37)(197.61, 9.75) L(197.61, 268.23) C(197.61, 273.61)(193.24, 277.98)(187.86, 277.98) L(9.75, 277.98) C(4.37, 277.98)(0.00, 273.61)(0.00, 268.23) L(0.00, 9.75) C(0.00, 4.37)(4.37, 0.00)(9.75, 0.00) Z fill #eaf1f8ff NonZero main.fol:9:4
             box (24.00, 18.00) 149.61 × 204.47 main.fol:9:4 baselines 196.59..196.59

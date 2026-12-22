@@ -527,7 +527,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="7"/>
         </w:numPr>
-        <w:ind w:left="330"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Newton’s first law.</w:t>
@@ -540,7 +540,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="7"/>
         </w:numPr>
-        <w:ind w:left="330"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Newton’s second law.</w:t>
@@ -553,7 +553,7 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="7"/>
         </w:numPr>
-        <w:ind w:left="660"/>
+        <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Force is the rate of change of momentum.</w:t>
@@ -566,7 +566,7 @@
           <w:ilvl w:val="1"/>
           <w:numId w:val="7"/>
         </w:numPr>
-        <w:ind w:left="660"/>
+        <w:ind w:hanging="330" w:left="1320"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">For a constant mass, </w:t>
@@ -602,7 +602,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="7"/>
         </w:numPr>
-        <w:ind w:left="330"/>
+        <w:ind w:hanging="330" w:left="660"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Newton’s third law.</w:t>
@@ -1077,14 +1077,12 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="%1."/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
     <w:lvl w:ilvl="1">
       <w:start w:val="1"/>
       <w:numFmt w:val="lowerLetter"/>
-      <w:suff w:val="space"/>
       <w:lvlText w:val="(%2)"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

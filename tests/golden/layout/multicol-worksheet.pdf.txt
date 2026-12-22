@@ -243,26 +243,26 @@ page 3 419.53 × 595.28, 24 line(s)
           text (0.00, 27.82) SourceSerif4-Regular 10.00 w 142.74 31 glyph(s) "umn set ended with its element."
         box (0.00, 186.34) 255.12 × 104.01 main.fol:55:1 baselines 11.61..100.66
           box (15.00, 0.00) 240.12 × 32.42 main.fol:55:1 baselines 11.61..27.82
-            box (0.00, 0.00) 240.12 × 32.42 main.fol:55:3 baselines 11.61..27.82
-              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 10.70 3 glyph(s) "1.\u{a0}"
-              text (10.70, 11.61) SourceSerif4-Regular 10.00 w 164.94 39 glyph(s) "A ball rolls off a table 0.80 m high at "
-              box (175.64, 3.32) 37.97 × 8.51 main.fol:55:44
+            box (15.00, 0.00) 225.12 × 32.42 main.fol:55:3 baselines 11.61..27.82
+              text (-15.00, 11.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "1.\u{a0}"
+              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 161.03 39 glyph(s) "A ball rolls off a table 0.80 m high at "
+              box (161.03, 3.32) 37.97 × 8.51 main.fol:55:44
                 text (0.00, 8.29) NewCMMath-Regular 10.00 w 12.78 3 glyph(s) "2.0"
                 text (14.45, 8.29) NewCMMath-Regular 10.00 w 8.41 1 glyph(s) "m"
                 text (24.52, 8.29) NewCMMath-Regular 10.00 w 3.94 1 glyph(s) "s"
                 text (28.46, 4.66) NewCMMath-Regular 7.00 w 5.45 1 glyph(s) "−"
                 text (33.91, 4.66) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "1"
-              text (213.61, 11.61) SourceSerif4-Regular 10.00 w 26.51 5 glyph(s) ". How"
+              text (199.00, 11.61) SourceSerif4-Regular 10.00 w 26.12 5 glyph(s) ". How"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 136.05 32 glyph(s) "far from the table does it land?"
           box (15.00, 36.42) 240.12 × 32.42 main.fol:56:1 baselines 11.61..27.82
-            box (0.00, 0.00) 240.12 × 32.42 main.fol:56:3 baselines 11.61..27.82
-              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 10.19 3 glyph(s) "2.\u{a0}"
-              text (10.19, 11.61) SourceSerif4-Regular 10.00 w 229.93 52 glyph(s) "A stone is thrown horizontally from a cliff and lands"
+            box (15.00, 0.00) 225.12 × 32.42 main.fol:56:3 baselines 11.61..27.82
+              text (-15.00, 11.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "2.\u{a0}"
+              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 225.12 52 glyph(s) "A stone is thrown horizontally from a cliff and lands"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 140.74 34 glyph(s) "3.0 s later. How high is the cliff?"
           box (15.00, 72.84) 240.12 × 31.17 main.fol:57:1 baselines 11.61..27.82
-            box (0.00, 0.00) 240.12 × 31.17 main.fol:57:3 baselines 11.61..27.82
-              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 11.27 3 glyph(s) "3.\u{a0}"
-              text (11.27, 11.61) SourceSerif4-Regular 10.00 w 228.85 48 glyph(s) "Explain why the time of flight does not depend on"
+            box (15.00, 0.00) 225.12 × 31.17 main.fol:57:3 baselines 11.61..27.82
+              text (-15.00, 11.61) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) "3.\u{a0}"
+              text (0.00, 11.61) SourceSerif4-Regular 10.00 w 225.12 48 glyph(s) "Explain why the time of flight does not depend on"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 94.05 21 glyph(s) "the horizontal speed."
 page 4 419.53 × 595.28, 66 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 13.05..344.14
