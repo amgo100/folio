@@ -349,20 +349,6 @@ pub(super) fn anchor(
             skipped(cx, block);
             continue;
         };
-        // An answer space: Word sets the room it keeps as one line, which
-        // no page breaks, so its slices are one box there. A block of
-        // several spaces has a paragraph for each, between which Word's
-        // pages can break: its box is one only where Folio's is.
-        let room = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Space { .. }));
-        // A rounded block's table mark, before what its cell holds, is none.
-        let kept: Vec<&Draft> = drafts
-            .get(range.clone())
-            .unwrap_or_default()
-            .iter()
-            .filter(|d| !matches!(d.items.as_slice(), [Item::Table(_)]))
-            .collect();
-        let rooms = !kept.is_empty() && kept.iter().all(|d| room(d));
-        let whole_room = rooms && (kept.len() == 1 || laid.len() == 1);
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
@@ -371,6 +357,17 @@ pub(super) fn anchor(
             && drafts
                 .get(range.start)
                 .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
+        // An answer space: Word sets the room it keeps as one line, which
+        // no page breaks, so its slices are one box there. A block of
+        // several spaces has a paragraph for each, between which Word's
+        // pages can break: its box is one only where Folio's is.
+        let room = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Space { .. }));
+        // The mark of its own one-cell table is none of what it holds.
+        let kept = drafts
+            .get(range.start + usize::from(in_cell)..range.end)
+            .unwrap_or_default();
+        let rooms = !kept.is_empty() && kept.iter().all(room);
+        let whole_room = rooms && (kept.len() == 1 || laid.len() == 1);
         // A draft a slice can be anchored at: a paragraph of text, not a
         // table's mark nor a space `hidden` or `space` keeps, unless the
         // block holds nothing else.
