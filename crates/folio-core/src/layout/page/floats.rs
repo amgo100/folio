@@ -896,6 +896,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         until: None,
         align: None,
         area_tops: EcoVec::new(),
+        area_grid: None,
     };
     let (out, ..) = layout_page(&request);
     let fragment = &out.fragment;
@@ -940,6 +941,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         until: None,
         align: None,
         area_tops: EcoVec::new(),
+        area_grid: None,
     };
     let (out, ..) = layout_page(&request);
     let fragment = &out.fragment;

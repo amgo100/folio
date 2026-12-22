@@ -248,6 +248,8 @@ figure.clock {
 - The rule of an area, `clock { align-content: center; }`, says where its
   content stands in it. Without one, the slide's `align-content` applies to
   every area but the title's.
+- A section with a background, padding or columns goes into an area as one
+  block. `columns` on the slide itself sets the text of `body` in columns.
 - Folio warns of a name the layout has no area of, and of content taller
   than its area.
 

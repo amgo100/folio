@@ -46,10 +46,10 @@ use folio_component::{Abs, ElementKind, Location, Name, Point, Rect, Scalar, Siz
 use folio_syntax::{Span, SyntaxNode};
 
 use super::steps::{ControlKind, Counter, Effect, Effects, StepControl};
-use crate::db::{Build, Db, Project};
+use crate::db::{Build, Db, Project, component_host};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
-use crate::layout::AlignContent;
+use crate::layout::{AlignContent, Containers};
 use crate::project::ProjectPath;
 use crate::style::{
     Child, Decl, MasterStyle, NodeName, Restyler, Styled, StyledNode, slide_masters,
@@ -418,6 +418,12 @@ impl SlideAreas {
             .find(|(location, _)| *location == block)
             .map(|&(_, area)| area)
     }
+
+    /// The area `body`, which holds what no other does, if it holds
+    /// anything.
+    pub fn body(&self) -> Option<usize> {
+        self.areas.iter().position(|a| a.name.as_str() == "body")
+    }
 }
 
 /// An area of a layout on a slide, with where it lies.
@@ -575,6 +581,10 @@ pub(crate) fn split(
         holds_headers: HashSet::new(),
         asks: Vec::new(),
         nested: Vec::new(),
+        containers: Containers::new(
+            component_host(db, build.project(db)).as_ref(),
+            &styled.properties,
+        ),
     };
     plan.visit(&styled.root);
     // A handout is a document build (D-1014-6): its slides are blocks of
@@ -715,6 +725,7 @@ pub(crate) fn split(
                 of,
                 deck_size,
                 &asks[i],
+                slide.title,
                 slide.align_content,
                 &mut unknown_areas,
             )
@@ -1040,7 +1051,7 @@ pub fn starts_slide(db: &dyn Db, project: Project, name: &folio_component::Quali
     let Some(namespace) = &name.namespace else {
         return false;
     };
-    crate::db::component_host(db, project)
+    component_host(db, project)
         .as_ref()
         .and_then(|host| {
             host.components()
@@ -1506,6 +1517,8 @@ struct Plan<'a> {
     /// The elements that ask for an area inside a block of their slide,
     /// where none is given.
     nested: Vec<Span>,
+    /// The layout containers of the components in use.
+    containers: Containers,
 }
 
 /// A block of a slide that an area of its layout may hold.
@@ -1562,6 +1575,8 @@ impl Plan<'_> {
                     .unwrap_or_default(),
                 areas: None,
             });
+            self.roles(node, index);
+            // The slide's title is known now.
             let mut asks = Vec::new();
             self.ask(node, true, &mut asks);
             self.asks.push(asks);
@@ -1570,7 +1585,6 @@ impl Plan<'_> {
                 !(matches!(child.name, NodeName::Element(_))
                     && role(self.styled, child) == Some(SlideRole::Notes))
             }));
-            self.roles(node, index);
             self.slide_of.insert(key, index);
             self.owner = Owner::Slide(index);
             return;
@@ -1685,12 +1699,19 @@ impl Plan<'_> {
                 continue;
             }
             let builtin = name.namespace.is_none();
-            if builtin && name.name.as_str() == "section" {
+            let area = slide_area(self.styled, child);
+            let asked = area.is_some();
+            // A section gives its place to its blocks unless it is set as
+            // one: in an area of its own, or in a box or a layout
+            // container, but for the section the slide's title opens.
+            if builtin
+                && name.name.as_str() == "section"
+                && !asked
+                && (self.plain(child) || self.opens_title(child))
+            {
                 self.ask(child, top, out);
                 continue;
             }
-            let area = slide_area(self.styled, child);
-            let asked = area.is_some();
             if top || asked {
                 out.push(Ask {
                     location: child.location,
@@ -1706,6 +1727,24 @@ impl Plan<'_> {
                 self.nested(child);
             }
         }
+    }
+
+    /// Whether section `node` is set as its blocks would be without it.
+    fn plain(&self, node: &StyledNode) -> bool {
+        let props = &self.styled.properties;
+        node.template.is_none()
+            && crate::layout::draws_no_box(&node.style, props, node.span)
+            && !self.containers.opened_by(&node.style, props)
+    }
+
+    /// Whether section `node` holds its slide's title itself.
+    fn opens_title(&self, node: &StyledNode) -> bool {
+        let title = self.slides.last().and_then(|slide| slide.title);
+        title.is_some_and(|title| {
+            node.children
+                .iter()
+                .any(|child| matches!(child.name, NodeName::Element(_)) && child.location == title)
+        })
     }
 
     /// Records the elements in `node` that ask for an area though they are
@@ -1831,6 +1870,7 @@ fn slide_areas(
     layout: Option<&SlideLayout>,
     size: Size,
     asks: &[Ask],
+    title: Option<Location>,
     align: AlignContent,
     warned: &mut HashSet<(EcoString, EcoString)>,
 ) -> Option<SlideAreas> {
@@ -1890,7 +1930,7 @@ fn slide_areas(
         .filter_map(|ask| {
             let named = ask.area.as_ref().and_then(|name| found(name));
             let of_role = || match ask.role {
-                Some(SlideRole::Title) => body.and(found("title")),
+                Some(SlideRole::Title) if title == Some(ask.location) => body.and(found("title")),
                 Some(SlideRole::Picture) => found("picture"),
                 _ => None,
             };

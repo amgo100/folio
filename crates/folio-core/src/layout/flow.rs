@@ -235,14 +235,43 @@ pub(super) fn slots_with(
 }
 
 /// The area among `areas` that `block` stands in, with its index (SPEC
-/// §11.3, D-1640-1): `None` for a block in the flow around it, and for the
-/// block of an element's part.
+/// §11.3, D-1640-1): `None` for a block in the flow around it, for the
+/// block of an element's part, and for a note in the slide's margin.
 fn area_of<'a>(areas: &'a SlideAreas, block: &TextBlock) -> Option<(usize, &'a PlacedArea)> {
-    if block.part.is_some() {
+    if block.part.is_some() || block.margin {
         return None;
     }
     let index = areas.of(block.location)?;
     Some((index, &areas.areas[index]))
+}
+
+/// Whether a block of `style` draws no box and asks nothing of its breaks:
+/// what it holds would be set the same without it.
+pub(crate) fn draws_no_box(style: &ComputedStyle, props: &Properties, span: Span) -> bool {
+    let boxed = BlockBox::of(style, props, span, Abs::zero(), Abs::zero());
+    let sides = |s: &Sides<Abs>| {
+        [s.top, s.right, s.bottom, s.left]
+            .iter()
+            .all(|v| *v == Abs::zero())
+    };
+    sides(&boxed.padding)
+        && [
+            &boxed.border.top,
+            &boxed.border.right,
+            &boxed.border.bottom,
+            &boxed.border.left,
+        ]
+        .iter()
+        .all(|s| s.is_none())
+        && boxed.background.is_none()
+        && !boxed.keep_with_next
+        && !boxed.keep_together
+        && boxed.breakable
+        && boxed.break_before == BreakBefore::Auto
+        && boxed.min_height == Abs::zero()
+        && boxed.rules.is_none()
+        && boxed.extend == Extend::None
+        && boxed.grid_snap == GridSnap::Auto
 }
 
 /// The box of an area of a slide, from the left of the body.
@@ -3553,7 +3582,15 @@ impl Builder<'_> {
         // A block without children keeps its own leaf: a display, sized
         // content or a `min-height` box.
         let container = match (grid, space.as_ref()) {
-            (None, None) if !block.children.is_empty() => {
+            // On a slide whose text stands in its layout's `body` area, that
+            // area opens the slide's container (D-1640-1).
+            (None, None)
+                if !block.children.is_empty()
+                    && !block
+                        .areas
+                        .as_ref()
+                        .is_some_and(|areas| areas.body().is_some()) =>
+            {
                 self.containers.find(&block.style, self.props)
             }
             _ => None,
@@ -3609,7 +3646,7 @@ impl Builder<'_> {
         {
             match child {
                 TextFlow::Paragraph(i) => self.paragraph(*i),
-                TextFlow::Block(b) if self.in_area(b) => {}
+                TextFlow::Block(b) if self.leaves_flow(b) => {}
                 TextFlow::Block(b) => {
                     let child = self.child_box(&boxed, b);
                     let child = self.shared.block(child, self.now);
@@ -4000,6 +4037,18 @@ impl Builder<'_> {
             .is_some_and(|areas| area_of(areas, block).is_some())
     }
 
+    /// Whether `block` leaves nothing in the flow of its slide: it stands in
+    /// an area, or holds only blocks that do, as a slide's section may.
+    fn leaves_flow(&self, block: &TextBlock) -> bool {
+        self.in_area(block)
+            || self.areas.is_some()
+                && !block.children.is_empty()
+                && block.children.iter().all(|child| match child {
+                    TextFlow::Block(b) => self.leaves_flow(b),
+                    TextFlow::Paragraph(_) => false,
+                })
+    }
+
     /// Adds the areas of a slide (SPEC §11.3, D-1640-1) to the flow of its
     /// element `block`: one leaf that takes no room, with a flow for each
     /// area, of the blocks of the slide that stand in it in the order of the
@@ -4020,7 +4069,7 @@ impl Builder<'_> {
         let mut origins = Vec::new();
         let mut marks = Vec::new();
         let mut dropped_breaks = EcoVec::new();
-        for (area, blocks) in areas.areas.iter().zip(&held) {
+        for (index, (area, blocks)) in areas.areas.iter().zip(&held).enumerate() {
             let mut builder = self.cell_builder();
             builder.areas = Some(areas.clone());
             let boxed = Arc::new(area_box(block.span, area));
@@ -4028,10 +4077,27 @@ impl Builder<'_> {
             builder
                 .pending
                 .push(Event::Open(boxed.clone(), Location::DETACHED));
-            for b in blocks {
-                let child = builder.child_box(&boxed, b);
-                let child = builder.shared.block(child, builder.now);
-                builder.block(b, child);
+            let container = (areas.body() == Some(index))
+                .then(|| self.containers.find(&block.style, self.props))
+                .flatten();
+            if let Some((container, trigger)) = container {
+                let children: Vec<TextFlow> =
+                    blocks.iter().map(|&b| TextFlow::Block(b.clone())).collect();
+                let opened = Opened {
+                    children: &children,
+                    location: block.location,
+                    span: block.span,
+                    style: block.style.clone(),
+                };
+                // The container sets the area's blocks, not its flow.
+                builder.areas = None;
+                builder.container_of(opened, boxed.content(), container, trigger);
+            } else {
+                for b in blocks {
+                    let child = builder.child_box(&boxed, b);
+                    let child = builder.shared.block(child, builder.now);
+                    builder.block(b, child);
+                }
             }
             if builder.items.is_empty() {
                 builder.leaf(Leaf::Empty, Origin::Empty);
@@ -4094,30 +4160,7 @@ impl Builder<'_> {
             if (b.float && self.floats) || b.margin {
                 continue;
             }
-            let boxed = BlockBox::of(&b.style, self.props, b.span, Abs::zero(), Abs::zero());
-            let sides = |s: &Sides<Abs>| {
-                [s.top, s.right, s.bottom, s.left]
-                    .iter()
-                    .all(|v| *v == Abs::zero())
-            };
-            let plain = sides(&boxed.padding)
-                && [
-                    &boxed.border.top,
-                    &boxed.border.right,
-                    &boxed.border.bottom,
-                    &boxed.border.left,
-                ]
-                .iter()
-                .all(|s| s.is_none())
-                && boxed.background.is_none()
-                && !boxed.keep_with_next
-                && !boxed.keep_together
-                && boxed.breakable
-                && boxed.break_before == BreakBefore::Auto
-                && boxed.min_height == Abs::zero()
-                && boxed.rules.is_none()
-                && boxed.extend == Extend::None
-                && boxed.grid_snap == GridSnap::Auto
+            let plain = draws_no_box(&b.style, self.props, b.span)
                 && b.table.is_none()
                 // A backdrop draws one box around all its children.
                 && b.backdrop.is_none()
@@ -4211,7 +4254,7 @@ impl Builder<'_> {
         for child in block.children {
             match child {
                 TextFlow::Paragraph(i) => builder.paragraph(*i),
-                TextFlow::Block(b) if self.in_area(b) => {}
+                TextFlow::Block(b) if self.leaves_flow(b) => {}
                 TextFlow::Block(b) => {
                     let child = content.child(&b.style, self.props, b.span);
                     let child = self.shared.block(child, self.now);

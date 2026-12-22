@@ -305,3 +305,138 @@ fn misplaced_and_wrong_values_are_reported() {
         ["the slide layout has no area `clock`, so this rule does nothing"]
     );
 }
+
+/// A slide with the note in `timer` and `more` after its title.
+fn slide(more: &str) -> String {
+    format!("#slide[\n  = Title\n\n  #note(class: \"timer\")[Minutes]\n\n{more}\n]\n")
+}
+
+#[test]
+fn an_area_leaves_the_footnotes_their_room() {
+    let style = DECK.replace("60%, 65%)", "60%, 75%)") + "slide { align-content: end; }\n";
+    let text = slide("  First#footnote[Below]");
+    let pages = pages(&world(&style, &text));
+    let (first, below) = (at(&pages, 0, "First"), at(&pages, 0, "Below"));
+    assert!(first.1 + 5.0 < below.1, "{first:?} runs into {below:?}");
+}
+
+#[test]
+fn an_area_empty_at_the_last_step_does_not_place_the_steps_before() {
+    let style = DECK.replace(
+        "timer: area(70%, 30%, 25%, 40%);",
+        "timer: area(70%, 30%, 25%, 40%); timer { align-content: center; }",
+    );
+    let text = "#slide[\n  = Title\n\n  #only(\"1\")[#note(class: \"timer\")[Minutes]]\n\n  \
+                First\n\n  #only(\"2\")[Later]\n]\n";
+    let steps = pages(&world(&style, text));
+    let whole = pages(&world(&style, SLIDE));
+    assert_eq!(at(&steps, 0, "Minutes").1, at(&whole, 0, "Minutes").1);
+}
+
+#[test]
+fn a_margin_figure_stays_out_of_the_areas() {
+    let style = format!("{DECK}.side {{ placement: margin; }}\n");
+    let text = slide("  First\n\n  #figure(class: \"side\")[Aside]");
+    // A slide has no margin column, which is said rather than passed over.
+    let found = messages(&style, &text);
+    assert!(
+        found.iter().any(|m| m.contains("margin")),
+        "nothing about the margin in {found:#?}"
+    );
+}
+
+#[test]
+fn only_the_slides_title_stands_in_the_title_area() {
+    let pages = pages(&world(DECK, &slide("  First\n\n  == Example\n\n  Second")));
+    assert_starts(at(&pages, 0, "Title"), (20.0, 36.0));
+    let ys = ["First", "Example", "Second"].map(|word| at(&pages, 0, word).1);
+    assert!(ys.is_sorted(), "{ys:?}");
+    assert!(ys[0] > 75.0);
+}
+
+#[test]
+fn a_section_that_names_an_area_stands_in_it() {
+    let style = format!("{DECK}section.aside {{ slide-area: timer; }}\n");
+    let text = "#slide[\n  = Title\n\n  First\n\n  #section(class: \"aside\")[Hint\n\n  More]\n]\n";
+    let pages = pages(&world(&style, text));
+    assert_starts(at(&pages, 0, "Hint"), (280.0, 90.0));
+    assert!(at(&pages, 0, "More").1 > at(&pages, 0, "Hint").1);
+}
+
+#[test]
+fn a_boxed_section_keeps_its_box() {
+    let style = format!("{DECK}section.boxed {{ padding: 8pt; background: #eeeeee; }}\n");
+    let text = slide("  #section(class: \"boxed\")[First]");
+    let pages = pages(&world(&style, &text));
+    assert_starts(at(&pages, 0, "First"), (28.0, 83.0));
+}
+
+#[test]
+fn columns_stand_in_the_body_area() {
+    let mut world = world(
+        &format!("{DECK}slide {{ columns: 2; }}\n"),
+        &slide("  First\n\n  Second"),
+    );
+    world
+        .set_manifest(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+             lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[components]\nmulticol = {}\n",
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let (first, second) = (at(&pages, 0, "First"), at(&pages, 0, "Second"));
+    assert_starts(first, (20.0, 75.0));
+    assert!(
+        second.0 > first.0 + 100.0 && second.1 == first.1,
+        "{second:?}"
+    );
+    assert_starts(at(&pages, 0, "Title"), (20.0, 36.0));
+    assert_starts(at(&pages, 0, "Minutes"), (280.0, 90.0));
+}
+
+#[test]
+fn the_box_of_a_slide_spans_its_page() {
+    fn tallest(fragment: &Fragment) -> f64 {
+        fragment
+            .items
+            .iter()
+            .filter_map(|(_, item)| match item {
+                FragmentItem::Group(group) => Some(group.size.height.to_pt().max(tallest(group))),
+                _ => None,
+            })
+            .fold(0.0, f64::max)
+    }
+    let pages = pages(&world(DECK, SLIDE));
+    // From the top of `kicker` to the foot of `body`, on a 300pt slide.
+    let page = &pages.pages[0].fragment;
+    assert!((tallest(page) - 264.0).abs() < 1e-6, "{}", tallest(page));
+}
+
+#[test]
+fn the_text_of_an_area_stands_on_the_masters_grid() {
+    let style = DECK.replace(
+        "slide-size: 400pt 300pt;",
+        "slide-size: 400pt 300pt; baseline-grid: 16pt;",
+    ) + "slide { align-content: center; }\n";
+    let pages = pages(&world(&style, SLIDE));
+    // The grid starts at the top of the page's body, that of `kicker`.
+    for word in ["First", "Second", "Minutes"] {
+        let y = at(&pages, 0, word).1 - 6.0;
+        let off = (y / 16.0 - (y / 16.0).round()).abs();
+        assert!(off < 1e-6, "{word} stands {y} below the top of the grid");
+    }
+}
+
+#[test]
+fn a_title_in_an_area_leaves_the_flow_its_alignment() {
+    let style = DECK.replace("       body: area(5%, 25%, 60%, 65%);\n", "")
+        + "heading { slide-area: title; }\n";
+    let text = "#slide[\n  = Title\n\n  First\n]\n";
+    let top = pages(&world(&style, text));
+    let centred = pages(&world(
+        &format!("{style}slide {{ align-content: center; }}\n"),
+        text,
+    ));
+    assert!(at(&centred, 0, "First").1 > at(&top, 0, "First").1 + 20.0);
+    assert_eq!(at(&centred, 0, "Title"), at(&top, 0, "Title"));
+}

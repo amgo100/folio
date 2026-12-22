@@ -3185,6 +3185,7 @@ fn build_pages(
             align: input.slides.and_then(|slides| {
                 run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
             }),
+            area_grid: None,
             area_tops: input
                 .slides
                 .map(|slides| run::area_tops(flow, state.item, slides))

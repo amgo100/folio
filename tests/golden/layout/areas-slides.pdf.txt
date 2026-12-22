@@ -2,9 +2,8 @@
 master 960.00 × 540.00, 5 page(s)
 page 1 960.00 × 540.00, 8 line(s)
   box (57.60, 27.00) 844.80 × 491.40 main.fol:1:2 baselines 21.00..480.88
-    box (0.00, 0.00) 844.80 × 0.00 main.fol:1:2 baselines 21.00..480.88
-      box (0.00, 0.00) 844.80 × 0.00 main.fol:23:2 baselines 21.00..480.88
-        box (0.00, 0.00) 844.80 × 0.00 main.fol:24:3
+    box (0.00, 0.00) 844.80 × 491.40 main.fol:1:2 baselines 21.00..480.88
+      box (0.00, 0.00) 844.80 × 491.40 main.fol:23:2 baselines 21.00..480.88
         box (0.00, 0.00) 576.00 × 32.19 baselines 21.00..21.00
           box (0.00, 0.00) 576.00 × 32.19 main.fol:26:4 baselines 21.00..21.00
             text (0.00, 21.00) SourceSerif4-Bold 14.00 w 95.31 14 glyph(s) "Turning forces"
@@ -31,9 +30,8 @@ page 1 960.00 × 540.00, 8 line(s)
             text (0.00, 18.93) SourceSerif4-Regular 12.00 w 147.13 27 glyph(s) "Problem sheet 2, question 4"
 page 2 960.00 × 540.00, 2 line(s)
   box (57.60, 27.00) 844.80 × 491.40 main.fol:1:2 baselines 74.30..151.42
-    box (0.00, 0.00) 844.80 × 0.00 main.fol:1:2 baselines 74.30..151.42
-      box (0.00, 0.00) 844.80 × 0.00 main.fol:39:2 baselines 74.30..151.42
-        box (0.00, 0.00) 844.80 × 0.00 main.fol:40:3
+    box (0.00, 0.00) 844.80 × 491.40 main.fol:1:2 baselines 74.30..151.42
+      box (0.00, 0.00) 844.80 × 491.40 main.fol:39:2 baselines 74.30..151.42
         box (0.00, 37.80) 576.00 × 52.78 baselines 36.50..36.50
           box (0.00, 0.00) 576.00 × 52.78 main.fol:40:3 baselines 36.50..36.50 keep penalty 10000
             text (0.00, 36.50) SourceSans3-Bold 30.00 w 458.07 36 glyph(s) "Its title stands where the others do"
@@ -42,9 +40,8 @@ page 2 960.00 × 540.00, 2 line(s)
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 429.82 52 glyph(s) "So does the text of a slide that fills no other area."
 page 3 960.00 × 540.00, 6 line(s)
   box (57.60, 27.00) 844.80 × 491.40 main.fol:1:2 baselines 74.30..61.11
-    box (0.00, 0.00) 844.80 × 0.00 main.fol:1:2 baselines 74.30..61.11
-      box (0.00, 0.00) 844.80 × 0.00 main.fol:45:2 baselines 74.30..61.11
-        box (0.00, 0.00) 844.80 × 0.00 main.fol:46:3
+    box (0.00, 0.00) 844.80 × 491.40 main.fol:1:2 baselines 74.30..61.11
+      box (0.00, 0.00) 844.80 × 491.40 main.fol:45:2 baselines 74.30..61.11
         box (0.00, 37.80) 576.00 × 52.78 baselines 36.50..36.50
           box (0.00, 0.00) 576.00 × 52.78 main.fol:46:3 baselines 36.50..36.50 keep penalty 10000
             text (0.00, 36.50) SourceSans3-Bold 30.00 w 72.66 5 glyph(s) "Steps"
@@ -68,9 +65,8 @@ page 3 960.00 × 540.00, 6 line(s)
             text (70.07, 46.85) SourceSerif4-Regular 28.00 w 71.06 5 glyph(s) "2 min"
 page 4 960.00 × 540.00, 8 line(s)
   box (57.60, 27.00) 844.80 × 491.40 main.fol:1:2 baselines 74.30..159.65
-    box (0.00, 0.00) 844.80 × 0.00 main.fol:1:2 baselines 74.30..159.65
-      box (0.00, 0.00) 844.80 × 0.00 main.fol:63:2 baselines 74.30..159.65
-        box (0.00, 0.00) 844.80 × 0.00 main.fol:64:3
+    box (0.00, 0.00) 844.80 × 491.40 main.fol:1:2 baselines 74.30..159.65
+      box (0.00, 0.00) 844.80 × 491.40 main.fol:63:2 baselines 74.30..159.65
         box (0.00, 37.80) 576.00 × 52.78 baselines 36.50..36.50
           box (0.00, 0.00) 576.00 × 52.78 main.fol:64:3 baselines 36.50..36.50 keep penalty 10000
             text (0.00, 36.50) SourceSans3-Bold 30.00 w 284.01 21 glyph(s) "A drawing and a table"
@@ -88,14 +84,14 @@ page 4 960.00 × 540.00, 8 line(s)
             box (0.00, 51.22) 69.96 × 50.42 main.fol:76:7 baselines 32.22..32.22
               box (10.00, 5.00) 49.96 × 40.42 main.fol:76:7 baselines 27.22..27.22
                 text (0.00, 27.22) SourceSerif4-Regular 20.00 w 29.36 3 glyph(s) "4 N"
-            box (69.96, 51.22) 97.50 × 50.42 main.fol:76:13 baselines 32.22..32.22
-              box (10.00, 5.00) 77.50 × 40.42 main.fol:76:13 baselines 27.22..27.22
+            box (69.96, 51.22) 97.50 × 50.42 main.fol:76:15 baselines 32.22..32.22
+              box (10.00, 5.00) 77.50 × 40.42 main.fol:76:15 baselines 27.22..27.22
                 text (0.00, 27.22) SourceSerif4-Regular 20.00 w 32.68 3 glyph(s) "3 m"
             box (0.00, 101.64) 69.96 × 50.42 main.fol:77:7 baselines 32.22..32.22
               box (10.00, 5.00) 49.96 × 40.42 main.fol:77:7 baselines 27.22..27.22
                 text (0.00, 27.22) SourceSerif4-Regular 20.00 w 29.36 3 glyph(s) "6 N"
-            box (69.96, 101.64) 97.50 × 50.42 main.fol:77:13 baselines 32.22..32.22
-              box (10.00, 5.00) 77.50 × 40.42 main.fol:77:13 baselines 27.22..27.22
+            box (69.96, 101.64) 97.50 × 50.42 main.fol:77:15 baselines 32.22..32.22
+              box (10.00, 5.00) 77.50 × 40.42 main.fol:77:15 baselines 27.22..27.22
                 text (0.00, 27.22) SourceSerif4-Regular 20.00 w 32.68 3 glyph(s) "2 m"
         box (576.00, 124.20) 268.80 × 45.95 baselines 35.45..35.45
           box (0.00, 0.00) 268.80 × 45.95 main.fol:66:4 baselines 35.45..35.45
