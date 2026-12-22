@@ -2483,7 +2483,7 @@ pub(super) fn trim(items: &mut Vec<Item>, continues: bool) {
 /// how much the frame adds to its paragraph's height in Word, in
 /// twentieths of a point (the padding and borders at its top and foot),
 /// and whether a side is dashed or dotted, which Word draws solid.
-fn frame_of(
+pub(super) fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32, bool) {
@@ -2655,6 +2655,7 @@ fn shapes_or_picture(
 /// Returns the body, the boxes exported, the styles and the table styles.
 pub(super) fn finish(
     cx: &mut Cx<'_>,
+    template: Option<&folio_ooxml::docx::dotx::Dotx>,
 ) -> (
     Vec<Block>,
     Vec<Fragment>,
@@ -3134,7 +3135,7 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         clear_wraps(cx, &floats, pages, &mut body);
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);
-        super::backdrop::settle(cx, &made.styles, &mut body);
+        super::backdrop::settle(cx, &grid, &made.styles, template, &mut body);
     }
     (
         body,

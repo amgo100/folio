@@ -256,7 +256,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Between the passes over the whole body too.
     db.unwind_if_revision_cancelled();
     let made = sections::make(&mut cx, styled, template.as_ref());
-    let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
+    let (mut body, exported, mut styles, table_styles) =
+        body::finish(&mut cx, template.as_ref().map(|t| &*t.dotx));
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
     let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());

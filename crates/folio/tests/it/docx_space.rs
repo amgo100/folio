@@ -893,6 +893,28 @@ fn a_grid_stands_at_the_frame_of_its_space() {
         assert!(document.contains("<w:tbl>"), "{after}: {document}");
         assert_eq!(backdrops(&document), [-90], "{after}: {document}");
     }
+    // At the top of a page that a section starts, the space before is whole,
+    // whatever stands above; where the page breaks by itself, Word has none.
+    let new = "Draw it.\n\n#section(class: \"new\")[#section(class: \"answer\")[A line.]]\n";
+    let rest = "page wide { page-size: A4; } section.new { break-before: page(wide); }";
+    let paper = format!(".answer {{ display: space; {style}12pt; }} {rest}");
+    let (document, _) = compile(&world(&paper, new));
+    assert!(document.matches("<w:sectPr").count() > 1, "{document}");
+    assert_eq!(backdrops(&document), [180], "{document}");
+    let paper = format!(
+        ".answer {{ display: space; {style}0pt; }} page {{ page-size: A5; }} \
+         section.tall {{ min-height: 170mm; }}"
+    );
+    let low = "#section(class: \"tall\")[Draw it.]\n\n#section(class: \"answer\")[A line.]\n";
+    let (document, _) = compile(&world(&paper, low));
+    assert_eq!(backdrops(&document), [0], "{document}");
+    // The frame of a block inside is not the element's.
+    let nested = "section.answer { background-grid: 5mm; border: 0.5pt solid #808080; \
+                  padding: 4pt; } section.in { border: 1pt solid #000000; padding: 2pt; } \
+                  paragraph { space-before: 0pt; space-after: 0pt; }";
+    let text_in = "#section(class: \"answer\")[#section(class: \"in\")[A line.]]\n";
+    let (document, _) = compile(&world(nested, text_in));
+    assert_eq!(backdrops(&document), [-90], "{document}");
     // Without a frame, from the text itself.
     let bare = ".answer { display: space; space-height: 25mm; background-grid: 5mm; \
                 space-before: 9pt; } paragraph { space-after: 3pt; }";
