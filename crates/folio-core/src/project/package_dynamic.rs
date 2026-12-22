@@ -11,6 +11,9 @@
 //! draw = "draw"      # the state gives a drawing
 //! alt = "describe"   # the drawing in words
 //! ```
+//!
+//! An inline element has `text = "show"` in place of `draw` and `alt`: the
+//! state gives the words it shows in its line (#1713).
 
 use ecow::eco_format;
 
@@ -35,6 +38,9 @@ pub struct PackageDynamic {
     pub draw: Option<Spanned<Name>>,
     /// `alt`: the function that describes the drawing in words.
     pub alt: Option<Spanned<Name>>,
+    /// `text`: the function that gives the text an inline element shows in
+    /// a state, in place of a drawing.
+    pub text: Option<Spanned<Name>>,
 }
 
 /// Reads `[dynamic]`: a table per element.
@@ -51,7 +57,7 @@ pub(super) fn read_dynamic(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageDynamic
         let Some(entry) = value.table(cx, eco_format!("dynamic element `{}`", element.v)) else {
             continue;
         };
-        entry.check_keys(cx, &["states", "init", "on", "draw", "alt"]);
+        entry.check_keys(cx, &["states", "init", "on", "draw", "alt", "text"]);
         let states = entry
             .require(cx, "states")
             .map(|v| v.parse_list(cx, parse_name));
@@ -64,7 +70,8 @@ pub(super) fn read_dynamic(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageDynamic
         let draw = entry.get("draw").map(|v| v.parse(cx, parse_name));
         let alt = entry.get("alt").map(|v| v.parse(cx, parse_name));
         // One that is not a name is reported where it is read.
-        if draw == Some(None) || alt == Some(None) {
+        let text = entry.get("text").map(|v| v.parse(cx, parse_name));
+        if draw == Some(None) || alt == Some(None) || text == Some(None) {
             continue;
         }
         let (Some(states), Some(init), Some(on)) = (states, init, on) else {
@@ -77,6 +84,7 @@ pub(super) fn read_dynamic(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageDynamic
             on,
             draw: draw.flatten(),
             alt: alt.flatten(),
+            text: text.flatten(),
         });
     }
     out

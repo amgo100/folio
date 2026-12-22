@@ -3414,8 +3414,10 @@ impl Collector<'_> {
             }
             _ => false,
         };
-        let widths = self.measure(element, node, &texts)?;
+        let measured = self.set_alone(element, node, &texts)?;
+        let widths = self.widths(&measured);
         let shown = texts.len() - usize::from(string);
+        self.check_fonts(element, &texts, &measured[..shown]);
         // The widest rendering, the first of them on a tie.
         let widest = (0..shown).fold(0, |best, i| if widths[i] > widths[best] { i } else { best });
         // `auto`: the box of the largest rendering, which every one fits.
@@ -3552,15 +3554,59 @@ impl Collector<'_> {
         )
     }
 
-    /// The widths of `texts`, each collected as a paragraph in the style of
-    /// `node` that joins no block, shaped and then dropped; `None` where
-    /// one gives no paragraph.
-    fn measure(
+    /// Warns where a package's element shows a later text that a live
+    /// presentation cannot put in the place of the first (SPEC §10.5): the
+    /// characters that change are set in the font the first text has there,
+    /// so a character that font lacks would leave the text as it was.
+    fn check_fonts(
+        &mut self,
+        element: &Element,
+        texts: &[EcoString],
+        measured: &[CollectedParagraph],
+    ) {
+        if eval::dynamic::tried_texts(self.db, self.project, element).is_none() {
+            return;
+        }
+        let Some((first, later)) = measured.split_first() else {
+            return;
+        };
+        let first = char_fonts(&first.paragraph);
+        let Some(at) = later
+            .iter()
+            .position(|p| !one_font_changes(&first, &char_fonts(&p.paragraph)))
+        else {
+            return;
+        };
+        if self
+            .reported
+            .insert(eco_format!("live-font:{:?}", element.span))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "`{}` shows `{}` later, which needs another font than `{}`, so a live \
+                         presentation cannot show it",
+                        element.name,
+                        texts[at + 1],
+                        texts[0],
+                    ),
+                )
+                .with_code(crate::runtime::CODE)
+                .with_hint("give the element a `font` that has the characters of all its texts"),
+            );
+        }
+    }
+
+    /// `texts`, each collected as a paragraph in the style of `node` that
+    /// joins no block; `None` where one gives no paragraph.
+    fn set_alone(
         &mut self,
         element: &Element,
         node: &StyledNode,
         texts: &[EcoString],
-    ) -> Option<Vec<Abs>> {
+    ) -> Option<Vec<CollectedParagraph>> {
         let style = &node.style;
         let before = self.pending.len();
         let markers = std::mem::take(&mut self.markers);
@@ -3573,10 +3619,7 @@ impl Collector<'_> {
         }
         self.markers = markers;
         let measured: Vec<CollectedParagraph> = self.pending.drain(before..).collect();
-        if measured.len() != texts.len() {
-            return None;
-        }
-        Some(self.widths(&measured))
+        (measured.len() == texts.len()).then_some(measured)
     }
 
     /// The width of each paragraph of `measured`, shaped: the sum of its
@@ -4461,4 +4504,44 @@ pub(crate) fn case_of(value: Option<&Value>) -> folio_text::Case {
         Some(Value::Keyword(k)) if k.as_str() == "lowercase" => folio_text::Case::Lower,
         _ => folio_text::Case::AsWritten,
     }
+}
+
+/// The characters of a paragraph but its spaces, each with the font it is
+/// set in.
+fn char_fonts(paragraph: &Paragraph) -> Vec<(char, Option<&TextFont>)> {
+    paragraph
+        .segments
+        .iter()
+        .filter_map(|segment| match &segment.kind {
+            SegmentKind::Text { font, .. } => {
+                Some((paragraph.text.get(segment.range.clone())?, font.as_ref()))
+            }
+            _ => None,
+        })
+        .flat_map(|(text, font)| text.chars().map(move |c| (c, font)))
+        .filter(|(c, _)| !c.is_whitespace())
+        .collect()
+}
+
+/// Whether what changes from `old` to `new` is set in one font in both.
+fn one_font_changes(old: &[(char, Option<&TextFont>)], new: &[(char, Option<&TextFont>)]) -> bool {
+    let same = |(a, b): &(&_, &_)| a == b;
+    let prefix = old.iter().zip(new).take_while(same).count();
+    let room = old.len().min(new.len()) - prefix;
+    let (old_rest, new_rest) = (&old[prefix..], &new[prefix..]);
+    let suffix = (old_rest.iter().rev().zip(new_rest.iter().rev()))
+        .take(room)
+        .take_while(same)
+        .count();
+    let changed = &old[prefix..old.len() - suffix];
+    // What is only inserted takes the font of the character beside it.
+    let beside = match changed {
+        [] => old[..prefix].last().or(old.get(prefix)),
+        _ => None,
+    };
+    let mut fonts = (changed.iter().chain(beside))
+        .chain(&new[prefix..new.len() - suffix])
+        .map(|(_, font)| font);
+    let first = fonts.next();
+    fonts.all(|font| Some(font) == first)
 }

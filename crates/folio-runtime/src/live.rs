@@ -14,7 +14,7 @@
 //! A region renders again at most once a frame for a change of its inputs
 //! ([`INPUT_INTERVAL`]), so that a drag is coalesced to the display frame
 //! rate, and at most ten times a second for a change of the values it
-//! binds alone ([`BOUND_INTERVAL`]), such as a countdown's time left; a
+//! binds alone ([`BOUND_INTERVAL`]), such as the time left on a clock; a
 //! change it waits for is shown once its time comes ([`Shown::next`]).
 //! Its randomness is seeded by its own seed and the press counts it reads
 //! ([`region_seed`]), so that a new press gives a new draw and its cached

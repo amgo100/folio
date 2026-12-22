@@ -402,7 +402,6 @@ exam = {}
 inputs = {}
 multicol = {}
 plot = {}
-timer = {}
 ";
 
 /// The limits of the evaluator in [`style`]: low, so that one input stays
@@ -510,7 +509,6 @@ exam = {}
 inputs = {}
 multicol = {}
 plot = {}
-timer = {}
 ";
 
 /// What [`differential`] inserts into content: markup that opens and closes
@@ -1401,7 +1399,6 @@ exam = {}
 inputs = {}
 multicol = {}
 plot = {}
-timer = {}
 ";
 
 /// A world for a fuzz target: low evaluation limits, so that one input

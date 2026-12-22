@@ -33,6 +33,14 @@ struct Site<'a> {
     state: Option<Name>,
 }
 
+/// An inline dynamic element whose `static-state` names a state, whose text
+/// the package gives, with the locations of its ancestors.
+struct Worded<'a> {
+    element: &'a Element,
+    path: Vec<Location>,
+    state: Name,
+}
+
 /// The styles of a build's document with what its graphic generators draw
 /// (see the module docs), from `pre`, the styles of its first walk and the
 /// `font` declarations it recorded.
@@ -74,7 +82,9 @@ pub(super) fn apply_into(
     let draws = crate::model::uses(db, project, variant.clone(), version.clone())
         .as_ref()
         .is_some_and(|uses| uses.names.iter().any(|name| host.generates(name)));
-    if !draws {
+    let shows_static = crate::style::static_state::shows_static(db, build);
+    let words = shows_static && crate::style::static_state::holds_dynamic(db, build);
+    if !draws && !words {
         return unchanged(pre);
     }
     let Some(doc) = document(db, project, variant.clone(), version.clone()).as_ref() else {
@@ -82,6 +92,7 @@ pub(super) fn apply_into(
     };
     let (styled, fonts) = pre;
     let mut sites = Vec::new();
+    let mut worded = Vec::new();
     find(
         host,
         props_of(styled),
@@ -89,9 +100,12 @@ pub(super) fn apply_into(
         &styled.root,
         (true, None),
         &mut Vec::new(),
-        &mut sites,
+        &mut (&mut sites, &mut worded),
     );
-    if sites.is_empty() {
+    if !words {
+        worded.clear();
+    }
+    if sites.is_empty() && worded.is_empty() {
         return unchanged(pre);
     }
     let props = &styled.properties;
@@ -216,8 +230,7 @@ pub(super) fn apply_into(
             fonts: families,
             cases,
             state: site.state.clone().filter(|_| {
-                crate::style::static_state::shows_static(db, build)
-                    && site.element.field(crate::eval::dynamic::SUBJECT).is_some()
+                shows_static && site.element.field(crate::eval::dynamic::SUBJECT).is_some()
             }),
         };
         let file = file_of(db, build, site.element.span);
@@ -273,6 +286,13 @@ pub(super) fn apply_into(
             });
         }
     }
+    // The words of those in a line, in the state a static target shows.
+    for of in &worded {
+        let body = crate::eval::dynamic::static_text(db, project, of.element, &of.state);
+        if let Some(body) = body {
+            bodies.insert(of.element.location, (body, EcoVec::new()));
+        }
+    }
     if bodies.is_empty() {
         return unchanged(pre);
     }
@@ -286,6 +306,12 @@ pub(super) fn apply_into(
             affected.extend(site.path.iter().copied());
             affected.insert(site.element.location);
             locations_in(body, &mut affected);
+        }
+    }
+    for of in &worded {
+        if bodies.contains_key(&of.element.location) {
+            affected.extend(of.path.iter().copied());
+            affected.insert(of.element.location);
         }
     }
     let root = join(&doc.root, &bodies, &affected);
@@ -372,10 +398,10 @@ fn find<'a>(
     node: &'a StyledNode,
     (shown, state): (bool, Option<&Name>),
     path: &mut Vec<Location>,
-    out: &mut Vec<Site<'a>>,
+    out: &mut (&mut Vec<Site<'a>>, &mut Vec<Worded<'a>>),
 ) {
     if element.name.namespace.is_some() && host.generates(&element.name) {
-        out.push(Site {
+        out.0.push(Site {
             element,
             node,
             path: path.clone(),
@@ -390,6 +416,16 @@ fn find<'a>(
         None => state.cloned(),
     };
     let state = own.as_ref();
+    if element.kind == folio_component::ElementKind::Inline
+        && element.field(crate::eval::dynamic::SUBJECT).is_some()
+        && let Some(state) = state
+    {
+        out.1.push(Worded {
+            element,
+            path: path.clone(),
+            state: state.clone(),
+        });
+    }
     path.push(element.location);
     for (child, child_node) in styled_children(element, node) {
         match child {

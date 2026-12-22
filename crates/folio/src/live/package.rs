@@ -134,6 +134,12 @@ impl RuntimeBehaviour for LiveElement {
         if let Some(still) = self.still() {
             still.settle(fields, state);
         }
+        let world = self.world.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Ok(next) = stage(&world, || {
+            folio_core::runtime::reworded(world.db(), world.project(), &self.element, fields, state)
+        }) {
+            *state = next;
+        }
     }
 
     fn tick_rate(&self, fields: &Instance, state: &StateBlob) -> Option<Duration> {

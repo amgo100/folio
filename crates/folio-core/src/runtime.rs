@@ -3,7 +3,7 @@
 //!
 //! - a trigger `on(<label>)` names a dynamic element that publishes a
 //!   press count;
-//! - a published-value reference, `<timer:task>.remaining`, names a value
+//! - a published-value reference, `<quiz:score>.points`, names a value
 //!   its element's signature declares;
 //! - a trigger or reference whose element the variant hides follows SPEC
 //!   §4.5: an error in strict mode, a warning otherwise, and the trigger
@@ -475,6 +475,23 @@ pub fn respond(
     }
 }
 
+/// The state of a dynamic element of a package that an edit kept, with the
+/// words it shows after the edit; any other element's as it is.
+pub fn reworded(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+    state: &folio_component::StateBlob,
+) -> folio_component::StateBlob {
+    match &element.namespace {
+        Some(namespace) => {
+            crate::eval::dynamic::reworded(db, project, namespace, &element.name, fields, state)
+        }
+        None => state.clone(),
+    }
+}
+
 /// Makes a dynamic element of a package ready to answer events: what
 /// [`respond`] reads of the build's trying it is worked out now and not at
 /// its first event, while an audience waits.
@@ -531,9 +548,7 @@ impl Cx<'_> {
                 )
                 .with_code(CODE)
                 .with_related(element.span, "it is here")
-                .with_hint(
-                    "triggers and `bind:` read dynamic elements, such as a countdown or an input",
-                ),
+                .with_hint("triggers and `bind:` read dynamic elements, such as an input"),
             );
         };
         match r {
@@ -976,6 +991,9 @@ pub(crate) fn renderings(
     keyword: &dyn Fn(&str) -> Option<EcoString>,
 ) -> Option<Vec<EcoString>> {
     use folio_component::{Value as Plain, ValueKind};
+    if let Some(texts) = crate::eval::dynamic::tried_texts(db, project, element) {
+        return Some(texts);
+    }
     let namespace = element.name.namespace.as_ref()?;
     let host = component_host(db, project).as_ref()?;
     let behaviour = host

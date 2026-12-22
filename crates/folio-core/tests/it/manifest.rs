@@ -596,7 +596,7 @@ fn invalid_components() {
         errors("\n[components]\ndisable = [\"plot\"]\n"),
         "`disable` is not needed: a project uses only the components it declares @ disable\n  \
          hint: remove `disable`, and declare each first-party component the project uses, such \
-         as `exam = {}`; they are `exam`, `multicol`, `plot`, `timer`, `inputs`, `physics`, `citations` or `units`\n"
+         as `exam = {}`; they are `exam`, `multicol`, `plot`, `inputs`, `physics`, `citations` or `units`\n"
     );
     assert_eq!(
         errors("\n[components]\nc = { path = \"../c\", version = \"1\" }\n"),
@@ -891,6 +891,11 @@ fn invalid_lockfiles() {
         "`question` is bound to `exma`, which is not locked @ \"exma\"\n  \
          hint: did you mean `exam`?\n"
     );
+    // One to a component that an earlier compiler carried is left out.
+    let old = "version = 1\n[bindings.elements]\ncountdown = \"timer\"\nmark = \"exam\"\n";
+    let lock = Lockfile::parse(old, file()).unwrap();
+    assert_eq!(lock.bindings.elements.len(), 1);
+    assert_eq!(lock.bindings.elements[0].name.v.as_str(), "mark");
     assert_eq!(
         lock_errors("version = 1\n[bindings]\nelement = {}\n"),
         "unknown key `element` in `[bindings]` @ element\n  hint: did you mean `elements`?\n"

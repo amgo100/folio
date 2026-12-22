@@ -427,7 +427,7 @@ pub struct Declarations {
     /// [`Component::references`] sets from all of a build's instances.
     pub references: EcoVec<ReferenceDecl>,
     /// The named states of its elements (SPEC §3.2), which stylesheets
-    /// address as paint-only pseudo-classes (`countdown:warning`).
+    /// address as paint-only pseudo-classes (`slider:dragging`).
     pub states: EcoVec<StateDecl>,
     /// The elements whose instances start a slide in a deck build (SPEC
     /// §3.2, §11.3, D-1314-1), such as the exam component's `question`.

@@ -110,8 +110,8 @@ pub enum FieldType {
     /// samples through [`crate::GraphicCx::sample`] (SPEC §3.2, §13.3). An
     /// instance view leaves it out: a function is no plain value.
     Function,
-    /// A duration: `5min`, `90s` (SPEC §4.3), such as a countdown's
-    /// (§13.4). An instance view holds it in seconds.
+    /// A duration: `5min`, `90s`, such as an animation's
+    /// `duration` (SPEC §4.3). An instance view holds it in seconds.
     Duration,
     /// A start condition (SPEC §10.3): `on-step(n)`, `on-click`,
     /// `on(<label>)` or `manual`, such as when a dynamic element starts
@@ -119,7 +119,7 @@ pub enum FieldType {
     /// names the condition.
     Start,
     /// A reference to a value a dynamic element publishes (SPEC §10.6):
-    /// `<timer:task>.remaining`, such as those of a `bind:` dictionary. An
+    /// `<quiz:score>.points`, such as those of a `bind:` dictionary. An
     /// instance view holds it as a dictionary.
     Published,
     /// Any plain value: a number, a string, an array or dictionary of

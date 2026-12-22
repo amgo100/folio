@@ -2,7 +2,7 @@
 //! states make of the elements they match while the elements whose states
 //! they read are in them, and repainting a laid-out page for a change of
 //! state. A rule may read the states of the element it matches
-//! (`countdown:warning { color: $warn; }`) or of any other its selector
+//! (`slider:dragging { color: $accent; }`) or of any other its selector
 //! names (`score:won + .answer { color: $good; }`, D-1712-1).
 //!
 //! State rules are compiled with the cascade

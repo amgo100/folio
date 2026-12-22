@@ -278,3 +278,48 @@ fn text(fragment: &folio_component::Fragment) -> String {
     }
     out
 }
+
+#[test]
+fn what_an_element_says_in_a_later_state_is_searched() {
+    // A package's element in a line whose later text is the answer, with a
+    // character its first text's font lacks: no page can show it, but the
+    // mirror would read it to a window.
+    let manifest = MANIFEST.replace(
+        "[variants.lesson]",
+        "[components]\n\"@school/theme\" = { path = \"theme\" }\n\n[variants.lesson]",
+    );
+    let mut world = World::new(&manifest).unwrap();
+    let package = "[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\n\
+                   folio-component = \"1\"\nedition = \"2027\"\n\n\
+                   [dynamic.card]\nstates = [\"front\", \"back\"]\n\
+                   init = \"init\"\non = \"on\"\ntext = \"words\"\n";
+    world
+        .set_file("theme/folio-package.toml", package.as_bytes().to_vec())
+        .unwrap();
+    for (path, text) in [
+        (
+            "theme/lib.fol",
+            format!(
+                "#element card() {{ kind: inline }}\n\
+                 #let init(it) = (state: \"front\")\n\
+                 #let on(it, now, event) = if event.kind == \"click\" {{ (state: \"back\") }} \
+                 else {{ now }}\n\
+                 #let words(it, now) = if now.state == \"back\" {{ \"\u{2200} {ANSWER}\" }} \
+                 else {{ \"0\" }}\n"
+            ),
+        ),
+        ("deck.fsty", STYLE.into()),
+        (
+            "main.fol",
+            format!("#slide[\n#card()\n\n#figure(class: \"answer\")[{ANSWER}.]\n]\n"),
+        ),
+    ] {
+        world.set_source(path, &text).unwrap();
+    }
+    let found = live_leaks(&world, "lesson");
+    assert!(
+        found.iter().any(|d| d.code.as_deref() == Some(LEAK_TEXT)),
+        "{found:?}"
+    );
+    assert_eq!(live_leaks(&world, "answers"), []);
+}

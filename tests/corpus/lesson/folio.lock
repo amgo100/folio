@@ -1,0 +1,28 @@
+version = 1
+
+[[component]]
+name = "@school/clock"
+version = "1.0.0"
+hash = "sha256:7f166db579e8d8d62221e281591a52b29973e62b489aec701154c222ae63e078"
+
+[bindings.elements]
+"button" = "inputs"
+"choice" = "inputs"
+"countdown" = "@school/clock"
+"errorbar" = "plot"
+"fit" = "plot"
+"gridline" = "plot"
+"inputs" = "inputs"
+"legend" = "plot"
+"plot" = "plot"
+"point" = "plot"
+"series" = "plot"
+"slider" = "inputs"
+"stepper" = "inputs"
+"toggle" = "inputs"
+
+[bindings.properties]
+"axis-style" = "plot"
+"axis-title-form" = "plot"
+"show-equation" = "plot"
+"unit-form" = "units"

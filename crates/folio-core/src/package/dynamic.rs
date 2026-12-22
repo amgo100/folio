@@ -23,9 +23,9 @@ use std::time::Duration;
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, ContentKind, Control, Declarations, ElementKind, ElementSchema, Event, FieldDecl,
-    FieldType, GeneratorDecl, Instance, Key, Name, PointerKind, PublishedValue, Role,
-    RuntimeBehaviour, RuntimeDecl, RuntimeSignature, Scalar, SessionTime, StateBlob, StateDecl,
-    StaticFallback, Target, Trigger, Value as Plain, ValueKind, View,
+    FieldType, GeneratorDecl, InsertCall, InsertPiece, Instance, Key, Name, PointerKind,
+    PublishedValue, Role, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, Scalar, SessionTime,
+    StateBlob, StateDecl, StaticFallback, Target, Trigger, Value as Plain, ValueKind, View,
 };
 
 pub(crate) use self::codec::{decode, encode};
@@ -104,6 +104,9 @@ pub(crate) struct Subject {
     /// The state it starts in.
     pub first: Dict,
     pub starts: Starts,
+    /// The words it shows in that state, for an element that shows a
+    /// `text`.
+    pub words: Option<EcoString>,
     /// The values it binds, by the names it binds them by, each with the
     /// values at the ends of its range; none until its slide is made.
     pub bound: Vec<(EcoString, Vec<Value>)>,
@@ -121,6 +124,9 @@ impl Subject {
             Starts::Other => "other",
         };
         dict.insert("starts".into(), Value::Str(starts.into()));
+        if let Some(words) = &self.words {
+            dict.insert("words".into(), Value::Str(words.clone()));
+        }
         let mut bound = Dict::new();
         for (name, values) in &self.bound {
             bound.insert(name.clone(), Value::Array(values.iter().cloned().collect()));
@@ -144,6 +150,10 @@ impl Subject {
                 Some(Value::Str(s)) if s == "click" => Starts::Click,
                 Some(Value::Str(s)) if s == "other" => Starts::Other,
                 _ => Starts::Shown,
+            },
+            words: match dict.get("words") {
+                Some(Value::Str(words)) => Some(words.clone()),
+                _ => None,
             },
             bound: inner("bound")?
                 .iter()
@@ -306,6 +316,9 @@ pub(crate) struct Kept {
     undrawn: Option<(Duration, EcoString)>,
     /// How long its clock had run when it was last drawn.
     pictured: Duration,
+    /// The words it last showed, for an element that shows a `text`; none
+    /// before anything happens.
+    pub words: Option<EcoString>,
 }
 
 impl Kept {
@@ -326,6 +339,7 @@ impl Kept {
             problem: None,
             undrawn: None,
             pictured: Duration::ZERO,
+            words: None,
         }
     }
 
@@ -342,6 +356,9 @@ impl Kept {
         dict.insert("problem".into(), problem);
         dict.insert("ended".into(), Value::Bool(self.ended));
         dict.insert("pictured".into(), time(self.pictured));
+        if let Some(words) = &self.words {
+            dict.insert("words".into(), Value::Str(words.clone()));
+        }
         if let Some((spent, why)) = &self.undrawn {
             dict.insert("undrawn-at".into(), time(*spent));
             dict.insert("undrawn".into(), Value::Str(why.clone()));
@@ -377,6 +394,7 @@ impl Kept {
                 .map(Duration::from_micros)
                 .zip(text("undrawn")),
             pictured: Duration::from_micros(time("pictured")?),
+            words: text("words"),
         })
     }
 
@@ -648,6 +666,7 @@ impl Kept {
             view.values.push((value.name, now.unwrap_or(value.default)));
         }
         view.kept = Some(self.encode());
+        view.words = self.words.clone().or_else(|| subject.words.clone());
         view.problem = self
             .problem
             .clone()
@@ -790,12 +809,36 @@ pub(super) fn declare(
             );
             continue;
         };
-        if schema.kind != ElementKind::Block || matches!(schema.body, Body::Slots(_)) {
+        if let Some(text) = &decl.text {
+            if let Some(other) = decl.draw.as_ref().or(decl.alt.as_ref()) {
+                wrong(
+                    other.span,
+                    eco_format!("`{element}` shows a `text`, so it has no drawing"),
+                    "keep `text` for an element in a line, or `draw` and `alt` for one that \
+                     draws",
+                );
+                continue;
+            }
+            let content = schema.fields.iter().any(|f| f.ty == FieldType::Content);
+            if schema.kind != ElementKind::Inline || content {
+                wrong(
+                    text.span,
+                    eco_format!(
+                        "`{element}`, a dynamic element that shows a `text`, is inline and has \
+                         no fields of content"
+                    ),
+                    "its text is what it shows in its line; give it `kind: inline`, or use \
+                     `draw` for a block",
+                );
+                continue;
+            }
+        } else if schema.kind != ElementKind::Block || matches!(schema.body, Body::Slots(_)) {
             wrong(
                 decl.element.span,
                 eco_format!("`{element}`, a dynamic element, is a block without slots"),
                 "its content is what the package draws; give it `kind: block`, and a field of \
-                 type `content` for each thing it shows beside its drawing",
+                 type `content` for each thing it shows beside its drawing, or `text` in \
+                 `[dynamic]` for one that shows words in a line",
             );
             continue;
         }
@@ -851,10 +894,18 @@ pub(super) fn declare(
         }
         for schema in declarations.elements.make_mut() {
             if schema.name == *element {
-                schema.body = Body::Content(ContentKind::Blocks);
+                schema.body = Body::Content(match decl.text {
+                    Some(_) => ContentKind::Inline,
+                    None => ContentKind::Blocks,
+                });
             }
         }
         declarations.elements.extend(made);
+        // An entry of the insert menu writes no body for it, as the page
+        // does not: the core makes its body.
+        for entry in declarations.insert_entries.make_mut() {
+            empty_bodies(&mut entry.call, element);
+        }
         let states: EcoVec<Name> = decl.states.iter().map(|s| s.v.clone()).collect();
         for part in parts {
             declarations.states.push(StateDecl::new(
@@ -869,4 +920,17 @@ pub(super) fn declare(
         });
     }
     ok.then_some(out)
+}
+
+/// Gives the calls of `element` that an insert-menu entry writes without a
+/// body an empty one, which the menu writes as no content.
+fn empty_bodies(call: &mut InsertCall, element: &Name) {
+    if call.element == *element {
+        call.body.get_or_insert_with(EcoVec::new);
+    }
+    for piece in call.body.iter_mut().flat_map(|body| body.make_mut()) {
+        if let InsertPiece::Call(inner) = piece {
+            empty_bodies(inner, element);
+        }
+    }
 }

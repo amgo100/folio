@@ -16,7 +16,6 @@ const MANIFEST: &str = r#"
 [components]
 inputs = {}
 multicol = {}
-timer = {}
 
 [project]
 entry = "main.fol"
@@ -489,7 +488,7 @@ struct Notes;
 impl Component for Notes {
     fn manifest(&self) -> ComponentManifest {
         ComponentManifest::new(
-            ComponentName::new("timer").unwrap(),
+            ComponentName::new("inputs").unwrap(),
             semver::Version::new(0, 0, 0),
             [Target::Pdf],
         )
@@ -519,7 +518,7 @@ fn components_provide_default_templates() {
             .build(MANIFEST, None)
             .unwrap();
         world
-            .set_source("main.fol", "#timer.aside[Read this.]\n")
+            .set_source("main.fol", "#inputs.aside[Read this.]\n")
             .unwrap();
         world.set_source("styles/main.fsty", style).unwrap();
         world
@@ -527,7 +526,7 @@ fn components_provide_default_templates() {
     let shown = |world: &World| {
         let text = text(world);
         let mut found = Vec::new();
-        blocks(&text.root, "timer.aside", &mut found);
+        blocks(&text.root, "inputs.aside", &mut found);
         outline(found[0], &text)
     };
     let world = make("");

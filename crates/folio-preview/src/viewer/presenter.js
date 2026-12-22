@@ -59,7 +59,7 @@ let failure = null;
 // told of them: `{ slide, step, page, painted, list }` or null, `list`
 // the step's page painted for them once it arrives. The current step
 // shows it as the audience view does, so that the presenter sees a
-// countdown's time and a slider's value (#1458); the next step keeps its
+// score's points and a slider's value (#1458); the next step keeps its
 // layout.
 let runtime = null;
 

@@ -103,8 +103,8 @@ async function main() {
     await page.mouse.click(button.x, button.y);
     await mirror('button', 'aria-valuenow', '2', 'the button pressed by a click');
     await wait(() => {
-      const el = document.querySelector('#mirror [role="timer"]');
-      return el && Number(el.getAttribute('aria-valuenow')) < 89;
+      const el = document.querySelector('#mirror [role="status"]');
+      return el && el.getAttribute('aria-valuetext') < '01:29';
     }, null, 'the countdown counting down');
     const counting = await canvas();
     await wait((was) => document.querySelector('#slide canvas').toDataURL() !== was, counting, 'the countdown repainted');
@@ -116,8 +116,8 @@ async function main() {
     await page.keyboard.press('ArrowRight');
     await wait(() => document.querySelectorAll('#runtime .dynamic').length === 1, null, 'the second slide');
     await wait(() => {
-      const el = document.querySelector('#mirror [role="timer"]');
-      return el && Number(el.getAttribute('aria-valuenow')) < 120;
+      const el = document.querySelector('#mirror [role="status"]');
+      return el && el.getAttribute('aria-valuetext') < '02:00';
     }, null, 'the starter counting down');
     // The pause key holds it.
     await page.keyboard.press('k');

@@ -26,7 +26,7 @@ pub struct DynamicArea {
     pub rect: Rect,
     /// Which instance of the document tree it is.
     pub location: Location,
-    /// Whether it is an input (SPEC §10.6), rather than a countdown or
+    /// Whether it is an input (SPEC §10.6), rather than a package's element or
     /// another dynamic element.
     pub input: bool,
 }

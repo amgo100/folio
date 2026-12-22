@@ -2511,7 +2511,7 @@ fn controls_project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[components]\ninputs = {}\ntimer = {}\n\n\
+        "[components]\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n\
          [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )
@@ -2544,6 +2544,14 @@ fn controls_project() -> tempfile::TempDir {
 "#,
     )
     .unwrap();
+    // The example package that has the countdown.
+    let clock = dir.path().join("clock");
+    std::fs::create_dir(&clock).unwrap();
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson/clock");
+    for file in std::fs::read_dir(from).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), clock.join(file.file_name())).unwrap();
+    }
     dir
 }
 
@@ -2649,7 +2657,7 @@ fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
             "switch",
             "radiogroup",
             "button",
-            "timer"
+            "status"
         ]
     );
     assert_eq!(mirror_item(&first, "slider", 0)["label"], "Launch angle");
@@ -2712,9 +2720,9 @@ fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
     );
     // The countdown counts down, and its page is painted.
     let (counting, page) = views_until(&mut ws, |v| {
-        mirror_item(v, "timer", 0)["now"]
-            .as_f64()
-            .is_some_and(|left| left < 89.0)
+        mirror_item(v, "status", 0)["text"]
+            .as_str()
+            .is_some_and(|left| left < "01:29")
     });
     assert!(page.is_some());
     assert_eq!(counting["slide"], 0);
@@ -2895,7 +2903,7 @@ fn a_presentation_clips_a_live_region_that_outgrows_its_box_and_warns() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[components]\ninputs = {}\ntimer = {}\n\n\
+        "[components]\ninputs = {}\n\n\
          [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )

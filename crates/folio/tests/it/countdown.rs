@@ -1,14 +1,20 @@
-//! Countdowns built with `folio` (SPEC §13.4): their static fallback on a
+//! A package's countdown, `text` in a line (SPEC §10.5, #1713): what it shows on a
 //! static target, a stylesheet's `fallback` in its place, and the checks
 //! of the triggers and published values that name them (§10.5).
 
-use folio::{Diagnostic, Severity, Target, World};
+use std::path::Path;
 
-const MANIFEST: &str = "[components]\ntimer = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+use folio::live::Dynamics;
+use folio::{Diagnostic, Severity, Target, World};
+use folio_component::{Abs, Point, PointerKind, SessionTime};
+use folio_runtime::Session;
+
+const MANIFEST: &str = "[components]\n\"@school/clock\" = { path = \"clock\" }\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
 fn world(style: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    super::clock::add(&mut world);
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
@@ -96,8 +102,8 @@ fn triggers_and_references_are_checked_against_signatures() {
         "#slide[\n  #countdown(5min) <timer:task>\n  \
          #countdown(1min, start: on(<timer:task>))\n  \
          #countdown(1min, start: on(<nothing>))\n  \
-         #countdown(1min, start: (published: <timer:task>, value: \"remaning\"))\n  \
-         #countdown(1min, start: (published: <timer:task>, value: \"remaining\"))\n]\n",
+         #live(bind: (t: <timer:task>.lft), (t) => [#t])\n  \
+         #live(bind: (t: <timer:task>.left), (t) => [#t])\n]\n",
     );
     let found = diagnostics(&w);
     let errors: Vec<&Diagnostic> = found
@@ -111,8 +117,8 @@ fn triggers_and_references_are_checked_against_signatures() {
             .message
             .contains("no element is labelled `<nothing>`")
     );
-    assert!(errors[2].message.contains("publishes no value `remaning`"));
-    assert!(errors[2].hints.iter().any(|h| h.contains("`remaining`")));
+    assert!(errors[2].message.contains("publishes no value `lft`"));
+    assert!(errors[2].hints.iter().any(|h| h.contains("`left`")));
     // Each points at its element, and the first two at where it is found.
     for error in &errors {
         assert!(!error.span.is_detached(), "{error:?}");
@@ -155,7 +161,7 @@ fn a_hidden_target_follows_the_rules_of_references() {
         "{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.slides]\ntargets = [\"pdf\"]\n"
     );
     let text = "#slide[\n  #in-variant(\"slides\")[#countdown(5min) <timer:task>]\n  \
-                #countdown(1min, start: (published: <timer:task>, value: \"remaining\"))\n]\n";
+                #live(bind: (t: <timer:task>.left), (t) => [#t])\n]\n";
     let mut w = world("", text);
     w.set_manifest(&manifest).unwrap();
     let exam = folio::Name::new("exam").unwrap();
@@ -166,7 +172,7 @@ fn a_hidden_target_follows_the_rules_of_references() {
     assert!(
         found.iter().any(|d| d.severity == Severity::Warning
             && d.message
-                .contains("does not show, so `remaining` stays at its default")),
+                .contains("does not show, so `left` stays at its default")),
         "{found:?}"
     );
     // In strict mode, an error.
@@ -255,12 +261,12 @@ fn every_rendering_fits_the_reserved_box() {
 fn a_published_value_is_no_text() {
     let w = world(
         "",
-        "#slide[#countdown(5min) <timer:task>]\n\n#(<timer:task>.remaining)\n",
+        "#slide[#countdown(5min) <timer:task>]\n\n#(<timer:task>.left)\n",
     );
     assert!(
         diagnostics(&w).iter().any(|d| d.severity == Severity::Error
             && d.message
-                .contains("`<timer:task>.remaining` is a value that a dynamic element publishes")),
+                .contains("`<timer:task>.left` is a value that a dynamic element publishes")),
         "{:?}",
         diagnostics(&w)
     );
@@ -409,8 +415,7 @@ fn layout_keeps_the_reserved_box() {
     assert!(boxes(&w).is_empty(), "{:?}", boxes(&w));
 }
 
-/// The countdown's states are pseudo-classes of stylesheets (SPEC §13.4,
-/// #1309): rules on them are accepted, a state it does not have is warned
+/// The countdown's states are pseudo-classes of stylesheets (#1309): rules on them are accepted, a state it does not have is warned
 /// of, and they repaint only.
 #[test]
 fn stylesheets_address_the_countdown_states() {
@@ -434,4 +439,125 @@ fn stylesheets_address_the_countdown_states() {
         found.iter().any(|d| d.severity == Severity::Error),
         "{found:?}"
     );
+}
+
+/// A deck of one slide with a countdown, live: its elements and a session
+/// at its first step.
+fn live(call: &str) -> (Dynamics, Session) {
+    let w = world(
+        "doc { presentation: deck; }\n",
+        &format!("#slide[{call}]\n"),
+    );
+    let dynamics = Dynamics::new(&w, None, |i| {
+        Ok(folio::live::slide(&w, None, i)?.map(Into::into))
+    })
+    .unwrap();
+    let mut session = dynamics.session();
+    session.start();
+    (dynamics, session)
+}
+
+/// Moves the session's clock on to `seconds`, a frame at a time.
+fn run_to(session: &mut Session, seconds: u64) {
+    let mut now = session.runtime().now().as_micros() / 1000;
+    while now < seconds * 1000 {
+        now = (now + 16).min(seconds * 1000);
+        session.advance_to(SessionTime::from_millis(now));
+    }
+}
+
+/// The states and the words of the first element.
+fn now((dynamics, session): &(Dynamics, Session)) -> (Vec<String>, String) {
+    let view = session.runtime().view(dynamics.elements()[0].id).unwrap();
+    let states = view.states.iter().map(ToString::to_string).collect();
+    (states, view.words.unwrap().to_string())
+}
+
+fn click((dynamics, session): &mut (Dynamics, Session)) {
+    let rect = dynamics.elements()[0].placement.rect;
+    let at = Point::new(rect.origin.x + Abs::pt(1.0), rect.origin.y + Abs::pt(1.0));
+    session.pointer(PointerKind::Click, at);
+}
+
+fn is(states: &[&str], words: &str) -> (Vec<String>, String) {
+    (
+        states.iter().map(ToString::to_string).collect(),
+        words.into(),
+    )
+}
+
+/// It counts down from its start through its warning to its end.
+#[test]
+fn a_countdown_warns_and_expires() {
+    let mut deck = live("#countdown(90s, start: on-step(1), warn-at: 30s)");
+    run_to(&mut deck.1, 10);
+    let (states, words) = now(&deck);
+    assert_eq!(states, ["running"]);
+    assert!(["01:20", "01:21"].contains(&words.as_str()), "{words}");
+    run_to(&mut deck.1, 65);
+    let (states, words) = now(&deck);
+    assert_eq!(states, ["warning"]);
+    assert!(["00:25", "00:26"].contains(&words.as_str()), "{words}");
+    run_to(&mut deck.1, 91);
+    assert_eq!(now(&deck), is(&["expired"], "00:00"));
+}
+
+/// A click pauses it and lets it go on, and so does the presenter's key;
+/// one that is not `pausable` runs on through clicks.
+#[test]
+fn a_countdown_pauses() {
+    let mut deck = live("#countdown(60s, start: on-step(1))");
+    run_to(&mut deck.1, 10);
+    click(&mut deck);
+    let held = now(&deck);
+    assert_eq!(held.0, ["running", "paused"]);
+    run_to(&mut deck.1, 20);
+    assert_eq!(now(&deck), held);
+    // The key resumes what a click paused (#1363).
+    deck.1.pause_key();
+    run_to(&mut deck.1, 25);
+    let (states, words) = now(&deck);
+    assert_eq!(states, ["running"]);
+    assert!(words < held.1, "{words} {held:?}");
+    deck.1.pause_key();
+    assert_eq!(now(&deck).0, ["running", "paused"]);
+
+    let mut deck = live("#countdown(60s, start: on-step(1), pausable: false)");
+    run_to(&mut deck.1, 10);
+    click(&mut deck);
+    assert_eq!(now(&deck).0, ["running"]);
+}
+
+/// The start key starts one that starts by hand, and starts it again only
+/// where `retrigger` lets it.
+#[test]
+fn a_countdown_started_by_hand_or_by_a_click() {
+    let mut deck = live("#countdown(60s, start: manual, retrigger: \"ignore\")");
+    run_to(&mut deck.1, 5);
+    assert_eq!(now(&deck), is(&["waiting"], "01:00"));
+    deck.1.start_key();
+    run_to(&mut deck.1, 15);
+    assert_eq!(now(&deck).0, ["running"]);
+    // Left out, `start` is a click, on it again once it is over.
+    let mut deck = live("#countdown(5s)");
+    click(&mut deck);
+    run_to(&mut deck.1, 6);
+    assert_eq!(now(&deck), is(&["expired"], "00:00"));
+    click(&mut deck);
+    assert_eq!(now(&deck), is(&["running"], "00:05"));
+}
+
+/// The copies of the package in the corpus and the guide are one package.
+#[test]
+fn every_copy_of_the_package_is_the_same() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let copies = ["tests/corpus/dynamic", "docs/guide/examples/slides/explore"];
+    for file in ["folio-package.toml", "lib.fol", "clock.fsty"] {
+        let read = |project: &str| {
+            std::fs::read_to_string(root.join(project).join("clock").join(file)).unwrap()
+        };
+        for copy in copies {
+            assert_eq!(read(copy), read("tests/corpus/lesson"), "{copy}: {file}");
+        }
+    }
 }
