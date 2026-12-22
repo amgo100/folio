@@ -277,10 +277,12 @@ body.no-project .frame { visibility: hidden; }
 .insert-image menu { display: flex; justify-content: flex-end; gap: 0.5em; padding: 0; margin: 0; }
 
 /* Project settings (#160). */
-.settings { width: min(44rem, 92vw); max-height: 85vh; }
+.settings { width: min(52rem, 92vw); max-height: 85vh; }
 .settings h2 { margin-top: 0; font-size: 1.1em; }
-.settings fieldset { margin: 0 0 0.8em; }
-.settings table { border-collapse: collapse; }
+.settings fieldset { margin: 0 0 0.8em; min-width: 0; }
+.settings-table { overflow-x: auto; }
+.settings table { border-collapse: collapse; width: 100%; }
+.settings td input[type=text] { box-sizing: border-box; width: 100%; min-width: 8em; }
 .settings th, .settings td { padding: 2px 6px; text-align: center; }
 .settings th[scope=row] { text-align: start; }
 .settings-field { display: block; margin: 3px 0; }

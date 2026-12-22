@@ -502,6 +502,28 @@ impl FlowPosition {
     }
 }
 
+/// A way to make a part of a child flow taller, as the core gives it
+/// ([`LayoutCx::stretches`]), which a container passes back
+/// ([`LayoutCx::flow_stretched`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct FlowStretch {
+    /// The core's encoding of the way, opaque to a container.
+    pub code: EcoVec<u64>,
+    /// How wide the space between two blocks is that it widens, or `None`
+    /// where it sets a paragraph a line longer: a container that asks for
+    /// the ways of several parts of a flow ranks them by it.
+    pub space: Option<Abs>,
+}
+
+impl FlowStretch {
+    /// A way of the core's encoding, which widens a space `space` wide or
+    /// sets a paragraph longer.
+    pub fn new(code: EcoVec<u64>, space: Option<Abs>) -> Self {
+        Self { code, space }
+    }
+}
+
 /// A part of a child flow laid out into a region ([`LayoutCx::flow_into`]).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -533,6 +555,18 @@ pub struct FlowPiece {
     /// The height of the part's last line of text, from its ascent to its
     /// descent; zero where it holds none.
     pub last_line: Abs,
+    /// The leading of that line's paragraph, the space between two of its
+    /// lines, which may not be the container's own; `None` where the part
+    /// holds no text or the context does not tell. Added under interface
+    /// version 1.
+    pub last_leading: Option<Abs>,
+    /// How tall the notes at the region's foot are, with the separator above
+    /// them; zero without any. Added under interface version 1.
+    pub notes: Abs,
+    /// Whether notes at the region's foot ([`LayoutCx::notes_in_regions`])
+    /// did not fit there, so that some are left out or overflow it: a taller
+    /// region holds more of them. Added under interface version 1.
+    pub notes_left: bool,
 }
 
 impl FlowPiece {
@@ -545,6 +579,9 @@ impl FlowPiece {
             empty,
             cost: 0.0,
             last_line: Abs::zero(),
+            last_leading: None,
+            notes: Abs::zero(),
+            notes_left: false,
         }
     }
 
@@ -553,6 +590,20 @@ impl FlowPiece {
     pub fn with_break(mut self, cost: f64, last_line: Abs) -> Self {
         self.cost = cost;
         self.last_line = last_line;
+        self
+    }
+
+    /// The part, whose last line stands in a paragraph of `leading`.
+    pub fn with_leading(mut self, leading: Option<Abs>) -> Self {
+        self.last_leading = leading;
+        self
+    }
+
+    /// The part, with notes `height` tall at its foot, which did not all
+    /// fit where `left`.
+    pub fn with_notes(mut self, height: Abs, left: bool) -> Self {
+        self.notes = height;
+        self.notes_left = left;
         self
     }
 }
@@ -664,6 +715,50 @@ pub trait LayoutCx {
         self.flow_into(flow, from, size, force)
     }
 
+    /// The ways the core finds to make the part of `flow` from `from` to
+    /// `to` (its end when `None`), in regions `width` wide, `by` taller, a line of its text, the best
+    /// first: `by` more space between two of its blocks, where a region may
+    /// break at no cost and has a space already, the widest space first,
+    /// and then a paragraph set a line longer than its best breaks, where
+    /// its spaces need not stretch beyond what line breaking takes. A
+    /// container lays the part out with one by
+    /// [`LayoutCx::flow_stretched`]: nothing is laid out here, and a way may
+    /// turn out to change nothing, as a space at a region's top does. A
+    /// column set makes columns that end a line apart level so (SPEC §13.2,
+    /// D-1344-2). The default finds none. Added under interface version 1.
+    fn stretches(
+        &mut self,
+        flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        to: Option<&FlowPosition>,
+        width: Abs,
+        by: Abs,
+    ) -> EcoVec<FlowStretch> {
+        let _ = (flow, from, to, width, by);
+        EcoVec::new()
+    }
+
+    /// As [`LayoutCx::flow_into`], or [`LayoutCx::flow_into_before`] where
+    /// `before` is given, of the flow stretched by `stretch`, one of
+    /// [`LayoutCx::stretches`]. Every region of the stretched part is laid
+    /// out with it: a position inside it is one of the stretched flow, so a
+    /// container keeps none in its state. Added under interface version 1.
+    fn flow_stretched(
+        &mut self,
+        flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        before: Option<&FlowPosition>,
+        stretch: &FlowStretch,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let _ = stretch;
+        match before {
+            Some(before) => self.flow_into_before(flow, from, before, size, force),
+            None => self.flow_into(flow, from, size, force),
+        }
+    }
+
     /// Lays out exactly one block of `flow`, as [`LayoutCx::peek`] sees it,
     /// into a region of
     /// `size`: the one that starts at `from`, or the rest of the one `from`
@@ -688,6 +783,16 @@ pub trait LayoutCx {
     fn peek(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
         let _ = (flow, from);
         None
+    }
+
+    /// Whether the container is to set the flow in regions of the width
+    /// [`LayoutContainer::flow_width`] gave, and its lines as they come:
+    /// where the core has counted lines at that width, for text over
+    /// answer lines (SPEC §6.3), and where the layout only measures for
+    /// Word or PowerPoint, which set the container as its declaration maps
+    /// it. The default is `false`. Added under interface version 1.
+    fn keeps_width(&self) -> bool {
+        false
     }
 
     /// The minimum and maximum widths of `flow`'s content.
