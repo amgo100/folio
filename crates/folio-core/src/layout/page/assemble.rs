@@ -979,7 +979,7 @@ pub(super) fn draw_band(
                         top: top + start.wait,
                         continued: true,
                         extended: false,
-                        inside: Placing::body(Abs::zero()),
+                        inside: Placing::cell(),
                         items: Vec::new(),
                         rules: Vec::new(),
                         // The lines of one that goes on do too.

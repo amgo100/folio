@@ -88,7 +88,10 @@ pub fn export(
         project,
         &package.entry,
         function.v.as_str(),
-        EcoVec::from([instance_value(instance), Value::Str(target.as_str().into())]),
+        EcoVec::from([
+            instance_value(instance, namespace),
+            Value::Str(target.as_str().into()),
+        ]),
     ) {
         Ok(value) => value,
         Err(mut error) => {

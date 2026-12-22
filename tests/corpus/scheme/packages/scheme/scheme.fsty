@@ -1,0 +1,34 @@
+point { numbering: "1"; space-before: 0.3em; space-after: 0.3em; }
+points, route, level { space-before: 0.3em; space-after: 0.3em; }
+
+points { template: list; }
+points[any] { template: any; }
+render points as list { body: slot(); }
+render points as any {
+  body: box(emph(word(any-from) " " field(any) " from:")) slot();
+}
+points > box, route > box { space-after: 0.3em; }
+
+render route { body: box(strong(field(title))) slot(); }
+
+// A point's number, its type, what earns it, and its marks.
+render point {
+  body: grid(strong(term() counter()), emph(field(type)),
+             stack(slot() box("(error carried forward)") if field(carried)),
+             align-end(field(marks)),
+             columns: 11mm 18mm 1fr 8mm);
+}
+render level {
+  body: grid(strong(field(from) "–" field(to)), slot(), columns: 29mm 1fr);
+}
+point > grid, level > grid { border-top: none; border-bottom: none; row-breakable: true; }
+point > grid > cell, level > grid > cell { padding: 0.3mm 0mm; }
+
+// On a slide the points are lines of the body text, each with its type and
+// marks after it, so that nothing is placed over that text.
+@target pptx {
+  point { template: none; trailer: "(" { field(type) ", " } if field(type) != "" field(marks) { ", carried forward" } if field(carried) ")"; }
+  level { template: lines; }
+  points > box, route > box { space-after: 0pt; }
+}
+render level as lines { body: box(strong(field(from) "–" field(to))) slot(); }

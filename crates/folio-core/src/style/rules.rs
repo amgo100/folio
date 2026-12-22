@@ -129,6 +129,10 @@ pub type Steps = EcoVec<(Option<u64>, Option<u64>)>;
 /// pseudo-class.
 type NamedStates = Vec<(Option<usize>, EcoVec<Name>)>;
 
+/// The compounds of a selector that name states, from the left, each with
+/// those its element must be in.
+pub type AskedStates = EcoVec<(Asked, EcoVec<Name>)>;
+
 /// A rule on component states (SPEC §3.2, §3.5, D-1712-1): a rule whose
 /// selector names states that an element's component declares, on its
 /// subject (`countdown:warning`), on an earlier compound (`score:won +
@@ -143,7 +147,7 @@ pub struct StateRule {
     pub rule: Rule,
     /// The compounds that name states, from the left, each with those its
     /// element must be in, each once, as written. Never empty.
-    pub states: EcoVec<(Asked, EcoVec<Name>)>,
+    pub states: AskedStates,
 }
 
 /// The rules of a build, in cascade order.
@@ -1771,8 +1775,8 @@ impl<'a> Compiler<'a> {
     /// and each property a graphic generator reads, and leaves them out,
     /// so that a change of state only repaints. Each state counts in its
     /// specificity as a pseudo-class does.
-    fn state_rule(&self, mut rule: Rule, states: EcoVec<(Asked, EcoVec<Name>)>) -> StateRule {
-        let state = |states: &EcoVec<(Asked, EcoVec<Name>)>| {
+    fn state_rule(&self, mut rule: Rule, states: AskedStates) -> StateRule {
+        let state = |states: &AskedStates| {
             states
                 .iter()
                 .flat_map(|(_, names)| names)
@@ -2835,7 +2839,7 @@ impl<'a> Compiler<'a> {
         &self,
         values: &Values<'_>,
         selector: ast::Selector<'_>,
-    ) -> Option<(Selector, Option<Steps>, EcoVec<(Asked, EcoVec<Name>)>)> {
+    ) -> Option<(Selector, Option<Steps>, AskedStates)> {
         let steps_ast: Vec<_> = selector.steps().collect();
         let mut steps = EcoVec::new();
         let mut step_spec = None;

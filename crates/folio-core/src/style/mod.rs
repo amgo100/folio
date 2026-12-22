@@ -78,8 +78,9 @@ pub use self::page_backdrop::{PageBackdrop, PageBackdropDrawn, Turn};
 pub use self::props::{ColumnProps, GroupId, PropId, Properties, Property};
 pub(crate) use self::rules::slide_fields_read;
 pub use self::rules::{
-    BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
-    StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
+    AskedStates, BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule,
+    SheetRules, StateRule, StepRule, Steps, base_from_source, cascade,
+    component_sheets_from_source,
 };
 pub use self::selector::{
     Asked, Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName,

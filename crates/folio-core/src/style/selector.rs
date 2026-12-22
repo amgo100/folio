@@ -439,6 +439,9 @@ impl Selector {
     }
 }
 
+/// The ways up to a step at a place, shared by the places that lead to it.
+type FoundWays = Rc<BTreeSet<Vec<Spot>>>;
+
 /// The search of [`Selector::ways`].
 struct WaySearch<'a> {
     selector: &'a Selector,
@@ -446,14 +449,14 @@ struct WaySearch<'a> {
     asked: &'a [Asked],
     limit: usize,
     /// The ways up to each step at each place tried.
-    found: HashMap<(usize, usize, usize), Rc<BTreeSet<Vec<Spot>>>>,
+    found: HashMap<(usize, usize, usize), FoundWays>,
     /// Whether some place had more ways than the limit.
     more: bool,
 }
 
 impl WaySearch<'_> {
     /// The ways the compounds up to step `i` match with it at `at`.
-    fn at(&mut self, i: usize, at: At) -> Rc<BTreeSet<Vec<Spot>>> {
+    fn at(&mut self, i: usize, at: At) -> FoundWays {
         let key = (i, at.level, at.offset);
         if let Some(found) = self.found.get(&key) {
             return found.clone();

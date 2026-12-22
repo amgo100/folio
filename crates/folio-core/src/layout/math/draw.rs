@@ -78,6 +78,7 @@ pub(super) fn drawings(
             .body
             .size
             .width;
+        let host = super::super::component_host(db, build.project(db));
         super::super::flow::slots(
             &collected.root,
             &collected.notes,
@@ -86,6 +87,7 @@ pub(super) fn drawings(
             collected.paragraphs.len(),
             &collected.maths,
             &collected.pictures,
+            &super::super::Containers::new(host.as_ref(), styled),
         )
         .0
     });

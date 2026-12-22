@@ -254,7 +254,8 @@ impl Hash for Pages {
 pub const MAX_ANSWER_SCALE: f64 = 100.0;
 
 /// The height layout gave a block whose content `hidden` or `space`
-/// left out (SPEC §6.3).
+/// left out, or the height the content of one with `display: overlay`
+/// leaves empty (SPEC §6.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct SpaceHeight {
     /// The element instance of the block.
@@ -269,8 +270,33 @@ pub struct SpaceHeight {
     /// `space-scale`. At most the body's height, less the padding and
     /// borders of the block and of the blocks open around it, but for
     /// hidden content, ruled lines and answer space with
-    /// `space-breakable: true`, which may be broken across pages.
+    /// `space-breakable: true`, which may be broken across pages. For
+    /// `display: overlay`, what is left of it below the content: whole
+    /// ruled lines, where it has them.
     pub height: Abs,
+    /// For `display: overlay` over ruled lines, what lies over them, in
+    /// order.
+    pub over: EcoVec<Overlaid>,
+}
+
+/// A paragraph, a display or anything else, such as a row of a table, that
+/// lies over the ruled lines of its block's space (`display: overlay`,
+/// SPEC §6.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Overlaid {
+    /// A paragraph's source node.
+    pub span: Span,
+    /// A display's element instance, detached for anything else.
+    pub location: Location,
+    /// A paragraph's lines, as they stand on the ruled lines.
+    pub lines: Option<Arc<ParagraphLayout>>,
+    /// The width a paragraph's lines are set in.
+    pub width: Abs,
+    /// How far below the top of the block's content it starts.
+    pub top: Abs,
+    /// How far below it it ends, with what a block that it ends leaves
+    /// empty of its `min-height`.
+    pub end: Abs,
 }
 
 impl Pages {
@@ -819,7 +845,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
-    let containers = Containers::new(host.as_ref(), props);
+    let containers = Containers::new(host.as_ref(), styled);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
@@ -1265,7 +1291,7 @@ pub fn page_backdrop_pieces(
             cache: db.layout_cache(),
             shared: &cache.shared,
             now: cache.now(),
-            containers: &Containers::new(host.as_ref(), props),
+            containers: &Containers::new(host.as_ref(), styled),
         },
         host: host.as_ref(),
         call: None,
@@ -2683,7 +2709,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         styled,
         furnish: Some(&furnish),
         backdrop: Some(&backdrop),
-        containers: &Containers::new(host.as_ref(), props),
+        containers: &Containers::new(host.as_ref(), styled),
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
@@ -4733,6 +4759,8 @@ mod tests {
             grid_align: Default::default(),
             backdrop: None,
             fit: None,
+            in_body: false,
+            frames: false,
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

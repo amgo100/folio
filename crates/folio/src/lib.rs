@@ -2268,6 +2268,7 @@ pub fn export_report(
                         | ReportItem::Direct { first, .. }
                         | ReportItem::Picture { first, .. }
                         | ReportItem::FromPages { first, .. }
+                        | ReportItem::FixedLines { first, .. }
                         | ReportItem::Grid { first, .. }
                         | ReportItem::Placed { first, .. }
                         | ReportItem::OverText { first, .. } => span_of(first),

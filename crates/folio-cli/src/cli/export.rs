@@ -189,6 +189,12 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             at(),
             times(*count)
         ),
+        ReportItem::FixedLines { element, count, .. } => format!(
+            "{}lines that do not re-wrap in Word: {element}; each line over its ruled lines is a \
+             paragraph of its own{}",
+            at(),
+            times(*count)
+        ),
         ReportItem::Grid {
             holds, ungrouped, ..
         } => {
