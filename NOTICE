@@ -53,13 +53,14 @@ it (Apache License 2.0, section 4(b)), for example:
 
 ================================================================================
 Patched crates: hayro-interpret, hayro-jpeg2000, hayro-syntax, krilla, krilla-svg,
-kurbo, moxcms, usvg, svgtypes, resvg, tiny-skia, tiny-skia-path, ttf-parser
+kurbo, moxcms, usvg, salsa, svgtypes, resvg, tiny-skia, tiny-skia-path, ttf-parser
 
 Folio builds modified copies of these crates.io releases in place of the
 releases (SPEC §2.4, D-300-1): their floating-point code calls the `libm`
 crate where it called the platform's maths library, krilla-svg draws
-SVG text as the paths usvg flattens it to (#745), and krilla writes page
-transitions (#911). Each copy keeps the
+SVG text as the paths usvg flattens it to (#745), krilla writes page
+transitions (#911), and salsa releases the queries waiting for one that a
+cancellation unwinds as cancelled, not panicked (#486). Each copy keeps the
 licence files its release carries, carries a `FOLIO.md` that names the release and states what
 Folio changed, and marks every changed file with a comment that starts with
 "Folio:"; the whole change is in third_party/patches/. third_party/README.md
@@ -101,6 +102,10 @@ describes them.
   Copyright (c) Laurenz Stampfl.
   MIT OR Apache-2.0, as its Cargo.toml states; the release carries no
   licence files.
+
+* salsa 0.28.7: https://github.com/salsa-rs/salsa
+  Copyright (c) The Salsa developers.
+  Apache-2.0 OR MIT: third_party/salsa/LICENSE-APACHE, LICENSE-MIT
 
 * ttf-parser 0.25.1: https://github.com/harfbuzz/ttf-parser
   Copyright (c) 2018 Yevhenii Reizner.

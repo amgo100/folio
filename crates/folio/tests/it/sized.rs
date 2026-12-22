@@ -489,6 +489,15 @@ fn an_answer_stands_on_the_papers_ruled_lines() {
     }
 }
 
+/// A key's lines are scaled as its paper's are (D-1336-1).
+#[test]
+fn an_answer_stands_on_the_papers_scaled_lines() {
+    let text = "Question.\n\n#figure(class: \"answer\")[Text.]\n\nAfter.\n";
+    let (paper, key) = paper_and_key("figure.answer { space-scale: 50%; }\n", text);
+    assert_same_rules(&paper, &key);
+    assert_eq!(page_shapes(&key.pages[0]).len(), 2);
+}
+
 #[test]
 fn inline_formulas_keep_an_answer_on_the_papers_ruled_lines() {
     let text = "#figure(class: \"answer\")[Then $v_1^2 = u^2 + 2 a s$ holds.\n\nSo $v = 3$.]\n";
