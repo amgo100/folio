@@ -457,8 +457,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                     cx.block(cell);
                 }
                 TextFlow::Paragraph(p) => {
-                    let paragraph = &cx.collected.paragraphs[*p];
-                    cx.paragraph(paragraph);
+                    cx.text(*p);
                 }
             }
             cx.leave_cell(around);

@@ -388,6 +388,11 @@ pub struct Paragraph {
     pub format: ParagraphFormat,
     /// Its content.
     pub content: Vec<Inline>,
+    /// Whether the next paragraph goes on after it on its line: its mark
+    /// is hidden as Word's style separator hides it (`w:vanish` with
+    /// `w:specVanish`), so that a run-in heading keeps its style and its
+    /// place in the outline (SPEC §11.2, D-1643-2).
+    pub run_in: bool,
 }
 
 impl Default for Paragraph {
@@ -403,6 +408,7 @@ impl Paragraph {
             style: style.into().0,
             format: ParagraphFormat::default(),
             content: Vec::new(),
+            run_in: false,
         }
     }
 }
@@ -433,7 +439,7 @@ impl From<String> for StyleName {
 /// `Normal` or formats itself.
 pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
     let styled = paragraph.style != "Normal";
-    if !styled && paragraph.format.is_empty() {
+    if !styled && paragraph.format.is_empty() && !paragraph.run_in {
         return;
     }
     w.start("w:pPr", &[]);
@@ -441,6 +447,12 @@ pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
         w.empty("w:pStyle", &[("w:val", &paragraph.style)]);
     }
     paragraph.format.write_inner(w);
+    if paragraph.run_in {
+        w.start("w:rPr", &[]);
+        w.empty("w:vanish", &[]);
+        w.empty("w:specVanish", &[]);
+        w.end("w:rPr");
+    }
     w.end("w:pPr");
 }
 

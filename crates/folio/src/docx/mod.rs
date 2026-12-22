@@ -64,6 +64,7 @@ mod math;
 mod notes;
 mod numbering;
 mod rounded;
+mod run_in;
 mod sections;
 mod styles;
 mod tables;
@@ -105,6 +106,9 @@ pub(crate) struct Made {
 pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let styled = step_styled(db, build)?;
     let collected = collect_text(db, build).as_ref()?;
+    // Run-in elements in paragraphs of their own again.
+    let (split, parts) = run_in::split(collected).unzip();
+    let collected = split.as_ref().unwrap_or(collected);
     let root = selected_root(db, build)?;
     let props = &*styled.properties;
 
@@ -223,6 +227,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         comments: comments::State::new(db, build),
         grid: grid::Grid::default(),
         paragraph_at: None,
+        run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
         backgrounds: Default::default(),
         framing: Default::default(),
@@ -610,6 +615,8 @@ struct Cx<'a> {
     grid: grid::Grid<'a>,
     /// The paragraph of the text stage written next, by index.
     paragraph_at: Option<usize>,
+    /// The run-in elements and the paragraphs they run in to.
+    run_ins: run_in::State<'a>,
     /// The elements with backdrops the walk wrote, which [`body::finish`]
     /// anchors behind their text ([`backdrop`]).
     backdrops: Vec<backdrop::Decorated<'a>>,
@@ -654,6 +661,18 @@ impl Cx<'_> {
             self.provenance.push((span, location));
         }
         ProvenanceId(self.provenance.len() as u32 - 1)
+    }
+
+    /// Reports an image `contain` fits whole as written without the room
+    /// its box leaves around it (#1633): Word's picture is the image at its
+    /// fitted size, so `object-position` and the box's own height are not
+    /// kept.
+    fn report_fitted(&mut self, at: ProvenanceId) {
+        self.omitted.push(folio_ooxml::docx::Omitted {
+            property: "object-fit".into(),
+            element: "image".into(),
+            at: Some(at),
+        });
     }
 
     /// Warns once a build, at `span`.

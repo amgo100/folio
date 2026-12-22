@@ -55,6 +55,7 @@ fn docx() -> Docx {
             height: 72 * EMU_PER_PT,
             alt: format!("Figure {n}"),
             provenance: ProvenanceId(10 + n),
+            clip: None,
         })
     };
     Docx {
@@ -63,11 +64,13 @@ fn docx() -> Docx {
             Paragraph {
                 style: BuiltinStyle::Title.id(),
                 format: Default::default(),
+                run_in: false,
                 content: vec![Inline::Run(Run::new(TITLE, ProvenanceId(1)).into())],
             },
             Paragraph {
                 style: BuiltinStyle::Normal.id(),
                 format: Default::default(),
+                run_in: false,
                 content: vec![
                     Inline::Run(Run::new(BODY, ProvenanceId(2)).into()),
                     Inline::Run(Run::new(" Use\u{1}", ProvenanceId(6)).into()),
@@ -83,6 +86,7 @@ fn docx() -> Docx {
             Paragraph {
                 style: BuiltinStyle::Heading(1).id(),
                 format: Default::default(),
+                run_in: false,
                 content: vec![
                     picture(svg(), 1),
                     picture(Image::Png(png()), 2),
@@ -123,6 +127,7 @@ fn pptx() -> Pptx {
                             height: 144 * EMU_PER_PT,
                             alt: "Trajectory".into(),
                             provenance: ProvenanceId(4),
+                            clip: None,
                         },
                     },
                     text(200, "Line one\nline two", 5),
