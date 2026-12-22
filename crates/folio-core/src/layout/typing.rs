@@ -555,6 +555,7 @@ fn inline_objects(paragraph: &TextParagraph, maths: &Maths) -> EcoVec<InlineObje
                 metrics: math.as_ref().map(|(m, _)| *m),
                 content: math.map(|(_, items)| items.clone()),
                 image: o.image.clone(),
+                placeholder: maths.placeholder(o),
                 drawing: o.drawing.is_some(),
                 decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
             }

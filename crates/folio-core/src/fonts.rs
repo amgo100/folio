@@ -765,7 +765,17 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
                 report_no_chain(db, request, span);
             }
         };
-    for paragraph in &text.paragraphs {
+    // The words in the boxes of missing images (SPEC §7.2): descriptions,
+    // which nothing sets once the image is there. A character no font has
+    // is no fault in them.
+    let placeholders: HashSet<usize> = text
+        .paragraphs
+        .iter()
+        .flat_map(|p| &p.objects)
+        .filter_map(|o| o.placeholder.as_ref())
+        .map(|p| p.paragraph)
+        .collect();
+    for (index, paragraph) in text.paragraphs.iter().enumerate() {
         let string = paragraph.paragraph.text.as_str();
         let segments = &paragraph.paragraph.segments;
         // The characters no font has, by chain and by the source node they
@@ -861,8 +871,10 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
                 }
             });
         }
-        for (chain, span, chars) in missing {
-            report_missing(db, fonts, &chain, &chars, span);
+        if !placeholders.contains(&index) {
+            for (chain, span, chars) in missing {
+                report_missing(db, fonts, &chain, &chars, span);
+            }
         }
     }
     for (request, place) in blank_requests {
