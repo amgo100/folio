@@ -449,15 +449,7 @@ struct MatchCx<'a, 'r> {
 /// Matches the rules against child `i` of `siblings` and what it holds.
 fn walk(siblings: &[Child<'_>], i: usize, cx: &mut MatchCx<'_, '_>) {
     let child = siblings[i];
-    let view = |role, cx: &MatchCx<'_, '_>| {
-        let mut view = plain_view(siblings, i, role, cx.needs);
-        if let Child::Element(element) = child
-            && let Some(column) = cx.columns.get(&element.location)
-        {
-            view.pos.column = *column;
-        }
-        view
-    };
+    let view = |role, cx: &MatchCx<'_, '_>| plain_view(siblings, i, role, cx.needs, cx.columns);
     if let Child::Element(element) = child {
         let subject = view(Role::Subject, cx);
         let views: Vec<&NodeView> = std::iter::once(&subject)
