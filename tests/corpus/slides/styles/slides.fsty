@@ -1,6 +1,6 @@
 // The example of SPEC §11.3: a slide master, two layouts, and the rules
 // that split the lecture into slides.
-slide-master "Akademeia" {
+slide-master "School" {
   slide-size: 16:9;
   title { font-size: 32pt; }
   body  { font-size: 20pt; }

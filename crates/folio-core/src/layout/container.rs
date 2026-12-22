@@ -73,6 +73,11 @@ impl Containers {
         })
     }
 
+    /// Whether an element with `style` opens a container.
+    pub(crate) fn opened_by(&self, style: &ComputedStyle, props: &Properties) -> bool {
+        self.find(style, props).is_some()
+    }
+
     /// How many containers the components in use declare.
     pub(super) fn len(&self) -> usize {
         self.list.len()

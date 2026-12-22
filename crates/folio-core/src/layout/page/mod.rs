@@ -73,7 +73,7 @@ use super::container::Containers;
 use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
-use super::master::{AlignContent, PageMaster};
+use super::master::PageMaster;
 use super::math::{LaidImage, shown_spans, state_items};
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
@@ -175,10 +175,14 @@ pub struct Room {
 
 /// Where the content of a slide stands on its page (`align-content`, SPEC
 /// §11.3, D-1634-1).
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Aligned {
     /// The slide ([`crate::pipeline::slides::Slide::start`]).
     pub slide: Location,
+    /// The area of its layout the content stands in, on a slide whose areas
+    /// each hold blocks of their own (D-1640-1); `None` for content in the
+    /// box around them.
+    pub area: Option<Name>,
     /// The top of its content, what follows its title, from the top of the
     /// page's body.
     pub top: Abs,
@@ -638,7 +642,7 @@ struct PageOut {
     unextended: EcoVec<Span>,
     /// Where the content of the slide it holds stands, if it aligns it
     /// (`align-content`, SPEC §11.3).
-    aligned: Option<Aligned>,
+    aligned: EcoVec<Aligned>,
     /// The stretches of the margin column that blocks reaching into it
     /// cover, from the top of the body: no margin note stands there
     /// (SPEC §7.6).
@@ -1044,7 +1048,7 @@ fn aligning<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<Aligning<'db>> {
     let last = slides
         .slides
         .iter()
-        .filter(|slide| slide.align_content != AlignContent::Start)
+        .filter(|slide| slide.aligns())
         .map(|slide| slide.steps)
         .max()?;
     let own =
@@ -3183,9 +3187,14 @@ fn build_pages(
             align: input.slides.and_then(|slides| {
                 run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
             }),
+            area_grid: None,
+            area_tops: input
+                .slides
+                .map(|slides| run::area_tops(flow, state.item, slides))
+                .unwrap_or_default(),
         };
         let (key, out) = cache.page(&page, follow.as_ref());
-        aligned.extend(out.aligned);
+        aligned.extend(out.aligned.iter().cloned());
         unextended.extend(out.unextended.iter().copied());
         follow = runs
             .get(&Arc::as_ptr(&out))
@@ -4383,7 +4392,7 @@ fn report(db: &dyn Db, out: &PageOut) {
 #[cfg(test)]
 mod tests {
     use super::super::flow::{Boundary, Part, Walk};
-    use super::super::master::BlockBox;
+    use super::super::master::{AlignContent, BlockBox};
     use super::*;
 
     fn boundary(parts: Vec<Part>) -> Boundary {

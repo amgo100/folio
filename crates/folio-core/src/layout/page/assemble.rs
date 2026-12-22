@@ -948,8 +948,14 @@ pub(super) fn draw_band(
     whole: Option<(&BlockBox, &[f64; 4])>,
     asm: &mut Assembler,
 ) {
-    let page = run.cell_page();
+    let pages = run.band_pages(&piece.band);
     let height = piece.to;
+    // The areas of a slide lie on its page, wherever its flow stands
+    // (SPEC §11.3, D-1640-1).
+    let top = match &piece.band.areas {
+        Some(_) => Abs::zero(),
+        None => top,
+    };
     for (c, cell) in piece.band.cells.iter().enumerate() {
         let kept = piece.kept[c];
         let start = &piece.starts[c];
@@ -1002,13 +1008,24 @@ pub(super) fn draw_band(
             }
             continue;
         }
-        let mut cell_run = Run::new(&page, &cell.flow, start.state.clone(), false);
+        let mut cell_run = Run::new(
+            pages.get(c).unwrap_or(&pages[0]),
+            &cell.flow,
+            start.state.clone(),
+            false,
+        );
         // The boundary after the part is the one before the next leaf,
         // which the run gives without reading it, not the flow's end,
         // which closes every block of the cell (#593).
         cell_run.get(kept - 1);
+        if piece.band.areas.is_some() {
+            cell_run.snap_area(kept);
+        }
         let complete = kept == piece.total[c];
-        let floor = if !complete || (cell.last && !piece.fresh) {
+        let floor = if piece.band.areas.is_some() {
+            // An area's content is as tall as it is, wherever the area ends.
+            Abs::zero()
+        } else if !complete || (cell.last && !piece.fresh) {
             top + height
         } else if piece.fresh {
             top + cell.bottom.min(height)

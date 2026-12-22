@@ -89,7 +89,7 @@ fn size_of(pages: &Pages, word: &str) -> Abs {
 
 /// The example of SPEC §11.3, with the element that is the document named
 /// `doc`.
-const EXAMPLE: &str = "slide-master \"Akademeia\" {\n\
+const EXAMPLE: &str = "slide-master \"School\" {\n\
                        \x20 slide-size: 16:9;\n\
                        \x20 title  { font-size: 32pt; }\n\
                        \x20 body   { font-size: 20pt; bullet-levels: 3; }\n\
@@ -118,7 +118,7 @@ const LECTURE: &str = "#slide[\n  = Kinematics\n\n  How things move.\n]\n\n\
 fn the_example_of_the_spec_makes_a_slide_of_each_slide_element() {
     let world = world("", EXAMPLE, LECTURE);
     let found = slides(&world, "slides").expect("the build is sequenced into slides");
-    assert_eq!(found.master.as_deref(), Some("Akademeia"));
+    assert_eq!(found.master.as_deref(), Some("School"));
     assert_eq!(found.slides.len(), 5, "{found:#?}");
     assert!(found.slides.iter().all(|s| s.steps == 1));
     assert_eq!(
