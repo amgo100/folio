@@ -1,0 +1,3 @@
+59e65302f11bf2f7b6f37f2e2e72cbfdd418b171f8f8cfd249e62c6c79e224ed  slides-notes.pdf
+2b4d6144d627196234aa0db7b422642f5c0c3d7a4c5ad3942c1dda8590224584  slides-slides.pdf
+e06d1637fcd3f142854d15f28f3d9b4daf9523dc5b44acb7abbf7a9e11ee3f93  slides-slides.pptx
