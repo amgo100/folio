@@ -472,3 +472,25 @@ fn text_around_a_drawing_that_fills_its_area_keeps_its_size() {
     );
     assert!(!shape(&slide, "Under").contains("fontScale"), "{slide}");
 }
+
+#[test]
+fn a_grid_of_shapes_in_an_area_stands_there_beside_the_text() {
+    let grid = "#grid[\n| Force | Arm |\n| 6 N | 2 m |\n]";
+    let slide = slide(
+        "grid { pptx-grid: shapes; }",
+        &format!("  Text\n\n  #aside[\n    Above\n\n    {grid}\n\n    Below\n  ]\n"),
+    );
+    // The area is from 65% of the slide's width, 400pt, to 95%.
+    for text in ["Force", "Arm", "6 N", "2 m"] {
+        assert_eq!(slide.matches(&format!(">{text}<")).count(), 1, "{slide}");
+        let [x, y, width, height] = frame(shape(&slide, text));
+        assert!(x >= 260, "{text} at {x}");
+        assert!(x + width <= 380, "{text} to {}", x + width);
+        assert!(y >= 75 && height > 0, "{text} at {y}");
+    }
+    // The area's own text goes on around it in its placeholder.
+    let aside = shape(&slide, "Above");
+    assert!(aside.contains("Below"), "{aside}");
+    assert!(aside.contains("idx=\"10\""), "{aside}");
+    assert!(shape(&slide, "Text").contains("idx=\"1\""), "{slide}");
+}
