@@ -73,7 +73,7 @@ impl Schemas for WorldSchemas<'_> {
         };
         let world = self.0;
         let element = crate::definition::resolve_element(world, namespace, name)?;
-        folio_core::model::schema(world.db(), world.project(), &element)
+        folio_core::model::editing_schema(world.db(), world.project(), &element)
     }
 
     /// A call whose name is the core's own is never a component's

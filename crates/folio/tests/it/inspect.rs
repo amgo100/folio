@@ -230,3 +230,73 @@ fn a_call_that_is_its_paragraph_inspects_the_call() {
         assert!(found.call);
     }
 }
+
+/// The inspector shows the switches a condition is written with, which an
+/// edit checks, and does not offer a variant beside them (SPEC §6.2).
+#[test]
+fn a_condition_shows_its_switches() {
+    let manifest = format!("[switches]\naudience = [\"student\", \"teacher\"]\n\n{MANIFEST}");
+    let fields = |text: &str| {
+        let mut world = World::new(&manifest).unwrap();
+        world.set_source("main.fol", text).unwrap();
+        let at = text.find("[a").unwrap() + 1;
+        let found = inspect::inspect(&world, Target::Pdf, Some(&paper()), "main.fol", at..at)
+            .unwrap()
+            .unwrap();
+        let mut around = vec![found.element];
+        around.extend(found.ancestors);
+        let at = around
+            .into_iter()
+            .find(|e| e.name.to_string() == "except-variant")
+            .unwrap();
+        let start = at.range.start;
+        inspect::inspect(
+            &world,
+            Target::Pdf,
+            Some(&paper()),
+            "main.fol",
+            start..at.range.end,
+        )
+        .unwrap()
+        .unwrap()
+        .fields
+        .iter()
+        .map(|f| {
+            let written = f.written.as_ref().map(|w| w.text.clone());
+            (f.name.to_string(), f.required, written)
+        })
+        .collect::<Vec<_>>()
+    };
+    let field = |name: &str, required, written: Option<&str>| {
+        (name.to_owned(), required, written.map(str::to_owned))
+    };
+    assert_eq!(
+        fields("#except-variant(audience: \"teacher\")[a]\n"),
+        [field("audience", true, Some("\"teacher\""))]
+    );
+    assert_eq!(
+        fields("#except-variant(switches: (audience: \"teacher\"))[a]\n"),
+        [field("switches", true, Some("(audience: \"teacher\")"))]
+    );
+    assert_eq!(
+        fields("#except-variant(variants: (\"b\", \"c\"))[a]\n"),
+        [
+            field("variant", true, None),
+            field("variants", false, Some("(\"b\", \"c\")"))
+        ]
+    );
+    assert_eq!(
+        fields("#except-variant(\"other\")[a]\n"),
+        [
+            field("variant", true, Some("\"other\"")),
+            field("variants", false, None)
+        ]
+    );
+    // A transaction knows a switch as a field, with its values.
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fol", "a\n").unwrap();
+    use folio::edit::Schemas;
+    let schemas = folio::edit::WorldSchemas::new(&world);
+    let schema = schemas.element("in-variant").unwrap();
+    assert!(schema.field("audience").is_some());
+}

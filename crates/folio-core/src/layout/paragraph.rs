@@ -34,6 +34,11 @@ pub struct ParagraphStyle {
     /// The markers that hang before its first line (SPEC §4.5), whose
     /// gutter replaces the first line's indent.
     pub hang: Option<Hang>,
+    /// Whether it is set a line longer than its best breaks set it, where
+    /// its spaces stretch far enough for that ([`linebreak::break_looser`]):
+    /// asked for by the layout of a container's region, never by a style
+    /// (SPEC §13.2, D-1344-2).
+    pub looser: bool,
 }
 
 /// Markers that hang in a gutter before a paragraph's first line (SPEC
@@ -281,6 +286,11 @@ pub fn layout_paragraph(
         protrusion: input.style.protrusion,
     };
     let widths: Vec<f64> = slots.iter().map(|s| s.width.to_pt()).collect();
+    if input.style.looser
+        && let Some(ends) = linebreak::break_looser(&prepared.breakable, &widths, &params, deadline)
+    {
+        return prepared.set(input, &ends, &widths, &params, true);
+    }
     let broken = linebreak::break_lines(&prepared.breakable, &widths, &params, deadline);
     prepared.set(input, &broken.ends, &widths, &params, broken.optimal)
 }

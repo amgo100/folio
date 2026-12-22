@@ -413,6 +413,27 @@ fn set_field_checks_the_schema() {
     });
 }
 
+/// The content of a call that names switches is its body, not its variant
+/// (SPEC §6.2).
+#[test]
+fn set_field_beside_a_switch() {
+    check(
+        "#in-variant(audience: \"teacher\")[a]",
+        "#in-variant(audience: \"student\")[a]",
+        |tx, b| tx.set_field(call(b, 0), "audience", "\"student\""),
+    );
+    check(
+        "#in-variant(audience: \"teacher\")[a]",
+        "#in-variant(audience: \"teacher\", variant: \"key\")[a]",
+        |tx, b| tx.set_field(call(b, 0), "variant", "\"key\""),
+    );
+    check(
+        "#in-variant(\"key\")[a]",
+        "#in-variant(\"exam\")[a]",
+        |tx, b| tx.set_field(call(b, 0), "variant", "\"exam\""),
+    );
+}
+
 #[test]
 fn remove_field() {
     check("#question(marks: 3)[Q]", "#question[Q]", |tx, b| {

@@ -171,9 +171,9 @@ pub(crate) struct Vm<'a> {
     /// that the pipe rows in the body of a `list-of` are the grid's rows,
     /// as a loop's are (SPEC §4.5, D-1328-1). [`Vm::call_args`] takes it.
     row_list: bool,
-    /// The call of `list-of` whose arguments [`Vm::args`] evaluates next:
-    /// whether it stands directly in a grid's body.
-    list_call: Option<bool>,
+    /// The call of `list-of` or `collected` whose arguments [`Vm::args`]
+    /// evaluates next.
+    list_call: Option<ListCall>,
     /// Whether the arguments [`Vm::args`] evaluates next are a library
     /// function's, whose variables it reads without keeping them.
     peek_args: bool,
@@ -2744,8 +2744,9 @@ impl<'a> Vm<'a> {
         let Some(name) = callee.and_then(element_of) else {
             return self.args(args, span, false);
         };
-        if is_list_of(name) {
-            self.list_call = Some(rows);
+        let collected = is_collected(name);
+        if collected || is_list_of(name) {
+            self.list_call = Some(ListCall { rows, collected });
             return self.args(args, span, true);
         }
         if grid::is_grid(name) {
@@ -2767,15 +2768,22 @@ impl<'a> Vm<'a> {
 
     /// Evaluates the body of `#list-of(question)[..]`, where `counter()`,
     /// `term()` and `field(..)` show the instance an entry is for (SPEC
-    /// §4.5, D-1328-1). Directly in a grid's body (`rows`), pipe rows in it
-    /// make cells.
-    fn list_body(&mut self, body: ast::Expr<'_>, rows: bool) -> EvalResult<Value> {
+    /// §4.5, D-1328-1), or of `#collected("schemes")[..]`, where they show
+    /// the numbered element an entry is of, `full-number()` its number in
+    /// full and `slot()` what is collected in it (§6.2, D-1335-1). Directly
+    /// in a grid's body, pipe rows in it make cells.
+    fn list_body(&mut self, body: ast::Expr<'_>, call: ListCall) -> EvalResult<Value> {
         self.step(body.span())?;
         self.enter();
-        for (name, func) in library::LIST_VALUES {
+        let more = if call.collected {
+            library::COLLECTED_VALUES
+        } else {
+            &[]
+        };
+        for (name, func) in library::LIST_VALUES.iter().chain(more) {
             self.define((*name).into(), library::native(name, *func));
         }
-        let result = self.nest(|vm| vm.branch_body(body, rows));
+        let result = self.nest(|vm| vm.branch_body(body, call.rows));
         self.exit();
         result
     }
@@ -2803,12 +2811,12 @@ impl<'a> Vm<'a> {
                         spelling: None,
                     });
                 }
-                ast::Arg::Pos(expr @ ast::Expr::ContentBlock(_)) if let Some(rows) = list => {
+                ast::Arg::Pos(expr @ ast::Expr::ContentBlock(_)) if let Some(call) = list => {
                     items.push(Arg {
                         span: expr.span(),
                         name: None,
                         scope: None,
-                        value: self.list_body(expr, rows)?,
+                        value: self.list_body(expr, call)?,
                         spelling: None,
                     });
                 }
@@ -2845,11 +2853,11 @@ impl<'a> Vm<'a> {
                             Value::Content(body)
                         }
                         expr @ ast::Expr::ContentBlock(_)
-                            if let Some(rows) = list
+                            if let Some(call) = list
                                 && name == "body"
                                 && named.scope().is_none() =>
                         {
-                            self.list_body(expr, rows)?
+                            self.list_body(expr, call)?
                         }
                         expr => self.expr(expr)?,
                     };
@@ -3897,6 +3905,20 @@ fn element_of(value: &Value) -> Option<&QualifiedName> {
         Value::Func(f) => func(f),
         _ => None,
     }
+}
+
+/// A call whose body is set once for each of its entries.
+#[derive(Debug, Clone, Copy)]
+struct ListCall {
+    /// Whether it stands directly in a grid's body.
+    rows: bool,
+    /// Whether it is of `collected` rather than `list-of`.
+    collected: bool,
+}
+
+/// Whether an element is the built-in `collected`.
+fn is_collected(name: &QualifiedName) -> bool {
+    name.namespace.is_none() && name.name.as_str() == crate::model::collected::COLLECTED
 }
 
 /// Whether an element is the built-in `list-of`.
