@@ -30,7 +30,8 @@ PDF/UA-2, in the order the parts build on each other:
 - `src/interchange/tagging/`, `src/serialize.rs`: for PDF 2.0, the document
   and titles in the namespace of PDF 2.0, by its name in ISO 32000-2, notes
   as `FENote` with their type (`Tag::with_note_type`), elements of MathML in
-  its namespace (`Tag::MathML`), the lists of PDF 2.0
+  its namespace (`Tag::MathML`), whose formulas need no alternate description,
+  the lists of PDF 2.0
   (`ListNumbering::Unordered`, `Ordered` and `Description`), and elements
   that refer to others (`TagGroup::with_refs`). `generated.rs` comes from
   `generate.toml` through the `codegen` tool of krilla's repository at its

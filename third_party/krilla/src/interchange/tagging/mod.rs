@@ -880,7 +880,17 @@ impl TagGroup {
             sc.register_validation_error(ValidationError::MissingHeadingTitle);
         }
 
-        if self.tag.should_have_alt() && tag.alt_text().is_none_or(str::is_empty) {
+        // Folio: a formula in MathML needs no alternate description, which
+        // readers would read in its place.
+        let is_mathml = |child: &Node| {
+            matches!(child, Node::Group(group) if matches!(group.tag, TagKind::MathML(_)))
+        };
+        let in_mathml =
+            matches!(self.tag, TagKind::Formula(_)) && self.children.iter().any(is_mathml);
+        if self.tag.should_have_alt()
+            && !in_mathml
+            && tag.alt_text().is_none_or(str::is_empty)
+        {
             sc.register_validation_error(ValidationError::MissingAltText(tag.location));
         }
 

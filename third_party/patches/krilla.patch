@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 20:47:28.747374304 +0000
++++ b/Cargo.toml	2026-12-22 20:52:37.405475390 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 20:47:28.747475343 +0000
-@@ -0,0 +1,55 @@
++++ b/FOLIO.md	2026-12-22 20:52:37.405543368 +0000
+@@ -0,0 +1,56 @@
 +# krilla 0.8.2, patched for Folio
 +
 +This is the crates.io release of `krilla` 0.8.2
@@ -49,7 +49,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +- `src/interchange/tagging/`, `src/serialize.rs`: for PDF 2.0, the document
 +  and titles in the namespace of PDF 2.0, by its name in ISO 32000-2, notes
 +  as `FENote` with their type (`Tag::with_note_type`), elements of MathML in
-+  its namespace (`Tag::MathML`), the lists of PDF 2.0
++  its namespace (`Tag::MathML`), whose formulas need no alternate description,
++  the lists of PDF 2.0
 +  (`ListNumbering::Unordered`, `Ordered` and `Description`), and elements
 +  that refer to others (`TagGroup::with_refs`). `generated.rs` comes from
 +  `generate.toml` through the `codegen` tool of krilla's repository at its
@@ -74,7 +75,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
 --- a/src/chunk_container.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/chunk_container.rs	2026-12-22 20:47:28.748234767 +0000
++++ b/src/chunk_container.rs	2026-12-22 20:52:37.406623000 +0000
 @@ -291,7 +291,9 @@
  
              let settings = sc.serialize_settings();
@@ -88,7 +89,7 @@ diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
              if !named_destinations.is_empty() || write_embedded_files {
 diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
 --- a/src/configure/validate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/configure/validate.rs	2026-12-22 20:47:28.748884211 +0000
++++ b/src/configure/validate.rs	2026-12-22 20:52:37.407501395 +0000
 @@ -123,6 +123,9 @@
      MissingDocumentOutline,
      /// An annotation is missing an alt text.
@@ -232,7 +233,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
  }
 diff -ruN a/src/data.rs b/src/data.rs
 --- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/data.rs	2026-12-22 20:47:28.749114298 +0000
++++ b/src/data.rs	2026-12-22 20:52:37.407751541 +0000
 @@ -12,6 +12,13 @@
      }
  }
@@ -249,7 +250,7 @@ diff -ruN a/src/data.rs b/src/data.rs
          self.as_ref().hash(state);
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-22 20:47:28.750129999 +0000
++++ b/src/graphics/shading_function.rs	2026-12-22 20:52:37.408911907 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -263,7 +264,7 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
          Transform::from_rotate_at(angle, start.x, start.y),
 diff -ruN a/src/interactive/action.rs b/src/interactive/action.rs
 --- a/src/interactive/action.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/action.rs	2026-12-22 20:47:28.750381498 +0000
++++ b/src/interactive/action.rs	2026-12-22 20:52:37.409398942 +0000
 @@ -35,7 +35,10 @@
              }
              Action::Goto(dest) => {
@@ -278,7 +279,7 @@ diff -ruN a/src/interactive/action.rs b/src/interactive/action.rs
      }
 diff -ruN a/src/interactive/annotation.rs b/src/interactive/annotation.rs
 --- a/src/interactive/annotation.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/annotation.rs	2026-12-22 20:47:28.750498987 +0000
++++ b/src/interactive/annotation.rs	2026-12-22 20:52:37.409547495 +0000
 @@ -8,7 +8,7 @@
  
  use core::f32;
@@ -308,7 +309,7 @@ diff -ruN a/src/interactive/annotation.rs b/src/interactive/annotation.rs
              }
 diff -ruN a/src/interactive/destination.rs b/src/interactive/destination.rs
 --- a/src/interactive/destination.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/destination.rs	2026-12-22 20:47:28.750576681 +0000
++++ b/src/interactive/destination.rs	2026-12-22 20:52:37.409627794 +0000
 @@ -8,12 +8,15 @@
  use std::hash::{Hash, Hasher};
  use std::sync::Arc;
@@ -474,7 +475,7 @@ diff -ruN a/src/interactive/destination.rs b/src/interactive/destination.rs
  
 diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
 --- a/src/interchange/embed.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/embed.rs	2026-12-22 20:47:28.750672763 +0000
++++ b/src/interchange/embed.rs	2026-12-22 20:52:37.409789605 +0000
 @@ -29,7 +29,8 @@
  }
  
@@ -496,7 +497,7 @@ diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
  impl MimeType {
 diff -ruN a/src/interchange/outline.rs b/src/interchange/outline.rs
 --- a/src/interchange/outline.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/outline.rs	2026-12-22 20:47:28.750958142 +0000
++++ b/src/interchange/outline.rs	2026-12-22 20:52:37.410386141 +0000
 @@ -18,7 +18,8 @@
  //! [`Document`]: crate::Document
  //! [`Document::set_outline`]: crate::Document::set_outline
@@ -528,7 +529,7 @@ diff -ruN a/src/interchange/outline.rs b/src/interchange/outline.rs
  
 diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
 --- a/src/interchange/tagging/fmt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:47:28.751007107 +0000
++++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:52:37.410484432 +0000
 @@ -7,7 +7,7 @@
  use crate::tagging::{
      Attr, BBox, BlockAlign, BorderStyle, ColumnDimensions, GlyphOrientationVertical, Identifier,
@@ -596,7 +597,7 @@ diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
  impl Output for TableHeaderScope {
 diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/generate.toml
 --- a/src/interchange/tagging/generate.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generate.toml	2026-12-22 20:47:28.751155733 +0000
++++ b/src/interchange/tagging/generate.toml	2026-12-22 20:52:37.410664380 +0000
 @@ -235,8 +235,11 @@
  # A foot- or endnote, potentially referred to from within the text.
  #
@@ -641,7 +642,7 @@ diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/gene
  Numbering = { type = "ListNumbering", accessor = "Copy" }
 diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/generated.rs
 --- a/src/interchange/tagging/generated.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generated.rs	2026-12-22 20:47:28.751183590 +0000
++++ b/src/interchange/tagging/generated.rs	2026-12-22 20:52:37.410855285 +0000
 @@ -83,6 +83,8 @@
      /// A foot- or endnote, potentially referred to from within the text.
      ///
@@ -993,7 +994,7 @@ diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/gener
          fn unwrap_placement(&self) -> Placement {
 diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 --- a/src/interchange/tagging/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/mod.rs	2026-12-22 20:47:28.751283313 +0000
++++ b/src/interchange/tagging/mod.rs	2026-12-22 20:52:37.411127914 +0000
 @@ -141,6 +141,7 @@
  use crate::configure::{PdfVersion, ValidationError};
  use crate::error::{KrillaError, KrillaResult};
@@ -1106,7 +1107,26 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          let mut children_refs = vec![];
  
          for child in &self.children {
-@@ -866,12 +916,43 @@
+@@ -830,7 +880,17 @@
+             sc.register_validation_error(ValidationError::MissingHeadingTitle);
+         }
+ 
+-        if self.tag.should_have_alt() && tag.alt_text().is_none_or(str::is_empty) {
++        // Folio: a formula in MathML needs no alternate description, which
++        // readers would read in its place.
++        let is_mathml = |child: &Node| {
++            matches!(child, Node::Group(group) if matches!(group.tag, TagKind::MathML(_)))
++        };
++        let in_mathml =
++            matches!(self.tag, TagKind::Formula(_)) && self.children.iter().any(is_mathml);
++        if self.tag.should_have_alt()
++            && !in_mathml
++            && tag.alt_text().is_none_or(str::is_empty)
++        {
+             sc.register_validation_error(ValidationError::MissingAltText(tag.location));
+         }
+ 
+@@ -866,12 +926,43 @@
                  }
  
                  // Not really an attribute
@@ -1151,7 +1171,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          // Lazily initialize the list attributes to avoid an empty array.
          let mut list_attributes = LazyCell::new(|| attributes.push().list());
          for attr in tag.attrs.iter() {
-@@ -880,7 +961,7 @@
+@@ -880,7 +971,7 @@
              };
              match attr {
                  ListAttr::Numbering(numbering) => {
@@ -1160,7 +1180,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
                  }
              }
          }
-@@ -1103,6 +1184,12 @@
+@@ -1103,6 +1194,12 @@
              }
          }
  
@@ -1173,7 +1193,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          for child in self.children.iter() {
              if let Node::Group(group) = child {
                  group.validate(id_tree)?;
-@@ -1110,6 +1197,18 @@
+@@ -1110,6 +1207,18 @@
          }
          Ok(())
      }
@@ -1192,7 +1212,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
  }
  
  /// A tag tree.
-@@ -1119,6 +1218,12 @@
+@@ -1119,6 +1228,12 @@
      pub children: Vec<Node>,
      /// Language attribute for the auto-generated Document root structure element.
      pub lang: Option<String>,
@@ -1205,7 +1225,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
  }
  
  impl From<Vec<Node>> for TagTree {
-@@ -1126,6 +1231,7 @@
+@@ -1126,6 +1241,7 @@
          Self {
              children,
              lang: None,
@@ -1213,7 +1233,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          }
      }
  }
-@@ -1136,6 +1242,7 @@
+@@ -1136,6 +1252,7 @@
          Self {
              children: vec![],
              lang: None,
@@ -1221,7 +1241,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          }
      }
  
-@@ -1149,6 +1256,12 @@
+@@ -1149,6 +1266,12 @@
          self
      }
  
@@ -1234,7 +1254,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
      /// Append a new child to the tag tree.
      pub fn push(&mut self, child: impl Into<Node>) {
          self.children.push(child.into())
-@@ -1162,6 +1275,14 @@
+@@ -1162,6 +1285,14 @@
          id_tree_map: &mut BTreeMap<TagId, Ref>,
          struct_tree_ref: Ref,
      ) -> KrillaResult<Ref> {
@@ -1249,7 +1269,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          let root_ref = sc.new_ref();
          let mut struct_elems = sc.new_chunk();
  
-@@ -1188,7 +1309,9 @@
+@@ -1188,7 +1319,9 @@
          }
  
          let mut struct_elem = struct_elems.indirect(root_ref).start::<StructElement>();
@@ -1262,7 +1282,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
              if sc.serialize_settings().pdf_version() >= PdfVersion::Pdf14 {
 diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
 --- a/src/interchange/tagging/tag.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/tag.rs	2026-12-22 20:47:28.751333658 +0000
++++ b/src/interchange/tagging/tag.rs	2026-12-22 20:52:37.411280313 +0000
 @@ -3,6 +3,7 @@
  
  use smallvec::SmallVec;
@@ -1336,7 +1356,7 @@ diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
  #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-22 20:47:28.751538848 +0000
++++ b/src/page.rs	2026-12-22 20:52:37.411534540 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -1503,7 +1523,7 @@ diff -ruN a/src/page.rs b/src/page.rs
          }
 diff -ruN a/src/serialize.rs b/src/serialize.rs
 --- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/serialize.rs	2026-12-22 20:47:28.752753739 +0000
++++ b/src/serialize.rs	2026-12-22 20:52:37.413196937 +0000
 @@ -21,10 +21,10 @@
  #[cfg(feature = "raster-images")]
  use crate::graphics::image::Image;
