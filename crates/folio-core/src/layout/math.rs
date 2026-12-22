@@ -32,6 +32,7 @@ pub use self::draw::resolved;
 pub use self::draw::{
     MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
 };
+pub(super) use self::draw::{background_grid, grid_slice};
 
 use super::Cache;
 use super::cache::CachedMath;

@@ -1,0 +1,96 @@
+#element keypoint() {
+  kind: block
+  body: blocks
+}
+
+#doc(title: [Electric circuits], subject: "Year 10 physics")
+
+#slide[
+  == A series circuit
+
+  The components of a series circuit are connected one after another.
+
+  #grid(class: "panes")[
+    #cell[
+      The current is the same everywhere in the circuit.
+
+      - The cell provides the _potential difference_.
+      - The resistor limits the current.
+    ]
+    #cell[
+      #image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 90%)
+    ]
+  ]
+
+  What happens to the lamp when the resistance increases?
+]
+
+#slide[
+  == Three quantities
+
+  #grid(class: "cards")[
+    #cell[
+      *Ohm's law*
+
+      $ I = V / R $
+
+      The current is proportional to the potential difference.
+    ]
+    #cell[
+      *A resistor*
+
+      #draw(unit: 1cm, alt: "The symbol for a resistor")[
+        #shape(rect((0, 0), (2, 0.7)))
+        #path((-0.8, 0.35), (0, 0.35))
+        #path((2, 0.35), (2.8, 0.35))
+      ]
+
+      Its resistance is measured in ohms.
+    ]
+    #cell[
+      *Readings*
+
+      #grid(column-tracks: (1fr, 1fr))[
+        | V | A   |
+        |---|-----|
+        | 2 | 0.4 |
+        | 4 | 0.8 |
+      ]
+    ]
+  ]
+]
+
+#slide[
+  == Measuring resistance
+
+  #grid(class: "cards built")[
+    #cell(class: "dark")[*1.* Connect the ammeter in series.]
+    #cell(steps: "2-")[*2.* Connect the voltmeter in parallel.]
+    #cell(steps: "3-")[
+      *3.* Read both meters.
+
+      #uncover("4-")[Divide the potential difference by the current.]
+    ]
+  ]
+]
+
+#slide[
+  == A key point
+
+  #grid(class: "panes")[
+    #cell[#keypoint[Charge is never used up.]]
+    #cell[The current that leaves a cell returns to it.]
+  ]
+]
+
+#slide[
+  == Units
+
+  #grid(class: "units", column-tracks: (auto, 1fr, 1fr))[
+    | Quantity             | Symbol | Unit   |
+    |----------------------|--------|--------|
+    | Current              | I      | ampere |
+    | Potential difference | V      | volt   |
+    | Resistance           | R      | ohm    |
+  ]
+]
