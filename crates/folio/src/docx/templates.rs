@@ -505,11 +505,16 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         if paragraph.format.borders.is_some() {
             return;
         }
-        let Some(indent) = &mut paragraph.format.indent_start else {
+        let Some(borders) = frame(&styles, &paragraph.style) else {
             return;
         };
-        if let Some(borders) = frame(&styles, &paragraph.style) {
-            *indent += borders.inset().0;
+        let (left, right) = borders.inset();
+        if let Some(indent) = &mut paragraph.format.indent_start {
+            *indent += left;
+        }
+        // A fitted block's indent from the end (D-1632-1).
+        if let Some(indent) = &mut paragraph.format.indent_end {
+            *indent += right;
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);
