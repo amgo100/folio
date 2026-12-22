@@ -64,11 +64,13 @@ pub struct Link {
 }
 
 /// Moves the content of `selection` that is collected to where it is
-/// printed. `root` is the `doc` element it was selected from.
+/// printed. `root` is the `doc` element it was selected from, and `hidden`
+/// the cells of the entries in grids that the variant does not show.
 pub(super) fn collect(
     point: &Point<'_>,
     props: &Properties,
     root: &Element,
+    hidden: HashSet<Location>,
     selection: &mut Selection,
 ) {
     let shown = selection.root.as_ref().unwrap_or(root).clone();
@@ -89,6 +91,7 @@ pub(super) fn collect(
             .chain(selection.replaced.iter().copied())
             .chain(selection.ghosts.iter().copied())
             .collect(),
+        hidden,
         points: HashMap::new(),
         sizes: HashMap::new(),
         changing: HashSet::new(),
@@ -186,13 +189,16 @@ fn as_element(node: &Node) -> Option<&Element> {
 }
 
 /// The elements of content.
-fn elements(content: &Content) -> impl Iterator<Item = &Element> {
+pub(super) fn elements(content: &Content) -> impl Iterator<Item = &Element> {
     content.nodes().iter().filter_map(as_element)
 }
 
 /// The children of an element with their styled nodes, those in its parts
 /// after its body's.
-fn children<'a>(element: &'a Element, node: &'a StyledNode) -> Vec<(&'a Element, &'a StyledNode)> {
+pub(super) fn children<'a>(
+    element: &'a Element,
+    node: &'a StyledNode,
+) -> Vec<(&'a Element, &'a StyledNode)> {
     let mut out = Vec::new();
     for (child, node) in styled_children(element, node) {
         match child {
@@ -210,7 +216,7 @@ fn children<'a>(element: &'a Element, node: &'a StyledNode) -> Vec<(&'a Element,
 
 /// How many of the elements of a grid's body, the first of which is a cell
 /// of the entry of a collection, are cells of that entry.
-fn run<'a>(elements: impl Iterator<Item = Option<&'a Element>>) -> usize {
+pub(super) fn run<'a>(elements: impl Iterator<Item = Option<&'a Element>>) -> usize {
     let mut last = None;
     let mut len = 0;
     for (i, element) in elements.enumerate() {
@@ -227,14 +233,6 @@ fn run<'a>(elements: impl Iterator<Item = Option<&'a Element>>) -> usize {
         len = i + 1;
     }
     len
-}
-
-/// Whether the entry whose cells start with this one is of a `#collected`
-/// that the variant does not show: Select left out what stands for it.
-fn is_hidden(first: &Element, stay: &HashSet<Location>) -> bool {
-    row(first).is_some_and(|(_, index)| index == 0)
-        && !matches!(first.field(POINT), Some(Value::Content(point))
-            if elements(point).any(|point| !stay.contains(&point.location)))
 }
 
 /// How many elements an element is with those in it.
@@ -305,6 +303,8 @@ struct Gather<'a> {
     /// are written: a space, a placeholder or an editor's ghost. They stay
     /// there.
     stay: HashSet<Location>,
+    /// The cells of the entries in grids that are not shown.
+    hidden: HashSet<Location>,
     /// The `#collected` that prints each name, and whether it does: one
     /// in content that is itself collected is an error, and prints nothing.
     points: HashMap<EcoString, Location>,
@@ -367,7 +367,7 @@ impl<'a> Gather<'a> {
         while let [(child, node), ..] = rest {
             if let Some((name, _)) = row(child) {
                 let run = run(rest.iter().map(|(child, _)| Some(*child)));
-                if !is_hidden(child, &self.stay)
+                if !self.hidden.contains(&child.location)
                     && rest[..run].iter().any(|(cell, _)| self.has_slot(cell))
                 {
                     self.point(name, child, inside, &rest[..run]);

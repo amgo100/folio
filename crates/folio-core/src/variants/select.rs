@@ -51,6 +51,7 @@ use crate::db::Db;
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
+use crate::model::collected::POINT;
 use crate::project::Manifest;
 use crate::style::{
     MINOR_TICK_PART, NOTE_PART, NodeName, PropId, Properties, StyledNode, TICK_PART, VECTOR_PART,
@@ -474,6 +475,12 @@ impl<'a> Select<'a> {
         node: &StyledNode,
         collect: Option<super::collect::Point<'_>>,
     ) -> Selection {
+        let mut hidden = HashSet::new();
+        if collect.is_some_and(|point| point.printed) {
+            let quiet = std::mem::replace(&mut self.quiet, true);
+            self.hidden_rows(root, node, &mut hidden);
+            self.quiet = quiet;
+        }
         let out = self.element(root, node, None);
         let collects = self.collects;
         let props = self.props;
@@ -481,9 +488,38 @@ impl<'a> Select<'a> {
         if let Some(point) = collect
             && (collects || point.printed)
         {
-            super::collect::collect(&point, props, root, &mut selection);
+            super::collect::collect(&point, props, root, hidden, &mut selection);
         }
         selection
+    }
+
+    /// The cells in the entries of the `#collected`s of grids that the
+    /// variant does not show, by what the first cell of each says of the
+    /// `#collected`, whatever the variant shows of the cells themselves.
+    fn hidden_rows(&mut self, element: &Element, node: &StyledNode, out: &mut HashSet<Location>) {
+        let children = super::collect::children(element, node);
+        let mut hidden = 0;
+        for (i, &(child, node)) in children.iter().enumerate() {
+            let point = child
+                .field(POINT)
+                .and_then(|_| StyledChildren::new(node).part(&Name::new(POINT)?));
+            if let (Some(Value::Content(content)), Some(part)) = (child.field(POINT), point) {
+                let mut kids = StyledChildren::new(part);
+                for point in super::collect::elements(content) {
+                    let shown = kids.element(point).is_some_and(|node| {
+                        matches!(self.shown_in_variant(Some(point), node), Shown::Kept)
+                    });
+                    if !shown {
+                        let rest = children[i..].iter().map(|(child, _)| Some(*child));
+                        hidden = i + super::collect::run(rest);
+                    }
+                }
+            }
+            if i < hidden {
+                out.insert(child.location);
+            }
+            self.hidden_rows(child, node, out);
+        }
     }
 
     /// What Select made of the root.

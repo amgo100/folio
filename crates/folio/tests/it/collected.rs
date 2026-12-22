@@ -865,6 +865,27 @@ fn hidden_rows_are_not_printed() {
         assert_eq!(&found[found.len() - 2..], ["Q", "A"], "{rule}");
         assert!(!found.iter().any(|p| p == "One."), "{rule}: {found:?}");
     }
+    // Hiding the first cell alone leaves the others, and does not show the
+    // cells of a collection that is hidden.
+    let text = text
+        .replace(
+            "| #full-number() |",
+            "#cell(class: \"key\")[#full-number()]\n  #cell[#slot()]\n%",
+        )
+        .replace("% #slot() |", "");
+    for (rule, printed) in [
+        (".key { display: hidden; }", true),
+        ("cell { show-only: body; }", true),
+        (".key, collected { display: none; }", false),
+    ] {
+        let world = world_with(&format!("{style}{rule}\n"), &text);
+        let found = paragraphs(&world, Target::Pdf, "teacher");
+        assert_eq!(
+            found.iter().any(|p| p == "One."),
+            printed,
+            "{rule}: {found:?}"
+        );
+    }
 }
 
 /// What a body cannot hold is reported.
@@ -905,16 +926,25 @@ fn a_query_lists_the_elements_of_entries() {
     let world = world_with(
         ".a { collect: \"x\"; }\n",
         "+ Q.\n  #block(class: \"a\")[One.]\n+ R.\n  #block(class: \"a\")[Two.]\n\n\
-         #collected(\"x\")[== Answer to #full-number()\n\n#slot()]\n",
+         #collected(\"x\")[== Answer to #full-number()\n\n#block(class: \"note\")[N.]\n\n#slot()]\n",
     );
     let build = folio::BuildKey {
         target: Target::Pdf,
         variant: Some(variant("teacher")),
         version: None,
     };
-    let query = folio::query::Query::new(&world, "heading").unwrap();
+    let query = folio::query::Query::new(&world, "heading, block.note").unwrap();
     let found = folio::query::run(&world, &build, &query).unwrap();
-    assert_eq!(found.matches.unwrap().len(), 2);
+    let found: Vec<_> = found
+        .matches
+        .unwrap()
+        .into_iter()
+        .map(|m| m.element.to_string())
+        .collect();
+    assert_eq!(
+        found,
+        ["heading", "project.block", "heading", "project.block"]
+    );
 }
 
 /// An editor that shows what a variant hides shows what the body of a

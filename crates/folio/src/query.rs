@@ -511,8 +511,10 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
             let mut shown = HashMap::new();
             collect_shown(Child::Element(shown_root), &mut shown);
             let mut copies: HashMap<_, Vec<_>> = HashMap::new();
+            let mut order = HashMap::new();
             if let Some(selected) = folio_core::pipeline::select(db, key) {
-                for &(written, copy) in &selected.copies {
+                for (i, &(written, copy)) in selected.copies.iter().enumerate() {
+                    order.insert(copy, i);
                     copies.entry(written).or_default().push(copy);
                 }
             }
@@ -549,12 +551,20 @@ pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried 
             let root = Child::Element(drawn.as_deref().unwrap_or(&full.root));
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
-            Some((
-                walk.out,
-                walk.depths,
-                walk.instances,
-                walk.too_large.into_inner(),
-            ))
+            let mut found: Vec<_> = walk
+                .out
+                .into_iter()
+                .zip(walk.depths)
+                .zip(walk.instances)
+                .collect();
+            // The elements of a collection come entry by entry.
+            for run in
+                found.chunk_by_mut(|(_, a), (_, b)| order.contains_key(a) && order.contains_key(b))
+            {
+                run.sort_by_key(|(_, instance)| order.get(instance).copied());
+            }
+            let ((out, depths), instances): ((Vec<_>, Vec<_>), Vec<_>) = found.into_iter().unzip();
+            Some((out, depths, instances, walk.too_large.into_inner()))
         });
         let mut depths = Vec::new();
         let mut instances = Vec::new();
