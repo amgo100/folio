@@ -78,7 +78,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="330"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A trolley of mass 1.2 kg runs down a ramp from rest. Describe how its speed changes.</w:t>
@@ -91,7 +91,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="330"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">State what is meant by the resultant of two forces.</w:t>
@@ -104,7 +104,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="330"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A block rests on a rough table. Name the forces that act on it, and draw them.</w:t>
@@ -353,6 +353,7 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
+      <w:suff w:val="space"/>
       <w:lvlText w:val="%1."/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

@@ -339,6 +339,7 @@ impl<'a> Cx<'a> {
                 // Its label is its first line's. Its text starts after the
                 // same hang, so that Word draws the rules of both alike.
                 format.numbering = None;
+                format.label_tab = None;
                 if format.hanging.is_some() {
                     let tab = Run::new("\t", provenance);
                     items.insert(0, Item::Inline(Inline::Run(tab)));
