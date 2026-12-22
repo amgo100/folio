@@ -669,9 +669,10 @@ struct Cx<'a> {
     /// body`, D-1646-1), which no sized block around it narrows.
     in_body: Vec<std::ops::Range<usize>>,
     /// The headers that `width` makes narrower than their element, a tab,
-    /// by the element, the header and the table that frames them, whose
-    /// header row is cut to the tab's width ([`tables::fit_tabs`]).
-    tabs: Vec<(Location, Location, usize)>,
+    /// by the element, the header, the table that frames them, whose
+    /// header row is cut to the tab's width ([`tables::fit_tabs`]), and how
+    /// the header's text is aligned.
+    tabs: Vec<(Location, Location, usize, Option<folio_ooxml::docx::Align>)>,
     /// Where the body of each rounded block written with its header in a
     /// box of its own starts, by draft ([`rounded`]).
     framed_mid: HashMap<Location, usize>,

@@ -4,9 +4,11 @@
 //!
 //! - As a text box of its own, rounded, filled and outlined as Folio
 //!   draws the block, holding its text, its border and padding the box's
-//!   inner margins, anchored at the paragraph after it with the text above
-//!   and below it, so that Word grows it as the text grows
-//!   ([`Rounding::TextBox`]). A block shown with a render template of a
+//!   inner margins, anchored at a paragraph of its own where it stands in
+//!   the flow and placed from that paragraph, with the text above and below
+//!   it, so that Word grows it as the text grows, moves what follows down
+//!   and moves the box with what stands before it ([`Rounding::TextBox`],
+//!   #1727). A block shown with a render template of a
 //!   header and a body has its header in a second text box, its tab,
 //!   anchored at the same paragraph in front of the first at its top,
 //!   which the first's top margin leaves room for: Word grows no shape in
@@ -45,6 +47,9 @@ pub(super) enum Rounding {
 pub(super) struct Boxed {
     /// The block's box.
     pub(super) look: BoxLook,
+    /// The width it lacks for its one line of text, in twentieths of a
+    /// point, and the sides its text leaves open ([`keep_line`]).
+    lacking: (u32, (bool, bool)),
     /// Its template's header, as a box of its own over the block's top.
     pub(super) tab: Option<Tab>,
 }
@@ -112,6 +117,47 @@ fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> BoxLook {
             emu(inset.bottom),
         ],
     }
+}
+
+/// Gives the text of a box as wide as its content (`width`) the room Word
+/// needs to keep its one line, from its padding on the sides its text is
+/// not flush with (#1727, [`super::tables::line_room`]). Returns what the
+/// box still lacks, and those sides.
+fn keep_line(
+    cx: &Cx<'_>,
+    look: &mut BoxLook,
+    block: &TextBlock,
+    laid: &Fragment,
+) -> (u32, (bool, bool)) {
+    const TWIP: i64 = EMU_PER_PT / 20;
+    let open =
+        super::tables::room_sides(super::styles::paragraph_format(cx.props, &block.style).align);
+    if matches!(
+        block.style.value(cx.props, cx.props.builtin("width")),
+        None | Some(folio_component::Value::Auto)
+    ) {
+        return (0, open);
+    }
+    let Some(room) = super::tables::line_room(laid) else {
+        return (0, open);
+    };
+    let spare = emu(laid.size.width - room.text) - look.insets[0] - look.insets[2];
+    let lacking = i64::from(room.wanted) - spare.max(0) / TWIP;
+    let Some(lacking) = u32::try_from(lacking).ok().filter(|l| *l > 0) else {
+        return (0, open);
+    };
+    let twips = |emu: i64| u32::try_from(emu / TWIP).unwrap_or(0);
+    let (mut start, mut end) = (twips(look.insets[0]), twips(look.insets[2]));
+    let whole = (start, end);
+    let lacking = super::tables::take_padding(lacking, open, &mut start, &mut end);
+    look.insets[0] -= i64::from(whole.0 - start) * TWIP;
+    look.insets[2] -= i64::from(whole.1 - end) * TWIP;
+    (lacking, open)
+}
+
+/// A length of twentieths of a point.
+fn twentieths(length: u32) -> Abs {
+    Abs::pt(f64::from(length) / 20.0)
 }
 
 /// Whether a block holds what Word sets in no text box: a heading, a
@@ -234,7 +280,11 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     if count > 1 {
         return behind;
     }
-    let look = look_of(&boxed, laid.size, line);
+    let mut look = look_of(&boxed, laid.size, line);
+    let lacking = match header {
+        None => keep_line(cx, &mut look, block, laid),
+        Some(_) => (0, (false, false)),
+    };
     let tab = match header {
         None => None,
         Some(header) => {
@@ -245,15 +295,25 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
             let Ok(head_line) = outline(&head) else {
                 return behind;
             };
+            let mut look = look_of(&head, part.size, head_line);
+            let (lacking, open) = keep_line(cx, &mut look, header, part);
+            // The rest from the box beside it.
+            let twips = |length: Abs| (length.to_pt() * 20.0).max(0.0) as u32;
+            let beside = laid.size.width - at.x - part.size.width;
+            let (before, after) =
+                super::tables::take_beside(lacking, open, twips(at.x), twips(beside));
             Some(Tab {
-                look: look_of(&head, part.size, head_line),
-                at,
-                size: part.size,
+                look,
+                at: Point::new(at.x - twentieths(before), at.y),
+                size: Size::new(
+                    part.size.width + twentieths(before + after),
+                    part.size.height,
+                ),
                 below: emu(below),
             })
         }
     };
-    Some(Rounding::TextBox(Box::new(Boxed { look, tab })))
+    Some(Rounding::TextBox(Box::new(Boxed { look, lacking, tab })))
 }
 
 /// Notes in the export report that Word draws a block's rounded corners
@@ -271,12 +331,13 @@ pub(super) fn square(cx: &mut Cx<'_>, block: &TextBlock) {
 
 /// Writes a block in a rounded text box of its own ([`Rounding::TextBox`]):
 /// its drafts, without the frame its paragraphs would take, as the text
-/// of a float that [`super::body`] anchors where layout sets it, with its
+/// of a float that [`super::body`] anchors where it stands, with its
 /// header's in a second, its tab, in front of it. Its own spaces are kept
 /// outside the box, as Folio's layout keeps them outside its border, and
 /// its paragraphs' inside it, as in a table's cell.
 pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>) {
     cx.framing.insert(block.location);
+    let column = cx.in_column();
     // What it holds stays in its box, as in a float's.
     cx.render.floats.open += 1;
     let around = cx.enter_cell(super::styles::CellEdges::Kept);
@@ -292,6 +353,8 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
     let tab = boxed.tab.filter(|_| mid > start);
     if let Some(tab) = &tab {
         look.insets[1] = tab.below;
+        // Which holds the space before its first paragraph.
+        cx.drop_edges(mid, true, false);
         // The room its `align-content` keeps above its body is in that.
         if cx.aligned_box(block).is_some() {
             cx.drop_edges(mid, true, true);
@@ -308,15 +371,16 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
     let space = (space("space-before"), space("space-after"));
     let provenance = cx.id(block.span, block.location);
     let name = block.element.to_string();
-    // Placed where Folio's layout sets it, which the export report says
-    // (D-1241-1).
-    cx.from_pages.push((name.clone(), provenance));
     cx.render.floats.list.push(super::drawing::Float {
         location: block.location,
         provenance,
         name: name.clone(),
         drafts: mid..end,
-        kind: super::drawing::FloatKind::Framed,
+        kind: super::drawing::FloatKind::Framed {
+            lacking: twentieths(boxed.lacking.0),
+            open: boxed.lacking.1,
+            column,
+        },
         space,
         look: Some(Box::new(look)),
     });
