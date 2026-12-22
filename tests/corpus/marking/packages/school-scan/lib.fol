@@ -26,7 +26,7 @@
 }
 
 #let marking-file(build) = (
-  format: "ahs-marking",
+  format: "school-marking",
   format-version: 1,
   unit: "pt",
   origin: "top-left",

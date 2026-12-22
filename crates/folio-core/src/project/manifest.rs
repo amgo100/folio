@@ -225,7 +225,7 @@ pub struct Variant {
     pub styles: Vec<Spanned<ProjectPath>>,
     /// `outputs`: the packages' output files its PDF builds write beside
     /// the PDF, each named by the package's namespace and the output's
-    /// name: `ahs.marking` (D-1645-1).
+    /// name: `scan.marking` (D-1645-1).
     pub outputs: Vec<Spanned<QualifiedName>>,
 }
 

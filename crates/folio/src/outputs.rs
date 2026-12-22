@@ -32,7 +32,7 @@ use crate::{BuildKey, Diagnostic, World};
 /// A file a package writes beside a build's PDF (D-1645-1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct PackageFile {
-    /// The output, as the variant names it: `ahs.marking`.
+    /// The output, as the variant names it: `scan.marking`.
     pub name: EcoString,
     /// What the file's name ends in after the stem of the build's PDF,
     /// without a leading dot: `marking.json`, so that `out/paper.pdf` has

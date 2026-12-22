@@ -1,5 +1,5 @@
 [package]
-name = "@ahs/scan"
+name = "@school/scan"
 version = "1.0.0"
 folio-component = "1"
 edition = "2027"

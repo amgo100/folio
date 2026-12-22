@@ -96,7 +96,10 @@ fn builds_the_corpus() {
     // A package's output file is written beside its PDF (D-1645-1).
     let marking =
         fs::read_to_string(dir.path().join("marking/out/main-paper.marking.json")).unwrap();
-    assert!(marking.contains("\"format\": \"ahs-marking\""), "{marking}");
+    assert!(
+        marking.contains("\"format\": \"school-marking\""),
+        "{marking}"
+    );
     assert!(
         !dir.path()
             .join("marking/out/main-markscheme.marking.json")

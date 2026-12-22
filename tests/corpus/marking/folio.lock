@@ -1,9 +1,9 @@
 version = 1
 
 [[component]]
-name = "@ahs/scan"
+name = "@school/scan"
 version = "1.0.0"
-hash = "sha256:ccc642b2bb1bc0ab5430bcfe35543cb5de6a464450a8673a973d52675f355165"
+hash = "sha256:c0a541bd3d345ed90febf28cf46f66cb32dc40e5001ffd3482c102c0d291d376"
 
 [bindings.elements]
 "answer" = "exam"

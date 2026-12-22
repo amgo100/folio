@@ -31,7 +31,7 @@ pub enum OutputFormat {
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct PackageOutput {
     /// Its name, which a variant's `outputs` qualifies with the package's
-    /// namespace: `ahs.marking`.
+    /// namespace: `scan.marking`.
     pub name: Spanned<Name>,
     /// `function`: the function of the package's entry file that computes
     /// the file for a build.

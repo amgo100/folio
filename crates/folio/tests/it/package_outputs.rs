@@ -1,6 +1,6 @@
 //! Packages' output files (SPEC §3.4, D-1645-1): a file a package computes
 //! from where the elements it names stand on a PDF build's pages, written
-//! beside the PDF where a variant asks for it, as the AHS marking file of
+//! beside the PDF where a variant asks for it, as the marking file of
 //! the corpus project `marking` is.
 
 use std::path::{Path, PathBuf};
@@ -14,8 +14,8 @@ fn dir() -> PathBuf {
 
 const FILES: &[&str] = &[
     "main.fol",
-    "packages/ahs-scan/folio-package.toml",
-    "packages/ahs-scan/lib.fol",
+    "packages/school-scan/folio-package.toml",
+    "packages/school-scan/lib.fol",
 ];
 
 /// The corpus project in memory, without its lockfile, with `files`
@@ -85,7 +85,7 @@ fn the_marking_file_holds_the_regions_of_the_paper() {
     let paper = compile(&world, "paper");
     assert_eq!(errors(&paper), Vec::<String>::new());
     let json = marking(&paper);
-    assert_eq!(json["format"], "ahs-marking");
+    assert_eq!(json["format"], "school-marking");
     assert_eq!(json["pdf"], "out/main-paper.pdf");
     assert_eq!(json["variant"], "paper");
     let pages = json["pages"].as_array().unwrap();
@@ -164,12 +164,12 @@ fn an_output_no_package_declares_is_an_error() {
 #[test]
 fn a_value_json_cannot_hold_is_an_error_in_the_package() {
     let lib = "#let marking-file(build) = (page: 1pt)\n";
-    let world = world_with(None, &[("packages/ahs-scan/lib.fol", lib)]);
+    let world = world_with(None, &[("packages/school-scan/lib.fol", lib)]);
     let paper = compile(&world, "paper");
     assert_eq!(
         errors(&paper),
         [
-            "package `@ahs/scan`: output `scan.marking`: a length cannot be written as JSON | \
+            "package `@school/scan`: output `scan.marking`: a length cannot be written as JSON | \
           an output of format `json` returns plain data: `none`, booleans, integers, floats, \
           strings, arrays and dictionaries"
         ]
@@ -179,7 +179,7 @@ fn a_value_json_cannot_hold_is_an_error_in_the_package() {
 
 #[test]
 fn a_text_output_is_written_as_it_is() {
-    let package = std::fs::read_to_string(dir().join("packages/ahs-scan/folio-package.toml"))
+    let package = std::fs::read_to_string(dir().join("packages/school-scan/folio-package.toml"))
         .unwrap()
         .replace(
             "extension = \"marking.json\"",
@@ -190,8 +190,8 @@ fn a_text_output_is_written_as_it_is() {
     let world = world_with(
         None,
         &[
-            ("packages/ahs-scan/folio-package.toml", &package),
-            ("packages/ahs-scan/lib.fol", lib),
+            ("packages/school-scan/folio-package.toml", &package),
+            ("packages/school-scan/lib.fol", lib),
         ],
     );
     let paper = compile(&world, "paper");
@@ -208,7 +208,7 @@ fn a_file_that_holds_hidden_text_leaks() {
     // still hold their words, which the leak check finds.
     let lib = "#let marking-file(build) = (note: \"The force is 1.5 newtons from its rate of change \
                of momentum.\")\n";
-    let world = world_with(None, &[("packages/ahs-scan/lib.fol", lib)]);
+    let world = world_with(None, &[("packages/school-scan/lib.fol", lib)]);
     let paper = compile(&world, "paper");
     let errors = errors(&paper);
     assert!(
@@ -221,10 +221,13 @@ fn a_file_that_holds_hidden_text_leaks() {
 
 #[test]
 fn an_output_may_not_replace_the_build_s_own_file() {
-    let package = std::fs::read_to_string(dir().join("packages/ahs-scan/folio-package.toml"))
+    let package = std::fs::read_to_string(dir().join("packages/school-scan/folio-package.toml"))
         .unwrap()
         .replace("extension = \"marking.json\"", "extension = \"pdf\"");
-    let world = world_with(None, &[("packages/ahs-scan/folio-package.toml", &package)]);
+    let world = world_with(
+        None,
+        &[("packages/school-scan/folio-package.toml", &package)],
+    );
     let paper = compile(&world, "paper");
     assert_eq!(
         errors(&paper),

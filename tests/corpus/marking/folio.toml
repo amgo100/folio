@@ -6,11 +6,11 @@ lang = "en-GB"
 
 # A scanned class test's marking file as a package's output (D-1645-1):
 # Folio writes no marking format of its own; the school's package
-# `@ahs/scan` declares the output `marking` and computes it from where
+# `@school/scan` declares the output `marking` and computes it from where
 # the questions, parts and answer spaces stand on the paper's pages.
 [components]
 exam = {}
-"@ahs/scan" = { path = "packages/ahs-scan" }
+"@school/scan" = { path = "packages/school-scan" }
 
 [variants.paper]
 targets = ["pdf"]
