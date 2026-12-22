@@ -968,8 +968,9 @@ struct Count {
     /// `None` for the start the list's definition gives the level. A start
     /// override gives a level no value until a paragraph has it.
     shown: [Option<u64>; MAX_LEVEL + 1],
-    /// Whether the list's definition starts at its first item's values.
-    own: bool,
+    /// The starts of the levels in the definition of a list that stands in
+    /// for another, for as long as it lasts; 1 for the levels past them.
+    begins: Vec<u64>,
     /// Whether an item in a text box was numbered since the last, which
     /// Word may count in another order: the next starts an instance.
     boxed: bool,
@@ -978,21 +979,23 @@ struct Count {
 impl Count {
     /// The count of a list whose definition starts at an item's values.
     fn starting(item: &Item) -> Self {
-        let mut count = Self {
-            own: true,
+        Self {
+            begins: item.values.clone(),
             ..Self::default()
-        };
-        for (shown, value) in count.shown.iter_mut().zip(&item.values) {
-            *shown = Some(*value);
         }
-        count
+    }
+
+    /// The start the list's definition gives a level.
+    fn begin(&self, level: usize) -> u64 {
+        self.begins.get(level).copied().unwrap_or(1)
     }
 
     /// Whether the levels above an item that its label shows have Folio's
     /// values.
     fn shows(&self, item: &Item) -> bool {
-        (usize::from(item.shows)..usize::from(item.level).min(MAX_LEVEL))
-            .all(|l| self.shown[l].unwrap_or(1) == item.values.get(l).copied().unwrap_or(1))
+        (usize::from(item.shows)..usize::from(item.level).min(MAX_LEVEL)).all(|l| {
+            self.shown[l].unwrap_or(self.begin(l)) == item.values.get(l).copied().unwrap_or(1)
+        })
     }
 }
 
@@ -1260,7 +1263,7 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
         count.boxed = true;
         return new(true);
     }
-    let start = |count: &Count, l: usize| count.starts.get(&l).copied().unwrap_or(1);
+    let start = |count: &Count, l: usize| count.starts.get(&l).copied().unwrap_or(count.begin(l));
     let predicted = match count.instance {
         Some(_) if !count.fresh[level] => count.values[level] + 1,
         _ => start(count, level),
@@ -1270,12 +1273,13 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
     if parts {
         // The first instance needs no overrides where Word's count starts
         // as Folio's does.
-        let plain = first && (count.own || level == 0 && (item.bullet || value == 1));
+        let plain =
+            first && (!count.begins.is_empty() || level == 0 && (item.bullet || value == 1));
         let id = new(!plain);
         *count = Count {
             instance: Some(id),
             from: if plain { 0 } else { level },
-            starts: match plain && !count.own {
+            starts: match plain {
                 true => HashMap::new(),
                 false => (0..=level)
                     .map(|l| (l, item.values.get(l).copied().unwrap_or(1)))
@@ -1283,7 +1287,7 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
             },
             fresh: [true; MAX_LEVEL + 1],
             shown: count.shown,
-            own: count.own,
+            begins: std::mem::take(&mut count.begins),
             ..Count::default()
         };
         for l in 0..level {
@@ -1413,6 +1417,32 @@ mod tests {
         assert_eq!(ids, [1, 1, 2, 2, 1, 1]);
         assert_eq!(own, [[1, 2, 1]]);
         assert_eq!((instances[1].list, &instances[1].starts), (1, &vec![]));
+    }
+
+    /// 2.3.2, 2.4, 2.4.1, 2.5 and 2.5.1, with 2, 2.3 and 2.3.1 hidden: the
+    /// list of its own begins its third level at 2 for as long as it
+    /// lasts, so 2.5.1 needs an override as 2.4.1 does.
+    #[test]
+    fn a_list_of_its_own_keeps_its_starts() {
+        let heading = |values: &[u64]| Item {
+            shows: 0,
+            ..item(values.len() as u8 - 1, values)
+        };
+        let items = [
+            [2, 3, 2].as_slice(),
+            &[2, 4],
+            &[2, 4, 1],
+            &[2, 5],
+            &[2, 5, 1],
+        ];
+        let mut counts = Counts::default();
+        let mut instances = Vec::new();
+        for values in items {
+            counts.place(&mut instances, &heading(values), false, |_| 1);
+        }
+        let last = instances.last().unwrap();
+        assert_eq!(last.list, 1);
+        assert_eq!(last.starts, [(0, 2), (1, 5), (2, 1)]);
     }
 
     #[test]
