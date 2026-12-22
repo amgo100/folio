@@ -125,6 +125,7 @@ mod plot_points;
 mod plot_steps;
 mod portable;
 mod pptx;
+mod pptx_areas;
 mod pptx_flipbook;
 mod pptx_grid;
 mod pptx_template;

@@ -9,4 +9,4 @@ styles = ["styles/areas.fsty"]
 # areas of its layout: a line above the title, a box beside the text and a
 # line at the foot, each aligned on its own.
 [variants.slides]
-targets = ["pdf"]
+targets = ["pdf", "pptx"]

@@ -160,6 +160,24 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// The placeholder the writer gives this layout for the area `name`
+    /// ([`PlaceholderKind::Other`]), the last of the name, and its frame.
+    pub fn area(&self, name: &str) -> Option<(AreaPlaceholder, Frame)> {
+        self.placeholders
+            .iter()
+            .filter_map(|p| match &p.kind {
+                PlaceholderKind::Other(other) => Some((other, p.frame)),
+                _ => None,
+            })
+            .zip(OTHER_IDX..)
+            .filter(|((other, _), _)| *other == name)
+            .last()
+            .map(|((_, frame), idx)| {
+                let kind = "body".to_owned();
+                (AreaPlaceholder { kind, idx }, frame)
+            })
+    }
+
     /// The frame of the first placeholder of a kind.
     pub fn frame(&self, kind: &PlaceholderKind) -> Option<Frame> {
         self.placeholders
@@ -510,6 +528,32 @@ pub enum Shape {
     },
 }
 
+/// The text of a named area of a slide's layout (SPEC §11.3, D-1640-1),
+/// in the layout's placeholder of the area.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AreaText {
+    /// The area's name.
+    pub name: String,
+    /// The placeholder it fills; `None` where the layout has none, and the
+    /// text is in a text box.
+    pub placeholder: Option<AreaPlaceholder>,
+    /// Where: the placeholder's frame, or its own.
+    pub frame: Frame,
+    /// Whether the frame is its own rather than the placeholder's.
+    pub moved: bool,
+    /// Its text, formatted as it differs from the master's body.
+    pub body: TextBody,
+}
+
+/// A placeholder of a layout that the text of an area fills.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AreaPlaceholder {
+    /// Its type, `obj` for one without.
+    pub kind: String,
+    /// Its index.
+    pub idx: u32,
+}
+
 /// A rectangle of a group with its fill, outline and text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Panel {
@@ -602,6 +646,9 @@ pub struct DeckSlide {
     /// Where its title is on this slide, where not where its layout puts
     /// it: above a body that starts higher than its layout's (SPEC §11.3).
     pub title_frame: Option<Frame>,
+    /// The text of its layout's other areas (SPEC §11.3, D-1640-1), above
+    /// its body.
+    pub areas: Vec<AreaText>,
     /// Its pictures that go in picture placeholders, in order: those its
     /// layout has no placeholder for are placed as shapes in the frame the
     /// caller gives.
@@ -646,6 +693,7 @@ impl DeckSlide {
             body: None,
             body_frame: None,
             title_frame: None,
+            areas: Vec::new(),
             pictures: Vec::new(),
             shapes: Vec::new(),
             behind: Vec::new(),
@@ -712,6 +760,9 @@ impl DeckSlide {
             .flatten()
         {
             body(text, f);
+        }
+        for area in &mut self.areas {
+            body(&mut area.body, f);
         }
         for (picture, _) in &mut self.pictures {
             f(&mut picture.provenance);
@@ -2537,6 +2588,12 @@ impl Deck {
                 });
             }
         }
+        // The text of the layout's other areas.
+        for (n, area) in slide.areas.iter().enumerate() {
+            let shape_id = next_id();
+            animated.push((effects::Target::Area(n), shape_id, effects::Built::Text));
+            self.write_area(&mut w, shape_id, area, slide, cx);
+        }
         // Pictures fill the layout's picture placeholders in order, at a
         // frame that keeps their shape inside the placeholder's; the rest
         // are shapes at the caller's frames.
@@ -2736,6 +2793,49 @@ impl Deck {
             true => write_alternate(w, shape),
             false => shape(w, false),
         }
+    }
+
+    /// Writes the text of an area of a slide's layout: in its placeholder,
+    /// or, without one, in a text box that looks as the master's body.
+    fn write_area(
+        &self,
+        w: &mut XmlWriter,
+        id: u32,
+        area: &AreaText,
+        slide: &DeckSlide,
+        cx: &mut SlideCx<'_>,
+    ) {
+        let Some(placeholder) = &area.placeholder else {
+            let mut body = area.body.clone();
+            let base = base_style(&self.master_of(slide).body, FontRef::Minor);
+            for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
+                run.style = merge(&base, &run.style);
+            }
+            self.alternate(w, body.has_math(), &mut |w, fallback| {
+                self.write_text_box(w, id, area.frame, &body, cx, fallback);
+            });
+            return;
+        };
+        let idx = placeholder.idx.to_string();
+        let mut attrs = Vec::new();
+        if placeholder.kind != "obj" {
+            attrs.push(("type", placeholder.kind.as_str()));
+        }
+        if placeholder.idx != 0 {
+            attrs.push(("idx", idx.as_str()));
+        }
+        self.alternate(w, area.body.has_math(), &mut |w, fallback| {
+            start_placeholder(w, id, &area.name, &attrs);
+            if area.moved {
+                w.start("p:spPr", &[]);
+                write_xfrm(w, "a:xfrm", area.frame);
+                w.end("p:spPr");
+            } else {
+                w.empty("p:spPr", &[]);
+            }
+            self.write_text_body(w, &area.body, cx, true, fallback);
+            w.end("p:sp");
+        });
     }
 
     /// Writes a shape outside the placeholders, with the id `id` and, for

@@ -110,6 +110,8 @@ pub struct TemplatePlaceholder {
     pub kind: String,
     /// Its index, 0 when it has none.
     pub idx: u32,
+    /// The name of its shape, as PowerPoint's selection pane shows it.
+    pub name: String,
     /// Its frame, when the part gives one; otherwise it takes its master's.
     pub frame: Option<Frame>,
 }
@@ -173,6 +175,58 @@ impl Template {
             .collect();
         out.sort_by_key(|p| p.idx);
         out
+    }
+
+    /// The placeholders of a layout that areas named `names` fill, each with
+    /// its frame (SPEC §11.3, D-1640-3): its text placeholders, without the
+    /// one a slide's body fills where `body` says the slide has one, by
+    /// name, whatever the case and with or without the number PowerPoint
+    /// ends a shape's name with; then, for the areas left, the text
+    /// placeholders left, in the order of their indices.
+    pub fn areas<'a>(
+        &self,
+        layout: &'a TemplateLayout,
+        names: &[&str],
+        body: bool,
+    ) -> Vec<Option<(&'a TemplatePlaceholder, Frame)>> {
+        let mut texts: Vec<(&TemplatePlaceholder, Frame)> = layout
+            .placeholders
+            .iter()
+            .filter(|p| matches!(p.kind.as_str(), "body" | "obj" | "subTitle"))
+            .filter_map(|p| Some((p, self.frame(p)?)))
+            .collect();
+        texts.sort_by_key(|(p, _)| p.idx);
+        if body && let Some(body) = texts.iter().position(|(p, _)| p.kind != "subTitle") {
+            texts.remove(body);
+        }
+        let plain = |name: &str| {
+            let name = name.trim().to_lowercase();
+            match name.rsplit_once(' ') {
+                Some((name, n)) if n.bytes().all(|b| b.is_ascii_digit()) => name.to_owned(),
+                _ => name,
+            }
+        };
+        let mut found: Vec<Option<(&TemplatePlaceholder, Frame)>> = names
+            .iter()
+            .map(|name| {
+                let at = texts
+                    .iter()
+                    .position(|(p, _)| p.name.trim().to_lowercase() == name.to_lowercase())
+                    .or_else(|| {
+                        texts
+                            .iter()
+                            .position(|(p, _)| plain(&p.name) == plain(name))
+                    })?;
+                Some(texts.remove(at))
+            })
+            .collect();
+        for place in found.iter_mut().filter(|f| f.is_none()) {
+            if texts.is_empty() {
+                break;
+            }
+            *place = Some(texts.remove(0));
+        }
+        found
     }
 
     /// A layout placeholder's frame: its own, or that of the master's
@@ -574,6 +628,7 @@ fn part_facts(
     let mut layouts = Vec::new();
     // The placeholder of the shape being read, and its frame.
     let mut current: Option<TemplatePlaceholder> = None;
+    let mut shape = String::new();
     let mut offset = None;
     walk(&part.bytes, &part.name, limits, |path, start, empty| {
         let in_shape = path.iter().any(|p| p == "sp");
@@ -585,11 +640,14 @@ fn part_facts(
                     placeholders.push(done);
                 }
                 offset = None;
+                shape.clear();
             }
+            "cNvPr" if in_shape => shape = attr(start, "name").unwrap_or_default(),
             "ph" if in_shape => {
                 current = Some(TemplatePlaceholder {
                     kind: attr(start, "type").unwrap_or_else(|| "obj".to_owned()),
                     idx: attr(start, "idx").and_then(|v| v.parse().ok()).unwrap_or(0),
+                    name: shape.clone(),
                     frame: None,
                 });
             }
