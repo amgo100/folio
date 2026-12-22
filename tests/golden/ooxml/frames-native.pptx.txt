@@ -2700,8 +2700,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="342582"/>
-            <a:ext cx="10509504" cy="5843334"/>
+            <a:off x="841248" y="297180"/>
+            <a:ext cx="10509504" cy="5888736"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -2722,7 +2722,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="5296"/>
+                <a:spcPts val="5653"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>

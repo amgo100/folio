@@ -770,7 +770,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="33236"/>
+                <a:spcPts val="33577"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -805,7 +805,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1373063"/>
-            <a:ext cx="5649640" cy="3836650"/>
+            <a:ext cx="5713459" cy="3879989"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>

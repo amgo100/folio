@@ -7,11 +7,11 @@
 use super::*;
 
 /// The boxes of a build, the extents of its text and the lines of blocks.
-type Set<'a> = (&'a mut Boxes, &'a mut Extents, &'a mut Baselines);
+type Set<'a> = (&'a mut Boxes, &'a mut Extents);
 /// Those of the steps laid out by themselves, by slide and step.
 type Steps<'a> = (
     &'a mut HashMap<(usize, u32), Boxes>,
-    &'a mut HashMap<(usize, u32), (Extents, Baselines)>,
+    &'a mut HashMap<(usize, u32), Extents>,
 );
 
 /// The smallest share of its size a picture is made: below it, it would show
@@ -28,7 +28,7 @@ const JOIN: i64 = 152_400;
 pub(super) fn fit_pictures(
     drafts: &[Draft],
     scale: (f64, f64),
-    (boxes, extents, baselines): Set<'_>,
+    (boxes, extents): Set<'_>,
     (step_boxes, step_extents): Steps<'_>,
     (in_text, opened): (
         &HashSet<Location>,
@@ -94,15 +94,14 @@ pub(super) fn fit_pictures(
         // Not one with text beside it on any step.
         let laid = steps.iter().filter_map(|step| step_extents.get(&own(step)));
         let beside: Vec<Location> = laid
-            .map(|(extents, lines)| (extents, lines))
-            .chain(std::iter::once((&*extents, &*baselines)))
-            .flat_map(|(extents, lines)| of.beside(&pictures, extents, lines))
+            .chain(std::iter::once(&*extents))
+            .flat_map(|extents| of.beside(&pictures, extents))
             .collect();
         pictures.retain(|l| !beside.contains(l));
         let mut fold = Fold::of(&of, &pictures, extents);
         let folds: Vec<Option<Fold<'_>>> = steps
             .iter()
-            .map(|step| Some(Fold::of(&of, &pictures, &step_extents.get(&own(step))?.0)))
+            .map(|step| Some(Fold::of(&of, &pictures, step_extents.get(&own(step))?)))
             .collect();
         let every = || std::iter::once(&fold).chain(folds.iter().flatten());
         // A step without pictures is as it is.
@@ -112,14 +111,14 @@ pub(super) fn fit_pictures(
             continue;
         };
         fold.share = Some(share);
-        fold.apply(&of, boxes, extents, baselines, scale);
+        fold.apply(&of, boxes, extents, scale);
         for (step, own_fold) in steps.iter().zip(folds) {
             let at = own(step);
-            if let (Some(mut fold), Some((extents, baselines)), Some(boxes)) =
+            if let (Some(mut fold), Some(extents), Some(boxes)) =
                 (own_fold, step_extents.get_mut(&at), step_boxes.get_mut(&at))
             {
                 fold.share = Some(share);
-                fold.apply(&of, boxes, extents, baselines, scale);
+                fold.apply(&of, boxes, extents, scale);
             }
         }
         let mut made: Vec<Location> = Vec::new();
@@ -170,12 +169,7 @@ struct Fold<'a> {
 
 impl Of<'_> {
     /// The pictures with text of the slide in them or beside them.
-    fn beside(
-        &self,
-        pictures: &HashSet<Location>,
-        extents: &Extents,
-        baselines: &Baselines,
-    ) -> Vec<Location> {
+    fn beside(&self, pictures: &HashSet<Location>, extents: &Extents) -> Vec<Location> {
         let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
         let has_text = |picture: &&Location| {
             let Some((page, f)) = boxes(picture).first() else {
@@ -195,10 +189,10 @@ impl Of<'_> {
                 let own = boxes(text);
                 own.iter().filter(|(on, _)| on == page).any(|(_, b)| {
                     let (a, b) = (b.y, b.y + b.height);
-                    match baselines.get(text) {
+                    match extents.first_lines.get(text) {
                         // Its lines above or below what its box holds.
-                        Some((first, last)) if a <= from && to <= b && own.len() == 1 => {
-                            *first < to && *last > from
+                        Some(line) if a <= from && to <= b && own.len() == 1 => {
+                            line.baseline < to && line.baseline + line.reach > from
                         }
                         _ => a + TEXT_SLACK < to && from < b - TEXT_SLACK,
                     }
@@ -297,20 +291,13 @@ impl<'a> Fold<'a> {
         y - (taken as f64 * (1.0 - self.share())).round() as i64
     }
 
-    fn apply(
-        &self,
-        of: &Of<'_>,
-        boxes: &mut Boxes,
-        extents: &mut Extents,
-        baselines: &mut Baselines,
-        scale: (f64, f64),
-    ) {
+    fn apply(&self, of: &Of<'_>, boxes: &mut Boxes, extents: &mut Extents, scale: (f64, f64)) {
         let one = self.pages.keys().next().copied().unwrap_or(0);
         for location in of.all {
-            let Some(own) = extents.get_mut(location) else {
+            let Some(own) = extents.boxes.get_mut(location) else {
                 continue;
             };
-            let Some((page, before)) = own.first().copied() else {
+            let Some((_, before)) = own.first().copied() else {
                 continue;
             };
             let smaller = self.pictures.contains(location);
@@ -327,9 +314,11 @@ impl<'a> Fold<'a> {
                 *page = one;
             }
             let after = own[0].1;
-            if let Some((first, last)) = baselines.get_mut(location) {
-                *first = self.down(page, *first);
-                *last = self.down(page, *last);
+            if let Some(line) = extents.first_lines.get_mut(location) {
+                let last = self.down(line.page, line.baseline + line.reach);
+                line.baseline = self.down(line.page, line.baseline);
+                line.reach = last - line.baseline;
+                line.page = one;
             }
             if let Some((origin, size, _)) = boxes.get_mut(location) {
                 let pt = |v: i64| v as f64 / EMU_PER_PT;

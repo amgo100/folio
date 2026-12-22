@@ -11,9 +11,11 @@
 //! primitive is named by its element and classes; the groups that hold
 //! primitives nest as they do in the drawing.
 
-use folio_component::{Abs, Color, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape};
+use folio_component::{
+    Abs, Color, FragmentItem, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape,
+};
 use folio_core::layout::resolved::{
-    MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind,
+    MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind, ResolvedLabel,
 };
 use folio_draw::HeadKind;
 use folio_ooxml::content::EMU_PER_PT;
@@ -32,9 +34,7 @@ pub(crate) struct Names<'a> {
     /// A label's text as runs and formulas, or `None` where it holds what
     /// the writer cannot write (an image), which makes the drawing its
     /// picture.
-    pub label: &'a mut dyn FnMut(
-        &folio_core::layout::resolved::ResolvedLabel,
-    ) -> Option<Vec<shapes::Piece>>,
+    pub label: &'a mut dyn FnMut(&ResolvedLabel) -> Option<Vec<shapes::Piece>>,
 }
 
 /// A resolved drawing as shapes, `size` points large: `origin` is where
@@ -163,6 +163,7 @@ pub(crate) fn item_shapes(
                     wraps: false,
                     align: shapes::TextAlign::Start,
                     turns: 0,
+                    baseline: baseline(label),
                     provenance,
                 };
                 // A label in the middle of its rectangle, circle or
@@ -190,6 +191,26 @@ pub(crate) fn item_shapes(
         made.push(made_label);
     }
     made
+}
+
+/// Where the baseline of a label's text stands in its box: its largest
+/// run's, as a raised or lowered run is smaller; 0 for one without text.
+fn baseline(label: &ResolvedLabel) -> i64 {
+    type Run = Option<(Abs, Abs)>;
+    fn largest(items: &[(Point, FragmentItem)], y: Abs, found: &mut Run) {
+        for (at, item) in items {
+            match item {
+                FragmentItem::Text(run) if found.is_none_or(|(size, _)| run.size > size) => {
+                    *found = Some((run.size, y + at.y));
+                }
+                FragmentItem::Group(group) => largest(&group.items, y + at.y, found),
+                _ => {}
+            }
+        }
+    }
+    let mut found = None;
+    largest(&label.items, Abs::zero(), &mut found);
+    found.map_or(0, |(_, y)| emu(y))
 }
 
 /// Whether a label's box lies inside a preset's box with its middle at
@@ -474,9 +495,7 @@ pub(crate) fn native(
     let size = resolved.size;
     let mut provenance =
         |span: Span, location: Location| ids.get(&(span, location)).copied().unwrap_or(id);
-    let mut label = |label: &folio_core::layout::resolved::ResolvedLabel| {
-        labels.get(&label.paragraph).cloned().flatten()
-    };
+    let mut label = |label: &ResolvedLabel| labels.get(&label.paragraph).cloned().flatten();
     let drawing = drawing(
         resolved,
         size,

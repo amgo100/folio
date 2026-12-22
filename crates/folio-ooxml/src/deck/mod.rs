@@ -266,9 +266,12 @@ pub struct Paragraph {
     /// of a point (`a:lnSpc`), where it sets one: as Folio's layout sets
     /// them, where shapes stand on its lines (SPEC §7.2).
     pub line_spacing: Option<u32>,
-    /// Where its text starts and how far its first line hangs back from
+    /// Where its lines start and how far its first line hangs back from
     /// there, in EMU, as `marL` and a negative `indent`, where its marker
     /// hangs in a gutter (SPEC §4.5) rather than at its level's indent.
+    /// Less than nothing sets the text of the first line further in, a
+    /// positive `indent`: its marker then stands where the lines after
+    /// start, as PowerPoint sets a bullet no further in than they do.
     pub hang: Option<(i64, i64)>,
 }
 
@@ -1718,12 +1721,11 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     let inside = (i64::from(paragraph.level.min(8)) * 457_200 + 228_600 + from).to_string();
     let right = to.to_string();
     // A hanging marker hangs its gutter back from where the text starts,
-    // in a placeholder too.
+    // and one in the line stands where the lines after it do, in a
+    // placeholder too.
     let hang = paragraph.hang.map(|(start, gutter)| {
-        (
-            (start.max(0) + from).to_string(),
-            (-gutter.max(0)).to_string(),
-        )
+        let start = (start.max(0) + from).to_string();
+        (start, (-gutter).to_string())
     });
     if let Some((start, indent)) = &hang {
         attrs.push(("marL", start));

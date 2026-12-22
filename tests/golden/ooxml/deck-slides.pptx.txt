@@ -3286,7 +3286,7 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit fontScale="95000"/>
+            <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
@@ -3302,7 +3302,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="3140"/>
+                <a:spcPts val="3300"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>

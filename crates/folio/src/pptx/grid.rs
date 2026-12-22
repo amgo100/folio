@@ -284,13 +284,12 @@ impl Cells {
 /// block's from where its own does, below what stands between them, as
 /// the slide's body keeps room for it (D-1432-1). Gives the grids that
 /// layout broke across pages, with no room on their slide. Text with
-/// shapes on its lines has them as far apart as layout does (`pitches`).
+/// shapes on its lines has them on layout's baselines.
 pub(super) fn settle(
     free: &mut [Free],
     measured: Measured<'_>,
     scale: (f64, f64),
     pad: &dyn Fn(Location) -> [i64; 4],
-    pitches: &HashMap<Location, u32>,
 ) -> Vec<Span> {
     let mut broken = Vec::new();
     for item in free {
@@ -330,15 +329,30 @@ pub(super) fn settle(
                         let (l, r) = (f.x + left, f.x + f.width - right);
                         sides = Some(sides.map_or((l, r), |(a, b)| (a.min(l), b.max(r))));
                     }
-                    let top = measured.text_top(*owner, page, inside, &laid);
-                    blocks.push((i, *owner, top, f.y + f.height));
+                    let on_lines = measured
+                        .on_lines(*owner)
+                        .filter(|(p, ..)| text.lined && *p == page);
+                    let exact = text
+                        .body
+                        .paragraphs
+                        .get(i)
+                        .is_some_and(|p| p.math.is_empty())
+                        && !text.owners[i + 1..].contains(owner);
+                    let (top, foot) = match on_lines.filter(|_| exact) {
+                        Some((_, top, foot)) => (top, foot),
+                        None => {
+                            let top = measured.text_top(*owner, page, inside, &laid);
+                            (top, f.y + f.height)
+                        }
+                    };
+                    blocks.push((i, *owner, top, foot));
                 }
             }
             if text.lined {
                 // Not where a formula may make a line taller.
                 for (paragraph, owner) in text.body.paragraphs.iter_mut().zip(&text.owners) {
                     if paragraph.math.is_empty() {
-                        paragraph.line_spacing = pitches.get(owner).copied();
+                        paragraph.line_spacing = measured.line_spacing(*owner);
                     }
                 }
             }
@@ -346,6 +360,13 @@ pub(super) fn settle(
                 let x = |v: i64| (v.max(0) as f64 * scale.0).round() as i64;
                 (x(left - whole.x), x(whole.x + whole.width - right))
             });
+            if text.lined {
+                let own = pad(cell.at);
+                let (left, right) = text.sides.unwrap_or((own[0], own[2]));
+                let x = |v: i64| (v as f64 * scale.0).round() as i64;
+                let across = (x(whole.x) + left, x(whole.width) - left - right);
+                hang_items(&mut text.body, &text.owners, across, measured, scale);
+            }
             let mut reached = None;
             for (k, (i, owner, top, bottom)) in blocks.iter().enumerate() {
                 match reached {

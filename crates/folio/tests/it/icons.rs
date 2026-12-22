@@ -196,6 +196,8 @@ fn an_icon_root_colour_is_replaced_not_doubled() {
 }
 
 const OFFICE: &str = r#"
+[components]
+multicol = {}
 [project]
 entry = "main.fol"
 edition = "2027"
@@ -345,4 +347,142 @@ fn an_icon_in_a_highlighted_tag_on_a_slide_keeps_the_highlight() {
     let at = slide.find("<a:t>\u{a0}</a:t>").expect("the icon's room");
     let run = &slide[slide[..at].rfind("<a:r>").unwrap()..at];
     assert!(run.contains("<a:highlight>"), "{run}");
+}
+
+/// The `marL` and `indent` of the first list item on a deck's slide, and
+/// where its icon starts, all from the left of the body's text, in EMU.
+fn item_with_icon(sheet: &str) -> (i64, i64, i64) {
+    let parts = office(
+        "#slide[\n= Timing\n\n- #icon(\"clock.svg\") Allow ten minutes.\n]\n",
+        sheet,
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    let number = |xml: &str, attribute: &str| -> i64 {
+        let start = xml.find(attribute).unwrap() + attribute.len();
+        let end = start + xml[start..].find('"').unwrap();
+        xml[start..end].parse().unwrap()
+    };
+    let content = &slide[slide.find("name=\"Content\"").unwrap()..];
+    let text = number(content, "<a:off x=\"") + 91_440;
+    let item = &content[content.rfind("<a:pPr").unwrap()..];
+    assert!(!item[..item.find("</a:pPr>").unwrap()].contains("buNone"));
+    let picture = &slide[slide.find("<p:pic>").unwrap()..];
+    (
+        number(item, "marL=\""),
+        number(item, "indent=\""),
+        number(picture, "<a:off x=\"") - text,
+    )
+}
+
+#[test]
+fn a_list_item_on_a_slide_has_its_bullet_then_its_icon_then_its_words() {
+    // The bullet in the line, where the lines after the first start: the
+    // text of the first line starts where the icon stands (#1728).
+    let (margin, indent, icon) = item_with_icon("");
+    assert!(margin >= 0 && indent > 0, "{margin} {indent}");
+    assert!(
+        (margin + indent - icon).abs() <= 2,
+        "{margin} {indent} {icon}"
+    );
+    // And one hanging in a gutter, before the text of every line.
+    let (margin, indent, icon) = item_with_icon("list-item { marker-position: hanging 18pt; }\n");
+    assert!((indent + 18 * 12_700).abs() <= 2, "{indent}");
+    assert!((margin - icon).abs() <= 2, "{margin} {icon}");
+}
+
+#[test]
+fn list_items_in_columns_on_a_slide_are_indented_in_their_column() {
+    let item = "- #icon(\"clock.svg\") Allow ten minutes.\n";
+    let parts = office(
+        &format!(
+            "#element notes() {{\n  kind: block\n  body: blocks\n}}\n\n\
+             #slide[\n#notes(class: \"two\")[\n{}]\n]\n",
+            item.repeat(4)
+        ),
+        ".two { columns: 2; column-gap: 24pt; }\n",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("numCol=\"2\""), "{slide}");
+    let margins: Vec<i64> = slide
+        .split("marL=\"")
+        .skip(1)
+        .map(|rest| rest[..rest.find('"').unwrap()].parse().unwrap())
+        .collect();
+    assert_eq!(margins.len(), 4, "{slide}");
+    // In the second column as in the first.
+    let spread = margins.iter().max().unwrap() - margins.iter().min().unwrap();
+    assert!(spread < 1_000, "{margins:?} {slide}");
+}
+
+#[test]
+fn a_tall_icon_in_a_line_does_not_change_how_many_lines_a_slide_counts() {
+    let words = "words that go on and on across the whole slide ".repeat(8);
+    let spacing = |icon: &str| -> i64 {
+        let parts = office(
+            &format!("#slide[\n#icon(\"clock.svg\") {words}\n]\n"),
+            icon,
+            "deck",
+            Target::Pptx,
+        );
+        let slide = text_of(&parts, "ppt/slides/slide1.xml");
+        let spacing = slide.split("<a:lnSpc><a:spcPts val=\"").nth(1).unwrap();
+        spacing[..spacing.find('"').unwrap()].parse().unwrap()
+    };
+    // A first line twice as tall moves no line after it, so its lines stand
+    // as far apart as without it.
+    let (plain, tall) = (spacing(""), spacing("icon { height: 2.5em; }\n"));
+    assert!((plain - tall).abs() <= 1, "{plain} {tall}");
+}
+
+#[test]
+fn a_column_set_on_a_slide_spans_its_columns_whatever_they_hold() {
+    // Where the first column holds prose and the second a list, and where
+    // the first is padded on the right, the text spans the same columns.
+    let frame = |content: &str| -> (String, String) {
+        let parts = office(
+            &format!(
+                "#element notes() {{\n  kind: block\n  body: blocks\n}}\n\n\
+                 #slide[\n#notes(class: \"two\")[\n{content}]\n]\n"
+            ),
+            ".two { columns: 2; column-gap: 24pt; }\n.in { padding: 0pt 20pt; }\n",
+            "deck",
+            Target::Pptx,
+        );
+        let slide = text_of(&parts, "ppt/slides/slide1.xml");
+        let content = &slide[slide.find("name=\"Content\"").unwrap()..];
+        let number = |attribute: &str| {
+            let start = content.find(attribute).unwrap() + attribute.len();
+            content[start..].split('"').next().unwrap().to_owned()
+        };
+        (number("<a:off x=\""), number("<a:ext cx=\""))
+    };
+    let icon = "#icon(\"clock.svg\")";
+    let prose = frame(&format!("{icon} One.\n\n{icon} Two.\n"));
+    let mixed = frame(&format!(
+        "{icon} Prose.\n\n- {icon} One\n- {icon} Two\n- {icon} Three\n"
+    ));
+    let padded = frame(&format!(
+        "#notes(class: \"in\")[\n{icon} One.\n]\n\n{icon} Two.\n"
+    ));
+    assert_eq!(prose, mixed);
+    assert_eq!(prose, padded);
+}
+
+#[test]
+fn a_line_of_an_icon_alone_counts_as_a_line() {
+    let parts = office(
+        "#slide[\nOne line \\\n#icon(\"clock.svg\") \\\nand a third.\n]\n",
+        "",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    let spacing = slide.split("<a:lnSpc><a:spcPts val=\"").nth(1).unwrap();
+    let spacing: i64 = spacing[..spacing.find('"').unwrap()].parse().unwrap();
+    // Not twice the pitch of its 10pt text.
+    assert!((1_300..2_400).contains(&spacing), "{spacing}");
 }
