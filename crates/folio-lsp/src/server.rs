@@ -94,7 +94,11 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         definition_provider: Some(lsp::OneOf::Left(true)),
         hover_provider: Some(lsp::HoverProviderCapability::Simple(true)),
         completion_provider: Some(lsp::CompletionOptions {
-            trigger_characters: Some(["#", "@", ".", "$", "{", "("].map(String::from).to_vec()),
+            trigger_characters: Some(
+                ["#", "@", ".", "$", "{", "(", "[", "=", "\""]
+                    .map(String::from)
+                    .to_vec(),
+            ),
             ..lsp::CompletionOptions::default()
         }),
         // Rename options only for a client that prepares renames.

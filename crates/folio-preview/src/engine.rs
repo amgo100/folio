@@ -35,8 +35,8 @@ use folio::diag::{Files, TextFiles};
 use folio::loader::{self, LoadError, Loader, ProjectErrors};
 use folio::span_map;
 use folio::{
-    BuildMode, Diagnostic, FileId, FontCache, LayoutDiagnostics, Name, PROJECT_FONT_DIR, Pages,
-    Source, Target, World,
+    BuildMode, Diagnostic, FileId, FontCache, FormattingMode, LayoutDiagnostics, Name,
+    PROJECT_FONT_DIR, Pages, Severity, Source, Target, World,
 };
 use folio_component::FontId;
 use folio_render::{DisplayList, wire};
@@ -1668,9 +1668,13 @@ impl Engine {
                 {
                     return;
                 }
+                let strict = manifest.formatting.mode.v == FormattingMode::Strict;
                 let outputs: Vec<_> = outputs
                     .into_iter()
-                    .map(|o| {
+                    .map(|mut o| {
+                        if strict && let Ok(compiled) = &mut o.result {
+                            refuse_missing_images(compiled.diagnostics.make_mut());
+                        }
                         let path = manifest
                             .versioned_output_path(o.variant.as_ref(), o.version.as_ref(), o.target)
                             .map(String::from);
@@ -1693,6 +1697,19 @@ impl Engine {
                     retry: handed.retry.load(Ordering::Relaxed),
                 })));
             });
+    }
+}
+
+/// Makes the images a strict project's build lacks errors, as `folio build`
+/// does, so that it is neither written nor presented: only the preview shows
+/// a box in their place (SPEC §7.2, D-1341-1).
+pub(crate) fn refuse_missing_images(diagnostics: &mut [Diagnostic]) {
+    for diagnostic in diagnostics {
+        if diagnostic.code.as_deref() == Some(folio::eval::MISSING_IMAGE) {
+            diagnostic.severity = Severity::Error;
+            // Its hint is about the box.
+            diagnostic.hints.clear();
+        }
     }
 }
 
