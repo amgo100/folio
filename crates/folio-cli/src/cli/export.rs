@@ -128,6 +128,7 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             let why = match reason_name(*reason)? {
                 "content-override" => "content override",
                 "no-style-equivalent" => "no style equivalent",
+                "fitted-to-slide" => "smaller than set, to fit its PowerPoint slide",
                 "fixed-place" => "placed as Folio's pages set it, which does not follow edits",
                 "fixed-text" => {
                     return Some(format!(

@@ -847,7 +847,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="342900"/>
+            <a:ext cx="10972800" cy="899541"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -875,8 +880,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="3711321"/>
-            <a:ext cx="10972800" cy="2598039"/>
+            <a:off x="609600" y="3739896"/>
+            <a:ext cx="10972800" cy="2569464"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -885,7 +890,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr algn="ctr" indent="0" marL="0">
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -987,7 +992,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="342900"/>
+            <a:ext cx="10972800" cy="899541"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -1015,8 +1025,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="3985641"/>
-            <a:ext cx="10972800" cy="2323719"/>
+            <a:off x="609600" y="4014216"/>
+            <a:ext cx="10972800" cy="2295144"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1025,7 +1035,7 @@
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr algn="ctr" indent="0" marL="0">
               <a:buNone/>
             </a:pPr>
             <a:r>
