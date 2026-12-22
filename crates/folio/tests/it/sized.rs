@@ -1373,3 +1373,41 @@ fn every_answer_around_another_has_rules_on_a_page_that_one_fills() {
     let blocks = 1 + rules.windows(2).filter(|w| w[1] < w[0]).count();
     assert_eq!(blocks, 3, "{rules:?}");
 }
+
+#[test]
+fn the_rules_around_answers_stand_where_the_first_leaf_that_knows_says() {
+    // The innermost answer ends on the second page, and the text after it
+    // fills the rest of that and the third.
+    let style = "figure.answer { rule-lines: 200; rule-spacing: 8mm; rule-breakable: true; }\n\
+                 figure.box { display: overlay; rule-lines: 200; rule-spacing: 7mm; \
+                 rule-breakable: true; }\n\
+                 figure.inner { display: overlay; rule-lines: 45; rule-spacing: 5mm; \
+                 rule-breakable: true; }\n";
+    let text = format!(
+        "#figure(class: \"answer\")[First.\n\n#figure(class: \"box\")[Second.\n\n\
+         #figure(class: \"inner\")[Third.]\n\n{}]]\n",
+        prose(400)
+    );
+    let (_, key) = paper_and_key(style, &text);
+    // The first two runs of rules on a page: where each starts, and how
+    // many there are.
+    let runs = |page: usize| {
+        let all: Vec<f64> = page_shapes(&key.pages[page])
+            .iter()
+            .map(|(p, _)| p.y.to_pt())
+            .collect();
+        let ends: Vec<usize> = (1..all.len()).filter(|&i| all[i] < all[i - 1]).collect();
+        let next = ends.get(1).copied().unwrap_or(all.len());
+        ((all[0], ends[0]), (all[ends[0]], next - ends[0]))
+    };
+    let ((outer, middle), (next_outer, next_middle)) = (runs(1), runs(2));
+    // What the second page takes of the space is the same by either.
+    let taken = |step: f64, (first, count): (f64, usize), (next, _): (f64, usize)| {
+        first + Abs::mm(step).to_pt() * count as f64 - next
+    };
+    let (outer, middle) = (
+        taken(8.0, outer, next_outer),
+        taken(7.0, middle, next_middle),
+    );
+    assert!((outer - middle).abs() < 1e-6, "{outer} {middle}");
+}

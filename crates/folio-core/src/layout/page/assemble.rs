@@ -92,6 +92,9 @@ pub(super) struct OpenBox {
     /// Where the first of those lines not drawn yet is, once a leaf that
     /// lies over them is laid on the page.
     next_rule: Option<Abs>,
+    /// Where it is taken to be while no leaf laid on the page says: a step
+    /// below the top of the page.
+    rough_rule: Option<Abs>,
     /// Its first and last baselines, from the top of the body.
     baselines: Option<(Abs, Abs)>,
 }
@@ -183,6 +186,7 @@ impl Assembler {
             items: Vec::new(),
             rules: Vec::new(),
             next_rule: None,
+            rough_rule: None,
             baselines: None,
         });
     }
@@ -224,7 +228,7 @@ impl Assembler {
             // Without a leaf on the page, such as in a cell that finished on
             // an earlier one, a block that started before it has none.
             let first = (!open.continued).then(|| top + block.inset().top + grid.step);
-            let mut next = open.next_rule.or(first);
+            let mut next = open.next_rule.or(open.rough_rule).or(first);
             while let Some(line) = next
                 && (line - y).to_pt() <= 1e-6
                 && open.rules.len() < MAX_RULE_LINES
@@ -356,10 +360,18 @@ impl Assembler {
             let Some(grid) = open.block.lines() else {
                 continue;
             };
-            let top = top.take().unwrap_or(open.top);
-            if open.continued && open.next_rule.is_none() {
-                let above = (open.top - top).to_pt() / grid.step.to_pt();
-                open.next_rule = Some(top + grid.step * ((above + 1e-6).floor().max(0.0) + 1.0));
+            let known = top.take();
+            if !open.continued {
+                continue;
+            }
+            match known {
+                Some(top) if open.next_rule.is_none() => {
+                    let above = (open.top - top).to_pt() / grid.step.to_pt();
+                    let lines = (above + 1e-6).floor().max(0.0) + 1.0;
+                    open.next_rule = Some(top + grid.step * lines);
+                }
+                Some(_) => {}
+                None => open.rough_rule = Some(open.top + grid.step),
             }
         }
     }
@@ -931,6 +943,7 @@ pub(super) fn draw_band(
                             .lines()
                             .filter(|_| !finished)
                             .map(|grid| top + start.wait + grid.step),
+                        rough_rule: None,
                         baselines: None,
                     }],
                     items: Vec::new(),
