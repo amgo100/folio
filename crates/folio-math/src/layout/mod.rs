@@ -80,7 +80,7 @@ pub enum MathSize {
     ScriptScript,
     /// Scripts.
     Script,
-    /// Inline formulas.
+    /// Inline formulas, unless they are set in display style.
     Text,
     /// Display formulas.
     Display,
@@ -102,6 +102,9 @@ pub struct MathOptions {
     /// How numbers are written, those of quantities and those written in
     /// the formula alike: their decimal marker and digit groups.
     pub number: NumberFormat,
+    /// Whether an inline formula is set in display style, its fractions
+    /// and large operators as tall as a display's (D-1333-1).
+    pub display_style: bool,
 }
 
 /// How a vector is set (SPEC §8.1, the `math-style` of a `math` element's
@@ -238,12 +241,18 @@ pub fn layout_inline(
     source: &dyn Fn(Span) -> SourceRef,
 ) -> InlineMath {
     let mut ctx = Ctx::new(options);
-    let style = Style::new(MathSize::Text);
+    // Both sizes space and break a row alike, so `inline_chunks` need not
+    // know which it is.
+    let style = Style::new(if options.display_style {
+        MathSize::Display
+    } else {
+        MathSize::Text
+    });
     let chunks: Vec<(Frame, Option<(i32, f64)>)> = match inline_row(formula) {
         Some(row) => {
             let (flat, whole) = inline_nodes(row);
             let nodes = format_numbers(&flat, &ctx.number);
-            let prepared = prepare(&nodes, MathSize::Text, false);
+            let prepared = prepare(&nodes, style.size, false);
             let breaks = breaks(&prepared, &whole);
             let laid = ctx.layout_prepared(&nodes, &prepared, style);
             let mut chunks = Vec::new();

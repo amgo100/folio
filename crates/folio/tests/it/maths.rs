@@ -313,6 +313,73 @@ fn every_formula_is_a_pdf_formula_with_a_reading_of_its_tree_as_alt_text() {
     }
 }
 
+/// The size of the first formula and what its build says of its style.
+fn first_formula(style: &str, text: &str, target: Target) -> (f64, Vec<String>) {
+    let world = world(style, text);
+    let checked = folio::check(&world, target, None).unwrap();
+    let messages = checked.diagnostics.iter().map(|d| d.message.to_string());
+    let messages = messages.filter(|m| m.contains("text style")).collect();
+    let laid = folio::lines(&world, target, None).unwrap().unwrap();
+    let height = match &laid.maths.formulas[0] {
+        Some(folio::layout::LaidMath::Inline(math)) => math
+            .chunks
+            .iter()
+            .map(|c| (c.ascent + c.descent).to_pt())
+            .fold(0.0, f64::max),
+        other => panic!("an inline formula, not {other:?}"),
+    };
+    (height, messages)
+}
+
+#[test]
+fn math_display_and_displaystyle_set_inline_formulas_in_display_style() {
+    let height = |style: &str, text: &str| first_formula(style, text, Target::Pdf).0;
+    let half = "A half $1/2$ here.\n";
+    let small = height("", half);
+    let large = height("math { math-display: display; }\n", half);
+    assert!(large > small * 1.2, "{large} against {small}");
+    // By inheritance, for one span, and by LaTeX whatever the property is.
+    assert_eq!(height("doc { math-display: display; }\n", half), large);
+    assert_eq!(
+        height(
+            "",
+            "A half #styled(math-display: \"display\")[$1/2$] here.\n"
+        ),
+        large
+    );
+    let tex = r"A half $:tex \displaystyle\frac12$ here.";
+    assert_eq!(height("", tex), large);
+    assert_eq!(height("math { math-display: inline; }\n", tex), large);
+    assert_eq!(height("", r"A half $:tex \frac12$ here."), small);
+    // The line is as tall as the formula.
+    let line = |style: &str| {
+        let line = &lines(&world(style, half)).paragraphs[0].lines[0];
+        (line.ascent + line.descent).to_pt()
+    };
+    assert!(line("math { math-display: display; }\n") >= large);
+    assert!(line("") < large);
+}
+
+#[test]
+fn office_builds_keep_inline_formulas_in_text_style_and_say_so_once() {
+    let display = "math { math-display: display; }\n";
+    let halves = "A half $1/2$ and a third $1/3$ here.\n";
+    for target in [Target::Docx, Target::Pptx] {
+        let (small, none) = first_formula("", halves, target);
+        assert!(none.is_empty(), "{none:?}");
+        let (kept, told) = first_formula(display, halves, target);
+        assert_eq!(kept, small);
+        assert_eq!(told.len(), 1, "{told:?}");
+        // Nothing to say of a formula that looks the same in both.
+        let (_, none) = first_formula(display, "So $x + 1$ here.\n", target);
+        assert!(none.is_empty(), "{none:?}");
+    }
+    assert!(
+        first_formula(display, halves, Target::Pdf).1.is_empty(),
+        "PDF sets them"
+    );
+}
+
 #[test]
 fn math_font_chooses_the_family_and_warns_of_what_it_cannot_use() {
     let width = |style: &str| {
