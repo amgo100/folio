@@ -18,6 +18,7 @@ mod manifest;
 mod package;
 mod package_backdrops;
 mod package_computed;
+mod package_dynamic;
 mod package_editor;
 mod package_furniture;
 mod package_mappings;
@@ -42,6 +43,7 @@ pub use self::package::{
 };
 pub use self::package_backdrops::PackageBackdrop;
 pub use self::package_computed::PackageComputed;
+pub use self::package_dynamic::PackageDynamic;
 pub use self::package_editor::PackageInsert;
 pub use self::package_furniture::PackageFurniture;
 pub use self::package_mappings::PackageMapping;

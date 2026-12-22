@@ -1,0 +1,18 @@
+// A score that a click adds a point to.
+#element score(target: int = 5) { kind: block }
+
+#let score-init(it) = (state: "counting", points: 0)
+
+#let score-on(it, now, event) = if event.kind == "click" {
+  let points = now.points + 1
+  (state: if points >= it.target { "won" } else { "counting" }, points: points)
+} else {
+  now
+}
+
+#let score-draw(it, now) = {
+  shape(circle((0, 0), 18))
+  label((0, 0))[#now.points]
+}
+
+#let score-alt(it, now) = "A score, out of " + str(it.target)

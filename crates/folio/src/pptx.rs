@@ -4454,7 +4454,7 @@ impl Look {
 
     /// The look of a box in `style`, as [`Look::of`].
     fn styled(props: &Properties, style: &ComputedStyle, span: Span, under: Rgb) -> Self {
-        let boxed = folio_core::layout::BlockBox::of(style, props, span, Abs::zero(), Abs::zero());
+        let boxed = folio_core::layout::BlockBox::for_office(style, props, span);
         let solid = |paint: &folio_component::Paint| Self::solid(paint, under);
         let outline = |side: &Option<folio_component::Stroke>| Self::outline(side, under);
         let b = &boxed.border;
@@ -6822,13 +6822,8 @@ impl<'a> Cx<'a> {
             // the box is drawn from the step that shows it.
             let hidden =
                 shown == Shown::Hidden || paused_from.is_some_and(|at| inline.range.start >= at);
-            let laid = folio_core::layout::BlockBox::of(
-                &inline.style,
-                self.props,
-                inline.span,
-                Abs::zero(),
-                Abs::zero(),
-            );
+            let laid =
+                folio_core::layout::BlockBox::for_office(&inline.style, self.props, inline.span);
             let border = [
                 &laid.border.top,
                 &laid.border.left,

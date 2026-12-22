@@ -1,0 +1,10 @@
+version = 1
+
+[[component]]
+name = "@school/quiz"
+version = "1.0.0"
+hash = "sha256:021cc86aeba8bf1c95d4eed8f4af2cf9b1842693ebf51f71a697875cd6eeaf1f"
+
+[bindings.elements]
+"score" = "@school/quiz"
+"score-drawing" = "@school/quiz"

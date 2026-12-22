@@ -44,7 +44,7 @@ const digests = (name) => Object.fromEntries(
 
 // Each project's files by kind, as paths under /project/<name>/, and the
 // digests its builds must have.
-const projects = ['lesson', 'figures'].map((name) => {
+const projects = ['lesson', 'figures', 'timers'].map((name) => {
   const dir = path.join(corpus, name);
   const sources = [], files = [], fonts = [];
   (function walk(d) {
@@ -139,6 +139,23 @@ try {
  if (found.length !== 1 || found[0].word !== 'recieved' || found[0].start !== 10) fail('spelling found ' + JSON.stringify(found));
  if (spelt.suggest('en-GB', 'recieved')[0] !== 'received') fail('no suggestion for recieved');
  spelt.free();
+ // An element of a package (D-1641-1): a click on the score of the
+ // example package, counted and drawn by the package on the page's thread.
+ const quiz = ${JSON.stringify(projects.find((p) => p.name === 'timers'))};
+ const read = async (f) => fetch('/project/timers/' + f);
+ const timers = new wasm.Project(await (await read('folio.toml')).text(), await (await read('folio.lock')).text());
+ for (const f of quiz.sources) timers.setSource(f, await (await read(f)).text());
+ for (const f of quiz.files) timers.setFile(f, await bytes(await read(f)));
+ const live = timers.deck('slides');
+ live.goTo(2, 1);
+ const score = () => live.views().elements.find((e) => 'points' in e.values);
+ const [x, y, w, h] = score().rect;
+ for (let i = 0; i < 3; i++) await time('a click a package answers', () => live.pointer('click', x + w / 2, y + h / 2));
+ lines.push('score: ' + JSON.stringify(score().values) + ' ' + score().states);
+ if (score().values.points !== 3 || score().states[0] !== 'won') fail('the score did not count');
+ if (!live.painted()) fail('the score was not painted');
+ live.free();
+ timers.free();
 } catch (e) { fail('error: ' + (e?.stack ?? e)); }
 window.result = { lines, failures };
 </script>`;

@@ -120,12 +120,13 @@ pub use self::master::{
     PageMaster, Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
-pub(crate) use self::math::redraw;
+pub(crate) use self::math::{ChangedLabel, redraw};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     clip_below, drawing_items, resolve_backdrop, resolved,
 };
+pub(crate) use self::page::redecorated;
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache,
     PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,

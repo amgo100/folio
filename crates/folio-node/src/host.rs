@@ -511,6 +511,10 @@ pub struct ElementView {
     /// Its published values, by name, as JSON values: numbers, booleans,
     /// strings, and durations in seconds.
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// Why its package could not answer the last event, for the presenter:
+    /// the element is as it was before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// The views of the slide shown ([`Deck::views`]).
@@ -1003,6 +1007,9 @@ impl Deck {
                         .map(|v| v.states.iter().map(ToString::to_string).collect())
                         .unwrap_or_default(),
                     values: view.as_ref().map(values).unwrap_or_default(),
+                    problem: view
+                        .as_ref()
+                        .and_then(|v| v.problem.as_ref().map(ToString::to_string)),
                 }
             })
             .collect();

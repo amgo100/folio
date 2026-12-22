@@ -275,13 +275,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         // its own look in its content.
         let look = match child {
             TextFlow::Block(cell) if matches!(cell.table, Some(TableRole::Cell(_))) => {
-                CellLook::of(&BlockBox::of(
-                    &cell.style,
-                    props,
-                    cell.span,
-                    Abs::zero(),
-                    Abs::zero(),
-                ))
+                CellLook::of(&BlockBox::for_office(&cell.style, props, cell.span))
             }
             _ => CellLook::default(),
         };
@@ -309,7 +303,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         })
         .map(|(l, _)| l.clone())
         .unwrap_or_default();
-    let grid_box = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let grid_box = BlockBox::for_office(&block.style, props, block.span);
     let grid_look = CellLook::of(&grid_box);
     // With `grid-snap: rows` on a page with a baseline grid, each row is
     // whole grid lines tall in Folio's layout (SPEC §7.3, §7.4): in Word,
@@ -636,7 +630,7 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
         .unwrap_or(1);
     let columns = given.max(asked).clamp(1, MAX_TRACKS);
     let (places, rows) = folio_core::layout::place(&specs, columns);
-    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, props, block.span);
     let inside = (cx.width - boxed.padding.left - boxed.padding.right).max(Abs::pt(1.0));
     let each = inside / columns as f64;
     let header_rows = match &block.table {
@@ -1022,7 +1016,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         items: vec![Item::Table(index)],
     });
     let props = cx.props;
-    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, props, block.span);
     let mut frame = CellLook::of(&boxed);
     // A backdrop of rectangles along the box's edges is the table's
     // borders ([`super::backdrop::edges`]), the padding the cell's margins
@@ -1059,28 +1053,16 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         frame.fill = None;
     }
     let mut head = match header {
-        Some(header) => CellLook::of(&BlockBox::of(
-            &header.style,
-            props,
-            header.span,
-            Abs::zero(),
-            Abs::zero(),
-        )),
+        Some(header) => CellLook::of(&BlockBox::for_office(&header.style, props, header.span)),
         None => CellLook::default(),
     };
     // A rounded header's background and border are shapes behind it too,
     // its border's width a margin of its cell.
     if behind
         && let Some(header) = header
-        && super::rounded::rounds(&BlockBox::of(
-            &header.style,
-            props,
-            header.span,
-            Abs::zero(),
-            Abs::zero(),
-        ))
+        && super::rounded::rounds(&BlockBox::for_office(&header.style, props, header.span))
     {
-        let header = BlockBox::of(&header.style, props, header.span, Abs::zero(), Abs::zero());
+        let header = BlockBox::for_office(&header.style, props, header.span);
         let thick = |side: &Option<Stroke>| side.as_ref().map_or(0, |s| twips(s.thickness));
         head.margins.top += thick(&header.border.top);
         head.margins.left += thick(&header.border.left);

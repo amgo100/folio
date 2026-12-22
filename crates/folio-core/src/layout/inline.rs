@@ -21,7 +21,7 @@ use folio_component::{Abs, FragmentItem, Paint, Path, Point, Shape, Stroke, Valu
 use folio_syntax::Span;
 use folio_text::Shaped;
 
-use super::master::{BlockBox, Radius, Sides};
+use super::master::{BlockBox, Radius, Sides, unseen};
 use super::paragraph::BoxMetrics;
 use crate::span_map::source_ref;
 use crate::style::{ComputedStyle, Properties};
@@ -237,6 +237,9 @@ pub(super) fn draw(
             ));
         }
         let mut line = |stroke: &Stroke, from: Point, to: Point| {
+            if unseen(stroke) {
+                return;
+            }
             let mut path = Path::new();
             path.move_to(from);
             path.line_to(to);
@@ -309,7 +312,7 @@ pub(super) fn rounded(
             FragmentItem::shape(Shape::filled(path, paint.clone()), source),
         ));
     }
-    let has = |s: &Option<Stroke>, closed: bool| s.clone().filter(|_| closed);
+    let has = |s: &Option<Stroke>, closed: bool| s.clone().filter(|s| closed && !unseen(s));
     let strokes = [
         has(&b.border.top, true),
         has(&b.border.right, part.right),

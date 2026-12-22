@@ -145,12 +145,18 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
     tab.on("pageerror", (e) => problems.push(String(e)));
     tab.on("console", (m) => m.type() === "error" && problems.push(m.text()));
     await tab.goto(`http://127.0.0.1:${server.address().port}/`);
-    // Both windows paint and report it; a page that failed says why.
+    // Both windows paint, each in a frame of its own, and a paint is
+    // reported; a page that failed says why.
     try {
-      await tab.waitForFunction(() => window.test && window.test.log.some((e) => "frame" in e), null, { timeout: 10000 });
+      await tab.waitForFunction(() => window.test && window.test.log.some((e) => "frame" in e) && ["a", "b"].every((id) => {
+        const canvas = document.getElementById(id).shadowRoot?.querySelector("folio-page")?.shadowRoot?.querySelector("canvas");
+        if (!canvas?.width || !canvas.height) return false;
+        const [, , , alpha] = canvas.getContext("2d").getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data;
+        return alpha > 0;
+      }), null, { timeout: 10000 });
     } catch (error) {
       const log = await tab.evaluate(() => window.test?.log ?? null).catch(() => null);
-      throw new Error(`no paint reached the core: ${error.message}; page problems ${JSON.stringify(problems)}; log ${JSON.stringify(log)}`);
+      throw new Error(`a window did not paint, or no paint reached the core: ${error.message}; page problems ${JSON.stringify(problems)}; log ${JSON.stringify(log)}`);
     }
     // Both draw the step: red on the left half, white on the right.
     const pixels = await tab.evaluate(() => ["a", "b"].map((id) => {
