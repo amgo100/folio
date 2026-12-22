@@ -790,6 +790,10 @@ impl LayoutCx for Cx<'_> {
         width: Abs,
         by: Abs,
     ) -> EcoVec<FlowStretch> {
+        // Word and PowerPoint balance their columns themselves.
+        if self.leaf.measured {
+            return EcoVec::new();
+        }
         let flow = &self.leaf.flow;
         let len = flow.items.len();
         let start = from.map_or(State::START, |p| decode(p, len));

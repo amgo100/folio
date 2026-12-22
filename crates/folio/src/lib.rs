@@ -65,6 +65,7 @@ pub mod margin_note;
 pub mod mirror;
 mod office_backdrops;
 mod office_shapes;
+mod one_column;
 pub mod outline;
 pub mod outputs;
 mod pipeline;

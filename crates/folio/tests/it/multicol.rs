@@ -1647,32 +1647,6 @@ fn level_columns_strand_no_word() {
     assert_eq!((left.len(), right.len()), (3, 2));
 }
 
-/// Word and PowerPoint keep a short set's columns, and what layout measures
-/// for them stands in those columns: `column-min-lines` changes nothing
-/// there (SPEC §13.2).
-#[test]
-fn office_files_keep_a_short_sets_columns() {
-    let body = format!(
-        "{}\n\n#set(class: \"box\")[Boxed.]\n\n{}",
-        prose(1, 20),
-        prose(2, 20)
-    );
-    let build = |target, rules: &str| {
-        let sheet = short_sheet(&format!(
-            ".box {{ width: 40%; border: 1pt solid #000000; }}\n{rules}"
-        ));
-        let world = world_with(&set_of("bal", &body), &sheet);
-        // The PDF first, whose layout the world keeps.
-        pages(&world);
-        let compiled = folio::compile(&world, target, None).unwrap();
-        compiled.output.expect("a file").to_vec()
-    };
-    let short = ".bal { column-min-lines: 12; }\n";
-    for target in [Target::Docx, Target::Pptx] {
-        assert!(build(target, "") == build(target, short), "{target:?}");
-    }
-}
-
 /// A short set stays one column where a page breaks it, every segment of a
 /// set decides with the others, and a set that asks for a column break
 /// keeps its columns (SPEC §13.2, D-1344-1).
@@ -1716,17 +1690,40 @@ fn a_short_set_is_one_column_as_a_whole() {
             prose(1, 40),
             prose(2, words)
         );
-        let lay =
-            |class: &str| page_runs(&pages(&world_with(&set_of(class, &body), &sheet)).pages[0]);
-        let expected = if columns { "bal" } else { "one" };
+        let lay = |class: &str| {
+            let laid = pages(&world_with(&set_of(class, &body), &sheet));
+            let mut runs = page_runs(&laid.pages[0]);
+            // A set ends without the leading below its last line.
+            runs.retain(|(_, text)| text != "After it.");
+            runs
+        };
+        // One column has no columns for a block to span.
+        let expected = if columns { "bal" } else { "plain" };
         assert_eq!(lay("bal short"), lay(expected), "{words} words");
     }
+    // However long a block across the columns is.
+    let body = format!(
+        "First.\n\nSecond.\n\n#set(class: \"across\")[\n{}]",
+        format!("{}\n\n", prose(3, 300)).repeat(30)
+    );
+    let laid = pages(&world_with(&set_of("bal short", &body), &sheet));
+    assert!(laid.pages.len() > 5, "{}", laid.pages.len());
+    assert!(x_of(&laid.pages[0], "Second.").unwrap() < half);
     // A column break asks for columns.
     let body = "First.\n\n#set(class: \"next\")[Second.]";
     let world = world_with(&set_of("bal short", body), &sheet);
     let page = &pages(&world).pages[0];
     assert!(x_of(page, "First.").unwrap() < half);
     assert!(x_of(page, "Second.").unwrap() > half);
+    // And so does one before a block that spans them, which does not move
+    // it to the next page.
+    let body = "First.\n\n#set(class: \"across next\")[Across.]\n\nSecond.";
+    let lay = |class: &str| pages(&world_with(&set_of(class, body), &sheet));
+    assert_eq!(lay("bal short").pages.len(), 1);
+    assert_eq!(
+        page_runs(&lay("bal short").pages[0]),
+        page_runs(&lay("bal").pages[0])
+    );
 }
 
 /// `words` words in no pattern, the same for each seed: prose whose lines

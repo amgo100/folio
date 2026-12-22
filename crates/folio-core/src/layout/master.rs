@@ -708,6 +708,22 @@ impl BlockBox {
         }
     }
 
+    /// Whether the box is seen where it holds nothing: by a background, a
+    /// border, a `min-height` or ruled lines. The leading above its first
+    /// line then stands inside it, also at the top of a container.
+    pub fn shows(&self) -> bool {
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &self.border;
+        self.background.is_some()
+            || [top, right, bottom, left].iter().any(|s| s.is_some())
+            || self.min_height > Abs::zero()
+            || self.rules.is_some()
+    }
+
     /// The box of a block of a style as the Office writers read it, wherever
     /// it stands and however wide it is: a border that draws no line
     /// (`border-color: none`) is none, its room padding.

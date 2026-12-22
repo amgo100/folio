@@ -58,6 +58,12 @@ pub struct Fragment {
     /// writers that tag output by meaning mark it as an artifact, not
     /// content, so its structure holds the content once (§11.1).
     pub artifact: bool,
+    /// Whether a layout container set its flow as one column though its
+    /// element asks for several (`OfficeColumns::count`): the writers of
+    /// Word and PowerPoint files, which set columns themselves, then set
+    /// that element's content as one column too (SPEC §13.2, D-1344-3). It
+    /// changes nothing of what the box shows.
+    pub one_column: bool,
 }
 
 impl Fragment {
@@ -74,7 +80,15 @@ impl Fragment {
             keep_with_next: false,
             break_penalty_after: 0,
             artifact: false,
+            one_column: false,
         }
+    }
+
+    /// The same fragment as a set its container laid out as one column
+    /// though its element asks for several ([`Fragment::one_column`]).
+    pub fn with_one_column(mut self) -> Self {
+        self.one_column = true;
+        self
     }
 
     /// The same fragment as the box of an element instance. A component

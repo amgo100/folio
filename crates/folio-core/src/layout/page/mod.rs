@@ -391,7 +391,8 @@ fn same(a: &Fragment, b: &Fragment) -> bool {
         && a.last_baseline == b.last_baseline
         && a.keep_with_next == b.keep_with_next
         && a.break_penalty_after == b.break_penalty_after
-        && a.artifact == b.artifact;
+        && a.artifact == b.artifact
+        && a.one_column == b.one_column;
     if !fields || a.items.len() != b.items.len() {
         return false;
     }

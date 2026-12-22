@@ -1863,6 +1863,118 @@ fn a_slide_body_in_one_column_set_takes_powerpoints_columns() {
 }
 
 #[test]
+fn a_short_column_set_on_a_slide_is_one_column() {
+    // As in the PDF: a set that `column-min-lines` makes one column takes no
+    // `numCol`, whatever it holds of the slide, and a longer one does (SPEC
+    // §13.2, D-1344-3).
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let long = "Another paragraph of the set, which goes on. ".repeat(12);
+    let styles = |rules: &str| {
+        format!("{MASTER}\n.two {{ column-gap: 10mm; {rules} }}\n.across {{ column-span: all; }}")
+    };
+    let short = format!(
+        "{element}== Whole\n\n#notes(class: \"two\")[\nOne paragraph.\n\n\
+         #notes(class: \"across\")[Across.]\n\nAnother.\n]\n\n\
+         == Part\n\nAn introduction.\n\n#notes(class: \"two\")[\nOne.\n\nTwo.\n]\n\n\
+         A word after it.\n"
+    );
+    let two = styles("columns: 2; column-min-lines: 4;");
+    let (parts, messages) = compile(&world(&two, &short));
+    assert!(messages.is_empty(), "{messages:?}");
+    let (plain, _) = compile(&world(&styles(""), &short));
+    for ((name, set), (_, plain)) in parts.iter().zip(&plain) {
+        assert_eq!(set, plain, "{name}");
+    }
+    let long = format!("{short}\n== Long\n\n#notes(class: \"two\")[\nOne.\n\n{long}\n]\n");
+    let (parts, _) = compile(&world(&two, &long));
+    let has = |slide| part(&parts, slide).contains("numCol=\"2\"");
+    assert!(!has("ppt/slides/slide1.xml") && !has("ppt/slides/slide2.xml"));
+    assert!(has("ppt/slides/slide3.xml"));
+}
+
+#[test]
+fn a_tall_block_that_starts_a_short_column_set_keeps_its_leading() {
+    // Its leading stands inside its box, as outside a set (D-1344-3).
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n\
+                   #element line() {\n  kind: block\n  body: inline\n}\n\n";
+    let body = format!(
+        "{element}== Part\n\nAn introduction.\n\n#notes(class: \"two\")[\n\
+         #line(class: \"tall\")[One.]\n\nTwo.\n]\n"
+    );
+    let slide = |rules: &str| {
+        let sheet = format!(
+            "{MASTER}\ndoc {{ leading: 10pt; }}\n.two {{ column-gap: 10mm; {rules} }}\n\
+             .tall {{ min-height: 30pt; }}"
+        );
+        part(&compile(&world(&sheet, &body)).0, "ppt/slides/slide1.xml").to_owned()
+    };
+    let short = slide("columns: 2; column-min-lines: 5;");
+    assert_eq!(short, slide(""));
+}
+
+/// How wide the text in columns of each slide is that has a place of its
+/// own.
+fn widths_in_columns(parts: &[(String, String)]) -> Vec<i64> {
+    let slides = parts
+        .iter()
+        .filter(|(name, _)| name.starts_with("ppt/slides/slide"));
+    slides
+        .flat_map(|(name, _)| part(parts, name).split("<p:sp>").skip(1))
+        .filter(|shape| shape.contains("numCol=") && shape.contains("<a:off "))
+        .map(|shape| attr(shape, "<a:ext ", "cx"))
+        .collect()
+}
+
+#[test]
+fn a_step_with_a_short_column_set_keeps_the_text_as_wide_as_the_set() {
+    // The slide has the set in columns, and its second step, which leaves
+    // the long paragraph out, in one (D-1344-3), though what is left is
+    // narrower than the set.
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let long = "Another paragraph of the set, which goes on. ".repeat(12);
+    let body = format!(
+        "{element}== Steps\n\n#notes(class: \"two\")[\n#notes(class: \"fill\")[One.]\n\n\
+         #only(\"1\")[{long}]\n]\n\n\
+         #draw(unit: 1cm, alt: \"An arrow.\")[\n  #arrow((0, 0), (2, 0))\n  \
+         #only(\"2-\")[#arrow((0, 0), (0, 2))]\n]\n"
+    );
+    for fill in ["", "width: 40%;"] {
+        let sheet = format!(
+            "{MASTER}\n.two {{ columns: 2; column-gap: 10mm; column-min-lines: 4; }}\n\
+             .fill {{ background: #eeeeff; {fill} }}\ndraw {{ export-as: native; }}"
+        );
+        let widths = widths_in_columns(&compile(&world(&sheet, &body)).0);
+        assert_eq!(widths.len(), 2, "{widths:?}");
+        // Less than a hundredth of a point apart.
+        assert!((widths[0] - widths[1]).abs() < 127, "{fill} {widths:?}");
+    }
+}
+
+#[test]
+fn columns_in_a_short_column_set_are_as_wide_as_the_set() {
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let long = "Another paragraph of the set, which goes on. ".repeat(12);
+    let body = format!(
+        "{element}== Nested\n\n#notes(class: \"outer\")[\n#notes(class: \"inner\")[\n\
+         #notes(class: \"fill\")[{long}]\n]\n]\n"
+    );
+    let widths = |outer: &str, inner: &str| {
+        let sheet = format!(
+            "{MASTER}\n.outer {{ {outer} }}\n.inner {{ columns: 3; column-gap: 10mm; {inner} }}\n\
+             .fill {{ background: #eeeeff; }}"
+        );
+        widths_in_columns(&compile(&world(&sheet, &body)).0)
+    };
+    let nested = widths("columns: 2; column-min-lines: 100;", "");
+    assert_eq!(nested.len(), 1);
+    assert_eq!(nested, widths("", ""));
+    // And so is a set in columns that holds only a short one.
+    let long = widths("columns: 2; column-gap: 10mm;", "column-min-lines: 100;");
+    assert_eq!(long.len(), 1);
+    assert!((long[0] - nested[0]).abs() < 127, "{long:?} {nested:?}");
+}
+
+#[test]
 fn a_reference_to_a_written_section_shows_its_heading_s_number() {
     // #1251: a label on a written section names its heading.
     let world = world(
