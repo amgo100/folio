@@ -43,7 +43,8 @@ use quick_xml::events::{BytesStart, Event};
 use super::numbering::Numbering;
 use super::sections::{PageSetup, Section};
 use super::styles::{
-    Align, BuiltinStyle, FontRef, LineHeight, ParagraphFormat, ParagraphStyle, RunFormat, StyleKind,
+    Align, BuiltinStyle, FontRef, LineHeight, ParagraphFormat, ParagraphStyle, RunFormat,
+    StyleKind, style_id,
 };
 use super::tables::TableStyle;
 use super::{Block, Docx, Inline, Paragraph};
@@ -745,8 +746,8 @@ pub(crate) struct Placed {
     /// template's, by the id of that style, which is written with the link
     /// back.
     links: HashMap<String, String>,
-    /// The look of those styles, by their own ids: the whole look of the
-    /// template's style, as the template writes it.
+    /// The look of those styles, by their own ids: what the template's
+    /// style says of text itself, as the template writes it.
     looks: HashMap<String, Vec<RunProperty>>,
     /// The table styles it defines.
     table_styles: Vec<TableStyle>,
@@ -972,18 +973,19 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
                 name,
                 ..style.clone()
             };
-            // The two of a linked pair have one look: the template's, whole,
-            // so that the document's own base adds nothing to it.
+            // The two of a linked pair have one look: the template's, so
+            // that the document's own base adds nothing to it.
+            // `follow_chains` bases it as the template's style is based.
             if style.kind == StyleKind::Character
-                && let Some((run, look)) = style
+                && let Some(linked) = style
                     .link
                     .as_ref()
                     .and_then(|link| placed.ids.get(link))
-                    .and_then(|id| own_look(sheet, id))
+                    .and_then(|id| sheet.by_id(id))
             {
-                style.run = run;
+                style.run = linked.run.clone();
                 style.based_on = None;
-                placed.looks.insert(style.id.clone(), look);
+                placed.looks.insert(style.id.clone(), own_look(linked));
             }
             defined.push(style);
         }
@@ -1048,6 +1050,12 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             }
         }
     }
+    follow_chains(sheet, &mut placed, &mut defined, |name| {
+        (
+            fresh(&mut ids, &style_id(name), ""),
+            fresh(&mut names, name, " "),
+        )
+    });
     placed.normal = normal.clone();
     placed.normal_default = sheet.default_of(DotxStyleKind::Paragraph).is_none()
         && defined.iter().any(|s| s.id == normal);
@@ -1329,10 +1337,101 @@ fn resolve_template(sheet: &DotxStyles, id: &str) -> (RunFormat, ParagraphFormat
     )
 }
 
-/// What a paragraph style of the template's and those it is based on, up
-/// to the default one, say of text, as Folio models it and as the template
+/// The most character styles added for a chain of a template's styles,
+/// which is untrusted.
+const MAX_CHAIN: usize = 64;
+
+/// Bases each character style in `defined` that is linked to a paragraph
+/// style of the template's on the character style linked to the one that
+/// paragraph style is based on, below the default one: the template's own,
+/// else one of `defined`, else one added to it under the id and name that
+/// `take` makes of a name. Restyling any paragraph style of the chain in
+/// Word then restyles what follows it (D-1738-1).
+///
+/// What the template's own character style lacks of its paragraph style's
+/// look, as in a file Word did not write, the one based on it says itself,
+/// and so does the last of [`MAX_CHAIN`] styles of all those further up.
+fn follow_chains(
+    sheet: &DotxStyles,
+    placed: &mut Placed,
+    defined: &mut Vec<ParagraphStyle>,
+    mut take: impl FnMut(&str) -> (String, String),
+) {
+    let mut done: BTreeSet<&str> = BTreeSet::new();
+    for at in 0..defined.len() {
+        if defined[at].kind != StyleKind::Character {
+            continue;
+        }
+        let link = defined[at].link.as_deref();
+        let Some(mut paragraph) = link.and_then(|id| sheet.by_id(id)) else {
+            continue;
+        };
+        let mut at = at;
+        let mut seen = BTreeSet::from([paragraph.id.as_str()]);
+        while done.insert(&paragraph.id) {
+            let base = paragraph.based_on.as_deref().and_then(|b| sheet.by_id(b));
+            let Some(base) = base.filter(|b| !b.default && seen.insert(&b.id)) else {
+                break;
+            };
+            let own = base.link.as_deref().and_then(|id| sheet.by_id(id));
+            let own = own.filter(|s| s.kind == DotxStyleKind::Character);
+            if own.is_some() || seen.len() > MAX_CHAIN {
+                let style = &mut defined[at];
+                let (run, look) = whole_look(sheet, &base.id).unwrap_or_default();
+                let (has_run, has) = own
+                    .and_then(|own| whole_look(sheet, &own.id))
+                    .unwrap_or_default();
+                style.run = style.run.or(&run.beyond(&has_run));
+                let says = placed.looks.entry(style.id.clone()).or_default();
+                add_look(says, look.iter().filter(|p| !has.contains(p)));
+                if let Some(own) = own {
+                    style.based_on = Some(own.id.clone());
+                }
+                break;
+            }
+            let written = placed.links.get(&base.id);
+            let next = match written.and_then(|id| defined.iter().position(|s| s.id == *id)) {
+                Some(next) => next,
+                None => {
+                    let (id, name) = take(&format!("{} Char", shown_name(&base.name)));
+                    let mut style = ParagraphStyle::character(&id, &name);
+                    style.link = Some(base.id.clone());
+                    style.run = base.run.clone();
+                    // As the one it follows, until its own base is found.
+                    style.based_on.clone_from(&defined[at].based_on);
+                    placed.looks.insert(id.clone(), own_look(base));
+                    placed.links.insert(base.id.clone(), id);
+                    defined.push(style);
+                    defined.len() - 1
+                }
+            };
+            defined[at].based_on = Some(defined[next].id.clone());
+            at = next;
+            paragraph = base;
+        }
+    }
+}
+
+/// A style's name as Word shows it: `Heading 1` for `heading 1`.
+fn shown_name(name: &str) -> String {
+    (1..=9)
+        .map(BuiltinStyle::Heading)
+        .find(|s| s.name().eq_ignore_ascii_case(name))
+        .map_or_else(|| name.to_owned(), BuiltinStyle::display_name)
+}
+
+/// What a style of the template's says of text itself, in the order the
+/// schema wants.
+fn own_look(style: &DotxStyle) -> Vec<RunProperty> {
+    let mut look = style.look.clone();
+    look.sort_by_key(|p| RUN_PROPERTIES.iter().position(|n| *n == p.name));
+    look
+}
+
+/// What a style of the template's and those it is based on, up to
+/// the default one, say of text, as Folio models it and as the template
 /// writes it; `None` where the template has no such style.
-fn own_look(sheet: &DotxStyles, id: &str) -> Option<(RunFormat, Vec<RunProperty>)> {
+fn whole_look(sheet: &DotxStyles, id: &str) -> Option<(RunFormat, Vec<RunProperty>)> {
     let mut style = sheet.by_id(id)?;
     let mut run = style.run.clone();
     let mut look = style.look.clone();
@@ -1342,16 +1441,22 @@ fn own_look(sheet: &DotxStyles, id: &str) -> Option<(RunFormat, Vec<RunProperty>
         && seen.insert(&base.id)
     {
         run = run.or(&base.run);
-        for property in &base.look {
-            match look.iter_mut().find(|p| p.name == property.name) {
-                Some(own) => own.merge(property),
-                None => look.push(property.clone()),
-            }
-        }
+        add_look(&mut look, &base.look);
         style = base;
     }
-    look.sort_by_key(|p| RUN_PROPERTIES.iter().position(|n| *n == p.name));
     Some((run, look))
+}
+
+/// Adds to `look` what a base style says beside it, in the order the
+/// schema wants.
+fn add_look<'a>(look: &mut Vec<RunProperty>, base: impl IntoIterator<Item = &'a RunProperty>) {
+    for property in base {
+        match look.iter_mut().find(|p| p.name == property.name) {
+            Some(own) => own.merge(property),
+            None => look.push(property.clone()),
+        }
+    }
+    look.sort_by_key(|p| RUN_PROPERTIES.iter().position(|n| *n == p.name));
 }
 
 /// The theme fonts the document's styles and the template's are set in.
