@@ -235,7 +235,9 @@ impl Expand<'_> {
                     Some(self.entries(child).nodes().to_vec())
                 }
                 // The cells of its entry, which Select copies.
-                Node::Element(child) if grid && let Some(rows) = super::collected::rows(child) => {
+                Node::Element(child)
+                    if grid && let Some(rows) = super::collected::rows(self.db, child) =>
+                {
                     let rows: Content = rows.into_iter().collect();
                     let new = self.content(&rows, false).unwrap_or(rows);
                     Some(new.nodes().to_vec())

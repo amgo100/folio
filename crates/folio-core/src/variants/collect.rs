@@ -27,7 +27,7 @@ use crate::db::{Build, Db, Project};
 use crate::diag::Diagnostic;
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::{StyledChildren, derived};
-use crate::model::collected::{ENTRY, HEADER, SLOT, is_collected, is_slot, is_value, row};
+use crate::model::collected::{ENTRY, HEADER, POINT, SLOT, is_collected, is_slot, is_value, row};
 use crate::model::listed::MAX_ELEMENTS;
 use crate::resolve::{Pattern, ScopeDecl, WithinDecl, scope_decls, within_decls};
 use crate::style::{Child, NodeName, PropId, Properties, StyledNode, builtin_id, styled_children};
@@ -91,6 +91,7 @@ pub(super) fn collect(
             .collect(),
         points: HashMap::new(),
         sizes: HashMap::new(),
+        changing: HashSet::new(),
         items: HashMap::new(),
         moved: HashSet::new(),
         unprinted: Vec::new(),
@@ -131,6 +132,7 @@ pub(super) fn collect(
         spaces: &[],
         copied: Vec::new(),
         relocated: Vec::new(),
+        copies: EcoVec::new(),
     };
     for space in selection.spaces.make_mut() {
         match &mut space.measure {
@@ -154,13 +156,13 @@ pub(super) fn collect(
     place.spaces = &written;
     let printed = place.element(&shown, &node);
     selection.spaces.extend(std::mem::take(&mut place.copied));
-    let replaced: Vec<_> = place
-        .relocated
-        .drain(..)
-        .filter(|(old, _)| selection.replaced.contains(old))
-        .map(|(_, new)| new)
-        .collect();
-    selection.replaced.extend(replaced);
+    let relocated = std::mem::take(&mut place.relocated);
+    for list in [&mut selection.replaced, &mut selection.ghosts] {
+        let written: HashSet<_> = list.iter().copied().collect();
+        let copies = relocated.iter().filter(|(old, _)| written.contains(old));
+        list.extend(copies.map(|&(_, new)| new));
+    }
+    selection.copies = std::mem::take(&mut place.copies);
     let numbered = std::mem::take(&mut place.numbered);
     let Some((printed, styled)) = printed else {
         return;
@@ -225,6 +227,14 @@ fn run<'a>(elements: impl Iterator<Item = Option<&'a Element>>) -> usize {
         len = i + 1;
     }
     len
+}
+
+/// Whether the entry whose cells start with this one is of a `#collected`
+/// that the variant does not show: Select left out what stands for it.
+fn is_hidden(first: &Element, stay: &HashSet<Location>) -> bool {
+    row(first).is_some_and(|(_, index)| index == 0)
+        && !matches!(first.field(POINT), Some(Value::Content(point))
+            if elements(point).any(|point| !stay.contains(&point.location)))
 }
 
 /// How many elements an element is with those in it.
@@ -300,6 +310,8 @@ struct Gather<'a> {
     points: HashMap<EcoString, Location>,
     /// How many elements the entry of each of them holds, and its place.
     sizes: HashMap<Location, (usize, Span)>,
+    /// Those of them whose entries hold steps or live elements.
+    changing: HashSet<Location>,
     /// What each `#collected` prints, by its location, in document order.
     items: HashMap<Location, Vec<Item<'a>>>,
     /// The elements that are not shown where they are written, and whether
@@ -355,7 +367,9 @@ impl<'a> Gather<'a> {
         while let [(child, node), ..] = rest {
             if let Some((name, _)) = row(child) {
                 let run = run(rest.iter().map(|(child, _)| Some(*child)));
-                if rest[..run].iter().any(|(cell, _)| self.has_slot(cell)) {
+                if !is_hidden(child, &self.stay)
+                    && rest[..run].iter().any(|(cell, _)| self.has_slot(cell))
+                {
                     self.point(name, child, inside, &rest[..run]);
                 }
                 rest = &rest[run..];
@@ -400,6 +414,20 @@ impl<'a> Gather<'a> {
             let size = entry.iter().map(|(element, _)| size(element)).sum();
             self.points.insert(name.clone(), element.location);
             self.sizes.insert(element.location, (size, element.span));
+            let changing = entry.iter().find_map(|(element, _)| self.changing(element));
+            if let Some((what, span)) = changing {
+                self.changing.insert(element.location);
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        span,
+                        eco_format!("the body of a `collected` cannot hold {what}"),
+                    )
+                    .with_code("collect")
+                    .with_hint(
+                        "it would be copied for each entry; write it outside the collection",
+                    ),
+                );
+            }
             return;
         };
         self.diagnostics.push(
@@ -536,6 +564,23 @@ impl<'a> Gather<'a> {
     /// Whether an element holds what changes on a slide or in the live
     /// view, which cannot be collected yet. Reports it.
     fn holds_steps(&mut self, element: &Element) -> bool {
+        let Some((what, span)) = self.changing(element) else {
+            return false;
+        };
+        self.diagnostics.push(
+            Diagnostic::error(
+                span,
+                eco_format!("content that holds {what} cannot be collected"),
+            )
+            .with_code("collect")
+            .with_hint("leave this out of what `collect` moves, or show it where it is written"),
+        );
+        true
+    }
+
+    /// What an element holds that changes on a slide or in the live view,
+    /// and where.
+    fn changing(&self, element: &Element) -> Option<(&'static str, Span)> {
         let what = match element.name.namespace {
             None if matches!(element.name.name.as_str(), "slide" | "speaker") => {
                 Some("a slide or its speaker notes")
@@ -547,21 +592,11 @@ impl<'a> Gather<'a> {
             _ => steps(element),
         };
         if let Some(what) = what {
-            self.diagnostics.push(
-                Diagnostic::error(
-                    element.span,
-                    eco_format!("content that holds {what} cannot be collected"),
-                )
-                .with_code("collect")
-                .with_hint(
-                    "leave this out of what `collect` moves, or show it where it is written",
-                ),
-            );
-            return true;
+            return Some((what, element.span));
         }
-        element.fields.iter().any(|(_, value)| match value {
-            Value::Content(content) => elements(content).any(|child| self.holds_steps(child)),
-            _ => false,
+        element.fields.iter().find_map(|(_, value)| match value {
+            Value::Content(content) => elements(content).find_map(|child| self.changing(child)),
+            _ => None,
         })
     }
 
@@ -611,12 +646,16 @@ impl<'a> Gather<'a> {
     }
 
     /// Leaves out the collections whose entries hold too much, as a list
-    /// with a body is.
+    /// with a body is, and those that cannot be copied.
     fn limit(&mut self) {
         let mut left = MAX_ELEMENTS;
         let mut points: Vec<_> = self.points.iter().collect();
         points.sort_by_key(|(name, _)| *name);
         for (name, point) in points {
+            if self.changing.contains(point) {
+                self.items.remove(point);
+                continue;
+            }
             let (Some(items), Some(&(size, span))) = (self.items.get(point), self.sizes.get(point))
             else {
                 continue;
@@ -681,6 +720,8 @@ struct Place<'a> {
     copied: Vec<Space>,
     /// The elements of those bodies with their copies.
     relocated: Vec<(Location, Location)>,
+    /// Those of them that are printed, which what a space measures is not.
+    copies: EcoVec<(Location, Location)>,
 }
 
 impl Place<'_> {
@@ -865,9 +906,15 @@ impl Place<'_> {
                     node.children
                         .retain(|child| !matches!(&child.name, NodeName::Part(_)));
                 }
+                if element.fields.remove(POINT).is_some() {
+                    node.children.retain(
+                        |child| !matches!(&child.name, NodeName::Part(name) if name.as_str() == POINT),
+                    );
+                }
                 out.push((element, node));
             }
             if !self.counted {
+                self.copies.extend(copy.relocated.iter().copied());
                 copy.spaces(self.spaces, &mut self.copied);
                 self.relocated.append(&mut copy.relocated);
             }

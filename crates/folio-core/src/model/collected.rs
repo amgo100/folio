@@ -48,6 +48,11 @@ pub(crate) const SLOT: &str = "collected-slot";
 /// array. No schema declares it.
 const ROW: &str = "collected-row";
 
+/// The part of the first cell of such an entry that stands for the
+/// `#collected` itself, without its body: what stylesheets give it says
+/// whether the entries are printed. Select takes it out.
+pub(crate) const POINT: &str = "collected-point";
+
 /// Whether an element prints a collection.
 pub(crate) fn is_collected(element: &Element) -> bool {
     is_builtin_named(element, COLLECTED)
@@ -111,9 +116,33 @@ fn slots(content: &Content) -> Option<usize> {
     Some(count)
 }
 
-/// What is wrong with the body of a `#collected`, if anything.
-fn problem(body: &Content) -> Option<&'static str> {
-    match slots(body) {
+/// Where the first label in content stands.
+fn labelled(content: &Content) -> Option<Span> {
+    content.nodes().iter().find_map(|node| {
+        let Node::Element(element) = node else {
+            return None;
+        };
+        element.label.as_ref().map(|_| element.span).or_else(|| {
+            element.fields.iter().find_map(|(_, value)| match value {
+                Value::Content(content) => labelled(content),
+                Value::Math(formula) => formula.labels().next().map(|label| label.span),
+                _ => None,
+            })
+        })
+    })
+}
+
+/// What is wrong with the body of a `#collected`, if anything, and where:
+/// in all of it for `None`.
+fn problem(body: &Content) -> Option<(Option<Span>, &'static str)> {
+    if let Some(span) = labelled(body) {
+        return Some((
+            Some(span),
+            "the body of a `collected` is set for every entry, so a label in it would name more \
+             than one element",
+        ));
+    }
+    let message = match slots(body) {
         None => Some("the body of a `collected` cannot hold another collection"),
         Some(0) => Some(
             "the body of `collected` has no `#slot()`, so what is collected would not be printed",
@@ -123,12 +152,13 @@ fn problem(body: &Content) -> Option<&'static str> {
             "the body of `collected` prints its `#slot()` more than once, and content is printed \
              once",
         ),
-    }
+    }?;
+    Some((None, message))
 }
 
 /// The entry of a `#collected` with a body written directly in a grid's
 /// body, whose place its cells take; `None` for any other.
-pub(super) fn rows(element: &Element) -> Option<Vec<Node>> {
+pub(super) fn rows(db: &dyn Db, element: &Element) -> Option<Vec<Node>> {
     let (Some(Value::Str(name)), Some(Value::Content(body))) =
         (element.field("name"), element.field(BODY))
     else {
@@ -144,8 +174,23 @@ pub(super) fn rows(element: &Element) -> Option<Vec<Node>> {
     if entry.field(HEADER).is_some() {
         return None;
     }
+    let mut point = element.clone();
+    point.fields.remove(BODY);
+    let mut point = Some(Content::node(Node::Element(point)));
     let mut index = 0;
-    let cells = body.nodes().iter().map(|node| match node {
+    let cells = body.nodes().iter().filter_map(|node| match node {
+        // Its entries would be cells of the grid, in the entry's rows.
+        Node::Element(list) if is_listing(list) => {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    list.span,
+                    "a `list-of` cannot add rows to those of a `collected`",
+                )
+                .with_hint("write the list in a cell"),
+            );
+            None
+        }
         Node::Element(cell) => {
             let mut cell = cell.clone();
             // What is collected may be several blocks, all in one cell.
@@ -162,10 +207,13 @@ pub(super) fn rows(element: &Element) -> Option<Vec<Node>> {
                 .into_iter()
                 .collect();
             cell.fields.insert(ROW.into(), Value::Array(row));
+            if let Some(point) = point.take() {
+                cell.fields.insert(POINT.into(), Value::Content(point));
+            }
             index += 1;
-            Node::Element(cell)
+            Some(Node::Element(cell))
         }
-        other => other.clone(),
+        other => Some(other.clone()),
     });
     Some(cells.collect())
 }
@@ -190,8 +238,8 @@ pub(super) fn prepare(db: &dyn Db, element: &mut Element) {
     let mut fields = Dict::new();
     let body = match element.field(BODY) {
         Some(Value::Content(body)) => match problem(body) {
-            Some(message) => {
-                diag::report(db, Diagnostic::error(span, message));
+            Some((at, message)) => {
+                diag::report(db, Diagnostic::error(at.unwrap_or(span), message));
                 None
             }
             None => Some(body),
