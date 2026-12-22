@@ -777,6 +777,143 @@ fn a_margin_note_of_a_grid_written_as_shapes_is_left_out_with_a_warning() {
     );
 }
 
+/// The paragraph of a Word document that holds `text`.
+#[track_caller]
+fn paragraph<'a>(xml: &'a str, text: &str) -> &'a str {
+    let at = xml.find(text).unwrap_or_else(|| panic!("no {text}: {xml}"));
+    let start = xml[..at]
+        .rfind("<w:p>")
+        .max(xml[..at].rfind("<w:p "))
+        .unwrap();
+    &xml[start..at]
+}
+
+#[test]
+fn what_stands_in_the_margin_of_a_pictured_element_is_written() {
+    let style = "equipment { placement: margin; }\n\
+                 render drawn { body: slot() shape(rect((0, 0), (1, 1))); }\n";
+    let text = "#element drawn() { kind: block\n body: blocks }\n\n\
+                Before.\n\n#drawn[A drawn note.\n\n#equipment[Apparatus list.]\n\nIts end.]\n\nAfter.\n";
+    let (xml, _) = office(&world("", style, text), Target::Docx, DOCUMENT);
+    assert!(xml.contains("Apparatus list."), "{xml}");
+    let slide = format!(
+        "{}#slide[\n{}]\n",
+        &text[..text.find("Before").unwrap()],
+        &text[text.find("Before").unwrap()..]
+    );
+    let (xml, messages) = office(
+        &world("", &format!("{DECK}{style}"), &slide),
+        Target::Pptx,
+        "ppt/slides/slide1.xml",
+    );
+    assert!(xml.contains("Apparatus list."), "{messages:?} {xml}");
+}
+
+#[test]
+fn a_table_in_the_margin_of_a_slide_leaves_its_text_alone() {
+    let style = format!("{DECK}grid {{ placement: margin; column-tracks: 1fr; }}\n");
+    let slide = |table: &str| {
+        let text = format!("#slide[\n{table}The body text.\n]\n");
+        let (xml, _) = office(
+            &world("", &style, &text),
+            Target::Pptx,
+            "ppt/slides/slide1.xml",
+        );
+        let body = xml
+            .split("<p:sp>")
+            .find(|sp| sp.contains("The body text."))
+            .unwrap();
+        (body.split("</p:sp>").next().unwrap().to_owned(), xml)
+    };
+    let (with, xml) = slide("#grid[#cell[A cell.]#cell[Another cell.]]\n\n");
+    assert!(
+        xml.contains("<a:tbl>") && xml.contains("Another cell."),
+        "{xml}"
+    );
+    assert_eq!(with, slide("").0);
+}
+
+#[test]
+fn a_picture_in_a_margin_block_stays_in_it() {
+    let style =
+        format!("{DECK}equipment {{ placement: margin; }}\nfigure {{ slide-role: picture; }}\n");
+    let slide = |list: &str| {
+        let text = format!("#slide[\n{list}The body text.\n]\n");
+        let mut world = world("", &style, &text);
+        world
+            .set_file(
+                "rig.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><path d="M0 0H60V30Z"/></svg>"#
+                    .to_vec(),
+            )
+            .unwrap();
+        office(&world, Target::Pptx, "ppt/slides/slide1.xml").0
+    };
+    let with =
+        slide("#equipment[#figure(caption: [The rig.])[#image(\"rig.svg\", alt: \"A rig\")]]\n\n");
+    let body = |xml: &str| {
+        let sp = xml.split("<p:sp>").find(|sp| sp.contains("The body text."));
+        sp.unwrap().split("</p:sp>").next().unwrap().to_owned()
+    };
+    assert_eq!(body(&with), body(&slide("")));
+    let picture = with.split("<p:pic>").nth(1).expect("the picture");
+    let x = picture.split("<a:off x=\"").nth(1).unwrap();
+    let x: i64 = x[..x.find('"').unwrap()].parse().unwrap();
+    assert!(x > 12_192_000 * 6 / 10, "{x}: {with}");
+}
+
+#[test]
+fn the_mark_of_a_margin_block_that_ends_a_section_stays_in_it() {
+    let style = "equipment { placement: margin; docx-note: footnote; }\n\
+                 heading { break-before: page; }\n";
+    let text = "= One\n\nLast line.\n\n#equipment[Apparatus list.]\n\n= Two\n\nMore.\n";
+    let (xml, _) = office(&world("", style, text), Target::Docx, DOCUMENT);
+    let mark = xml.find("<w:footnoteReference").unwrap();
+    assert!(xml.find("Last line.").unwrap() < mark, "{xml}");
+    assert!(mark < xml.find("Two").unwrap(), "{xml}");
+    assert!(
+        !paragraph(&xml, "Two").contains("<w:footnoteReference"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn a_margin_block_before_a_heading_that_starts_a_page_starts_none() {
+    let style = "equipment { placement: margin; }\nheading { break-before: page; }\n";
+    // The style of the first heading, or the paragraph, that breaks.
+    let breaks = |list: &str| {
+        let text = format!("{list}= One\n\nText.\n");
+        let world = world("", style, &text);
+        let (xml, _) = office(&world, Target::Docx, DOCUMENT);
+        let (styles, _) = office(&world, Target::Docx, "word/styles.xml");
+        let heading = &xml[..xml.find(">One<").unwrap()];
+        let on = |xml: &str| {
+            xml.contains("<w:pageBreakBefore/>") && !xml.contains("<w:pageBreakBefore w:val=\"0\"")
+        };
+        let style = heading.split("<w:pStyle w:val=\"").last().unwrap();
+        let style = &style[..style.find('"').unwrap()];
+        let of = styles
+            .split("<w:style ")
+            .find(|s| s.contains(&format!("w:styleId=\"{style}\"")))
+            .unwrap();
+        (on(heading), on(of))
+    };
+    assert_eq!(breaks("#equipment[Apparatus list.]\n\n"), breaks(""));
+}
+
+#[test]
+fn a_page_break_passes_a_margin_block_to_the_text_after_it() {
+    let style = "equipment { placement: margin; }\n\
+                 aside { break-before: page; display: space; space-height: 0pt; }\n";
+    let text = "#element aside() { kind: block\n body: blocks }\n\nBefore.\n\n\
+                #aside[Hidden.]\n\n#equipment[Apparatus list.]\n\nAfter.\n";
+    let (xml, _) = office(&world("", style, text), Target::Docx, DOCUMENT);
+    // The paragraph that holds the text box and "After.", not the box's own.
+    let host = "<w:pageBreakBefore/></w:pPr><w:r><mc:AlternateContent>";
+    assert!(xml.contains(host), "{xml}");
+    assert_eq!(xml.matches("<w:pageBreakBefore/>").count(), 1, "{xml}");
+}
+
 #[test]
 fn declared_notes_and_margin_blocks_are_notes_in_pdf() {
     let notes = |style: &str| {

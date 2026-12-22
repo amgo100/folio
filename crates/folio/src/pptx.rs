@@ -466,6 +466,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .collect(),
     };
 
+    // The blocks in the margin, with all they hold.
+    let mut in_margin = HashSet::new();
+    margin_blocks(&collected.root, false, &mut in_margin);
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
     // The background of the deck's master, under what has none of its own,
     // and the slide masters other than the deck's already warned of.
@@ -709,8 +712,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // Of what leaves the text, what stands in an area.
             let mut in_areas: Vec<(usize, Location, bool)> = Vec::new();
             for location in &slide.pictures {
-                // One in the margin is a shape there, with its caption.
-                if let Some(block) = cx.blocks.get(location).copied().filter(|b| !b.margin) {
+                // One in the margin is a shape there, with its caption, and
+                // one in a block there is part of it.
+                if in_margin.contains(location) {
+                    continue;
+                }
+                if let Some(block) = cx.blocks.get(location).copied() {
                     let area = area_of(location);
                     // On a slide set by areas, a picture without a caption
                     // alone in the area `picture`: others stand where
@@ -3509,6 +3516,19 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
     }
 }
 
+/// The elements that stand in the margin (SPEC §7.6), and those they hold.
+fn margin_blocks(block: &TextBlock, inside: bool, out: &mut HashSet<Location>) {
+    let inside = inside || block.margin;
+    if inside {
+        out.insert(block.location);
+    }
+    for child in &block.children {
+        if let TextFlow::Block(child) = child {
+            margin_blocks(child, inside, out);
+        }
+    }
+}
+
 /// The text of speaker notes as it is gathered: pieces, each raised or
 /// not.
 #[derive(Default)]
@@ -4894,12 +4914,27 @@ impl<'a> Cx<'a> {
             return;
         }
         let left_out = block.part.is_none() && self.skip.contains(&block.location);
+        // In the margin (SPEC §7.6), where nothing holds it: beside the
+        // text, whatever it is written as.
+        let in_margin = !left_out
+            && block.part.is_none()
+            && block.margin
+            && self.owners.is_some()
+            && !self.in_cell;
+        if in_margin {
+            self.beside.insert(block.location);
+        }
+        let placed = free.len();
         if !left_out && let Some(TableRole::Grid { header_rows }) = &block.table {
             // As shapes, where a table cannot hold it (SPEC §11.3).
             if self.hiding == 0
                 && let Some(holds) = self.as_shapes(block)
             {
                 self.grid_shapes(block, *header_rows, holds, fonts, free);
+                if in_margin {
+                    self.beside
+                        .extend(free[placed..].iter().map(|f| f.location));
+                }
                 return;
             }
             if block.part.is_none() && block.backdrop.is_some() && self.hiding == 0 {
@@ -4938,6 +4973,7 @@ impl<'a> Cx<'a> {
         // A component's own output for the instance, in place of its
         // content (D-92-1).
         if block.part.is_none()
+            && !in_margin
             && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location))
         {
             self.room_left_out(block);
@@ -4962,19 +4998,15 @@ impl<'a> Cx<'a> {
                         math: None,
                     },
                 });
+                // What stands in the margin beside it is outside the
+                // picture.
+                if !in_margin {
+                    self.beside_picture(block, base, fonts, body, free);
+                }
                 return;
             }
-            Some(Mapping::Placeholder) if block.part.is_none() => {
-                let provenance = self.id(block.span, block.location);
-                let text = format!("[{}]", block.element);
-                self.piece(block.span, block.location, &text);
-                self.piece(Span::detached(), Location::DETACHED, "");
-                let paragraph = Paragraph::new(vec![DeckRun {
-                    text,
-                    style: TextStyle::default(),
-                    provenance,
-                }]);
-                self.push(body, paragraph, block.location);
+            Some(Mapping::Placeholder) if block.part.is_none() && !in_margin => {
+                self.named(block, body);
                 return;
             }
             _ => {}
@@ -4983,8 +5015,7 @@ impl<'a> Cx<'a> {
         // (SPEC §7.6, #966), with a header where its template gives it one.
         // In a table's cell, inside a grouped element or in the title it is
         // text, as what holds it is.
-        if block.part.is_none() && block.margin && self.owners.is_some() && !self.in_cell {
-            self.beside.insert(block.location);
+        if in_margin {
             if self.hiding > 0 {
                 self.away.push(block.location);
                 return;
@@ -5094,30 +5125,7 @@ impl<'a> Cx<'a> {
                     let math = std::mem::take(&mut self.inline_math);
                     // The margin notes anchored in it, each a shape of its
                     // own.
-                    let collected = self.collected;
-                    let paused = self.paused_from(paragraph);
-                    for anchor in &paragraph.notes {
-                        let Some(note) = collected.notes.get(anchor.note).filter(|n| n.margin)
-                        else {
-                            continue;
-                        };
-                        if self.owners.is_some() && !self.in_cell {
-                            // One after a pause waits for its step, as the
-                            // text there does.
-                            let waits = paused.is_some_and(|from| anchor.range.start >= from);
-                            self.hiding += u32::from(waits);
-                            self.block(note, base, fonts, 0, body, free, true);
-                            self.hiding -= u32::from(waits);
-                        } else {
-                            self.warn_once(
-                                "note-left-out",
-                                note.span,
-                                "PowerPoint gets no margin note from inside a table, a title or \
-                                 a grouped element, so the slide leaves it out"
-                                    .into(),
-                            );
-                        }
-                    }
+                    self.margin_notes(paragraph, base, fonts, body, free);
                     let hang = paragraph.hang.map(|h| h.gutter);
                     // A marker that stays text hangs with the tab that
                     // takes its text to where the lines after it start,
@@ -5532,6 +5540,80 @@ impl<'a> Cx<'a> {
         (!title && !holds_grid(block)).then_some(header)
     }
 
+    /// Writes an element's placeholder: its name (SPEC §3.5).
+    fn named(&mut self, block: &TextBlock, body: &mut TextBody) {
+        let provenance = self.id(block.span, block.location);
+        let text = format!("[{}]", block.element);
+        self.piece(block.span, block.location, &text);
+        self.piece(Span::detached(), Location::DETACHED, "");
+        let paragraph = Paragraph::new(vec![DeckRun {
+            text,
+            style: TextStyle::default(),
+            provenance,
+        }]);
+        self.push(body, paragraph, block.location);
+    }
+
+    /// Writes the margin notes anchored in a paragraph, each a shape of its
+    /// own (SPEC §7.6).
+    fn margin_notes(
+        &mut self,
+        paragraph: &CollectedParagraph,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
+    ) {
+        let collected = self.collected;
+        let paused = self.paused_from(paragraph);
+        for anchor in &paragraph.notes {
+            let Some(note) = collected.notes.get(anchor.note).filter(|n| n.margin) else {
+                continue;
+            };
+            if self.owners.is_some() && !self.in_cell {
+                // One after a pause waits for its step, as the text there
+                // does.
+                let waits = paused.is_some_and(|from| anchor.range.start >= from);
+                self.hiding += u32::from(waits);
+                self.block(note, base, fonts, 0, body, free, true);
+                self.hiding -= u32::from(waits);
+            } else {
+                self.warn_once(
+                    "note-left-out",
+                    note.span,
+                    "PowerPoint gets no margin note from inside a table, a title or a grouped \
+                     element, so the slide leaves it out"
+                        .into(),
+                );
+            }
+        }
+    }
+
+    /// Writes what stands in the margin beside an element written as a
+    /// picture, which the picture leaves out: the margin notes anchored in
+    /// it, and the blocks in the margin it holds.
+    fn beside_picture(
+        &mut self,
+        block: &'a TextBlock,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
+    ) {
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(index) => {
+                    let paragraph = &self.collected.paragraphs[*index];
+                    self.margin_notes(paragraph, base, fonts, body, free);
+                }
+                TextFlow::Block(child) if child.margin => {
+                    self.block(child, base, fonts, 0, body, free, true);
+                }
+                TextFlow::Block(child) => self.beside_picture(child, base, fonts, body, free),
+            }
+        }
+    }
+
     /// The grouped shapes of an element shown with a template of a header
     /// and a body: the header's text, and everything else the element
     /// holds as the body's, each formatted directly as a table cell's is.
@@ -5551,7 +5633,19 @@ impl<'a> Cx<'a> {
         let mut head = TextBody::default();
         let mut body = TextBody::default();
         let placed = free.len();
-        for child in &block.children {
+        // Its component's own output (D-92-1), or its name where it has a
+        // placeholder, in place of its content.
+        let export = self.exports.and_then(|e| e.get(&block.location));
+        let named = matches!(
+            self.mappings.and_then(|m| m.get(&block.location)),
+            Some(Mapping::Placeholder)
+        );
+        if let Some(blocks) = export {
+            self.export_blocks(blocks, block, &base, fonts, 0, &mut body, free, true);
+        } else if named {
+            self.named(block, &mut body);
+        }
+        for child in block.children.iter().filter(|_| export.is_none() && !named) {
             match child {
                 TextFlow::Block(b) if header.is_some_and(|h| std::ptr::eq(b, h)) => {
                     self.block(b, &base, fonts, 0, &mut head, free, true);

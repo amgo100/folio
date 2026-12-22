@@ -57,9 +57,16 @@ pub(super) struct State {
     taken: Vec<Taken>,
     /// Whether the walk is in a note's blocks.
     inside: bool,
+    /// Whether it is in the blocks of a note's text box.
+    boxing: bool,
 }
 
 impl State {
+    /// Whether the walk is in the blocks of a note's text box.
+    pub(super) fn boxing(&self) -> bool {
+        self.boxing
+    }
+
     /// Whether a draft is a note's that leaves the flow: a footnote's or a
     /// text box's.
     pub(super) fn holds(&self, draft: usize) -> bool {
@@ -116,6 +123,9 @@ struct Note {
     margin: bool,
     /// Whether it is a block beside the flow, which no paragraph anchors.
     beside: bool,
+    /// Whether, as one, it ends its parent's content, so that layout sets
+    /// it level with the last line before it (SPEC §7.6).
+    ends: bool,
     /// Its element's name.
     element: String,
     /// Its `wrap-gap`, the distance a margin figure that `bleed` lets into
@@ -276,6 +286,7 @@ fn plan(
         text: text.clone(),
         margin: is_margin_note(note),
         beside: false,
+        ends: false,
         element: note.element.to_string(),
         gap: wrap_gap(cx, note),
     };
@@ -374,7 +385,9 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
             // Its floats, and the margin notes in it, stay in it: a text box
             // holds no text box (`render.floats.open`).
             cx.render.floats.open += 1;
+            let boxing = std::mem::replace(&mut cx.notes.boxing, true);
             cx.block(note);
+            cx.notes.boxing = boxing;
             cx.render.floats.open -= 1;
             cx.leave_cell(around);
             cx.enclosing = enclosing;
@@ -384,6 +397,17 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
     cx.notes.inside = within;
     cx.width = width;
     cx.depth = depth;
+}
+
+/// Whether nothing in the text follows a block in its parent.
+fn ends_parent(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let Some(parent) = cx.enclosing.last() else {
+        return false;
+    };
+    let is_it = |child: &TextFlow| matches!(child, TextFlow::Block(b) if std::ptr::eq(b, block));
+    let mut after = parent.children.iter().skip_while(|child| !is_it(child));
+    after.next().is_some()
+        && after.all(|child| matches!(child, TextFlow::Block(b) if is_margin_note(b)))
 }
 
 /// Writes a block that stands in the margin beside the flow it is written
@@ -413,6 +437,7 @@ pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         text: String::new(),
         margin: true,
         beside: true,
+        ends: ends_parent(cx, block),
         element: block.element.to_string(),
         gap: wrap_gap(cx, block),
     };
@@ -508,21 +533,24 @@ pub(super) fn take(
     let body = floats.body.unwrap_or(made.len()).min(made.len());
     // `mark` for a footnote's mark, which no display formula takes: Word
     // sets one that shares its paragraph with text in the line.
-    let neighbour = |made: &[(Option<usize>, Vec<Block>)], drafts: &Range<usize>, mark: bool| {
+    let neighbour = |made: &[(Option<usize>, Vec<Block>)], note: &Note, mark: bool| {
+        let drafts = &note.drafts;
         let hosts = |d: &usize| {
             !apart.contains(d)
                 && anchorable(made, &tables, *d)
                 && !(mark && holds_display(&made[*d].1))
         };
-        (drafts.end..body)
-            .find(hosts)
-            .map(|d| (d, true))
-            .or_else(|| (0..drafts.start).rev().find(hosts).map(|d| (d, false)))
+        let after = || (drafts.end..body).find(hosts).map(|d| (d, true));
+        let before = || (0..drafts.start).rev().find(hosts).map(|d| (d, false));
+        match note.ends {
+            true => before().or_else(after),
+            false => after().or_else(before),
+        }
     };
     let mut marks: HashMap<usize, usize> = HashMap::new();
     let mut taken = Vec::with_capacity(footnotes.len());
     for (index, note) in footnotes.iter().enumerate() {
-        let host = neighbour(made, &note.drafts, true).filter(|_| note.beside);
+        let host = neighbour(made, note, true).filter(|_| note.beside);
         if holds_table_drafts(made, &note.drafts) || (note.beside && host.is_none()) {
             warn_after(cx, note.span);
             unmark(made, index);
@@ -597,7 +625,7 @@ pub(super) fn take(
     for note in &boxes {
         // A block beside the flow is anchored at a paragraph near it, one
         // on the page layout sets it on where there is one (below).
-        let near = neighbour(made, &note.drafts, false).filter(|_| note.beside);
+        let near = neighbour(made, note, false).filter(|_| note.beside);
         let kept = holds_table_drafts(made, &note.drafts) || (note.beside && near.is_none());
         if let Some((draft, _)) = near.filter(|_| !kept) {
             insert(made, draft, Some(0), empty_box(note));
