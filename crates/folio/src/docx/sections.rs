@@ -178,7 +178,7 @@ pub(crate) fn columns_of(
 
 /// The columns a style sets its content in, with the mapping that sets
 /// them.
-fn column_set<'p>(
+pub(super) fn column_set<'p>(
     props: &'p folio_core::style::Properties,
     style: &ComputedStyle,
 ) -> Option<(Columns, &'p ColumnProps)> {
@@ -273,6 +273,14 @@ pub(super) fn current_columns(cx: &Cx<'_>) -> Option<Columns> {
 pub(super) fn set_block<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
     cx.sections.sets.last()?;
     (cx.enclosing.iter().rev().copied()).find(|b| column_set(cx.props, &b.style).is_some())
+}
+
+/// The columns `block` asks for, where it opens a set.
+pub(super) fn set_columns(
+    props: &folio_core::style::Properties,
+    block: &TextBlock,
+) -> Option<Columns> {
+    column_set(props, &block.style).map(|(columns, _)| columns)
 }
 
 /// What [`enter`] did, for [`leave`].

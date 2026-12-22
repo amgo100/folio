@@ -234,9 +234,11 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
         backgrounds: Default::default(),
+        raised: Default::default(),
         framing: Default::default(),
         boxes: Default::default(),
         behind: Default::default(),
+        flowing: Default::default(),
         fitted: Vec::new(),
         unfitted: Vec::new(),
         in_body: Vec::new(),
@@ -256,7 +258,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Between the passes over the whole body too.
     db.unwind_if_revision_cancelled();
     let made = sections::make(&mut cx, styled, template.as_ref());
-    let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
+    let (mut body, exported, mut styles, table_styles) =
+        body::finish(&mut cx, template.as_ref().map(|t| &*t.dotx));
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
     let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());
@@ -643,6 +646,9 @@ struct Cx<'a> {
     /// The elements whose backdrop Word anchors, whose background is a
     /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
     backgrounds: HashSet<Location>,
+    /// The paragraphs of the body that backdrops are anchored at, which
+    /// [`backdrop::settle`] places them by.
+    raised: Vec<backdrop::Raised>,
     /// The rounded blocks written in text boxes of their own, whose
     /// paragraphs take no frame of theirs ([`rounded`]).
     framing: HashSet<Location>,
@@ -652,6 +658,9 @@ struct Cx<'a> {
     /// The rounded blocks whose corners are drawn behind their text, in a
     /// one-cell table without borders or fill ([`rounded`]).
     behind: HashSet<Location>,
+    /// Those of them whose background Word draws, as it breaks them across
+    /// pages ([`rounded`], #1755).
+    flowing: HashMap<Location, Box<rounded::Flowing>>,
     /// The blocks that `width` makes narrower than their column, with the
     /// drafts of their paragraphs, which are indented to the box layout
     /// gives them ([`body::fit`]), inner blocks before the blocks around
@@ -664,9 +673,10 @@ struct Cx<'a> {
     /// body`, D-1646-1), which no sized block around it narrows.
     in_body: Vec<std::ops::Range<usize>>,
     /// The headers that `width` makes narrower than their element, a tab,
-    /// by the element, the header and the table that frames them, whose
-    /// header row is cut to the tab's width ([`tables::fit_tabs`]).
-    tabs: Vec<(Location, Location, usize)>,
+    /// by the element, the header, the table that frames them, whose
+    /// header row is cut to the tab's width ([`tables::fit_tabs`]), and how
+    /// the header's text is aligned.
+    tabs: Vec<(Location, Location, usize, Option<folio_ooxml::docx::Align>)>,
     /// Where the body of each rounded block written with its header in a
     /// box of its own starts, by draft ([`rounded`]).
     framed_mid: HashMap<Location, usize>,

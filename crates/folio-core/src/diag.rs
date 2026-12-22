@@ -31,7 +31,7 @@ use ecow::{EcoString, EcoVec};
 use folio_syntax::{DiagSpan, SyntaxDiagnostic};
 
 use crate::component::TemplateError;
-use crate::db::Db;
+use crate::db::{Build, Db};
 use crate::project::ProjectError;
 
 /// How serious a diagnostic is.
@@ -268,4 +268,37 @@ pub struct Reported(pub Diagnostic);
 pub fn report(db: &dyn Db, diagnostic: Diagnostic) {
     use salsa::Accumulator;
     Reported(diagnostic).accumulate(db);
+}
+
+/// A diagnostic about what a build of the PPTX target shows, which holds
+/// only where that build is the one its deck is made from: the salsa
+/// accumulator that [`report_shown`] adds to.
+///
+/// PowerPoint plays what it can of a deck, so the writer tries the builds
+/// that play more or less of it ([`Build::played`], SPEC §11.3). Making one
+/// reads the build that plays nothing, and what that leaves out the deck may
+/// show.
+#[salsa::accumulator]
+#[derive(Debug)]
+pub struct ReportedShown {
+    /// The build, as [`Build::shown_id`] names it.
+    pub build: salsa::Id,
+    /// The diagnostic.
+    pub diagnostic: Diagnostic,
+}
+
+/// Reports a diagnostic about what `build` shows from the query that is
+/// running: for a build of the PPTX target as a [`ReportedShown`], for any
+/// other as [`report`] does.
+///
+/// # Panics
+///
+/// Panics when no query is running.
+pub fn report_shown(db: &dyn Db, build: Build<'_>, diagnostic: Diagnostic) {
+    use salsa::Accumulator;
+    if build.target(db) != folio_component::Target::Pptx {
+        return report(db, diagnostic);
+    }
+    let build = build.shown_id(db);
+    ReportedShown { build, diagnostic }.accumulate(db);
 }

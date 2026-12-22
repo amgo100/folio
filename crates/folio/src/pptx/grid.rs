@@ -648,13 +648,14 @@ impl<'a> Cx<'a> {
             let away = self.away.len();
             let mut body = TextBody::default();
             let mut inside = Vec::new();
-            let spacers = self.in_text_spacers;
+            let (spacers, behind) = (self.in_text_spacers, self.behind);
             self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
             // Icons among the cell's words keep their room in its lines,
             // which are then set where layout sets them, as the cell's own
             // and not the slide body's (D-1642-3).
             let in_text = self.in_text_spacers != spacers;
             self.in_text_spacers = spacers;
+            self.behind = behind;
             body.columns = self.body_columns();
             let owners = self.owners.take().unwrap_or_default();
             for (paragraph, owner) in body.paragraphs.iter_mut().zip(&owners) {
@@ -803,7 +804,10 @@ impl<'a> Cx<'a> {
 }
 
 /// How a block's paragraphs are aligned, where not at their start.
-fn alignment(props: &Properties, style: &ComputedStyle) -> Option<folio_ooxml::deck::Align> {
+pub(super) fn alignment(
+    props: &Properties,
+    style: &ComputedStyle,
+) -> Option<folio_ooxml::deck::Align> {
     match style.value(props, props.builtin("align")) {
         Some(Value::Keyword(k)) => match k.as_str() {
             "center" => Some(folio_ooxml::deck::Align::Center),

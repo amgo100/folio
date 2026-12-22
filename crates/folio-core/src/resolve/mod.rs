@@ -2703,8 +2703,9 @@ impl Walk<'_> {
             } else {
                 Diagnostic::warning(r.span, message)
             };
-            diag::report(
+            diag::report_shown(
                 self.db,
+                self.build,
                 diagnostic.with_code("reference-hidden").with_hint(
                     "show the element in this variant, or hide the reference with it, as in \
                      `#in-variant(\"markscheme\")[see @label]`",

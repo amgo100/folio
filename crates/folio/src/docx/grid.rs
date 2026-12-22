@@ -121,7 +121,7 @@ impl Grid<'_> {
     /// Whether a section starts on a new page after the draft `last` and
     /// at or before the draft at `index`: at it, or at a draft between them
     /// that wrote no paragraph (a space of no height, a table).
-    fn starts_section(&self, last: Option<usize>, index: usize) -> bool {
+    pub(super) fn starts_section(&self, last: Option<usize>, index: usize) -> bool {
         self.starts
             .iter()
             .any(|&s| s <= index && last.is_none_or(|l| s > l))
@@ -307,7 +307,9 @@ impl Padder {
     /// Pads `paragraph`, made from the draft at `index`, whose style gives
     /// it the complete formatting `own`, to the grid of its page, if it has
     /// one; `extra` is the height of the kept space it holds, or of its
-    /// share of a display formula, which only layout knows. Returns whether its spaces or lines changed.
+    /// share of a display formula, which only layout knows, and `above`
+    /// and `below` the spaces of its text that its frame holds. Returns
+    /// whether its spaces or lines changed.
     pub(super) fn pad(
         &mut self,
         grid: &Grid<'_>,
@@ -315,6 +317,7 @@ impl Padder {
         paragraph: &mut Paragraph,
         own: Option<&ParagraphFormat>,
         extra: u32,
+        (above, below): (u32, u32),
     ) -> bool {
         let last = self.last.replace(index);
         let Some(step) = grid.step(index) else {
@@ -398,6 +401,8 @@ impl Padder {
             0 => before,
             by => gap + by,
         };
+        // What stands above its lines, in its frame.
+        self.bottom += above;
         let (new_before, mut new_after) = (before, after);
         let new_before = match snap.kind {
             // The first line on the grid.
@@ -420,6 +425,8 @@ impl Padder {
                 grown(above)
             }
         };
+        // What stands below them there.
+        self.bottom = (self.bottom + below) % step;
         // A block's excess below it, as its space after, which carries
         // the grid to whatever follows.
         if matches!(snap.kind, SnapKind::Block(_)) {

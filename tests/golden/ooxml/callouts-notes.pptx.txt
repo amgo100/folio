@@ -895,6 +895,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1002,6 +1005,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1120,6 +1126,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1444,6 +1453,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1488,6 +1500,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1532,6 +1547,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1934,6 +1952,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2051,6 +2072,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2168,6 +2192,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2285,6 +2312,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2402,6 +2432,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2519,6 +2552,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2636,6 +2672,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3028,6 +3067,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3093,6 +3135,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3158,6 +3203,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3223,6 +3271,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3288,6 +3339,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3353,6 +3407,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3418,6 +3475,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
