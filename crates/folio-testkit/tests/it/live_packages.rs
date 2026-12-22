@@ -286,3 +286,55 @@ fn a_package_that_fails_keeps_the_state_and_says_why() {
     let text = shown(&world, &variant, &dynamics, &session, 2);
     assert!(text.contains("0:04"), "{text}");
 }
+
+/// `visibility` follows the states of the parts that Folio makes of a
+/// package's element: the block of a content field and the drawing (SPEC
+/// §6.3, D-1712-1). A variant that leaves the block out shows it in no
+/// state, and the leak check, which goes through the states, agrees.
+#[test]
+fn a_state_shows_and_hides_the_parts_of_an_element() {
+    let (mut world, variant) = deck();
+    let sheet = "\ntimer-after { visibility: hidden; }\n\
+                 timer-after:over { visibility: visible; }\n\
+                 timer-drawing:over { visibility: hidden; }\n";
+    let style = |world: &mut World, more: &str| {
+        let deck = include_str!("../../../../tests/corpus/timers/styles/deck.fsty");
+        world
+            .set_source("styles/deck.fsty", &format!("{deck}{sheet}{more}"))
+            .unwrap();
+    };
+    let ended = |world: &World| {
+        let dynamics = dynamics(world, &variant);
+        let mut session = dynamics.session();
+        session.start();
+        play(&mut session, 0.0, 1.0);
+        let before = shown(world, &variant, &dynamics, &session, 0);
+        play(&mut session, 1.0, 371.0);
+        let timer = named(&dynamics, "timer")[0];
+        assert_eq!(states(&session, timer), ["over"]);
+        (before, shown(world, &variant, &dynamics, &session, 0))
+    };
+    style(&mut world, "");
+    let (before, after) = ended(&world);
+    assert!(before.contains("5:59"), "{before}");
+    assert!(!before.contains("projectiles"), "{before}");
+    assert!(after.contains("projectiles"), "{after}");
+    assert!(!after.contains("Pens down"), "{after}");
+    let leaks = |world: &World| {
+        let found = folio::check_leaks(world, folio::Target::Live, Some(&variant), None).unwrap();
+        found
+            .into_iter()
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(leaks(&world), Vec::<String>::new());
+    // Left out by the variant, whatever the state's rule says.
+    style(
+        &mut world,
+        "@variant slides { timer-after { display: none; } }\n",
+    );
+    let (before, after) = ended(&world);
+    assert!(!before.contains("projectiles"), "{before}");
+    assert!(!after.contains("projectiles"), "{after}");
+    assert_eq!(leaks(&world), Vec::<String>::new());
+}
