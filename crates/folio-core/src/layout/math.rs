@@ -595,11 +595,12 @@ pub(super) fn scaled(fragment: &Fragment, k: f64) -> Fragment {
     out
 }
 
-/// The size of an image in lines `line` wide, as [`images`] gives it.
-/// `indent` is the indent of their paragraph's first line: `width: auto`
-/// narrows an image to the width that line leaves, so that it fits on any
-/// line. Both sides are at most [`MAX_SIDE`].
-pub(super) fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
+/// The size of an image's box in lines `line` wide, as layout gives it,
+/// which the Office writers read too. `indent` is the indent of their
+/// paragraph's first line: `width: auto` narrows an image to the width
+/// that line leaves, so that it fits on any line. Both sides are at most
+/// the largest side layout gives an object.
+pub fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     let max = Abs::pt(MAX_SIDE);
     let natural = image.loaded.size;
     let line = line.max(Abs::zero());
@@ -641,7 +642,7 @@ fn aspect(value: &Value) -> Option<f64> {
 /// covering it with `cover`) and `object-position` places it in the room
 /// the box leaves along each axis (centred where it says nothing); and
 /// the box's `border-radius`, fitted to it.
-pub(super) fn image_view(image: &TextImage, size: Size) -> (Point, Size, [Abs; 4]) {
+pub fn image_view(image: &TextImage, size: Size) -> (Point, Size, [Abs; 4]) {
     let natural = image.loaded.size;
     let fit = match &image.fit[1] {
         Value::Keyword(k) => k.as_str(),
@@ -693,6 +694,13 @@ pub(super) fn image_view(image: &TextImage, size: Size) -> (Point, Size, [Abs; 4
     )
     .map(Abs::pt);
     (view, view_size, radii)
+}
+
+/// The radii an image's `border-radius` gives its box's corners, as
+/// lengths and shares of the shorter side, for writers that resolve them
+/// at another size (#1633).
+pub fn image_radii(image: &TextImage) -> [super::master::Radius; 4] {
+    super::master::radii(Some(&image.fit[3]))
 }
 
 /// The face of a `math-font` chain (SPEC §8.2): the first family the

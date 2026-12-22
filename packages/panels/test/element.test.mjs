@@ -242,6 +242,10 @@ test("the panels draw their models, make their edits, and the source pane edits 
     // Completion from the core, accepted with Enter.
     await tab.keyboard.type(" #qu");
     await tab.locator("#source .cm-tooltip-autocomplete").waitFor();
+    // CodeMirror takes no key for the list in the first 75 ms it is open
+    // (`interactionDelay`), so that a key meant for the text does not accept
+    // a completion: an Enter sooner than that is a line break.
+    await tab.waitForTimeout(150);
     await tab.keyboard.press("Enter");
     s = await settled();
     assert.ok(s.core.endsWith("Typed in the pane. #question"), s.core);

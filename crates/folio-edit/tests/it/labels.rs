@@ -105,12 +105,16 @@ fn finds_a_label_on_the_next_line() {
 #[test]
 fn refuses_dots_and_what_a_loop_writes() {
     assert!(!is_label("fig.wave"));
-    let text = "#for i in range(2) [\n  #figure[x][A wave]\n]\n";
-    let mut buffer: Buffer = open(text);
-    let error = buffer
-        .transact(&schemas(), "test", |tx| {
-            tx.set_label(range(text, "#figure[x][A wave]"), Some("fig:wave"))
-        })
-        .unwrap_err();
-    assert!(matches!(error, EditError::InvalidValue { .. }), "{error:?}");
+    for text in [
+        "#for i in range(2) [\n  #figure[x][A wave]\n]\n",
+        "#list-of(question)[\n  #figure[x][A wave]\n]\n",
+    ] {
+        let mut buffer: Buffer = open(text);
+        let error = buffer
+            .transact(&schemas(), "test", |tx| {
+                tx.set_label(range(text, "#figure[x][A wave]"), Some("fig:wave"))
+            })
+            .unwrap_err();
+        assert!(matches!(error, EditError::InvalidValue { .. }), "{error:?}");
+    }
 }

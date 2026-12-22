@@ -445,3 +445,64 @@ pub(crate) fn native(
         }),
     }
 }
+
+/// An image's picture in Word and PowerPoint (SPEC §7.2, #1633), for a
+/// box `size` large ([`picture_clip`]).
+pub(crate) struct OfficePicture {
+    /// The picture's size: the box's, or the fitted image's where
+    /// `contain` makes it smaller than its box.
+    pub(crate) size: folio_component::Size,
+    /// How it is cropped and its corners rounded.
+    pub(crate) clip: Option<folio_ooxml::content::PictureClip>,
+    /// Where a picture smaller than its box stands in it, from the box's
+    /// top-left corner, as `object-position` places it.
+    pub(crate) offset: Option<Point>,
+}
+
+/// An image's picture for a box `size` large (SPEC §7.2, #1633). A picture
+/// `cover` crops, or `object-position` moves across a box it overflows,
+/// keeps the box and cuts the image by `a:srcRect`; one smaller than its
+/// box (`contain`) is the image at its fitted size, as an Office picture
+/// holds no room around its image, with its offset in the box. Its corners
+/// are kept as the stylesheet gives them, resolved for the frame the
+/// picture is written at. No clip where the image fills its box as it is,
+/// with square corners.
+pub(crate) fn picture_clip(
+    image: &folio_core::text::TextImage,
+    size: folio_component::Size,
+) -> OfficePicture {
+    use folio_ooxml::content::{PictureClip, PictureRadius};
+    let (view, view_size, _) = folio_core::layout::image_view(image, size);
+    let inside = view_size.width <= size.width && view_size.height <= size.height;
+    let (picture, crop, offset) = if view_size == size || view_size.width <= Abs::zero() {
+        (size, [0; 4], None)
+    } else if inside {
+        (view_size, [0; 4], Some(view))
+    } else {
+        // What the box cuts off each side, in thousandths of a percent of
+        // the image's side; negative where the image falls short of it.
+        let part = |cut: Abs, side: Abs| -> i64 {
+            if side <= Abs::zero() {
+                return 0;
+            }
+            (cut.to_pt() / side.to_pt() * 100_000.0).round() as i64
+        };
+        let crop = [
+            part(-view.x, view_size.width),
+            part(-view.y, view_size.height),
+            part(view.x + view_size.width - size.width, view_size.width),
+            part(view.y + view_size.height - size.height, view_size.height),
+        ];
+        (size, crop, None)
+    };
+    let radii = folio_core::layout::image_radii(image).map(|r| PictureRadius {
+        length: emu(r.length),
+        share: (r.ratio.get() * 100_000.0).round() as i64,
+    });
+    let clip = PictureClip { crop, radii };
+    OfficePicture {
+        size: picture,
+        clip: (crop != [0; 4] || !clip.is_square()).then_some(clip),
+        offset,
+    }
+}
