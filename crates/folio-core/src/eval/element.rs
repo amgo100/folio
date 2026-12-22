@@ -76,10 +76,22 @@ impl Vm<'_> {
         } else if super::graphic::is_primitive(name) {
             // A primitive's geometry is spread into its fields (SPEC §9.1).
             self.graphic_args(name, args)?
-        } else if is_builtin(name, "in-variant") || is_builtin(name, "except-variant") {
+        } else if is_condition(name) {
             // The variants and switches it names, in fields of their own
             // (SPEC §6.2).
             let (condition, rest) = self.variant_args(name.name.as_str(), args, span)?;
+            if !rest
+                .items
+                .iter()
+                .any(|arg| arg.name.as_deref() == Some(BODY))
+            {
+                // Text by position would read as one more variant.
+                return Err(EvalError::new(span, eco_format!("`{name}` has no content"))
+                    .with_hint(eco_format!(
+                        "write it in brackets after the condition: `#{name}(\"markscheme\")[..]`"
+                    ))
+                    .into());
+            }
             condition_args(condition, rest, span)
         } else {
             args
@@ -232,6 +244,9 @@ impl Vm<'_> {
                 continue;
             }
             match &decl.default {
+                // One of the ways to give the condition, which is checked
+                // already (`variant_args`).
+                None if is_condition(name) => {}
                 None => {
                     return Err(EvalError::new(
                         span,
@@ -666,6 +681,12 @@ impl Vm<'_> {
         }
         Ok(Value::Str(path.as_str().into()))
     }
+}
+
+/// Whether an element is content for some variants: `#in-variant` or
+/// `#except-variant` (SPEC §6.2).
+fn is_condition(name: &QualifiedName) -> bool {
+    is_builtin(name, "in-variant") || is_builtin(name, "except-variant")
 }
 
 /// The arguments that give an `#in-variant` or `#except-variant` its

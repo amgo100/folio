@@ -3388,7 +3388,10 @@ impl<'a> Vm<'a> {
             return Err(usage().into());
         };
         let spans: Vec<Span> = items.iter().map(|arg: &Arg| arg.span).collect();
-        let (condition, _) = self.variant_args(element, Args::new(span, items), span)?;
+        let (condition, rest) = self.variant_args(element, Args::new(span, items), span)?;
+        if !rest.items.is_empty() {
+            return Err(usage().into());
+        }
         let manifest = self.project.manifest(self.db);
         for name in &condition.names {
             if manifest.variant(name).is_some() {

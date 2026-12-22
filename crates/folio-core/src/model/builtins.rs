@@ -567,10 +567,12 @@ fn side() -> FieldDecl {
 
 /// What `#in-variant` and `#except-variant` name (SPEC §6.2): one variant,
 /// several, any of which is enough, or switches, each with a value or an
-/// array of values, all of which must match.
+/// array of values, all of which must match. `variant` is declared required,
+/// so that an editor writes it in a new call and does not remove it from
+/// one; evaluation takes any of the three.
 fn variant_condition() -> [FieldDecl; 3] {
     [
-        optional("variant", FieldType::Str),
+        FieldDecl::required(name("variant"), FieldType::Str),
         optional("variants", FieldType::Array(Box::new(FieldType::Str))),
         optional("switches", FieldType::Dict(Box::new(FieldType::Any))),
     ]

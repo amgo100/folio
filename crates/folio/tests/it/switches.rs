@@ -299,12 +299,34 @@ fn conditions_that_say_nothing_or_both_are_errors() {
         message("#in-variant(audience: 3)[a]"),
         "expected a string, or an array of strings, found an int"
     );
+    // Text by position is one more variant, not the content.
+    assert_eq!(
+        message("#in-variant(\"key\", \"Accept 7.2 m.\")"),
+        "`in-variant` has no content"
+    );
+    assert_eq!(
+        message("#let more = [x]\n#grid[\n#in-variant(\"key\", more)[\n| b |\n]\n]"),
+        "in a grid's body, `#in-variant` takes only variants or switches, and its rows or cells"
+    );
     // One inside the other asks for both.
     let world = world(
         "",
         "#in-variant(\"key\", \"handout\")[#in-variant(audience: \"teacher\")[a]]\n",
     );
     assert_eq!(shown(&world), ["", "a", ""]);
+}
+
+/// The insert menu writes the condition of the content it wraps, which an
+/// editor cannot take away again.
+#[test]
+fn an_inserted_condition_names_a_variant() {
+    let world = world("", "a\n");
+    let menu = folio::affordance::insert_menu(&world, "en");
+    for element in ["in-variant", "except-variant"] {
+        let entry = menu.iter().find(|e| e.element == element).unwrap();
+        let required: Vec<&str> = entry.required.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(required, ["variant"]);
+    }
 }
 
 #[test]
