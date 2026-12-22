@@ -380,7 +380,17 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if cx.framing.contains(&element.location) || cx.behind.contains(&element.location) {
             break;
         }
-        if !framed_as_block(cx, element) {
+        // A part inside a cell of an element written as a table of its
+        // header and body, such as a header row's `box(..)`, draws its own
+        // frame and fill there (#1689); the header's are its cell's.
+        let in_cell = block.part.is_some()
+            && !std::ptr::eq(*block, *element)
+            && !is_header(block, element.span)
+            && matches!(
+                cx.mapping(&element.location),
+                Some(Mapping::Template(ExportClass::HeaderBody))
+            );
+        if !framed_as_block(cx, element) && !in_cell {
             continue;
         }
         let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());

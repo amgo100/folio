@@ -370,3 +370,39 @@ fn word_leaves_notes_and_keeps_lists_in_a_fitted_block() {
         .expect("a start indent");
     assert!(left > 3855, "{ind}");
 }
+
+/// A template row's `box(..)` draws its background in Office files as in
+/// PDF (#1689): in Word its paragraph is shaded, in PowerPoint a filled
+/// shape of the box's width stands in the element's group with the box's
+/// text set in it.
+#[test]
+fn office_files_draw_a_template_rows_box() {
+    let style = "render card { header: row(box(strong(field(label))), field(label)); body: slot(); }\n\
+                 card box { width: fit-content; background: #1f5fa8; color: #ffffff; padding: 1mm 3mm; }\n";
+    let word = document(style, "#card[Momentum is conserved.]\n");
+    let docx = folio::compile(
+        &world(style, "#card[Momentum is conserved.]\n"),
+        Target::Docx,
+        None,
+    )
+    .unwrap();
+    let styles = zip_part(&docx.output.expect("a DOCX file"), "word/styles.xml");
+    assert!(
+        word.contains(r#"w:fill="1F5FA8""#) || styles.contains(r#"w:fill="1F5FA8""#),
+        "{word}\n{styles}"
+    );
+    let pptx = folio::compile(
+        &world(style, "#card[Momentum is conserved.]\n"),
+        Target::Pptx,
+        None,
+    )
+    .unwrap();
+    let slide = zip_part(&pptx.output.expect("a PPTX file"), "ppt/slides/slide1.xml");
+    let fill = slide
+        .find(r#"<a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:ln>"#)
+        .expect("the box's shape");
+    // The box's text in the shape after it, not on one line with the rest.
+    let after = &slide[fill..];
+    let text = after.find("Key idea").expect("the box's text");
+    assert!(!after[text..].starts_with("Key idea Key idea"), "{slide}");
+}

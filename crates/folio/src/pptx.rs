@@ -190,6 +190,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         parents: HashMap::new(),
         hiding: 0,
         grouping: false,
+        row_cells: None,
         under: Rgb(0xFF, 0xFF, 0xFF),
         owners: None,
         columns: None,
@@ -2770,6 +2771,10 @@ struct Cx<'a> {
     /// Whether the blocks being written are those of grouped shapes, in
     /// which a template's row is a line of text, its cells side by side.
     grouping: bool,
+    /// Where a grouped element's header row writes each cell's text as a
+    /// text box of its own, set in its cell (#1689): the cells' locations
+    /// and text.
+    row_cells: Option<Vec<(Location, TextBody)>>,
     /// The colour of the slides, which translucent fills show over.
     under: Rgb,
     /// While the slide's body is written, the block each of its paragraphs
@@ -3289,6 +3294,10 @@ struct Grouped {
     name: String,
     /// The header's text and look.
     header: (TextBody, Look),
+    /// The boxes the header's blocks draw, with the path to each.
+    inner: Vec<(Vec<Location>, Look)>,
+    /// The text of each cell of the header's row, with the path to it.
+    cells: Vec<(Vec<Location>, TextBody)>,
     /// The body's text and the element's look.
     body: (TextBody, Look),
     /// The element's backdrop, behind its panels.
@@ -3949,6 +3958,20 @@ impl<'a> Cx<'a> {
         {
             return;
         }
+        if self.grouping && is_row(block) && self.row_cells.is_some() {
+            // A header's row: each cell's text by itself, set in its cell.
+            for child in &block.children {
+                let TextFlow::Block(cell) = child else {
+                    continue;
+                };
+                let mut cell_body = TextBody::default();
+                self.block(cell, base, fonts, depth, &mut cell_body, free, lists);
+                if let Some(cells) = &mut self.row_cells {
+                    cells.push((cell.location, cell_body));
+                }
+            }
+            return;
+        }
         if self.grouping && is_row(block) {
             // A template's row in grouped shapes: its cells' text on one
             // line, a space between them.
@@ -4570,6 +4593,23 @@ impl<'a> Cx<'a> {
         fonts: &ThemeFonts,
         free: &mut Vec<Free>,
     ) -> FreeKind {
+        // The element's box over the slide's background; its header over
+        // the element's box.
+        let body_look = Look::of(self.props, block, self.under);
+        let under = match body_look.fill {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => self.under,
+        };
+        let header_look = Look::of(self.props, header, under);
+        // The boxes of the header's own blocks that show (a template's
+        // `box(..)` with its background, a badge's border), which its one
+        // text box would leave out (#1689).
+        let mut inner = Vec::new();
+        let header_under = match header_look.fill {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => under,
+        };
+        self.inner_looks(header, &mut vec![header.location], header_under, &mut inner);
         let base = TextStyle::default();
         // The group's paragraphs are not the slide body's, and a list
         // item's marker waits for a paragraph of the body.
@@ -4578,10 +4618,16 @@ impl<'a> Cx<'a> {
         let grouping = std::mem::replace(&mut self.grouping, true);
         let mut head = TextBody::default();
         let mut body = TextBody::default();
+        let mut cells = Vec::new();
         for child in &block.children {
             match child {
                 TextFlow::Block(b) if std::ptr::eq(b, header) => {
+                    // A row's cells set apart where the header draws boxes
+                    // inside it, else its text on one line.
+                    let outer =
+                        std::mem::replace(&mut self.row_cells, (!inner.is_empty()).then(Vec::new));
                     self.block(b, &base, fonts, 0, &mut head, free, true);
+                    cells = std::mem::replace(&mut self.row_cells, outer).unwrap_or_default();
                 }
                 TextFlow::Block(b) => self.block(b, &base, fonts, 0, &mut body, free, true),
                 TextFlow::Paragraph(index) => {
@@ -4603,20 +4649,49 @@ impl<'a> Cx<'a> {
         self.owners = owners;
         self.pending = pending;
         self.grouping = grouping;
-        // The element's box over the slide's background; its header over
-        // the element's box.
-        let body_look = Look::of(self.props, block, self.under);
-        let under = match body_look.fill {
-            Some(Color::Rgb(rgb)) => rgb,
-            _ => self.under,
-        };
-        let header_look = Look::of(self.props, header, under);
+        let cells = cells
+            .into_iter()
+            .filter_map(|(location, text)| {
+                let mut path = vec![header.location];
+                path_to(header, location, &mut path).then_some((path, text))
+            })
+            .collect();
         FreeKind::Group(Box::new(Grouped {
             name: block.element.name.to_string(),
             header: (head, header_look),
+            inner,
+            cells,
             body: (body, body_look),
             backdrop: self.backdrop(block),
         }))
+    }
+
+    /// The looks of the blocks inside `block` that draw a box, with the
+    /// locations from the header down to each by which its box is found
+    /// in the element's ([`nested_box`]).
+    fn inner_looks(
+        &self,
+        block: &TextBlock,
+        path: &mut Vec<Location>,
+        under: Rgb,
+        out: &mut Vec<(Vec<Location>, Look)>,
+    ) {
+        for child in &block.children {
+            let TextFlow::Block(b) = child else {
+                continue;
+            };
+            let look = Look::of(self.props, b, under);
+            path.push(b.location);
+            if look.fill.is_some() || look.borders.iter().any(Option::is_some) {
+                out.push((path.clone(), look.clone()));
+            }
+            let under = match look.fill {
+                Some(Color::Rgb(rgb)) => rgb,
+                _ => under,
+            };
+            self.inner_looks(b, path, under, out);
+            path.pop();
+        }
     }
 
     /// A component's output for the instance whose block is `owner`: its
@@ -6103,6 +6178,8 @@ fn place(
                 let Grouped {
                     name,
                     header: (head, head_look),
+                    inner,
+                    cells,
                     body: (body, body_look),
                     backdrop,
                 } = *grouped;
@@ -6135,25 +6212,27 @@ fn place(
                     .get(&location)
                     .map(|(origin, size, fragment)| (frame_of(*origin, *size), fragment));
                 let (frame, header_frame) = match whole {
-                    Some((frame, fragment)) if !head.paragraphs.is_empty() => (
-                        frame,
-                        inner_box(fragment, location, folio_component::Point::zero())
-                            // On a slide scaled to PowerPoint's sizes,
-                            // scaled as the element's box is.
-                            .map(|(at, size)| Frame {
-                                x: frame.x + emu(at.x * scale.0),
-                                y: frame.y + emu(at.y * scale.1),
-                                width: emu(size.width * scale.0),
-                                height: emu(size.height * scale.1),
-                            })
-                            .filter(|h| {
-                                h.x >= frame.x
-                                    && h.y >= frame.y
-                                    && h.height < frame.height
-                                    && h.x + h.width <= frame.x + frame.width
-                                    && h.y + h.height <= frame.y + frame.height
-                            }),
-                    ),
+                    Some((frame, fragment)) if !head.paragraphs.is_empty() || !cells.is_empty() => {
+                        (
+                            frame,
+                            inner_box(fragment, location, folio_component::Point::zero())
+                                // On a slide scaled to PowerPoint's sizes,
+                                // scaled as the element's box is.
+                                .map(|(at, size)| Frame {
+                                    x: frame.x + emu(at.x * scale.0),
+                                    y: frame.y + emu(at.y * scale.1),
+                                    width: emu(size.width * scale.0),
+                                    height: emu(size.height * scale.1),
+                                })
+                                .filter(|h| {
+                                    h.x >= frame.x
+                                        && h.y >= frame.y
+                                        && h.height < frame.height
+                                        && h.x + h.width <= frame.x + frame.width
+                                        && h.y + h.height <= frame.y + frame.height
+                                }),
+                        )
+                    }
                     Some((frame, _)) => (frame, None),
                     None => (cell, None),
                 };
@@ -6163,7 +6242,7 @@ fn place(
                         x: frame.x + l,
                         y: frame.y + t,
                         width: (frame.width - l - r).max(0),
-                        height: match head.paragraphs.is_empty() {
+                        height: match head.paragraphs.is_empty() && cells.is_empty() {
                             true => 0,
                             false => frame.height / 4,
                         },
@@ -6172,11 +6251,65 @@ fn place(
                 let mut lines = Vec::new();
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
                 let outer = body_look.panel(frame, Some(above), body, &mut lines);
-                let top = head_look.panel(header_frame, None, head, &mut lines);
+                // The boxes inside the header, between its own box and its
+                // text, where layout sets them.
+                let mut panels = vec![outer];
+                let found = |path: &[Location]| {
+                    let (_, _, fragment) = boxes.get(&location)?;
+                    let (at, size) = nested_box(fragment, path)?;
+                    Some(Frame {
+                        x: frame.x + emu(at.x * scale.0),
+                        y: frame.y + emu(at.y * scale.1),
+                        width: emu(size.width * scale.0),
+                        height: emu(size.height * scale.1),
+                    })
+                };
+                let boxed: Vec<(Vec<Location>, Frame, Look)> = inner
+                    .into_iter()
+                    .filter_map(|(path, look)| Some((found(&path)?, path, look)))
+                    .map(|(at, path, look)| (path, at, look))
+                    .collect();
+                let bare = |look: &Look| Look {
+                    fill: None,
+                    borders: [None; 4],
+                    ..look.clone()
+                };
+                if boxed.is_empty() && cells.is_empty() {
+                    panels.push(head_look.panel(header_frame, None, head, &mut lines));
+                } else {
+                    panels.push(head_look.panel(
+                        header_frame,
+                        None,
+                        TextBody::default(),
+                        &mut lines,
+                    ));
+                    for (_, at, look) in &boxed {
+                        panels.push(look.panel(*at, None, TextBody::default(), &mut lines));
+                    }
+                    if !head.paragraphs.is_empty() {
+                        panels.push(bare(&head_look).panel(header_frame, None, head, &mut lines));
+                    }
+                    // Each cell's text in the innermost box it draws, inside
+                    // that box's padding, else in the cell.
+                    for (path, text) in cells {
+                        let innermost = boxed
+                            .iter()
+                            .filter(|(p, ..)| p.starts_with(&path))
+                            .max_by_key(|(p, ..)| p.len());
+                        let (at, look) = match innermost {
+                            Some((_, at, look)) => (*at, bare(look)),
+                            None => match found(&path) {
+                                Some(at) => (at, Look::default()),
+                                None => continue,
+                            },
+                        };
+                        panels.push(look.panel(at, None, text, &mut lines));
+                    }
+                }
                 slide.shapes.push(Shape::Group {
                     frame,
                     name,
-                    panels: vec![outer, top],
+                    panels,
                     lines,
                     backdrop,
                 });
@@ -6242,6 +6375,53 @@ fn place(
 fn is_row(block: &TextBlock) -> bool {
     matches!(block.table, Some(TableRole::Grid { .. }))
         && block.part.as_ref().is_some_and(|p| p.as_str() == "row")
+}
+
+/// Whether `target` stands inside `block`, with the locations down to it
+/// pushed on `path`, its own last.
+fn path_to(block: &TextBlock, target: Location, path: &mut Vec<Location>) -> bool {
+    for child in &block.children {
+        let TextFlow::Block(b) = child else {
+            continue;
+        };
+        path.push(b.location);
+        if b.location == target || path_to(b, target, path) {
+            return true;
+        }
+        path.pop();
+    }
+    false
+}
+
+/// The box of the block that `path` ends at inside `fragment`, from its
+/// origin: each location found inside the box of the one before, so that
+/// a template part that shares its element's location is found in its
+/// cell.
+fn nested_box(
+    fragment: &Fragment,
+    path: &[Location],
+) -> Option<(folio_component::Point, folio_component::Size)> {
+    fn find(
+        fragment: &Fragment,
+        location: Location,
+        origin: folio_component::Point,
+    ) -> Option<(folio_component::Point, &Fragment)> {
+        fragment.items.iter().find_map(|(at, item)| match item {
+            FragmentItem::Group(group) if group.location() == location => {
+                Some((origin + *at, group))
+            }
+            FragmentItem::Group(group) => find(group, location, origin + *at),
+            _ => None,
+        })
+    }
+    let mut at = folio_component::Point::zero();
+    let mut here = fragment;
+    for location in path {
+        let (origin, group) = find(here, *location, at)?;
+        at = origin;
+        here = group;
+    }
+    Some((at, here.size))
 }
 
 /// The first box inside `fragment`, depth first, of the instance at
