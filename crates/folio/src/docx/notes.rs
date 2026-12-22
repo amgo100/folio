@@ -500,16 +500,23 @@ pub(super) fn take(
             .collect(),
     };
     let body = floats.body.unwrap_or(made.len()).min(made.len());
-    let neighbour = |made: &[(Option<usize>, Vec<Block>)], drafts: &Range<usize>| {
-        let hosts = |d: &usize| !apart.contains(d) && anchorable(made, &tables, *d);
+    // `mark` for a footnote's mark, which no display formula takes: Word
+    // sets one that shares its paragraph with text in the line.
+    let neighbour = |made: &[(Option<usize>, Vec<Block>)], drafts: &Range<usize>, mark: bool| {
+        let hosts = |d: &usize| {
+            !apart.contains(d)
+                && anchorable(made, &tables, *d)
+                && !(mark && holds_display(&made[*d].1))
+        };
         (drafts.end..body)
             .find(hosts)
             .map(|d| (d, true))
             .or_else(|| (0..drafts.start).rev().find(hosts).map(|d| (d, false)))
     };
+    let mut marks: HashMap<usize, usize> = HashMap::new();
     let mut taken = Vec::with_capacity(footnotes.len());
     for (index, note) in footnotes.iter().enumerate() {
-        let host = neighbour(made, &note.drafts).filter(|_| note.beside);
+        let host = neighbour(made, &note.drafts, true).filter(|_| note.beside);
         if holds_table_drafts(made, &note.drafts) || (note.beside && host.is_none()) {
             warn_after(cx, note.span);
             unmark(made, index);
@@ -527,7 +534,11 @@ pub(super) fn take(
             .collect();
         start_note(&mut blocks, note);
         if let Some((draft, start)) = host {
-            insert(made, draft, start, reference(note, index));
+            // After the marks put there before it, in the notes' order.
+            let before = marks.entry(draft).or_insert(0);
+            let at = start.then_some(*before);
+            *before += usize::from(start);
+            insert(made, draft, at, reference(note, index));
         }
         taken.push(Taken {
             blocks,
@@ -580,10 +591,10 @@ pub(super) fn take(
     for note in &boxes {
         // A block beside the flow is anchored at a paragraph near it, one
         // on the page layout sets it on where there is one (below).
-        let near = neighbour(made, &note.drafts).filter(|_| note.beside);
+        let near = neighbour(made, &note.drafts, false).filter(|_| note.beside);
         let kept = holds_table_drafts(made, &note.drafts) || (note.beside && near.is_none());
         if let Some((draft, _)) = near.filter(|_| !kept) {
-            insert(made, draft, true, empty_box(note));
+            insert(made, draft, Some(0), empty_box(note));
         }
         let blocks: Vec<Block> = match kept {
             true => Vec::new(),
@@ -987,17 +998,25 @@ fn anchorable(made: &[(Option<usize>, Vec<Block>)], tables: &[Range<usize>], dra
     matches!(made.get(draft), Some((None, blocks)) if matches!(blocks.first(), Some(Block::Paragraph(_))))
 }
 
-/// Puts `inline` in the first paragraph of draft `draft`, at its start or
+/// Whether a draft's first paragraph sets a display formula.
+fn holds_display(blocks: &[Block]) -> bool {
+    matches!(blocks.first(), Some(Block::Paragraph(p))
+        if p.content.iter().any(|i| matches!(i, Inline::Math(m) if m.display)))
+}
+
+/// Puts `inline` in the first paragraph of draft `draft`, at `at`, or at
 /// its end.
-fn insert(made: &mut [(Option<usize>, Vec<Block>)], draft: usize, start: bool, inline: Inline) {
+fn insert(
+    made: &mut [(Option<usize>, Vec<Block>)],
+    draft: usize,
+    at: Option<usize>,
+    inline: Inline,
+) {
     if let Some((_, blocks)) = made.get_mut(draft)
         && let Some(Block::Paragraph(paragraph)) = blocks.first_mut()
     {
-        let at = match start {
-            true => 0,
-            false => paragraph.content.len(),
-        };
-        paragraph.content.insert(at, inline);
+        let len = paragraph.content.len();
+        paragraph.content.insert(at.unwrap_or(len).min(len), inline);
     }
 }
 

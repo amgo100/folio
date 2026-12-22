@@ -1220,8 +1220,15 @@ impl Collector<'_> {
             _ => None,
         };
         if let Some(within) = within {
-            self.report_once(
-                eco_format!("margin-within:{:?}", element.location),
+            // In every target: its content is in none.
+            if !self
+                .reported
+                .insert(eco_format!("margin-within:{:?}", element.location))
+            {
+                return;
+            }
+            diag::report(
+                self.db,
                 Diagnostic::error(
                     element.span,
                     eco_format!(

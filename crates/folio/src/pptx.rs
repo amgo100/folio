@@ -629,7 +629,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let mut with_images = Vec::new();
             let mut placed = Vec::new();
             for location in &slide.pictures {
-                if let Some(block) = cx.blocks.get(location).copied() {
+                // One in the margin is a shape there, with its caption.
+                if let Some(block) = cx.blocks.get(location).copied().filter(|b| !b.margin) {
                     let mut pictures = Vec::new();
                     cx.images(block, &mut pictures);
                     if !pictures.is_empty() {
@@ -676,13 +677,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if !notes.is_empty() {
                 out.notes = Some(notes);
             }
-            // What leaves the body, whose boxes are not its text's.
+            // What leaves the body, whose boxes are not its text's; what
+            // stands in the margin takes none of its room.
             let elsewhere = placed
                 .into_iter()
                 .chain(slide.title)
                 .chain(cx.away.drain(..))
                 .chain(with_images.iter().copied())
                 .chain(free.iter().map(|f| f.location))
+                .filter(|l| !cx.beside.contains(l))
                 .collect();
             deck_slides.push(Draft {
                 out,
@@ -4078,6 +4081,7 @@ impl<'a> Cx<'a> {
         // In a table's cell, inside a grouped element or in the title it is
         // text, as what holds it is.
         if block.part.is_none() && block.margin && self.owners.is_some() {
+            self.beside.insert(block.location);
             if self.hiding > 0 {
                 self.away.push(block.location);
                 return;
@@ -4187,13 +4191,19 @@ impl<'a> Cx<'a> {
                     // The margin notes anchored in it, each a shape of its
                     // own.
                     let collected = self.collected;
-                    let notes = paragraph
-                        .notes
-                        .iter()
-                        .filter_map(|anchor| collected.notes.get(anchor.note));
-                    for note in notes.filter(|note| note.margin) {
+                    let paused = self.paused_from(paragraph);
+                    for anchor in &paragraph.notes {
+                        let Some(note) = collected.notes.get(anchor.note).filter(|n| n.margin)
+                        else {
+                            continue;
+                        };
                         if self.owners.is_some() {
+                            // One after a pause waits for its step, as the
+                            // text there does.
+                            let waits = paused.is_some_and(|from| anchor.range.start >= from);
+                            self.hiding += u32::from(waits);
                             self.block(note, base, fonts, 0, body, free, true);
+                            self.hiding -= u32::from(waits);
                         } else {
                             self.warn_once(
                                 "note-left-out",

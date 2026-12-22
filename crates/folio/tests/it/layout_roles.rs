@@ -553,12 +553,103 @@ fn word_sets_a_declared_note_in_the_text_and_a_block_as_a_float() {
 }
 
 #[test]
+fn word_keeps_the_order_of_footnotes_from_the_margin_and_the_display_after_them() {
+    let style = "equipment { placement: margin; docx-note: footnote; }\n\
+                 math { numbering: \"(1)\"; }\n";
+    let text = "Before.\n\n#equipment[First list.]\n\n#equipment[Second list.]\n\n\
+                $ a = b $\n\nAfter.\n";
+    let world = world("", style, text);
+    let (xml, _) = office(&world, Target::Docx, DOCUMENT);
+    // The marks stand in the text after the formula, not beside it.
+    let formula = xml.find("<m:oMathPara").expect("a display");
+    assert!(formula < xml.find("<w:footnoteReference").unwrap(), "{xml}");
+    let (notes, _) = office(&world, Target::Docx, "word/footnotes.xml");
+    assert!(notes.find("First list.") < notes.find("Second list."));
+}
+
+#[test]
+fn a_margin_block_in_a_cell_is_an_error_in_word_too() {
+    let world = world(
+        "",
+        "equipment { placement: margin; }\n",
+        "#grid[#cell[#equipment[Apparatus list.]]]\n",
+    );
+    let messages: Vec<String> = folio::check(&world, Target::Docx, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("from inside a table cell"));
+}
+
+/// A deck whose slides have a margin column beside a narrow body.
+const DECK: &str = "slide-master \"M\" { slide-size: 16:9; }\n\
+                    slide-layout \"L\" { title: area(5%, 5%, 55%, 15%); body: area(5%, 22%, 55%, 70%); }\n\
+                    slide { slide-layout: \"L\"; }\n\
+                    page { margin-column: outer, width 60mm; }\n";
+
+#[test]
+fn a_margin_note_after_a_pause_waits_for_its_step() {
+    let text = "#slide[\nQuestion? #pause Answer.#recall[Forty-two.]\n]\n";
+    let (xml, _) = office(
+        &world("", DECK, text),
+        Target::Pptx,
+        "ppt/slides/slide1.xml",
+    );
+    // Not there on the slide's first step, or brought in by its click.
+    if let Some(at) = xml.find("Forty-two.") {
+        let group = &xml[xml[..at].rfind("<p:grpSp>").unwrap()..at];
+        let id = group.split("<p:cNvPr id=\"").nth(1).unwrap();
+        let id = &id[..id.find('"').unwrap()];
+        assert!(xml.contains(&format!("spid=\"{id}\"")), "{xml}");
+    }
+}
+
+#[test]
+fn a_margin_picture_keeps_its_caption_beside_it() {
+    let mut world = world(
+        "",
+        &format!("{DECK}figure {{ placement: margin; slide-role: picture; }}\n"),
+        "#slide[\nBefore stands here.\n\n\
+         #figure(caption: [The rig.])[#image(\"rig.svg\", alt: \"A rig\")]\n]\n",
+    );
+    world
+        .set_file(
+            "rig.svg",
+            br#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><path d="M0 0H60V30Z"/></svg>"#
+                .to_vec(),
+        )
+        .unwrap();
+    let (xml, _) = office(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    let body = xml
+        .split("<p:sp>")
+        .find(|sp| sp.contains("Before stands here."))
+        .unwrap();
+    assert!(!body.contains("The rig."), "{xml}");
+    assert_eq!(xml.matches("The rig.").count(), 1, "{xml}");
+    assert_eq!(xml.matches("<p:pic>").count(), 1, "{xml}");
+}
+
+#[test]
+fn a_tall_margin_block_does_not_hide_that_a_slides_text_overflows() {
+    let long = "A line of the text of this slide, long enough to wrap.\n\n".repeat(24);
+    let list = format!("#equipment[{}]\n\n", "Item.\n\n".repeat(16));
+    let style = format!("{DECK}equipment {{ placement: margin; }}\n");
+    let slide = |text: &str| {
+        let world = world("", &style, &format!("#slide[\n{text}\n]\n"));
+        let xml = office(&world, Target::Pptx, "ppt/slides/slide1.xml").0;
+        let at = xml.find("<a:normAutofit").expect("the text is fitted");
+        xml[at..at + xml[at..].find('>').unwrap()].to_owned()
+    };
+    assert_eq!(slide(&long), slide(&format!("{list}{long}")));
+}
+
+#[test]
 fn a_slide_shows_what_stands_in_the_margin_as_shapes() {
-    let style = "slide-master \"M\" { slide-size: 16:9; }\n\
-                 slide-layout \"L\" { title: area(5%, 5%, 55%, 15%); body: area(5%, 22%, 55%, 70%); }\n\
-                 slide { slide-layout: \"L\"; }\n\
-                 page { margin-column: outer, width 60mm; }\n\
-                 equipment { placement: margin; }\n";
+    let style = &format!("{DECK}equipment {{ placement: margin; }}\n");
     let world = world("", style, &format!("#slide[\n{TEXT}]\n"));
     let (xml, messages) = office(&world, Target::Pptx, "ppt/slides/slide1.xml");
     assert_eq!(messages, Vec::<String>::new());
