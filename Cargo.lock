@@ -680,6 +680,7 @@ dependencies = [
  "codespan-reporting",
  "ecow",
  "ed25519-dalek",
+ "flate2",
  "folio-component",
  "folio-component-citations",
  "folio-component-inputs",

@@ -1,6 +1,7 @@
 //! The starting point for reading PDF files.
 
 use crate::PdfData;
+use crate::limits::{Limit, Limits};
 use crate::object::Object;
 use crate::page::Pages;
 use crate::page::cached::CachedPages;
@@ -44,14 +45,36 @@ impl Pdf {
         data: impl Into<PdfData>,
         password: &str,
     ) -> Result<Self, LoadPdfError> {
+        Self::load(data, password, Limits::NONE)
+    }
+
+    /// Try to read a PDF file that is not trusted: what it decompresses and
+    /// builds is limited to [`crate::MAX_STREAM_BYTES`] and
+    /// [`crate::MAX_READ_BYTES`], past which its streams read as broken and
+    /// [`Self::limit_reached`] says so (Folio).
+    pub fn new_limited(data: impl Into<PdfData>) -> Result<Self, LoadPdfError> {
+        Self::load(data, "", Limits::new())
+    }
+
+    /// The first limit that reading the file has reached, if it was read
+    /// with limits (Folio).
+    pub fn limit_reached(&self) -> Option<Limit> {
+        self.xref.limits().reached()
+    }
+
+    fn load(
+        data: impl Into<PdfData>,
+        password: &str,
+        limits: Limits,
+    ) -> Result<Self, LoadPdfError> {
         let data = data.into();
         let password = password.as_bytes();
         let version = find_version(data.as_ref()).unwrap_or(PdfVersion::Pdf10);
-        let xref = match root_xref(data.clone(), password) {
+        let xref = match root_xref(data.clone(), password, &limits) {
             Ok(x) => x,
             Err(e) => match e {
                 XRefError::Unknown => {
-                    fallback(data.clone(), password).ok_or(LoadPdfError::Invalid)?
+                    fallback(data.clone(), password, &limits).ok_or(LoadPdfError::Invalid)?
                 }
                 XRefError::Encryption(e) => return Err(LoadPdfError::Decryption(e)),
             },

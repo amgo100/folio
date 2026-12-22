@@ -93,6 +93,7 @@ pub(crate) mod util;
 
 pub mod content;
 mod crypto;
+mod limits;
 pub mod metadata;
 pub mod object;
 pub mod page;
@@ -110,6 +111,7 @@ pub mod reader;
 
 pub use data::PdfData;
 pub use filter::*;
+pub use limits::{Limit, MAX_READ_BYTES, MAX_STREAM_BYTES};
 pub use pdf::*;
 
 // Folio: limits on hostile input (Folio #333; see FOLIO.md).

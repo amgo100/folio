@@ -1,14 +1,15 @@
 //! Reading and querying the xref table of a PDF file.
 
 use crate::crypto::{DecryptionError, DecryptionTarget, Decryptor, get};
-use crate::data::Data;
+use crate::data::{Data, object_offsets};
+use crate::limits::{Limits, MAX_OBJECTS};
 use crate::metadata::Metadata;
 use crate::object::Name;
 use crate::object::ObjectIdentifier;
 use crate::object::Stream;
 use crate::object::dict::keys::{
-    AUTHOR, CREATION_DATE, CREATOR, ENCRYPT, FIRST, ID, INDEX, INFO, KEYWORDS, MOD_DATE, N,
-    OCPROPERTIES, PAGES, PREV, PRODUCER, ROOT, SIZE, SUBJECT, TITLE, TYPE, VERSION, W, XREF_STM,
+    AUTHOR, CREATION_DATE, CREATOR, ENCRYPT, ID, INDEX, INFO, KEYWORDS, MOD_DATE, OCPROPERTIES,
+    PAGES, PREV, PRODUCER, ROOT, SIZE, SUBJECT, TITLE, TYPE, VERSION, W, XREF_STM,
 };
 use crate::object::dict::probe_dict;
 use crate::object::indirect::IndirectObject;
@@ -38,11 +39,17 @@ pub(crate) enum XRefError {
 }
 
 /// Parse the "root" xref from the PDF.
-pub(crate) fn root_xref(data: PdfData, password: &[u8]) -> Result<XRef, XRefError> {
+// Folio: here and below, `limits` are what reading the file may take, passed
+// along until there is an `XRef` to carry them.
+pub(crate) fn root_xref(
+    data: PdfData,
+    password: &[u8],
+    limits: &Limits,
+) -> Result<XRef, XRefError> {
     let mut xref_map = FxHashMap::default();
     let xref_pos = find_last_xref_pos(data.as_ref()).ok_or(XRefError::Unknown)?;
-    let trailer =
-        populate_xref_impl(data.as_ref(), xref_pos, &mut xref_map).ok_or(XRefError::Unknown)?;
+    let trailer = populate_xref_impl(data.as_ref(), xref_pos, &mut xref_map, limits)
+        .ok_or(XRefError::Unknown)?;
 
     XRef::new(
         data.clone(),
@@ -50,18 +57,27 @@ pub(crate) fn root_xref(data: PdfData, password: &[u8]) -> Result<XRef, XRefErro
         XRefInput::TrailerDictData(trailer),
         false,
         password,
+        limits.clone(),
     )
 }
 
 /// Try to manually parse the PDF to build an xref table and trailer dictionary.
-pub(crate) fn fallback(data: PdfData, password: &[u8]) -> Option<XRef> {
+pub(crate) fn fallback(data: PdfData, password: &[u8], limits: &Limits) -> Option<XRef> {
     warn!("xref table was invalid, trying to manually build xref table");
-    let (xref_map, xref_input) = fallback_xref_map(&data, password);
+    let (xref_map, xref_input) = fallback_xref_map(&data, password, limits);
 
     if let Some(xref_input) = xref_input {
         warn!("rebuild xref table with {} entries", xref_map.len());
 
-        XRef::new(data.clone(), xref_map, xref_input, true, password).ok()
+        XRef::new(
+            data.clone(),
+            xref_map,
+            xref_input,
+            true,
+            password,
+            limits.clone(),
+        )
+        .ok()
     } else {
         warn!("couldn't find trailer dictionary, failed to rebuild xref table");
 
@@ -69,8 +85,12 @@ pub(crate) fn fallback(data: PdfData, password: &[u8]) -> Option<XRef> {
     }
 }
 
-fn fallback_xref_map<'a>(data: &'a PdfData, password: &[u8]) -> (XrefMap, Option<XRefInput<'a>>) {
-    fallback_xref_map_inner(data, ReaderContext::dummy(), true, password)
+fn fallback_xref_map<'a>(
+    data: &'a PdfData,
+    password: &[u8],
+    limits: &Limits,
+) -> (XrefMap, Option<XRefInput<'a>>) {
+    fallback_xref_map_inner(data, ReaderContext::dummy(), true, password, limits)
 }
 
 fn fallback_xref_map_inner<'a>(
@@ -78,6 +98,7 @@ fn fallback_xref_map_inner<'a>(
     mut dummy_ctx: ReaderContext<'a>,
     recurse: bool,
     password: &[u8],
+    limits: &Limits,
 ) -> (XrefMap, Option<XRefInput<'a>>) {
     let mut xref_map = FxHashMap::default();
     let mut trailer_dicts = vec![];
@@ -132,11 +153,15 @@ fn fallback_xref_map_inner<'a>(
 
                         if let Some(stream) = old_r.read::<Stream<'_>>(&dummy_ctx)
                             && dict.get::<Name<'_>>(TYPE).as_deref() == Some(b"ObjStm")
-                            && let Some(data) = stream.decoded().ok()
+                            && let Some(data) = stream.decoded_with(limits).ok()
                             && let Some(last_obj_num) = last_obj_num
-                            && let Some(obj_stream) = ObjectStream::new(stream, &data, &dummy_ctx)
+                            && let Some(offsets) = object_offsets(&stream, &data)
                         {
-                            for (idx, (obj_num, _)) in obj_stream.offsets.iter().enumerate() {
+                            for (idx, (obj_num, _)) in offsets.iter().enumerate() {
+                                if xref_map.len() >= MAX_OBJECTS {
+                                    break;
+                                }
+
                                 let id = ObjectIdentifier::new(*obj_num as i32, 0);
                                 // If we already found an entry for that object number that was not
                                 // inside an object stream. Somewhat arbitrary and maybe
@@ -207,9 +232,10 @@ fn fallback_xref_map_inner<'a>(
                                 reader.read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx)
                                 && {
                                     let stream = stream.get();
-                                    if let Some(data) = stream.decoded().ok()
-                                        && let Some(object_stream) =
-                                            ObjectStream::new(stream, &data, &dummy_ctx)
+                                    if let Some(data) = stream.decoded_with(limits).ok()
+                                        && let Some(offsets) = object_offsets(&stream, &data)
+                                        && let object_stream =
+                                            ObjectStream::new(&data, &offsets, &dummy_ctx)
                                         && let Some(obj) = object_stream.get::<Dict<'_>>(*idx)
                                     {
                                         check(&obj)
@@ -248,9 +274,10 @@ fn fallback_xref_map_inner<'a>(
             XRefInput::TrailerDictData(trailer_dict.as_ref().map(|d| d.data()).unwrap()),
             true,
             password,
+            limits.clone(),
         ) {
             let ctx = ReaderContext::new(&xref, false);
-            let (patched_map, _) = fallback_xref_map_inner(data, ctx, false, password);
+            let (patched_map, _) = fallback_xref_map_inner(data, ctx, false, password, limits);
             xref_map = patched_map;
         }
     }
@@ -280,6 +307,7 @@ impl XRef {
         input: XRefInput<'_>,
         repaired: bool,
         password: &[u8],
+        limits: Limits,
     ) -> Result<Self, XRefError> {
         // This is a bit hacky, but the problem is we can't read the resolved trailer dictionary
         // before we actually created the xref struct. So we first create it using dummy data
@@ -294,6 +322,7 @@ impl XRef {
             metadata: Arc::new(Metadata::default()),
             trailer_data,
             password: password.to_vec(),
+            limits,
         })));
 
         // We read the trailer twice, once to determine the encryption used and then a second
@@ -379,6 +408,14 @@ impl XRef {
         }
 
         Ok(xref)
+    }
+
+    /// What reading the file may take (Folio).
+    pub(crate) fn limits(&self) -> Limits {
+        match &self.0 {
+            Inner::Dummy => Limits::NONE,
+            Inner::Some(r) => r.limits.clone(),
+        }
     }
 
     fn is_repaired(&self) -> bool {
@@ -485,7 +522,7 @@ impl XRef {
         let mut locked = r.map.try_put().unwrap();
         assert!(!locked.repaired);
 
-        let (xref_map, _) = fallback_xref_map(r.data.get(), &r.password);
+        let (xref_map, _) = fallback_xref_map(r.data.get(), &r.password, &r.limits);
         locked.xref_map = xref_map;
         locked.repaired = true;
     }
@@ -599,9 +636,11 @@ impl XRef {
                     return None;
                 }
 
-                let stream = self.get_with::<Stream<'_>>(obj_stream_id, &ctx)?;
-                let data = repr.data.get_with(obj_stream_id, &ctx)?;
-                let object_stream = ObjectStream::new(stream, data, &ctx)?;
+                // The stream itself is read first: that repairs a broken
+                // table before `data` keeps what it finds.
+                self.get_with::<Stream<'_>>(obj_stream_id, &ctx)?;
+                let (data, offsets) = repr.data.get_with(obj_stream_id, &ctx)?;
+                let object_stream = ObjectStream::new(data, offsets, &ctx);
                 object_stream.get(index)
             }
         }
@@ -680,6 +719,7 @@ struct SomeRepr {
     decryptor: Arc<Decryptor>,
     has_ocgs: bool,
     password: Vec<u8>,
+    limits: Limits,
     trailer_data: TrailerData,
 }
 
@@ -729,9 +769,14 @@ impl XRefEntry {
     }
 }
 
-fn populate_xref_impl<'a>(data: &'a [u8], pos: usize, xref_map: &mut XrefMap) -> Option<&'a [u8]> {
+fn populate_xref_impl<'a>(
+    data: &'a [u8],
+    pos: usize,
+    xref_map: &mut XrefMap,
+    limits: &Limits,
+) -> Option<&'a [u8]> {
     let mut visited = BTreeSet::new();
-    populate_xref_impl_inner(data, pos, xref_map, &mut visited)
+    populate_xref_impl_inner(data, pos, xref_map, &mut visited, limits)
 }
 
 /// Maximum number of allowed xref `Prev` pointers before we abort.
@@ -742,6 +787,7 @@ fn populate_xref_impl_inner<'a>(
     pos: usize,
     xref_map: &mut XrefMap,
     visited: &mut BTreeSet<usize>,
+    limits: &Limits,
 ) -> Option<&'a [u8]> {
     if !visited.insert(pos) {
         warn!("circular xref PREV chain detected at offset {}", pos);
@@ -769,9 +815,9 @@ fn populate_xref_impl_inner<'a>(
         .read_without_context::<ObjectIdentifier>()
         .is_some()
     {
-        populate_from_xref_stream(data, &mut r2, xref_map, visited)
+        populate_from_xref_stream(data, &mut r2, xref_map, visited, limits)
     } else {
-        populate_from_xref_table(data, &mut r2, xref_map, visited)
+        populate_from_xref_table(data, &mut r2, xref_map, visited, limits)
     }
 }
 
@@ -798,6 +844,7 @@ fn populate_from_xref_table<'a>(
     reader: &mut Reader<'a>,
     insert_map: &mut XrefMap,
     visited: &mut BTreeSet<usize>,
+    limits: &Limits,
 ) -> Option<&'a [u8]> {
     let trailer = {
         let mut reader = reader.clone();
@@ -812,13 +859,13 @@ fn populate_from_xref_table<'a>(
 
     if let Some(prev) = trailer.get::<i32>(PREV) {
         // First insert the entries from any previous xref tables.
-        populate_xref_impl_inner(data, prev as usize, insert_map, visited)?;
+        populate_xref_impl_inner(data, prev as usize, insert_map, visited, limits)?;
     }
 
     // In hybrid files, entries in `XRefStm` should have higher priority, therefore we insert them
     // after looking at `PREV`.
     if let Some(xref_stm) = trailer.get::<i32>(XREF_STM) {
-        populate_xref_impl_inner(data, xref_stm as usize, insert_map, visited)?;
+        populate_xref_impl_inner(data, xref_stm as usize, insert_map, visited, limits)?;
     }
 
     while let Some(header) = reader.read_without_context::<SubsectionHeader>() {
@@ -851,6 +898,7 @@ fn populate_from_xref_stream<'a>(
     reader: &mut Reader<'a>,
     insert_map: &mut XrefMap,
     visited: &mut BTreeSet<usize>,
+    limits: &Limits,
 ) -> Option<&'a [u8]> {
     let stream = reader
         .read_with_context::<IndirectObject<Stream<'_>>>(&ReaderContext::dummy())?
@@ -858,7 +906,7 @@ fn populate_from_xref_stream<'a>(
 
     if let Some(prev) = stream.dict().get::<i32>(PREV) {
         // First insert the entries from any previous xref tables.
-        let _ = populate_xref_impl_inner(data, prev as usize, insert_map, visited)?;
+        let _ = populate_xref_impl_inner(data, prev as usize, insert_map, visited, limits)?;
     }
 
     let size = stream.dict().get::<u32>(SIZE)?;
@@ -876,7 +924,13 @@ fn populate_from_xref_stream<'a>(
         warn!("first field in xref stream was longer than 1");
     }
 
-    let xref_data = stream.decoded().ok()?;
+    let xref_data = stream.decoded_with(limits).ok()?;
+    // Folio: the entries it can hold are charged for, as the table takes
+    // more memory than they do; entries of no bytes would have no end.
+    let entry_len = u64::from(f1_len) + u64::from(f2_len) + u64::from(f3_len);
+    if entry_len == 0 || !limits.charge(xref_data.len() as u64 / entry_len * 32) {
+        return None;
+    }
     let mut xref_reader = Reader::new(xref_data.as_ref());
 
     if let Some(arr) = stream.dict().get::<Array<'_>>(INDEX) {
@@ -949,7 +1003,12 @@ fn xref_stream_subsection<'a>(
             xref_reader.read_bytes(1)?[0]
         };
 
-        let obj_number = start + i;
+        let obj_number = start.checked_add(i)?;
+
+        // Folio: no more objects than a file may have.
+        if insert_map.len() >= MAX_OBJECTS {
+            return None;
+        }
 
         match f_type {
             // We don't care about free objects.
@@ -1046,31 +1105,15 @@ fn get_decryptor(trailer_dict: &Dict<'_>, password: &[u8]) -> Result<Decryptor, 
 struct ObjectStream<'a> {
     data: &'a [u8],
     ctx: ReaderContext<'a>,
-    offsets: Vec<(u32, usize)>,
+    offsets: &'a [(u32, usize)],
 }
 
 impl<'a> ObjectStream<'a> {
-    fn new(inner: Stream<'_>, data: &'a [u8], ctx: &ReaderContext<'a>) -> Option<Self> {
-        let num_objects = inner.dict().get::<usize>(N)?;
-        let first_offset = inner.dict().get::<usize>(FIRST)?;
-
-        let mut r = Reader::new(data);
-
-        let mut offsets = vec![];
-
-        for _ in 0..num_objects {
-            r.skip_white_spaces_and_comments();
-            // Skip object number
-            let obj_num = r.read_without_context::<u32>()?;
-            r.skip_white_spaces_and_comments();
-            let relative_offset = r.read_without_context::<usize>()?;
-            offsets.push((obj_num, first_offset + relative_offset));
-        }
-
+    fn new(data: &'a [u8], offsets: &'a [(u32, usize)], ctx: &ReaderContext<'a>) -> Self {
         let mut ctx = ctx.clone();
         ctx.set_in_object_stream(true);
 
-        Some(Self { data, ctx, offsets })
+        Self { data, ctx, offsets }
     }
 
     fn get<T>(&self, index: u32) -> Option<T>
@@ -1136,7 +1179,7 @@ mod tests {
 
         let mut xref_map = FxHashMap::default();
         let xref_pos = find_last_xref_pos(pdf.as_ref()).unwrap();
-        let _result = populate_xref_impl(pdf.as_ref(), xref_pos, &mut xref_map);
+        let _result = populate_xref_impl(pdf.as_ref(), xref_pos, &mut xref_map, &Limits::NONE);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::function::{Clamper, Values};
+use crate::function::{Clamper, MAX_DEPTH, Values};
 use hayro_syntax::content;
 use hayro_syntax::object::Number;
 use hayro_syntax::object::Stream;
@@ -20,10 +20,17 @@ impl Type4 {
     pub(crate) fn new(stream: &Stream<'_>) -> Option<Self> {
         let dict = stream.dict().clone();
         let clamper = Clamper::new(&dict)?;
+        let program = stream.decoded().ok()?;
+
+        // Folio: each operator is charged for, at the two bytes or more it
+        // is written in.
+        if !dict.charge((program.len() / 2 * size_of::<PostScriptOp>()) as u64) {
+            return None;
+        }
 
         Some(Self {
             clamper,
-            program: parse_procedure(&stream.decoded().ok()?)?,
+            program: parse_procedure(&program)?,
         })
     }
 
@@ -418,10 +425,17 @@ fn eval_inner(procedure: &[PostScriptOp], arg_stack: &mut InterpreterStack) -> O
 
 fn parse_procedure(data: &[u8]) -> Option<Vec<PostScriptOp>> {
     let mut r = Reader::new(data);
-    parse_procedure_inner(&mut r)
+    parse_procedure_inner(&mut r, 0)
 }
 
-fn parse_procedure_inner(r: &mut Reader<'_>) -> Option<Vec<PostScriptOp>> {
+fn parse_procedure_inner(r: &mut Reader<'_>, depth: u32) -> Option<Vec<PostScriptOp>> {
+    // Folio: procedures nested more deeply than `MAX_DEPTH` are not read.
+    if depth > MAX_DEPTH {
+        warn!("procedures are nested too deeply");
+
+        return None;
+    }
+
     let mut stack = ParseStack::new();
 
     let mut ops = vec![];
@@ -436,7 +450,7 @@ fn parse_procedure_inner(r: &mut Reader<'_>) -> Option<Vec<PostScriptOp>> {
 
             break;
         } else if r.peek_byte()? == b'{' {
-            stack.push(parse_procedure_inner(r)?);
+            stack.push(parse_procedure_inner(r, depth + 1)?);
         } else {
             let op = PostScriptOp::from_reader(r, &mut stack)?;
             ops.push(op);

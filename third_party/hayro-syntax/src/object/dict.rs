@@ -123,6 +123,13 @@ impl<'a> Dict<'a> {
         Reader::new(&self.data()[offset..]).read_with_context::<MaybeRef<T>>(self.ctx())
     }
 
+    /// Counts `bytes` that a reader builds from this dictionary, or from the
+    /// stream that has it, towards what reading the file may take; `false`
+    /// when that is more than [`crate::MAX_READ_BYTES`] (Folio).
+    pub fn charge(&self, bytes: u64) -> bool {
+        self.ctx().xref().limits().charge(bytes)
+    }
+
     pub(crate) fn ctx(&self) -> &ReaderContext<'a> {
         match &self.0 {
             Inner::Empty => ReaderContext::dummy_ref(),

@@ -249,7 +249,8 @@ pub(crate) fn pdf_svg(image: &Image) -> Option<String> {
             &self.0
         }
     }
-    let pdf = hayro_svg::hayro_syntax::Pdf::new(Arc::new(Shared(image.bytes().clone()))).ok()?;
+    let pdf =
+        hayro_svg::hayro_syntax::Pdf::new_limited(Arc::new(Shared(image.bytes().clone()))).ok()?;
     let page = pdf.pages().first()?;
     Some(hayro_svg::convert(
         page,

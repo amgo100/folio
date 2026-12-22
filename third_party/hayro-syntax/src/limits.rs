@@ -1,0 +1,108 @@
+//! What reading one untrusted file may take (Folio #376, #382; see
+//! FOLIO.md).
+
+use crate::object::ObjectIdentifier;
+use crate::sync::{Arc, HashMap, Mutex, MutexExt};
+
+/// The most a file's streams other than images may take decompressed, in
+/// bytes: together, each counted once however often it is read, and the
+/// most any one filter may write.
+pub const MAX_STREAM_BYTES: u64 = crate::MAX_IMAGE_BYTES;
+
+/// The most that reading a file may decompress and build, in bytes, with
+/// each stream counted as often as it is read.
+pub const MAX_READ_BYTES: u64 = 2 << 30;
+
+/// The most objects a file may have: the limit of PDF 1.7, annex C.
+pub(crate) const MAX_OBJECTS: usize = 8_388_607;
+
+/// A limit that reading a file reached.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Limit {
+    /// The streams take more than [`MAX_STREAM_BYTES`] decompressed.
+    Stream,
+    /// Reading the file takes more than [`MAX_READ_BYTES`].
+    Read,
+}
+
+#[derive(Default)]
+struct Meter {
+    /// What was decompressed and built, counted every time.
+    read: u64,
+    /// The bytes of the streams in `seen`.
+    streams: u64,
+    seen: HashMap<ObjectIdentifier, ()>,
+    /// The first limit reached.
+    reached: Option<Limit>,
+}
+
+/// The limits of one file, shared by all that reads it; without a meter,
+/// nothing is limited.
+#[derive(Clone, Default)]
+pub(crate) struct Limits(Option<Arc<Mutex<Meter>>>);
+
+impl core::fmt::Debug for Limits {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Limits {{ .. }}")
+    }
+}
+
+impl Limits {
+    pub(crate) const NONE: Self = Self(None);
+
+    pub(crate) fn new() -> Self {
+        Self(Some(Arc::default()))
+    }
+
+    /// The first limit reached, if any.
+    pub(crate) fn reached(&self) -> Option<Limit> {
+        self.0.as_ref()?.get().reached
+    }
+
+    /// Records that a stream took more than it may.
+    pub(crate) fn reach(&self, limit: Limit) {
+        if let Some(meter) = &self.0 {
+            meter.get().reached.get_or_insert(limit);
+        }
+    }
+
+    /// The most bytes a filter may write.
+    pub(crate) fn filter_bytes(&self) -> usize {
+        match &self.0 {
+            Some(_) => MAX_STREAM_BYTES as usize,
+            None => usize::MAX,
+        }
+    }
+
+    /// Counts `bytes` decompressed or built; `false` when that is more than
+    /// the file may take.
+    pub(crate) fn charge(&self, bytes: u64) -> bool {
+        let Some(meter) = &self.0 else {
+            return true;
+        };
+        let mut meter = meter.get();
+        meter.read = meter.read.saturating_add(bytes);
+        if meter.read > MAX_READ_BYTES {
+            meter.reached.get_or_insert(Limit::Read);
+            return false;
+        }
+        true
+    }
+
+    /// Counts a stream's `bytes` once; `false` when the file's streams then
+    /// take more than they may.
+    pub(crate) fn stream(&self, id: ObjectIdentifier, bytes: u64) -> bool {
+        let Some(meter) = &self.0 else {
+            return true;
+        };
+        let mut meter = meter.get();
+        if meter.seen.insert(id, ()).is_none() {
+            meter.streams = meter.streams.saturating_add(bytes);
+        }
+        if meter.streams > MAX_STREAM_BYTES {
+            meter.reached.get_or_insert(Limit::Stream);
+            return false;
+        }
+        true
+    }
+}

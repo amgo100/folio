@@ -186,6 +186,14 @@ impl Shading {
                     .iter::<f32>()
                     .collect::<Vec<_>>();
 
+                // Folio: here and in the other meshes, what the data makes is
+                // charged for before it is made.
+                let color_bits = color_bits(function.is_some(), &decode, bp_comp);
+                let vertex_bits = usize::from(bpf) + 2 * usize::from(bp_coord) + color_bits;
+                if !charge_mesh(dict, &stream_data, vertex_bits, VERTEX_BYTES) {
+                    return None;
+                }
+
                 let triangles = read_free_form_triangles(
                     stream_data.as_ref(),
                     bpf,
@@ -211,6 +219,12 @@ impl Shading {
                     .iter::<f32>()
                     .collect::<Vec<_>>();
                 let vertices_per_row = dict.get::<u32>(VERTICES_PER_ROW)?;
+
+                let color_bits = color_bits(function.is_some(), &decode, bp_comp);
+                let vertex_bits = 2 * usize::from(bp_coord) + color_bits;
+                if !charge_mesh(dict, &stream_data, vertex_bits, VERTEX_BYTES) {
+                    return None;
+                }
 
                 let triangles = read_lattice_triangles(
                     stream_data.as_ref(),
@@ -238,6 +252,14 @@ impl Shading {
                     .iter::<f32>()
                     .collect::<Vec<_>>();
 
+                // A patch that shares an edge has 8 points and two colors of
+                // its own.
+                let color_bits = color_bits(function.is_some(), &decode, bp_comp);
+                let patch_bits = usize::from(bpf) + 16 * usize::from(bp_coord) + 2 * color_bits;
+                if !charge_mesh(dict, &stream_data, patch_bits, PATCH_BYTES) {
+                    return None;
+                }
+
                 let patches = read_coons_patch_mesh(
                     stream_data.as_ref(),
                     bpf,
@@ -260,6 +282,14 @@ impl Shading {
                     .get::<Array<'_>>(DECODE)?
                     .iter::<f32>()
                     .collect::<Vec<_>>();
+
+                // A patch that shares an edge has 12 points and two colors of
+                // its own.
+                let color_bits = color_bits(function.is_some(), &decode, bp_comp);
+                let patch_bits = usize::from(bpf) + 24 * usize::from(bp_coord) + 2 * color_bits;
+                if !charge_mesh(dict, &stream_data, patch_bits, PATCH_BYTES) {
+                    return None;
+                }
 
                 let patches = read_tensor_product_patch_mesh(
                     stream_data.as_ref(),
@@ -689,6 +719,33 @@ impl InterpolationHelpers {
             colors,
         })
     }
+}
+
+/// What a vertex of a mesh takes in memory, about, with the triangles it is
+/// a corner of, in bytes (Folio).
+const VERTEX_BYTES: u64 = 256;
+
+/// What a patch takes, about, with the 722 triangles it is drawn as
+/// (Folio).
+const PATCH_BYTES: u64 = 128 << 10;
+
+/// The bits a color of a mesh takes: a function's argument, or a value for
+/// each range that `decode` has after those of the coordinates (Folio).
+fn color_bits(has_function: bool, decode: &[f32], bp_comp: u8) -> usize {
+    let components = if has_function {
+        1
+    } else {
+        decode.len().saturating_sub(4) / 2
+    };
+    components * usize::from(bp_comp)
+}
+
+/// Charges for the vertices or patches, of `item_bits` or more each, that a
+/// mesh's data can hold; `false` when they take more than reading the file
+/// may (Folio).
+fn charge_mesh(dict: &Dict<'_>, data: &[u8], item_bits: usize, item_bytes: u64) -> bool {
+    let items = data.len() as u64 * 8 / (item_bits as u64).max(8);
+    dict.charge(items.saturating_mul(item_bytes))
 }
 
 /// Split decode array into coordinate bounds and component decode values.

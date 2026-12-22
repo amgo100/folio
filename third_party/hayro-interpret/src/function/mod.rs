@@ -30,6 +30,10 @@ enum FunctionType {
     Type4(Type4),
 }
 
+/// How deeply stitching functions, and the procedures of a calculator
+/// function, may nest (Folio).
+pub(super) const MAX_DEPTH: u32 = 32;
+
 /// A PDF function.
 #[derive(Debug, Clone)]
 pub struct Function(Arc<FunctionType>);
@@ -37,12 +41,31 @@ pub struct Function(Arc<FunctionType>);
 impl Function {
     /// Create a new function.
     pub fn new(obj: &Object<'_>) -> Option<Self> {
+        Self::new_at(obj, 0)
+    }
+
+    // Folio: a function `depth` stitching functions deep. The functions a
+    // stitching function names are read through references, which nothing
+    // else limits; ones nested more deeply than `MAX_DEPTH` are not read,
+    // and each function is charged for, as they can name each other many
+    // times over.
+    fn new_at(obj: &Object<'_>, depth: u32) -> Option<Self> {
         let (dict, stream) = dict_or_stream(obj)?;
+
+        if depth > MAX_DEPTH {
+            warn!("functions are nested too deeply");
+
+            return None;
+        }
+
+        if !dict.charge(256) {
+            return None;
+        }
 
         let function_type = match dict.get::<u8>(FUNCTION_TYPE)? {
             0 => FunctionType::Type0(Type0::new(stream?)?),
             2 => FunctionType::Type2(Type2::new(dict)?),
-            3 => FunctionType::Type3(Type3::new(dict)?),
+            3 => FunctionType::Type3(Type3::new(dict, depth)?),
             4 => FunctionType::Type4(Type4::new(stream?)?),
             _ => return None,
         };

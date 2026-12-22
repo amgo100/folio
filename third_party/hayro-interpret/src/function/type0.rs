@@ -4,13 +4,12 @@ use hayro_syntax::object::Array;
 use hayro_syntax::object::Stream;
 use hayro_syntax::object::dict::keys::{BITS_PER_SAMPLE, DECODE, ENCODE, SIZE};
 use smallvec::{SmallVec, ToSmallVec, smallvec};
-use std::collections::HashMap;
 
 /// A type 0 function (sampled function).
 #[derive(Debug)]
 pub(crate) struct Type0 {
     sizes: IntVec,
-    table: HashMap<Key, IntVec>,
+    table: Table,
     clamper: Clamper,
     range: TupleVec,
     bits_per_sample: u8,
@@ -44,32 +43,52 @@ impl Type0 {
             .iter::<u32>()
             .collect::<IntVec>();
 
-        let encode = dict
-            .get::<TupleVec>(ENCODE)
-            .unwrap_or(sizes.iter().map(|s| (0.0, (*s - 1) as f32)).collect());
+        let encode = dict.get::<TupleVec>(ENCODE).unwrap_or(
+            sizes
+                .iter()
+                .map(|s| (0.0, (s.saturating_sub(1)) as f32))
+                .collect(),
+        );
 
         let decode = dict.get::<TupleVec>(DECODE).unwrap_or(range.clone());
 
-        let mut data = {
+        // Folio: only the samples the function has are read, however much data
+        // follows them, and they are kept in one list, which takes four bytes
+        // a sample rather than a map's hundred.
+        let num_expected_entries = sizes
+            .iter()
+            .try_fold(range.len(), |i1, i2| i1.checked_mul(*i2 as usize))?;
+
+        let data = {
             let decoded = stream.decoded().ok()?;
-            let mut buf = vec![];
+            let num_samples = (decoded.len().saturating_mul(8) / usize::from(bits_per_sample))
+                .min(num_expected_entries);
+
+            if !dict.charge(num_samples as u64 * 4) {
+                return None;
+            }
+
+            let mut buf = Vec::with_capacity(num_samples);
             let mut reader = BitReader::new(&decoded);
 
-            while let Some(data) = reader.read(bits_per_sample) {
+            while buf.len() < num_samples
+                && let Some(data) = reader.read(bits_per_sample)
+            {
                 buf.push(data);
             }
 
             buf
         };
 
-        let num_expected_entries = sizes.iter().fold(1, |i1, i2| i1 * *i2 as usize) * range.len();
-
         if data.len() != num_expected_entries {
             warn!("Type0 function didn't have the expected number of sample entries.");
-            data.truncate(num_expected_entries);
         }
 
-        let table = build_table(&data, &sizes, range.len())?;
+        let table = Table {
+            data,
+            sizes: sizes.clone(),
+            n: range.len(),
+        };
 
         Some(Self {
             sizes,
@@ -111,7 +130,6 @@ impl Type0 {
             key.clone().to_smallvec(),
             in_prev,
             in_next,
-            self.sizes.clone(),
             self.range.len(),
         );
 
@@ -143,56 +161,36 @@ type IntVec = SmallVec<[u32; 4]>;
 // See <https://github.com/apache/pdfbox/blob/bb778d4784f354c36ce032e91a0cee2169a4c598/pdfbox/src/main/java/org/apache/pdfbox/pdmodel/common/function/PDFunctionType0.java#L252>
 struct Interpolator {
     input: FloatVec,
-    sizes: IntVec,
     in_prev: IntVec,
     in_next: IntVec,
     out_len: usize,
 }
 
 impl Interpolator {
-    fn new(
-        input: FloatVec,
-        in_prev: IntVec,
-        in_next: IntVec,
-        sizes: IntVec,
-        out_len: usize,
-    ) -> Self {
+    fn new(input: FloatVec, in_prev: IntVec, in_next: IntVec, out_len: usize) -> Self {
         Self {
             input,
             in_prev,
             in_next,
-            sizes,
             out_len,
         }
     }
 
-    fn interpolate(&self, table: &HashMap<Key, IntVec>) -> Option<FloatVec> {
+    fn interpolate(&self, table: &Table) -> Option<FloatVec> {
         self.interpolate_inner(smallvec![0; self.input.len()], 0, table)
     }
 
-    fn interpolate_inner(
-        &self,
-        mut coord: IntVec,
-        step: usize,
-        table: &HashMap<Key, IntVec>,
-    ) -> Option<FloatVec> {
+    fn interpolate_inner(&self, mut coord: IntVec, step: usize, table: &Table) -> Option<FloatVec> {
         if step == self.input.len() - 1 {
             if self.in_prev[step] == self.in_next[step] {
                 coord[step] = self.in_prev[step];
 
-                Some(
-                    table
-                        .get(&Key::from_raw(&self.sizes, &coord))?
-                        .clone()
-                        .iter()
-                        .map(|n| *n as f32)
-                        .collect(),
-                )
+                Some(table.get(&coord)?.iter().map(|n| *n as f32).collect())
             } else {
                 coord[step] = self.in_prev[step];
-                let val1 = table.get(&Key::from_raw(&self.sizes, &coord))?;
+                let val1 = table.get(&coord)?;
                 coord[step] = self.in_next[step];
-                let val2 = table.get(&Key::from_raw(&self.sizes, &coord))?;
+                let val2 = table.get(&coord)?;
                 let mut out = smallvec![0.0; self.out_len];
 
                 for i in 0..self.out_len {
@@ -233,70 +231,25 @@ impl Interpolator {
     }
 }
 
-fn build_table(data: &[u32], sizes: &[u32], n: usize) -> Option<HashMap<Key, IntVec>> {
-    let mut key = Key::new(sizes);
-    let mut table = HashMap::new();
-
-    let mut first = true;
-
-    for b in data.chunks_exact(n) {
-        if !first {
-            key.increment();
-        }
-
-        table.insert(key.clone(), b.to_smallvec());
-
-        first = false;
-    }
-
-    Some(table)
+/// The samples of a function (Folio): `n` values for each point of its
+/// grid, whose first dimension varies fastest.
+#[derive(Debug)]
+struct Table {
+    data: Vec<u32>,
+    sizes: IntVec,
+    n: usize,
 }
 
-/// A sampled function consists of a (possibly) multi-dimensional table that we can index
-/// into. We do this by representing the entries as a flat list of vectors, where each
-/// element in the vector represents the value of the key in that specific dimension.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Key {
-    sizes: SmallVec<[u32; 4]>,
-    parts: SmallVec<[u32; 4]>,
-}
-
-impl Key {
-    fn new(sizes: &[u32]) -> Self {
-        let parts = smallvec![0; sizes.len()];
-
-        Self {
-            sizes: sizes.to_smallvec(),
-            parts,
+impl Table {
+    /// The values at a point of the grid, or `None` past the data.
+    fn get(&self, point: &[u32]) -> Option<&[u32]> {
+        let mut index = 0_usize;
+        let mut stride = 1_usize;
+        for (at, size) in point.iter().zip(&self.sizes) {
+            index = index.checked_add((*at as usize).checked_mul(stride)?)?;
+            stride = stride.checked_mul(*size as usize)?;
         }
-    }
-
-    fn from_raw(sizes: &[u32], parts: &[u32]) -> Self {
-        Self {
-            sizes: sizes.to_smallvec(),
-            parts: parts.to_smallvec(),
-        }
-    }
-
-    fn increment(&mut self) -> Option<()> {
-        self.increment_index(0)
-    }
-
-    fn increment_index(&mut self, index: usize) -> Option<()> {
-        let size = *self.sizes.get(index).or_else(|| {
-            error!("overflowed key in sampled function");
-
-            None
-        })?;
-        let val = self.parts.get_mut(index)?;
-
-        if *val >= (size - 1) {
-            *val = 0;
-            self.increment_index(index + 1)?;
-        } else {
-            *val += 1;
-        }
-
-        Some(())
+        let start = index.checked_mul(self.n)?;
+        self.data.get(start..start.checked_add(self.n)?)
     }
 }

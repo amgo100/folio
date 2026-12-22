@@ -1,13 +1,20 @@
+use crate::object::stream::DecodeFailure;
 use crate::reader::Reader;
 use alloc::vec;
 use alloc::vec::Vec;
 
-pub(crate) fn decode(data: &[u8]) -> Option<Vec<u8>> {
+// Folio: what a stream writes past `limit` bytes is a failure of its own,
+// as in the other filters that expand their data.
+pub(crate) fn decode(data: &[u8], limit: usize) -> Result<Vec<u8>, DecodeFailure> {
     let mut reader = Reader::new(data);
     let mut decoded = vec![];
 
     loop {
-        let length = reader.read_byte()?;
+        if decoded.len() > limit {
+            return Err(DecodeFailure::StreamTooLarge);
+        }
+
+        let length = reader.read_byte().ok_or(DecodeFailure::StreamDecode)?;
 
         match length {
             128 => break,
@@ -21,12 +28,14 @@ pub(crate) fn decode(data: &[u8]) -> Option<Vec<u8>> {
             }
             _ => {
                 let length = 257 - length as usize;
-                decoded.extend([reader.read_byte()?].repeat(length));
+                decoded.extend(
+                    [reader.read_byte().ok_or(DecodeFailure::StreamDecode)?].repeat(length),
+                );
             }
         }
     }
 
-    Some(decoded)
+    Ok(decoded)
 }
 
 #[cfg(test)]
@@ -37,7 +46,7 @@ mod tests {
     fn run_length() {
         let input = vec![4, 10, 11, 12, 13, 14, 253, 3, 128];
         assert_eq!(
-            decode(&input).unwrap(),
+            decode(&input, 9).unwrap(),
             vec![10, 11, 12, 13, 14, 3, 3, 3, 3]
         );
     }

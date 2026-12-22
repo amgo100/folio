@@ -84,7 +84,9 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
             .map(|d| (d, None))
             .map_err(|e| broken(&e));
     }
-    let pdf = Pdf::new(Arc::new(Shared(image.bytes().clone())))
+    // Within the limits `folio_core::image::read_image` read it in: an
+    // embedded page also brings objects that reading it did not need.
+    let pdf = Pdf::new_limited(Arc::new(Shared(image.bytes().clone())))
         .map_err(|e| broken(&format_args!("{e:?}")))?;
     let pdf = Arc::new(pdf);
     let newer = pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
