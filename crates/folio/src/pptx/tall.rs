@@ -78,6 +78,17 @@ pub(super) fn fit_pictures(
                 d.measured().chain(free).collect::<Vec<_>>()
             })
             .collect();
+        // With the text of its grids and grouped elements.
+        let all_texts: HashSet<Location> = steps
+            .iter()
+            .flat_map(|d| &d.free)
+            .flat_map(|f| match &f.kind {
+                FreeKind::Cells(cells) => cells.owners().collect(),
+                FreeKind::Group(grouped) => grouped.owners.clone(),
+                _ => Vec::new(),
+            })
+            .chain(texts.iter().copied())
+            .collect();
         let of = Of {
             all: &all,
             before: &before,
@@ -95,7 +106,7 @@ pub(super) fn fit_pictures(
         let laid = steps.iter().filter_map(|step| step_extents.get(&own(step)));
         let beside: Vec<Location> = laid
             .chain(std::iter::once(&*extents))
-            .flat_map(|extents| of.beside(&pictures, extents))
+            .flat_map(|extents| of.beside(&pictures, &all_texts, extents))
             .collect();
         pictures.retain(|l| !beside.contains(l));
         let mut fold = Fold::of(&of, &pictures, extents);
@@ -168,15 +179,20 @@ struct Fold<'a> {
 }
 
 impl Of<'_> {
-    /// The pictures with text of the slide in them or beside them.
-    fn beside(&self, pictures: &HashSet<Location>, extents: &Extents) -> Vec<Location> {
+    /// The pictures with text of the slide, `texts`, in them or beside them.
+    fn beside(
+        &self,
+        pictures: &HashSet<Location>,
+        texts: &HashSet<Location>,
+        extents: &Extents,
+    ) -> Vec<Location> {
         let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
         let has_text = |picture: &&Location| {
             let Some((page, f)) = boxes(picture).first() else {
                 return false;
             };
             let (from, to) = (f.y, f.y + f.height);
-            self.texts.iter().any(|text| {
+            texts.iter().any(|text| {
                 // A figure's caption stands below the picture that opens it,
                 // though its box holds both.
                 if self
@@ -297,7 +313,8 @@ impl<'a> Fold<'a> {
             let Some(own) = extents.boxes.get_mut(location) else {
                 continue;
             };
-            let Some((_, before)) = own.first().copied() else {
+            let mut broken = false;
+            let Some((first, before)) = own.first().copied() else {
                 continue;
             };
             let smaller = self.pictures.contains(location);
@@ -311,7 +328,26 @@ impl<'a> Fold<'a> {
                     f.x += ((f.width - width) as f64 * beside).round() as i64;
                     f.width = width;
                 }
+                broken |= *page != first;
                 *page = one;
+            }
+            // One that layout broke is whole now: its box holds all its parts,
+            // and its first line says no more where the last is.
+            if broken {
+                let whole = own.drain(..).reduce(|(page, a), (_, b)| {
+                    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                    let width = (a.x + a.width).max(b.x + b.width) - x;
+                    let height = (a.y + a.height).max(b.y + b.height) - y;
+                    let joined = Frame {
+                        x,
+                        y,
+                        width,
+                        height,
+                    };
+                    (page, joined)
+                });
+                own.extend(whole);
+                extents.first_lines.remove(location);
             }
             let after = own[0].1;
             if let Some(line) = extents.first_lines.get_mut(location) {

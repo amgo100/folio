@@ -436,3 +436,49 @@ fn text_that_opens_a_page_starts_at_its_top() {
     let lower = top("16pt") - top("8pt");
     assert!(lower.abs() < 0.1, "{lower}");
 }
+
+#[test]
+fn a_box_that_breaks_across_pages_is_left_out() {
+    let mut text = String::from("  = Title\n\n");
+    for i in 0..8 {
+        text.push_str(&format!("  Paragraph {i}\n\n"));
+    }
+    text.push_str("  #card[\n    One\n\n    Two\n\n    Three\n\n    Four\n\n    Five\n  ]\n");
+    let world = world(
+        "card { background: #204060; padding: 10pt; }\nslide { slide-overflow: shrink; }\n",
+        &text,
+    );
+    // It would be drawn as tall as its part on the first page.
+    for slide in slides(&world) {
+        assert!(!slide.contains("204060"), "{slide}");
+    }
+    let entry = ("project.card".into(), "background".into(), "left out");
+    let report = report(&world);
+    assert!(report.contains(&entry), "{report:?}");
+}
+
+#[test]
+fn a_tall_picture_beside_text_in_a_grid_keeps_its_size() {
+    let picture = "#draw(width: 100pt)[#shape(rect((0, 0), (10, 17)))]";
+    let world = world(
+        "grid { column-tracks: 1fr 1fr; pptx-grid: shapes; }\n",
+        &format!(
+            "  = Title\n\n  #grid[\n    #cell[{picture}]\n    #cell[Beside]\n  ]\n\n  Below\n"
+        ),
+    );
+    let report = report(&world);
+    assert!(report.iter().all(|r| r.2 != "fitted"), "{report:?}");
+}
+
+#[test]
+fn text_without_a_placeholder_keeps_the_space_between_its_paragraphs() {
+    let layout = "slide-layout \"Only\" { title: area(5%, 5%, 90%, 15%); }\n\
+                  .only { slide-layout: \"Only\"; }\n\
+                  paragraph { space-before: 0pt; space-after: 9pt; }\n";
+    let text = "  = Title\n\n  A\n\n  B\n\n  C\n]\n#slide(class: \"only\")[\n  = Title\n\n  \
+                First\n\n  Second\n\n  Third\n";
+    let slide = slides(&world(layout, text)).remove(1);
+    let body = shape(&slide, "Second");
+    assert!(!body.contains("<p:ph"), "{body}");
+    assert!(space_before(body, "Second").is_some(), "{body}");
+}
