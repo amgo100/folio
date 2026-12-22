@@ -100,8 +100,8 @@ pub use self::template::{
 };
 pub use self::tree::{
     AnimationStates, FurnitureParts, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART,
-    PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns, font_declaration,
-    font_declarations, generated_drawings, pre_pass, slide_masters, styles,
+    PLACEHOLDER_PART, PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns,
+    font_declaration, font_declarations, generated_drawings, pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
     Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,

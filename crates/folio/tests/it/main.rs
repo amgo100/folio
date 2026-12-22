@@ -108,6 +108,7 @@ mod math_caret;
 mod math_functions;
 mod maths;
 mod mirror;
+mod missing_images;
 mod model;
 mod multicol;
 mod namespaces;

@@ -1689,7 +1689,7 @@ impl Collector<'_> {
 
     /// Collects paragraphs in a block of their own that joins no block of
     /// the document, and returns the first: what only a drawing draws.
-    fn detached(
+    pub(super) fn detached(
         &mut self,
         style: &ComputedStyle,
         element: &Element,

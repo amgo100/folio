@@ -44,8 +44,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, Em, FragmentItem, Location, Mark, Name, Paint, Point, Ratio, Size, SourceRef,
-    Stroke, Value,
+    Abs, Color, Em, Fragment, FragmentItem, Location, Mark, Name, Paint, Point, Ratio, Size,
+    SourceRef, Stroke, Value,
 };
 
 // `pub(super)` while `layout::math` still names the hasher through this module.
@@ -648,12 +648,35 @@ pub(super) struct InlineObject {
     /// For an image, the image, which is sized again in lines of another
     /// width, as its size can depend on theirs.
     pub image: Option<TextImage>,
+    /// For an image whose file does not exist, what draws the box in its
+    /// place (SPEC §7.2, #1341).
+    pub placeholder: Option<Arc<Placeholder>>,
     /// Whether it is a drawing (SPEC §9), whose size is its own.
     pub drawing: bool,
     /// Whether it is a render template's drawing, which decorates its
     /// element: drawn as an artifact, its tick numbers included (SPEC
     /// §5.3).
     pub decorative: bool,
+}
+
+impl InlineObject {
+    /// The object in lines `line` wide, in a paragraph whose first line is
+    /// indented by `indent`: an image is sized again, as its size can
+    /// depend on theirs, and any other object is as it was.
+    fn resized(&self, line: Abs, indent: Abs, cache: &Cache) -> Self {
+        let Some(image) = &self.image else {
+            return self.clone();
+        };
+        let laid = laid_image(image, self.location, line, indent);
+        Self {
+            metrics: Some(laid.metrics),
+            content: Some(match &self.placeholder {
+                Some(placeholder) => placeholder.items(laid.metrics, cache),
+                None => laid.items,
+            }),
+            ..self.clone()
+        }
+    }
 }
 
 /// The sizes of a paragraph's objects as the paragraph builder reads them:
@@ -782,17 +805,7 @@ impl ParagraphInfo {
         let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
             self.objects
                 .iter()
-                .map(|o| match &o.image {
-                    Some(image) => {
-                        let laid = laid_image(image, o.location, slot.width, self.indent);
-                        InlineObject {
-                            metrics: Some(laid.metrics),
-                            content: Some(laid.items),
-                            ..o.clone()
-                        }
-                    }
-                    None => o.clone(),
-                })
+                .map(|o| o.resized(slot.width, self.indent, caches.cache))
                 .collect()
         } else {
             self.objects.clone()
@@ -854,17 +867,7 @@ impl ParagraphInfo {
         let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
             self.objects
                 .iter()
-                .map(|o| match &o.image {
-                    Some(image) => {
-                        let laid = laid_image(image, o.location, narrowest, self.indent);
-                        InlineObject {
-                            metrics: Some(laid.metrics),
-                            content: Some(laid.items),
-                            ..o.clone()
-                        }
-                    }
-                    None => o.clone(),
-                })
+                .map(|o| o.resized(narrowest, self.indent, caches.cache))
                 .collect()
         } else {
             self.objects.clone()
@@ -5950,6 +5953,7 @@ impl Builder<'_> {
                         } else {
                             o.image.clone()
                         },
+                        placeholder: maths.placeholder(o),
                         drawing: hook.is_none() && o.drawing.is_some(),
                         decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
                     }
@@ -5969,17 +5973,7 @@ impl Builder<'_> {
             let width = slot.width;
             objects = objects
                 .iter()
-                .map(|o| match &o.image {
-                    Some(image) => {
-                        let laid = laid_image(image, o.location, width, style.indent);
-                        InlineObject {
-                            metrics: Some(laid.metrics),
-                            content: Some(laid.items),
-                            ..o.clone()
-                        }
-                    }
-                    None => o.clone(),
-                })
+                .map(|o| o.resized(width, style.indent, self.cache))
                 .collect();
         }
         let layout = if !hooked && !resized && !reslotted {
@@ -6433,6 +6427,7 @@ pub(super) fn set_alone(
                     metrics: math.as_ref().map(|(m, _)| *m),
                     content: math.map(|(_, items)| items.clone()),
                     image: o.image.clone(),
+                    placeholder: maths.placeholder(o),
                     drawing: o.drawing.is_some(),
                     decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
                 }
@@ -6507,6 +6502,165 @@ pub(super) fn set_alone(
         baseline: first.baseline - top,
         items: items.into_iter().collect(),
     })
+}
+
+/// What draws the box that stands for an image whose file does not exist
+/// (SPEC §7.2, #1341), at whatever size the image's is: its background and
+/// borders, and its text on lines as wide as its content.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Placeholder {
+    /// Its box, but for its width, which is the image's.
+    block: BlockBox,
+    /// Its text, before it is broken into lines.
+    text: Label,
+}
+
+/// The text of a [`Placeholder`], as the paragraph builder and
+/// [`set_line`] read it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Label {
+    shaped: Arc<Shaped>,
+    style: ParagraphStyle,
+    metrics: EcoVec<SegmentMetrics>,
+    paints: EcoVec<SegmentPaint>,
+    sources: EcoVec<TextSource>,
+    span: Span,
+}
+
+impl Placeholder {
+    /// The placeholder of `image` whose text is `paragraph`, with the box
+    /// `style` gives it. Where that rounds no corner, its corners are the
+    /// image's.
+    pub(super) fn new(
+        paragraph: &TextParagraph,
+        style: &ComputedStyle,
+        image: &TextImage,
+        props: &Properties,
+        metrics: &mut FaceMetrics<'_>,
+    ) -> Self {
+        let mut block = BlockBox::of(style, props, paragraph.span, Abs::zero(), Abs::zero());
+        if block.radius.iter().all(|r| r.is_zero()) {
+            block.radius = super::math::image_radii(image);
+        }
+        let input = input_with(paragraph, props, metrics);
+        let paints = paragraph
+            .segments
+            .iter()
+            .zip(&input.segments)
+            .map(|(seg, m)| SegmentPaint {
+                face: seg.face.and_then(|f| u32::try_from(f).ok()),
+                size: m.size,
+                tracking: m.tracking,
+                fill: fill(&seg.style, props),
+                shift: m.shift,
+                hyphens: EcoVec::new(),
+            })
+            .collect();
+        Self {
+            block,
+            text: Label {
+                shaped: paragraph.shaped.clone(),
+                style: input.style,
+                metrics: input.segments,
+                paints,
+                sources: paragraph.sources.clone(),
+                span: paragraph.span,
+            },
+        }
+    }
+
+    /// What it draws in the box of an image of the size `image`, from the
+    /// start of the image's baseline. Its text stands in the middle of the
+    /// box, and the lines that do not fit in it are left out, so that the
+    /// box keeps the image's size.
+    pub(super) fn items(
+        &self,
+        image: ObjectMetrics,
+        cache: &Cache,
+    ) -> EcoVec<(Point, FragmentItem)> {
+        let size = Size::new(image.width, image.ascent);
+        let mut own = Fragment::new(size);
+        super::page::decorate(&mut own, &self.block);
+        let mut items: Vec<(Point, FragmentItem)> = own.items.into_iter().collect();
+        self.set_text(size, cache, &mut items);
+        items
+            .into_iter()
+            .map(|(at, item)| (Point::new(at.x, at.y - size.height), item))
+            .collect()
+    }
+
+    fn set_text(&self, size: Size, cache: &Cache, out: &mut Vec<(Point, FragmentItem)>) {
+        let (padding, border) = (&self.block.padding, &self.block.border);
+        let thick = |s: &Option<Stroke>| s.as_ref().map_or(Abs::zero(), |s| s.thickness);
+        let left = padding.left + thick(&border.left);
+        let top = padding.top + thick(&border.top);
+        let width = size.width - left - padding.right - thick(&border.right);
+        let height = size.height - top - padding.bottom - thick(&border.bottom);
+        if width <= Abs::zero() || height <= Abs::zero() {
+            return;
+        }
+        let text = &self.text;
+        let input = ParagraphInput {
+            shaped: &text.shaped,
+            style: text.style,
+            segments: text.metrics.clone(),
+            objects: EcoVec::new(),
+            boxes: EcoVec::new(),
+        };
+        let slot = LineSlot {
+            offset: left,
+            width,
+        };
+        let layout = cache.layout(
+            &input,
+            &[LineSlot {
+                offset: Abs::zero(),
+                width,
+            }],
+            None,
+        );
+        let Some(first) = layout.lines.first() else {
+            return;
+        };
+        let from = first.baseline - first.ascent;
+        let slack = Abs::pt(0.01);
+        let fitting = layout
+            .lines
+            .iter()
+            .take_while(|l| {
+                l.baseline + l.descent - from <= height + slack && l.width <= width + slack
+            })
+            .count();
+        let Some(last) = fitting.checked_sub(1).map(|i| &layout.lines[i]) else {
+            return;
+        };
+        let above = top + (height - (last.baseline + last.descent - from)) / 2.0 - from;
+        let info = ParagraphInfo {
+            line_slots: EcoVec::new(),
+            shaped: text.shaped.clone(),
+            layout: layout.clone(),
+            slot,
+            style: text.style,
+            metrics: text.metrics.clone(),
+            leading: text.style.leading,
+            indent: text.style.indent,
+            widows: 1,
+            orphans: 1,
+            segments: paints(cache, &text.shaped, &layout, &text.paints),
+            sources: text.sources.clone(),
+            span: text.span,
+            objects: EcoVec::new(),
+            hooked: false,
+            notes: EcoVec::new(),
+            trailer: None,
+            boxes: EcoVec::new(),
+            on_grid: None,
+            run_ins: EcoVec::new(),
+        };
+        for (index, line) in layout.lines.iter().take(fitting).enumerate() {
+            set_line(&info, index, line.baseline + above, out);
+        }
+    }
 }
 
 /// The paints of a paragraph's segments, `base`, with the hyphens that its

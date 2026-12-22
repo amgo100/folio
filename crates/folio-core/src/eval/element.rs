@@ -21,8 +21,9 @@ use super::error::{EvalError, EvalResult, StrResult, bail};
 use super::ops::a_type;
 use super::value::{Angle, Arg, Args, Array, Dict, Duration, Fraction, Func, Length, Value};
 use super::vm::Vm;
-use crate::db::{FileKind, data_file, missing_source, report_read};
+use crate::db::{BuildMode, FileKind, data_file, missing_source, report_read};
 use crate::model::{self, schema};
+use crate::project::FormattingMode;
 use crate::style::{STYLED, is_style_field};
 
 /// The universal fields whose value may be written as a bare keyword, as a
@@ -181,7 +182,11 @@ impl Vm<'_> {
                     bail!(arg_span, "a heading's level is 1 or more");
                 }
                 if (is_builtin(name, "image") || is_builtin(name, "icon")) && field == "path" {
-                    fields.insert(key, self.image_path(value, arg_span)?);
+                    let (path, missing) = self.image_path(name, value, arg_span)?;
+                    fields.insert(key, path);
+                    if missing {
+                        fields.insert(MISSING.into(), Value::Bool(true));
+                    }
                 } else if decl.ty == FieldType::Files {
                     fields.insert(key, self.data_files(value, arg_span)?);
                 } else {
@@ -536,10 +541,18 @@ impl Vm<'_> {
     }
 
     /// Resolves an image's path against the file it is written in, and
-    /// checks that the file exists.
-    fn image_path(&self, value: Value, span: Span) -> EvalResult<Value> {
+    /// checks that the file exists. The second value says whether it does
+    /// not and a placeholder stands for the image (SPEC §7.2, D-1341-1),
+    /// which an `image` has in a build that need not be complete, with a
+    /// warning; elsewhere a missing file is an error.
+    fn image_path(
+        &mut self,
+        element: &QualifiedName,
+        value: Value,
+        span: Span,
+    ) -> EvalResult<(Value, bool)> {
         let Value::Str(text) = value else {
-            return Ok(value);
+            return Ok((value, false));
         };
         let Some(path) = self.file.join(&text) else {
             return Err(
@@ -560,11 +573,38 @@ impl Vm<'_> {
                 }
                 return Err(error.into());
             }
-            bail!(span, "file `{}` not found", path.as_str());
+            let message = eco_format!("file `{}` not found", path.as_str());
+            // A build that has to be complete, and an icon, which has no
+            // room for words, have no placeholder.
+            let complete = *self.project.mode(self.db) == BuildMode::Ci
+                || self.project.manifest(self.db).formatting.mode.v == FormattingMode::Strict;
+            if complete || !is_builtin(element, "image") {
+                return Err(EvalError::new(span, message)
+                    .with_code(MISSING_IMAGE)
+                    .into());
+            }
+            self.warn(
+                EvalError::warning(span, message)
+                    .with_code(MISSING_IMAGE)
+                    .with_hint(
+                        "until the file exists, a box with the image's `alt` text stands in its \
+                         place, and Word and PowerPoint files leave the image out; `--ci` and \
+                         `--strict` make this an error",
+                    ),
+            );
+            return Ok((Value::Str(path.as_str().into()), true));
         }
-        Ok(Value::Str(path.as_str().into()))
+        Ok((Value::Str(path.as_str().into()), false))
     }
 }
+
+/// The field evaluation gives an `image` whose file does not exist, where
+/// a placeholder stands for it (SPEC §7.2, #1341): `true`.
+pub const MISSING: &str = "missing";
+
+/// The code of the diagnostic for an image whose file does not exist
+/// (`docs/diagnostics-json.md`).
+pub const MISSING_IMAGE: &str = "missing-image";
 
 /// The fields of an instance in their canonical order (SPEC §4.3), so that
 /// the order of a call's arguments changes neither the instance nor what is

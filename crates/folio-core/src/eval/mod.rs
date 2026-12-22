@@ -170,6 +170,7 @@ pub(crate) use self::decl::{
     call_package_function, call_package_function_with, check_declared, declared_from,
 };
 pub(crate) use self::element::canonical_fields;
+pub use self::element::{MISSING, MISSING_IMAGE};
 pub use self::error::{EvalError, Tracepoint};
 pub(crate) use self::graphic::{
     geometry_value, is_primitive as is_graphic_primitive, number as graphic_number, template_fields,

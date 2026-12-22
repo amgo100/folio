@@ -352,6 +352,11 @@ pub const TICK_PART: &str = "tick";
 /// them (`display: none`).
 pub const MINOR_TICK_PART: &str = "minor-tick";
 
+/// The name of the part of an `image` element whose file does not exist
+/// that holds the style of the box standing for it (SPEC §7.2, #1341),
+/// matched and found as [`TICK_PART`] is.
+pub const PLACEHOLDER_PART: &str = "placeholder";
+
 /// The name of the part of a `footnote` element that holds the style of
 /// its note (see [`StyledNode`]).
 pub const NOTE_PART: &str = "note";
@@ -1675,22 +1680,30 @@ impl<'a> Walker<'a> {
             let owner = (span, location);
             children.push(self.vector_node(siblings, i, context, &style, &own, owner));
         }
-        // An axis's ticks, as its parts (SPEC §9.1).
-        if let Child::Element(element) = child
-            && element.name.namespace.is_none()
-            && element.name.name.as_str() == "axis"
-        {
+        // An axis's ticks (SPEC §9.1) and what stands for a missing image
+        // (§7.2), as their parts.
+        let parts: &[&str] = match child {
+            Child::Element(element) if element.name.namespace.is_none() => {
+                match element.name.name.as_str() {
+                    "axis" => &[TICK_PART, MINOR_TICK_PART],
+                    "image" if element.field(crate::eval::MISSING).is_some() => &[PLACEHOLDER_PART],
+                    _ => &[],
+                }
+            }
+            _ => &[],
+        };
+        if !parts.is_empty() {
             let owner = (span, location);
             let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
             let context = Some(ContextKey::new(self.db, view, context));
-            // The axis stands in the chain the scoped rules of content
+            // The element stands in the chain the scoped rules of content
             // match its parts against, as it does for its children.
             let scoped = !self.scoped.is_empty();
             if scoped {
                 let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
                 self.scoped_chain.push(view);
             }
-            for part in [TICK_PART, MINOR_TICK_PART] {
+            for &part in parts {
                 children.push(self.virtual_part(part, context, &style, owner));
             }
             if scoped {

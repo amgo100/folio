@@ -1465,11 +1465,16 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
     // A page's backdrop (SPEC §7.1).
     out.extend(Name::new(super::BACKDROP_PART));
-    // An axis's ticks (SPEC §9.1).
+    // An axis's ticks (SPEC §9.1), and what stands for a missing image
+    // (§7.2).
     out.extend(
-        [super::TICK_PART, super::MINOR_TICK_PART]
-            .iter()
-            .filter_map(|name| Name::new(name)),
+        [
+            super::TICK_PART,
+            super::MINOR_TICK_PART,
+            super::PLACEHOLDER_PART,
+        ]
+        .iter()
+        .filter_map(|name| Name::new(name)),
     );
     out
 }
@@ -3547,8 +3552,13 @@ fn report_misplaced_tokens(db: &dyn Db, node: &SyntaxNode, parent: Option<Syntax
 }
 
 /// The fields evaluation gives built-in elements beyond their schemas:
-/// a formula's math tree and a cell's column (`eval::math`, `eval::grid`).
-const EVALUATED_FIELDS: [(&str, &str); 2] = [("math", "tree"), ("cell", "column")];
+/// a formula's math tree, a cell's column (`eval::math`, `eval::grid`), and
+/// whether an image's file is missing (`eval::element`).
+const EVALUATED_FIELDS: [(&str, &str); 3] = [
+    ("math", "tree"),
+    ("cell", "column"),
+    ("image", eval::MISSING),
+];
 
 /// A declared value as plain data, for comparing with a property's initial
 /// value.

@@ -1412,7 +1412,7 @@ fn replaced(element: &Element, body: Content) -> Element {
         let shown: &[&str] = match element.name.name.as_str() {
             "raw" => &["text"],
             "math" => &["tree", "tex"],
-            "image" | "icon" => &["path", "alt"],
+            "image" | "icon" => &["path", "alt", crate::eval::MISSING],
             "link" => &["dest"],
             crate::eval::SCRIPT_NUMBER | crate::eval::SCRIPT_DATE => &["value"],
             _ => &[],

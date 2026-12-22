@@ -492,6 +492,20 @@ pub struct TextObject {
     /// For a slide of a handout, the picture of the slide that layout
     /// sizes (SPEC §10.4).
     pub slide: Option<TextSlide>,
+    /// For an image whose file does not exist, the box drawn in its place
+    /// (SPEC §7.2, #1341): `image` is then a blank one that sizes it.
+    pub placeholder: Option<TextPlaceholder>,
+}
+
+/// The box that stands for an image whose file does not exist (SPEC §7.2,
+/// #1341).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextPlaceholder {
+    /// The paragraph of its text, by index into the build's: in no block,
+    /// as a drawing's label is.
+    pub paragraph: usize,
+    /// The style of its box: the image's part `placeholder`.
+    pub style: ComputedStyle,
 }
 
 /// A slide of a handout as an object of a paragraph (SPEC §10.4): a
@@ -2061,8 +2075,7 @@ impl Collector<'_> {
             // An image where blocks stand is a paragraph of its own.
             if is_image(&element.name) {
                 let mut builder = self.builder();
-                let image = self.image(element, node);
-                builder.object_with(&node.style, element, node.location, None, image);
+                self.image_object(&node.style, element, node, &mut builder);
                 self.finish(builder, &node.style, element);
                 return;
             }
@@ -3107,8 +3120,7 @@ impl Collector<'_> {
         }
         // An image: an object layout will size.
         if is_image(&element.name) {
-            let image = self.image(element, node);
-            out.object_with(style, element, node.location, None, image);
+            self.image_object(style, element, node, out);
             return;
         }
         // A pause shows nothing: it marks where its slide's next step
@@ -3242,6 +3254,59 @@ impl Collector<'_> {
         let mut builder = self.builder();
         builder.slide_object(&node.style, element, node.location, slide);
         self.finish(builder, &node.style, element);
+    }
+
+    /// Appends the object of an `image` or `icon` element: its image, or
+    /// the box that stands for one whose file does not exist (SPEC §7.2,
+    /// #1341) where Folio lays the build out. Word and PowerPoint files
+    /// leave such an image out.
+    fn image_object(
+        &mut self,
+        style: &ComputedStyle,
+        element: &Element,
+        node: &StyledNode,
+        out: &mut Builder,
+    ) {
+        let missing = self.laid_out && element.field(eval::MISSING).is_some();
+        let Some(part) = node
+            .part(crate::style::PLACEHOLDER_PART)
+            .filter(|_| missing && element.field("path").is_some())
+        else {
+            let image = self.image(element, node);
+            out.object_with(style, element, node.location, None, image);
+            return;
+        };
+        let aspect = part
+            .style
+            .value(self.props, builtin_id!("aspect-ratio"))
+            .and_then(crate::layout::aspect_ratio)
+            .unwrap_or(BLANK_ASPECT);
+        let image = self.text_image(&blank_image(aspect), element, node);
+        let placeholder = self.placeholder(element, part);
+        out.object_with(style, element, node.location, None, Some(image));
+        if let Some(object) = out.objects.last_mut() {
+            object.placeholder = placeholder;
+        }
+    }
+
+    /// The box that stands for an image whose file does not exist, in the
+    /// style of the image's part `part`: its text is the image's `alt`, or
+    /// its path where it has none.
+    fn placeholder(&mut self, element: &Element, part: &StyledNode) -> Option<TextPlaceholder> {
+        let given = |field: &str| match element.field(field) {
+            Some(eval::Value::Str(text)) if !text.trim().is_empty() => Some(text.clone()),
+            _ => None,
+        };
+        let text = given("alt").or_else(|| given("path"))?;
+        let mut builder = Builder::default();
+        builder.push_part(&text, &part.style, element.span, TextSource::WHOLE, false);
+        let paragraph = self.detached(&part.style, element, None, |this| {
+            this.finish_as(builder, &part.style, element.span, part.location);
+        })?;
+        Some(TextPlaceholder {
+            paragraph,
+            style: part.style.clone(),
+        })
     }
 
     /// The image of an `image` element, read, with the `width` and `alt`
@@ -3499,6 +3564,7 @@ impl Collector<'_> {
             drawing: None,
             spacer: Some(Spacer { width, height }),
             slide: None,
+            placeholder: None,
         });
         out.extend(
             at..out.text.len(),
@@ -4106,6 +4172,7 @@ impl Builder {
             drawing: None,
             spacer: None,
             slide: None,
+            placeholder: None,
         });
         let kind = math.map_or(PieceKind::Object, |m| PieceKind::Formula(m.formula));
         self.extend(start..self.text.len(), style, kind, element.span);
@@ -4196,6 +4263,29 @@ fn raw_text(element: &Element) -> Option<&str> {
 }
 
 /// Whether an element is the built-in element of a name.
+/// The width over the height of a box that stands for an image whose file
+/// does not exist, where no style gives one: a photograph's.
+const BLANK_ASPECT: f64 = 1.5;
+
+/// The natural width of such a box, as nothing tells the image's: about
+/// what a figure takes of a page, narrowed to its lines as an image is.
+const BLANK_WIDTH: Abs = Abs::cm(12.0);
+
+/// A blank image of a shape, which sizes the box that stands for an image
+/// whose file does not exist (SPEC §7.2, #1341). It is never drawn.
+fn blank_image(aspect: f64) -> LoadedImage {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    LoadedImage {
+        image: folio_component::Image::new(
+            Arc::from(svg.as_bytes()),
+            folio_component::ImageFormat::Svg,
+        ),
+        size: folio_component::Size::new(BLANK_WIDTH, BLANK_WIDTH / aspect),
+        text: false,
+        current_color: false,
+    }
+}
+
 /// Whether an element shows an image file: an `image`, or an `icon`
 /// (SPEC §7.2, #1642).
 fn is_image(name: &QualifiedName) -> bool {
