@@ -1724,7 +1724,9 @@ fn a_grouped_header_keeps_the_slide_title_and_transparency() {
     );
     let (parts, _) = compile(&titled);
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    assert!(!slide.contains("<p:grpSp>"), "{slide}");
+    // Its box stands behind its text and the title (#1731).
+    assert_eq!(slide.matches("<p:grpSp>").count(), 1, "{slide}");
+    assert!(slide.contains("name=\"example backdrop\""), "{slide}");
 }
 
 #[test]

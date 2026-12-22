@@ -11,6 +11,7 @@ styles = ["styles/rounded.fsty"]
 # and a field broken across pages, each slice rounded only at the corners
 # it has. In Word, a block on one page is a rounded text box of its own,
 # its template's header a box in front of it; the field across pages is
-# drawn behind its text, slice by slice; the table's corners are square.
+# a table whose background Word breaks across pages itself, with a shape
+# for its rounded top and bottom; the table's corners are square.
 [variants.notes]
 targets = ["pdf", "docx"]

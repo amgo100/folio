@@ -612,6 +612,43 @@ fn a_shape_a_state_repaints_fades_into_its_copy() {
     }
 }
 
+/// A block's box behind its text fades into its copy too, with its text's
+/// new colour, and one that a state alone gives a box takes nothing from
+/// what else plays on the slide.
+#[test]
+fn a_box_behind_text_follows_a_state() {
+    let text = format!(
+        "#element task() {{ kind: block }}\n\n{}",
+        slide(
+            "  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  #task[Finish the table.]\n\n  Then stop.",
+        )
+    );
+    let now = "section:has(timer:warning) task { background: #fde7e7; color: #c00000; }\n";
+    for (rules, entered, left) in [
+        (
+            "task { background: #eef2f7; padding: 6pt; }\n",
+            ("Fade", 2),
+            ("Fade", 2),
+        ),
+        ("task { padding: 6pt; }\n", ("Appear", 1), ("Disappear", 1)),
+    ] {
+        let world = styled(&format!("{rules}{now}"), &text);
+        let slides = slides(&world);
+        let report = report(&world, Target::Pptx);
+        assert_eq!(slides.len(), 1, "{report}");
+        assert!(
+            slides[0].contains("FDE7E7") && slides[0].contains("C00000"),
+            "{report}"
+        );
+        assert!(!report.contains("Restyled"), "{report}");
+        assert!(
+            listed(&report, "entrance", entered.0) >= entered.1,
+            "{report}"
+        );
+        assert!(listed(&report, "exit", left.0) >= left.1, "{report}");
+    }
+}
+
 /// What of a paragraph alone a state restyles stays as the static state has
 /// it, which the report lists, and the rest plays.
 #[test]
