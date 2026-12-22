@@ -66,6 +66,7 @@ Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` o
 | `pptx/group-effects.pptx` | Effects on whole DrawingML groups (`p:grpSp`, by the group's id), each group as Folio writes a drawing with `export-as: native`: a box, an ellipse, an arrow and a text box with an inline formula (`a14:m` with its picture as the fallback) in a child space at twice the group's size. Entrances, then exits (Appear, Fade, Wipe, Fly, Zoom; slide 1), the emphasis effects the step planner writes (Change Font Colour, Bold Reveal, Grow/Shrink, Pulse; 2), a swap of two copies of a group (Fade out and Fade in "with previous", 0.3 s; 3), a timed flipbook of seven groups (Appear and Disappear "after previous", 500 ms apart, on a click, as `deck::flipbook` writes one; 4), and slide 1 again without a `bldP` for the groups, as PowerPoint writes pictures (5). `probe-groups-flipbook.ps1` reads them back (#1402) | §10.2, §10.3, §10.4 |
 | `pptx/group-children.pptx` | Effects on shapes inside a group, by their own ids: a Fade entrance of the ellipse, Change Font Colour of the text box, a Wipe exit of the arrow, Grow/Shrink of the box, then a Fade exit of the whole group (slide 1); and on shapes in a group in a group (2). A file of its own, in case PowerPoint will not open it (#1402) | §10.4 |
 | `pptx/flipbook.pptx` | A red ball crossing a strip in 6, 8, 12, 20, 24 and 40 frames over 4 s (667, 500, 333, 200, 167 and 100 ms apart), each frame a picture, in the two ways Folio writes a flipbook: on one slide, each frame appearing "after previous" as the one before disappears, frame 1 an interval after the slide's start so that frame 0 is in view for one (#1325), the slide moving on after 6 s (slides 1–6, a blue square on the left); and as split slides, a slide per state moving on by itself after the interval (`advTm`), the state at `from` first, the last after 2 s (slides 7–122, a green square). The bar along the top of each frame is coloured by its count. `probe-groups-flipbook.ps1` reads each frame of the video back (#1325) | §10.3 |
+| `pptx/line-spacing.pptx` | Three paragraphs in each of 30 text boxes: 20pt text in Source Serif 4, Calibri, Arial, Cambria and Times New Roman (a row each, their tops 88pt apart from 10pt) at exact spacings of 16, 24, 30 and 40pt and at 100% and 150%, the third paragraph with 6pt before it and a small run. The last row holds wrapping list items with other margins, indents and tab stops. Export it as PDF from PowerPoint and read the glyphs' origins (#1728) | §7.2, §11.3 |
 
 `pptx/math-fallback/fallback.typ` and `pptx/swap/swap.typ` draw the pictures (`generate.py` draws the flipbook's frames itself) (`typst compile --ppi 150 fallback.typ eq{p}.png`, `typst compile --ppi 150 swap.typ state{p}.png`). Every numbered paragraph in `numbering-gaps.docx` says which label it expects.
 
@@ -288,6 +289,24 @@ Word 16.0 build 20527 (Microsoft 365) on Windows 11, 14 December 2026, through `
 ### Flipbooks (§10.3, #1325): not yet recorded
 
 The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (which shows each formula's fallback picture), December 2026.
+
+### Line spacing and list indents (§7.2, §11.3, #1728): confirmed
+
+`line-spacing.pptx` exported as PDF by PowerPoint on Windows, December 2026. The baseline of the first line below its box's top, in points:
+
+| Font | 16pt | 24pt | 30pt | 40pt | 100% | 150% |
+|---|---|---|---|---|---|---|
+| Source Serif 4 | 12.0 | 18.1 | 22.6 | 30.0 | 18.1 | 27.0 |
+| Calibri | 12.0 | 18.7 | 22.6 | 30.0 | 18.7 | 27.0 |
+| Arial | 12.0 | 19.5 | 22.6 | 30.1 | 19.5 | 27.1 |
+| Cambria | 12.1 | 19.5 | 22.6 | 30.1 | 19.5 | 27.1 |
+| Times New Roman | 12.1 | 19.4 | 22.6 | 30.1 | 19.4 | 27.1 |
+
+- **An exact spacing puts the baseline three quarters of it below the line's top**, in every font. The exception is 1.2 times the font size, which is also what 100% gives: there the font's ascent and descent share the line.
+- Lines are one spacing apart, and `spcBef` adds to that in full. The small run changes nothing.
+- **List items.** `marL="0" indent="22pt"`: the bullet stands at 0, the first line's text at 22pt and the lines after at 0, as Folio sets a marker that does not hang. `marL="40pt" indent="-18pt"`: the bullet at 22pt and every line at 40pt. With `indent="0"` the text follows the bullet with no gap, whatever tab stops the paragraph has.
+- **Word** sets the baseline of an exactly spaced line four fifths of the spacing below its top: 36.0pt down a line of 45.0pt (Cambria), and in the discs of `tests/corpus/discs` 8.8pt down one of 11.0pt (Source Serif 4), where the text rectangle of a shape starts its line's width further in.
+- PowerPoint embedded Calibri for Source Serif 4 in the PDF but set the lines by Source Serif 4's own metrics.
 
 ## Notes for the writers
 
