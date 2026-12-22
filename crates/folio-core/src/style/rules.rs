@@ -2107,9 +2107,7 @@ impl<'a> Compiler<'a> {
             return match applies {
                 Applies::Pages | Applies::Anywhere | Applies::Furniture => None,
                 // Read from the `page` rule of every page (SPEC §7.1).
-                Applies::DocumentPages
-                    if !subject.pseudos.is_empty() || !subject.classes.is_empty() =>
-                {
+                Applies::DocumentPages if subject.tells_pages_apart() => {
                     Some(Inapplicable::SomePages)
                 }
                 Applies::DocumentPages => None,
@@ -3794,6 +3792,10 @@ pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>>
                 if e.namespace.is_none() && e.name.as_str() == "slide")
             {
                 out.extend(compound.attrs.iter().map(|a| a.field.clone()));
+                // And `slide:not([mode="solo"])`.
+                for inner in compound.negated() {
+                    out.extend(inner.attrs.iter().map(|a| a.field.clone()));
+                }
             }
         }
     }

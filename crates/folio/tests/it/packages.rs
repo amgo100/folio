@@ -1215,6 +1215,15 @@ fn a_package_s_piece_of_several_classes_takes_their_rules() {
     assert!(both > one, "{both} {one}");
     // A rule of no class styles it too, where none names its classes.
     assert_eq!(fills("page footer piece { background: #eeeeee; }\n"), 1);
+    // A class that only a `:not(..)` names leaves the piece out (#1342).
+    assert_eq!(
+        fills("page footer piece:not(.num) { background: #eeeeee; }\n"),
+        0
+    );
+    assert_eq!(
+        fills("page footer piece:not(.stamp) { background: #eeeeee; }\n"),
+        1
+    );
 }
 
 #[test]

@@ -1006,6 +1006,42 @@ fn nth_col_styles_grid_columns() {
     );
 }
 
+/// `:not(:nth-col(n))` tests the column a cell has: a rule that hides the
+/// others leaves column n in place, and what is in no table has none
+/// (D-1342-1).
+#[test]
+fn a_negated_column_leaves_its_cells() {
+    let world = world(
+        "#grid(column-tracks: 3)[\n  #cell[A] #cell[B] #cell[C]\n  #cell[D] #cell[E] #cell[F]\n]\n\nPlain.\n",
+        &[
+            (
+                "styles/main.fsty",
+                "cell:not(:nth-col(2)) { indent: 7pt; }\nparagraph:not(:nth-col(1)) { indent: 9pt; }\n",
+            ),
+            (
+                "styles/markscheme.fsty",
+                "cell:not(:nth-col(2)) { display: none; }\n",
+            ),
+        ],
+    );
+    let exam = styled(&world, "exam", Target::Pdf);
+    let indents: Vec<Value> = all(&exam, "cell")
+        .iter()
+        .map(|cell| get(&exam, cell, "indent"))
+        .collect();
+    let (zero, seven) = (pt(0.0), pt(7.0));
+    let row = [seven.clone(), zero, seven];
+    assert_eq!(indents, [row.clone(), row].concat());
+    let plain = *all(&exam, "paragraph").last().unwrap();
+    assert_eq!(get(&exam, plain, "indent"), pt(0.0));
+    let marks = styled(&world, "markscheme", Target::Pdf);
+    let hidden: Vec<bool> = all(&marks, "cell")
+        .iter()
+        .map(|cell| get(&marks, cell, "display") == Value::None)
+        .collect();
+    assert_eq!(hidden, [true, false, true, true, false, true]);
+}
+
 /// A block a variant hides with `display: none` takes no column, as layout
 /// does not place it: the cells after it move up (SPEC §6.3, §7.4).
 #[test]

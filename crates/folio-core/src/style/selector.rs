@@ -714,16 +714,52 @@ impl Compound {
         }
     }
 
+    /// The compounds of the compound's `:not`, which test the same node.
+    pub(crate) fn negated(&self) -> impl Iterator<Item = &Compound> {
+        self.pseudos.iter().filter_map(|pseudo| match pseudo {
+            Pseudo::Not(inner) => Some(&**inner),
+            _ => None,
+        })
+    }
+
+    /// The classes the compound tests, those its `:not` leave out too.
+    pub(crate) fn tested_classes(&self) -> impl Iterator<Item = &EcoString> {
+        self.classes
+            .iter()
+            .chain(self.negated().flat_map(|inner| &inner.classes))
+    }
+
+    /// Whether the compound, which matches pages, tells one from another:
+    /// by a master's name, as the first or by its side, in a `:not` too.
+    pub(crate) fn tells_pages_apart(&self) -> bool {
+        !self.classes.is_empty()
+            || self.pseudos.iter().any(|pseudo| match pseudo {
+                Pseudo::Not(inner) => {
+                    matches!(inner.name, None | Some(NodeName::Page)) && inner.tells_pages_apart()
+                }
+                _ => true,
+            })
+    }
+
     /// Whether the compound matches a node.
     fn matches(&self, view: &NodeView) -> bool {
+        self.matches_placed(view, false)
+    }
+
+    /// [`matches`](Self::matches), where a node without a column passes
+    /// `:nth-col(n)` if `unplaced`. The compound of a `:not` is tested so:
+    /// `:not(:nth-col(2))` matches what is in another column, and neither
+    /// a node outside a table nor a cell that layout has not placed, whose
+    /// `display` decides whether it takes a column at all (D-1342-1).
+    fn matches_placed(&self, view: &NodeView, unplaced: bool) -> bool {
         self.matches_subject(&view.subject)
             && self.pseudos.iter().all(|pseudo| match pseudo {
                 Pseudo::First => view.pos.first,
                 Pseudo::Last => view.pos.last,
                 Pseudo::Nth(n) => view.pos.index == *n,
-                Pseudo::NthCol(n) => view.pos.column == *n,
+                Pseudo::NthCol(n) => view.pos.column == *n || (unplaced && view.pos.column == 0),
                 Pseudo::Has(inner) => view.children.iter().any(|c| inner.matches_child(c)),
-                Pseudo::Not(inner) => !inner.matches(view),
+                Pseudo::Not(inner) => !inner.matches_placed(view, true),
                 Pseudo::Left => view.pos.left,
                 Pseudo::Right => view.pos.right,
             })

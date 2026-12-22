@@ -727,20 +727,27 @@ fn style_walk(
     walker.styler.set_root(Some(root.style.root_size()));
     let page = {
         let key = MatchKey::new(db, build, super::rules::page_view(), None);
-        let matched = match_node(db, key).clone();
+        // The rules of every page: `page:not(:first)` matches this view too.
+        let matched: EcoVec<u32> = match_node(db, key)
+            .iter()
+            .copied()
+            .filter(|&r| {
+                let subject = cascade.rules[r as usize].selector.steps.last();
+                subject.is_none_or(|(_, page)| !page.tells_pages_apart())
+            })
+            .collect();
         walker.compute(None, &matched, &EcoVec::new())
     };
-    // The masters the rules name, and `blank`, which pads the document
+    // The masters the rules name, `page:not(.landscape)` too, and `blank`, which pads the document
     // (SPEC §7.1).
     let mut names: BTreeSet<EcoString> = cascade
         .rules
         .iter()
         .filter_map(|rule| {
             let (_, page) = rule.selector.steps.first()?;
-            (page.name == Some(NodeName::Page))
-                .then(|| page.classes.first().cloned())
-                .flatten()
+            (page.name == Some(NodeName::Page)).then(|| page.tested_classes().cloned())
         })
+        .flatten()
         .collect();
     names.insert("blank".into());
     let two_sided = matches!(
@@ -949,7 +956,10 @@ impl<'a> Walker<'a> {
                             let classes: Vec<&str> =
                                 piece.classes.iter().map(EcoString::as_str).collect();
                             sets.push(class_set(&classes.join(" ")));
-                            for class in &piece.classes {
+                            // A class a rule leaves out needs a style of its
+                            // own (`piece:not(.stamp)`).
+                            sets.extend(piece.negated().flat_map(|n| n.classes.iter().cloned()));
+                            for class in piece.tested_classes() {
                                 if !named.contains(class) {
                                     named.push(class.clone());
                                 }

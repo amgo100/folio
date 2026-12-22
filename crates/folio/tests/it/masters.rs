@@ -461,6 +461,38 @@ fn page_rules_leave_masters_out() {
     assert_ne!(get(&wide.header, "content"), physics);
 }
 
+/// A rule that leaves pages out sets nothing for all of them, and a master
+/// only a `:not(..)` names is left out all the same (#1342).
+#[test]
+fn a_rule_that_leaves_pages_out_is_not_the_documents() {
+    let world = world(
+        "page:not(.wide) { sides: two; margin-top: 20mm; }\n\
+         figure { break-before: page(wide); }\n",
+        "Text.\n",
+    );
+    let found = messages(&world);
+    assert!(
+        found.len() == 1 && found[0].contains("all of a document's pages"),
+        "{found:?}"
+    );
+    let styled = folio::styles(&world, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    let get = |style: &folio::style::ComputedStyle, name: &str| {
+        style.value(props, props.builtin(name)).cloned()
+    };
+    assert_ne!(
+        get(&styled.page, "sides"),
+        Some(Value::Keyword(Name::new("two").unwrap()))
+    );
+    let top = Some(Value::Length(Abs::mm(20.0)));
+    let plain = styled.master(None, false, false);
+    assert_eq!(get(&plain.page, "margin-top"), top);
+    let wide = styled.master(Some("wide"), false, false);
+    assert_ne!(get(&wide.page, "margin-top"), top);
+}
+
 #[test]
 fn a_rule_for_template_headers_does_not_style_page_headers() {
     let style = format!("{BOOKLET}header {{ font-size: 16pt; }}\n");
