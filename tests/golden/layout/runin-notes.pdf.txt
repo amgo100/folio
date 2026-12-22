@@ -1,0 +1,134 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 2 page(s)
+page 1 419.53 × 595.28, 19 line(s)
+  box (39.69, 45.35) 249.45 × 498.90 main.fol:1:2 baselines 19.83..459.04
+    box (0.00, 0.00) 249.45 × 462.39 main.fol:1:2 baselines 19.83..459.04
+      box (0.00, 0.00) 249.45 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 136.22 17 glyph(s) "Forces and motion"
+      box (0.00, 44.44) 249.45 × 202.10 main.fol:8:2 baselines 13.61..195.50
+        text (0.00, 13.61) SourceSerif4-Regular 10.00 w 82.57 19 glyph(s) "1.\u{a0}Newton's laws, 1"
+        text (0.00, 33.82) SourceSerif4-Regular 10.00 w 64.43 15 glyph(s) "The first law, 1"
+        text (0.00, 54.03) SourceSerif4-Regular 10.00 w 64.27 16 glyph(s) "1.1.1\u{a0}Inertia, 1"
+        text (0.00, 74.24) SourceSerif4-Regular 10.00 w 112.96 25 glyph(s) "1.1.2\u{a0}Equilibrium, where "
+        box (112.96, 66.74) 33.33 × 10.00 main.fol:8:2
+          text (0.00, 7.50) NewCMMath-Regular 10.00 w 10.56 1 glyph(s) "∑"
+          text (12.23, 7.50) NewCMMath-Regular 10.00 w 7.77 1 glyph(s) "𝐹"
+          text (22.77, 7.50) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+        box (146.29, 67.58) 5.00 × 6.88 main.fol:8:2
+          text (0.00, 6.66) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) "0"
+        text (151.29, 74.24) SourceSerif4-Regular 10.00 w 10.33 3 glyph(s) ", 1"
+        text (0.00, 94.45) SourceSerif4-Regular 10.00 w 78.18 17 glyph(s) "The second law, 2"
+        text (0.00, 114.66) SourceSerif4-Regular 10.00 w 100.99 24 glyph(s) "1.2.1\u{a0}Resultant force, 2"
+        text (0.00, 134.87) SourceSerif4-Regular 10.00 w 249.45 54 glyph(s) "A run-in heading that is long enough to break over the"
+        text (0.00, 155.08) SourceSerif4-Regular 10.00 w 141.89 36 glyph(s) "end of the first line it is set on, 2"
+        text (0.00, 175.29) SourceSerif4-Regular 10.00 w 57.06 14 glyph(s) "1.2.2\u{a0}Units, 2"
+        text (0.00, 195.50) SourceSerif4-Regular 10.00 w 107.49 23 glyph(s) "Two in one paragraph, 2"
+      box (0.00, 263.34) 249.45 × 199.06 main.fol:10:1 baselines 17.75..195.71
+        box (0.00, 0.00) 249.45 × 25.69 main.fol:10:1 baselines 17.75..17.75 keep penalty 10000
+          text (0.00, 17.75) SourceSerif4-Bold 14.00 w 103.78 16 glyph(s) "1.\u{a0}Newton’s laws"
+        box (0.00, 40.09) 249.45 × 158.96 main.fol:12:1 baselines 15.68..155.61
+          box (0.00, 0.00) 249.45 × 22.95 main.fol:12:1 baselines 15.68..15.68 keep penalty 10000
+            text (0.00, 15.68) SourceSerif4-Bold 12.00 w 68.48 12 glyph(s) "The first law"
+          box (0.00, 31.95) 249.45 × 60.63 main.fol:14:1 baselines 13.61..54.03
+            box (0.00, 0.00) 249.45 × 60.63 main.fol:16:1 baselines 13.61..54.03
+              box (0.00, 3.25) 62.53 × 13.71 main.fol:14:1
+                text (0.00, 10.36) SourceSerif4-Bold 10.00 w 62.53 15 glyph(s) fill #a4562aff "1.1.1\u{a0}Inertia. "
+              text (62.53, 13.61) SourceSerif4-Regular 10.00 w 186.92 42 glyph(s) "A body stays at rest, or keeps moving at a"
+              text (0.00, 33.82) SourceSerif4-Regular 10.00 w 230.01 55 glyph(s) "constant velocity, unless a resultant force acts on it."
+              text (230.01, 33.82) SourceSerif4-Regular 10.00 w 19.44 4 glyph(s) " The"
+              text (0.00, 54.03) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "heavier the body, the harder it is to change how it moves."
+          box (0.00, 101.58) 249.45 × 57.38 main.fol:18:1 baselines 13.61..54.03
+            box (0.00, 0.00) 249.45 × 57.38 main.fol:20:1 baselines 13.61..54.03
+              box (0.00, 3.25) 158.70 × 13.71 main.fol:18:1
+                text (0.00, 10.36) SourceSerif4-Bold 10.00 w 115.61 25 glyph(s) fill #a4562aff "1.1.2\u{a0}Equilibrium, where "
+                box (115.61, 2.86) 33.33 × 10.00 main.fol:18:24
+                  text (0.00, 7.50) NewCMMath-Regular 10.00 w 10.56 1 glyph(s) fill #a4562aff "∑"
+                  text (12.23, 7.50) NewCMMath-Regular 10.00 w 7.77 1 glyph(s) fill #a4562aff "𝐹"
+                  text (22.77, 7.50) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) fill #a4562aff "="
+                box (148.94, 3.70) 5.00 × 6.88 main.fol:18:24
+                  text (0.00, 6.66) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) fill #a4562aff "0"
+                text (153.94, 10.36) SourceSerif4-Bold 10.00 w 4.76 2 glyph(s) fill #a4562aff ". "
+              text (158.70, 13.61) SourceSerif4-Regular 10.00 w 90.75 20 glyph(s) "The forces on a body"
+              text (0.00, 33.82) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "in equilibrium add up to zero. It may be at rest or moving"
+              text (0.00, 54.03) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "at a constant velocity, so equilibrium does not mean rest."
+  box (303.31, 45.35) 79.37 × 498.90
+    box (0.00, 358.31) 79.37 × 29.74 main.fol:16:100 baselines 10.89..27.06
+      box (0.00, 0.00) 79.37 × 29.74 main.fol:16:109 baselines 10.89..27.06
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 73.73 22 glyph(s) "Friction hides this in"
+        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 47.57 14 glyph(s) "everyday life."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (39.69, 564.28) 249.45 × 10.97
+      text (61.14, 8.29) SourceSerif4-Regular 8.00 w 127.18 38 glyph(s) "1.1.2\u{a0}Equilibrium, where ∑ F = 0  ·  1"
+page 2 419.53 × 595.28, 19 line(s)
+  box (39.69, 45.35) 249.45 × 498.90 main.fol:1:2 baselines 10.36..452.28
+    box (0.00, 0.00) 249.45 × 455.63 main.fol:1:2 baselines 10.36..452.28
+      box (0.00, 0.00) 249.45 × 455.63 main.fol:10:1 baselines 10.36..452.28
+        box (0.00, 0.00) 249.45 × 57.38 main.fol:12:1 baselines 10.36..50.78
+          box (0.00, 0.00) 249.45 × 57.38 main.fol:18:1 baselines 10.36..50.78
+            box (0.00, 0.00) 249.45 × 57.38 main.fol:24:1 baselines 10.36..50.78
+              box (0.00, 0.00) 98.31 × 13.71 main.fol:22:2
+                box (0.00, 5.56) 4.80 × 4.80 main.fol:22:2 artifact
+                  shape (0.00, 4.80) M(4.80, -2.40) C(4.80, -1.07)(3.73, 0.00)(2.40, 0.00) C(1.07, 0.00)(0.00, -1.07)(0.00, -2.40) C(0.00, -3.73)(1.07, -4.80)(2.40, -4.80) C(3.73, -4.80)(4.80, -3.73)(4.80, -2.40) Z fill #a4562aff EvenOdd styles/notes.fsty:41:21
+                text (4.80, 10.36) SourceSerif4-Bold 10.00 w 93.51 19 glyph(s) " Terminal velocity\u{2003}"
+              text (98.31, 10.36) SourceSerif4-Regular 10.00 w 151.14 34 glyph(s) "A falling body speeds up until the"
+              text (0.00, 30.57) SourceSerif4-Regular 10.00 w 246.33 60 glyph(s) "drag on it is as large as its weight. From then on its veloc"
+              text (246.33, 30.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+              text (0.00, 50.78) SourceSerif4-Regular 10.00 w 169.67 44 glyph(s) "ity is constant, though it is still falling."
+        box (0.00, 71.78) 249.45 × 383.85 main.fol:26:1 baselines 15.68..380.50
+          box (0.00, 0.00) 249.45 × 22.95 main.fol:26:1 baselines 15.68..15.68 keep penalty 10000
+            text (0.00, 15.68) SourceSerif4-Bold 12.00 w 84.84 14 glyph(s) "The second law"
+          box (0.00, 31.95) 249.45 × 182.68 main.fol:28:1 baselines 13.61..176.08
+            box (0.00, 0.00) 249.45 × 60.63 main.fol:30:1 baselines 13.61..54.03
+              box (0.00, 3.25) 99.94 × 13.71 main.fol:28:1
+                text (0.00, 10.36) SourceSerif4-Bold 10.00 w 99.94 23 glyph(s) fill #a4562aff "1.2.1\u{a0}Resultant force. "
+              text (99.94, 13.61) SourceSerif4-Regular 10.00 w 149.51 30 glyph(s) "The rate of change of momentum"
+              text (0.00, 33.82) SourceSerif4-Regular 10.00 w 249.45 58 glyph(s) "of a body is proportional to the resultant force on it and"
+              text (0.00, 54.03) SourceSerif4-Regular 10.00 w 103.82 23 glyph(s) "has the same direction."
+            box (0.00, 72.63) 249.45 × 110.05 main.fol:32:1 baselines 13.61..103.45
+              box (0.00, 0.00) 249.45 × 60.63 main.fol:34:1 baselines 13.61..54.03
+                box (0.00, 3.25) 249.45 × 13.71 main.fol:32:1
+                  text (0.00, 10.36) SourceSerif4-It 10.00 w 249.45 61 glyph(s) "A run-in heading that is long enough to break over the end of"
+                box (0.00, 23.46) 101.84 × 13.71 main.fol:32:1
+                  text (0.00, 10.36) SourceSerif4-It 10.00 w 101.84 27 glyph(s) "the first line it is set on\u{2003}"
+                text (101.84, 33.82) SourceSerif4-Regular 10.00 w 147.61 32 glyph(s) "The paragraph goes on right after"
+                text (0.00, 54.03) SourceSerif4-Regular 10.00 w 9.23 3 glyph(s) "it."
+              box (0.00, 69.63) 249.45 × 40.42 main.fol:36:1 baselines 13.61..33.82
+                box (15.00, 0.00) 234.45 × 40.42 main.fol:36:1 baselines 13.61..33.82
+                  box (0.00, 0.00) 234.45 × 40.42 main.fol:38:3 baselines 13.61..33.82
+                    text (0.00, 13.61) SourceSerif4-Regular 10.00 w 6.51 2 glyph(s) "•\u{a0}"
+                    box (6.51, 3.25) 54.21 × 13.71 main.fol:36:4
+                      box (0.00, 5.56) 4.80 × 4.80 main.fol:36:4 artifact
+                        shape (0.00, 4.80) M(4.80, -2.40) C(4.80, -1.07)(3.73, 0.00)(2.40, 0.00) C(1.07, 0.00)(0.00, -1.07)(0.00, -2.40) C(0.00, -3.73)(1.07, -4.80)(2.40, -4.80) C(3.73, -4.80)(4.80, -3.73)(4.80, -2.40) Z fill #a4562aff EvenOdd styles/notes.fsty:41:21
+                      text (4.80, 10.36) SourceSerif4-Bold 10.00 w 49.41 11 glyph(s) " In a list\u{2003}"
+                    text (60.72, 13.61) SourceSerif4-Regular 10.00 w 173.73 38 glyph(s) "The item’s bullet comes first, then the"
+                    text (0.00, 33.82) SourceSerif4-Regular 10.00 w 132.71 33 glyph(s) "title, then the text of the item."
+          box (0.00, 223.63) 249.45 × 160.22 main.fol:40:1 baselines 13.61..156.87
+            box (0.00, 0.00) 249.45 × 20.21 main.fol:40:1 baselines 13.61..13.61 keep penalty 10000
+              text (0.00, 13.61) SourceSerif4-Bold 10.00 w 48.93 11 glyph(s) fill #a4562aff "1.2.2\u{a0}Units"
+            box (0.00, 25.21) 249.45 × 40.42 main.fol:42:1 baselines 13.61..33.82
+              box (15.00, 0.00) 234.45 × 40.42 main.fol:42:1 baselines 13.61..33.82
+                box (0.00, 0.00) 234.45 × 40.42 main.fol:42:3 baselines 13.61..33.82
+                  text (0.00, 13.61) SourceSerif4-Regular 10.00 w 6.45 2 glyph(s) "•\u{a0}"
+                  text (6.45, 13.61) SourceSerif4-Regular 10.00 w 228.00 52 glyph(s) "A list cannot start with a heading, so this one is a"
+                  text (0.00, 33.82) SourceSerif4-Regular 10.00 w 73.16 17 glyph(s) "block of its own."
+            box (0.00, 77.63) 249.45 × 82.59 main.fol:44:1 baselines 13.61..79.24
+              box (0.00, 0.00) 249.45 × 40.42 main.fol:48:1 baselines 13.61..33.82
+                box (0.00, 3.25) 111.53 × 13.71 main.fol:44:1
+                  text (0.00, 10.36) SourceSerif4-It 10.00 w 111.53 21 glyph(s) "Two in one paragraph\u{2003}"
+                box (111.53, 3.25) 78.96 × 13.71 main.fol:46:2
+                  box (0.00, 5.56) 4.80 × 4.80 main.fol:46:2 artifact
+                    shape (0.00, 4.80) M(4.80, -2.40) C(4.80, -1.07)(3.73, 0.00)(2.40, 0.00) C(1.07, 0.00)(0.00, -1.07)(0.00, -2.40) C(0.00, -3.73)(1.07, -4.80)(2.40, -4.80) C(3.73, -4.80)(4.80, -3.73)(4.80, -2.40) Z fill #a4562aff EvenOdd styles/notes.fsty:41:21
+                  text (4.80, 10.36) SourceSerif4-Bold 10.00 w 74.16 13 glyph(s) " Both run in\u{2003}"
+                text (190.50, 13.61) SourceSerif4-Regular 10.00 w 58.95 11 glyph(s) "The heading"
+                text (0.00, 33.82) SourceSerif4-Regular 10.00 w 115.45 26 glyph(s) "comes first, then the idea."
+              box (0.00, 45.42) 249.45 × 37.17 main.fol:50:1 baselines 13.61..33.82
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 14.85 3 glyph(s) "As "
+                text (14.85, 13.61) SourceSerif4-Regular 10.00 w 57.75 13 glyph(s) "Section\u{a0}1.1.1"
+                text (72.60, 13.61) SourceSerif4-Regular 10.00 w 158.63 37 glyph(s) " says, a body at rest stays at rest; "
+                text (231.23, 13.61) SourceSerif4-Regular 10.00 w 15.10 3 glyph(s) "Sec"
+                text (246.33, 13.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                text (0.00, 33.82) SourceSerif4-Regular 10.00 w 41.11 10 glyph(s) "tion\u{a0}1.2.1"
+                text (41.11, 33.82) SourceSerif4-Regular 10.00 w 148.23 35 glyph(s) " gives the force that changes that."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (39.69, 564.28) 249.45 × 10.97
+      text (78.93, 8.29) SourceSerif4-Regular 8.00 w 91.58 26 glyph(s) "Two in one paragraph  ·  2"
