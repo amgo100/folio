@@ -11,7 +11,7 @@
 //! back before the document is walked, with the separator at the start of
 //! the paragraph after it, in the element's style, and [`join`] gives the
 //! joined paragraphs one paragraph formatting, whichever of them Word
-//! reads it from. The separator takes the character style linked to the
+//! reads it from. The separator takes a character style that follows the
 //! element's style ([`State::separator_of`]), so that restyling the element
 //! in Word restyles it too (D-1738-1).
 

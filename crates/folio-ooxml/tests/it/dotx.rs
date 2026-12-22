@@ -510,7 +510,7 @@ fn with_linked(template: Vec<u8>) -> Vec<(String, String)> {
     heading.link = Some("Heading1Char".into());
     let mut linked = ParagraphStyle::character("Heading1Char", "Heading 1 Char");
     linked.link = Some("Heading1".into());
-    linked.run.size = Some(32);
+    linked.run.size = Some(99);
     let mut after = Run::new(". ", ProvenanceId(2));
     after.format.style = Some("Heading1Char".into());
     let mut line = Paragraph::new(BuiltinStyle::Normal);
@@ -562,18 +562,33 @@ fn a_linked_style_follows_the_template_s_paragraph_style() {
         style(styles, "Heading1Char").contains("<w:link w:val=\"Kop1\"/>"),
         "{styles}"
     );
+    // In the look of the template's style, not the document's.
+    assert!(
+        style(styles, "Heading1Char").contains("<w:sz w:val=\"32\"/>"),
+        "{styles}"
+    );
     let document = part(&written, "word/document.xml");
     assert!(
         document.contains("<w:rStyle w:val=\"Heading1Char\"/>"),
         "{document}"
     );
 
-    // With a link: the template's own character style, whatever its name.
+    // With a link to a style it lacks: the one written stands for it.
     let link = "<w:link w:val=\"Kop1Teken\"/>";
     let own = match own.contains("<w:qFormat/>") {
         true => own.replacen("<w:qFormat/>", &format!("{link}<w:qFormat/>"), 1),
         false => own.replacen("<w:pPr>", &format!("{link}<w:pPr>"), 1),
     };
+    let dangling = format!("{before}w:styleId=\"Kop1\"{own}</w:style>{rest}");
+    let written = with_linked(with_entry(&school(), entry, dangling.as_bytes()));
+    let heading = style(part(&written, entry), "Kop1");
+    assert_eq!(heading.matches("<w:link ").count(), 1, "{heading}");
+    assert!(
+        heading.contains("<w:link w:val=\"Heading1Char\"/>"),
+        "{heading}"
+    );
+
+    // With a link: the template's own character style, whatever its name.
     let linked = format!(
         "{before}w:styleId=\"Kop1\"{own}</w:style><w:style w:type=\"character\" \
          w:styleId=\"Kop1Teken\"><w:name w:val=\"Kop 1 Teken\"/><w:link w:val=\"Kop1\"/></w:style>{rest}"

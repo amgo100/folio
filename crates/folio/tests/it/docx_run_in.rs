@@ -469,7 +469,7 @@ fn first_run(paragraph: &str) -> &str {
 
 /// D-1738-1.
 #[test]
-fn its_separator_is_in_the_style_linked_to_its_own() {
+fn its_separator_is_in_a_style_that_follows_its_own() {
     let sheet = format!(
         "{RUN_IN}heading {{ run-in-separator: \". \"; color: #a4562a; font-weight: 700; }}\n\
          heading + paragraph {{ font-size: 8pt; }}"
@@ -482,13 +482,18 @@ fn its_separator_is_in_the_style_linked_to_its_own() {
     // another, and the heading's says none.
     assert_eq!(
         first_run(all[1].2),
-        "<w:rPr><w:rStyle w:val=\"Heading1Char\"/></w:rPr><w:t xml:space=\"preserve\">. </w:t>"
+        "<w:rPr><w:rStyle w:val=\"Heading1Separator\"/></w:rPr><w:t xml:space=\"preserve\">. </w:t>"
             .replace(
                 "</w:rPr>",
                 "<w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr>"
             ),
     );
-    assert_eq!(document.matches("Heading1Char").count(), 1, "{document}");
+    // Not in the linked style itself, whose text Word lists in a contents.
+    assert!(!document.contains("Heading1Char"), "{document}");
+    assert_eq!(
+        style(&styles, "Heading1Separator"),
+        r#"w:styleId="Heading1Separator"><w:name w:val="Heading 1 Separator"/><w:basedOn w:val="Heading1Char"/><w:qFormat/>"#
+    );
     let heading = style(&styles, "Heading1");
     assert!(
         heading.contains(r#"<w:link w:val="Heading1Char"/>"#),
@@ -517,11 +522,11 @@ fn a_variants_linked_style_is_based_on_its_main_styles() {
     assert!(messages.is_empty(), "{messages:?}");
     let all = paragraphs(&document);
     assert!(
-        first_run(all[1].2).contains(r#"<w:rStyle w:val="Heading1Char"/>"#),
+        first_run(all[1].2).contains(r#"<w:rStyle w:val="Heading1Separator"/>"#),
         "{document}"
     );
     assert!(
-        first_run(all[5].2).starts_with(r#"<w:rPr><w:rStyle w:val="Heading12Char"/></w:rPr>"#),
+        first_run(all[5].2).starts_with(r#"<w:rPr><w:rStyle w:val="Heading12Separator"/></w:rPr>"#),
         "{document}"
     );
     let variant = style(&styles, "Heading12Char");
@@ -540,11 +545,11 @@ fn each_separator_of_several_is_in_its_own_elements_style() {
     let (document, styles, _) = parts(&world(sheet, "= Head\n\n#idea[Idea]\n\nText.\n"));
     let all = paragraphs(&document);
     assert!(
-        first_run(all[1].2).contains(r#"<w:rStyle w:val="Heading1Char"/>"#),
+        first_run(all[1].2).contains(r#"<w:rStyle w:val="Heading1Separator"/>"#),
         "{document}"
     );
     assert!(
-        first_run(all[3].2).starts_with(r#"<w:rPr><w:rStyle w:val="IdeaChar"/></w:rPr>"#),
+        first_run(all[3].2).starts_with(r#"<w:rPr><w:rStyle w:val="IdeaSeparator"/></w:rPr>"#),
         "{document}"
     );
     assert!(

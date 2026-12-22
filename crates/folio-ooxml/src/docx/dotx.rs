@@ -846,11 +846,22 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             let id = fresh(&mut ids, &style.id, "");
             let name = fresh(&mut names, &style.name, " ");
             placed.ids.insert(style.id.clone(), id.clone());
-            defined.push(ParagraphStyle {
+            let mut style = ParagraphStyle {
                 id,
                 name,
                 ..style.clone()
-            });
+            };
+            // The two of a linked pair have one look: the template's.
+            if style.kind == StyleKind::Character
+                && let Some(look) = style
+                    .link
+                    .as_ref()
+                    .and_then(|link| placed.ids.get(link))
+                    .and_then(|id| own_look(sheet, id))
+            {
+                style.run = look;
+            }
+            defined.push(style);
         }
     }
     // The bases of the document's own styles, mapped.
@@ -1126,6 +1137,23 @@ fn resolve_template(sheet: &DotxStyles, id: &str) -> (RunFormat, ParagraphFormat
     )
 }
 
+/// What a paragraph style of the template's and those it is based on, up
+/// to the default one, say of text; `None` where the template has no such
+/// style.
+fn own_look(sheet: &DotxStyles, id: &str) -> Option<RunFormat> {
+    let mut style = sheet.by_id(id)?;
+    let mut run = style.run.clone();
+    let mut seen = BTreeSet::from([style.id.as_str()]);
+    while let Some(base) = style.based_on.as_deref().and_then(|b| sheet.by_id(b))
+        && !base.default
+        && seen.insert(&base.id)
+    {
+        run = run.or(&base.run);
+        style = base;
+    }
+    Some(run)
+}
+
 /// The theme fonts the document's styles and the template's are set in.
 struct Themes {
     folio: (String, String),
@@ -1327,6 +1355,9 @@ pub(crate) fn styles_xml(
     let mut named = false;
     // The link that the template's style being copied still needs, if any.
     let mut link: Option<&String> = None;
+    // Whether the style being copied has been given one, which stands for
+    // any of its own, such as one to a style the template lacks.
+    let mut given = false;
     Some(rewrite(&sheet.bytes, |w, event, path| {
         // It goes before the first child that the schema puts after it.
         let after = match event {
@@ -1343,11 +1374,26 @@ pub(crate) fn styles_xml(
             let mut element = BytesStart::new(format!("{prefix}link"));
             element.push_attribute((format!("{prefix}val").as_str(), id.as_str()));
             let _ = w.write_event(Event::Empty(element));
+            given = true;
+        }
+        match event {
+            Event::Start(start) | Event::Empty(start)
+                if given && path.len() == 2 && local(start) == "link" =>
+            {
+                return true;
+            }
+            Event::End(end)
+                if given && path.len() == 2 && local_name(end.name().as_ref()) == "link" =>
+            {
+                return true;
+            }
+            _ => {}
         }
         if let Event::Start(start) = event
             && path.len() == 1
             && local(start) == "style"
         {
+            given = false;
             link = attr(start, "styleId").and_then(|id| placed.links.get(&id));
         }
         match &event {

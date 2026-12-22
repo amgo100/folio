@@ -500,7 +500,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Heading3Char"/>
+          <w:rStyle w:val="Heading3Separator"/>
         </w:rPr>
         <w:t xml:space="preserve">. </w:t>
       </w:r>
@@ -615,7 +615,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Heading3Char"/>
+          <w:rStyle w:val="Heading3Separator"/>
         </w:rPr>
         <w:t xml:space="preserve">. </w:t>
       </w:r>
@@ -685,7 +685,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Normal3Char"/>
+          <w:rStyle w:val="Normal3Separator"/>
         </w:rPr>
         <w:t xml:space="preserve"> </w:t>
       </w:r>
@@ -726,7 +726,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Heading3Char"/>
+          <w:rStyle w:val="Heading3Separator"/>
         </w:rPr>
         <w:t xml:space="preserve">. </w:t>
       </w:r>
@@ -755,7 +755,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Heading4Char"/>
+          <w:rStyle w:val="Heading4Separator"/>
         </w:rPr>
         <w:t xml:space="preserve"> </w:t>
       </w:r>
@@ -831,7 +831,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Normal3Char"/>
+          <w:rStyle w:val="Normal3Separator"/>
         </w:rPr>
         <w:t xml:space="preserve"> </w:t>
       </w:r>
@@ -888,7 +888,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Heading4Char"/>
+          <w:rStyle w:val="Heading4Separator"/>
         </w:rPr>
         <w:t xml:space="preserve"> </w:t>
       </w:r>
@@ -955,7 +955,7 @@
       </w:pPr>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="Normal3Char"/>
+          <w:rStyle w:val="Normal3Separator"/>
         </w:rPr>
         <w:t xml:space="preserve"> </w:t>
       </w:r>
@@ -1273,6 +1273,11 @@
       <w:color w:val="A4562A"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Heading3Separator" w:type="character">
+    <w:name w:val="Heading 3 Separator"/>
+    <w:basedOn w:val="Heading3Char"/>
+    <w:qFormat/>
+  </w:style>
   <w:style w:styleId="Normal3Char" w:type="character">
     <w:name w:val="Normal 3 Char"/>
     <w:basedOn w:val="DefaultParagraphFont"/>
@@ -1282,6 +1287,11 @@
       <w:bCs/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Normal3Separator" w:type="character">
+    <w:name w:val="Normal 3 Separator"/>
+    <w:basedOn w:val="Normal3Char"/>
+    <w:qFormat/>
+  </w:style>
   <w:style w:styleId="Heading4Char" w:type="character">
     <w:name w:val="Heading 4 Char"/>
     <w:basedOn w:val="DefaultParagraphFont"/>
@@ -1290,6 +1300,11 @@
       <w:i/>
       <w:iCs/>
     </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading4Separator" w:type="character">
+    <w:name w:val="Heading 4 Separator"/>
+    <w:basedOn w:val="Heading4Char"/>
+    <w:qFormat/>
   </w:style>
 </w:styles>
 == word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)

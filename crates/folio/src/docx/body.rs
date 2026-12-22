@@ -1934,7 +1934,7 @@ impl<'a> Cx<'a> {
                                 character, mask, ..
                             }) = items.get_mut(styled)
                         {
-                            *character = self.styles.linked(id);
+                            *character = self.styles.separator(id);
                             *mask |= overridden;
                         }
                         for &comment in &covering {
