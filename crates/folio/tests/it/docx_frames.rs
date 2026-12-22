@@ -441,14 +441,72 @@ fn a_variant_says_only_the_sides_of_its_frame_that_differ() {
     }
 }
 
+/// The number an attribute of a paragraph gives, 0 where it says none.
+fn number(paragraph: &str, name: &str) -> i32 {
+    let Some((_, rest)) = paragraph.split_once(&format!("{name}=\"")) else {
+        return 0;
+    };
+    rest[..rest.find('"').unwrap()].parse().unwrap()
+}
+
+/// How many tabs a paragraph's text starts with.
+fn leading_tabs(paragraph: &str) -> usize {
+    let text = paragraph.find("<w:t").map_or(paragraph.len(), |at| {
+        match paragraph[at..].starts_with("<w:tab") {
+            true => paragraph.find("<w:t>").unwrap_or(paragraph.len()),
+            false => at,
+        }
+    });
+    paragraph[..text].matches("<w:tab/>").count()
+}
+
 #[test]
-fn a_frame_a_deeper_paragraph_breaks_up_is_reported() {
-    // Word starts a frame at its paragraph's own indent, so the second
-    // paragraph of an item, below its text, has one of its own.
-    let list = "#outer[Text.\n\n- One\n\n  More of one.\n\n- Two\n]\n";
-    assert_eq!(lost(&world(BOX, list), "border"), ["border project.outer"]);
-    let whole = "#outer[Text.\n\n- One\n- Two\n]\n";
-    assert_eq!(lost(&world(BOX, whole), "border"), Vec::<String>::new());
+fn deeper_paragraphs_start_at_their_frames_edge() {
+    // Word starts a frame at its paragraph's first line, so the second
+    // paragraph of an item, below its text, hangs from the frame's edge
+    // with a tab to its place (D-1759-1).
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n\n  - Deep\n\n    \
+                More of deep.\n\n    $ x = 1 $\n]\n\n- Three\n\n  More of three.\n";
+    let world = world(&format!("list {{ padding-start: 20pt; }}\n{BOX}"), text);
+    assert_eq!(lost(&world, "border"), Vec::<String>::new());
+    let (document, styles) = compile(&world);
+    let edge = number(paragraph(&document, &styles, "Text.").1, "w:left");
+    for (text, deep) in [("More of one.", 400), ("More of deep.", 800)] {
+        let (p, _) = paragraph(&document, &styles, text);
+        assert_eq!(number(p, "w:hanging"), deep, "{p}");
+        assert_eq!(number(p, "w:left"), edge + deep, "{p}");
+        assert_eq!(leading_tabs(p), 1, "{p}");
+    }
+    // A formula hangs too, but a tab would make it inline.
+    let (p, _) = paragraph(&document, &styles, "<m:oMathPara");
+    assert_eq!(number(p, "w:hanging"), 800, "{p}");
+    assert_eq!(leading_tabs(p), 0, "{p}");
+    // Without a frame there is nothing to join.
+    let (p, _) = paragraph(&document, &styles, "More of three.");
+    assert_eq!(
+        (number(p, "w:left"), number(p, "w:hanging")),
+        (400, 0),
+        "{p}"
+    );
+    assert_eq!(leading_tabs(p), 0, "{p}");
+}
+
+#[test]
+fn a_deeper_paragraph_in_a_fill_starts_at_its_edge() {
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n]\n";
+    let world = world(
+        "list { padding-start: 20pt; }\nouter { background: #eeeeee; }\n",
+        text,
+    );
+    assert_eq!(lost(&world, "background"), Vec::<String>::new());
+    let (document, styles) = compile(&world);
+    let (p, _) = paragraph(&document, &styles, "More of one.");
+    assert_eq!(
+        (number(p, "w:left"), number(p, "w:hanging")),
+        (400, 400),
+        "{p}"
+    );
+    assert_eq!(leading_tabs(p), 1, "{p}");
 }
 
 #[test]

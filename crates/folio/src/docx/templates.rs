@@ -597,6 +597,9 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         if let Some(indent) = &mut paragraph.format.indent_start {
             *indent += left;
         }
+        if let Some(at) = &mut paragraph.format.text_tab {
+            *at += left;
+        }
         // A fitted block's indent from the end (D-1632-1).
         if let Some(indent) = &mut paragraph.format.indent_end {
             *indent += right + shift(&styles, &paragraph.style, right);

@@ -207,6 +207,27 @@ impl Place {
         let gutter = format.hanging.replace(self.past_frame()).unwrap_or(0);
         format.label_tab = Some(self.past_frame() - gutter);
     }
+
+    /// Hangs the first line of a paragraph without a label from the edge of
+    /// the frame or fill around it, for the reason [`Self::hang`] gives
+    /// (D-1759-1), and returns how many tabs take its text from there to
+    /// `first` past its indent, or before it where that is negative. Word
+    /// stops a tab at the indent of the lines below too. None for text that
+    /// starts at the edge.
+    pub(super) fn lead(&self, format: &mut ParagraphFormat, first: i32) -> usize {
+        let past = self.past_frame();
+        if past <= 0 || past + first <= 0 {
+            return 0;
+        }
+        format.hanging = Some(past);
+        if first != 0 {
+            format.text_tab = Some(format.indent_start.unwrap_or(0) + first);
+        }
+        match first > 0 {
+            true => 2,
+            false => 1,
+        }
+    }
 }
 
 /// Whether a block is a list, or an element whose markers hang.

@@ -1259,13 +1259,7 @@ impl<'a> Cx<'a> {
         let at = self.paragraph_at.take();
         let (noted, mask) = self.style_of(paragraph);
         let place = self.place;
-        let (bordered, filled) = noted.as_ref().map_or((false, false), |(_, s, ..)| {
-            let borders = s.paragraph.borders.unwrap_or_default();
-            (
-                borders != ParagraphBorders::default(),
-                s.paragraph.shading.flatten().is_some(),
-            )
-        });
+        let (bordered, filled) = framed(noted.as_ref());
         let mut format = ParagraphFormat {
             indent_start: place.indent(bordered),
             ..ParagraphFormat::default()
@@ -1288,6 +1282,14 @@ impl<'a> Cx<'a> {
         if start.tabbed {
             place.hang(&mut format);
         }
+        let first = -format.hanging.unwrap_or(0);
+        // Text further in than its frame, such as the second paragraph of
+        // a list item, starts at the frame's edge too; what goes on after a
+        // run-in element does not start the line.
+        let tabs = match framed && !start.numbered && !self.note_style && !self.run_ins.continues {
+            true => place.lead(&mut format, first),
+            false => 0,
+        };
         if let (Some(pieces), Some((_, signature, _, _))) = (&mut pieces, &noted) {
             pieces.whole = signature.paragraph.outline_level.is_some();
         }
@@ -1321,6 +1323,11 @@ impl<'a> Cx<'a> {
         // References as fields, and the bookmarks they name (#108).
         if written {
             super::fields::paragraph(self, paragraph, &start, &mut items);
+            if tabs > 0 {
+                let at = self.id(paragraph.span, paragraph.location);
+                let tabs = Run::new(&"\t".repeat(tabs), at);
+                items.insert(0, Item::Inline(Inline::Run(tabs)));
+            }
         }
         // Only a paragraph that is written counts towards its styles.
         // A heading's numbering stays its own: an unnumbered heading among
@@ -2134,7 +2141,16 @@ impl<'a> Cx<'a> {
     /// picture of its box with its reading as its description.
     fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
         let provenance = self.id(math.span, math.location);
-        let style = self.paragraph_style(&block.style);
+        let (noted, mask) = self.style_for(&block.style, false);
+        // Further in than its frame, it starts at the frame's edge as text
+        // does (D-1759-1), but without a tab, which would make it inline.
+        let mut format = ParagraphFormat::default();
+        let (bordered, filled) = framed(noted.as_ref());
+        if (bordered || filled) && !self.note_style {
+            format.indent_start = self.place.indent(bordered);
+            self.place.lead(&mut format, 0);
+        }
+        let style = self.note_paragraph(noted, mask);
         if !folio_ooxml::omml::fits(&math.formula) {
             self.warn_once(
                 "math-too-large-display",
@@ -2146,7 +2162,7 @@ impl<'a> Cx<'a> {
                 style,
                 format: ParagraphFormat {
                     align: Some(Align::Center),
-                    ..ParagraphFormat::default()
+                    ..format
                 },
                 items: vec![Item::Laid {
                     location: math.location,
@@ -2253,9 +2269,17 @@ impl<'a> Cx<'a> {
             );
             self.drafts.push(Draft {
                 style: style.clone(),
-                format: ParagraphFormat::default(),
+                format: format.clone(),
                 items,
             });
+        }
+        if format.indent_start.is_some() {
+            self.report_direct(
+                "padding-start",
+                block,
+                DirectReason::NoStyleEquivalent,
+                provenance,
+            );
         }
         // The bookmarks of the equation and its lines (#108).
         super::fields::display(self, math.location, first..self.drafts.len());
@@ -4248,6 +4272,17 @@ type Noted = (
     Option<StyleSource>,
     Option<styles::Flow>,
 );
+
+/// Whether the style a paragraph takes gives it borders, and a fill.
+fn framed(noted: Option<&Noted>) -> (bool, bool) {
+    noted.map_or((false, false), |(_, signature, ..)| {
+        let paragraph = &signature.paragraph;
+        (
+            paragraph.borders.unwrap_or_default() != ParagraphBorders::default(),
+            paragraph.shading.flatten().is_some(),
+        )
+    })
+}
 
 /// What a paragraph's own text is in: the paragraph, the fields content
 /// overrides around it set, and whether its style is of an export name
