@@ -65,6 +65,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// on the grid of notes from its first line, which stays where it is,
     /// level with its anchor; its flow snaps to no other grid.
     pub(in crate::layout) note: bool,
+    /// The leaves of the flow whose first baseline it finds
+    /// ([`PageOut::point`]): those of the part a margin note's `align-point`
+    /// names (SPEC §7.1).
+    pub(in crate::layout) sought: Option<(usize, usize)>,
     /// The floats waiting for it (SPEC §7.5).
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
@@ -843,6 +847,7 @@ impl<'a> Run<'a> {
             grid: None,
             note_grid: None,
             note: false,
+            sought: None,
             places_notes: true,
             outer_right: self.page.outer_right,
             drops_start: false,
@@ -2944,7 +2949,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let aligned = align_slide(&mut run, &found, &floats, first);
     let (aligned_areas, area_overflows) =
         align_areas(&mut run, found.end, found.notes.height, first);
-    let (fragment, used, margin, keepouts, baselines, slices) =
+    let (fragment, used, margin, keepouts, baselines, slices, point) =
         assemble(&run, &notes, &floats, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()
@@ -3127,6 +3132,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             .map_or(Abs::zero(), |leaf| leaf.height()),
         handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
+        point,
         bleeds,
         slices: slices.into_iter().collect(),
     };

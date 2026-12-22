@@ -952,6 +952,8 @@ mod tests {
                 ascent: Abs::pt(8.0),
                 descent: Abs::pt(2.0),
                 shift: Abs::zero(),
+                cap_height: Abs::pt(7.0),
+                x_height: Abs::pt(5.0),
             }]),
             objects: EcoVec::from([ObjectMetrics {
                 width: Abs::pt(20.0),
@@ -1111,6 +1113,8 @@ mod tests {
                 ascent: Abs::pt(8.0),
                 descent: Abs::pt(2.0),
                 shift: Abs::zero(),
+                cap_height: Abs::pt(7.0),
+                x_height: Abs::pt(5.0),
             }]),
             objects: EcoVec::from([ObjectMetrics {
                 width: Abs::pt(20.0),

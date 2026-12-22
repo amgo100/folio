@@ -1,0 +1,32 @@
+#doc(title: [Alignment points], subject: "Margin notes level with their lines by a chosen point")
+
+#let block-on-slope = draw(unit: 1pt, alt: "A block on a slope")[
+  #path((0, 0), (60, 0), (60, 30), closed: true)
+  #shape(rect((26, 20), (40, 29)))
+]
+
+= By the default point
+
+A block rests on a rough slope. The force of friction acts up the slope, and the normal contact force acts at right angles to it. The diagram in the margin#marginfigure[#block-on-slope][A block at rest.] shows the block before it slips. The slope is raised slowly until the block starts to move, and the angle is read from the protractor at that moment.
+
+A note#sidenote[The angle of friction.] has its first line level with the line that anchors it.
+
+= By a point the stylesheet names
+
+The angle is measured three times. This figure stands with its top level with the line#marginfigure(class: "top")[#block-on-slope][By its top.] it is written in, as a reader looks for it there. The mean of the three angles is found, and its tangent is the coefficient of static friction between the two surfaces.
+
+The block is then replaced with a heavier one of the same material. This figure stands with its caption level with the line#marginfigure(class: "caption")[#block-on-slope][By its caption.] that names it, so that the two read as one. The angle does not change, since the friction and the weight grow in the same ratio.
+
+#heading(class: "page")[Between paragraphs, and other points]
+
+A figure written between two paragraphs is level with the first line of the one after it, by the same points.
+
+#marginfigure(class: "caption")[#block-on-slope][By its caption.]
+
+This line is level with the caption of the figure beside it. The slope can be covered with sandpaper, which makes the angle larger, or with a sheet of glass, which makes it smaller. The lines go on so that the next figure has room.
+
+The next figure has its middle#marginfigure(class: "middle")[#block-on-slope][By its middle.] level with the line. The slope can be wetted, too. A wet surface is not always more slippery than a dry one: rubber grips wet glass less, but wood grips wet wood more. The experiment is repeated for each surface in turn.
+
+The last one stands with its foot#marginfigure(class: "foot")[#block-on-slope][By its foot.] level with the line. The tall formula in the next paragraph makes its line taller, but does not move the top of the line's capitals.
+
+The result is $mu = tan theta$ and, for two slopes, $mu_1 / mu_2 = (tan theta_1)/(tan theta_2)$, where a note#sidenote(class: "top")[This note is level with the line by its top.] stands by the top of the line's capitals.

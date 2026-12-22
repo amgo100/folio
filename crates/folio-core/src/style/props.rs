@@ -1010,6 +1010,20 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("note-min-width", Length, mm(20.0), Layout);
+    // SPEC §7.1: the point of a margin note that is level with the line it
+    // stands beside: an edge, the middle, its first baseline or that of a
+    // part (`baseline(caption)`). `auto`: the first baseline, or the top of
+    // one that starts with a picture (D-965-1, D-965-2).
+    prop(
+        "align-point",
+        any_of([
+            Auto,
+            kw(&["top", "center", "bottom", "baseline"]),
+            PropertyType::Call(EcoVec::from([n("baseline")])),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // How far a margin figure anchored at the start of a paragraph reaches
     // into the body (`bleed: body 20mm`), the text beside it wrapping
     // around it (SPEC §7.6, D-82-4).

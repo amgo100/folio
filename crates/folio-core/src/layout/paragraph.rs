@@ -76,6 +76,12 @@ pub struct SegmentMetrics {
     /// How far its text is raised above the baseline (`baseline-shift`),
     /// or lowered where it is negative. `ascent` and `descent` include it.
     pub shift: Abs,
+    /// How tall its face's capitals are at this size, which `align-point:
+    /// top` is measured by (SPEC §7.1).
+    pub cap_height: Abs,
+    /// How tall its face's "x" is, which `align-point: center` is measured
+    /// by.
+    pub x_height: Abs,
 }
 
 /// The size of an inline object (SPEC §7.2): content that is not text,
@@ -800,6 +806,37 @@ fn extent(segments: &[Segment], metrics: &[SegmentMetrics], range: Range<usize>)
         descent = metrics[i].descent;
     }
     (ascent, descent)
+}
+
+/// How tall the capitals and the "x" of the text of a line are, both of the
+/// tallest of its segments: its objects, such as a tall
+/// formula, and text raised or lowered beside it do not count, unless it
+/// holds nothing else.
+pub(super) fn text_heights(
+    segments: &[Segment],
+    metrics: &[SegmentMetrics],
+    range: &Range<usize>,
+) -> (Abs, Abs) {
+    let mut tallest: Option<&SegmentMetrics> = None;
+    for (segment, m) in segments.iter().zip(metrics) {
+        let overlaps = segment.range.start < range.end && range.start < segment.range.end;
+        if overlaps
+            && !matches!(segment.kind, SegmentKind::Object)
+            && m.shift == Abs::zero()
+            && tallest.is_none_or(|t| m.ascent > t.ascent)
+        {
+            tallest = Some(m);
+        }
+    }
+    match tallest {
+        Some(m) => (m.cap_height, m.x_height),
+        None => {
+            let i = segments
+                .partition_point(|s| s.range.end <= range.start)
+                .min(segments.len() - 1);
+            (metrics[i].cap_height, metrics[i].x_height)
+        }
+    }
 }
 
 /// Where the content of a line that ends at a break ends: before a forced

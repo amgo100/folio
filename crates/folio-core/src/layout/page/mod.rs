@@ -676,8 +676,11 @@ struct PageOut {
     /// The height of the page's last line of text, zero where it has none.
     last_line: Abs,
     /// The sidenotes anchored on the page, set in its margin column, each
-    /// with its anchor line's baseline from the top of the body (SPEC §7.6).
-    margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
+    /// with the heights of its anchor line from the top of the body (SPEC §7.6).
+    margin: EcoVec<(Arc<super::flow::Note>, super::flow::Level)>,
+    /// The first baseline of the leaves its request seeks
+    /// ([`PageRequest::sought`](run::PageRequest::sought)).
+    point: Option<Abs>,
     /// The margin figures anchored on the page that reach into the body
     /// (`bleed`, SPEC §7.6): the margin column sets them where their
     /// anchors put them, as the text beside them wraps around them.
@@ -998,6 +1001,26 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_code(codes::NOTE_DISPLACED)
                 .with_hint("anchor the note outside the wide block, or before it"),
             );
+        }
+        // Each note once, however often its element is made.
+        let mut seen = HashSet::new();
+        for (span, part) in &placements.margin_no_part {
+            if seen.insert((*span, part)) {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        *span,
+                        eco_format!(
+                            "this element has no part `{part}`, which its `align-point` names, \
+                             so it stands by its own first baseline"
+                        ),
+                    )
+                    .with_code(codes::ALIGN_POINT)
+                    .with_hint(eco_format!(
+                        "give it a `{part}`, or set another `align-point` for it"
+                    )),
+                );
+            }
         }
         for span in &placements.margin_lost {
             diag::report(
@@ -3390,6 +3413,7 @@ fn build_pages(
     // The margin notes set past a keepout (SPEC §7.6), and the blocks
     // that ask for a margin column their page does not have (§7.1).
     let mut margin_displaced: Vec<Span> = Vec::new();
+    let mut margin_no_part: Vec<(Span, Name)> = Vec::new();
     let mut unextended: Vec<Span> = Vec::new();
     let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
     // The paragraphs of each note, by index into the build's text, in the
@@ -3551,6 +3575,7 @@ fn build_pages(
             grid: page_master.grid,
             note_grid: page_master.note_grid,
             note: false,
+            sought: None,
             places_notes: true,
             outer_right: !page_master.inner_right,
             drops_start: false,
@@ -3695,6 +3720,7 @@ fn build_pages(
                 &out.keepouts,
             );
             margin_displaced.extend(placed.displaced.iter().copied());
+            margin_no_part.extend(placed.no_part);
             let mut mixed = Fx::default();
             mixed.write_u64(body_hash);
             if let Some(group) = placed.group {
@@ -4032,6 +4058,7 @@ fn build_pages(
         margin_lines,
         margin_errors,
         margin_displaced,
+        margin_no_part,
         unextended,
     };
     (pages, complete, placements)
@@ -4233,6 +4260,9 @@ pub(super) struct Placements {
     /// The margin notes set past a keepout, or below the block that
     /// reaches into the column beside their anchors (SPEC §7.6).
     pub margin_displaced: Vec<Span>,
+    /// The margin notes without the part that their `align-point` names,
+    /// each with its source and the part (SPEC §7.1).
+    pub margin_no_part: Vec<(Span, Name)>,
     /// The blocks that ask for a margin column a page they are on does
     /// not have on their side (SPEC §7.1).
     pub unextended: Vec<Span>,

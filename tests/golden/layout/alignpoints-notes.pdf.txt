@@ -1,0 +1,147 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 2 page(s)
+page 1 419.53 × 595.28, 21 line(s)
+  box (42.52, 42.52) 235.28 × 510.24 main.fol:1:2 baselines 19.83..477.52
+    box (0.00, 0.00) 235.28 × 480.87 main.fol:1:2 baselines 19.83..477.52
+      box (0.00, 0.00) 235.28 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 128.22 16 glyph(s) "Alignment points"
+      box (0.00, 44.44) 235.28 × 194.63 main.fol:8:1 baselines 15.68..188.03
+        box (0.00, 0.00) 235.28 × 22.95 main.fol:8:1 baselines 15.68..15.68 keep penalty 10000
+          text (0.00, 15.68) SourceSerif4-Bold 12.00 w 108.76 20 glyph(s) "By the default point"
+        box (0.00, 27.95) 235.28 × 121.26 main.fol:10:1 baselines 13.61..114.66
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 235.28 53 glyph(s) "A block rests on a rough slope. The force of friction"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 235.28 52 glyph(s) "acts up the slope, and the normal contact force acts"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 205.51 48 glyph(s) "at right angles to it. The diagram in the margin"
+          text (205.51, 54.03) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) " shows"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 232.16 56 glyph(s) "the block before it slips. The slope is raised slowly un"
+          text (232.16, 74.24) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 235.28 56 glyph(s) "til the block starts to move, and the angle is read from"
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 136.15 30 glyph(s) "the protractor at that moment."
+        box (0.00, 154.21) 235.28 × 40.42 main.fol:12:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 28.47 6 glyph(s) "A note"
+          text (28.47, 13.61) SourceSerif4-Regular 10.00 w 206.81 51 glyph(s) " has its first line level with the line that anchors"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 9.23 3 glyph(s) "it."
+      box (0.00, 249.07) 235.28 × 231.80 main.fol:14:1 baselines 15.68..228.45
+        box (0.00, 0.00) 235.28 × 22.95 main.fol:14:1 baselines 15.68..15.68 keep penalty 10000
+          text (0.00, 15.68) SourceSerif4-Bold 12.00 w 172.67 31 glyph(s) "By a point the stylesheet names"
+        box (0.00, 27.95) 235.28 × 101.05 main.fol:16:1 baselines 13.61..94.45
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 235.28 52 glyph(s) "The angle is measured three times. This figure stands"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 139.83 32 glyph(s) "with its top level with the line"
+          text (139.83, 33.82) SourceSerif4-Regular 10.00 w 95.45 23 glyph(s) " it is written in, as a"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 232.16 51 glyph(s) "reader looks for it there. The mean of the three an"
+          text (232.16, 54.03) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 235.28 57 glyph(s) "gles is found, and its tangent is the coefficient of static"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 151.44 34 glyph(s) "friction between the two surfaces."
+        box (0.00, 134.00) 235.28 × 97.80 main.fol:18:1 baselines 13.61..94.45
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 235.28 52 glyph(s) "The block is then replaced with a heavier one of the"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 235.28 49 glyph(s) "same material. This figure stands with its caption"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 80.02 19 glyph(s) "level with the line"
+          text (80.02, 54.03) SourceSerif4-Regular 10.00 w 155.26 36 glyph(s) " that names it, so that the two read"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 235.28 53 glyph(s) "as one. The angle does not change, since the friction"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 170.31 38 glyph(s) "and the weight grow in the same ratio."
+  box (294.80, 42.52) 107.72 × 510.24
+    box (0.00, 92.57) 107.72 × 52.92 main.fol:10:157 baselines 33.85..50.24
+      box (0.00, 0.00) 107.72 × 38.70 main.fol:3:23 baselines 33.85..33.85
+        box (0.00, 3.25) 60.60 × 30.60 main.fol:3:23
+          shape (0.00, 30.60) M(0.30, -0.30) L(60.30, -0.30) L(60.30, -30.30) Z stroke #000000ff 0.60 Butt Miter main.fol:4:4
+          shape (0.00, 30.60) M(26.30, -29.30) L(40.30, -29.30) L(40.30, -20.30) L(26.30, -20.30) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+      box (0.00, 38.70) 107.72 × 14.22 main.fol:10:157 baselines 11.54..11.54
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 52.94 16 glyph(s) "A block at rest."
+    box (0.00, 201.37) 107.72 × 13.57 main.fol:12:8 baselines 10.89..10.89
+      box (0.00, 0.00) 107.72 × 13.57 main.fol:12:17 baselines 10.89..10.89
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 75.07 22 glyph(s) "The angle of friction."
+    box (0.00, 304.14) 107.72 × 52.92 main.fol:16:88 baselines 33.85..50.24
+      box (0.00, 0.00) 107.72 × 38.70 main.fol:3:23 baselines 33.85..33.85
+        box (0.00, 3.25) 60.60 × 30.60 main.fol:3:23
+          shape (0.00, 30.60) M(0.30, -0.30) L(60.30, -0.30) L(60.30, -30.30) Z stroke #000000ff 0.60 Butt Miter main.fol:4:4
+          shape (0.00, 30.60) M(26.30, -29.30) L(40.30, -29.30) L(40.30, -20.30) L(26.30, -20.30) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+      box (0.00, 38.70) 107.72 × 14.22 main.fol:16:88 baselines 11.54..11.54
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 35.05 11 glyph(s) "By its top."
+    box (0.00, 386.86) 107.72 × 52.92 main.fol:18:125 baselines 33.85..50.24
+      box (0.00, 0.00) 107.72 × 38.70 main.fol:3:23 baselines 33.85..33.85
+        box (0.00, 3.25) 60.60 × 30.60 main.fol:3:23
+          shape (0.00, 30.60) M(0.30, -0.30) L(60.30, -0.30) L(60.30, -30.30) Z stroke #000000ff 0.60 Butt Miter main.fol:4:4
+          shape (0.00, 30.60) M(26.30, -29.30) L(40.30, -29.30) L(40.30, -20.30) L(26.30, -20.30) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+      box (0.00, 38.70) 107.72 × 14.22 main.fol:18:125 baselines 11.54..11.54
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 50.26 15 glyph(s) "By its caption."
+page 2 419.53 × 595.28, 18 line(s)
+  box (42.52, 42.52) 235.28 × 510.24 main.fol:1:2 baselines 12.43..383.50
+    box (0.00, 0.00) 235.28 × 386.85 main.fol:1:2 baselines 12.43..383.50
+      box (0.00, 0.00) 235.28 × 386.85 main.fol:20:2 baselines 12.43..383.50
+        box (0.00, 0.00) 235.28 × 19.70 main.fol:20:2 baselines 12.43..12.43 keep penalty 10000
+          text (0.00, 12.43) SourceSerif4-Bold 12.00 w 210.91 36 glyph(s) "Between paragraphs, and other points"
+        box (0.00, 24.70) 235.28 × 40.42 main.fol:22:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 235.28 52 glyph(s) "A figure written between two paragraphs is level with"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 224.37 53 glyph(s) "the first line of the one after it, by the same points."
+        box (0.00, 70.12) 235.28 × 101.05 main.fol:26:1 baselines 13.61..94.45
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 235.28 55 glyph(s) "This line is level with the caption of the figure beside"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 235.28 50 glyph(s) "it. The slope can be covered with sandpaper, which"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 235.28 55 glyph(s) "makes the angle larger, or with a sheet of glass, which"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 232.16 53 glyph(s) "makes it smaller. The lines go on so that the next fig"
+          text (232.16, 74.24) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 62.28 13 glyph(s) "ure has room."
+        box (0.00, 176.17) 235.28 × 101.05 main.fol:28:1 baselines 13.61..94.45
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 131.95 29 glyph(s) "The next figure has its middle"
+          text (131.95, 13.61) SourceSerif4-Regular 10.00 w 103.32 25 glyph(s) " level with the line. The"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 235.28 53 glyph(s) "slope can be wetted, too. A wet surface is not always"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 235.28 52 glyph(s) "more slippery than a dry one: rubber grips wet glass"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 235.28 50 glyph(s) "less, but wood grips wet wood more. The experiment"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 158.77 37 glyph(s) "is repeated for each surface in turn."
+        box (0.00, 282.22) 235.28 × 60.63 main.fol:30:1 baselines 13.61..54.03
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 146.60 33 glyph(s) "The last one stands with its foot"
+          text (146.60, 13.61) SourceSerif4-Regular 10.00 w 88.68 21 glyph(s) " level with the line."
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 235.28 53 glyph(s) "The tall formula in the next paragraph makes its line"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 235.28 57 glyph(s) "taller, but does not move the top of the line’s capitals."
+        box (0.00, 347.85) 235.28 × 39.00 main.fol:32:1 baselines 13.61..35.65
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 57.60 14 glyph(s) "The result is "
+          box (57.60, 9.19) 19.37 × 6.58 main.fol:32:15
+            text (0.00, 4.42) NewCMMath-Regular 10.00 w 6.03 1 glyph(s) "𝜇"
+            text (8.81, 4.42) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+          box (76.97, 6.56) 21.02 × 7.16 main.fol:32:15
+            text (0.00, 7.05) NewCMMath-Regular 10.00 w 14.52 3 glyph(s) "tan"
+            text (16.19, 7.05) NewCMMath-Regular 10.00 w 4.83 1 glyph(s) "𝜃"
+          text (97.98, 13.61) SourceSerif4-Regular 10.00 w 92.34 22 glyph(s) " and, for two slopes, "
+          box (190.32, 5.69) 22.45 × 13.10 main.fol:32:53
+            text (1.00, 3.09) NewCMMath-Regular 7.00 w 4.22 1 glyph(s) "𝜇"
+            text (5.22, 4.82) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "1"
+            text (1.00, 11.37) NewCMMath-Regular 7.00 w 4.22 1 glyph(s) "𝜇"
+            text (5.22, 13.10) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
+            shape (1.00, 5.22) M(0.00, 0.00) L(7.11, 0.00) L(7.11, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:32:54
+            text (11.89, 7.92) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+          box (212.77, 3.85) 19.51 × 14.94 main.fol:32:53
+            text (1.00, 4.93) NewCMMath-Regular 7.00 w 10.16 3 glyph(s) "tan"
+            text (12.33, 4.93) NewCMMath-Regular 7.00 w 3.38 1 glyph(s) "𝜃"
+            text (15.61, 6.66) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "1"
+            text (1.00, 13.21) NewCMMath-Regular 7.00 w 10.16 3 glyph(s) "tan"
+            text (12.33, 13.21) NewCMMath-Regular 7.00 w 3.38 1 glyph(s) "𝜃"
+            text (15.61, 14.94) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
+            shape (1.00, 7.06) M(0.00, 0.00) L(17.51, 0.00) L(17.51, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:32:68
+          text (232.28, 13.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) ","
+          text (0.00, 35.65) SourceSerif4-Regular 10.00 w 57.33 12 glyph(s) "where a note"
+          text (57.33, 35.65) SourceSerif4-Regular 10.00 w 170.07 42 glyph(s) " stands by the top of the line’s capitals."
+  box (294.80, 42.52) 107.72 × 510.24
+    box (0.00, 33.49) 107.72 × 52.92 main.fol:24:2 baselines 33.85..50.24
+      box (0.00, 0.00) 107.72 × 38.70 main.fol:3:23 baselines 33.85..33.85
+        box (0.00, 3.25) 60.60 × 30.60 main.fol:3:23
+          shape (0.00, 30.60) M(0.30, -0.30) L(60.30, -0.30) L(60.30, -30.30) Z stroke #000000ff 0.60 Butt Miter main.fol:4:4
+          shape (0.00, 30.60) M(26.30, -29.30) L(40.30, -29.30) L(40.30, -20.30) L(26.30, -20.30) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+      box (0.00, 38.70) 107.72 × 14.22 main.fol:24:2 baselines 11.54..11.54
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 50.26 15 glyph(s) "By its caption."
+    box (0.00, 160.95) 107.72 × 52.92 main.fol:28:32 baselines 33.85..50.24
+      box (0.00, 0.00) 107.72 × 38.70 main.fol:3:23 baselines 33.85..33.85
+        box (0.00, 3.25) 60.60 × 30.60 main.fol:3:23
+          shape (0.00, 30.60) M(0.30, -0.30) L(60.30, -0.30) L(60.30, -30.30) Z stroke #000000ff 0.60 Butt Miter main.fol:4:4
+          shape (0.00, 30.60) M(26.30, -29.30) L(40.30, -29.30) L(40.30, -20.30) L(26.30, -20.30) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+      box (0.00, 38.70) 107.72 × 14.22 main.fol:28:32 baselines 11.54..11.54
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 48.60 14 glyph(s) "By its middle."
+    box (0.00, 242.91) 107.72 × 52.92 main.fol:30:35 baselines 33.85..50.24
+      box (0.00, 0.00) 107.72 × 38.70 main.fol:3:23 baselines 33.85..33.85
+        box (0.00, 3.25) 60.60 × 30.60 main.fol:3:23
+          shape (0.00, 30.60) M(0.30, -0.30) L(60.30, -0.30) L(60.30, -30.30) Z stroke #000000ff 0.60 Butt Miter main.fol:4:4
+          shape (0.00, 30.60) M(26.30, -29.30) L(40.30, -29.30) L(40.30, -20.30) L(26.30, -20.30) Z stroke #000000ff 0.60 Butt Miter main.fol:5:4
+      box (0.00, 38.70) 107.72 × 14.22 main.fol:30:35 baselines 11.54..11.54
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 37.65 12 glyph(s) "By its foot."
+    box (0.00, 376.80) 107.72 × 29.74 main.fol:32:111 baselines 10.89..27.06
+      box (0.00, 0.00) 107.72 × 29.74 main.fol:32:134 baselines 10.89..27.06
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 106.11 32 glyph(s) "This note is level with the line"
+        text (0.00, 27.06) SourceSerif4-Regular 8.00 w 34.63 11 glyph(s) "by its top."
