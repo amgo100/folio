@@ -1478,12 +1478,17 @@ impl crate::shapes::Host for DeckHost<'_, '_> {
         w: &mut XmlWriter,
         label: &crate::shapes::Label,
         fallback: bool,
-        centred: bool,
+        align: crate::shapes::TextAlign,
     ) {
         let mut body = label_body(label);
-        if centred {
+        let align = match align {
+            crate::shapes::TextAlign::Start => None,
+            crate::shapes::TextAlign::Center => Some(Align::Center),
+            crate::shapes::TextAlign::End => Some(Align::End),
+        };
+        if align.is_some() {
             for paragraph in &mut body.paragraphs {
-                paragraph.align = Some(Align::Center);
+                paragraph.align = align;
             }
         }
         write_paragraphs(w, &body, self.language, self.log, true, fallback);

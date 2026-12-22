@@ -838,16 +838,24 @@ impl shapes::Host for WordHost<'_, '_> {
         );
     }
 
-    fn label(&mut self, w: &mut XmlWriter, label: &shapes::Label, _fallback: bool, centred: bool) {
+    fn label(
+        &mut self,
+        w: &mut XmlWriter,
+        label: &shapes::Label,
+        _fallback: bool,
+        align: shapes::TextAlign,
+    ) {
         let mut paragraph = label_paragraph(label);
         // Lines as tall as their text, which its box holds: at the
         // document's own line height, which may be taller, Word would not
         // show them.
         paragraph.format.line_at_least = Some(20);
-        if centred {
-            paragraph.format.align = Some(super::styles::Align::Center);
-        }
-        if centred && !label.wraps {
+        paragraph.format.align = match align {
+            shapes::TextAlign::Start => None,
+            shapes::TextAlign::Center => Some(super::styles::Align::Center),
+            shapes::TextAlign::End => Some(super::styles::Align::End),
+        };
+        if align == shapes::TextAlign::Center && !label.wraps {
             // Its line exactly as tall as Folio set it, which the shape
             // holds, so that Word centres the text and not the document's
             // taller line (twentieths of a point, 635 EMU each).
