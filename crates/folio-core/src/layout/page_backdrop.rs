@@ -22,9 +22,8 @@ use crate::span_map::source_ref;
 use crate::style::Turn;
 use crate::text::{DrawKind, TextPageBackdrop, TextPageBackdropItem};
 
-/// A box of a page that its master's backdrop reserves by name (`region:`,
-/// SPEC §7.1): where a marking program finds the page's code or the box it
-/// scans.
+/// A box of a page that its master's backdrop names (`region:`, SPEC §7.1),
+/// for a package or a program that reads the laid-out pages.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct ReservedRegion {
     /// The name.
