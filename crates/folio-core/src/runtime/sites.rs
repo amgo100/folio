@@ -22,15 +22,16 @@ use std::ops::Range;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, ElementKind, Fragment, FragmentItem, Glyph, GlyphRun, Instance, Location, Point, Rect,
-    RuntimeBehaviour, Size, View,
+    Abs, ElementKind, Fragment, FragmentItem, Glyph, GlyphRun, Instance, Location, Name, Point,
+    Rect, RuntimeBehaviour, Size, View,
 };
 use folio_text::{Lang, Paragraph, Segment, SegmentKind};
 
 use super::{Seen, contents, plain_pieces};
 use crate::db::{Build, Db, component_host};
 use crate::eval::{Element, Node, Value};
-use crate::style::StyledNode;
+use crate::layout::Page;
+use crate::style::{ComputedStyle, StyledNode};
 
 /// A start condition as a dynamic element writes it (SPEC §10.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -199,7 +200,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
 
 /// The blocks of the component `namespace` that an element's body holds, one
 /// in another too.
-fn parts_of(element: &Element, namespace: &folio_component::Name, out: &mut EcoVec<Location>) {
+fn parts_of(element: &Element, namespace: &Name, out: &mut EcoVec<Location>) {
     let Some(Value::Content(body)) = element.field(folio_component::BODY) else {
         return;
     };
@@ -437,98 +438,233 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
         .fold(Abs::zero(), |w, g| w + g.x_advance.at(run.size))
 }
 
-/// A laid-out fragment, such as a page of a slide at a step, painted for a
-/// dynamic element's view (SPEC §10.5): what the rules on the view's
-/// states change ([`crate::style::repaint`]), and the element's text at
-/// the view's values set in place of the text it shows at its defaults, in
+/// A laid-out page of a slide at a step, painted for the
+/// views of the dynamic elements on it (SPEC §10.5): what the rules on the
+/// views' states change, of the elements themselves and of any other
+/// ([`crate::style::repaint`], D-1712-1), and each element's text at
+/// its view's values set in place of the text it shows at its defaults, in
 /// the font, size and paint of that text, from where that text starts. It
 /// lays nothing out: a value's text that its reserved box was measured for
-/// fits the box. `step` is the step of its slide the fragment shows, whose
-/// `:step` rules hold under those of the states (from 1). Where the element
-/// shows other text than its defaults' (a stylesheet's `fallback`), or that text is set in more than one run,
-/// its text is left as laid out. What a generator drew of the element is
-/// drawn again for the view first. `None` where nothing
-/// changes.
+/// fits the box. `step` is the step of slide `slide` (counted from 0) the
+/// fragment shows, whose `:step` rules hold under those of the states (from 1). Where an element
+/// shows other text than its defaults' (a stylesheet's `fallback`), or that
+/// text is set in more than one run, its text is left as laid out. What a
+/// generator drew of an element is drawn again for its view first, and a
+/// drawing of another element that the rules restyle with the look they
+/// give its primitives. What `visibility: hidden` hides in the states is
+/// left out last, and what they show is there: the page's `whole` holds it
+/// ([`Page::whole`]). `None` where nothing changes.
 pub fn paint(
     db: &dyn Db,
     build: Build<'_>,
+    slide: usize,
     step: u32,
-    fragment: &Fragment,
-    site: &Site,
-    view: &View,
+    page: &Page,
+    views: &[(&Site, &View)],
 ) -> Option<Fragment> {
-    let location = site.element.location;
     let stepped = build.base(db).with_step(db, step.max(1));
+    let fragment = page.whole.as_ref().unwrap_or(&page.fragment);
     let mut out: Option<Fragment> = None;
     // The states, by the stylesheet's state rules.
-    let styled = state_style_of(db, build, step, site, view);
-    let style = styled.map(|(_, style)| style);
-    // What generators drew of it, drawn again for the view.
-    for (written, generated) in &site.drawings {
-        if let Some(again) = drawn_for(db, stepped, written, generated, view, style, false)
-            && let items = again.items()
-            && let Some(drawn) = super::animate::replace(
-                out.as_ref().unwrap_or(fragment),
-                generated.location,
-                &items,
-            )
-        {
-            out = Some(drawn);
+    let styled = state_styles_of(db, build, step, views);
+    // What generators drew of the elements, drawn again for their views.
+    let mut again = HashSet::new();
+    for (site, view) in views {
+        for (written, generated) in &site.drawings {
+            again.insert(generated.location);
+            if let Some(drawn) = drawn_for(db, stepped, written, generated, view, &styled, false)
+                && let Some(drawn) = super::animate::replace(
+                    out.as_ref().unwrap_or(fragment),
+                    generated.location,
+                    &drawn.items(),
+                )
+            {
+                out = Some(drawn);
+            }
         }
     }
-    if let Some((matched, style)) = styled {
+    let relooked = relooked(db, stepped, &styled, &again);
+    if !relooked.is_empty() {
+        // Drawn whole, so without what the step hides once more.
+        let hides = crate::layout::StepHides::of(db, build, slide, step);
+        for (location, items) in relooked {
+            let items = match &hides {
+                Some(hides) => hides.leave_out(location, items),
+                None => items,
+            };
+            let base = out.as_ref().unwrap_or(fragment);
+            if let Some(drawn) = super::animate::replace(base, location, &items) {
+                out = Some(drawn);
+            }
+        }
+    }
+    for (group, style) in &styled {
         let base = out.as_ref().unwrap_or(fragment);
-        let repainted = crate::style::repaint(base, matched, Some(style));
+        let repainted = crate::style::repaint(base, group, Some(style));
         if repainted.fragment != *base {
             out = Some(repainted.fragment);
         }
     }
-    // Its text is its drawings' labels.
-    if !site.drawings.is_empty() {
-        return out;
-    }
-    // The text at the view's values.
-    if let Some((old, new, case, lang)) = texts(db, build, site, view)
-        && old != new
-    {
-        let base = out.as_ref().unwrap_or(fragment);
-        let fonts = crate::fonts::fonts(db, build.project(db));
-        let shape = |run: &GlyphRun, text: &str| {
-            let font = run_font(db, fonts, run)?;
-            Some(shape(&font, text, &EcoVec::new(), case, &lang))
-        };
-        let held: HashSet<Location> = site.held.iter().copied().collect();
-        if let Some(changed) = retext(base, &held, location, &old, &new, &shape) {
-            out = Some(changed);
+    for (site, view) in views {
+        // The text of one with drawings is their labels.
+        if !site.drawings.is_empty() {
+            continue;
+        }
+        // The text at the view's values.
+        if let Some((old, new, case, lang)) = texts(db, build, site, view)
+            && old != new
+        {
+            let base = out.as_ref().unwrap_or(fragment);
+            let fonts = crate::fonts::fonts(db, build.project(db));
+            let shape = |run: &GlyphRun, text: &str| {
+                let font = run_font(db, fonts, run)?;
+                Some(shape(&font, text, &EcoVec::new(), case, &lang))
+            };
+            let held: HashSet<Location> = site.held.iter().copied().collect();
+            let location = site.element.location;
+            if let Some(changed) = retext(base, &held, location, &old, &new, &shape) {
+                out = Some(changed);
+            }
         }
     }
-    out
+    // What the states hide and show.
+    let tree = crate::pipeline::step_styled(db, stepped)?;
+    let visibility = crate::style::builtin_id!("visibility");
+    let changes = styled
+        .iter()
+        .flat_map(|(_, style)| &style.restyled)
+        .any(|(_, style)| crate::style::is_invisible(style, &tree.properties, visibility));
+    if page.whole.is_none() && !changes {
+        return out;
+    }
+    let restyled: HashMap<Location, &ComputedStyle> = styled
+        .iter()
+        .flat_map(|(_, style)| &style.restyled)
+        .map(|(location, style)| (*location, style))
+        .collect();
+    let hidden = crate::style::invisible(&tree.properties, &tree.root, &restyled);
+    let shown = crate::layout::without(out.as_ref().unwrap_or(fragment), &hidden);
+    (shown != page.fragment).then_some(shown)
 }
 
-/// The state rules that match a dynamic element and what they make of it in
-/// a view's states, at a step of its slide; `None` where no rule holds.
+/// A group of elements that state rules match, with its style while some of
+/// them apply.
+pub(super) type StyledGroup<'db> = (&'db crate::style::StateGroup, &'db crate::style::StateStyle);
+
+/// The states of dynamic elements in their views, by location.
+fn in_states<'v>(views: &[(&Site, &'v View)]) -> HashMap<Location, &'v [Name]> {
+    views
+        .iter()
+        .map(|(site, view)| (site.element.location, view.states.as_slice()))
+        .collect()
+}
+
+/// The groups of elements that the rules on some views' states restyle, at a
+/// step of their slide.
+fn state_styles_of<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    step: u32,
+    views: &[(&Site, &View)],
+) -> Vec<StyledGroup<'db>> {
+    let Some(matched) = crate::style::state_styles(db, build).as_ref() else {
+        return Vec::new();
+    };
+    let stepped = build.base(db).with_step(db, step.max(1));
+    let states = in_states(views);
+    matched
+        .groups
+        .iter()
+        .filter_map(|group| {
+            let active = group.active(&states);
+            if active.is_empty() {
+                return None;
+            }
+            let style = crate::style::state_style(db, stepped, group.root, active);
+            Some((group, style.as_ref()?))
+        })
+        .collect()
+}
+
+/// The style some groups' states give an element, if they change it: an
+/// element is in one group.
+fn style_in<'a>(styled: &[StyledGroup<'a>], location: Location) -> Option<&'a ComputedStyle> {
+    styled.iter().find_map(|(_, style)| style.style(location))
+}
+
+/// The groups of a dynamic element and of what it holds with what the rules
+/// on its own states make of them in a view, at a step of its slide. What
+/// its states change elsewhere is left out, as are the states of any other
+/// element.
 pub(super) fn state_style_of<'db>(
     db: &'db dyn Db,
     build: Build<'db>,
     step: u32,
     site: &Site,
     view: &View,
-) -> Option<(
-    &'db crate::style::ElementStates,
-    &'db crate::style::StateStyle,
-)> {
-    let location = site.element.location;
+) -> Vec<StyledGroup<'db>> {
+    let Some(matched) = crate::style::state_styles(db, build).as_ref() else {
+        return Vec::new();
+    };
     let stepped = build.base(db).with_step(db, step.max(1));
-    let states: Vec<&str> = view.states.iter().map(|s| s.as_str()).collect();
-    let matched = crate::style::state_styles(db, build)
-        .as_ref()?
-        .element(location)?;
-    let active = matched.active(&states);
-    if active.is_empty() {
-        return None;
+    let states = in_states(&[(site, view)]);
+    matched
+        .groups
+        .iter()
+        .filter_map(|group| {
+            let active = group.only(&group.active(&states), &site.held);
+            if active.is_empty() {
+                return None;
+            }
+            let style = crate::style::state_style(db, stepped, group.root, active);
+            Some((group, style.as_ref()?))
+        })
+        .collect()
+}
+
+/// The drawings whose primitives the states restyle, but for those in `but`, each by its location with what it then draws, from the
+/// start of its baseline. A drawing that a continuous animation moves is
+/// left to it (SPEC §10.3).
+fn relooked(
+    db: &dyn Db,
+    build: Build<'_>,
+    styled_groups: &[StyledGroup<'_>],
+    but: &HashSet<Location>,
+) -> Vec<(Location, EcoVec<(Point, FragmentItem)>)> {
+    if styled_groups.is_empty() {
+        return Vec::new();
     }
-    let style = crate::style::state_style(db, stepped, location, active).as_ref()?;
-    Some((matched, style))
+    let (Some(collected), Some(styled), Some(lines)) = (
+        crate::text::collect_text(db, build).as_ref(),
+        crate::pipeline::step_styled(db, build),
+        crate::layout::lines(db, build).as_ref(),
+    ) else {
+        return Vec::new();
+    };
+    let objects = collected.paragraphs.iter().flat_map(|p| p.objects.iter());
+    objects
+        .filter(|o| !but.contains(&o.location))
+        .filter_map(|object| {
+            let drawing = object.drawing.as_deref()?;
+            let mut looks = HashMap::new();
+            for (i, item) in drawing.items.iter().enumerate() {
+                if let Some(style) = style_in(styled_groups, item.location) {
+                    let look = crate::text::look(&styled.properties, style, item.nth, &mut |_| {});
+                    if look != item.look {
+                        looks.insert(i, look);
+                    }
+                }
+            }
+            // A template's drawing has the location of the element it draws,
+            // whose style is not its primitives'.
+            if looks.is_empty() || drawing.decorative || !drawing.states.is_empty() {
+                return None;
+            }
+            let resolved = lines.maths.drawing(object.location)?;
+            let items = crate::layout::relook(drawing, resolved, &looks);
+            Some((object.location, items))
+        })
+        .collect()
 }
 
 /// A dynamic element's drawing, drawn for a view ([`drawn_for`]).
@@ -585,7 +721,7 @@ pub(super) fn drawn_for(
     written: &Element,
     generated: &crate::style::GeneratedDrawing,
     view: &View,
-    style: Option<&crate::style::StateStyle>,
+    states: &[StyledGroup<'_>],
     kept: bool,
 ) -> Option<DrawnAgain> {
     let project = build.project(db);
@@ -677,7 +813,7 @@ pub(super) fn drawn_for(
             if held_back.is_some() || !item.states.is_empty() {
                 item.held_back = matches!(held_back, Some(Value::Bool(true)));
             }
-            if let Some(style) = style.and_then(|s| s.style(item.location)) {
+            if let Some(style) = style_in(states, item.location) {
                 item.look = crate::text::look(props, style, item.nth, &mut |_| {});
             }
         },

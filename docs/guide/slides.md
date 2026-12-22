@@ -631,6 +631,26 @@ score-drawing:won {
 }
 ```
 
+A state can change what stands around the element too. Here a hint, an
+element of your own (`#element hint() { kind: block }`), waits in its place
+after the score and appears when the score is won:
+
+```fsty
+hint {
+  visibility: hidden;
+}
+
+score:won + hint {
+  visibility: visible;
+  color: #1a7f37;
+}
+```
+
+The state may stand on any part of a selector, or inside `:has(..)`, as in
+`slide:has(score:won) hint`. Nothing on the slide moves, since a state may
+change paint only. PDF, Word and PowerPoint never show the hint: they leave
+its space blank, and its text is not in the file.
+
 When Folio builds the deck it tries the element out, with its timed events
 and some clicks, to find how each state looks and keep room for it. A
 mistake in any state is an error then, not during the lesson. If something

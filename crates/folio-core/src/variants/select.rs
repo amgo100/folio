@@ -178,7 +178,7 @@ pub fn select_in(
     handout: bool,
 ) -> Selection {
     select_ghosts(
-        db, manifest, variant, props, root, node, sample, handout, None, None,
+        db, manifest, variant, props, root, node, sample, handout, false, None, None,
     )
 }
 
@@ -191,7 +191,9 @@ pub fn select_in(
 /// where another variant shows it, its location one of `ghosts`. What no
 /// variant shows, parts, placeholders, `show-only`, speaker notes a
 /// handout leaves out and live regions' renderings are selected as the
-/// variant shows them. `entries` is the document, where it holds entries of
+/// variant shows them. `unseen` keeps the elements that `visibility:
+/// hidden` hides, for a live build, whose states may show them (D-1712-1).
+/// `entries` is the document, where it holds entries of
 /// lists with a body: only those of instances the variant shows are kept
 /// (SPEC §4.5).
 #[allow(clippy::too_many_arguments)]
@@ -204,6 +206,7 @@ pub fn select_ghosts(
     node: &StyledNode,
     sample: u32,
     handout: bool,
+    unseen: bool,
     ghosts: Option<&HashSet<Location>>,
     entries: Option<&Element>,
 ) -> Selection {
@@ -213,6 +216,7 @@ pub fn select_ghosts(
     let unlisted = if let Some(document) = entries {
         let first = Select {
             quiet: true,
+            unseen,
             ..Select::new(db, manifest, variant, props, sample, handout, None)
         }
         .run(root, node);
@@ -224,6 +228,7 @@ pub fn select_ghosts(
     };
     Select {
         unlisted,
+        unseen,
         ..Select::new(db, manifest, variant, props, sample, handout, ghosts)
     }
     .run(root, node)
@@ -341,6 +346,10 @@ struct Select<'a> {
     props: &'a Properties,
     display: PropId,
     show_only: PropId,
+    visibility: PropId,
+    /// Whether to keep elements that `visibility: hidden` hides, which a
+    /// state of a live build may show.
+    unseen: bool,
     /// Whether the build is a handout (`presentation: handout`), which
     /// leaves out speaker notes (D-1014-4).
     handout: bool,
@@ -381,6 +390,8 @@ impl<'a> Select<'a> {
             props,
             display: builtin_id!("display"),
             show_only: builtin_id!("show-only"),
+            visibility: builtin_id!("visibility"),
+            unseen: false,
             handout,
             quiet: false,
             unlisted: HashSet::new(),
@@ -482,7 +493,7 @@ impl<'a> Select<'a> {
         kind: SpaceKind,
     ) -> Out {
         if !is_block(element) {
-            self.warn_inline(kind, node.span);
+            self.warn_inline(kind, node);
             return Out::Removed;
         }
         let measure = if self.measures(kind, node) {
@@ -606,7 +617,7 @@ impl<'a> Select<'a> {
                     && let Shown::Space(kind) = self.shown(None, part)
                     && !is_block(element)
                 {
-                    self.warn_inline(kind, part.span);
+                    self.warn_inline(kind, part);
                 }
                 if rules.is_empty() {
                     edits.parts.insert(key.clone(), None);
@@ -735,7 +746,7 @@ impl<'a> Select<'a> {
                 Some(Some(Content::new()))
             }
             Shown::Space(kind) => {
-                self.warn_inline(kind, node.span);
+                self.warn_inline(kind, node);
                 edits.parts.insert(key.clone(), None);
                 Some(None)
             }
@@ -965,6 +976,17 @@ impl<'a> Select<'a> {
         {
             return Shown::Removed;
         }
+        // What `visibility: hidden` hides reaches no output that shows no
+        // element in a state (D-1712-1): its space is kept as `display:
+        // hidden` keeps it. A live build lays it out and leaves it out of
+        // the page after; a part, which no state shows, is hidden alike.
+        if matches!(display, Some(Style::Keyword(_) | Style::Auto) | None)
+            && !matches!(display, Some(Style::Keyword(k)) if k.as_str() == "hidden")
+            && !(self.unseen && element.is_some())
+            && crate::style::is_invisible(&node.style, self.props, self.visibility)
+        {
+            return Shown::Space(SpaceKind::Hidden);
+        }
         match display {
             Some(Style::None) => Shown::Removed,
             Some(Style::Keyword(mode)) => match mode.as_str() {
@@ -985,8 +1007,19 @@ impl<'a> Select<'a> {
     /// Warns, once per build and mode, that the content of an inline
     /// element is left out where a display mode asks for its space, which
     /// only blocks keep.
-    fn warn_inline(&mut self, kind: SpaceKind, span: Span) {
+    fn warn_inline(&mut self, kind: SpaceKind, node: &StyledNode) {
         let (mode, message, hint) = match kind {
+            SpaceKind::Hidden
+                if crate::style::is_invisible(&node.style, self.props, self.visibility) =>
+            {
+                (
+                    "visibility",
+                    "`visibility: hidden` keeps the space of blocks only in a file, so the \
+                     content of this element, which is not a block, is left out and takes no \
+                     space",
+                    "hide a block around it; in `folio present` its space is kept",
+                )
+            }
             SpaceKind::Hidden => (
                 "hidden",
                 "`display: hidden` keeps the space of blocks only, so the content of this \
@@ -1003,7 +1036,7 @@ impl<'a> Select<'a> {
             SpaceKind::Measure => return,
         };
         if self.warned.insert(mode) {
-            self.report(Diagnostic::warning(span, message).with_hint(hint));
+            self.report(Diagnostic::warning(node.span, message).with_hint(hint));
         }
     }
 

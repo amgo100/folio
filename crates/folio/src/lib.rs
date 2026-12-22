@@ -88,7 +88,7 @@ pub mod typing;
 mod world;
 
 use std::any::Any;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
 use std::panic::{self, AssertUnwindSafe};
 use std::time::Duration;
@@ -892,9 +892,9 @@ pub fn steps(
 
 /// The elements that the rules on component states (SPEC §3.2, §3.5)
 /// match in a variant of the world's document for a target, with the
-/// rules each matches and the elements it holds; or `None` when the
+/// rules each matches and when they apply; or `None` when the
 /// document could not be styled. Static outputs show no element in a
-/// state; [`state_style`] gives an element's style in some, and
+/// state; [`state_styles`] gives their styles in some, and
 /// [`repaint`] a page for them.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
@@ -974,43 +974,67 @@ fn input_key((tag, scope): (u8, u64), instance: u64, name: &str) -> u64 {
     hash | 1 << 63
 }
 
-/// The style of an element that state rules match in a variant of the
-/// world's document for a target, while it is in some states, as its view
-/// reports them, in any order (SPEC §3.2, §10.5): every rule whose states
-/// are among them applies ([`style::state_style`]). `None` where no rule
-/// applies, or the document could not be styled.
+/// Dynamic elements, each with the states its view reports, in any order.
+pub type InStates<'a> = [(folio_component::Location, &'a [&'a str])];
+
+/// The names of some elements' states, by location; a text that is no name
+/// is no state.
+fn state_names(states: &InStates<'_>) -> HashMap<folio_component::Location, Vec<Name>> {
+    states
+        .iter()
+        .map(|(element, names)| {
+            (
+                *element,
+                names.iter().filter_map(|name| Name::new(name)).collect(),
+            )
+        })
+        .collect()
+}
+
+/// What the rules on component states make of a variant of the world's
+/// document for a target while elements are in some states (SPEC §3.2,
+/// §10.5): the style of each group of elements that a rule which then
+/// applies matches ([`style::state_style`]), in document order. Empty where
+/// none does, or the document could not be styled.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
 /// long-lived world ([`Failed`]).
-pub fn state_style(
+pub fn state_styles(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-    element: folio_component::Location,
-    states: &[&str],
-) -> Result<Option<style::StateStyle>, Failed> {
+    states: &InStates<'_>,
+) -> Result<Vec<style::StateStyle>, Failed> {
+    let states = state_names(states);
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
-        let active = style::state_styles(db, build)
-            .as_ref()?
-            .element(element)?
-            .active(states);
-        style::state_style(db, build, element, active).clone()
+        let Some(matched) = style::state_styles(db, build) else {
+            return Vec::new();
+        };
+        let states = states.iter().map(|(l, names)| (*l, &names[..])).collect();
+        let styled = matched.groups.iter().filter_map(|group| {
+            let active = group.active(&states);
+            if active.is_empty() {
+                return None;
+            }
+            style::state_style(db, build, group.root, active).clone()
+        });
+        styled.collect()
     })
 }
 
-/// A page of a variant of the world's document for a target repainted for
-/// an element in some states, as its view reports them (SPEC §3.5,
+/// A page of a variant of the world's document for a target repainted while
+/// elements are in some states, as their views report them (SPEC §3.5,
 /// §10.5): the page as [`deck_pages`] shows it, with what the rules on
-/// those states change painted anew, and the element's box on the page,
-/// which covers what any change of its states repaints
-/// ([`style::repaint`]). A change of state runs no layout query: it reads
-/// the pages laid out before, and styles the element in its states once
-/// for each set of them ([`state_style`]), so that coming back to states
-/// styled before runs no query at all. An element no state rule matches is
-/// the page unchanged, with no box. `None` when the page does not exist or
-/// the document could not be laid out.
+/// those states change painted anew, and the box on the page of what the
+/// rules on these elements' states match, which covers what any change of
+/// them repaints ([`style::repaint`]). A change of state runs no layout
+/// query: it reads the pages laid out before, and styles what the rules
+/// match once for each set of them that applies ([`style::state_style`]),
+/// so that coming back to states styled before runs no query at all. A page
+/// that no rule on their states reaches is unchanged, with no box. `None`
+/// when the page does not exist or the document could not be laid out.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
 /// long-lived world ([`Failed`]).
@@ -1019,29 +1043,36 @@ pub fn repaint(
     target: Target,
     variant: Option<&Name>,
     page: usize,
-    element: folio_component::Location,
-    states: &[&str],
+    states: &InStates<'_>,
 ) -> Result<Option<style::Repainted>, Failed> {
+    let states = state_names(states);
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         let fragment = &layout::deck_pages(db, build)?.pages.get(page)?.fragment;
-        let Some(matched) = style::state_styles(db, build)
-            .as_ref()
-            .and_then(|s| s.element(element))
-        else {
-            return Some(style::Repainted {
-                fragment: fragment.clone(),
-                area: None,
-            });
+        let mut out = style::Repainted {
+            fragment: fragment.clone(),
+            area: None,
         };
-        let active = matched.active(states);
-        let state = if active.is_empty() {
-            None
-        } else {
-            style::state_style(db, build, element, active).as_ref()
-        };
-        Some(style::repaint(fragment, matched, state))
+        let states: HashMap<_, _> = states.iter().map(|(l, names)| (*l, &names[..])).collect();
+        for group in style::state_styles(db, build)
+            .iter()
+            .flat_map(|matched| matched.groups.iter())
+            .filter(|group| states.keys().any(|element| group.reads(*element)))
+        {
+            let active = group.active(&states);
+            let state = match active.is_empty() {
+                true => None,
+                false => style::state_style(db, build, group.root, active).as_ref(),
+            };
+            let painted = style::repaint(&out.fragment, group, state);
+            out.fragment = painted.fragment;
+            out.area = match (out.area, painted.area) {
+                (Some(a), Some(b)) => Some(a.union(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        Some(out)
     })
 }
 

@@ -159,6 +159,7 @@ fn strip(pages: &Pages) -> Pages {
             master_name: p.master_name.clone(),
             furniture: p.furniture.clone(),
             backdrop: p.backdrop.clone(),
+            whole: None,
         })
         .collect();
     out

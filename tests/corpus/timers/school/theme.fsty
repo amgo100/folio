@@ -73,6 +73,15 @@ score-drawing shape.won {
   fill: #cfe8d5;
 }
 
+hint {
+  visibility: hidden;
+}
+
+score:won + hint {
+  visibility: visible;
+  color: #1a7f37;
+}
+
 traffic-light-drawing {
   width: 1cm;
 }

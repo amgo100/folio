@@ -214,9 +214,133 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
             );
         }
     });
+    if build.target(db) == folio_component::Target::Live {
+        let mut live = Vec::new();
+        let mut rendered = HashSet::new();
+        walk(root, &mut |element, _| {
+            let builtin = element.name.namespace.is_none();
+            if dynamic(element).is_some()
+                || (builtin && matches!(element.name.name.as_str(), "live" | "animate"))
+            {
+                live.push(element);
+            }
+            if builtin && element.name.name.as_str() == "live" {
+                walk(element, &mut |inner, _| {
+                    rendered.insert(inner.location);
+                });
+                rendered.remove(&element.location);
+            }
+        });
+        out.extend(unseen(db, build, &live));
+        out.extend(unpainted(db, build, &rendered));
+    }
     for diagnostic in out {
         diag::report(db, diagnostic);
     }
+}
+
+/// The errors of the elements `live` of a live build, which change on their
+/// own, that `visibility: hidden` hides, by a rule or by one on component
+/// states (SPEC §10.5, D-1712-1): they would still run and take clicks where
+/// nothing is seen.
+fn unseen(db: &dyn Db, build: Build<'_>, live: &[&Element]) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    if live.is_empty() {
+        return out;
+    }
+    let Some(selected) = crate::pipeline::select(db, build) else {
+        return out;
+    };
+    let props = &selected.styled.properties;
+    let root = &selected.styled.root;
+    let hint = "show and hide it with `#only` or `#uncover`, or hide what stands beside it";
+    let hidden = crate::style::invisible(props, root, &HashMap::new());
+    for element in live.iter().filter(|e| hidden.contains(&e.location)) {
+        out.push(
+            Diagnostic::error(
+                element.span,
+                eco_format!(
+                    "`visibility: hidden` hides this `{}`, which would still run",
+                    element.name
+                ),
+            )
+            .with_code(CODE)
+            .with_hint(hint),
+        );
+    }
+    let Some(states) = crate::style::state_styles(db, build) else {
+        return out;
+    };
+    let visibility = crate::style::builtin_id!("visibility");
+    let index = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+    for group in &states.groups {
+        for (e, element) in group.elements.iter().enumerate() {
+            for (r, rule) in element.rules.iter().enumerate() {
+                let mut declarations = rule.rule.rule.declarations.iter();
+                let Some(decl) = declarations.rfind(|d| d.prop == visibility) else {
+                    continue;
+                };
+                // What the rule hides alone.
+                let alone = [(index(e), index(r))].into_iter().collect();
+                let style = crate::style::state_style(db, build, group.root, alone);
+                let restyled = style.iter().flat_map(|style| &style.restyled);
+                let restyled = restyled.map(|(at, style)| (*at, style)).collect();
+                let hides = crate::style::invisible(props, root, &restyled);
+                let found = live
+                    .iter()
+                    .find(|e| hides.contains(&e.location) && !hidden.contains(&e.location));
+                let Some(found) = found else {
+                    continue;
+                };
+                let error = Diagnostic::error(
+                    decl.span,
+                    eco_format!(
+                        "this hides a `{}`, which would still run while it is hidden",
+                        found.name
+                    ),
+                )
+                .with_code(CODE)
+                .with_related(found.span, "it is here")
+                .with_hint(hint);
+                if !out.contains(&error) {
+                    out.push(error);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A warning for each rule on component states that matches content of a live
+/// region, `rendered`: the region shows its own rendering of its values,
+/// which no state restyles (SPEC §10.6, D-1712-1).
+fn unpainted(
+    db: &dyn Db,
+    build: Build<'_>,
+    rendered: &HashSet<folio_component::Location>,
+) -> Vec<Diagnostic> {
+    let mut out: Vec<Diagnostic> = Vec::new();
+    let Some(states) = crate::style::state_styles(db, build) else {
+        return out;
+    };
+    let elements = states.groups.iter().flat_map(|group| &group.elements);
+    for element in elements.filter(|e| rendered.contains(&e.location)) {
+        for rule in &element.rules {
+            let span = rule.rule.rule.selector_span;
+            if out.iter().any(|d| d.span == span.into()) {
+                continue;
+            }
+            out.push(
+                Diagnostic::warning(
+                    span,
+                    "this rule matches content of a live region, which a state does not restyle",
+                )
+                .with_code(CODE)
+                .with_hint("bind the element's value in the region and choose the look there"),
+            );
+        }
+    }
+    out
 }
 
 /// The state of a dynamic element of a package after an event (SPEC

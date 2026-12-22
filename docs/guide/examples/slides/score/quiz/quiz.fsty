@@ -5,3 +5,12 @@ score-drawing {
 score-drawing:won {
   background: #cfe8d5;
 }
+
+hint {
+  visibility: hidden;
+}
+
+score:won + hint {
+  visibility: visible;
+  color: #1a7f37;
+}
