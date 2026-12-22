@@ -35,6 +35,8 @@ carries a comment that starts with `Folio:`.
   cut to the canvas, so that no primitive makes a larger image, unless it
   repeats a tile; the primitives that need images of one size get them
   (#377).
+- `src/geom.rs`, `src/render.rs`, `src/filter/mod.rs`: regions and offsets past the
+  range of an integer are cut to it rather than panic (#377).
 - `src/filter/turbulence.rs`: `feTurbulence` adds up at most 16 octaves, as
   the rest are too weak to show; its integers wrap at frequencies past
   their range, and any seed is taken (#377).

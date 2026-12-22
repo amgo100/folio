@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 23:36:51.168878926 +0000
++++ b/Cargo.toml	2026-12-22 23:44:52.807387446 +0000
 @@ -73,6 +73,11 @@
  name = "minimal"
  path = "examples/minimal.rs"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 23:36:51.170768037 +0000
-@@ -0,0 +1,50 @@
++++ b/FOLIO.md	2026-12-22 23:44:52.809245669 +0000
+@@ -0,0 +1,52 @@
 +# resvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `resvg` 0.47.0
@@ -54,6 +54,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  cut to the canvas, so that no primitive makes a larger image, unless it
 +  repeats a tile; the primitives that need images of one size get them
 +  (#377).
++- `src/geom.rs`, `src/render.rs`, `src/filter/mod.rs`: regions and offsets past the
++  range of an integer are cut to it rather than panic (#377).
 +- `src/filter/turbulence.rs`: `feTurbulence` adds up at most 16 octaves, as
 +  the rest are too weak to show; its integers wrap at frequencies past
 +  their range, and any seed is taken (#377).
@@ -69,7 +71,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/filter/box_blur.rs b/src/filter/box_blur.rs
 --- a/src/filter/box_blur.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/box_blur.rs	2026-12-22 23:36:51.170205984 +0000
++++ b/src/filter/box_blur.rs	2026-12-22 23:44:52.808213369 +0000
 @@ -21,8 +21,11 @@
  ///
  /// This method will allocate a copy of the `src` image as a back buffer.
@@ -86,7 +88,7 @@ diff -ruN a/src/filter/box_blur.rs b/src/filter/box_blur.rs
  
 diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
 --- a/src/filter/color_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/color_matrix.rs	2026-12-22 23:36:51.170231310 +0000
++++ b/src/filter/color_matrix.rs	2026-12-22 23:44:52.808313994 +0000
 @@ -53,8 +53,9 @@
          }
          ColorMatrix::HueRotate(angle) => {
@@ -101,7 +103,7 @@ diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
                  0.715 - 0.715 * a1 - 0.715 * a2,
 diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
 --- a/src/filter/component_transfer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/component_transfer.rs	2026-12-22 23:36:51.170244412 +0000
++++ b/src/filter/component_transfer.rs	2026-12-22 23:44:52.808361644 +0000
 @@ -65,7 +65,7 @@
              amplitude,
              exponent,
@@ -113,7 +115,7 @@ diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
      (f32_bound(0.0, c, 1.0) * 255.0) as u8
 diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
 --- a/src/filter/convolve_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/convolve_matrix.rs	2026-12-22 23:36:51.170283444 +0000
++++ b/src/filter/convolve_matrix.rs	2026-12-22 23:44:52.808464752 +0000
 @@ -45,15 +45,10 @@
                          ty = bound(0, ty, height_max);
                      }
@@ -136,7 +138,7 @@ diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
  
 diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
 --- a/src/filter/iir_blur.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/iir_blur.rs	2026-12-22 23:36:51.170313677 +0000
++++ b/src/filter/iir_blur.rs	2026-12-22 23:44:52.808591121 +0000
 @@ -135,8 +135,11 @@
          (1.0, 1.0)
      };
@@ -153,7 +155,7 @@ diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
  
 diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
 --- a/src/filter/lighting.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lighting.rs	2026-12-22 23:36:51.170330706 +0000
++++ b/src/filter/lighting.rs	2026-12-22 23:44:52.808649137 +0000
 @@ -197,7 +197,7 @@
              if fe.specular_exponent().approx_eq_ulps(&1.0, 4) {
                  n_dot_h
@@ -206,7 +208,7 @@ diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
              Color::new_rgb(
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-12-22 23:36:51.170355522 +0000
++++ b/src/filter/mod.rs	2026-12-22 23:44:52.808672379 +0000
 @@ -241,15 +241,16 @@
  #[inline]
  fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
@@ -236,7 +238,8 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 +    let mut region = filter
          .rect()
          .transform(ts)
-         .map(|r| r.to_int_rect())
+-        .map(|r| r.to_int_rect())
++        .and_then(crate::geom::int_rect)
          .ok_or(Error::InvalidRegion)?;
 +    // Folio: a region larger than the layer, but for rounding, is one whose
 +    // layer was cut to the canvas; the primitives that draw a region from
@@ -253,6 +256,15 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
  
      let mut results: Vec<FilterResult> = Vec::new();
  
+@@ -371,7 +384,7 @@
+         let mut subregion = primitive
+             .rect()
+             .transform(ts)
+-            .map(|r| r.to_int_rect())
++            .and_then(crate::geom::int_rect)
+             .ok_or(Error::InvalidRegion)?;
+ 
+         // `feOffset` inherits its region from the input.
 @@ -470,6 +483,10 @@
                  let mut pixmap = result.take()?;
                  let w = pixmap.width() as f32;
@@ -308,6 +320,28 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
  trait PixmapToImageRef<'a> {
      fn as_image_ref(&'a self) -> ImageRef<'a>;
      fn as_image_ref_mut(&'a mut self) -> ImageRefMut<'a>;
+@@ -615,8 +649,8 @@
+     }
+ 
+     pixmap.draw_pixmap(
+-        dx as i32,
+-        dy as i32,
++        crate::geom::pixels(dx),
++        crate::geom::pixels(dy),
+         shadow_pixmap.as_ref(),
+         &tiny_skia::PixmapPaint::default(),
+         tiny_skia::Transform::identity(),
+@@ -674,8 +708,8 @@
+ 
+     let mut pixmap = tiny_skia::Pixmap::try_create(input.width(), input.height())?;
+     pixmap.draw_pixmap(
+-        dx as i32,
+-        dy as i32,
++        crate::geom::pixels(dx),
++        crate::geom::pixels(dy),
+         input.as_ref().as_ref(),
+         &tiny_skia::PixmapPaint::default(),
+         tiny_skia::Transform::identity(),
 @@ -736,8 +770,8 @@
      let mut pixmap = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
  
@@ -358,7 +392,7 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
  
 diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
 --- a/src/filter/morphology.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/morphology.rs	2026-12-22 23:36:51.170389211 +0000
++++ b/src/filter/morphology.rs	2026-12-22 23:44:52.808736072 +0000
 @@ -1,6 +1,8 @@
  // Copyright 2020 the Resvg Authors
  // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -556,7 +590,7 @@ diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
  }
 diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
 --- a/src/filter/turbulence.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/turbulence.rs	2026-12-22 23:36:51.170404226 +0000
++++ b/src/filter/turbulence.rs	2026-12-22 23:44:52.808789014 +0000
 @@ -95,7 +95,8 @@
      let mut gradient = vec![vec![vec![0.0; 2]; B_LEN]; 4];
  
@@ -633,9 +667,40 @@ diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
          }
      }
  
+diff -ruN a/src/geom.rs b/src/geom.rs
+--- a/src/geom.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/geom.rs	2026-12-22 23:44:52.808806136 +0000
+@@ -28,3 +28,27 @@
+ 
+     tiny_skia::IntRect::from_ltrb(left, top, right, bottom)
+ }
++
++/// How far from the origin `int_rect` and `pixels` reach.
++const FAR: f32 = (1 << 28) as f32;
++
++/// Folio: an offset in whole pixels, cut to a range in which a pixmap drawn
++/// there has its edges within the range of an integer; `draw_pixmap` panics
++/// otherwise (#377).
++pub fn pixels(offset: f32) -> i32 {
++    offset.clamp(-FAR, FAR) as i32
++}
++
++/// Folio: a rectangle rounded out as `to_int_rect` does, which panics where
++/// an edge passes the range of an integer; one so far away is cut to a
++/// range in which rectangles can still be moved by each other (#377).
++pub fn int_rect(r: tiny_skia::NonZeroRect) -> Option<tiny_skia::IntRect> {
++    let near = |v: f32| v.abs() <= FAR;
++    if near(r.left()) && near(r.top()) && near(r.right()) && near(r.bottom()) {
++        return Some(r.to_int_rect());
++    }
++    let cut = |v: f32| v.clamp(-FAR, FAR);
++    let (left, top) = (cut(r.left()).floor() as i32, cut(r.top()).floor() as i32);
++    let (right, bottom) = (cut(r.right()).ceil() as i32, cut(r.bottom()).ceil() as i32);
++    tiny_skia::IntRect::from_ltrb(left, top, right.max(left + 1), bottom.max(top + 1))
++}
 diff -ruN a/src/image.rs b/src/image.rs
 --- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/image.rs	2026-12-22 23:36:51.170432463 +0000
++++ b/src/image.rs	2026-12-22 23:44:52.808819225 +0000
 @@ -59,6 +59,27 @@
      use std::io::Cursor;
      use usvg::ImageRendering;
@@ -759,7 +824,7 @@ diff -ruN a/src/image.rs b/src/image.rs
  
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 23:36:51.170447897 +0000
++++ b/src/lib.rs	2026-12-22 23:44:52.808868394 +0000
 @@ -24,6 +24,10 @@
  mod mask;
  mod path;
@@ -771,9 +836,22 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  
  /// Renders a tree onto the pixmap.
  ///
+diff -ruN a/src/render.rs b/src/render.rs
+--- a/src/render.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/render.rs	2026-12-22 23:44:52.809057255 +0000
+@@ -73,7 +73,8 @@
+     } else {
+         // The bounding box for groups with filters is special and should not be expanded by 2px,
+         // because it's already acting as a clipping region.
+-        let bbox = bbox.to_int_rect();
++        // Folio: `int_rect`, which does not panic far away (#377).
++        let bbox = crate::geom::int_rect(bbox)?;
+         // Make sure our filter region is not bigger than 4x the canvas size.
+         // This is required mainly to prevent huge filter regions that would tank the performance.
+         // It should not affect the final result in any way.
 diff -ruN a/src/work.rs b/src/work.rs
 --- a/src/work.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/work.rs	2026-12-22 23:36:51.170654032 +0000
++++ b/src/work.rs	2026-12-22 23:44:52.809223803 +0000
 @@ -0,0 +1,457 @@
 +// Folio: this file is Folio's own (Folio's SPEC §14.3, #377).
 +

@@ -1009,6 +1009,10 @@ fn filters_that_took_long_for_each_pixel() {
         }
     }
     for odd in [
+        r#"<feFlood x="3e9" y="0" width="1000" height="20"/>"#,
+        r#"<feFlood x="-3e9" y="-3e9" width="6e9" height="6e9"/><feTile/>"#,
+        r#"<feOffset dx="3e9" dy="-3e9"/>"#,
+        r#"<feDropShadow dx="3e9" stdDeviation="3e9"/>"#,
         r#"<feTurbulence baseFrequency="0.1" seed="-1e10"/>"#,
         r#"<feMorphology radius="3e9"/>"#,
         r#"<feGaussianBlur stdDeviation="3e9"/>"#,
