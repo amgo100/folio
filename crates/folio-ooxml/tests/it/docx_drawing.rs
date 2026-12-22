@@ -30,6 +30,7 @@ fn picture(alt: &str, provenance: u32) -> Picture {
         height: 36 * EMU_PER_PT,
         alt: alt.into(),
         provenance: ProvenanceId(provenance),
+        clip: None,
     }
 }
 

@@ -23,24 +23,32 @@ const dir = join(import.meta.dirname, "snapshots");
 
 /** Compares a region's ARIA snapshot with `snapshots/<name>.yml`. */
 async function matches(name, locator) {
-  // The panels follow the caret after a pause: the tree as it settles,
-  // the same twice a quarter of a second apart.
+  const file = join(dir, `${name}.yml`);
+  const bless = process.env.FOLIO_BLESS === "1" || !existsSync(file);
+  const want = bless ? null : readFileSync(file, "utf8");
+  // The panels follow the caret after a pause and draw on a display frame,
+  // which a loaded machine may be long in giving: the tree is read until it
+  // is the snapshot's, or for ten seconds. One to be written is the tree as
+  // it settles, the same twice a quarter of a second apart.
   let got = null;
   for (let i = 0; i < 40; i++) {
-    await studio.window.evaluate(() => window.folioStudio.panels.settled());
+    await studio.window.evaluate(async () => {
+      await window.folioStudio.panels.settled();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    });
     const now = `${await locator.ariaSnapshot()}\n`;
-    if (now === got) break;
+    const settled = bless ? now === got : now === want;
     got = now;
+    if (settled) break;
     await new Promise((r) => setTimeout(r, 250));
   }
-  const file = join(dir, `${name}.yml`);
-  if (process.env.FOLIO_BLESS === "1" || !existsSync(file)) {
+  if (bless) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(file, got);
     if (process.env.FOLIO_BLESS !== "1") assert.fail(`${file} was written: review it and run again`);
     return;
   }
-  assert.equal(got, readFileSync(file, "utf8"), `${name}: the accessibility tree changed (FOLIO_BLESS=1 to accept)`);
+  assert.equal(got, want, `${name}: the accessibility tree changed (FOLIO_BLESS=1 to accept)`);
 }
 
 test("the window's landmarks and toolbar", { skip }, async () => {
