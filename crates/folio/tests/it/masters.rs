@@ -428,6 +428,39 @@ fn page_rules_style_masters_by_name_first_page_and_side() {
     );
 }
 
+/// `page:not(..)` leaves out the first page, a side or a master (#1342).
+#[test]
+fn page_rules_leave_masters_out() {
+    let world = world(
+        "page { sides: two; margin-top: 10mm; }\n\
+         page:not(:first) { margin-top: 20mm; }\n\
+         page:not(:left) { margin-outer: 30mm; }\n\
+         page:not(.wide) header { content: \"Physics\"; }\n\
+         page.wide { page-size: A4 landscape; }\n",
+        "Text.\n",
+    );
+    assert!(messages(&world).is_empty(), "{:?}", messages(&world));
+    let styled = folio::styles(&world, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    let get = |style: &folio::style::ComputedStyle, name: &str| {
+        style.value(props, props.builtin(name)).cloned()
+    };
+    let mm = |v: f64| Some(Value::Length(Abs::mm(v)));
+    let first = styled.master(None, true, false);
+    let left = styled.master(None, false, true);
+    let right = styled.master(None, false, false);
+    assert_eq!(get(&first.page, "margin-top"), mm(10.0));
+    assert_eq!(get(&left.page, "margin-top"), mm(20.0));
+    assert_eq!(get(&right.page, "margin-outer"), mm(30.0));
+    assert_ne!(get(&left.page, "margin-outer"), mm(30.0));
+    let physics = Some(Value::Str("Physics".into()));
+    assert_eq!(get(&right.header, "content"), physics);
+    let wide = styled.master(Some("wide"), false, false);
+    assert_ne!(get(&wide.header, "content"), physics);
+}
+
 #[test]
 fn a_rule_for_template_headers_does_not_style_page_headers() {
     let style = format!("{BOOKLET}header {{ font-size: 16pt; }}\n");

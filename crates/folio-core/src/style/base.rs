@@ -327,7 +327,7 @@ impl Builder<'_> {
             }
         }
         for pseudo in compound.pseudos.make_mut() {
-            if let Pseudo::Has(inner) = pseudo {
+            if let Pseudo::Has(inner) | Pseudo::Not(inner) = pseudo {
                 keep &= self.resolve(host, inner);
             }
         }
@@ -627,6 +627,7 @@ fn compound_code(compound: &Compound) -> String {
             Pseudo::Nth(n) => format!("Pseudo::Nth({n})"),
             Pseudo::NthCol(n) => format!("Pseudo::NthCol({n})"),
             Pseudo::Has(inner) => format!("Pseudo::Has(Box::new({}))", compound_code(inner)),
+            Pseudo::Not(inner) => format!("Pseudo::Not(Box::new({}))", compound_code(inner)),
             Pseudo::Left => "Pseudo::Left".to_string(),
             Pseudo::Right => "Pseudo::Right".to_string(),
         })
