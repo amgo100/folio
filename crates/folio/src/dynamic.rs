@@ -464,6 +464,7 @@ impl Walk<'_> {
                     pieces,
                     wraps,
                     centred: text.centred,
+                    turns: 0,
                     provenance: *id,
                 })],
             });

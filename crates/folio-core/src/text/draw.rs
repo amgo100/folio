@@ -1730,7 +1730,12 @@ impl Collector<'_> {
 
     /// The look of a primitive from its computed style ([`look`]), with the
     /// warnings about it.
-    fn look(&mut self, element: &Element, style: &ComputedStyle, nth: Option<usize>) -> Look {
+    pub(super) fn look(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+        nth: Option<usize>,
+    ) -> Look {
         let mut problem = None;
         let look = look(self.props, style, nth, &mut |message| {
             problem = Some(message)
@@ -2144,18 +2149,19 @@ fn fade(color: Color, opacity: f64) -> Color {
 /// Whether a backdrop primitive reaches more than its box's size outside
 /// it, or more than half a page's largest side: a coordinate's ratio
 /// outside -100% to 200%, or its length past 7200pt either way.
-fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
+pub(super) fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
     let far =
         |l: &BoxLen<Abs>| !(-1.0..=2.0).contains(&l.ratio.get()) || l.length.to_pt().abs() > 7200.0;
     let point = |(x, y): &BoxPoint<Abs>| far(x) || far(y);
     match geometry {
-        BoxGeometry::Rect(a, b) => point(a) || point(b),
+        BoxGeometry::Rect(a, b) | BoxGeometry::RoundedRect(a, b, _) => point(a) || point(b),
         BoxGeometry::Circle(c, r) => point(c) || far(r),
         BoxGeometry::Ellipse(c, rx, ry) => point(c) || far(rx) || far(ry),
         BoxGeometry::Polygon(ps)
         | BoxGeometry::Polyline(ps)
         | BoxGeometry::Arrow(ps)
         | BoxGeometry::Path { points: ps, .. } => ps.iter().any(point),
+        BoxGeometry::Label(at) => point(at),
         BoxGeometry::Grid | BoxGeometry::Group => false,
     }
 }

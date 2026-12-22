@@ -341,6 +341,16 @@ fn check_deck(
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
         bodies.extend(slide.areas.iter().map(|a| (&a.body, false)));
+        // Its own footer's words, which the stylesheet gives (#1638): not
+        // the fields it reads, as a Word header's fields are not counted.
+        // The slide's furniture boxes, whose runs hold the stylesheet's
+        // words and fields' results alike, are not counted either.
+        for piece in slide.footer.iter().flatten() {
+            if let folio_ooxml::deck::FooterPiece::Text(text) = piece {
+                found.drawn.push_str(text);
+                found.drawn.push(GAP);
+            }
+        }
         for (body, runs) in bodies {
             for paragraph in &body.paragraphs {
                 // The placeholders' and panels' runs are pieces already.
@@ -361,6 +371,35 @@ fn check_deck(
                 }
             }
         }
+    }
+    // What the slide masters' backdrops say (SPEC §7.1), which the
+    // stylesheets give, as they give a page's headers.
+    let unhidden = |id: folio_ooxml::provenance::ProvenanceId| {
+        made.provenance
+            .get(id.0 as usize)
+            .is_some_and(|(at, location)| {
+                instance(*location).is_none()
+                    && node(source_ref(*at)).is_none()
+                    && !hidden.common.contains(&source_ref(*at))
+            })
+    };
+    for backdrops in &made.deck.backdrops {
+        for shape in backdrops
+            .master
+            .iter()
+            .chain(backdrops.layouts.iter().flatten())
+        {
+            shown_drawing(&shape.drawing, &unhidden, false, found);
+        }
+    }
+    // And the backdrops of slides that draw their own (#1638).
+    for shape in made
+        .deck
+        .slides
+        .iter()
+        .flat_map(|s| s.backdrop.iter().flatten())
+    {
+        shown_drawing(&shape.drawing, &unhidden, false, found);
     }
     // The boxes drawn as pictures, as a PDF's pages are checked.
     exported_boxes(hidden, &made.exported, &instance, &node, found);

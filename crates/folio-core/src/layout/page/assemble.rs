@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
+use ecow::EcoVec;
 use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
 use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
-use super::super::master::{BlockBox, MAX_RULE_LINES, Radius, unseen};
+use super::super::master::{BlockBox, MAX_RULE_LINES, PageMaster, Radius, unseen};
 use super::super::math::from_bez;
 use super::super::overlay::Over;
 use super::super::set::set_line;
@@ -1417,4 +1418,56 @@ pub fn rounded_shapes(
         }
     }
     out
+}
+
+/// Puts the backdrop of a page's master on it (SPEC §7.1): behind all the
+/// page shows but its background, which [`fill`](super::fill) draws first.
+pub(super) fn insert_backdrop(page: &mut Fragment, master: &PageMaster, backdrop: Fragment) {
+    let at = usize::from(master.background.is_some()).min(page.items.len());
+    page.items
+        .insert(at, (Point::zero(), FragmentItem::Group(backdrop)));
+}
+
+impl super::Page {
+    /// A page of the master of this one that shows nothing but what the
+    /// master puts on it: its background and its backdrop (SPEC §7.1).
+    pub fn emptied(&self) -> Self {
+        let mut page = Self::empty(self.master);
+        if let Some(backdrop) = backdrop_of(self) {
+            insert_backdrop(&mut page.fragment, &self.master, backdrop.clone());
+        }
+        page.regions = self.regions.clone();
+        page
+    }
+
+    /// A page of a master that shows nothing but its background.
+    pub fn empty(master: PageMaster) -> Self {
+        let mut fragment = Fragment::new(master.size);
+        super::fill(&mut fragment, &master);
+        fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+        Self {
+            fragment,
+            lines: EcoVec::new(),
+            contained: EcoVec::new(),
+            master,
+            baselines: EcoVec::new(),
+            rebroken: EcoVec::new(),
+            regions: EcoVec::new(),
+            furniture: EcoVec::new(),
+            backdrop: None,
+        }
+    }
+}
+
+/// The backdrop [`insert_backdrop`] put on a page, if it did: the artifact before
+/// the page's body.
+pub(super) fn backdrop_of(page: &super::Page) -> Option<&Fragment> {
+    page.fragment
+        .items
+        .iter()
+        .find_map(|(_, item)| match item {
+            FragmentItem::Group(group) => Some(group),
+            _ => None,
+        })
+        .filter(|group| group.artifact && group.size == page.master.size)
 }

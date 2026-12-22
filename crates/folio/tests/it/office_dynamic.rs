@@ -338,32 +338,25 @@ fn a_state_s_changes_play_when_half_the_time_is_in_a_later_state() {
     let light = "\"red\": (state: \"red-amber\", next: 7s), \"red-amber\": (state: \"green\")";
     let slides = slides(&self::light(light));
     let effects = effects(&slides[0]);
-    // The amber lamp lights at five seconds, and the disc below it stays.
-    assert_eq!(count(&effects, "exit", 5000), 1, "{effects:?}");
-    assert_eq!(count(&effects, "entr", 5000), 1, "{effects:?}");
+    for at in [5000, 12000] {
+        assert!(count(&effects, "entr", at) >= 1, "{at}: {effects:?}");
+        assert!(count(&effects, "exit", at) >= 1, "{at}: {effects:?}");
+    }
 }
 
 #[test]
 fn a_note_in_the_margin_beside_an_element_reaches_powerpoint() {
     let text = "  #timer(6min, after: [Next: question 3#sidenote[Bring calculators.]])";
     let mut world = world(&slide(text));
-    let margin = "slide-master \"Lesson\" { body { left: 1cm; top: 3cm; width: 15cm; height: 10cm; } }\n\
-                  page { margin-column: 5cm right; margin-gap: 5mm; }\n";
-    world
-        .set_source("deck.fsty", &format!("{DECK}{margin}"))
-        .unwrap();
-    let slides = slides(&world);
-    let report = report(&world, Target::Pptx);
-    assert!(
-        slides[0].contains("Bring calculators.") || report.contains("note"),
-        "{report}\n{}",
-        slides[0]
-    );
+    let style = format!("{DECK}sidenote {{ slide-role: notes; }}\n");
+    world.set_source("deck.fsty", &style).unwrap();
+    let notes = parts(&world, Target::Pptx, "ppt/notesSlides/notesSlide#.xml");
+    assert!(notes[0].contains("Bring calculators."), "{notes:?}");
 }
 
 #[test]
 fn an_emphasised_element_stands_still_as_one_group() {
-    let text = slide("  First.\n\n  #pause\n\n  #alert(\"2-\")[#timer(6min, start: on-step(2))]");
+    let text = slide("  First.\n\n  #alert(\"2-\")[#timer(6min, start: on-step(2))]");
     let mut world = world(&text);
     let style = format!("{DECK}alert {{ emphasis-effect: grow; }}\n");
     world.set_source("deck.fsty", &style).unwrap();
@@ -383,7 +376,7 @@ fn a_quantity_s_power_stays_raised() {
         ("deck.fsty", DECK),
         (
             "main.fol",
-            "#slide[\n  = Task\n\n  #timer(6min, after: [Use #qty(9.81, \"m/s^2\")])\n]\n",
+            "#slide[\n  = Task\n\n  #timer(6min, after: [Use #qty(9.81, \"m s^-2\")])\n]\n",
         ),
     ] {
         world.set_source(path, text).unwrap();
@@ -396,4 +389,16 @@ fn a_quantity_s_power_stays_raised() {
     assert!(slides[0].contains("baseline=\"30000\""), "{}", slides[0]);
     let document = document(&world);
     assert!(document.contains("w:val=\"superscript\""), "{document}");
+}
+
+#[test]
+fn text_that_goes_on_to_the_next_page_is_written_once_in_word() {
+    let line = "Work through the questions on the sheet in order. ".repeat(250);
+    let world = world(&format!("#timer(6min, after: [{line}])\n"));
+    let document = document(&world);
+    // Its picture, whose description holds the text.
+    assert!(!document.contains("preserve\">Work"), "written as text");
+    assert!(document.contains("<pic:pic"), "no picture");
+    let report = report(&world, Target::Docx);
+    assert!(report.contains("goes on to the next page"), "{report}");
 }

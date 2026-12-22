@@ -120,6 +120,8 @@ mod package_dynamic;
 mod package_outputs;
 mod package_pins;
 mod packages;
+mod page_backdrops;
+mod page_backdrops_office;
 mod page_refs;
 mod pages;
 mod pdf;

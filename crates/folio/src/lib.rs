@@ -63,6 +63,7 @@ pub mod loader;
 pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
+mod office_backdrops;
 mod office_shapes;
 pub mod outline;
 pub mod outputs;
@@ -1760,6 +1761,31 @@ pub fn text_versioned(
             version.cloned(),
         );
         folio_core::text::text(db, build).clone()
+    })
+}
+
+/// The faces, as indices into [`fonts`]' faces, that a build's page backdrops
+/// set their labels in (SPEC §7.1), which [`text_versioned`] does not hold.
+///
+/// # Errors
+///
+/// As [`text_versioned`].
+pub fn page_backdrop_faces(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<std::collections::BTreeSet<usize>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        folio_core::fonts::page_backdrop_faces(db, build)
     })
 }
 

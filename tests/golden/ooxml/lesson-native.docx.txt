@@ -5292,6 +5292,7 @@
                                   <w:color w:val="000000"/>
                                   <w:sz w:val="18"/>
                                   <w:szCs w:val="18"/>
+                                  <w:vertAlign w:val="superscript"/>
                                 </w:rPr>
                                 <w:t xml:space="preserve">−1</w:t>
                               </w:r>

@@ -130,6 +130,7 @@ pub(crate) fn item_shapes(
                     pieces,
                     wraps: false,
                     centred: false,
+                    turns: 0,
                     provenance,
                 };
                 // A label in the middle of its rectangle, circle or
