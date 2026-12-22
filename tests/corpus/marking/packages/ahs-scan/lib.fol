@@ -1,0 +1,41 @@
+// The marking file of a scanned paper: where each question, part and
+// answer space stands on each page, as the school's marking system reads
+// it. Rectangles are `[x, y, width, height]` in points from the page's
+// top-left corner, y down, as a scanned image is read.
+
+#let kinds = (
+  "exam.question": "question",
+  "exam.part": "part",
+  "exam.answer": "answer",
+)
+
+#let region(it) = {
+  let out = (
+    id: it.id,
+    kind: kinds.at(it.element),
+    element: it.element,
+  )
+  if it.parent != none { out.insert("parent", it.parent) }
+  if it.label != none { out.insert("label", it.label) }
+  if it.number != none { out.insert("number", it.number) }
+  let marks = it.fields.at("marks", default: none)
+  if marks != none { out.insert("marks", marks) }
+  out.insert("rect", (it.x, it.y, it.width, it.height))
+  out.insert("slice", (it.slice, it.slices))
+  out
+}
+
+#let marking-file(build) = (
+  format: "ahs-marking",
+  format-version: 1,
+  unit: "pt",
+  origin: "top-left",
+  pdf: build.file,
+  variant: build.variant,
+  version: build.version,
+  pages: build.pages.map(page => (
+    index: page.index,
+    size: (page.width, page.height),
+    regions: page.instances.map(region),
+  )),
+)

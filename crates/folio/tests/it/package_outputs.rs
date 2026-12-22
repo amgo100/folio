@@ -1,0 +1,222 @@
+//! Packages' output files (SPEC §3.4, D-1645-1): a file a package computes
+//! from where the elements it names stand on a PDF build's pages, written
+//! beside the PDF where a variant asks for it, as the AHS marking file of
+//! the corpus project `marking` is.
+
+use std::path::{Path, PathBuf};
+
+use folio::{Compiled, Name, Target, World};
+
+/// The corpus project `marking`.
+fn dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/marking")
+}
+
+const FILES: &[&str] = &[
+    "main.fol",
+    "packages/ahs-scan/folio-package.toml",
+    "packages/ahs-scan/lib.fol",
+];
+
+/// The corpus project in memory, without its lockfile, with `files`
+/// replacing its files or adding to them and `manifest` its manifest if
+/// given.
+fn world_with(manifest: Option<&str>, files: &[(&str, &str)]) -> World {
+    let read = |path: &str| std::fs::read_to_string(dir().join(path)).unwrap();
+    let manifest = manifest.map_or_else(|| read("folio.toml"), str::to_owned);
+    let mut world = World::builder().build(&manifest, None).unwrap();
+    for path in FILES {
+        let text = files
+            .iter()
+            .find(|(p, _)| p == path)
+            .map_or_else(|| read(path), |(_, t)| (*t).to_owned());
+        if path.ends_with(".toml") {
+            world.set_file(path, text.into_bytes()).unwrap();
+        } else {
+            world.set_source(path, &text).unwrap();
+        }
+    }
+    for (path, text) in files {
+        if !FILES.contains(path) {
+            world.set_source(path, text).unwrap();
+        }
+    }
+    world
+}
+
+fn compile(world: &World, variant: &str) -> Compiled {
+    folio::compile(world, Target::Pdf, Some(&Name::new(variant).unwrap())).unwrap()
+}
+
+/// The errors of a build, and their hints, but for the pins that a world
+/// without a lockfile cannot have.
+fn errors(compiled: &Compiled) -> Vec<String> {
+    compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error() && d.code.as_deref() != Some("package-pin"))
+        .map(|d| {
+            let mut text = d.message.to_string();
+            for hint in &d.hints {
+                text.push_str(" | ");
+                text.push_str(hint);
+            }
+            text
+        })
+        .collect()
+}
+
+fn marking(compiled: &Compiled) -> serde_json::Value {
+    let [file] = &compiled.packages[..] else {
+        panic!("one package file: {:?}", compiled.packages);
+    };
+    assert_eq!(file.name, "scan.marking");
+    assert_eq!(file.extension, "marking.json");
+    assert_eq!(
+        file.path_beside("out/main-paper.pdf"),
+        "out/main-paper.marking.json"
+    );
+    serde_json::from_slice(&file.bytes).unwrap()
+}
+
+#[test]
+fn the_marking_file_holds_the_regions_of_the_paper() {
+    let world = world_with(None, &[]);
+    let paper = compile(&world, "paper");
+    assert_eq!(errors(&paper), Vec::<String>::new());
+    let json = marking(&paper);
+    assert_eq!(json["format"], "ahs-marking");
+    assert_eq!(json["pdf"], "out/main-paper.pdf");
+    assert_eq!(json["variant"], "paper");
+    let pages = json["pages"].as_array().unwrap();
+    assert_eq!(pages.len(), 2, "{json:#}");
+    assert_eq!(pages[0]["size"], serde_json::json!([595.28, 841.89]));
+    let regions: Vec<&serde_json::Value> = pages
+        .iter()
+        .flat_map(|p| p["regions"].as_array().unwrap())
+        .collect();
+    let kinds: Vec<&str> = regions
+        .iter()
+        .map(|r| r["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "question", "part", "answer", "part", "answer", "question", "part", "question", "part",
+            "answer"
+        ]
+    );
+    // A part's parent is its question, an answer's its part.
+    assert_eq!(regions[1]["parent"], regions[0]["id"]);
+    assert_eq!(regions[2]["parent"], regions[1]["id"]);
+    assert_eq!(regions[0]["label"], "q:ball");
+    assert_eq!(regions[1]["number"], "(a)");
+    assert_eq!(regions[1]["marks"], 2);
+    // The second question breaks across the pages: a slice on each.
+    assert_eq!(regions[5]["slice"], serde_json::json!([1, 2]));
+    assert_eq!(regions[7]["slice"], serde_json::json!([2, 2]));
+    assert_eq!(regions[5]["id"], regions[7]["id"]);
+    // Each region lies inside its parent.
+    let rect = |r: &serde_json::Value| -> Vec<f64> {
+        r["rect"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect()
+    };
+    let (part, answer) = (rect(regions[1]), rect(regions[2]));
+    assert!(
+        answer[0] >= part[0] && answer[1] >= part[1],
+        "{part:?} {answer:?}"
+    );
+    assert!(answer[0] + answer[2] <= part[0] + part[2] + 0.01);
+    assert!(answer[1] + answer[3] <= part[1] + part[3] + 0.01);
+    // The same build writes the same bytes.
+    assert_eq!(compile(&world, "paper").packages, paper.packages);
+}
+
+#[test]
+fn only_a_variant_that_asks_writes_the_file() {
+    let world = world_with(None, &[]);
+    let scheme = compile(&world, "markscheme");
+    assert_eq!(errors(&scheme), Vec::<String>::new());
+    assert!(scheme.packages.is_empty());
+}
+
+#[test]
+fn an_output_no_package_declares_is_an_error() {
+    let manifest = std::fs::read_to_string(dir().join("folio.toml"))
+        .unwrap()
+        .replace("\"scan.marking\"", "\"scan.marks\"");
+    let world = world_with(Some(&manifest), &[]);
+    let paper = compile(&world, "paper");
+    assert_eq!(
+        errors(&paper),
+        [
+            "no package declares the output `scan.marks` | the packages' outputs are \
+          `scan.marking`"
+        ]
+    );
+    assert!(paper.packages.is_empty());
+}
+
+#[test]
+fn a_value_json_cannot_hold_is_an_error_in_the_package() {
+    let lib = "#let marking-file(build) = (page: 1pt)\n";
+    let world = world_with(None, &[("packages/ahs-scan/lib.fol", lib)]);
+    let paper = compile(&world, "paper");
+    assert_eq!(
+        errors(&paper),
+        [
+            "package `@ahs/scan`: output `scan.marking`: a length cannot be written as JSON | \
+          an output of format `json` returns plain data: `none`, booleans, integers, floats, \
+          strings, arrays and dictionaries"
+        ]
+    );
+    assert!(paper.packages.is_empty());
+    // The PDF is still written.
+    assert!(paper.output.is_some());
+}
+
+#[test]
+fn a_text_output_is_written_as_it_is() {
+    let package = std::fs::read_to_string(dir().join("packages/ahs-scan/folio-package.toml"))
+        .unwrap()
+        .replace(
+            "extension = \"marking.json\"",
+            "extension = \"txt\"\nformat = \"text\"",
+        );
+    let lib =
+        "#let marking-file(build) = build.pages.map(p => str(p.instances.len())).join(\",\")\n";
+    let world = world_with(
+        None,
+        &[
+            ("packages/ahs-scan/folio-package.toml", &package),
+            ("packages/ahs-scan/lib.fol", lib),
+        ],
+    );
+    let paper = compile(&world, "paper");
+    assert_eq!(errors(&paper), Vec::<String>::new());
+    let [file] = &paper.packages[..] else {
+        panic!("{:?}", paper.packages);
+    };
+    assert_eq!(&file.bytes[..], b"7,3");
+}
+
+#[test]
+fn a_file_that_holds_hidden_text_leaks() {
+    // The package cannot see the answers the paper hides, but a file can
+    // still hold their words, which the leak check finds.
+    let lib = "#let marking-file(build) = (note: \"The force is 1.5 newtons from its rate of change \
+               of momentum.\")\n";
+    let world = world_with(None, &[("packages/ahs-scan/lib.fol", lib)]);
+    let paper = compile(&world, "paper");
+    let errors = errors(&paper);
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("does not show is in its package's output file")),
+        "{errors:?}"
+    );
+}

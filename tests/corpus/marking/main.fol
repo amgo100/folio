@@ -1,0 +1,32 @@
+#doc(title: [Forces], subject: "Class test")
+
+// A short class test whose paper is scanned and marked on screen: each
+// question, part and answer space has a region in the marking file.
+
+#question[
+  A ball is thrown vertically upwards at 12 m/s.
+
+  #part(marks: 2)[
+    Calculate the greatest height the ball reaches.
+    #answer(lines: 3)[
+      The height is 7.3 metres from the energy of the ball. #mark("M1") #mark("A1")
+    ]
+  ]
+  #part(marks: 1)[
+    State the ball's speed at that height.
+    #answer(lines: 1)[
+      Zero at the top of its flight. #mark("B1")
+    ]
+  ]
+] <q:ball>
+
+#question[
+  A trolley of mass 2.0 kg speeds up from rest to 3.0 m/s in 4.0 s.
+
+  #part(marks: 2)[
+    Find the resultant force on the trolley.
+    #answer(lines: 20)[
+      The force is 1.5 newtons from its rate of change of momentum. #mark("M1") #mark("A1")
+    ]
+  ]
+] <q:trolley>

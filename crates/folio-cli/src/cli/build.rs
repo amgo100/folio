@@ -609,6 +609,26 @@ pub(super) fn try_write(
     let (root, file) = resolve(root, path.as_str(), true).map_err(message(true))?;
     // Directories created on the way hold no file a build read.
     replace(&root, &file, bytes, None).map_err(message(true))?;
+    // The files packages write beside the PDF (D-1645-1).
+    for package in &compiled.packages {
+        let beside = package.path_beside(path.as_str());
+        let Some(beside) = ProjectPath::new(&beside) else {
+            return Err(WriteError {
+                message: format!("the output path `{beside}` is not a path in the project"),
+                may_pass: false,
+            });
+        };
+        let message = |may_pass: bool| {
+            let path = beside.as_str().to_owned();
+            move |e: io::Error| WriteError {
+                message: format!("cannot write `{path}`: {e}"),
+                may_pass,
+            }
+        };
+        refuse_read(&root, &beside, read).map_err(message(false))?;
+        let (root, file) = resolve(&root, beside.as_str(), true).map_err(message(true))?;
+        replace(&root, &file, &package.bytes, None).map_err(message(true))?;
+    }
     Ok(Written::File(path.as_str().to_owned()))
 }
 

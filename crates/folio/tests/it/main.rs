@@ -113,6 +113,7 @@ mod origins;
 mod outline;
 mod overfull;
 mod overrides;
+mod package_outputs;
 mod package_pins;
 mod packages;
 mod page_refs;
