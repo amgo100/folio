@@ -4,7 +4,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use folio_component::{Abs, Fragment, FragmentItem, Location, Mapping, Point, Value};
+use folio_component::{
+    Abs, ExportClass, Fragment, FragmentItem, Location, Mapping, Point, Value,
+};
 use folio_core::layout::{AlignContent, Room};
 use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
@@ -194,6 +196,23 @@ impl<'a> Cx<'a> {
         }
         self.block_inner(block);
         self.depth = depth;
+        // Padding that no frame of the block draws indents its paragraphs
+        // (#1752); a block's own table or column set keeps its margins and
+        // columns, as its width does below.
+        if block.part.is_none()
+            && self.in_text(block)
+            && self.cell.1 == 0
+            && self.tables.count() == tables
+            && !entered.opened()
+            && matches!(
+                self.mapping(&block.location),
+                None | Some(
+                    Mapping::Text | Mapping::Component | Mapping::Template(ExportClass::Block)
+                )
+            )
+        {
+            self.padding_indent(block, start);
+        }
         if let Some((_, below)) = room {
             self.keep_room(block, below);
         }
@@ -267,6 +286,49 @@ impl<'a> Cx<'a> {
         }
         self.enclosing.pop();
         super::sections::leave(self, block, entered);
+    }
+
+    /// Indents the paragraphs written from `start` by the padding of `block`
+    /// at each side that its frame does not take (#1752): Word's frames take
+    /// a side's padding as their border space, so only a side with no border
+    /// and no fill's hairline is an indent. Paragraphs of a list that hangs
+    /// keep their indents, which already take the padding around them, and
+    /// so do those of an inner fitted block, whose box offsets do.
+    fn padding_indent(&mut self, block: &TextBlock, start: usize) {
+        let boxed = block_box(self.props, block);
+        let (frame, ..) = frame_of(self.props, block);
+        let frame = frame.unwrap_or_default();
+        let twips = |a: Abs| (a.to_pt() * 20.0).round() as i32;
+        let left = match frame.left {
+            Some(_) => 0,
+            None => twips(boxed.padding.left),
+        };
+        let right = match frame.right {
+            Some(_) => 0,
+            None => twips(boxed.padding.right),
+        };
+        if left == 0 && right == 0 {
+            return;
+        }
+        let fitted: Vec<std::ops::Range<usize>> =
+            self.fitted.iter().map(|f| f.drafts.clone()).collect();
+        for index in start..self.drafts.len() {
+            if fitted.iter().any(|range| range.contains(&index)) {
+                continue;
+            }
+            let Some(draft) = self.drafts.get_mut(index) else {
+                continue;
+            };
+            if draft.format.hanging.is_some() {
+                continue;
+            }
+            if left != 0 {
+                draft.format.indent_start = Some(draft.format.indent_start.unwrap_or(0) + left);
+            }
+            if right != 0 {
+                draft.format.indent_end = Some(draft.format.indent_end.unwrap_or(0) + right);
+            }
+        }
     }
 
     /// Whether a block sets a `width` of its own.

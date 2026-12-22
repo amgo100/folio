@@ -209,6 +209,31 @@ fn a_column_sets_own_width_and_padding_are_no_indents() {
     assert!(!document.contains("<w:ind "), "{document}");
 }
 
+/// A block's padding that no frame of its own draws is an indent of its
+/// paragraphs, from the start and from the end (#1752); a paragraph outside
+/// the block has none.
+#[test]
+fn a_block_padding_outside_a_frame_is_an_indent() {
+    let world = world(
+        "outer { padding-left: 10mm; padding-right: 5mm; }\n",
+        "Before.\n\n#outer[Indented.]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    let (indented, _) = paragraph(&document, &styles, "Indented.");
+    let of = |side: &str| {
+        let rest = (indented.split(&format!("w:{side}=\"")).nth(1))
+            .unwrap_or_else(|| panic!("{side}: {indented}"));
+        rest[..rest.find('"').unwrap()].parse::<i32>().unwrap()
+    };
+    // 10 mm and 5 mm, in twentieths of a point.
+    assert!((of("left") - 567).abs() <= 2, "{indented}");
+    assert!((of("right") - 283).abs() <= 2, "{indented}");
+    for text in ["Before.", "After."] {
+        let (plain, _) = paragraph(&document, &styles, text);
+        assert!(!plain.contains("<w:ind "), "{plain}");
+    }
+}
+
 /// A margin note is outside the document's own box, as in Folio's layout.
 #[test]
 fn a_margin_note_takes_no_frame_of_the_document() {
