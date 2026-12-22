@@ -37,8 +37,8 @@ use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
 use folio_fonts::{FontStyle, FontVariant};
 use folio_ooxml::docx::{
-    Align, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders, ParagraphFormat,
-    ParagraphStyle, RunFormat, VertAlign,
+    Align, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
+    ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
 };
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::{ColorSlot, Rgb};
@@ -220,8 +220,45 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
     }
 }
 
-/// The least height of a line of text in a computed style, as Folio's
-/// layout sets it: the ascent and descent of the face its text is set in
+/// The height of a line of text, in twentieths of a point.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct TextLine {
+    /// As Folio's layout sets it.
+    height: u32,
+    /// As Word sets it at the single spacing of its face, where the
+    /// project has the face.
+    single: Option<f64>,
+}
+
+impl TextLine {
+    /// Lines at least as high as Folio's.
+    pub(super) fn at_least(self) -> LineHeight {
+        LineHeight::AtLeast(self.height)
+    }
+
+    /// Lines as high as Folio's as a multiple of single spacing, where they
+    /// are higher than that: Word would cut off the top of lower ones.
+    pub(super) fn multiple(self) -> Option<LineHeight> {
+        let lines = (f64::from(self.height) / self.single? * 240.0).round();
+        (lines > 240.0).then(|| LineHeight::Multiple(lines.min(f64::from(MAX_MULTIPLE)) as u32))
+    }
+
+    /// How much higher Folio's line is than Word's at single spacing, where
+    /// it is a multiple of that.
+    pub(super) fn extra(self) -> u32 {
+        match (self.multiple(), self.single) {
+            (Some(_), Some(single)) => (f64::from(self.height) - single).round() as u32,
+            _ => 0,
+        }
+    }
+}
+
+/// The greatest multiple of single spacing Word takes, 132 lines, in 240ths
+/// of a line.
+const MAX_MULTIPLE: u32 = 31_680;
+
+/// The height of a line of text in a computed style, as Folio's layout sets
+/// it: the ascent and descent of the face its text is set in
 /// (the first family of its `font` that the project has, in its weight
 /// and style) at its size, moved by its `baseline-shift`, and its
 /// `leading`, in twentieths of a point.
@@ -229,10 +266,11 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
 /// Folio puts `leading` between one line's descent and the next line's
 /// ascent and half of it above a paragraph's first line and below its
 /// last, so a paragraph of `n` lines of that text is `n` times this high
-/// (SPEC §7.2). Word's lines are at least this high (`atLeast`), not
-/// exactly, so that a formula or an image taller than the text makes its
-/// line taller, as in Folio, instead of being clipped (SPEC §11.2).
-pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fonts) -> u32 {
+/// (SPEC §7.2). Word's lines are at least this high (`atLeast`) or, in a
+/// frame, a multiple of single spacing as high as this, not exactly, so
+/// that a formula or an image taller than the text makes its line taller, as
+/// in Folio, instead of being clipped (SPEC §11.2).
+pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fonts) -> TextLine {
     let value = |name: &str| style.value(props, props.builtin(name));
     let length = |name: &str| match value(name) {
         Some(Value::Length(abs)) => *abs,
@@ -265,20 +303,24 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
         stretch: 1000,
     };
     // As layout reads a face's metrics, and without one.
-    let (ascent, descent) = families
+    let (ascent, descent, single) = families
         .iter()
         .find_map(|family| fonts.select(family, variant))
         .and_then(|face| fonts.faces()[face].font())
-        .map_or((0.8, 0.2), |font| {
+        .map_or((0.8, 0.2, None), |font| {
             let m = font.metrics();
-            (m.to_em(m.ascender), -m.to_em(m.descender))
+            let single = Some(font.office_spacing()).filter(|s| *s > 0.0);
+            (m.to_em(m.ascender), -m.to_em(m.descender), single)
         });
     let size = length("font-size");
     // Raised text makes its line reach higher, lowered text lower.
     let shift = length("baseline-shift");
     let ascent = (size * ascent + shift).max(Abs::zero());
     let descent = (size * descent - shift).max(Abs::zero());
-    twips(ascent + descent + length("leading").max(Abs::zero())).max(20)
+    TextLine {
+        height: twips(ascent + descent + length("leading").max(Abs::zero())).max(20),
+        single: (single.map(|s| size.to_pt() * s * 20.0)).filter(|s| *s > 0.0),
+    }
 }
 
 /// The font size of text in a style.
@@ -406,6 +448,15 @@ pub(super) fn mask_of(property: &str) -> Mask {
     }
 }
 
+/// `mask`, and the height of the lines where it names a frame's border,
+/// padding or fill, which decides that height (D-1763-1).
+pub(super) fn with_frame_lines(mask: Mask) -> Mask {
+    match mask & (FRAME | SHADING) {
+        0 => mask,
+        _ => mask | LEADING,
+    }
+}
+
 /// What a paragraph's computed style gives it: its text's formatting and
 /// its own, each complete, so that a style based on another says every
 /// field that differs, off and zero included.
@@ -463,7 +514,7 @@ impl Signature {
             p.hyphenate = f.hyphenate;
         }
         if mask & LEADING != 0 {
-            p.line_at_least = f.line_at_least;
+            p.line = f.line;
         }
         out
     }
@@ -533,7 +584,7 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
         ),
         outline_level: paragraph.outline_level,
         hyphenate: paragraph.hyphenate,
-        line_at_least: paragraph.line_at_least.or(defaults.paragraph.line_at_least),
+        line: paragraph.line.or(defaults.paragraph.line),
         borders: Some(paragraph.borders.unwrap_or_default()),
         shading: Some(paragraph.shading.flatten()),
         ..ParagraphFormat::default()
@@ -612,7 +663,7 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         align: differs(&mine.align, &base.align),
         outline_level: (level(mine) != level(base)).then_some(level(mine)),
         hyphenate: differs(&mine.hyphenate, &base.hyphenate),
-        line_at_least: differs(&mine.line_at_least, &base.line_at_least),
+        line: differs(&mine.line, &base.line),
         borders: differs(&mine.borders, &base.borders),
         // A style on a framed one says only the sides that differ, so that
         // restyling the others there reaches it.
@@ -694,7 +745,7 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         (paragraph.page_break_before.is_some(), "break-before", BREAK),
         (paragraph.borders.is_some(), "border", FRAME),
         (paragraph.shading.is_some(), "background", SHADING),
-        (paragraph.line_at_least.is_some(), "leading", LEADING),
+        (paragraph.line.is_some(), "leading", LEADING),
     ] {
         if set {
             out.push((name, mask));
@@ -795,6 +846,11 @@ pub(super) struct Flow {
     hyphenate: bool,
     /// The frame it is written in, if any.
     frame: Option<Framed>,
+    /// How much higher its lines are than Word's at the single spacing of
+    /// their font, in twentieths of a point: Folio sets half of it above a
+    /// line's text and half below, Word all of it below in a frame and
+    /// above elsewhere. None for lines of an exact height.
+    extra: u32,
     /// The story it is written in, by the cell and the float or note out of
     /// the flow: Word joins the frames of paragraphs that follow each other
     /// in one.
@@ -826,6 +882,11 @@ pub(super) struct FrameEdges {
     /// as Word draws one frame only around paragraphs with the same.
     above: u32,
     below: u32,
+    /// How much of the space at its foot, its padding's included, stands at
+    /// its top instead, in twentieths of a point and whole points: Word sets
+    /// what a line has beyond its text below it, Folio half of it above
+    /// (D-1763-1).
+    raised: u32,
     /// Whether it stands [`SHIFT`] further in from the end than the frame
     /// before it, which looks the same: Word would join the two.
     shifted: bool,
@@ -871,10 +932,30 @@ fn widened(side: Option<FrameSide>, fill: Option<Rgb>, extra: u32) -> (Option<Fr
 impl FrameEdges {
     /// The borders of a frame, `borders` around `fill`, with these edges.
     pub(super) fn around(&self, borders: ParagraphBorders, fill: Option<Rgb>) -> ParagraphBorders {
+        let bottom = widened(borders.bottom, fill, self.below).0;
         ParagraphBorders {
-            top: widened(borders.top, fill, self.above).0,
-            bottom: widened(borders.bottom, fill, self.below).0,
+            top: widened(borders.top, fill, self.above + self.raised).0,
+            bottom: bottom.map(|side| FrameSide {
+                space: side.space.saturating_sub(self.raised / 20),
+                ..side
+            }),
             ..borders
+        }
+    }
+
+    /// With `half` of what its lines have beyond their text moved from its
+    /// foot to its top, as far as both sides of `frame` take it.
+    fn raise(&mut self, frame: &Framed, half: u32) {
+        let around = Self { raised: 0, ..*self }.around(frame.borders, frame.fill);
+        let Some(bottom) = around.bottom else {
+            return;
+        };
+        let points = ((half + 10) / 20).min(bottom.space);
+        // A side that a fill alone makes stands as far as its padding.
+        let top = around.top.map_or(0, |side| side.space);
+        let points = points.min(MAX_SPACE.saturating_sub(top));
+        if around.top.is_some() || frame.fill.is_some() {
+            self.raised = points * 20;
         }
     }
 
@@ -996,11 +1077,18 @@ pub(super) fn flow(
         boxed: false,
         hyphenate,
         frame,
+        extra: 0,
         story: (cell, None),
     }
 }
 
 impl Flow {
+    /// The same with lines `extra` higher than Word's at single spacing.
+    pub(super) fn with_extra(mut self, extra: u32) -> Self {
+        self.extra = extra;
+        self
+    }
+
     /// The same in the float or note `block` out of the flow.
     pub(super) fn out_of_flow(mut self, block: Option<&TextBlock>) -> Self {
         self.story.1 = block.map(|b| b.location);
@@ -1195,6 +1283,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         }
     }
     cell_edges(paragraphs, signatures);
+    beside_frames(paragraphs, signatures, &starts);
     let (edges, runs) = frame_edges(paragraphs, &ends);
     for Whole { frame, paragraphs } in &runs {
         if let (Some(&first), Some(&last)) = (paragraphs.first(), paragraphs.last()) {
@@ -1329,6 +1418,16 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
             }
         }
     }
+    for run in &mut runs {
+        let extra = |at: Option<&usize>| {
+            let flow = at.and_then(|&i| paragraphs[i].flow.as_ref());
+            flow.map_or(0, |f| f.extra)
+        };
+        // The greater of the two, so that a frame that starts or ends with a
+        // formula or a picture, which has none, looks as the others do.
+        let extra = extra(run.paragraphs.first()).max(extra(run.paragraphs.last()));
+        run.edges.raise(run.frame, extra / 2);
+    }
     let mut out = vec![FrameEdges::default(); paragraphs.len()];
     for at in 0..runs.len() {
         // Word joins two with the same borders whatever their fills; one
@@ -1355,6 +1454,53 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
         })
         .collect();
     (out, runs)
+}
+
+/// The spaces between frames and the text beside them, in `signatures`, as
+/// Folio's layout has them (D-1763-1): Word sets what a line of the text has
+/// beyond the text itself above it, Folio half of it below, so that half
+/// more stands before the first of the frames that follow each other, and
+/// half less after the last. The text keeps its own space before. `starts`
+/// says which paragraphs start a page, where Folio drops the space.
+fn beside_frames(paragraphs: &[ParagraphUse], signatures: &mut [Signature], starts: &[bool]) {
+    let framed = |i: usize| {
+        let used = &paragraphs[i];
+        !used.table && used.flow.as_ref().is_some_and(|f| f.frame.is_some())
+    };
+    // The paragraph, or table, that ends each story so far.
+    let mut ended: HashMap<(usize, Option<Location>), usize> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(flow) = &used.flow else {
+            continue;
+        };
+        let Some(before) = ended.insert(flow.story, i).filter(|_| !starts[i]) else {
+            continue;
+        };
+        // A box in a cell of its own, as a rounded one is, stands between.
+        let between = |used: &ParagraphUse| {
+            let box_in = |f: &Flow| f.story.0 != flow.story.0 && f.story.1 == flow.story.1;
+            (used.flow.as_ref()).is_some_and(|f| f.boxed == flow.boxed && box_in(f))
+        };
+        if paragraphs[before + 1..i].iter().any(between) && !paragraphs[before].table {
+            continue;
+        }
+        let after = signatures[before].paragraph.space_after.unwrap_or(0);
+        let space = after.max(signatures[i].paragraph.space_before.unwrap_or(0));
+        let half = |at: usize| match (&paragraphs[at].flow, paragraphs[at].table) {
+            (Some(flow), false) => flow.extra / 2,
+            _ => 0,
+        };
+        match (framed(before), framed(i)) {
+            (false, true) if half(before) > 0 => {
+                signatures[i].paragraph.space_before = Some(space + half(before));
+            }
+            (true, false) if half(i) > 0 => {
+                let less = space.saturating_sub(half(i));
+                signatures[before].paragraph.space_after = Some(after.min(less));
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The spaces at the edges of Word table cells, in `signatures`, as
@@ -1766,6 +1912,9 @@ impl Styles {
                 main.paragraph.borders = Some(ParagraphBorders::default());
                 main.paragraph.shading = Some(None);
                 main.paragraph.indent_end = None;
+                if let Some(LineHeight::Multiple(_)) = main.paragraph.line {
+                    main.paragraph.line = defaults.paragraph.line;
+                }
             }
             let first = groups.len();
             for &i in &uses {

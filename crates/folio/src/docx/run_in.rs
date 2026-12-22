@@ -23,7 +23,7 @@ use folio_core::text::{
     Collected, CollectedParagraph, SegmentStyle, TextAnchor, TextBlock, TextBox, TextFlow,
     TextObject, TextSource,
 };
-use folio_ooxml::docx::{Align, Block, Inline, Paragraph, ParagraphFormat};
+use folio_ooxml::docx::{Align, Block, Inline, LineHeight, Paragraph, ParagraphFormat};
 use folio_ooxml::report::DirectReason;
 use folio_text::Segment;
 
@@ -541,7 +541,7 @@ pub(super) fn join(
         same!(keep_lines, false);
         same!(align, Align::Start);
         same!(hyphenate, true);
-        same!(line_at_least, 0);
+        same!(line, LineHeight::AtLeast(0));
         if let Some(line) = value(next, next_own, |f| f.line_exact) {
             format.line_exact = Some(line);
         }
