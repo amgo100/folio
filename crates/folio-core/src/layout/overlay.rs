@@ -12,11 +12,13 @@
 //! content reaches ([`Overlay`]) and sets each paragraph on the grid
 //! ([`OnGrid`]) as it makes its leaf.
 
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::EcoVec;
 use folio_component::Abs;
 
+use super::flow::{Fx, Leaf, leaf_height};
 use super::master::{BaselineGrid, BlockBox, GridAlign, GridSnap};
 use super::paragraph::{ParagraphLayout, SegmentMetrics};
 
@@ -36,6 +38,9 @@ pub(super) struct OnGrid {
     strut: Strut,
     /// How thick the lines of the grid are drawn, above their place.
     thickness: Abs,
+    /// Whether the regions of a layout container put its lines on the grid,
+    /// so that they only take the room a step has for them here.
+    regions: bool,
 }
 
 /// The font of a paragraph's text: its lines stand at one height by it,
@@ -72,13 +77,28 @@ impl Strut {
     }
 }
 
+/// `height` in whole lines `step` apart, as many as hold it.
+pub(super) fn whole_lines(height: Abs, step: Abs) -> Abs {
+    step * (height.to_pt() / step.to_pt() - FUZZ).ceil().max(0.0)
+}
+
+/// How far `y` is past the last of the lines `step` apart, one of which is
+/// at zero.
+pub(super) fn past_line(y: Abs, step: Abs) -> Abs {
+    let lines = y.to_pt() / step.to_pt();
+    let rest = lines - (lines + FUZZ).floor();
+    Abs::pt(rest.max(0.0) * step.to_pt())
+}
+
 impl OnGrid {
     /// The lines of `layout` on the grid, one after another without
     /// leading: each stands, its descent just above a line of the grid, on
     /// the next one it is clear of the line before it on.
     ///
     /// A step of at least the font size holds a line of its text, though
-    /// the font's own ascent and descent may be taller.
+    /// the font's own ascent and descent may be taller. In a layout
+    /// container, only their ascent changes, by what a step lacks for them:
+    /// its regions put them on the grid.
     pub(super) fn paragraph(&self, layout: &ParagraphLayout) -> Arc<ParagraphLayout> {
         let (grid, strut) = (self.grid, self.strut);
         let below = strut.size * CLEARANCE + self.thickness;
@@ -88,6 +108,16 @@ impl OnGrid {
             Abs::zero()
         };
         let mut layout = layout.clone();
+        if self.regions {
+            let mut above = Abs::zero();
+            for line in layout.lines.make_mut() {
+                above += slack;
+                line.ascent -= slack;
+                line.baseline -= above;
+            }
+            layout.height -= above;
+            return Arc::new(layout);
+        }
         let mut y = Abs::zero();
         for line in layout.lines.make_mut() {
             let foot = strut.descent.max(line.descent) + below;
@@ -109,6 +139,178 @@ impl OnGrid {
         }
         layout.height = y;
         Arc::new(layout)
+    }
+}
+
+/// Where a layout container lies over the lines of a space: the grid its
+/// child flow's lines snap to, as a page's (SPEC §7.3), and how far below
+/// one of the lines it starts.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct SetOver {
+    /// The grid of its baselines, from its top; `None` where its lines
+    /// keep their own spacing.
+    pub grid: Option<BaselineGrid>,
+    step: Abs,
+    top: Abs,
+    /// How far below a line its last part ends: on one with a grid, else
+    /// where its columns end in the flow, so that what follows it stands on
+    /// the lines wherever pages break it.
+    foot: Abs,
+}
+
+impl SetOver {
+    /// It for a container `height` tall in the flow: that, or as much more
+    /// as has one with a grid end on a line.
+    pub(super) fn ending(self, height: Abs) -> Self {
+        match self.grid {
+            Some(_) => self,
+            None => Self {
+                foot: past_line(self.top + height, self.step),
+                ..self
+            },
+        }
+    }
+
+    /// `height`, the end of its last part, or as much more as has it end as
+    /// far below a line as in the flow.
+    pub(super) fn whole(self, height: Abs) -> Abs {
+        whole_lines(self.top + height - self.foot, self.step) + self.foot - self.top
+    }
+
+    /// The most of `room` below its top that ends so.
+    pub(super) fn room(self, room: Abs) -> Abs {
+        let lines = (self.top + room - self.foot).to_pt() / self.step.to_pt() + FUZZ;
+        (self.step * lines.floor().max(0.0) + self.foot - self.top).max(Abs::zero())
+    }
+
+    /// The same for a part that goes on in the next region, which ends on a
+    /// line; `None` where every part does.
+    pub(super) fn broken(self) -> Option<Self> {
+        (self.foot != Abs::zero()).then_some(Self {
+            foot: Abs::zero(),
+            ..self
+        })
+    }
+
+    /// It in a block that moved `by` down as a whole.
+    pub(super) fn lowered(self, by: Abs) -> Self {
+        Self {
+            top: past_line(self.top + by, self.step),
+            foot: past_line(self.foot + by, self.step),
+            ..self
+        }
+    }
+
+    /// How much more room `lines` lines of it take than at their own
+    /// spacing, at most.
+    pub(super) fn spread(self, lines: usize) -> Abs {
+        self.step * lines as f64
+    }
+
+    /// The same where it goes on in another region, which starts on a line.
+    pub(super) fn resumed(self) -> Self {
+        let grid = self.grid.map(|grid| BaselineGrid {
+            offset: Abs::pt(
+                (grid.offset + self.top)
+                    .to_pt()
+                    .rem_euclid(grid.step.to_pt()),
+            ),
+            ..grid
+        });
+        Self {
+            grid,
+            top: Abs::zero(),
+            ..self
+        }
+    }
+}
+
+/// The lines a space has, and what lies over it, of a block whose lines
+/// are not all known as the flow is built: a page or a layout container
+/// breaks its paragraphs again at another width, or it holds a container,
+/// which is as tall as its columns turn out. The space's blank lines
+/// ([`Spare`]) are sized by it as they are read.
+#[derive(Debug, Clone)]
+pub(super) struct Spares {
+    /// The distance between two lines.
+    step: Abs,
+    /// How many lines the space has alone.
+    pub count: usize,
+    /// How tall its content is in the flow.
+    height: Abs,
+    /// The leaves in it whose height may change, with the blocks around
+    /// each, counted back from the first blank line.
+    leaves: Vec<(usize, Leaf, Vec<Arc<BlockBox>>)>,
+    /// The hash of the above, which each blank line repeats.
+    hash: u64,
+}
+
+impl PartialEq for Spares {
+    fn eq(&self, other: &Self) -> bool {
+        let key = |s: &Self| (s.hash, s.step, s.count, s.height);
+        key(self) == key(other) && self.leaves == other.leaves
+    }
+}
+
+impl Eq for Spares {}
+
+impl Hash for Spares {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.hash.hash(state);
+    }
+}
+
+impl Spares {
+    pub(super) fn new(
+        step: Abs,
+        count: usize,
+        height: Abs,
+        leaves: Vec<(usize, Leaf, Vec<Arc<BlockBox>>)>,
+    ) -> Self {
+        let mut hasher = Fx::default();
+        (step, count, height, &leaves).hash(&mut hasher);
+        Self {
+            step,
+            count,
+            height,
+            leaves,
+            hash: hasher.finish(),
+        }
+    }
+
+    /// How tall the content is, where `leaf` gives the height of each leaf
+    /// in the region it is set in.
+    pub(super) fn height(&self, leaf: impl Fn(usize, &Leaf, &[Arc<BlockBox>]) -> Abs) -> Abs {
+        let mut height = self.height;
+        for (back, at, blocks) in &self.leaves {
+            height += leaf(*back, at, blocks) - leaf_height(at);
+        }
+        height.max(Abs::zero())
+    }
+}
+
+/// One of the blank leaves below what lies over a space: the rest of the
+/// content's last line, then as many as the space has lines, of which the
+/// last are the lines left empty and those before them have no height.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Spare {
+    pub of: Arc<Spares>,
+    /// Which it is, from 0.
+    pub index: usize,
+}
+
+impl Spare {
+    /// How tall it is below content `height` tall.
+    pub(super) fn height(&self, height: Abs) -> Abs {
+        let step = self.of.step;
+        let lines = height.to_pt() / step.to_pt();
+        let taken = (lines - FUZZ).ceil().max(0.0);
+        match self.index {
+            0 if (taken - lines).abs() <= FUZZ => Abs::zero(),
+            0 => step * taken - height,
+            index if index > taken as usize => step,
+            _ => Abs::zero(),
+        }
     }
 }
 
@@ -187,7 +389,80 @@ impl Overlay {
             },
             strut: Strut::of(segments, size),
             thickness,
+            regions: false,
         })
+    }
+
+    /// The same for a paragraph in a layout container over the lines, whose
+    /// regions put its lines on them ([`Self::set`]).
+    pub(super) fn in_regions(
+        &self,
+        snap: GridSnap,
+        segments: &[SegmentMetrics],
+        size: Abs,
+    ) -> Option<OnGrid> {
+        let on = self.paragraph(snap, Abs::zero(), segments, size)?;
+        Some(OnGrid {
+            regions: true,
+            ..on
+        })
+    }
+
+    /// The lines as they lie behind a cell of a table whose rows are whole
+    /// lines, which starts `top` below the top of the content, or on a line
+    /// for `None`.
+    pub(super) fn cell(&self, top: Option<Abs>) -> Self {
+        let top = top.unwrap_or(self.grid.offset);
+        let step = self.grid.step;
+        let offset = (self.grid.offset - top).to_pt().rem_euclid(step.to_pt());
+        Self {
+            block: self.block.clone(),
+            grid: BaselineGrid {
+                step,
+                offset: Abs::pt(offset),
+            },
+            ends: EcoVec::new(),
+            tops: EcoVec::new(),
+            drawn: Abs::zero(),
+            height: Abs::zero(),
+        }
+    }
+
+    /// How far apart the lines are.
+    pub(super) fn step(&self) -> Abs {
+        self.grid.step
+    }
+
+    /// The height of a row at least `height` tall whose cells lie over the
+    /// lines as this one does ([`Self::cell`]), which ends on a line.
+    pub(super) fn rows(&self, height: Abs) -> Abs {
+        self.grid.snap(height)
+    }
+
+    /// How a layout container that starts `top` below the top of the
+    /// content lies over the lines, its text's first paragraph set in
+    /// `segments` of `size`.
+    pub(super) fn set(
+        &self,
+        snap: GridSnap,
+        top: Abs,
+        segments: &[SegmentMetrics],
+        size: Abs,
+    ) -> SetOver {
+        let on = self.paragraph(snap, top, segments, size);
+        SetOver {
+            grid: on.map(|on| {
+                let descent = on.strut.descent + on.strut.size * CLEARANCE + on.thickness;
+                let offset = (on.grid.offset - descent).to_pt();
+                BaselineGrid {
+                    offset: Abs::pt(offset.rem_euclid(on.grid.step.to_pt())),
+                    ..on.grid
+                }
+            }),
+            step: self.grid.step,
+            top: past_line(top - self.grid.offset, self.grid.step),
+            foot: Abs::zero(),
+        }
     }
 
     /// What `grid-snap-align` puts above `block`, which snaps as a whole and
@@ -274,6 +549,16 @@ pub(super) struct Over {
 }
 
 impl Over {
+    /// The place of a leaf that starts `top` below a line, with nothing
+    /// above it from there on that draws the lines.
+    pub(super) fn below_line(top: Abs) -> Self {
+        Self {
+            from: top,
+            top,
+            within: None,
+        }
+    }
+
     /// The place of the leaf moved `by` down, with the leaf before it
     /// unless it is the `first` that moves.
     pub(super) fn shift(&mut self, by: Abs, first: bool) {
@@ -298,6 +583,11 @@ impl Over {
         lines
             .take(super::MAX_RULE_LINES)
             .map(move |line| step * line as f64 - self.top)
+    }
+
+    /// Where the leaf starts, below the top of the content.
+    pub(super) fn top(self) -> Abs {
+        self.top
     }
 
     /// How far below the leaf's top the content starts of the block around

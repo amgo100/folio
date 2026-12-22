@@ -100,14 +100,7 @@ fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
 fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> BoxLook {
     let inset = boxed.inset();
     BoxLook {
-        fill: boxed
-            .background
-            .as_ref()
-            .map(crate::office_shapes::rgba)
-            .map(|c| folio_ooxml::shapes::Rgba {
-                rgb: c.rgb,
-                alpha: c.alpha,
-            }),
+        fill: boxed.background.as_ref().map(crate::office_shapes::rgba),
         line: line.map(crate::office_shapes::stroke_line),
         radii: boxed
             .radii(size, true, true)
@@ -344,7 +337,8 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
 }
 
 /// What Folio draws of a rounded block's own box in a slice of it,
-/// `slice` its fragment: the box's background and borders, rounded, the
+/// `slice` its fragment and `size` the box to draw, taller where Word keeps
+/// a broken answer space as one: the box's background and borders, rounded, the
 /// top only where the block `starts` in the slice and the bottom only
 /// where it `ends`, then its template header's where the slice holds the
 /// header, each with where it stands in the slice. Word draws these
@@ -353,11 +347,11 @@ pub(super) fn decorations(
     cx: &Cx<'_>,
     block: &TextBlock,
     slice: &Fragment,
+    size: Size,
     starts: bool,
     ends: bool,
 ) -> Vec<(Point, folio_component::Shape)> {
     let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
-    let size = slice.size;
     let radii = boxed.radii(size, starts, ends);
     let mut out: Vec<(Point, folio_component::Shape)> =
         folio_core::layout::rounded_shapes(&boxed, size, radii, starts, ends)

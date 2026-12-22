@@ -14,7 +14,7 @@ const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
 
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
@@ -911,7 +911,10 @@ fn a_table_in_an_answer_keeps_its_rows_together() {
     let text = "#figure(class: \"answer\")[#grid[\n| a | b |\n| c | d |\n| e | f |\n]]\n\nAfter.\n";
     let rows = |align: &str| {
         let (paper, key) = paper_and_key(
-            &format!("figure.answer {{ rule-lines: 8; }}\ngrid {{ grid-snap-align: {align}; }}\n"),
+            &format!(
+                "figure.answer {{ rule-lines: 8; }}\n\
+                 grid {{ grid-snap: block; grid-snap-align: {align}; }}\n"
+            ),
             text,
         );
         assert_same_end(&paper, &key);
@@ -1079,6 +1082,319 @@ fn a_breakable_space_in_an_answer_keeps_its_height() {
         );
         assert_same_rules(&paper, &key);
     }
+}
+
+#[test]
+fn a_widened_block_in_an_answer_keeps_the_width_of_its_lines() {
+    // The space's rules do not reach into the margin column, so a block in
+    // the answer that asks to does not either: its lines are those the
+    // paper counted (#1679).
+    let style = "page { margin-column: outer, width 30mm, gap 5mm; }\n.wide { extend: outer; }\n\
+                 figure.answer { rule-lines: 8; rule-spacing: 8mm; }\n";
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"wide\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+    assert!(
+        diagnostics(&world(&format!("{ANSWER}{style}{KEY}"), &text))
+            .iter()
+            .all(|d| !d.message.contains("extend")),
+    );
+}
+
+#[test]
+fn a_breakable_space_in_an_answer_breaks_over_its_lines() {
+    // The inner space is taller than a page: its empty part is lines of
+    // the outer answer, a page break between any two (#1679).
+    let text = "Question.\n\n#figure(class: \"answer\")[First.\n\n#figure(class: \"space\")[Inner.]\n\nLast.]\n\nAfter.\n";
+    let world = world(
+        &format!(
+            "{ANSWER}{KEY}figure.answer {{ rule-lines: 2; rule-spacing: 8mm; rule-breakable: true; }}\n\
+             figure.space {{ space-height: 250mm; space-breakable: true; display: overlay; }}\n"
+        ),
+        text,
+    );
+    let set = pages(&world);
+    let rules: Vec<usize> = set.pages.iter().map(|p| page_shapes(p).len()).collect();
+    assert_eq!(set.pages.len(), 2, "{rules:?}");
+    // The answer's lines run on past the foot of the first page, 8mm apart,
+    // as many as the inner space and the text around it take.
+    let total: usize = rules.iter().sum();
+    let expected = (250.0_f64 / 8.0).ceil() as usize + 2;
+    assert!(total + 1 >= expected && total <= expected + 1, "{rules:?}");
+    assert!(rules[0] > 15 && rules[1] > 5, "{rules:?}");
+}
+
+#[test]
+fn a_table_in_an_answer_sets_its_cells_on_the_lines() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[First.\n\n#grid[\n| Mass | {} |\n| Speed | Slow |\n]\n\nLast.]\n\nAfter.\n",
+        prose(12)
+    );
+    let (paper, key) = paper_and_key(
+        "figure.answer { rule-lines: 8; rule-spacing: 8mm; }\ncell { padding: 1mm; }\n\
+         grid { grid-snap: rows; border-top: none; border-bottom: none; }\n",
+        &text,
+    );
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+    // Every line of the answer, with `grid-snap: rows` in the cells too,
+    // stands just above a rule.
+    let rules: Vec<Abs> = page_shapes(&key.pages[0])
+        .iter()
+        .filter(|(_, w)| *w > Abs::mm(100.0))
+        .map(|(p, _)| p.y)
+        .collect();
+    let lines = page_baselines(&key.pages[0]);
+    let answer = &lines[1..lines.len() - 1];
+    assert!(answer.len() >= 5, "{lines:?}");
+    let gap = rules[0] - answer[0];
+    for line in answer {
+        assert!(
+            rules.iter().any(|r| close(*r - *line, gap)),
+            "{line:?} {rules:?} {lines:?}"
+        );
+    }
+}
+
+/// The baselines of the answer on the key's first page, and the paper's
+/// rules there, of a document with a table in its answer.
+fn table_lines(style: &str, words: usize) -> (Vec<Abs>, Vec<Abs>) {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[First.\n\n#grid[\n| Mass | {} |\n| Speed | Slow |\n]\n\nLast.]\n\nAfter.\n",
+        prose(words)
+    );
+    let (paper, key) = paper_and_key(
+        &format!(
+            "figure.answer {{ rule-lines: 8; rule-spacing: 8mm; }}\ncell {{ padding: 1mm; }}\n{style}"
+        ),
+        &text,
+    );
+    let rules = page_shapes(&paper.pages[0])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    let lines = page_baselines(&key.pages[0]);
+    (lines[1..lines.len() - 1].to_vec(), rules)
+}
+
+#[test]
+fn a_table_in_an_answer_stays_on_the_lines_however_it_aligns() {
+    // The grid keeps its rules above and below; whatever `grid-snap-align`
+    // asks, its cells' lines stand on the answer's (#1679).
+    for align in ["below", "centre", "above"] {
+        let (answer, rules) = table_lines(
+            &format!("grid {{ grid-snap: rows; grid-snap-align: {align}; }}\n"),
+            12,
+        );
+        let gap = rules[0] - answer[0];
+        for line in &answer {
+            assert!(
+                rules.iter().any(|r| close(*r - *line, gap)),
+                "{align} {line:?} {rules:?} {answer:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_table_keeps_its_own_spacing_in_an_answer_as_on_a_pages_grid() {
+    // Unless its rows are whole lines, a table snaps as a block, as on a
+    // page's grid: the lines of its cells keep their own leading, and what
+    // follows it is on the answer's lines again.
+    for snap in ["auto", "block", "lines", "none"] {
+        let (answer, rules) = table_lines(&format!("grid {{ grid-snap: {snap}; }}\n"), 30);
+        let gap = rules[0] - answer[0];
+        let on = |line: &Abs| rules.iter().any(|r| close(*r - *line, gap));
+        assert!(!answer.iter().all(on), "{snap} {answer:?} {rules:?}");
+        assert!(answer.last().is_some_and(on), "{snap} {answer:?} {rules:?}");
+    }
+}
+
+#[test]
+fn a_ruled_space_in_a_cell_of_an_answer_draws_its_own_lines() {
+    let text = "Question.\n\n#figure(class: \"answer\")[First.\n\n#grid[\n| Mass | #figure(class: \"inner\")[Heavy.] |\n]\n\nLast.]\n\nAfter.\n";
+    let style = "figure.answer { rule-lines: 8; rule-spacing: 8mm; }\n\
+                 figure.inner { rule-lines: 3; rule-spacing: 6mm; display: overlay; }\n\
+                 grid { border-top: none; border-bottom: none; }\n";
+    for snap in ["auto", "rows"] {
+        let (paper, key) = paper_and_key(&format!("{style}grid {{ grid-snap: {snap}; }}\n"), text);
+        let (paper, key) = (page_shapes(&paper.pages[0]), page_shapes(&key.pages[0]));
+        // The paper's rules and the inner space's, narrower, in its cell.
+        let narrow = key.iter().filter(|(_, w)| *w < Abs::mm(100.0)).count();
+        assert!(narrow >= 3, "{paper:?} {key:?}");
+        assert!(key.len() >= paper.len() + 3, "{paper:?} {key:?}");
+    }
+}
+
+#[test]
+fn a_sized_block_that_asks_to_extend_keeps_its_width_in_an_answer() {
+    // Inside an answer `extend` widens nothing, and the block still takes
+    // the width it asks for (#1679).
+    let style = "page { margin-column: outer, width 30mm, gap 5mm; }\n\
+                 .wide { extend: outer; width: 50%; }\n\
+                 figure.answer { rule-lines: 12; rule-spacing: 8mm; }\n";
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"wide\")[{}]]\n\nAfter.\n",
+        prose(20)
+    );
+    let narrow = pages(&world(&format!("{ANSWER}{style}{KEY}"), &text));
+    let full = pages(&world(
+        &format!("{ANSWER}{style}.wide {{ width: auto; }}\n{KEY}"),
+        &text,
+    ));
+    // Half as wide, it takes more of the lines.
+    let count = |p: &Pages| page_baselines(&p.pages[0]).len();
+    assert!(
+        count(&narrow) > count(&full) + 1,
+        "{} {}",
+        count(&narrow),
+        count(&full)
+    );
+}
+
+#[test]
+fn an_answer_in_a_column_set_counts_its_lines_at_the_columns_width() {
+    // At the body's width the key's content takes two lines, in a column
+    // four: the empty lines below it are counted at the column's (#1679).
+    let text = format!(
+        "#section(class: \"two\")[Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.]\n",
+        prose(18)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 6; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| pages(&world(&format!("{ANSWER}{style}{variant}"), &text));
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_column_set_in_an_answer_stands_on_its_lines() {
+    // The set is as tall as its columns, not as its content in one: the key
+    // has the paper's lines, and the columns' lines stand on them (#1679).
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 10; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| pages(&world(&format!("{ANSWER}{style}{variant}"), &text));
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+    let rules: Vec<Abs> = page_shapes(&paper.pages[0])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    let lines = page_baselines(&key.pages[0]);
+    let answer = &lines[1..lines.len() - 1];
+    assert!(answer.len() >= 3, "{lines:?}");
+    let gap = rules[0] - answer[0];
+    for line in answer {
+        assert!(
+            rules.iter().any(|r| close(*r - *line, gap)),
+            "{line:?} {rules:?} {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_column_set_taller_than_an_answer_grows_it_by_whole_lines() {
+    // Its columns take more lines than the space has: the key grows by
+    // the lines they take past them, and the set draws its rules.
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(160)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 3; rule-spacing: 8mm; }\n";
+    let key = pages(&world(&format!("{ANSWER}{style}{KEY}"), &text));
+    let rules: Vec<Abs> = page_shapes(&key.pages[0])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    assert!(rules.len() > 3, "{rules:?}");
+    for pair in rules.windows(2) {
+        assert!(close(pair[1] - pair[0], Abs::mm(8.0)), "{rules:?}");
+    }
+    // The text after the answer stands below its last rule.
+    let after = *page_baselines(&key.pages[0]).last().unwrap();
+    assert!(after > *rules.last().unwrap(), "{after:?} {rules:?}");
+    let lines = page_baselines(&key.pages[0]);
+    let gap = rules[0] - lines[1];
+    for line in &lines[1..lines.len() - 1] {
+        assert!(
+            rules.iter().any(|r| close(*r - *line, gap)),
+            "{line:?} {rules:?}"
+        );
+    }
+}
+
+#[test]
+fn an_answer_across_a_column_sets_columns_counts_its_lines_at_their_width() {
+    let text = format!(
+        "#section(class: \"two\")[Question.\n\n#section(class: \"wide\")[#figure(class: \"answer\")[{}]]\n\nAfter.]\n",
+        prose(30)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n.wide { column-span: all; }\n\
+                 figure.answer { rule-lines: 6; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| pages(&world(&format!("{ANSWER}{style}{variant}"), &text));
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_column_set_with_a_footnote_in_an_answer_keeps_the_papers_lines() {
+    // The note goes to the foot of the page, and takes none of the lines.
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}#footnote[A note.] {}]]\n\nAfter.\n",
+        prose(20),
+        prose(20)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 10; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| pages(&world(&format!("{ANSWER}{style}{variant}"), &text));
+    let (paper, key) = (of(PAPER), of(KEY));
+    let count = |p: &Pages| {
+        page_shapes(&p.pages[0])
+            .iter()
+            .filter(|(_, w)| *w > Abs::mm(100.0))
+            .count()
+    };
+    assert_eq!(count(&paper), count(&key));
+}
+
+#[test]
+fn a_spanning_block_inside_a_section_of_a_set_counts_an_answer_at_the_sets_width() {
+    let text = format!(
+        "#section(class: \"two\")[#section[Question.\n\n#section(class: \"wide\")[#figure(class: \"answer\")[{}]]]\n\nAfter.]\n",
+        prose(30)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n.wide { column-span: all; }\n\
+                 figure.answer { rule-lines: 6; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| pages(&world(&format!("{ANSWER}{style}{variant}"), &text));
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_column_set_that_snaps_as_a_block_counts_as_tall_as_its_columns() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; grid-snap: block; }\n\
+                 figure.answer { rule-lines: 10; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| pages(&world(&format!("{ANSWER}{style}{variant}"), &text));
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
 }
 
 #[test]
@@ -1410,4 +1726,493 @@ fn the_rules_around_answers_stand_where_the_first_leaf_that_knows_says() {
         taken(7.0, middle, next_middle),
     );
     assert!((outer - middle).abs() < 1e-6, "{outer} {middle}");
+}
+
+/// Asserts that the key's rules are the paper's and its text ends where
+/// the paper's does, each line of the answer just above a rule.
+fn assert_on_rules(paper: &Pages, key: &Pages) {
+    assert_same_rules(paper, key);
+    assert_same_end(paper, key);
+    let rules = page_shapes(&key.pages[0]);
+    let before = page_baselines(&paper.pages[0]);
+    let answer = page_baselines(&key.pages[0]);
+    let answer: Vec<Abs> = answer
+        .into_iter()
+        .filter(|line| !before.iter().any(|b| close(*b, *line)))
+        .collect();
+    assert!(answer.len() > 1, "{answer:?}");
+    for line in answer {
+        let below = rules
+            .iter()
+            .map(|(rule, _)| (rule.y - line).to_pt())
+            .filter(|gap| *gap > 0.0)
+            .fold(f64::INFINITY, f64::min);
+        assert!(below < 6.0, "{line:?} {rules:?}");
+    }
+}
+
+#[test]
+fn an_answer_in_a_column_has_the_papers_lines() {
+    let text = format!(
+        "#section(class: \"two\")[\n= Questions\n\nFind it.\n\n\
+         #figure(class: \"answer\")[{}]\n\nAfter.\n]\n",
+        prose(22)
+    );
+    let style = ".two { columns: 2; column-fill: auto; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 9; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_eq!(page_shapes(&paper.pages[0]).len(), 9);
+    assert_on_rules(&paper, &key);
+}
+
+#[test]
+fn a_widened_block_in_an_answer_leaves_the_papers_lines() {
+    let text = format!(
+        "Find it.\n\n#figure(class: \"answer\")[Short.\n\n\
+         #figure(class: \"wide\")[{}]]\n\nAfter.\n",
+        prose(30)
+    );
+    let style = "page { margin-outer: 50mm; margin-column: outer, width 35mm, gap 5mm; }\n\
+                 figure.wide { extend: outer; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 9; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_on_rules(&paper, &key);
+}
+
+#[test]
+fn a_column_set_in_an_answer_stands_on_the_papers_lines() {
+    let text = format!(
+        "Find it.\n\n#figure(class: \"answer\")[Short.\n\n\
+         #section(class: \"two\")[{}]\n\nThe end.]\n\nAfter.\n",
+        prose(40)
+    );
+    let style = ".two { columns: 2; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 12; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_on_rules(&paper, &key);
+}
+
+#[test]
+fn a_table_with_whole_rows_stands_on_the_papers_lines() {
+    let text = format!(
+        "Find it.\n\n#figure(class: \"answer\")[Short.\n\n\
+         #grid(column-tracks: (1fr, 1fr))[\n| a | {} |\n| c | d |\n]\n\nThe end.]\n\nAfter.\n",
+        prose(12)
+    );
+    let style = "grid { grid-snap: rows; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 8; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_end(&paper, &key);
+    let rules: Vec<Abs> = page_shapes(&paper.pages[0])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    let around = page_baselines(&paper.pages[0]);
+    let lines = page_baselines(&key.pages[0]);
+    let answer = lines
+        .iter()
+        .filter(|l| !around.iter().any(|a| close(*a, **l)));
+    // The two lines of the first row at least, the second's and the text.
+    let mut count = 0;
+    for line in answer {
+        count += 1;
+        let on = rules
+            .iter()
+            .any(|r| (0.0..6.0).contains(&(*r - *line).to_pt()));
+        assert!(on, "{line:?} {rules:?}");
+    }
+    assert!(count >= 5, "{lines:?}");
+}
+
+/// Asserts that each page of the key has the paper's rules and text just
+/// above rules in its answer, where the answer's text is all between the
+/// first rule and the last.
+fn assert_pages_on_rules(paper: &Pages, key: &Pages) {
+    assert_same_rules(paper, key);
+    for (page, whole) in key.pages.iter().zip(&paper.pages) {
+        let rules: Vec<f64> = page_shapes(page).iter().map(|(p, _)| p.y.to_pt()).collect();
+        let around = page_baselines(whole);
+        for line in page_baselines(page) {
+            if around.iter().any(|a| close(*a, line)) {
+                continue;
+            }
+            let on = rules
+                .iter()
+                .any(|r| (0.0..6.5).contains(&(r - line.to_pt())));
+            assert!(on, "{line:?} {rules:?}");
+        }
+    }
+}
+
+#[test]
+fn a_column_set_broken_across_pages_stands_on_the_papers_lines() {
+    for (style, words) in [("", 200), ("padding: 3mm 0pt 0pt 0pt;", 200), ("", 100)] {
+        let text = format!(
+            "{}\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]\n\n\
+             The end.]\n\nAfter.\n",
+            prose(150),
+            prose(words)
+        );
+        let style = format!(
+            ".two {{ columns: 2; {style} }}\n\
+             figure.answer {{ rule-spacing: 7mm; rule-lines: 26; rule-breakable: true; }}\n"
+        );
+        let (paper, key) = paper_and_key(&style, &text);
+        assert_eq!(paper.pages.len(), 2);
+        assert_pages_on_rules(&paper, &key);
+        let end = |p: &Pages| page_baselines(&p.pages[1]).last().copied().unwrap();
+        assert!(close(end(&paper), end(&key)), "{style} {words}");
+        // The set goes on over the page.
+        let lines = page_baselines(&key.pages[1]).len();
+        assert!(lines > 4, "{lines}");
+    }
+}
+
+#[test]
+fn rows_with_borders_on_a_page_with_a_grid_are_whole_lines() {
+    let text = "#figure(class: \"answer\")[Short.\n\n\
+                #grid(column-tracks: (1fr, 1fr))[\n| a | b |\n| c | d |\n| e | f |\n]\n\n\
+                The end.]\n\nAfter.\n";
+    let style = "page { baseline-grid: 12pt; }\n\
+                 grid { grid-snap: rows; }\ncell { border: 0.5pt solid #000000; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 8; }\n";
+    let (paper, key) = paper_and_key(style, text);
+    assert_same_end(&paper, &key);
+    let lines = page_baselines(&key.pages[0]);
+    // The text before, three rows and the text after, a line each.
+    let mut answer = lines[..lines.len() - 1].to_vec();
+    answer.dedup_by(|a, b| close(*a, *b));
+    assert_eq!(answer.len(), 5, "{lines:?}");
+    for pair in answer.windows(2) {
+        assert!(close(pair[1] - pair[0], Abs::mm(7.0)), "{lines:?}");
+    }
+}
+
+#[test]
+fn a_column_set_of_an_answer_in_a_cell_stands_on_its_lines() {
+    let text = format!(
+        "#grid(column-tracks: (1fr,))[\n#cell[#figure(class: \"answer\")[\
+         #section(class: \"two\")[{}]]]\n]\n\nAfter.\n",
+        prose(40)
+    );
+    let style = ".two { columns: 2; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 12; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_pages_on_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+/// Where the last line on the last page stands.
+fn end_of(pages: &Pages) -> (usize, Abs) {
+    let last = pages.pages.last().unwrap();
+    let line = page_baselines(last).last().copied().unwrap();
+    (pages.pages.len(), line)
+}
+
+/// Asserts that the key ends on the page and line the paper ends on.
+fn assert_ends_alike(paper: &Pages, key: &Pages) {
+    let (paper, key) = (end_of(paper), end_of(key));
+    assert_eq!(paper.0, key.0);
+    assert!(close(paper.1, key.1), "{paper:?} {key:?}");
+}
+
+#[test]
+fn a_column_set_filled_in_order_across_pages_leaves_the_papers_lines() {
+    let text = format!(
+        "{}\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(150),
+        prose(200)
+    );
+    let style = ".two { columns: 2; column-fill: auto; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 36; rule-breakable: true; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    // It fills the second page: the lines left empty are on the third.
+    assert_eq!(paper.pages.len(), 3);
+    assert_pages_on_rules(&paper, &key);
+    assert_ends_alike(&paper, &key);
+}
+
+#[test]
+fn text_in_a_column_set_takes_one_line_of_rules_as_far_apart_as_it_is_high() {
+    let style = |columns: &str| {
+        format!(
+            ".two {{ {columns} }}\n\
+             figure.answer {{ font-size: 11pt; rule-spacing: 11pt; rule-lines: 30; }}\n"
+        )
+    };
+    let text = format!(
+        "Find it.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(80)
+    );
+    let (paper, key) = paper_and_key(&style("columns: 2;"), &text);
+    assert_same_end(&paper, &key);
+    let mut lines = page_baselines(&key.pages[0]);
+    lines.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
+    lines.dedup_by(|a, b| close(*a, *b));
+    let answer = &lines[1..lines.len() - 1];
+    assert!(answer.len() > 3, "{lines:?}");
+    for pair in answer.windows(2) {
+        assert!(close(pair[1] - pair[0], Abs::pt(11.0)), "{lines:?}");
+    }
+    // The first stands on the first rule, as without columns.
+    let (_, plain) = paper_and_key(&style(""), &text);
+    let first = page_baselines(&plain.pages[0])[1];
+    assert!(close(answer[0], first), "{first:?} {lines:?}");
+}
+
+#[test]
+fn an_answer_in_an_answer_in_a_column_has_its_papers_lines() {
+    let text = format!(
+        "#section(class: \"two\")[\nFind it.\n\n\
+         #figure(class: \"answer\")[Short.\n\n#figure(class: \"inner\")[{}]\n\nThe end.]\n\n\
+         After.\n]\n",
+        prose(25)
+    );
+    let style = ".two { columns: 2; column-fill: auto; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 12; }\n\
+                 figure.inner { rule-spacing: 7mm; rule-lines: 6; display: overlay; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn rows_broken_across_pages_end_on_the_papers_lines() {
+    let text = format!(
+        "{}\n\n#figure(class: \"answer\")[#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[{}\n\n#figure(class: \"loose\")[{}]]\n#cell[b]\n#cell[c]\n#cell[d]\n]\n\n\
+         The end.]\n\nAfter.\n",
+        prose(150),
+        prose(70),
+        prose(20)
+    );
+    let style = "grid { grid-snap: rows; row-breakable: true; }\n\
+                 figure.loose { padding: 0pt 0pt 2mm 0pt; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 28; rule-breakable: true; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_eq!(key.pages.len(), 2);
+    assert_ends_alike(&paper, &key);
+    // The row after the broken one and the text after the table.
+    let rules: Vec<Abs> = page_shapes(&paper.pages[1])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    let lines = page_baselines(&key.pages[1]);
+    for line in &lines[lines.len() - 4..lines.len() - 1] {
+        let on = rules
+            .iter()
+            .any(|r| (0.0..6.0).contains(&(*r - *line).to_pt()));
+        assert!(on, "{line:?} {rules:?}");
+    }
+}
+
+#[test]
+fn header_rows_set_again_stand_on_the_papers_lines() {
+    let rows: String = (0..20).map(|i| format!("| {i} | x |\n")).collect();
+    let text = format!(
+        "{}\n\n#figure(class: \"answer\")[#grid(column-tracks: (1fr, 1fr))[\n\
+         | a | b |\n|---|---|\n{rows}]]\n\nAfter.\n",
+        prose(150)
+    );
+    let style = "grid { grid-snap: rows; padding: 3mm 0pt 0pt 0pt; header-rule: none; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 24; rule-breakable: true; }\n";
+    let (_, key) = paper_and_key(style, &text);
+    assert_eq!(key.pages.len(), 2);
+    let step = Abs::mm(7.0);
+    let mut lines = page_baselines(&key.pages[1]);
+    lines.dedup_by(|a, b| close(*a, *b));
+    assert!(lines.len() > 4, "{lines:?}");
+    // The page's rules start a line below its top: one under the header.
+    let mut rules: Vec<Abs> = wide_rules(&key.pages[1]);
+    rules.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
+    for line in &lines[..lines.len() - 1] {
+        let on = rules
+            .iter()
+            .any(|r| (0.0..6.0).contains(&(*r - *line).to_pt()));
+        assert!(on, "{line:?} {rules:?}");
+    }
+    for pair in lines[..lines.len() - 1].windows(2) {
+        assert!(close(pair[1] - pair[0], step), "{lines:?}");
+    }
+}
+
+/// The rules of the answer on a page: those as wide as its widest.
+fn wide_rules(page: &Page) -> Vec<Abs> {
+    let shapes = page_shapes(page);
+    let widest = shapes.iter().map(|(_, w)| w.to_pt()).fold(0.0, f64::max);
+    let wide = shapes.iter().filter(|(_, w)| w.to_pt() > widest - 0.1);
+    wide.map(|(p, _)| p.y).collect()
+}
+
+#[test]
+fn a_long_column_set_in_a_cell_leaves_its_row_as_tall_as_the_papers() {
+    let text = format!(
+        "#grid(column-tracks: (1fr,))[\n#cell[#figure(class: \"answer\")[\
+         #section(class: \"two\")[{}]]]\n]\n\nAfter.\n",
+        prose(95)
+    );
+    let style = ".two { columns: 2; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 12; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_sized_block_in_an_answer_in_a_column_leaves_the_papers_lines() {
+    let text = format!(
+        "#section(class: \"two\")[Find it.\n\n#figure(class: \"answer\")[\
+         #section(class: \"narrow\")[{}]]\n\nAfter.\n\n{}]\n",
+        prose(8),
+        prose(60)
+    );
+    let style = ".two { columns: 2; column-fill: auto; }\n.narrow { width: 40mm; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 9; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_rules(&paper, &key);
+    assert_ends_alike(&paper, &key);
+}
+
+#[test]
+fn a_column_set_broken_between_columns_leaves_the_papers_lines() {
+    // The inner set breaks from the first outer column to the second,
+    // where the answer's empty lines are.
+    let text = format!(
+        "#section(class: \"two\")[{}\n\n#figure(class: \"answer\")[\
+         #section(class: \"in\")[{}]]\n\nAfter.]\n",
+        prose(60),
+        prose(60)
+    );
+    let style = ".two { columns: 2; column-fill: auto; }\n.in { columns: 2; column-fill: auto; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 34; rule-breakable: true; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_rules(&paper, &key);
+    assert_ends_alike(&paper, &key);
+}
+
+#[test]
+fn a_column_set_that_snaps_as_a_block_is_placed_in_its_lines() {
+    let first = |align: &str, snap: &str| {
+        let text = format!(
+            "#figure(class: \"answer\")[#section(class: \"two\")[{}]\n\nLast.]\n\nAfter.\n",
+            prose(40)
+        );
+        let style = format!(
+            ".two {{ columns: 2; grid-snap: {snap}; grid-snap-align: {align}; }}\n\
+             figure.answer {{ rule-spacing: 9mm; rule-lines: 12; }}\n"
+        );
+        let (paper, key) = paper_and_key(&style, &text);
+        assert_same_rules(&paper, &key);
+        assert_same_end(&paper, &key);
+        page_baselines(&key.pages[0])[0]
+    };
+    let [below, centre, above] = ["below", "centre", "above"].map(|align| first(align, "block"));
+    assert!(above > below + Abs::pt(1.0), "{below:?} {above:?}");
+    assert!(
+        close(centre - below, above - centre),
+        "{below:?} {centre:?} {above:?}"
+    );
+}
+
+#[test]
+fn a_column_set_with_its_own_spacing_keeps_it_over_close_rules() {
+    let gap = |snap: &str| {
+        let text = format!(
+            "#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+            prose(60)
+        );
+        let style = format!(
+            ".two {{ columns: 2; grid-snap: {snap}; }}\n\
+             figure.answer {{ font-size: 11pt; leading: 1.3em; rule-spacing: 11pt; rule-lines: 20; }}\n"
+        );
+        let (_, key) = paper_and_key(&style, &text);
+        let lines = page_baselines(&key.pages[0]);
+        lines[1] - lines[0]
+    };
+    let alone = {
+        let text = format!("#section(class: \"two\")[{}]\n", prose(60));
+        let set = pages(&world(
+            ".two { columns: 2; font-size: 11pt; leading: 1.3em; }\n",
+            &text,
+        ));
+        let lines = page_baselines(&set.pages[0]);
+        lines[1] - lines[0]
+    };
+    assert!(close(gap("none"), alone), "{:?} {alone:?}", gap("none"));
+    assert!(close(gap("auto"), Abs::pt(11.0)), "{:?}", gap("auto"));
+}
+
+#[test]
+fn rows_over_graph_paper_with_padding_stand_on_its_squares() {
+    let rows: String = (0..5).map(|i| format!("| {i} | x |\n")).collect();
+    let text = format!(
+        "#figure(class: \"answer\")[#grid(column-tracks: (1fr, 1fr))[\n{rows}]\n\nLast.]\n"
+    );
+    let style = "figure.answer { rule-lines: 0; rule-spacing: 0pt; background-grid: 5mm 0.2pt solid #888888; \
+                 min-height: 80mm; padding: 2mm; display: overlay; }\n\
+                 grid { grid-snap: rows; border-top: none; border-bottom: none; }\n";
+    let set = pages(&world(style, &text));
+    let mut lines = page_baselines(&set.pages[0]);
+    lines.dedup_by(|a, b| close(*a, *b));
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    let step = Abs::mm(5.0).to_pt();
+    for pair in lines.windows(2) {
+        let steps = (pair[1] - pair[0]).to_pt() / step;
+        assert!(
+            (steps - steps.round()).abs() < 1e-3 && steps > 0.5,
+            "{lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_page_that_starts_between_two_lines_of_an_answer_has_the_papers_rules() {
+    // A table keeps its own spacing, so a page may start with a row that
+    // starts between two of the answer's lines.
+    let rows: String = (0..16).map(|i| format!("| {i} | x |\n")).collect();
+    for (header, words) in [
+        ("", 100),
+        ("| a | b |\n|---|---|\n", 100),
+        ("", 112),
+        ("", 124),
+    ] {
+        let text = format!(
+            "{}\n\n#figure(class: \"answer\")[#grid(column-tracks: (1fr, 1fr))[\n{header}{rows}]\n\n\
+             Last.]\n\nAfter.\n",
+            prose(words)
+        );
+        let style = "grid { border-top: none; border-bottom: none; header-rule: none; }\n\
+                     cell { padding: 1mm; }\n\
+                     figure.answer { rule-spacing: 7mm; rule-lines: 30; rule-breakable: true; }\n";
+        let (paper, key) = paper_and_key(style, &text);
+        assert_eq!((paper.pages.len(), key.pages.len()), (2, 2));
+        let (whole, drawn) = (wide_rules(&paper.pages[1]), wide_rules(&key.pages[1]));
+        for (a, b) in whole.iter().zip(&drawn) {
+            assert!(close(*a, *b), "{words} {whole:?} {drawn:?}");
+        }
+        for pair in drawn.windows(2) {
+            assert!(close(pair[1] - pair[0], Abs::mm(7.0)), "{words} {drawn:?}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_over_graph_paper_stands_on_its_squares_on_the_next_page() {
+    let text = format!(
+        "#figure(class: \"answer\")[{}]\n",
+        vec![prose(40); 14].join("\n\n")
+    );
+    let of = |padding: &str| {
+        let style = format!(
+            "figure.answer {{ background-grid: 5mm 0.2pt solid #888888; min-height: 80mm; \
+             space-breakable: true; padding: {padding}; display: overlay; }}\n"
+        );
+        let set = pages(&world(&style, &text));
+        assert!(set.pages.len() > 1);
+        let first = page_baselines(&set.pages[1])[0];
+        let own = page_baselines(&set.pages[0]);
+        (first, own)
+    };
+    // On the second page the first line stands as with no padding, when
+    // the squares go on from the page's top.
+    let (padded, plain) = (of("2mm").0, of("0mm").0);
+    assert!(close(padded, plain), "{padded:?} {plain:?}");
 }
