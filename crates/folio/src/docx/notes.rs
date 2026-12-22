@@ -55,6 +55,10 @@ pub(super) struct State {
     boxes: Vec<Note>,
     /// The footnotes' blocks, once taken out of the body.
     taken: Vec<Taken>,
+    /// How far below the top of its anchor's paragraph in Folio the
+    /// paragraph of Word that holds an anchor starts, by the note, where a
+    /// paragraph is written line by line ([`super::overlay`]).
+    pub(super) tops: HashMap<ProvenanceId, Abs>,
     /// Whether the walk is in a note's blocks.
     inside: bool,
     /// Whether it is in the blocks of a note's text box.
@@ -276,7 +280,10 @@ fn plan(
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
-        paragraph: index_of(&cx.collected.paragraphs, paragraph).map(|i| (i, anchor.range.start)),
+        paragraph: index_of(&cx.collected.paragraphs, paragraph).map(|i| {
+            let (laid, from) = cx.run_ins.laid(i);
+            (laid, from + anchor.range.start)
+        }),
         // Kept by [`take`] only where no other paragraph shares it.
         anchor: Some(paragraph.location),
         span: note.span,
@@ -667,7 +674,9 @@ pub(super) fn take(
             .zip(note.anchor.and_then(|anchor| paragraphs.get(&anchor)))
             .filter(|(place, paragraph)| place.page == paragraph.page)
             .map_or(Position::Offset(Relative::Line, 0), |(place, paragraph)| {
-                Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
+                let top = cx.notes.tops.get(&note.provenance);
+                let top = paragraph.at.y + top.copied().unwrap_or(Abs::zero());
+                Position::Offset(Relative::Paragraph, emu(place.at.y - top))
             });
         // A note layout sets on another page than its anchor's line,
         // moved on from a full column (SPEC §7.6), goes to a paragraph that
@@ -1267,8 +1276,9 @@ struct Marks<'n> {
 /// set after its paragraph, and so is a mark whose note has no blocks.
 fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Marks<'_>) {
     let mut at = 0;
+    // Nothing stands between a run-in element and its paragraph.
+    let mut after: Vec<Block> = Vec::new();
     while at < blocks.len() {
-        let mut after: Vec<Block> = Vec::new();
         match &mut blocks[at] {
             Block::Paragraph(paragraph) => {
                 for inline in &mut paragraph.content {
@@ -1320,8 +1330,12 @@ fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Ma
                 }
             }
         }
+        if matches!(&blocks[at], Block::Paragraph(p) if p.run_in) && at + 1 < blocks.len() {
+            at += 1;
+            continue;
+        }
         let added = after.len();
-        blocks.splice(at + 1..at + 1, after);
+        blocks.splice(at + 1..at + 1, after.drain(..));
         at += 1 + added;
     }
 }

@@ -145,6 +145,19 @@ fn use_master(cx: &mut Cx<'_>) {
     super::grid::master(cx, master.grid.map(|g| g.step));
 }
 
+/// Whether the body of the master the blocks being written are on is as
+/// wide as that of the document's own, by which layout's build-wide lines
+/// are broken.
+pub(super) fn on_own_width(cx: &Cx<'_>) -> bool {
+    let styled = cx.sections.styled;
+    let width = |name| {
+        let page = &styled.master(name, false, false).page;
+        PageMaster::of(page, &styled.properties).body.size.width
+    };
+    let name = cx.sections.stack.last().map(EcoString::as_str);
+    name.is_none() || (width(name).to_pt() - width(None).to_pt()).abs() < 0.01
+}
+
 /// The width the blocks of the body are measured by on the document's own
 /// master: its body's, or a column's where it sets the body in columns.
 pub(super) fn body_width(styled: &Styled) -> Abs {
@@ -263,6 +276,19 @@ pub(super) struct Entered {
     set: bool,
 }
 
+impl Entered {
+    /// Of a run-in element, whose text starts at the draft `from`: it sets
+    /// its marks when it ends, and its line starts any section
+    /// ([`starts_line`]).
+    pub(super) fn at(from: usize) -> Self {
+        Self {
+            named: false,
+            from,
+            set: false,
+        }
+    }
+}
+
 /// Notes a block that starts: the master it asks for, a page it starts
 /// on, and where its drafts begin.
 pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
@@ -298,6 +324,25 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
         });
     }
     Entered { named, from, set }
+}
+
+/// Notes the section a run-in element starts (`break-before: odd-page` or
+/// `even-page`) at the draft written next, the first of its line.
+pub(super) fn starts_line(cx: &mut Cx<'_>, block: &TextBlock) {
+    let start = match block
+        .style
+        .value(cx.props, cx.props.builtin("break-before"))
+    {
+        Some(Value::Keyword(k)) if k.as_str() == "odd-page" => SectionStart::OddPage,
+        Some(Value::Keyword(k)) if k.as_str() == "even-page" => SectionStart::EvenPage,
+        _ => return,
+    };
+    cx.sections.changes.push(Change {
+        from: cx.drafts.len(),
+        master: cx.sections.stack.last().cloned(),
+        start: Some(start),
+        set: cx.sections.sets.last().map(|(c, _)| *c),
+    });
 }
 
 /// Opens the column set of a block whose `columns` asks for two or more,

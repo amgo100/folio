@@ -1,0 +1,24 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/paper.fsty"]
+
+# D-1338-1: a school's own package of structured mark schemes, built on the
+# exam component. The package uses `exam`, so its lint checks the marking
+# points of a part against the marks the part gives.
+[components]
+exam = {}
+units = {}
+"@school/scheme" = { path = "packages/scheme" }
+
+[variants.paper]
+targets = ["pdf"]
+
+[variants.markscheme]
+targets = ["pdf", "docx", "pptx"]
+
+[numbering-groups.test]
+variants = ["paper", "markscheme"]
+shared-counters = ["question", "part"]

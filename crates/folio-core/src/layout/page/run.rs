@@ -251,6 +251,11 @@ pub(in crate::layout) struct Placing {
     fitted: Abs,
     /// Whether a block open takes in the margin column.
     pub(in crate::layout) extended: bool,
+    /// How the body's box is placed, in which blocks of `align-box: body`
+    /// stand (SPEC §7.2, D-1646-1): `dx`, `dw`, `fitted` and `extended`
+    /// inside the block that makes that box, the outermost open, if any, or
+    /// a float in the flow.
+    frame: Option<(Abs, Abs, Abs, bool)>,
 }
 
 impl Placing {
@@ -261,6 +266,15 @@ impl Placing {
             dw: widen,
             fitted: Abs::zero(),
             extended: false,
+            frame: None,
+        }
+    }
+
+    /// The content of a grid's cell or of an area, where the flow put it.
+    pub(in crate::layout) fn cell() -> Self {
+        Self {
+            frame: Some((Abs::zero(), Abs::zero(), Abs::zero(), false)),
+            ..Self::body(Abs::zero())
         }
     }
 
@@ -273,8 +287,13 @@ impl Placing {
         reach: Reach,
         covers: impl FnOnce(&BlockBox) -> bool,
     ) -> (Arc<BlockBox>, Self) {
-        let mut placed = block.moved(self.dx, self.dw);
-        let mut extended = self.extended;
+        // A block in the body's box is placed with it, whatever the blocks
+        // between the two do.
+        let (dx, dw, around, mut extended) = match self.frame.filter(|_| block.in_body) {
+            Some(frame) => frame,
+            None => (self.dx, self.dw, self.fitted, self.extended),
+        };
+        let mut placed = block.moved(dx, dw);
         if !extended && covers(block) {
             placed = reach.widen(&placed);
             extended = true;
@@ -282,13 +301,19 @@ impl Placing {
         let fitted = if block.fit.is_some() {
             placed.x - block.x
         } else {
-            self.fitted
+            around
+        };
+        let (dx, dw) = (placed.x - block.x, placed.width - block.width);
+        let frame = match self.frame {
+            Some(frame) if !block.frames => frame,
+            _ => (dx, dw, fitted, extended),
         };
         let inside = Self {
-            dx: placed.x - block.x,
-            dw: placed.width - block.width,
+            dx,
+            dw,
             fitted,
             extended,
+            frame: Some(frame),
         };
         (placed, inside)
     }

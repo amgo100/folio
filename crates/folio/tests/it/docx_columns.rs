@@ -267,3 +267,60 @@ fn a_float_takes_no_column_span_in_word_either() {
         compiled.diagnostics
     );
 }
+
+/// Marks hung past the end of a line (`trailer-position: margin`, SPEC
+/// §5.1) reach past the end of their column, not of the page; none hang in
+/// a float's text box, which would cut them off, nor in right-to-left text,
+/// which hangs none in Folio's layout.
+#[test]
+fn marks_hang_past_their_column_and_not_in_a_float() {
+    let sheet = "notes { trailer: align-end(\"(2)\"); trailer-position: margin; }\n\
+                 .two { columns: 2; column-gap: 6mm; }\n\
+                 figure { placement: top; }\n";
+    let indent = |text: &str, after: &str| -> Option<i32> {
+        let document = document(&world(sheet, &format!("{ELEMENT}{text}")));
+        let at = document.find(after).unwrap();
+        let start = document[..at].rfind("<w:p>").unwrap();
+        let paragraph = &document[start..at];
+        let (_, rest) = paragraph.split_once("w:right=\"")?;
+        Some(rest[..rest.find('"').unwrap()].parse().unwrap())
+    };
+    let page = indent("#notes[Alone.]\n", "Alone.").unwrap();
+    assert!((-700..-300).contains(&page), "{page}");
+    let column = indent(
+        "#notes(class: \"two\")[#notes[First.]\n\n#notes[Second.]]\n",
+        "First.",
+    );
+    assert_eq!(column, Some(page));
+    let float = indent("Text.\n\n#figure[#notes[Boxed.]]\n", "Boxed.");
+    assert!(float.is_none_or(|right| right >= 0), "{float:?}");
+    // Nor in a paragraph whose frame (of a render template), width or end Word's right indent
+    // would move (#1343).
+    for style in [
+        "border: 1pt solid; padding: 2mm;",
+        "background: #eeeeee;",
+        "width: 60%;",
+        "align: end;",
+        "align: center;",
+    ] {
+        let world = world(
+            &format!("{sheet}render notes {{ body: slot(); }}\n.plain {{ {style} }}\n"),
+            &format!("{ELEMENT}#notes(class: \"plain\")[Set in.]\n"),
+        );
+        let written = document(&world);
+        assert!(!written.contains("w:right=\"-"), "{style}: {written}");
+        let key = BuildKey {
+            variant: Some(Name::new("notes").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        assert!(
+            reports[0].items.iter().any(|item| matches!(
+                &item.item,
+                ReportItem::Unsupported { property, .. } if property == "trailer-position"
+            )),
+            "{style}"
+        );
+    }
+}
