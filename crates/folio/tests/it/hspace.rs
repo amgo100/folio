@@ -192,6 +192,10 @@ fn an_unbreakable_space_keeps_the_text_around_it_together() {
     let (k, p) = (at(&kept, 'K'), at(&kept, 'P'));
     assert!(close(k.y, p.y));
     assert!(k.y > kept[0].y);
+    // Also after a dash, where a line may break before a no-break space.
+    let source = format!("{words} Pre-#h(20pt, breakable: false)Kost");
+    let kept = chars(&world(&source, ""));
+    assert!(close(at(&kept, 'P').y, at(&kept, 'K').y));
     // One that may break does where the line needs it.
     let (a, b) = ("a".repeat(24), "b".repeat(24));
     let broken = chars(&world(&format!("K{a}#h(20pt)P{b}"), ""));
@@ -217,6 +221,10 @@ fn a_space_that_starts_a_list_item_stays_beside_its_marker() {
     let bullet = item[0];
     let x = at(&item, 'x');
     assert!(close(bullet.y, x.y), "{item:?}");
+    // Two in a row start a line as one of their widths together does.
+    let wide = "M".repeat(18);
+    let two = set(&world(&format!("#h(40pt) #h(40pt) {wide}x"), ""));
+    assert!(close(two[0].y, at(&two, 'x').y), "{two:?}");
 }
 
 #[test]
@@ -255,6 +263,11 @@ fn a_pause_and_a_box_before_it_keep_their_places() {
     let name = folio_component::Name::new("main").unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&name)).unwrap();
     assert!(compiled.output.is_some(), "{:#?}", compiled.diagnostics);
+    // A pause writes nothing: the spaces on both its sides are the gap's.
+    for source in ["A #pause #h(18pt) B", "A #h(18pt) #pause B"] {
+        let gap = between(&self::world(&format!("#slide[{source}]"), ""), 'A', 'B');
+        assert!(close(gap, 18.0), "{source}: {gap}");
+    }
 }
 
 #[test]

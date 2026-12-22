@@ -629,7 +629,7 @@ impl Element {
 /// The nodes of content as a reader of its text takes them: without the
 /// spaces beside a horizontal space, which are part of it (SPEC §4.2,
 /// D-1345-2).
-pub(crate) fn read_nodes(nodes: &[Node]) -> impl Iterator<Item = &Node> {
+pub fn read_nodes(nodes: &[Node]) -> impl Iterator<Item = &Node> {
     let is_gap = |i: Option<usize>| {
         matches!(
             i.and_then(|i| nodes.get(i)),

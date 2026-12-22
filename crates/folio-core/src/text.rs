@@ -4124,7 +4124,8 @@ impl Builder {
         // keep the space they end with.
         let mut starts = self.quote.is_none() && self.text.len() == self.starts;
         if !starts {
-            self.trim_space();
+            // One on each side of a pause, which writes nothing.
+            while self.text.len() > self.starts && self.trim_space() {}
             starts = self.quote.is_none() && self.text.ends_with('\u{2028}');
         }
         let space = if breakable && !starts { ' ' } else { '\u{a0}' };
@@ -4141,6 +4142,10 @@ impl Builder {
             });
         }
         self.extend(start..end, style, PieceKind::Gap(width), span);
+        // Another after it starts the line with it.
+        if starts {
+            self.starts = end;
+        }
     }
 
     /// Where text that started at `at` starts now: a horizontal space that
@@ -4159,10 +4164,10 @@ impl Builder {
     }
 
     /// Removes a space that ends the text, which markup's spaces give. A
-    /// horizontal space stays.
-    fn trim_space(&mut self) {
+    /// horizontal space stays. Whether there was one.
+    fn trim_space(&mut self) -> bool {
         if self.quote.is_some() || !self.text.ends_with(' ') || self.ends_in_gap() {
-            return;
+            return false;
         }
         let end = self.text.len() - 1;
         self.text.truncate(end);
@@ -4190,6 +4195,7 @@ impl Builder {
                 self.sources.pop();
             }
         }
+        true
     }
 
     /// Appends an object in a style, standing for the instance `location`

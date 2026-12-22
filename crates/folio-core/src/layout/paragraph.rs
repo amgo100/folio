@@ -559,6 +559,17 @@ impl Prepared {
             });
         }
 
+        // No line breaks before a horizontal space that is a no-break space,
+        // even after a dash, where a no-break space alone allows it.
+        if !gaps.is_empty() {
+            candidates.retain(|c| {
+                c.kind == BreakKind::Mandatory
+                    || gaps.binary_search(&c.offset).is_err()
+                    || !text[c.offset..].starts_with('\u{a0}')
+                    || text[..c.offset].ends_with(' ')
+            });
+        }
+
         // An object that binds to the text it touches keeps it on its line.
         let len_obj = folio_text::OBJECT.len_utf8();
         candidates.retain(|c| {
