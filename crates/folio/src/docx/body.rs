@@ -756,6 +756,10 @@ impl<'a> Cx<'a> {
         };
         let rule = rules.stroke.as_ref().map(stroke_border);
         super::templates::unframed(self, None);
+        // Inside the shapes that draw a frame around them, as wide as there.
+        let mut around = ParagraphFormat::default();
+        let _ = super::templates::frame(self, &mut around);
+        let sides = around.borders.filter(|b| b.behind).map(|b| b.inset());
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
         let provenance = self.id(block.span, block.location);
         for i in 0..lines {
@@ -778,6 +782,8 @@ impl<'a> Cx<'a> {
                     keep_next: (!breakable && !last).then_some(true),
                     line_exact: Some(above_rule(line, 1, rule)),
                     border_bottom: rule.map(folio_ooxml::docx::Rule::new),
+                    indent_start: sides.map(|s| s.0),
+                    indent_end: sides.map(|s| s.1),
                     ..ParagraphFormat::default()
                 },
                 items: Vec::new(),
@@ -2634,7 +2640,7 @@ pub(super) fn frame_of(
             border: stroke_border(stroke),
             space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
         }),
-        None => super::templates::padding_side(fill, padding),
+        None => super::templates::padding_side(fill, padding, super::templates::MOST_SPACE),
     };
     let borders = ParagraphBorders {
         top: side(&boxed.border.top, boxed.padding.top),

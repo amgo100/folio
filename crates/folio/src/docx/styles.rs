@@ -64,6 +64,16 @@ pub(super) enum StyleSource {
     Named(String),
 }
 
+impl StyleSource {
+    /// The name Word knows its style by.
+    pub(super) fn name(&self) -> String {
+        match self {
+            Self::Builtin(style) => style.name(),
+            Self::Named(name) => name.clone(),
+        }
+    }
+}
+
 /// The theme's fonts and mapped colours, which formatting refers to.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ThemeRefs {
@@ -874,6 +884,9 @@ pub(super) struct Flow {
     hyphenate: bool,
     /// The frame it is written in, if any.
     frame: Option<Framed>,
+    /// Whether it stands for the top of a frame that shapes draw, without
+    /// one of its own ([`super::framing::strut`]).
+    starts_frame: bool,
     /// How much higher its lines are than Word's at the single spacing of
     /// their font, in twentieths of a point: Folio sets half of it above a
     /// line's text and half below, Word all of it below in a frame and
@@ -952,7 +965,7 @@ fn widened(
         }
         None => {
             let taken = extra.min(most * 20);
-            match super::templates::padding_side(fill, points(taken)) {
+            match super::templates::padding_side(fill, points(taken), most) {
                 Some(side) => (Some(side), extra - taken),
                 None => (None, extra),
             }
@@ -1125,6 +1138,7 @@ pub(super) fn flow(
         boxed: false,
         hyphenate,
         frame,
+        starts_frame: false,
         extra: 0,
         text: false,
         story: (cell, None),
@@ -1137,6 +1151,12 @@ impl Flow {
     pub(super) fn with_lines(mut self, text: bool, extra: u32) -> Self {
         self.text = text;
         self.extra = extra;
+        self
+    }
+
+    /// The same at the top of a frame that shapes draw.
+    pub(super) fn starting_frame(mut self) -> Self {
+        self.starts_frame = true;
         self
     }
 
@@ -1562,7 +1582,7 @@ fn beside_frames(paragraphs: &[ParagraphUse], signatures: &mut [Signature], star
             (Some(flow), false) => flow.extra / 2,
             _ => 0,
         };
-        match (framed(before), framed(i)) {
+        match (framed(before), framed(i) || flow.starts_frame) {
             (false, true) if half(before) > 0 => {
                 signatures[i].paragraph.space_before = Some(space + half(before));
             }

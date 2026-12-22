@@ -517,6 +517,10 @@ pub(super) fn anchor(
             // The paragraph that starts nearest the slice's middle, which is
             // on the page in Word too where its breaks are a few lines off;
             // else the middle line of the one paragraph on the page.
+            let starts = |d: &usize| {
+                (pages.pages[page].lines.iter())
+                    .any(|l| l.line == 0 && paragraphs.get(d) == Some(&l.paragraph))
+            };
             // Where it holds no text, only display formulas, the paragraph of
             // text that starts next on the page after the element: Word
             // keeps a formula on a line of its own only alone in its
@@ -526,9 +530,7 @@ pub(super) fn anchor(
                 (range.end..drafts.len())
                     .take_while(|d| !matches!(drafts[*d].items.as_slice(), [Item::Table(_)]))
                     .find(|d| {
-                        let starts = (pages.pages[page].lines.iter())
-                            .any(|l| l.line == 0 && paragraphs.get(d) == Some(&l.paragraph));
-                        starts
+                        starts(d)
                             && holds(&drafts[*d])
                             && !cx.displays.contains_key(d)
                             && !cx.notes.holds(*d)
@@ -541,12 +543,18 @@ pub(super) fn anchor(
                     at.is_some() && anchorable(drafts, *d)
                 })
             };
-            let held = match held.is_empty() && at_top {
-                true => (formula(drafts))
-                    .map(|d| (beside(drafts).unwrap_or(d), 0))
-                    .into_iter()
-                    .collect(),
-                false => held,
+            // Whether it holds one that starts there, which holds it.
+            let texts = match at_top {
+                true => !held.is_empty(),
+                false => (after + 1..range.end).any(|d| anchorable(drafts, d) && starts(&d)),
+            };
+            let alone = (k > 0 && !rooms && !texts)
+                .then(|| formula(drafts))
+                .flatten();
+            let outside = alone.and_then(|_| beside(drafts));
+            let held = match alone.filter(|_| at_top && outside.is_none()) {
+                Some(d) => vec![(d, 0)],
+                None => held,
             };
             let middle = held.len() / 2;
             let inside = held
@@ -558,11 +566,16 @@ pub(super) fn anchor(
                 .map(|(_, held)| *held);
             // Its cell's margin stands above the text of its last slice too,
             // which reaches so much further down, a backdrop of its own aside.
-            if k == last && inside.is_some() && drawn.items.is_empty() && grid.is_none() {
+            if k == last
+                && (inside.is_some() || at_top && outside.is_some())
+                && drawn.items.is_empty()
+                && grid.is_none()
+            {
                 size.height = (size.height + cell_top).min(body.size.height);
             }
             // The draft the slice's group is anchored at.
             let draft = match k {
+                _ if outside.is_some() => outside,
                 _ if inside.is_some() => inside.map(|(draft, _)| draft),
                 0 if rooms => (range.start..range.end).find(|&d| tall(&drafts[d])),
                 0 => (range.start..range.end).find(|&d| anchorable(drafts, d)),
@@ -605,13 +618,14 @@ pub(super) fn anchor(
                 cx.warn_once("backdrop-unanchored", block.span, message);
                 continue;
             };
-            after = draft;
+            // The next slice is after what this one holds.
+            after = alone.filter(|_| outside.is_some()).unwrap_or(draft);
             // How far below the slice's top its anchor paragraph starts: a
             // later slice's, below what goes on from the page before, such
             // as the lines of a paragraph broken across the pages, which
             // the group must reach up over (#1241).
             let below = match k {
-                _ if inside.is_some() => Abs::zero(),
+                _ if inside.is_some() || outside.is_some() => Abs::zero(),
                 0 => Abs::zero(),
                 _ => space(&drafts[draft])
                     .or_else(|| {
@@ -857,6 +871,13 @@ pub(super) fn anchor(
             if inside.is_some() {
                 at_place.1 = Position::Offset(Relative::Margin, -emu(cell_top));
             }
+            // Beside the element, where layout sets the slice on its page.
+            if outside.is_some() {
+                at_place = (
+                    Position::Offset(Relative::Page, emu(at.x)),
+                    Position::Offset(Relative::Margin, emu(at.y - body.origin.y)),
+                );
+            }
             let mut anchors = Vec::new();
             if !shapes.items.is_empty() {
                 // Its picture, the fallback of applications that do not read
@@ -906,7 +927,7 @@ pub(super) fn anchor(
             }
             framed |= !anchors.is_empty();
             // A slice placed from the page's top stands where it is.
-            if !anchors.is_empty() && !in_cell && inside.is_none() {
+            if !anchors.is_empty() && !in_cell && inside.is_none() && outside.is_none() {
                 let top = pages.pages[page].master.body.origin.y;
                 cx.raised.push(Raised {
                     draft,

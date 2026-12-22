@@ -20,6 +20,12 @@ use super::Cx;
 use super::body::{Draft, block_box, stroke_border};
 use super::styles::twips;
 
+/// The most space, in points, a side that shapes draw holds off, as no line
+/// of Word's is drawn there ([`ParagraphBorders::most_space`]).
+///
+/// [`ParagraphBorders::most_space`]: folio_ooxml::docx::ParagraphBorders::most_space
+const MOST_SPACE: u32 = 1584;
+
 /// Whether shapes behind its text draw the frame of `block`: it holds a
 /// display formula in the body's flow, starts and ends with text or a
 /// formula, which take its padding, and Word's frame would be its own
@@ -48,6 +54,8 @@ pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && holds_display(cx, block)
         && super::templates::bordered(cx, block)
         && !holds_table(cx, block)
+        && !holds_backdrop(cx, block)
+        && !templated(cx, block)
         && !super::rounded::boxed_in(cx, block)
         && ends(cx, block, false)
         && ends(cx, block, true)
@@ -75,6 +83,40 @@ fn holds_table(cx: &Cx<'_>, block: &TextBlock) -> bool {
             }
             TextFlow::Paragraph(_) => false,
         })
+}
+
+/// Whether something `block` holds in the flow has shapes of its own behind
+/// it, which would be placed from its paragraphs' spaces, not its own box.
+fn holds_backdrop(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    (block.children.iter()).any(|child| match child {
+        TextFlow::Block(child) => {
+            !leaves(cx, child)
+                && (super::backdrop::placement(cx, child) != super::backdrop::Placement::None
+                    || holds_backdrop(cx, child))
+        }
+        TextFlow::Paragraph(_) => false,
+    })
+}
+
+/// Whether the Word template has a style of the name of one `block`'s
+/// paragraphs take, which would stand for the one that sets them in: that of
+/// `block`, or of what it holds, or else of the nearest around it.
+fn templated(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let theirs = |block: &TextBlock| {
+        let source = super::styles::block_style(cx.props, block, &cx.headings)?;
+        Some(cx.template_styles.contains(&source.name().to_lowercase()))
+    };
+    fn inside(block: &TextBlock, theirs: &dyn Fn(&TextBlock) -> Option<bool>) -> bool {
+        (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => theirs(child) == Some(true) || inside(child, theirs),
+            TextFlow::Paragraph(_) => false,
+        })
+    }
+    !cx.template_styles.is_empty()
+        && (inside(block, &theirs)
+            || theirs(block)
+                .or_else(|| cx.enclosing.iter().rev().find_map(|b| theirs(b)))
+                .unwrap_or(false))
 }
 
 fn is_display(cx: &Cx<'_>, block: &TextBlock) -> bool {
@@ -129,7 +171,8 @@ fn ends(cx: &Cx<'_>, block: &TextBlock, last: bool) -> bool {
 }
 
 /// Writes the border and padding above a display formula that starts
-/// `block`, whose frame shapes draw, as an empty paragraph as tall, which
+/// `block`, whose frame shapes draw, as an empty paragraph as tall, or as
+/// low as Word sets one where there is none, which
 /// the shapes are anchored at: Word sets a formula on a line of its own only
 /// where its paragraph holds nothing else, and drops the space before it at
 /// the top of a page.
@@ -139,11 +182,11 @@ pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
             || matches!(edge(cx, block, false), Some(TextFlow::Block(b)) if starts(cx, b))
     }
     let height = twips(block_box(cx.props, block).inset().top);
-    if height == 0 || !starts(cx, block) {
+    if !starts(cx, block) {
         return;
     }
     let height = height.clamp(20, super::body::MAX_LINE);
-    let flow = cx.body_flow(None);
+    let flow = cx.body_flow(None).map(super::styles::Flow::starting_frame);
     let style = cx.styles.exact_paragraph(&cx.defaults, flow);
     super::grid::note(
         cx,
@@ -173,6 +216,6 @@ pub(super) fn side(stroke: &Option<Stroke>, padding: Abs, fill: Option<Rgb>) -> 
             },
             space: padding.to_pt().round().max(0.0) as u32,
         }),
-        None => super::templates::padding_side(Some(color), padding),
+        None => super::templates::padding_side(Some(color), padding, MOST_SPACE),
     }
 }

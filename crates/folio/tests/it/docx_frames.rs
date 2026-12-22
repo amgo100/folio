@@ -895,8 +895,9 @@ fn an_empty_paragraph_holds_the_padding_above_a_formula() {
         strut.contains("<w:keepNext/>") && !strut.contains("<w:t"),
         "{strut}"
     );
-    // Below the space before it.
-    assert_eq!(offsets(strut).unwrap().1, 200);
+    // Below the space before it and half the leading of the line above,
+    // which stands above text but not above a frame (D-1763-1).
+    assert_eq!(offsets(strut).unwrap().1, 200 + 65);
 }
 
 #[test]
@@ -968,6 +969,89 @@ fn a_formula_alone_on_a_page_of_its_frame_keeps_its_own_line() {
         after.contains("<wp:positionV relativeFrom=\"margin\"><wp:posOffset>0<"),
         "{after}"
     );
+}
+
+#[test]
+fn a_formula_alone_on_a_page_of_a_rounded_block_has_its_box_around_it() {
+    // Thicker than a border of Word's, so drawn as shapes on both pages.
+    let rules = "outer { border: 14pt solid #112233; border-radius: 16pt; padding: 12pt; }\n\
+                 math { break-before: page; }\n";
+    let text = "#outer[One.\n\n$ a = b $]\n\nAfter.\n";
+    let (document, sheet) = compile(&world(rules, text));
+    let (formula, _) = paragraph(&document, &sheet, "<m:oMathPara");
+    assert!(!formula.contains("wp:anchor"), "{formula}");
+    let (after, _) = paragraph(&document, &sheet, "After.");
+    assert!(after.contains("outer backdrop"), "{after}");
+    assert!(!after.contains("relativeFrom=\"column\""), "{after}");
+    assert!(!after.contains("<wp:posOffset>-"), "{after}");
+}
+
+#[test]
+fn a_formula_alone_in_a_column_of_its_frame_keeps_its_own_line() {
+    let rules = format!("{FILLED}list {{ columns: 2; }}\nmath {{ break-before: column; }}\n");
+    let text = "- #outer[One.\n\n$ a = b $]\n\n  After.\n";
+    let (document, sheet) = compile(&world(&rules, text));
+    let (formula, _) = paragraph(&document, &sheet, "<m:oMathPara");
+    assert!(!formula.contains("wp:anchor"), "{formula}");
+    let (after, _) = paragraph(&document, &sheet, "After.");
+    assert!(after.contains("outer backdrop"), "{after}");
+}
+
+#[test]
+fn a_formula_that_starts_a_frame_without_a_top_keeps_its_own_line() {
+    let rules = "outer { border-left: 3pt solid #336699; padding: 0pt 0pt 0pt 8pt; }\n";
+    let text = "Before.\n\n#outer[$ a = b $\n\nTwo.]\n";
+    let (document, sheet) = compile(&world(rules, text));
+    let (formula, _) = paragraph(&document, &sheet, "<m:oMathPara");
+    assert!(!formula.contains("wp:anchor"), "{formula}");
+    assert!(document.contains("outer backdrop"), "{document}");
+}
+
+#[test]
+fn wide_padding_in_shapes_is_all_there() {
+    let rules = "outer { background: #f3f5f8; padding: 45pt; }\n";
+    let text = "#outer[One.\n\n$ a = b $\n\nTwo.]\n";
+    let (document, sheet) = compile(&world(rules, text));
+    for text in ["One.", "<m:oMathPara", "Two."] {
+        let (own, style) = paragraph(&document, &sheet, text);
+        let sides = (said(own, style, "left"), said(own, style, "right"));
+        assert!(
+            (895..=910).contains(&sides.0) && sides.0 == sides.1,
+            "{sides:?}"
+        );
+    }
+    let (above, below) = insets("outer { padding: 45pt; }\n", text, "One.", "Two.");
+    assert!((900..=990).contains(&above), "{above}");
+    assert!(below > 840, "{below}");
+}
+
+#[test]
+fn ruled_lines_in_shapes_stay_inside_them() {
+    let rules = format!("{FILLED}inner {{ rule-lines: 2; rule-spacing: 20pt; }}\n");
+    let text = "#outer[One.\n\n$ a = b $\n\n#inner[Write.]\n\nTwo.]\n\n#inner[Write.]\n";
+    let (document, _) = compile(&world(&rules, text));
+    let ruled: Vec<&str> = (document.split("<w:p>"))
+        .filter(|p| p.contains("<w:pBdr><w:bottom"))
+        .collect();
+    assert_eq!(ruled.len(), 4, "{ruled:?}");
+    for p in &ruled[..2] {
+        assert!(p.contains(r#"<w:ind w:left="140" w:right="140"/>"#), "{p}");
+    }
+    for p in &ruled[2..] {
+        assert!(!p.contains("<w:ind"), "{p}");
+    }
+}
+
+#[test]
+fn a_frame_around_another_backdrop_stays_words() {
+    let rules = format!(
+        "{FILLED}inner {{ padding: 8pt; template: disc; }}\n\
+         render inner as disc {{ backdrop: path((0%, 0%), (100%, 100%)); body: slot(); }}\n"
+    );
+    let text = "#outer[One.\n\n$ a = b $\n\n#inner[Text.]\n\nTwo.]\n";
+    let world = world(&rules, text);
+    let (document, _) = compile(&world);
+    assert!(!document.contains("outer backdrop"), "{document}");
 }
 
 #[test]

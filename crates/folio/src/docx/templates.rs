@@ -460,7 +460,7 @@ fn frame_of(
         let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
             stroke.as_ref().map(|stroke| FrameSide {
                 border: super::body::stroke_border(stroke),
-                space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
+                space: padding.to_pt().round().clamp(0.0, f64::from(MOST_SPACE)) as u32,
             })
         };
         let fill = boxed.background.as_ref().map(|paint| {
@@ -486,13 +486,16 @@ fn frame_of(
                     color,
                     style: LineStyle::Single,
                 },
-                space: (padding - thickness).to_pt().round().clamp(0.0, 31.0) as u32,
+                space: (padding - thickness)
+                    .to_pt()
+                    .round()
+                    .clamp(0.0, f64::from(MOST_SPACE)) as u32,
             })
         };
         let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs, e| {
             side(stroke, padding)
                 .or_else(|| edge(e, padding))
-                .or_else(|| padding_side(fill, padding))
+                .or_else(|| padding_side(fill, padding, MOST_SPACE))
         };
         let [top, left, bottom, right] = edges;
         // Drawn by shapes behind the text ([`super::framing`]): its sides
@@ -628,13 +631,16 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
 /// The thinnest border Word draws, in eighths of a point.
 const HAIRLINE: u32 = 2;
 
+/// The furthest Word sets a border from the text, in points.
+pub(super) const MOST_SPACE: u32 = 31;
+
 /// The side of a frame filled with `fill` that has `padding` but no
 /// border: Word shades a paragraph only as far as its borders, so the
 /// padding is a hairline in the fill's colour, as far from the text less
 /// its own width, which the fill reaches, as Folio draws the box (#1074,
 /// #1085). None without a fill, or for padding under three quarters of
 /// a point, whose space would round to none.
-pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide> {
+pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs, most: u32) -> Option<FrameSide> {
     let color = fill?;
     let space = (padding.to_pt() - f64::from(HAIRLINE) / 8.0).round();
     (space >= 1.0).then(|| FrameSide {
@@ -643,7 +649,7 @@ pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide>
             color,
             style: LineStyle::Single,
         },
-        space: space.min(31.0) as u32,
+        space: space.min(f64::from(most)) as u32,
     })
 }
 
