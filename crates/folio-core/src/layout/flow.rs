@@ -3639,6 +3639,11 @@ impl Builder<'_> {
     /// header bands, or directly after them, costs [`KEEP`].
     fn grid(&mut self, block: &TextBlock, boxed: &BlockBox, layout: &GridLayout) {
         let (x, _) = boxed.content();
+        // Over the lines of a space, its cells' lines are those lines, and
+        // each band is whole lines tall (#1679): the cells of the first band
+        // start where the grid does, those of the others on a line.
+        let over = self.reached().zip(self.over.clone());
+        let first_band = bands(layout).first().map_or(0, |&(_, end)| end + 1);
         let mut nested: Vec<CellOrigins> = Vec::new();
         let cells: Vec<(Place, Flow)> = block
             .children
@@ -3646,7 +3651,15 @@ impl Builder<'_> {
             .zip(layout.places.iter())
             .map(|(child, place)| {
                 let (cx, width) = layout.cell_box(place, x);
-                let (flow, cells) = self.cell_flow(child, cx, width, block);
+                let over = over.as_ref().map(|(top, over)| {
+                    let top = if place.row < first_band {
+                        *top
+                    } else {
+                        over.snap(*top)
+                    };
+                    over.within(top)
+                });
+                let (flow, cells) = self.cell_flow(child, cx, width, block, over);
                 nested.push(cells);
                 (*place, flow)
             })
@@ -3708,6 +3721,17 @@ impl Builder<'_> {
                 (start, end, heights_of, members)
             })
             .collect();
+        let mut laid = laid;
+        if let Some((mut top, over)) = over {
+            for (_, _, heights_of, _) in &mut laid {
+                let height = total(heights_of);
+                let end = over.snap(top + height);
+                if let Some(last) = heights_of.last_mut() {
+                    *last += end - top - height;
+                }
+                top = end;
+            }
+        }
         // The grid's rounded corners, for its cells' boxes: of its width
         // where it breaks, of its box's shorter side where it stands whole.
         let inset = boxed.inset();
@@ -3829,6 +3853,7 @@ impl Builder<'_> {
         x: Abs,
         width: Abs,
         grid: &TextBlock,
+        over: Option<Overlay>,
     ) -> (Flow, CellOrigins) {
         let mut builder = Builder {
             sizes: self.sizes,
@@ -3870,7 +3895,7 @@ impl Builder<'_> {
             anchored: EcoVec::new(),
             beside: EcoVec::new(),
             clears: Vec::new(),
-            over: None,
+            over,
             sized: 0,
         };
         match child {
@@ -3894,6 +3919,12 @@ impl Builder<'_> {
             }
         }
         let end = builder.boundary(None);
+        // Over the lines of a space, the band draws them, behind its cells.
+        if builder.over.is_some() {
+            for item in &mut builder.items {
+                item.over = None;
+            }
+        }
         let mut flow = Flow {
             items: builder.items,
             end,
@@ -4362,7 +4393,25 @@ impl Builder<'_> {
     /// it (§7.1): in both, `width` sizes no block, which is as wide as its
     /// parent's content, its paragraphs broken in it ([`Builder::sized`],
     /// #1649).
+    ///
+    /// Inside content laid over its space (`display: overlay`, SPEC §6.3),
+    /// `extend` widens no block: the space's lines do not reach into the
+    /// margin column, and the content's lines are those the paper counts
+    /// (#1679).
     fn child_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
+        let boxed = self.own_box(parent, child);
+        if boxed.extend != Extend::None && self.stack.iter().any(|(b, _)| b.overlay) {
+            return Arc::new(BlockBox {
+                extend: Extend::None,
+                ..(*boxed).clone()
+            });
+        }
+        boxed
+    }
+
+    /// The box of `child` in `parent`, as [`Builder::child_box`] makes it,
+    /// with its `extend`.
+    fn own_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
         let plain = || parent.child(&child.style, self.props, child.span);
         let extended = self.stack.iter().any(|(b, _)| b.extend != Extend::None);
         if self.columns || extended {
@@ -4637,12 +4686,16 @@ impl Builder<'_> {
                 let height = self.space_height(block, &sized, Some(block));
                 let full = sized.min_height.max(height);
                 // Over the lines of an outer space, its content is set on
-                // those, and the block grows below it as a whole.
-                if breakable && self.over.is_none() {
+                // those, and so is what it leaves empty: a page may break
+                // between any two of them (#1679).
+                if breakable {
                     let left = full - self.content_height(block, &sized);
                     if left.to_pt() > 1e-6 {
-                        let spacing =
-                            length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
+                        let spacing = match &self.over {
+                            Some(outer) => outer.step(),
+                            None => length(&block.style, self.props, "rule-spacing"),
+                        }
+                        .max(Abs::pt(1.0));
                         rest = Some(slices(left, spacing, self.room(Some(&sized))));
                     }
                     sized.min_height = Abs::zero();

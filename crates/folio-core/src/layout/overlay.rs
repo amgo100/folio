@@ -135,6 +135,33 @@ impl Overlay {
         })
     }
 
+    /// How far apart its lines are.
+    pub(super) fn step(&self) -> Abs {
+        self.grid.step
+    }
+
+    /// The first of its lines at or below `y`, from the top of its content.
+    pub(super) fn snap(&self, y: Abs) -> Abs {
+        self.grid.snap(y)
+    }
+
+    /// Its lines for content that starts `top` below the top of its own,
+    /// such as a cell of a table in it: nothing of that content set yet,
+    /// and its leaves drawing none of the lines, which the leaves that hold
+    /// it draw.
+    pub(super) fn within(&self, top: Abs) -> Self {
+        Self {
+            block: self.block.clone(),
+            grid: BaselineGrid {
+                offset: self.grid.offset - top,
+                ..self.grid
+            },
+            ends: EcoVec::new(),
+            drawn: Abs::zero(),
+            height: Abs::zero(),
+        }
+    }
+
     /// How many whole lines there are in `height`, from the top of the
     /// content, and what is left of it.
     pub(super) fn lines(&self, height: Abs) -> (usize, Abs) {

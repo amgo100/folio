@@ -1080,3 +1080,78 @@ fn a_breakable_space_in_an_answer_keeps_its_height() {
         assert_same_rules(&paper, &key);
     }
 }
+
+#[test]
+fn a_widened_block_in_an_answer_keeps_the_width_of_its_lines() {
+    // The space's rules do not reach into the margin column, so a block in
+    // the answer that asks to does not either: its lines are those the
+    // paper counted (#1679).
+    let style = "page { margin-column: outer, width 30mm, gap 5mm; }\n.wide { extend: outer; }\n\
+                 figure.answer { rule-lines: 8; rule-spacing: 8mm; }\n";
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"wide\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+    assert!(
+        diagnostics(&world(&format!("{ANSWER}{style}{KEY}"), &text))
+            .iter()
+            .all(|d| !d.message.contains("extend")),
+    );
+}
+
+#[test]
+fn a_breakable_space_in_an_answer_breaks_over_its_lines() {
+    // The inner space is taller than a page: its empty part is lines of
+    // the outer answer, a page break between any two (#1679).
+    let text = "Question.\n\n#figure(class: \"answer\")[First.\n\n#figure(class: \"space\")[Inner.]\n\nLast.]\n\nAfter.\n";
+    let world = world(
+        &format!(
+            "{ANSWER}{KEY}figure.answer {{ rule-lines: 2; rule-spacing: 8mm; rule-breakable: true; }}\n\
+             figure.space {{ space-height: 250mm; space-breakable: true; display: overlay; }}\n"
+        ),
+        text,
+    );
+    let set = pages(&world);
+    let rules: Vec<usize> = set.pages.iter().map(|p| page_shapes(p).len()).collect();
+    assert_eq!(set.pages.len(), 2, "{rules:?}");
+    // The answer's lines run on past the foot of the first page, 8mm apart,
+    // as many as the inner space and the text around it take.
+    let total: usize = rules.iter().sum();
+    let expected = (250.0_f64 / 8.0).ceil() as usize + 2;
+    assert!(total >= expected && total <= expected + 2, "{rules:?}");
+    assert!(rules[0] > 15 && rules[1] > 5, "{rules:?}");
+}
+
+#[test]
+fn a_table_in_an_answer_sets_its_cells_on_the_lines() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[First.\n\n#grid[\n| Mass | {} |\n| Speed | Slow |\n]\n\nLast.]\n\nAfter.\n",
+        prose(12)
+    );
+    let (paper, key) = paper_and_key(
+        "figure.answer { rule-lines: 8; rule-spacing: 8mm; }\ncell { padding: 1mm; }\n\
+         grid { border-top: none; border-bottom: none; }\n",
+        &text,
+    );
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+    // Every line of the answer, in the cells too, stands just above a rule.
+    let rules: Vec<Abs> = page_shapes(&key.pages[0])
+        .iter()
+        .filter(|(_, w)| *w > Abs::mm(100.0))
+        .map(|(p, _)| p.y)
+        .collect();
+    let lines = page_baselines(&key.pages[0]);
+    let answer = &lines[1..lines.len() - 1];
+    assert!(answer.len() >= 5, "{lines:?}");
+    let gap = rules[0] - answer[0];
+    for line in answer {
+        assert!(
+            rules.iter().any(|r| close(*r - *line, gap)),
+            "{line:?} {rules:?} {lines:?}"
+        );
+    }
+}
