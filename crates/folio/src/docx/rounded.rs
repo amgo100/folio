@@ -139,7 +139,10 @@ fn holds_unboxable(block: &TextBlock) -> bool {
 
 /// The box layout gives an instance on the pages, the first, with how
 /// many pages hold one of its boxes.
-fn laid(pages: &folio_core::layout::Pages, location: Location) -> Option<(&Fragment, usize)> {
+pub(super) fn laid(
+    pages: &folio_core::layout::Pages,
+    location: Location,
+) -> Option<(&Fragment, usize)> {
     fn find(fragment: &Fragment, location: Location) -> Option<&Fragment> {
         fragment.items.iter().find_map(|(_, item)| match item {
             FragmentItem::Group(group) if !group.artifact => match group.location() == location {
@@ -160,7 +163,7 @@ fn laid(pages: &folio_core::layout::Pages, location: Location) -> Option<(&Fragm
 /// template made, such as its header, which carries its location; with
 /// where it stands in the element's box and where the next box, the
 /// body's, starts.
-fn part_box(element: &Fragment, location: Location) -> Option<(Point, &Fragment, Abs)> {
+pub(super) fn part_box(element: &Fragment, location: Location) -> Option<(Point, &Fragment, Abs)> {
     let mut items = element.items.iter().filter_map(|(at, item)| match item {
         FragmentItem::Group(group) if !group.artifact => Some((*at, group)),
         _ => None,
@@ -299,6 +302,13 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
     let tab = boxed.tab.filter(|_| mid > start);
     if let Some(tab) = &tab {
         look.insets[1] = tab.below;
+        // The room its `align-content` keeps above its body is in that.
+        if cx.aligned_box(block).is_some() {
+            cx.drop_edges(mid, true, true);
+            let at = cx.id(block.span, block.location);
+            let reason = folio_ooxml::report::DirectReason::FixedPlace;
+            cx.report_direct("align-content", block, reason, at);
+        }
     }
     let props = cx.props;
     let space = |name: &str| match block.style.value(props, props.builtin(name)) {

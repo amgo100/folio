@@ -301,6 +301,7 @@ fn check_deck(
             }
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
+        bodies.extend(slide.areas.iter().map(|a| (&a.body, false)));
         for (body, runs) in bodies {
             for paragraph in &body.paragraphs {
                 // The placeholders' and panels' runs are pieces already.
@@ -1922,7 +1923,7 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
     match element.name.name.as_str() {
         "raw" => &["text"],
         "math" => &["tree", "tex"],
-        "image" => &["alt"],
+        "image" | "icon" => &["alt"],
         "link" => &["dest"],
         _ => &[],
     }
@@ -1938,7 +1939,7 @@ fn replaced_field_names(element: &Element) -> &'static [&'static str] {
         return &[];
     }
     match element.name.name.as_str() {
-        "image" => &["path", "alt"],
+        "image" | "icon" => &["path", "alt"],
         "script-number" | "script-date" => &["value"],
         _ => shown_field_names(element),
     }
@@ -3162,6 +3163,7 @@ mod tests {
                 height: 12_700,
                 alt: "A diagram".into(),
                 provenance: shown,
+                clip: None,
             };
             let frame = folio_ooxml::deck::Frame {
                 x: 0,

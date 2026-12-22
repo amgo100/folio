@@ -553,6 +553,9 @@ impl Cx<'_> {
             container_floats: self.edges,
             column_breaks: self.columns,
             until,
+            align: None,
+            area_tops: EcoVec::new(),
+            area_grid: None,
         };
         let (out, run, read, _) = layout_page(&page);
         // The leaves the region's layout read, with the boundary after the
@@ -972,6 +975,7 @@ mod tests {
                     beside: EcoVec::new(),
                     clears: false,
                     blank: None,
+                    over: None,
                 })
                 .collect(),
             end: Default::default(),
@@ -980,6 +984,7 @@ mod tests {
             spaces: EcoVec::new(),
             marks: Vec::new(),
             floats: EcoVec::new(),
+            rooms: EcoVec::new(),
             beside: EcoVec::new(),
         }
     }

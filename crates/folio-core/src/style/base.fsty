@@ -47,6 +47,9 @@ enum enum enum { numbering: "(i)"; }
 figure { space-before: 1em; space-after: 1em; align: center; placement: here; }
 figure[caption] { keep-together: true; }
 
+// An icon stands beside words as tall as their font (SPEC §7.2, #1642).
+icon { height: 1em; }
+
 // Tables (SPEC §7.4, decision D-62-2): light rules, as books set them:
 // small padding in the cells, a rule above and below the grid and one
 // under its header rows, and no vertical lines.
@@ -104,6 +107,10 @@ marginfigure paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; j
 // An axis's minor ticks (SPEC §9.1): hidden until a rule shows them.
 // They reach 1pt each side of it, half a tick's 2pt.
 axis > minor-tick { display: none; tick-length: 1pt; }
+
+// Graph paper (SPEC §9.1): one light grey line for the levels that give
+// no line of their own. Labels may stand on it (SPEC §9.3).
+grid-paper { stroke: 0.3pt #b0b0b0; label-avoid: none; }
 
 // Slides (SPEC §10.4): in a handout, each slide starts a page, its picture
 // at the top and its handout notes after it. A deck sets each slide on

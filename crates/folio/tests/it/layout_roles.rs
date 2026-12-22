@@ -150,6 +150,55 @@ fn a_margin_block_at_the_end_stands_level_with_the_line_before_it() {
 }
 
 #[test]
+fn a_margin_block_that_ends_an_answer_stands_beside_its_last_line() {
+    for space in ["rule-lines: 6;", "space-height: 60mm;"] {
+        let pages = set(
+            &format!(
+                "equipment {{ placement: margin; }}\n\
+                 figure {{ display: overlay; {space} }}\n"
+            ),
+            "Before stands here.\n\n#figure[First stands here.\n\nLast stands here.\n\n\
+             #equipment[Apparatus list.]]\n\nAfter stands here.\n",
+        );
+        let [last, note] = ["Last", "Apparatus"].map(|w| find(&pages, w).1);
+        assert!(in_margin(note), "{space}: {note:?}");
+        assert!(close(note.y, last.y), "{space}: {note:?} {last:?}");
+    }
+}
+
+#[test]
+fn a_margin_figure_with_bleed_leaves_an_answers_lines_alone() {
+    let answer = |inside: &str| {
+        set(
+            "figure.rig { placement: margin; bleed: body 20mm; }\n\
+             figure.answer { display: overlay; rule-lines: 6; }\n",
+            &format!(
+                "Before stands here.\n\n#figure(class: \"answer\")[{inside}First stands here.\n\n\
+                 Last stands here.]\n\nAfter stands here.\n"
+            ),
+        )
+    };
+    let pages = answer("#figure(class: \"rig\")[Apparatus list.]\n\n");
+    assert!(in_margin(find(&pages, "Apparatus").1));
+    assert_eq!(body(&pages), body(&answer("")));
+    // Nor does one written before the answer, which stands where the
+    // paper's empty space does.
+    let outside = |bleed: &str| {
+        let pages = set(
+            &format!(
+                "figure.rig {{ placement: margin; {bleed} }}\n\
+                 figure.answer {{ display: overlay; rule-lines: 6; }}\n"
+            ),
+            "Before stands here.\n\n#figure(class: \"rig\")[Apparatus list.]\n\n\
+             #figure(class: \"answer\")[First stands here.]\n",
+        );
+        assert!(in_margin(find(&pages, "Apparatus").1));
+        body(&pages)
+    };
+    assert_eq!(outside("bleed: body 20mm;"), outside(""));
+}
+
+#[test]
 fn a_margin_note_on_its_own_leaves_no_empty_line() {
     let alone = set(
         "",

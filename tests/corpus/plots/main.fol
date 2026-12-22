@@ -66,3 +66,11 @@ A mass on a spring moves back and forth about its rest position, so its displace
   #series(fn: t => 2.5 * calc.cos(2 * calc.pi * t / 3))
 ]
 ]
+
+= Discharging a capacitor
+
+On graph paper, each large square is worth a round value, so readings can be taken from the grid. Draw a tangent at $t = 0$ to find the initial rate of discharge.
+
+#plot(class: "graph-paper", x: (0, 50, "t", "s"), y: (0, 12, "V", "V"), square: (10, 4), alt: "The potential difference across a capacitor on graph paper, falling from 12 volts and halving about every 14 seconds.")[
+  #series(fn: t => 12 * calc.exp(-t / 20), domain: (0, 50))
+]
