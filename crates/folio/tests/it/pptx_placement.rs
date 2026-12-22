@@ -710,3 +710,35 @@ fn a_formula_is_a_caption_and_other_text_is_not() {
     assert!(!slide.contains("txBox"), "{slide}");
     assert_eq!(slide.matches("The box").count(), 1, "{slide}");
 }
+
+/// A caption shown on a step before its picture stays in the body on all.
+#[test]
+fn a_caption_shown_before_its_picture_stays_in_the_text() {
+    let image = "#image(\"a.svg\", alt: \"A box\")";
+    let text = CAPTIONED.replace(image, &format!("#uncover(\"2-\")[{image}]"));
+    for slide in slides(&captioned("", &text)) {
+        assert_eq!(slide.matches("The box").count(), 1, "{slide}");
+        assert!(!slide.contains("txBox"), "{slide}");
+    }
+}
+
+/// Text below a drawing that layout places stays below it, with the room of
+/// a figure above the drawing that is in the picture placeholder.
+#[test]
+fn text_below_a_drawing_keeps_a_held_figures_room() {
+    let wide = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); \
+                body: area(5%, 25%, 90%, 65%); picture: area(55%, 70%, 40%, 25%); }\n";
+    let drawing = "#draw(unit: 1cm, alt: \"A line\")[#arrow((0, 0), (0, 1))]";
+    let figure = "#figure[#image(\"a.svg\", alt: \"A box\")][The box]\n\n";
+    let room = |figure: &str| {
+        let text = format!("  = Title\n\n  Text\n\n  {figure}  {drawing}\n\n  Below\n");
+        let slide = slides(&captioned(wide, &text)).remove(0);
+        let body = shape(&slide, "Below");
+        let room = body
+            .split("spcPts val=\"")
+            .nth(1)
+            .and_then(|r| r.split('"').next());
+        room.and_then(|r| r.parse::<u32>().ok()).expect("a room")
+    };
+    assert!(room(figure) > room("") + 3000);
+}

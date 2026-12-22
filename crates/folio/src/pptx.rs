@@ -678,8 +678,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 let mut pictures = Vec::new();
                 cx.images(block, &mut pictures);
                 let alone = pictures.len() == 1;
+                let shows = matches!(cx.shown(*location), Shown::Visible(_));
                 for (picture, _) in pictures {
                     if !matches!(cx.shown(picture), Shown::Visible(_)) {
+                        // A caption shown before its picture has none to
+                        // stand under.
+                        if shows {
+                            holding.insert(*location, false);
+                        }
                         continue;
                     }
                     let holds = held < placeholders.len();
@@ -1558,9 +1564,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             sides.insert(*at, of);
         }
     }
-    // Text that shapes stand on or behind keeps layout's places, the room of
-    // the figures between it with them.
-    for made in deck_slides.iter().filter(|made| made.lined) {
+    // Text that shapes stand on or behind, or that content layout places is
+    // beside, keeps layout's places, the room of the figures between it with
+    // them.
+    let placed = |made: &&Draft| made.lined || !made.laid.is_empty();
+    for made in deck_slides.iter().filter(placed) {
         vacated.retain(|l| !made.elsewhere.contains(l));
     }
     let measured = Measured {
