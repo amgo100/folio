@@ -91,6 +91,7 @@ fn picture(fragment: &Fragment, out: &Exported) -> Picture {
         height: emu(fragment.size.height),
         alt: out.alt.clone().unwrap_or_default(),
         provenance: ProvenanceId(1),
+        clip: None,
     }
 }
 
@@ -371,4 +372,80 @@ fn find_program(name: &str) -> Option<std::path::PathBuf> {
         .split(':')
         .map(|dir| Path::new(dir).join(name))
         .find(|path| path.is_file())
+}
+
+/// A cropped picture is the whole image cut by `a:srcRect` (#1633), its
+/// one radius a `roundRect` and unequal radii a path, in Word and
+/// PowerPoint alike; an uncropped, square picture writes neither.
+#[test]
+fn cropped_pictures_keep_the_whole_image() {
+    use folio_ooxml::content::{PictureClip, PictureRadius};
+    let png = Image::Png(vec![0x89, b'P', b'N', b'G']);
+    let base = Picture {
+        image: png,
+        width: 100 * EMU_PER_PT,
+        height: 50 * EMU_PER_PT,
+        alt: "A photograph".into(),
+        provenance: ProvenanceId(1),
+        clip: None,
+    };
+    let xml = |picture: &Picture| {
+        let docx = docx(picture).write(&ZipOptions::default()).unwrap().bytes;
+        let pptx = pptx(picture).write(&ZipOptions::default()).unwrap().bytes;
+        [
+            String::from_utf8(entry(&docx, "word/document.xml")).unwrap(),
+            String::from_utf8(entry(&pptx, "ppt/slides/slide1.xml")).unwrap(),
+        ]
+    };
+    for part in xml(&base) {
+        assert!(!part.contains("a:srcRect"), "{part}");
+        assert!(part.contains(r#"prst="rect""#), "{part}");
+    }
+    let round = Picture {
+        clip: Some(PictureClip {
+            crop: [12_500, 0, 12_500, 0],
+            radii: [PictureRadius {
+                length: 0,
+                share: 50_000,
+            }; 4],
+        }),
+        ..base.clone()
+    };
+    for part in xml(&round) {
+        assert!(
+            part.contains(r#"<a:srcRect l="12500" r="12500"/>"#),
+            "{part}"
+        );
+        assert!(part.contains(r#"prst="roundRect""#), "{part}");
+        assert!(
+            part.contains(r#"<a:gd name="adj" fmla="val 50000"/>"#),
+            "{part}"
+        );
+    }
+    let leaf = Picture {
+        clip: Some(PictureClip {
+            crop: [0, -2_000, 0, 33_333],
+            radii: [
+                PictureRadius {
+                    length: 10 * EMU_PER_PT,
+                    share: 0,
+                },
+                PictureRadius::default(),
+                PictureRadius {
+                    length: 10 * EMU_PER_PT,
+                    share: 0,
+                },
+                PictureRadius::default(),
+            ],
+        }),
+        ..base
+    };
+    for part in xml(&leaf) {
+        assert!(
+            part.contains(r#"<a:srcRect t="-2000" b="33333"/>"#),
+            "{part}"
+        );
+        assert!(part.contains("<a:custGeom>"), "{part}");
+        assert_eq!(part.matches("<a:arcTo ").count(), 2, "{part}");
+    }
 }

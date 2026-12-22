@@ -656,6 +656,18 @@ impl Cx<'_> {
         ProvenanceId(self.provenance.len() as u32 - 1)
     }
 
+    /// Reports an image `contain` fits whole as written without the room
+    /// its box leaves around it (#1633): Word's picture is the image at its
+    /// fitted size, so `object-position` and the box's own height are not
+    /// kept.
+    fn report_fitted(&mut self, at: ProvenanceId) {
+        self.omitted.push(folio_ooxml::docx::Omitted {
+            property: "object-fit".into(),
+            element: "image".into(),
+            at: Some(at),
+        });
+    }
+
     /// Warns once a build, at `span`.
     fn warn_once(&mut self, key: &'static str, span: Span, message: &str) {
         if self.warned.insert(key) {
