@@ -885,8 +885,9 @@ pub(super) struct Flow {
     /// The frame it is written in, if any.
     frame: Option<Framed>,
     /// Whether it stands for the top of a frame that shapes draw, without
-    /// one of its own ([`super::framing::strut`]).
-    starts_frame: bool,
+    /// one of its own ([`super::framing::strut`]); and whether that has no
+    /// height, so that the space before what follows is above it.
+    starts_frame: Option<bool>,
     /// How much higher its lines are than Word's at the single spacing of
     /// their font, in twentieths of a point: Folio sets half of it above a
     /// line's text and half below, Word all of it below in a frame and
@@ -1138,7 +1139,7 @@ pub(super) fn flow(
         boxed: false,
         hyphenate,
         frame,
-        starts_frame: false,
+        starts_frame: None,
         extra: 0,
         text: false,
         story: (cell, None),
@@ -1154,9 +1155,10 @@ impl Flow {
         self
     }
 
-    /// The same at the top of a frame that shapes draw.
-    pub(super) fn starting_frame(mut self) -> Self {
-        self.starts_frame = true;
+    /// The same at the top of a frame that shapes draw, which is `flat`
+    /// where it has no border or padding there.
+    pub(super) fn starting_frame(mut self, flat: bool) -> Self {
+        self.starts_frame = Some(flat);
         self
     }
 
@@ -1370,6 +1372,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         }
     }
     cell_edges(paragraphs, signatures);
+    below_struts(paragraphs, signatures);
     beside_frames(paragraphs, signatures, &starts);
     let (edges, runs) = frame_edges(paragraphs, &ends);
     for Whole { frame, paragraphs } in &runs {
@@ -1582,7 +1585,7 @@ fn beside_frames(paragraphs: &[ParagraphUse], signatures: &mut [Signature], star
             (Some(flow), false) => flow.extra / 2,
             _ => 0,
         };
-        match (framed(before), framed(i) || flow.starts_frame) {
+        match (framed(before), framed(i) || flow.starts_frame.is_some()) {
             (false, true) if half(before) > 0 => {
                 signatures[i].paragraph.space_before = Some(space + half(before));
             }
@@ -1606,6 +1609,36 @@ fn box_between(paragraphs: &[ParagraphUse], before: usize, after: usize) -> bool
         (used.flow.as_ref()).is_some_and(|f| f.boxed == flow.boxed && box_in(f))
     };
     !paragraphs[before].table && paragraphs[before + 1..after].iter().any(between)
+}
+
+/// The space before the paragraph after an empty one that stands for the top
+/// of a frame that shapes draw ([`Flow::starting_frame`]), in `signatures`:
+/// where that has no border or padding, it is above the frame, as it
+/// collapses through its edge, and half the leading of a line of text stands
+/// above the text, as a frame's border otherwise has it (D-1763-1).
+fn below_struts(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
+    let mut ended: HashMap<(usize, Option<Location>), usize> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(flow) = &used.flow else {
+            continue;
+        };
+        let before = ended.insert(flow.story, i);
+        let strut = before.and_then(|at| Some((at, paragraphs[at].flow.as_ref()?.starts_frame?)));
+        let Some((strut, flat)) = strut.filter(|_| !used.table) else {
+            continue;
+        };
+        let mut space = signatures[i].paragraph.space_before.unwrap_or(0);
+        if flat {
+            let above = &mut signatures[strut].paragraph.space_before;
+            *above = Some(above.unwrap_or(0).max(space));
+            space = 0;
+        }
+        let half = match flow.text {
+            true => flow.extra / 2,
+            false => 0,
+        };
+        signatures[i].paragraph.space_before = Some(space + half);
+    }
 }
 
 /// The border and padding above and below what shapes behind the text frame

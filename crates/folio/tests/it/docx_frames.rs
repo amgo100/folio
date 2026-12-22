@@ -949,11 +949,18 @@ fn insets(rules: &str, source: &str, text: &str, last: &str) -> (i64, i64) {
 
 #[test]
 fn padding_inside_a_framed_block_does_not_move_its_shapes() {
-    let plain = insets("", "#outer[One.\n\n$ a = b $\n\nTwo.]", "One.", "Two.");
-    let rules = "inner { padding: 4pt; }\n";
-    let source = "#outer[#inner[One.]\n\n$ a = b $\n\nTwo.]";
-    let inner = insets(rules, source, "One.", "Two.");
-    assert_eq!(inner, (plain.0 + 80, plain.1));
+    // An empty paragraph holds the frame's, as Word would drop both at the top
+    // of a page; the inner one's and half the leading stand below it.
+    let rules = format!("{FILLED}inner {{ padding: 4pt; }}\n");
+    let source = "#outer[#inner[One.]\n\n$ a = b $\n\nTwo.]\n";
+    let (document, sheet) = compile(&world(&rules, source));
+    let (strut, _) = paragraph(&document, &sheet, "wp:anchor");
+    assert!(
+        strut.contains(r#"w:line="140" w:lineRule="exact""#),
+        "{strut}"
+    );
+    let (one, style) = paragraph(&document, &sheet, "One.");
+    assert_eq!(said(one, style, "before"), 80 + 65, "{style}");
 }
 
 #[test]
@@ -1020,9 +1027,13 @@ fn wide_padding_in_shapes_is_all_there() {
             "{sides:?}"
         );
     }
-    let (above, below) = insets("outer { padding: 45pt; }\n", text, "One.", "Two.");
-    assert!((900..=990).contains(&above), "{above}");
-    assert!(below > 840, "{below}");
+    let (strut, _) = paragraph(&document, &sheet, "wp:anchor");
+    assert!(
+        strut.contains(r#"w:line="900" w:lineRule="exact""#),
+        "{strut}"
+    );
+    let (two, style) = paragraph(&document, &sheet, "Two.");
+    assert!(said(two, style, "after") > 840, "{style}");
 }
 
 #[test]
@@ -1040,6 +1051,77 @@ fn ruled_lines_in_shapes_stay_inside_them() {
     for p in &ruled[2..] {
         assert!(!p.contains("<w:ind"), "{p}");
     }
+}
+
+#[test]
+fn ruled_lines_in_a_narrow_frame_stay_inside_it() {
+    let rules = "outer { border: 1pt solid #112233; padding: 6pt; }\n\
+                 list { padding-start: 20pt; }\nouter.half { width: 50%; }\n\
+                 inner { rule-lines: 1; rule-spacing: 20pt; }\n";
+    let body = "[One.\n\n  $ a = b $\n\n  #inner[Write.]\n\n  Two.]";
+    let text = format!("- Item\n\n  #outer(class: \"half\"){body}\n");
+    let (document, sheet) = compile(&world(rules, &text));
+    let (one, style) = paragraph(&document, &sheet, "One.");
+    let ruled = (document.split("<w:p>")).find(|p| p.contains("<w:pBdr><w:bottom"));
+    let ruled = ruled.unwrap();
+    for side in ["left", "right"] {
+        assert_eq!(said(ruled, "", side), said(one, style, side), "{ruled}");
+    }
+}
+
+#[test]
+fn a_formula_that_starts_a_frame_without_a_top_has_its_space_above_it() {
+    let rules = "paragraph { space-before: 0pt; space-after: 0pt; }\n\
+                 math { space-before: 10pt; space-after: 0pt; }\n\
+                 outer { border-left: 3pt solid #336699; padding: 0pt 0pt 0pt 8pt; }\n";
+    let (document, sheet) = compile(&world(rules, "Before.\n\n#outer[$ a = b $\n\nTwo.]\n"));
+    let (formula, style) = paragraph(&document, &sheet, "<m:oMathPara");
+    assert_eq!(said(formula, style, "before"), 0, "{style}");
+    let (strut, style) = paragraph(&document, &sheet, "wp:anchor");
+    assert!(said(strut, style, "before") >= 200, "{strut}{style}");
+}
+
+#[test]
+fn no_white_line_is_drawn_over_a_tint_behind_the_frame() {
+    let rules = "outer { border: 1pt solid #112233; padding: 6pt; template: tint; }\n\
+                 render outer as tint { backdrop: shape(rect((2pt, 2pt), (50%, 50%))); \
+                 body: slot(); }\nouter backdrop shape { fill: #ffeecc; }\n";
+    let (document, sheet) = compile(&world(rules, "#outer[One.\n\n$ a = b $\n\nTwo.]\n"));
+    assert!(document.contains("outer backdrop"), "{document}");
+    let (_, style) = paragraph(&document, &sheet, "One.");
+    assert!(!style.contains("FFFFFF"), "{style}");
+}
+
+#[test]
+fn a_framed_column_set_keeps_words_frame() {
+    let rules = format!("{FILLED}outer {{ columns: 2; }}\n");
+    let world = world(&rules, "#outer[One.\n\n$ a = b $\n\nTwo.]\n");
+    assert!(!compile(&world).0.contains("outer backdrop"));
+}
+
+#[test]
+fn the_line_that_holds_text_off_shapes_counts_on_a_baseline_grid() {
+    let rules = "page { baseline-grid: 12pt; }\n\
+                 paragraph { space-before: 0pt; space-after: 0pt; leading: 12pt; }\n\
+                 outer { border: 1pt solid #112233; padding: 6pt; }\n";
+    let (document, sheet) = compile(&world(
+        rules,
+        "Before.\n\n#outer[One.\n\n$ a = b $\n\nTwo.]\n",
+    ));
+    let (one, style) = paragraph(&document, &sheet, "One.");
+    let top = border(style, "top").unwrap();
+    let space: i64 = top
+        .split("w:space=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // The held line is a quarter of a point.
+    let above = said(one, style, "before") + space * 20 + 5;
+    assert_eq!(above % 240, 0, "{one}{style}");
 }
 
 #[test]

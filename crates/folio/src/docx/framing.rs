@@ -56,6 +56,8 @@ pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && !holds_table(cx, block)
         && !holds_backdrop(cx, block)
         && !templated(cx, block)
+        && !super::sections::spans_columns(cx.props, &block.style)
+        && !holds_columns(cx, block)
         && !super::rounded::boxed_in(cx, block)
         && ends(cx, block, false)
         && ends(cx, block, true)
@@ -81,6 +83,16 @@ fn holds_table(cx: &Cx<'_>, block: &TextBlock) -> bool {
                 !leaves(cx, child)
                     && (super::templates::in_table(cx, child) || holds_table(cx, child))
             }
+            TextFlow::Paragraph(_) => false,
+        })
+}
+
+/// Whether `block`, or something it holds in the flow, sets its text in
+/// columns, whose paragraphs Word sets in from the columns' sides.
+fn holds_columns(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    super::sections::column_set(cx.props, &block.style).is_some()
+        || (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => !leaves(cx, child) && holds_columns(cx, child),
             TextFlow::Paragraph(_) => false,
         })
 }
@@ -170,23 +182,55 @@ fn ends(cx: &Cx<'_>, block: &TextBlock, last: bool) -> bool {
     }
 }
 
-/// Writes the border and padding above a display formula that starts
-/// `block`, whose frame shapes draw, as an empty paragraph as tall, or as
-/// low as Word sets one where there is none, which
-/// the shapes are anchored at: Word sets a formula on a line of its own only
-/// where its paragraph holds nothing else, and drops the space before it at
-/// the top of a page.
-pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
-    fn starts(cx: &Cx<'_>, block: &TextBlock) -> bool {
-        is_display(cx, block)
-            || matches!(edge(cx, block, false), Some(TextFlow::Block(b)) if starts(cx, b))
+/// The room, in points, that the held line's distance from the text keeps for
+/// half the leading of its first line, which is added to it (D-1763-1).
+const LEADING: u32 = 6;
+
+/// Whether a line of Word's cannot hold the text of `block` off the top of
+/// the shapes ([`ParagraphBorders::hold_top`]): it starts with a formula,
+/// whose frame Word would draw out of them; that line would be farther off
+/// than Word sets one; the text stands in padding of its own, or what lies
+/// behind the line is no colour of the block's, which would show it.
+///
+/// [`ParagraphBorders::hold_top`]: folio_ooxml::docx::ParagraphBorders::hold_top
+fn propped(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    let boxed = block_box(cx.props, block);
+    let (mut inner, mut space) = (Abs::zero(), 0);
+    let mut first = edge(cx, block, false);
+    while let Some(TextFlow::Block(child)) = first {
+        if is_display(cx, child) {
+            return true;
+        }
+        inner += block_box(cx.props, child).inset().top;
+        let format = super::styles::paragraph_format(cx.props, &child.style);
+        space = space.max(format.space_before.unwrap_or(0));
+        first = edge(cx, child, false);
     }
-    let height = twips(block_box(cx.props, block).inset().top);
-    if !starts(cx, block) {
+    let painted = |b: &TextBlock| {
+        block_box(cx.props, b).background.is_some()
+            || b.backdrop.as_ref().is_some_and(|b| !b.items.is_empty())
+    };
+    let behind =
+        boxed.background.is_none() && (painted(block) || cx.enclosing.iter().any(|b| painted(b)));
+    let top = twips(boxed.inset().top);
+    inner > Abs::zero()
+        || behind
+        || top > 0 && top + space > (super::templates::MOST_SPACE - LEADING) * 20
+}
+
+/// Writes the border and padding at the top of `block`, whose frame shapes
+/// draw, as an empty paragraph as tall, or as low as Word sets one where
+/// there is none, which the shapes are anchored at, where no line can hold
+/// them ([`propped`]): Word sets a formula on a line of its own only
+/// where its paragraph holds nothing else, and drops the space before a
+/// paragraph at the top of a page.
+pub(super) fn strut(cx: &mut Cx<'_>, block: &TextBlock) {
+    if !propped(cx, block) {
         return;
     }
+    let height = twips(block_box(cx.props, block).inset().top);
+    let flow = (cx.body_flow(None)).map(|flow| flow.starting_frame(height == 0));
     let height = height.clamp(20, super::body::MAX_LINE);
-    let flow = cx.body_flow(None).map(super::styles::Flow::starting_frame);
     let style = cx.styles.exact_paragraph(&cx.defaults, flow);
     super::grid::note(
         cx,

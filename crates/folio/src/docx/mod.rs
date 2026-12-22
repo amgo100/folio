@@ -241,6 +241,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .filter(|s| s.kind == folio_ooxml::docx::dotx::DotxStyleKind::Paragraph)
             .map(|s| s.name.to_lowercase())
             .collect(),
+        set_in: Vec::new(),
         displays: Default::default(),
         raised: Default::default(),
         framing: Default::default(),
@@ -660,6 +661,9 @@ struct Cx<'a> {
     /// The names of the Word template's paragraph styles, in lower case,
     /// which stand for Folio's of the same name.
     template_styles: HashSet<String>,
+    /// The ruled lines inside a frame that shapes draw, by their drafts, with
+    /// how far it sets them in at the start and the end.
+    set_in: Vec<(usize, (i32, i32))>,
     /// The display formulas, by the first draft each is written in.
     displays: HashMap<usize, Location>,
     /// The paragraphs of the body that backdrops are anchored at, which

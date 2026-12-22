@@ -776,14 +776,15 @@ impl<'a> Cx<'a> {
                     line,
                 ),
             );
+            if let Some(sides) = sides {
+                self.set_in.push((self.drafts.len(), sides));
+            }
             self.drafts.push(Draft {
                 style,
                 format: ParagraphFormat {
                     keep_next: (!breakable && !last).then_some(true),
                     line_exact: Some(above_rule(line, 1, rule)),
                     border_bottom: rule.map(folio_ooxml::docx::Rule::new),
-                    indent_start: sides.map(|s| s.0),
-                    indent_end: sides.map(|s| s.1),
                     ..ParagraphFormat::default()
                 },
                 items: Vec::new(),
@@ -2888,6 +2889,13 @@ pub(super) fn finish(
     // Blocks narrower than their column, indented to their boxes.
     if let Some(pages) = pages {
         fit(cx, &mut drafts, pages);
+    }
+    for (draft, (start, end)) in std::mem::take(&mut cx.set_in) {
+        let format = &mut drafts[draft].format;
+        format.indent_start = Some(format.indent_start.unwrap_or(0) + start);
+        format.indent_end = Some(format.indent_end.unwrap_or(0) + end);
+    }
+    if let Some(pages) = pages {
         super::tables::fit_tabs(cx, pages);
     }
     // The frames that a paragraph set further in, such as the second of a
@@ -3264,7 +3272,11 @@ pub(super) fn finish(
                 super::run_in::above(&mut first, own, &heads, &mut blocks);
             }
             if gridded && running.is_none() {
-                let inside = (held.above, held.below);
+                // The line that holds its text off the top of shapes, too.
+                let top = (paragraph.format.borders.or(own.and_then(|o| o.borders)))
+                    .filter(|b| b.behind && b.held_top)
+                    .map_or(0, |b| b.height().0.unsigned_abs());
+                let inside = (held.above + top, held.below);
                 padder.pad(&grid, index, &mut first, own, space_height, inside);
             }
             if let Some(mut head) = running {
