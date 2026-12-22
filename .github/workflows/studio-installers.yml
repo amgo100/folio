@@ -99,6 +99,11 @@ jobs:
             . -> target/addon-dist/build
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Addon and disk images
+        # electron-builder signs nothing for a pull request, lest a fork's
+        # reach a certificate. There is none here, only the ad hoc signature
+        # Apple silicon asks for, which main's builds have too.
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
         run: node studio/scripts/package.mjs
       # The runner is Apple silicon; the Intel image is only built.
       - name: Install it from its disk image
