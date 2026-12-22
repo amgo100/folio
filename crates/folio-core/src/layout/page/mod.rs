@@ -146,6 +146,47 @@ pub struct Pages {
     /// Office writers lay pages out, whatever master the page that shows
     /// one has in PDF (SPEC §7.1).
     pub spaces: EcoVec<SpaceHeight>,
+    /// The room that blocks with a `min-height` keep around their content
+    /// where their `align-content` moves it (SPEC §7.2, D-1634-2), for the
+    /// Office writers, measured as [`Self::spaces`] are.
+    pub rooms: EcoVec<Room>,
+    /// Where the content of each slide with an `align-content` other than
+    /// `start` stands (SPEC §11.3, D-1634-1), in the order of the pages:
+    /// those that a page holds whole.
+    pub aligned: EcoVec<Aligned>,
+}
+
+/// The room a block with a `min-height` keeps around its content where its
+/// `align-content` moves it (SPEC §7.2, D-1634-1). The spaces at the edges
+/// of the content are none of it: layout drops them.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Room {
+    /// The block's element.
+    pub location: Location,
+    /// The part of the element the block holds; `None` for its own block.
+    pub part: Option<Name>,
+    /// The room above the content, below the header a render template
+    /// makes.
+    pub above: Abs,
+    /// The room below it.
+    pub below: Abs,
+}
+
+/// Where the content of a slide stands on its page (`align-content`, SPEC
+/// §11.3, D-1634-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Aligned {
+    /// The slide ([`crate::pipeline::slides::Slide::start`]).
+    pub slide: Location,
+    /// The area of its layout the content stands in, on a slide whose areas
+    /// each hold blocks of their own (D-1640-1); `None` for content in the
+    /// box around them.
+    pub area: Option<Name>,
+    /// The top of its content, what follows its title, from the top of the
+    /// page's body.
+    pub top: Abs,
+    /// How far down it moved from where it would stand at the top.
+    pub moved: Abs,
 }
 
 /// Equal when every field is: the pages' content hashes first, which a
@@ -164,6 +205,8 @@ impl PartialEq for Pages {
             hashes,
             page_refs,
             spaces,
+            rooms,
+            aligned,
         } = self;
         *hashes == other.hashes
             && *master == other.master
@@ -172,6 +215,8 @@ impl PartialEq for Pages {
             && *transitions == other.transitions
             && *page_refs == other.page_refs
             && *spaces == other.spaces
+            && *rooms == other.rooms
+            && *aligned == other.aligned
     }
 }
 
@@ -188,6 +233,8 @@ impl Hash for Pages {
             hashes,
             page_refs,
             spaces,
+            rooms,
+            aligned,
         } = self;
         master.hash(state);
         pages.hash(state);
@@ -196,6 +243,8 @@ impl Hash for Pages {
         hashes.hash(state);
         page_refs.hash(state);
         spaces.hash(state);
+        rooms.hash(state);
+        aligned.hash(state);
     }
 }
 
@@ -204,7 +253,8 @@ impl Hash for Pages {
 pub const MAX_ANSWER_SCALE: f64 = 100.0;
 
 /// The height layout gave a block whose content `hidden` or `space`
-/// left out (SPEC §6.3).
+/// left out, or the height the content of one with `display: overlay`
+/// leaves empty (SPEC §6.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct SpaceHeight {
     /// The element instance of the block.
@@ -219,8 +269,33 @@ pub struct SpaceHeight {
     /// `space-scale`. At most the body's height, less the padding and
     /// borders of the block and of the blocks open around it, but for
     /// hidden content, ruled lines and answer space with
-    /// `space-breakable: true`, which may be broken across pages.
+    /// `space-breakable: true`, which may be broken across pages. For
+    /// `display: overlay`, what is left of it below the content: whole
+    /// ruled lines, where it has them.
     pub height: Abs,
+    /// For `display: overlay` over ruled lines, what lies over them, in
+    /// order.
+    pub over: EcoVec<Overlaid>,
+}
+
+/// A paragraph, a display or anything else, such as a row of a table, that
+/// lies over the ruled lines of its block's space (`display: overlay`,
+/// SPEC §6.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Overlaid {
+    /// A paragraph's source node.
+    pub span: Span,
+    /// A display's element instance, detached for anything else.
+    pub location: Location,
+    /// A paragraph's lines, as they stand on the ruled lines.
+    pub lines: Option<Arc<ParagraphLayout>>,
+    /// The width a paragraph's lines are set in.
+    pub width: Abs,
+    /// How far below the top of the block's content it starts.
+    pub top: Abs,
+    /// How far below it it ends, with what a block that it ends leaves
+    /// empty of its `min-height`.
+    pub end: Abs,
 }
 
 impl Pages {
@@ -590,6 +665,9 @@ struct PageOut {
     /// The blocks on the page that ask for a margin column it does not
     /// have on their side, by their source (SPEC §7.1).
     unextended: EcoVec<Span>,
+    /// Where the content of the slide it holds stands, if it aligns it
+    /// (`align-content`, SPEC §11.3).
+    aligned: EcoVec<Aligned>,
     /// The stretches of the margin column that blocks reaching into it
     /// cover, from the top of the body: no margin note stands there
     /// (SPEC §7.6).
@@ -741,10 +819,11 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
-    let containers = Containers::new(host.as_ref(), props);
+    let containers = Containers::new(host.as_ref(), styled);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
+    let slides = aligning(db, build);
     let input = Input {
         text,
         lines,
@@ -757,6 +836,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", project.manifest(db).project.lang.v),
+        slides: slides.as_ref(),
         doc: &doc,
     };
     let page_refs = resolution(db, build)
@@ -968,6 +1048,44 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         }
     }
     Some(Pages { page_refs, ..pages })
+}
+
+/// The slides whose content a build aligns (`align-content`, SPEC §11.3,
+/// D-1634-1).
+struct Aligning<'a> {
+    slides: &'a Slides,
+    /// Where the content stands at each slide's last step, which every step
+    /// takes, so that content stays still as steps add to it; a slide that
+    /// is not among them stays at the top at every step. `None` where each
+    /// slide places its own.
+    last: Option<EcoVec<Aligned>>,
+}
+
+/// The slides whose content a build aligns, if it has any. The build of the
+/// last step places its own, and so does a layout pass, which the last
+/// step's build is resolved after: where a slide's content stands on its
+/// page changes no page number.
+fn aligning<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<Aligning<'db>> {
+    let slides = crate::pipeline::sequence(db, build)
+        .as_ref()?
+        .slides
+        .as_ref()?;
+    let last = slides
+        .slides
+        .iter()
+        .filter(|slide| slide.aligns())
+        .map(|slide| slide.steps)
+        .max()?;
+    let own =
+        last <= 1 || build.pass(db).is_some() || build.step(db).is_some_and(|step| step >= last);
+    // A step past a slide's last is its last ([`Build::step`]).
+    let last = (!own).then(|| {
+        pages(db, build.base(db).with_step(db, last))
+            .as_ref()
+            .map(|pages| pages.aligned.clone())
+            .unwrap_or_default()
+    });
+    Some(Aligning { slides, last })
 }
 
 /// The first pages of a build ([`pages_through`]).
@@ -2485,6 +2603,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
+    let slides = aligning(db, build);
     let input = Input {
         text,
         lines,
@@ -2493,10 +2612,11 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
-        containers: &Containers::new(host.as_ref(), props),
+        containers: &Containers::new(host.as_ref(), styled),
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
+        slides: slides.as_ref(),
         doc: &doc,
     };
     let page_refs = resolution(db, build)
@@ -2544,6 +2664,7 @@ pub fn paginate(
         host: None,
         call_furniture: None,
         lang: EcoString::new(),
+        slides: None,
         doc: &[],
     };
     build_pages(
@@ -2598,6 +2719,8 @@ struct Input<'a> {
     call_furniture: Option<&'a super::furniture::CallFurniture<'a>>,
     /// The manifest's language, which `lang: auto` stands for.
     lang: EcoString,
+    /// The slides whose content it aligns ([`aligning`]).
+    slides: Option<&'a Aligning<'a>>,
     /// The fields of the document's `#doc` call as plain text, which
     /// `field(doc.<name>)` prints (D-1331-1).
     doc: &'a [(EcoString, EcoString)],
@@ -2836,6 +2959,7 @@ fn build_pages(
             let style = styled.master(name.map(|n| n.as_str()), first, left);
             let master = PageMaster {
                 background: style.background,
+                body_area: style.body_area,
                 ..PageMaster::of(&style.page, props)
             };
             if two_sided && left {
@@ -2893,6 +3017,7 @@ fn build_pages(
     // by the page they are on (SPEC §5.3).
     let mut sliced: Vec<(usize, EcoVec<assemble::Slice>)> = Vec::new();
     let mut hashes = EcoVec::new();
+    let mut aligned = EcoVec::new();
     let mut layout = LayoutPart {
         state: State::START,
         queue: EcoVec::new(),
@@ -3084,8 +3209,17 @@ fn build_pages(
             container_floats: None,
             column_breaks: false,
             until: None,
+            align: input.slides.and_then(|slides| {
+                run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
+            }),
+            area_grid: None,
+            area_tops: input
+                .slides
+                .map(|slides| run::area_tops(flow, state.item, slides))
+                .unwrap_or_default(),
         };
         let (key, out) = cache.page(&page, follow.as_ref());
+        aligned.extend(out.aligned.iter().cloned());
         unextended.extend(out.unextended.iter().copied());
         follow = runs
             .get(&Arc::as_ptr(&out))
@@ -3497,12 +3631,16 @@ fn build_pages(
     if last.is_none() {
         cache.record(run);
     }
+    let mut rooms = EcoVec::new();
+    flows[0].1.all_rooms(&mut rooms);
     let pages = Pages {
         master,
         pages,
         hashes,
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
+        rooms,
+        aligned,
         labels: EcoVec::new(),
         transitions: EcoVec::new(),
     };
@@ -4279,7 +4417,7 @@ fn report(db: &dyn Db, out: &PageOut) {
 #[cfg(test)]
 mod tests {
     use super::super::flow::{Boundary, Part, Walk};
-    use super::super::master::BlockBox;
+    use super::super::master::{AlignContent, BlockBox};
     use super::*;
 
     fn boundary(parts: Vec<Part>) -> Boundary {
@@ -4307,11 +4445,17 @@ mod tests {
             breakable: true,
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),
+            align_content: AlignContent::Start,
             rules: None,
+            overlay: false,
+            squares: None,
             extend: Default::default(),
             grid_snap: Default::default(),
             grid_align: Default::default(),
             backdrop: None,
+            fit: None,
+            in_body: false,
+            frames: false,
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

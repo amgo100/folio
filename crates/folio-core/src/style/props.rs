@@ -372,6 +372,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
             "presentation"
                 | "slide-role"
                 | "slide-layout"
+                | "slide-area"
                 | "slide-master"
                 | "slide-background"
                 | "reveal"
@@ -758,6 +759,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
+    // SPEC §7.2 (D-1646-1): the box a block is as wide as and aligned in:
+    // its parent's content, or the body's, whatever insets lie between.
+    prop("align-box", kw(&["parent", "body"]), word("parent"), Layout);
     // SPEC §7.2 (#1633): an image's box and how the image fills it. The
     // box's width over its height (`4 / 3`), else the image's own; the
     // image filling the box stretched (`fill`), whole inside it
@@ -800,6 +804,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // one page unless `rule-breakable: true` lets a page break fall between
     // two of them.
     prop("min-height", Length, pt(0.0), Layout);
+    // SPEC §7.2 (D-1634-1): where content stands in a box taller than it:
+    // a block with a `min-height`, a cell in its row, a slide's body.
+    // `auto` is `start`, and on a slide what `doc` says.
+    prop(
+        "align-content",
+        kw(&["auto", "start", "center", "end"]),
+        word("auto"),
+        Layout,
+    );
     prop(
         "rule-lines",
         any_of([PropertyType::None, Int]),
@@ -884,7 +897,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             Auto,
             // `none` is the literal of the expression language.
             PropertyType::None,
-            kw(&["block", "inline", "run-in", "hidden", "space"]),
+            kw(&["block", "inline", "run-in", "hidden", "space", "overlay"]),
             // SPEC §6.3: `placeholder("Solution in the mark scheme")`.
             PropertyType::Call(EcoVec::from([n("placeholder")])),
         ]),
@@ -1367,6 +1380,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
+    // SPEC §11.3 (D-1640-1): the area of its slide's layout an element at
+    // the top of a slide stands in, by its name (`slide_area`).
+    prop("slide-area", Any, Value::Auto, Layout);
     // SPEC §11.3 (D-1014-2): the slide's own background, read on the
     // `#slide` element, over its slide master's `background`.
     prop(

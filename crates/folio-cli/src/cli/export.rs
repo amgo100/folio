@@ -128,6 +128,7 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             let why = match reason_name(*reason)? {
                 "content-override" => "content override",
                 "no-style-equivalent" => "no style equivalent",
+                "fixed-place" => "placed as Folio's pages set it, which does not follow edits",
                 "fixed-text" => {
                     return Some(format!(
                         "{}written as fixed text, which does not follow edits: {property} on \
@@ -188,6 +189,12 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             at(),
             times(*count)
         ),
+        ReportItem::FixedLines { element, count, .. } => format!(
+            "{}lines that do not re-wrap in Word: {element}; each line over its ruled lines is a \
+             paragraph of its own{}",
+            at(),
+            times(*count)
+        ),
         ReportItem::Grid {
             holds, ungrouped, ..
         } => {
@@ -203,6 +210,12 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
         }
         ReportItem::Placed { element, count, .. } => format!(
             "{}box drawn as a shape where Folio sets it: {element}; it stays behind its text \
+             until the text is edited in PowerPoint{}",
+            at(),
+            times(*count)
+        ),
+        ReportItem::OverText { element, count, .. } => format!(
+            "{}picture placed over the text where Folio sets it: {element}; it stays there \
              until the text is edited in PowerPoint{}",
             at(),
             times(*count)

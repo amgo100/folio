@@ -30,6 +30,7 @@ fn docx() -> Docx {
     let rule = Line::new(4, Rgb(0x80, 0x80, 0x80), LineStyle::Single);
     let inner = Table {
         style: "Inner".into(),
+        indent: 0,
         columns: vec![720, 720],
         rows: vec![Row {
             cells: vec![
@@ -44,6 +45,7 @@ fn docx() -> Docx {
     };
     let table = Table {
         style: "Results".into(),
+        indent: 0,
         columns: vec![1440, 1440],
         rows: vec![
             Row {
@@ -66,6 +68,7 @@ fn docx() -> Docx {
                             }),
                             shading: Some(Some(Rgb(0xFF, 0xCC, 0x00))),
                             margins: Some(Margins::default()),
+                            align: None,
                         },
                         ..cell(vec![text("1", 2)])
                     },

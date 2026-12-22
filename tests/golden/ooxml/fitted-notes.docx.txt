@@ -668,12 +668,152 @@
       <w:pPr>
         <w:pStyle w:val="Normal11"/>
         <w:ind w:left="3855" w:right="0"/>
+        <w:sectPr>
+          <w:pgSz w:h="11906" w:w="8391"/>
+          <w:pgMar w:bottom="850" w:footer="305" w:gutter="0" w:header="305" w:left="850" w:right="850" w:top="850"/>
+        </w:sectPr>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">An aside 50 mm wide at the end of the line.</w:t>
       </w:r>
     </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">In two columns</w:t>
+      </w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="keypoint"/>
+        <w:tblW w:type="dxa" w:w="3175"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="1099"/>
+        <w:gridCol w:w="2076"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1099"/>
+            <w:shd w:color="auto" w:fill="1F5FA8" w:val="clear"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="57"/>
+              <w:left w:type="dxa" w:w="170"/>
+              <w:bottom w:type="dxa" w:w="57"/>
+              <w:right w:type="dxa" w:w="170"/>
+            </w:tcMar>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">Impulse</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="2076"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="0"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="0"/>
+            </w:tcMar>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:keepNext/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="3175"/>
+            <w:gridSpan w:val="2"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="0"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="0"/>
+            </w:tcMar>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal2"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">The impulse of a force is its change of momentum: the force times the time it acts for.</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Newton seconds</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Vector</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A longer chip that breaks at the width of its column</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+        <w:sectPr>
+          <w:type w:val="continuous"/>
+          <w:pgSz w:h="11906" w:w="8391"/>
+          <w:pgMar w:bottom="850" w:footer="305" w:gutter="0" w:header="305" w:left="850" w:right="850" w:top="850"/>
+          <w:cols w:num="2" w:space="340"/>
+        </w:sectPr>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">An aside six tenths of its column wide.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:rPr>
+          <w:sz w:val="2"/>
+        </w:rPr>
+      </w:pPr>
+    </w:p>
     <w:sectPr>
+      <w:type w:val="continuous"/>
       <w:pgSz w:h="11906" w:w="8391"/>
       <w:pgMar w:bottom="850" w:footer="305" w:gutter="0" w:header="305" w:left="850" w:right="850" w:top="850"/>
     </w:sectPr>

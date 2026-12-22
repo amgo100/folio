@@ -1738,7 +1738,7 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
             }
             let what = if element.name.namespace.is_none() {
                 match element.name.name.as_str() {
-                    "image" => Some("image"),
+                    "image" | "icon" => Some("image"),
                     "draw" => Some("drawing"),
                     _ => None,
                 }
@@ -1849,7 +1849,7 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
         };
         let text = matches!(body, [Node::Text { span, .. }] if span.is_detached());
         text || (element.name.namespace.is_none()
-            && element.name.name.as_str() == "image"
+            && matches!(element.name.name.as_str(), "image" | "icon")
             && element.fields.get("path").is_none())
     }
     let generated = component_host(db, build.project(db))

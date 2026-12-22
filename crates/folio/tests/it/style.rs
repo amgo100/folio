@@ -732,7 +732,7 @@ fn errors() {
             "unknown pseudo-class `:frist`; the rule is ignored",
             "wrong value for `space-before`: expected length, found int; add a unit, such as `12pt`, `1em` or `5mm`",
             "wrong value for `font-size`: expected length, found a list (length, length)",
-            "wrong value for `display`: expected auto | none | block | inline | run-in | hidden | space | placeholder(..), found keyword `blok`",
+            "wrong value for `display`: expected auto | none | block | inline | run-in | hidden | space | overlay | placeholder(..), found keyword `blok`",
             // Stylesheets write keywords bare.
             "wrong value for `font-style`: expected normal | italic | oblique, found string",
         ]

@@ -147,6 +147,12 @@ enum ItemEntry {
         count: u32,
         location: Option<Location>,
     },
+    /// A block a Word file holds as a paragraph for each of its lines.
+    FixedLines {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
     /// A grid a PowerPoint file holds as shapes, not as a table (#1639).
     Grid {
         reason: &'static str,
@@ -157,6 +163,13 @@ enum ItemEntry {
     /// An inline box a PowerPoint file draws as a shape where Folio's
     /// layout sets it.
     Placed {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
+    /// A picture a PowerPoint file places over a slide's text where
+    /// Folio's layout sets it, such as an icon.
+    OverText {
         element: String,
         count: u32,
         location: Option<Location>,
@@ -253,6 +266,11 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             count: *count,
             location: item_location(world, item),
         },
+        ReportItem::FixedLines { element, count, .. } => ItemEntry::FixedLines {
+            element: element.clone(),
+            count: *count,
+            location: item_location(world, item),
+        },
         ReportItem::Grid {
             holds, ungrouped, ..
         } => ItemEntry::Grid {
@@ -265,6 +283,11 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             location: item_location(world, item),
         },
         ReportItem::Placed { element, count, .. } => ItemEntry::Placed {
+            element: element.clone(),
+            count: *count,
+            location: item_location(world, item),
+        },
+        ReportItem::OverText { element, count, .. } => ItemEntry::OverText {
             element: element.clone(),
             count: *count,
             location: item_location(world, item),
@@ -360,6 +383,7 @@ pub fn reason_name(reason: DirectReason) -> Option<&'static str> {
     Some(match reason {
         DirectReason::ContentOverride => "content-override",
         DirectReason::NoStyleEquivalent => "no-style-equivalent",
+        DirectReason::FixedPlace => "fixed-place",
         DirectReason::NoExportName => "no-export-name",
         DirectReason::FixedText => "fixed-text",
         _ => return None,

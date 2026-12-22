@@ -72,3 +72,11 @@ This is the principle of moments: for a balanced object, the clockwise moments a
 
   #figure(class: "answer")[So the 6 N weight hangs 12 ÷ 6 = 2 m to the right.]
 ]
+
+#slide(class: "task")[
+  == Your turn
+
+  #figure(class: "clock")[5 minutes]
+
+  A 3 N weight hangs 4 m to the left of a pivot. What weight balances it from 2 m to the right?
+]

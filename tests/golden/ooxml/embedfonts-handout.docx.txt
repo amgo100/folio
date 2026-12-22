@@ -517,7 +517,7 @@
     <w:charset w:val="00"/>
     <w:family w:val="auto"/>
     <w:pitch w:val="variable"/>
-    <w:embedBold r:id="rId1" w:fontKey="{52705719-6937-43B9-9152-8023076EEE7A}" w:subsetted="1"/>
+    <w:embedBold r:id="rId1" w:fontKey="{4621E067-256C-46D5-87C7-DC67352E7542}" w:subsetted="1"/>
   </w:font>
 </w:fonts>
 == word/_rels/fontTable.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -526,4 +526,4 @@
   <Relationship Id="rId1" Target="fonts/font1.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
 </Relationships>
 == word/fonts/font1.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
-5672 bytes, sha256 491dbf4a53155fae4e701460750a552eeb000ca0b2c4e6f3a37d91b7a4d57198
+5716 bytes, sha256 75e26478e8c706c7b3eb86c48d096460553dd1a172eb61a70f684689b19e61c3

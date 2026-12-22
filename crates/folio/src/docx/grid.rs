@@ -166,6 +166,34 @@ pub(super) fn note(cx: &mut Cx<'_>, snap: Snap) {
     }
 }
 
+/// Notes how the draft written last meets the grid.
+pub(super) fn renote(cx: &mut Cx<'_>, snap: Snap) {
+    if let Some(last) = cx.drafts.len().checked_sub(1)
+        && gridded(cx)
+    {
+        cx.grid.snaps.insert(last, snap);
+    }
+}
+
+/// Has the draft `last` end the block that those before it are parts of.
+pub(super) fn end_parts(cx: &mut Cx<'_>, last: usize) {
+    if let Some(snap) = cx.grid.snaps.get_mut(&last)
+        && snap.kind == SnapKind::Part
+    {
+        snap.kind = SnapKind::Block(GridAlign::Below);
+    }
+}
+
+/// Has the draft `last`, where it ends a block that is padded as a whole,
+/// be `by` taller: by the frame that Word draws around the block.
+pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
+    if let Some(snap) = cx.grid.snaps.get_mut(&last)
+        && matches!(snap.kind, SnapKind::Block(_))
+    {
+        snap.content += by;
+    }
+}
+
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).
@@ -434,7 +462,7 @@ fn pictures(paragraph: &Paragraph) -> Option<u32> {
         .content
         .iter()
         .map(|inline| match inline {
-            Inline::Picture(picture) => {
+            Inline::Picture(picture) | Inline::FormattedPicture(picture, _) => {
                 Some(u32::try_from(picture.height.max(0) / EMU_PER_TWIP).unwrap_or(MAX_LINE))
             }
             // A bookmark around them (#108).

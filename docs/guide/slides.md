@@ -208,6 +208,56 @@ slide-layout "Picture with Caption" {
 }
 ```
 
+Content starts at the top of its slide. To centre it between the title and
+the foot of the layout's `body` area on every slide, write
+`align-content: center;` in the `body` of the slide master. A rule on a class
+of slides changes those: `slide.notes { align-content: start; }`.
+`end` puts the content at the foot. A slide with steps keeps its content
+still: every step stands where the last one does. In PowerPoint, text alone
+on its slide takes PowerPoint's own setting and stays centred as you edit it;
+text beside a table or a picture stands where Folio puts it.
+
+A layout may have more areas, under names of your own. `slide-area` puts an
+element in one of them. The `lesson` example sets the time a task takes in
+the corner beside its title:
+
+```fsty
+slide-layout "Timed Task" {
+  title: area(5%, 5%, 65%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+  clock: area(75%, 5%, 20%, 15%);
+  clock {
+    align-content: center;
+  }
+}
+
+slide.task {
+  slide-layout: "Timed Task";
+}
+
+figure.clock {
+  slide-area: clock;
+}
+```
+
+- Only a block at the top of the slide goes to an area. What `#only`,
+  `#uncover` or `#alert` holds there may name one too.
+- On such a layout each block stands in its own area: the title in `title`,
+  a picture in `picture` and the rest in `body`. One area never pushes
+  another down.
+- The rule of an area, `clock { align-content: center; }`, says where its
+  content stands in it. Without one, the slide's `align-content` applies to
+  every area but the title's.
+- A section with a background, padding or columns goes into an area as one
+  block. `columns` on the slide itself sets the text of `body` in columns.
+- Folio warns of a name the layout has no area of, and of content taller
+  than its area.
+- In PowerPoint each area is a placeholder of the layout under its name. Its
+  text goes in it, and tables and drawings stand where Folio puts them. On a
+  `pptx-template`, name the template's placeholders after your areas in
+  PowerPoint's selection pane; an area without one is a text box, which
+  `--report export` lists.
+
 `slide-role` says what an element is on its slide:
 
 - `title`: the slide's title, set as the master's `title`;

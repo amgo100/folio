@@ -36,6 +36,10 @@ pub enum DirectReason {
     /// which does not follow edits in Office: letters in `lowercase`
     /// (D-1339-1), a slide count (D-1330-1).
     FixedText,
+    /// Office has no property for it, so the file holds the place or the
+    /// space Folio's layout gives, which does not follow edits in Office:
+    /// content placed in a taller box (`align-content`, D-1634-2).
+    FixedPlace,
 }
 
 /// What a style of the mapping report styles.
@@ -136,6 +140,18 @@ pub enum ReportItem {
         /// Where the first was met with a known source.
         first: Option<ProvenanceId>,
     },
+    /// A block over the ruled lines of its answer space (`display:
+    /// overlay`, SPEC §6.3), which a Word file holds as a paragraph for
+    /// each of its lines: its words do not wrap from one to the next once
+    /// they are edited in Word. One per element, with how many blocks.
+    FixedLines {
+        /// The element.
+        element: String,
+        /// How many blocks of it.
+        count: u32,
+        /// Where the first was met with a known source.
+        first: Option<ProvenanceId>,
+    },
     /// A grid a PowerPoint file holds as shapes, a text box for each cell
     /// where Folio's layout sets it, not as a table (SPEC §11.3, #1639).
     /// One per grid.
@@ -159,6 +175,19 @@ pub enum ReportItem {
         /// The element.
         element: String,
         /// How many boxes of it.
+        count: u32,
+        /// Where the first was met with a known source.
+        first: Option<ProvenanceId>,
+    },
+    /// A picture a PowerPoint file places over a slide's text where
+    /// Folio's layout sets it, as a run cannot hold it, such as an icon
+    /// beside words (SPEC §7.2, §11.3, D-1642-3), with a space of its width
+    /// kept in the text. It stays over its place until the text is edited.
+    /// One per element, with how many pictures.
+    OverText {
+        /// The element.
+        element: String,
+        /// How many pictures of it.
         count: u32,
         /// Where the first was met with a known source.
         first: Option<ProvenanceId>,
@@ -483,10 +512,30 @@ impl ExportReport {
         });
     }
 
+    /// Reports a block whose lines do not wrap in Word
+    /// ([`ReportItem::FixedLines`]), counted per element.
+    pub fn fixed_lines(&mut self, element: &str, at: Option<ProvenanceId>) {
+        self.counted(8, element, at, |element, first| ReportItem::FixedLines {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
     /// Reports an inline box drawn as a shape where Folio's layout sets
     /// it ([`ReportItem::Placed`]), counted per element.
     pub fn placed(&mut self, element: &str, at: Option<ProvenanceId>) {
         self.counted(7, element, at, |element, first| ReportItem::Placed {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
+    /// Reports a picture placed over a slide's text where Folio's layout
+    /// sets it ([`ReportItem::OverText`]), counted per element.
+    pub fn over_text(&mut self, element: &str, at: Option<ProvenanceId>) {
+        self.counted(8, element, at, |element, first| ReportItem::OverText {
             element,
             count: 1,
             first,
@@ -506,7 +555,9 @@ impl ExportReport {
         match self.index.get(&key) {
             Some(&i) => {
                 if let ReportItem::FromPages { count, first, .. }
-                | ReportItem::Placed { count, first, .. } = &mut self.items[i]
+                | ReportItem::FixedLines { count, first, .. }
+                | ReportItem::Placed { count, first, .. }
+                | ReportItem::OverText { count, first, .. } = &mut self.items[i]
                 {
                     *count += 1;
                     if first.is_none() {
