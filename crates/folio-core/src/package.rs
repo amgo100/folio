@@ -31,10 +31,12 @@ mod computed;
 mod furniture;
 mod insert;
 mod mappings;
+mod outputs;
 
 pub use self::computed::compute;
 pub use self::furniture::furniture;
 pub use self::mappings::export;
+pub use self::outputs::{PackageOutputFile, package_output};
 
 use std::borrow::Cow;
 

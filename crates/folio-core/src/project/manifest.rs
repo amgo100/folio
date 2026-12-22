@@ -223,6 +223,10 @@ pub struct Variant {
     pub targets: Vec<Spanned<Target>>,
     /// Stylesheet overlays appended to the project styles, in order.
     pub styles: Vec<Spanned<ProjectPath>>,
+    /// `outputs`: the packages' output files its PDF builds write beside
+    /// the PDF, each named by the package's namespace and the output's
+    /// name: `scan.marking` (D-1645-1).
+    pub outputs: Vec<Spanned<QualifiedName>>,
 }
 
 /// `[numbering-groups.<name>]`: variants that agree on numbering (SPEC §6.1).
@@ -895,7 +899,7 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>) -> Vec<Variant> {
         let Some(entry) = value.table(cx, eco_format!("`[variants.{}]`", key.name)) else {
             continue;
         };
-        entry.check_keys(cx, &["targets", "styles"]);
+        entry.check_keys(cx, &["targets", "styles", "outputs"]);
         let targets = match entry.require(cx, "targets") {
             Some(v) => {
                 let targets = v.parse_list(cx, parse_target);
@@ -914,10 +918,15 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>) -> Vec<Variant> {
             .get("styles")
             .map(|v| stylesheets(cx, v))
             .unwrap_or_default();
+        let outputs = entry
+            .get("outputs")
+            .map(|v| v.parse_list(cx, parse_qualified_name))
+            .unwrap_or_default();
         variants.push(Variant {
             name,
             targets,
             styles,
+            outputs,
         });
     }
     variants
