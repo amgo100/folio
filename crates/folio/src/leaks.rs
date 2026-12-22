@@ -301,6 +301,7 @@ fn check_deck(
             }
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
+        bodies.extend(slide.areas.iter().map(|a| (&a.body, false)));
         for (body, runs) in bodies {
             for paragraph in &body.paragraphs {
                 // The placeholders' and panels' runs are pieces already.
@@ -320,6 +321,26 @@ fn check_deck(
                     }
                 }
             }
+        }
+    }
+    // What the slide masters' backdrops say (SPEC §7.1), which the
+    // stylesheets give, as they give a page's headers.
+    let unhidden = |id: folio_ooxml::provenance::ProvenanceId| {
+        made.provenance
+            .get(id.0 as usize)
+            .is_some_and(|(at, location)| {
+                instance(*location).is_none()
+                    && node(source_ref(*at)).is_none()
+                    && !hidden.common.contains(&source_ref(*at))
+            })
+    };
+    for backdrops in &made.deck.backdrops {
+        for shape in backdrops
+            .master
+            .iter()
+            .chain(backdrops.layouts.iter().flatten())
+        {
+            shown_drawing(&shape.drawing, &unhidden, false, found);
         }
     }
     // The boxes drawn as pictures, as a PDF's pages are checked.

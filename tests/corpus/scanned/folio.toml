@@ -16,9 +16,9 @@ styles = ["styles/shared.fsty"]
 "@school/scan-paper" = { path = "scan-paper" }
 
 [variants.paper]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 styles = ["styles/paper.fsty"]
 
 [variants.slides]
-targets = ["pdf"]
+targets = ["pdf", "pptx"]
 styles = ["styles/slides.fsty"]

@@ -25,6 +25,7 @@ use crate::component::{ComponentHost, ComponentText, Kind, Reason, Undeclared};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval;
+use crate::layout::AlignContent;
 use crate::model::{builtin, builtins};
 use crate::pipeline::slides::{
     Area, DEFAULT_SLIDE_SIZE, Placeholder, PptxTemplate, SlideLayout, SlideMaster, SlideSheet,
@@ -2578,6 +2579,7 @@ impl<'a> Compiler<'a> {
                     y: folio_component::Scalar::new(p[1]),
                     width: folio_component::Scalar::new(p[2]),
                     height: folio_component::Scalar::new(p[3]),
+                    align: None,
                 }),
                 Some(_) => self.error(
                     span,
@@ -2592,11 +2594,66 @@ impl<'a> Compiler<'a> {
                 ),
             }
         }
+        for rule in layout.rules() {
+            self.area_rule(values, rule, &mut areas);
+        }
         Some(SlideLayout {
             name: layout.name().get(),
             span: layout.span(),
             areas,
         })
+    }
+
+    /// Compiles the rule of an area of a slide layout, `timer {
+    /// align-content: center; }`, into the last of `areas` of its name (SPEC
+    /// §11.3, D-1640-1): `align-content`, where the area's content stands in
+    /// it. What it holds is styled by rules on its elements.
+    fn area_rule(
+        &self,
+        values: &Values<'_>,
+        rule: ast::PlaceholderRule<'_>,
+        areas: &mut EcoVec<Area>,
+    ) {
+        let name = rule.name().get();
+        let align = crate::style::builtin_id_of("align-content");
+        let mut found = None;
+        for decl in &self.declarations(values, rule.declarations()) {
+            if decl.prop != align {
+                self.report(
+                    Diagnostic::error(
+                        decl.span,
+                        "the rule of a slide layout's area sets `align-content` only",
+                    )
+                    .with_hint(
+                        "style what stands in the area by a rule on its elements, or on \
+                         `slide`",
+                    ),
+                );
+                continue;
+            }
+            if let DeclValue::Value(declared) = &decl.value
+                && let Ok(value) = compute(declared, folio_component::Abs::pt(12.0))
+            {
+                found = AlignContent::of_value(&value);
+            }
+        }
+        match areas
+            .make_mut()
+            .iter_mut()
+            .rev()
+            .find(|area| area.name.as_str() == name.as_str())
+        {
+            Some(area) => area.align = found,
+            None => self.report(
+                Diagnostic::warning(
+                    rule.name().span(),
+                    eco_format!("the slide layout has no area `{name}`, so this rule does nothing"),
+                )
+                .with_hint(eco_format!(
+                    "give the layout the area: `{name}: area(x, y, width, height);`"
+                )),
+            ),
+        }
     }
 
     /// Warns that a declaration sets a property no stage reads yet, so it

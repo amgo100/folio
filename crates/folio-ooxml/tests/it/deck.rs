@@ -47,6 +47,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .collect(),
         shrink: None,
         columns: None,
+        anchor: None,
     }
 }
 
@@ -72,7 +73,7 @@ fn picture(id: u32) -> DeckPicture {
 
 fn deck() -> Deck {
     let mut theme = Theme::default();
-    theme.name = "Akademeia".into();
+    theme.name = "School".into();
     theme.set_color(ColorSlot::Accent1, Rgb(0x1F, 0x5F, 0xA8));
     theme.set_font(FontSlot::Major, "Source Sans 3");
     theme.set_font(FontSlot::Minor, "Source Serif 4");
@@ -209,6 +210,7 @@ fn deck() -> Deck {
                 line_reduction: 10_000,
             }),
             columns: None,
+            anchor: None,
         },
     });
     // A slide of a layout with no body: its body goes in a text box.
@@ -219,7 +221,7 @@ fn deck() -> Deck {
         language: "en-GB".into(),
         size: (w, h),
         master: Master {
-            name: "Akademeia".into(),
+            name: "School".into(),
             background: Some(Color::Scheme(ColorSlot::Light2)),
             title: TextStyle {
                 size: Some(3200),
@@ -253,6 +255,7 @@ fn deck() -> Deck {
             first: 1,
         }],
         others: Vec::new(),
+        backdrops: Vec::new(),
     }
 }
 
@@ -337,7 +340,7 @@ fn deck_package() {
     assert!(master.contains(r#"<p:titleStyle><a:lvl1pPr algn="l" marL="0" indent="0"><a:buNone/><a:defRPr sz="3200"><a:solidFill><a:schemeClr val="accent1"/>"#), "{master}");
     assert!(
         master.contains(
-            r#"<p:cSld name="Akademeia"><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg2"/>"#
+            r#"<p:cSld name="School"><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg2"/>"#
         ),
         "{master}"
     );

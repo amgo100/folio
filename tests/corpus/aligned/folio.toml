@@ -10,4 +10,4 @@ styles = ["styles/aligned.fsty"]
 # master, each step where the last one stands, on blocks with a
 # `min-height`, and on the cells of a table, one of them over two rows.
 [variants.slides]
-targets = ["pdf"]
+targets = ["pdf", "pptx", "docx"]

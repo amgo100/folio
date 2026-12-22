@@ -20,7 +20,7 @@ use super::math::{lower_drawing, placed_kind, resolve_placed, resolved::Resolved
 use crate::fonts::Fonts;
 use crate::span_map::source_ref;
 use crate::style::Turn;
-use crate::text::{DrawKind, TextPageBackdrop};
+use crate::text::{DrawKind, TextPageBackdrop, TextPageBackdropItem};
 
 /// A box of a page that its master's backdrop names (`region:`, SPEC §7.1),
 /// for a package or a program that reads the laid-out pages.
@@ -44,6 +44,9 @@ pub struct PageBackdropLabel {
     pub rect: Rect,
     /// How it is turned.
     pub turn: Turn,
+    /// Its text in its box before it is turned, inside its padding and
+    /// borders.
+    text: Rect,
     /// Its box before it is turned, with its padding, borders and
     /// background, if it draws any.
     pub block: BlockBox,
@@ -63,7 +66,47 @@ pub struct PlacedPageBackdrop {
     pub regions: EcoVec<ReservedRegion>,
 }
 
+/// A primitive of a backdrop placed on the pages of a master, for a writer
+/// that makes a shape of each (SPEC §11.2, §11.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageBackdropPiece {
+    /// The primitive.
+    pub item: TextPageBackdropItem,
+    /// It alone, placed.
+    pub placed: PlacedPageBackdrop,
+    /// What it draws, in the page's coordinates.
+    pub fragment: Fragment,
+}
+
 impl Furnisher<'_, '_> {
+    /// The primitives of a backdrop that draw something, each placed alone on
+    /// the pages of a master, back to front: its shapes, then its labels.
+    pub(super) fn page_backdrop_pieces(
+        &self,
+        backdrop: &TextPageBackdrop,
+        master: &PageMaster,
+    ) -> Vec<PageBackdropPiece> {
+        let of = |labels: bool| {
+            backdrop
+                .items
+                .iter()
+                .filter(move |item| item.label.is_some() == labels)
+                .filter_map(|item| {
+                    let alone = TextPageBackdrop {
+                        items: EcoVec::from([item.clone()]),
+                    };
+                    let placed = self.place_page_backdrop(&alone, master);
+                    let fragment = placed.fragment(master.size, self.fonts)?;
+                    Some(PageBackdropPiece {
+                        item: item.clone(),
+                        placed,
+                        fragment,
+                    })
+                })
+        };
+        of(false).chain(of(true)).collect()
+    }
+
     /// Places the backdrop of a page master on its pages.
     pub(super) fn place_page_backdrop(
         &self,
@@ -166,6 +209,7 @@ impl Furnisher<'_, '_> {
                 turned,
             ),
             turn: label.turn,
+            text: Rect::new(Point::new(start, top), Size::new(width, height)),
             block,
             items: own.items.into_iter().collect(),
         }
@@ -191,6 +235,52 @@ impl PlacedPageBackdrop {
 }
 
 impl PageBackdropLabel {
+    /// The box of its text on the page, turned as it is, inside its padding
+    /// and borders.
+    pub fn text_box(&self) -> Rect {
+        let size = turned_size(self.rect.size, self.turn);
+        let Rect { origin, size: text } = self.text;
+        let corner = turn_point(origin, size, self.turn);
+        let other = origin + Point::new(text.width, text.height);
+        let other = turn_point(other, size, self.turn);
+        let at = Point::new(corner.x.min(other.x), corner.y.min(other.y));
+        Rect::new(self.rect.origin + at, turned_size(text, self.turn))
+    }
+
+    /// Its background and borders on the page, turned as it is.
+    pub fn decorations(&self) -> Vec<Shape> {
+        let size = turned_size(self.rect.size, self.turn);
+        self.items
+            .iter()
+            .filter_map(|(at, item)| match item {
+                FragmentItem::Shape { shape, .. } => Some(Shape {
+                    path: map(&shape.path, |p| {
+                        self.rect.origin + turn_point(p + *at, size, self.turn)
+                    }),
+                    ..shape.clone()
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Its text alone on the page, as it is drawn, in the page's
+    /// coordinates.
+    pub fn letters(&self, fonts: &Fonts) -> Fragment {
+        let text = Self {
+            items: self
+                .items
+                .iter()
+                .filter(|(_, item)| matches!(item, FragmentItem::Text(_)))
+                .cloned()
+                .collect(),
+            ..self.clone()
+        };
+        let mut out = Fragment::new(self.rect.size);
+        out.push_fragment(self.rect.origin, text.fragment(fonts));
+        out
+    }
+
     /// What it draws in its box on the page.
     fn fragment(&self, fonts: &Fonts) -> Fragment {
         let mut out = Fragment::new(self.rect.size);
