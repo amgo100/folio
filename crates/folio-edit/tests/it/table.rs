@@ -132,6 +132,13 @@ fn rows_in_loops_and_spanning_cells_are_refused() {
         refused(looped, |tx| tx.insert_row(at, true)),
         EditError::NotInTable(at)
     );
+    // A list sets its rows once for each instance.
+    let listed = "#grid[\n  #list-of(question)[\n    | x | y |\n  ]\n]\n";
+    let at = listed.find("x |").unwrap() + 1;
+    assert_eq!(
+        refused(listed, |tx| tx.insert_row(at, true)),
+        EditError::NotInTable(at)
+    );
     // A column reaches the loop's row too: it is written once for every run.
     let mut buffer = open(looped);
     buffer

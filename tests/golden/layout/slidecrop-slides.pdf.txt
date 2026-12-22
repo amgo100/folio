@@ -1,0 +1,44 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 3 page(s)
+page 1 960.00 × 540.00, 2 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 72.93..282.48
+    box (0.00, 36.00) 864.00 × 252.51 main.fol:1:2 baselines 36.93..246.48
+      box (0.00, 0.00) 864.00 × 252.51 main.fol:3:2 baselines 36.93..246.48
+        box (0.00, 0.00) 864.00 × 252.51 main.fol:4:3 baselines 36.93..246.48
+          box (0.00, 0.00) 864.00 × 52.83 main.fol:4:3 baselines 36.93..36.93 keep penalty 10000
+            text (0.00, 36.93) SourceSerif4-Bold 30.00 w 348.03 24 glyph(s) "Photographs cut to shape"
+          box (0.00, 67.83) 864.00 × 184.68 main.fol:6:4 baselines 178.65..178.65
+            box (0.00, 5.85) 172.80 × 172.80 main.fol:6:4
+              image (0.00, 0.00) 172.80 × 172.80 JPEG 1f4d42dec29fdebf main.fol:6:4
+            text (172.80, 178.65) SourceSerif4-Regular 18.00 w 4.19 1 glyph(s) " "
+            box (176.99, 5.85) 172.80 × 172.80 main.fol:7:4
+              image (0.00, 0.00) 172.80 × 172.80 JPEG 1f4d42dec29fdebf main.fol:7:4
+            text (349.79, 178.65) SourceSerif4-Regular 18.00 w 4.19 1 glyph(s) " "
+            box (353.99, 5.85) 172.80 × 172.80 main.fol:8:4
+              image (0.00, 0.00) 172.80 × 172.80 JPEG 1f4d42dec29fdebf main.fol:8:4
+page 2 960.00 × 540.00, 3 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 31.08..308.18
+    box (0.00, 0.00) 864.00 × 314.21 main.fol:1:2 baselines 31.08..308.18
+      box (0.00, 0.00) 864.00 × 314.21 main.fol:11:2 baselines 31.08..308.18
+        box (0.00, 0.00) 864.00 × 314.21 main.fol:12:3 baselines 31.08..308.18
+          box (0.00, 0.00) 864.00 × 46.98 main.fol:12:3 baselines 31.08..31.08 keep penalty 10000
+            text (0.00, 31.08) SourceSerif4-Bold 30.00 w 399.66 27 glyph(s) "A band with unequal corners"
+          box (0.00, 64.98) 864.00 × 249.23 main.fol:14:4 baselines 200.25..243.20
+            box (0.00, 0.00) 864.00 × 209.70 main.fol:14:12 baselines 200.25..200.25
+              box (237.60, 5.85) 388.80 × 194.40 main.fol:14:12
+                image (0.00, 0.00) 388.80 × 194.40 JPEG 1f4d42dec29fdebf main.fol:14:12
+            box (0.00, 218.70) 864.00 × 30.53 main.fol:14:4 baselines 24.50..24.50
+              text (329.68, 24.50) SourceSerif4-Regular 18.00 w 204.64 24 glyph(s) "A band of the photograph"
+page 3 960.00 × 540.00, 3 line(s)
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:1:2 baselines 31.08..329.78
+    box (0.00, 0.00) 864.00 × 335.81 main.fol:1:2 baselines 31.08..329.78
+      box (0.00, 0.00) 864.00 × 335.81 main.fol:16:2 baselines 31.08..329.78
+        box (0.00, 0.00) 864.00 × 335.81 main.fol:17:3 baselines 31.08..329.78
+          box (0.00, 0.00) 864.00 × 46.98 main.fol:17:3 baselines 31.08..31.08 keep penalty 10000
+            text (0.00, 31.08) SourceSerif4-Bold 30.00 w 292.17 20 glyph(s) "A drawing cut square"
+          box (0.00, 64.98) 864.00 × 270.83 main.fol:19:4 baselines 221.85..264.80
+            box (0.00, 0.00) 864.00 × 231.30 main.fol:19:12 baselines 221.85..221.85
+              box (324.00, 5.85) 216.00 × 216.00 main.fol:19:12
+                image (0.00, 0.00) 216.00 × 216.00 SVG cf532f6a7df1d7bc main.fol:19:12
+            box (0.00, 240.30) 864.00 × 30.53 main.fol:19:4 baselines 24.50..24.50
+              text (346.72, 24.50) SourceSerif4-Regular 18.00 w 170.57 20 glyph(s) "The ramp, cut square"

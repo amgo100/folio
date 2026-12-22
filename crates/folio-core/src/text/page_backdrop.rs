@@ -122,6 +122,7 @@ pub(crate) fn text_page_backdrop<'db>(
             item: BackdropItem {
                 geometry: drawn.geometry.clone(),
                 look,
+                levels: EcoVec::new(),
                 span: drawn.span,
                 location: root.location,
                 element,

@@ -67,10 +67,10 @@ mod tests {
                 FileId::DETACHED,
             )
         };
-        let manifest = parse("[backdrops.scan]\nfunction = \"margin-marks\"\n").unwrap();
-        assert_eq!(manifest.backdrops[0].name.v.as_str(), "scan");
+        let manifest = parse("[backdrops.margin]\nfunction = \"margin-marks\"\n").unwrap();
+        assert_eq!(manifest.backdrops[0].name.v.as_str(), "margin");
         assert_eq!(manifest.backdrops[0].function.v.as_str(), "margin-marks");
-        let errors: Vec<String> = parse("[backdrops.scan]\nfn = \"x\"\n")
+        let errors: Vec<String> = parse("[backdrops.margin]\nfn = \"x\"\n")
             .unwrap_err()
             .into_iter()
             .map(|e| e.message.to_string())
@@ -78,8 +78,8 @@ mod tests {
         assert_eq!(
             errors,
             [
-                "missing key `function` in page backdrop `scan`",
-                "unknown key `fn` in page backdrop `scan`"
+                "missing key `function` in page backdrop `margin`",
+                "unknown key `fn` in page backdrop `margin`"
             ]
         );
     }
