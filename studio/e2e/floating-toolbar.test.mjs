@@ -19,6 +19,16 @@ after(async () => { await studio?.close(); });
 const bar = () => studio.window.getByRole("toolbar", { name: "Semantic toolbar" });
 const key = (k) => bar().locator(`[data-key="${k}"]`);
 
+/** Puts the caret before `text`, its line in view, where the toolbar shows, however small the screen. */
+async function caretInView(text) {
+  await studio.caretBefore(text);
+  await studio.window.evaluate(() => {
+    const line = document.getElementById("editor").selectionRect();
+    const pages = document.getElementById("pages");
+    pages.scrollTop += line.top - pages.getBoundingClientRect().top - 200;
+  });
+}
+
 /** The toolbar's box and the caret's line, once the toolbar is placed. */
 async function boxes() {
   const { window } = studio;
@@ -36,8 +46,8 @@ async function boxes() {
 const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 test("the toolbar stands beside the caret's line, and Alt+F10 and Escape move the keyboard", { skip }, async () => {
-  const { window, caretBefore } = studio;
-  await caretBefore("Calculate her speed");
+  const { window } = studio;
+  await caretInView("Calculate her speed");
   await key("paragraph").waitFor();
   const { toolbar, line } = await boxes();
   assert.ok(line, "the caret has a line");
@@ -50,8 +60,8 @@ test("the toolbar stands beside the caret's line, and Alt+F10 and Escape move th
 });
 
 test("a toolbar that grows clears the line in the frame it grows in", { skip }, async () => {
-  const { window, caretBefore } = studio;
-  await caretBefore("Calculate her speed");
+  const { window } = studio;
+  await caretInView("Calculate her speed");
   await key("paragraph").waitFor();
   await boxes();
   // The frame after the one it grew in, before anything else is placed.
@@ -70,9 +80,9 @@ test("a toolbar that grows clears the line in the frame it grows in", { skip }, 
 });
 
 test("a part's marks are stepped from the toolbar, as one undo step", { skip }, async () => {
-  const { window, until, caretBefore, state } = studio;
+  const { window, until, state } = studio;
   const start = (await state()).text;
-  await caretBefore("Calculate her speed");
+  await caretInView("Calculate her speed");
   await key("spin-up").waitFor();
   await key("spin-up").click();
   await until("the part's marks go up", (s) => s.text.includes("#part(marks: 3)[\n    Calculate her speed") && s.laidOut);
@@ -82,8 +92,8 @@ test("a part's marks are stepped from the toolbar, as one undo step", { skip }, 
 });
 
 test("a selection is offered text actions, not block kinds", { skip }, async () => {
-  const { window, caretBefore, state } = studio;
-  await caretBefore("Calculate her speed");
+  const { window, state } = studio;
+  await caretInView("Calculate her speed");
   const text = (await state()).text;
   const at = new TextEncoder().encode(text.slice(0, text.indexOf("Calculate her speed"))).length;
   await window.evaluate(async (offset) => {
@@ -99,14 +109,8 @@ test("a selection is offered text actions, not block kinds", { skip }, async () 
 });
 
 test("an image is offered its width and its alt text", { skip }, async () => {
-  const { window, caretBefore } = studio;
-  await caretBefore("image(\"assets/sledge.svg\"");
-  // The caret's line in view, where the toolbar shows.
-  await window.evaluate(() => {
-    const line = document.getElementById("editor").selectionRect();
-    const pages = document.getElementById("pages");
-    pages.scrollTop += line.top - pages.getBoundingClientRect().top - 200;
-  });
+  const { window } = studio;
+  await caretInView("image(\"assets/sledge.svg\"");
   await key("alt").waitFor();
   assert.equal(await key("alt").textContent(), "Alt text ✓");
   assert.equal(await key("resize").textContent(), "Width 70%");

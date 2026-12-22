@@ -47,6 +47,7 @@ fn studio_passes_its_end_to_end_tests() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let copy = dir.path().join("folio.node");
     std::fs::copy(&addon, &copy).expect("the addon copies");
+    let _screen = crate::studio_screen();
     let output = command
         .current_dir(&root)
         // One file at a time: each starts its own Studio.
