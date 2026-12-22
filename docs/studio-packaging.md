@@ -38,7 +38,8 @@ the whole build:
 4. It runs electron-builder with `studio/electron-builder.yml` and
    `--publish never`, on the Electron version the workspace pins. For the
    running system's targets, the workspace's own unpacked Electron is
-   used instead of a download.
+   used instead of a download, except on a Mac, whose targets are of two
+   architectures.
 
 The installers, `latest*.yml` and the unpacked app land in
 `studio/release/out` (ignored by git). The addon is unpacked from the
@@ -88,6 +89,18 @@ which Apple silicon needs to run it at all, with the hardened runtime
 off, since its library validation would refuse the addon under an ad hoc
 signature. Once a Developer ID is set up, turn the hardened runtime back
 on and add notarisation (`mac.notarize`).
+
+### Checked in CI
+
+`.github/workflows/studio-installers.yml` builds the Windows installer and
+the macOS disk images on GitHub's runners when Studio, its packages or the
+packaging changes on `main`, and on pull requests that change the
+packaging. It installs each (on macOS the Apple silicon one) and runs
+`node studio/scripts/check-package.mjs <executable>`, which opens the
+acceptance exam in the installed app and waits for its pages. The
+installers are thrown away with the runner: none is uploaded or published,
+and a release's are built as above. The script checks any packaged Studio,
+such as `studio/release/out/linux-unpacked/folio-studio`.
 
 ## What an unsigned build shows its users
 

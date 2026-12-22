@@ -28,7 +28,7 @@ fn electron(root: &Path) -> Option<PathBuf> {
 #[test]
 fn studio_opens_the_acceptance_exam() {
     let root = repository();
-    let skip = |why: &str| eprintln!("{why}: Studio's smoke test is skipped");
+    let skip = |why: &str| crate::skip_studio(why, "Studio's smoke test is skipped");
     let Some(addon) = crate::node::addon() else {
         return skip("the addon was not built beside the tests");
     };

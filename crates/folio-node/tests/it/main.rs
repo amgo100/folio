@@ -37,6 +37,14 @@ use std::path::{Path, PathBuf};
 
 use folio_node::host::Host;
 
+/// Notes that a test of Folio Studio is skipped, and why. Hosted CI has
+/// everything the tests need, so there it is a failure: a job never passes
+/// without running them.
+pub(crate) fn skip_studio(why: &str, what: &str) {
+    assert!(std::env::var_os("CI").is_none(), "{why}: {what}");
+    eprintln!("{why}: {what}");
+}
+
 /// The acceptance lesson of SPEC §15.
 pub(crate) fn lesson_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson")

@@ -16,7 +16,7 @@ fn repository() -> PathBuf {
 #[test]
 fn studio_passes_its_end_to_end_tests() {
     let root = repository();
-    let skip = |why: &str| eprintln!("{why}: Studio's end-to-end tests are skipped");
+    let skip = |why: &str| crate::skip_studio(why, "Studio's end-to-end tests are skipped");
     let Some(addon) = crate::node::addon() else {
         return skip("the addon was not built beside the tests");
     };

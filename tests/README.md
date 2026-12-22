@@ -97,10 +97,22 @@ when Playwright, its Chromium, Electron, `xvfb-run`, LibreOffice or
 Poppler is missing.
 
 Before a push, run `cargo fmt --all --check`, clippy on the crates you
-changed and the tests your change affects. CI has no Windows, macOS or
-aarch64 job and does not run the other rows of the table above: the full
-tests, the benchmarks, fuzzing, `tests/pdf/corpus.py` and
-`tests/office/check.py`. Run those locally when the table says so.
+changed and the tests your change affects. On Windows and macOS, CI runs
+only Folio Studio's tests (below), it has no aarch64 Linux job, and it does
+not run the other rows of the table above: the full tests, the benchmarks,
+fuzzing, `tests/pdf/corpus.py` and `tests/office/check.py`. Run those
+locally when the table says so.
+
+Two more workflows run Folio Studio on Windows and macOS, on every push to
+`main` that concerns them and on the pull requests that change what they
+check, so that other pull requests do not wait for them:
+
+| Workflow | On pull requests that change | What it does |
+| --- | --- | --- |
+| `studio.yml` | `studio/`, `packages/` | the TypeScript packages' checks, then `cargo test -p folio-node --all-features --test it studio`: Studio's smoke test and its end-to-end tests (`studio/e2e`) in Electron |
+| `studio-installers.yml` | Studio's packaging, `scripts/addon/` | the unsigned Windows installer and macOS disk images built, installed on the runner and opened on the acceptance exam (`studio/scripts/check-package.mjs`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
+
+A pull request on which they run merges when they passed too.
 
 ### Per-PR and full tests
 
@@ -250,8 +262,8 @@ since an edit inside an instance's markup gives it a new location; a
 
 ## Office checks
 
-Hosted CI runs only the normal test suite and has no Windows runner (SPEC
-§14.2, decision D-88-1), so the Office checks run in three places:
+Hosted CI runs only the normal test suite and has no Windows runner with
+Office (SPEC §14.2, decision D-88-1), so the Office checks run in three places:
 
 - **Golden files**, in the normal test suite: `cargo test -p folio-testkit
   --test it golden::ooxml` normalises every DOCX and PPTX output of every

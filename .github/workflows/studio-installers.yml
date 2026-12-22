@@ -1,0 +1,98 @@
+# Folio Studio's unsigned installers for Windows and macOS, built, installed
+# and opened as a check (#158; docs/studio-packaging.md). They are thrown
+# away with the runner: nothing is signed, uploaded or published (D-75-6).
+name: Studio installers
+
+on:
+  pull_request:
+    paths:
+      - "studio/electron-builder.yml"
+      - "studio/package.json"
+      - "studio/scripts/**"
+      - "scripts/addon/**"
+      - "package-lock.json"
+      - ".github/workflows/studio-installers.yml"
+  push:
+    branches: [main]
+    paths:
+      - "studio/**"
+      - "packages/**"
+      - "scripts/addon/**"
+      - "package.json"
+      - "package-lock.json"
+      - "Cargo.lock"
+      - ".github/workflows/studio-installers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-installers-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # As in ci.yml.
+  RUST_TOOLCHAIN: "1.97.0"
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  windows:
+    name: Windows installer
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/electron/install.js
+      - name: Addon
+        shell: pwsh
+        run: scripts\addon\build.ps1 -Into target\addon-dist\package
+      - name: Installer
+        run: node studio/scripts/package.mjs --addon target/addon-dist/package
+      - name: Install it silently
+        shell: pwsh
+        run: |
+          $installer = @(Get-ChildItem studio\release\out\folio-studio-*.exe)
+          if ($installer.Count -ne 1) { throw "expected one installer, found $($installer.Count)" }
+          $run = Start-Process $installer[0].FullName -ArgumentList "/S", "/D=$env:RUNNER_TEMP\folio-studio" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "the installer ended with $($run.ExitCode)" }
+      - name: Open the acceptance exam in it
+        run: node studio/scripts/check-package.mjs "$RUNNER_TEMP/folio-studio/Folio Studio.exe"
+
+  macos:
+    name: macOS disk image
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          npm ci --ignore-scripts --no-audit --no-fund
+          node node_modules/electron/install.js
+      - name: Addon and disk images
+        run: node studio/scripts/package.mjs
+      # The runner is Apple silicon; the Intel image is only built.
+      - name: Install it from its disk image
+        run: |
+          ls -l studio/release/out
+          mkdir "$RUNNER_TEMP/image" "$RUNNER_TEMP/apps"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" studio/release/out/folio-studio-*-mac-arm64.dmg
+          cp -R "$RUNNER_TEMP/image/Folio Studio.app" "$RUNNER_TEMP/apps/"
+          hdiutil detach "$RUNNER_TEMP/image"
+          codesign --verify --deep --strict "$RUNNER_TEMP/apps/Folio Studio.app"
+      - name: Open the acceptance exam in it
+        run: node studio/scripts/check-package.mjs "$RUNNER_TEMP/apps/Folio Studio.app/Contents/MacOS/Folio Studio"

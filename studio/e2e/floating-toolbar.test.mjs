@@ -77,7 +77,7 @@ test("a part's marks are stepped from the toolbar, as one undo step", { skip }, 
   await key("spin-up").click();
   await until("the part's marks go up", (s) => s.text.includes("#part(marks: 3)[\n    Calculate her speed") && s.laidOut);
   await window.locator("#editor").focus();
-  await window.keyboard.press("Control+KeyZ");
+  await window.keyboard.press("ControlOrMeta+KeyZ");
   await until("undo takes them back", (s) => s.text === start && s.laidOut);
 });
 
