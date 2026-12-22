@@ -1136,12 +1136,13 @@ pub(super) struct Item {
 }
 
 impl Item {
-    /// Where it starts below the top of the content of the space it lies
-    /// over (`display: overlay`, SPEC §6.3), and how far apart the lines of
-    /// that space are.
+    /// Where it starts below the first place a line may be of the space it
+    /// lies over (`display: overlay`, SPEC §6.3), the top of that space's
+    /// content but for graph paper with padding, and how far apart the
+    /// lines of that space are.
     pub(super) fn over_lines(&self) -> Option<(Abs, Abs)> {
-        let block = self.lined()?;
-        Some((self.over?.top(), block.lines()?.step))
+        let grid = self.lined()?.lines()?;
+        Some((self.over?.top() - grid.offset, grid.step))
     }
 
     /// The innermost block it is in whose content lies over lines.

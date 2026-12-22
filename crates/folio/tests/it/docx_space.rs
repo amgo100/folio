@@ -1235,3 +1235,25 @@ fn rows_in_a_cell_of_a_table_in_an_answer_keep_their_padding() {
     assert!(!document.contains("<w:trHeight"), "{document}");
     assert!(!document.contains("<w:top w:w=\"0\""), "{document}");
 }
+
+#[test]
+fn whole_rows_in_a_cell_of_whole_rows_are_whole_lines_too() {
+    let inner = "#grid[\n#cell[a]\n#cell[b]\n]";
+    let text =
+        format!("Find it.\n\n#figure(class: \"answer\")[#grid[\n#cell[{inner}]\n#cell[c]\n]]\n");
+    let style = "rule-lines: 8; } grid { grid-snap: rows; } cell { padding: 2mm;";
+    let (_, key) = paper_and_key(style, &text);
+    let (document, _) = compile(&key);
+    assert_eq!(document.matches("<w:trHeight").count(), 4, "{document}");
+}
+
+#[test]
+fn a_formula_that_ends_an_answer_leaves_the_papers_lines() {
+    let text = "Find it.\n\n#figure(class: \"answer\")[$ a = (b / c) / (d / e) $]\n";
+    for spacing in 16..44 {
+        let style = format!("rule-lines: 10; rule-spacing: {spacing}pt;");
+        let (paper, key) = paper_and_key(&style, text);
+        let total = |w: &World| ruled(w).iter().map(|l| l.0).sum::<u32>();
+        assert!(total(&paper).abs_diff(total(&key)) < 30, "{spacing}");
+    }
+}

@@ -2193,3 +2193,26 @@ fn a_page_that_starts_between_two_lines_of_an_answer_has_the_papers_rules() {
         }
     }
 }
+
+#[test]
+fn an_answer_over_graph_paper_stands_on_its_squares_on_the_next_page() {
+    let text = format!(
+        "#figure(class: \"answer\")[{}]\n",
+        vec![prose(40); 14].join("\n\n")
+    );
+    let of = |padding: &str| {
+        let style = format!(
+            "figure.answer {{ background-grid: 5mm 0.2pt solid #888888; min-height: 80mm; \
+             space-breakable: true; padding: {padding}; display: overlay; }}\n"
+        );
+        let set = pages(&world(&style, &text));
+        assert!(set.pages.len() > 1);
+        let first = page_baselines(&set.pages[1])[0];
+        let own = page_baselines(&set.pages[0]);
+        (first, own)
+    };
+    // On the second page the first line stands as with no padding, when
+    // the squares go on from the page's top.
+    let (padded, plain) = (of("2mm").0, of("0mm").0);
+    assert!(close(padded, plain), "{padded:?} {plain:?}");
+}

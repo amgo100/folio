@@ -225,6 +225,20 @@ fn lead(item: &Item, state: &State) -> Abs {
     past_line(below - headers, step)
 }
 
+/// `laid`, the layout of a container that `read` was read for too.
+fn read_too(
+    laid: Result<Laid, ContainerRead>,
+    read: Option<ContainerRead>,
+) -> Result<Laid, ContainerRead> {
+    match laid {
+        Ok(laid) => Ok(Laid {
+            read: laid.read.zip(read).map(|(a, b)| a.merge(b)),
+            ..laid
+        }),
+        Err(other) => Err(read.map_or(other, |read| read.merge(other))),
+    }
+}
+
 /// How the blocks open on a page stand there against where the flow put
 /// them, for the blocks inside them (#1649): how much further right their
 /// content starts and how much wider it is. The body of a layout
@@ -724,7 +738,12 @@ impl<'a> Run<'a> {
         };
         let laid = match (lay(over), over.and_then(SetOver::broken)) {
             // The last part alone ends where the flow has it end.
-            (Ok(laid), Some(over)) if laid.resume.is_some() => lay(Some(over)),
+            (Ok(laid), Some(over)) if laid.resume.is_some() => {
+                let read = laid.read;
+                read_too(lay(Some(over)), read)
+            }
+            // A part that breaks may have more room than the last part.
+            (Err(read), Some(over)) => read_too(lay(Some(over)), Some(read)),
             (laid, _) => laid,
         };
         let (laid, blocked) = match laid {
@@ -1068,7 +1087,7 @@ impl<'a> Run<'a> {
         let before = &self.leaves[k].before;
         let old = self.container_top - self.at;
         let new = if k == 0 && !self.first {
-            before.walk(Walk::Top, |_, _| {})
+            before.walk(Walk::Top, |_, _| {}) + self.lead
         } else {
             before.gap()
         };
@@ -2107,7 +2126,7 @@ pub(super) fn break_page<'a>(
                 let old = run.leaves[k].height();
                 // The room the container had, from the space left above it.
                 let top = if k == 0 && !run.first {
-                    run.leaves[k].before.walk(Walk::Top, |_, _| {})
+                    run.leaves[k].before.walk(Walk::Top, |_, _| {}) + run.lead
                 } else {
                     run.leaves[k].before.gap()
                 };
