@@ -342,9 +342,10 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
-A picture you have not made yet does not stop you: name its file, and PDF
-and the preview show a dashed box of its `width` with its `alt` text, and a
-warning, until the file is there. Word and PowerPoint files leave it out.
+A picture you have not made yet does not stop you: name its file, and every
+output shows a dashed box of its `width` with its `alt` text, and a warning,
+until the file is there. In Word and PowerPoint the box is a text box you
+can edit or replace with a picture.
 With `--ci` or `--strict` a missing picture is an error, so a finished
 paper never has such a box. A stylesheet can restyle it, or give it the
 shape most of your pictures have:

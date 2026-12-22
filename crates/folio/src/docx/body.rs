@@ -60,6 +60,9 @@ pub(super) enum Item {
     /// A drawing with `export-as: native` (SPEC §9.4): its shapes as
     /// layout resolves it, its picture where they cannot express it.
     Native(Box<NativeDrawing>),
+    /// The box of an image whose file does not exist (SPEC §7.2, #1341), by
+    /// its location.
+    Missing(Location, Box<crate::missing::Missing>),
     /// An element whose states follow a clock, such as a timer (SPEC
     /// §10.5): its start state as shapes, its picture where they cannot
     /// show it.
@@ -1517,6 +1520,31 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The box that stands for an object's image, where its file does not
+    /// exist.
+    fn missing(
+        &mut self,
+        object: &folio_core::text::TextObject,
+    ) -> Option<crate::missing::Missing> {
+        let (image, placeholder) = (object.image.as_ref()?, object.placeholder.as_ref()?);
+        let id = self.id(object.span, object.location);
+        let pieces = self.label_pieces(placeholder.paragraph).unwrap_or_default();
+        let text = folio_core::layout::BoxText::new(
+            self.render.db,
+            self.render.build,
+            self.props,
+            placeholder.paragraph,
+        );
+        Some(crate::missing::Missing::new(
+            self.props,
+            image,
+            &placeholder.style,
+            object.span,
+            (pieces, text),
+            id,
+        ))
+    }
+
     /// A label's paragraph as the shapes writer's runs and formulas, each
     /// in its look; `None` for one that holds what a text box cannot, such
     /// as an image or a picture of a box.
@@ -1718,7 +1746,9 @@ impl<'a> Cx<'a> {
                             // it shows: Word sets the text as it is.
                             continue;
                         }
-                        if let Some(image) = &object.image {
+                        if let Some(missing) = self.missing(object) {
+                            items.push(Item::Missing(object.location, Box::new(missing)));
+                        } else if let Some(image) = &object.image {
                             let provenance = self.id(object.span, object.location);
                             let indent =
                                 styles::points(format.indent_start.unwrap_or(0).max(0) as u32);
@@ -2745,6 +2775,17 @@ fn in_text_box(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes
     }
 }
 
+/// Why a shape with text in a footnote is its picture.
+fn in_footnote(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes::Fallback {
+    folio_ooxml::shapes::Fallback {
+        element,
+        uncovered: folio_ooxml::shapes::Uncovered {
+            reason: "it stands in a footnote, where Word has no text boxes".into(),
+            provenance,
+        },
+    }
+}
+
 /// Shapes in the line with their picture as fallback; their picture alone,
 /// reported, where shapes cannot show it; their description in italics
 /// where there is no picture, or nothing.
@@ -2826,6 +2867,9 @@ pub(super) fn finish(
             Item::Native(native) => {
                 wanted.insert(native.location);
                 natives.push(native.location);
+            }
+            Item::Missing(location, _) => {
+                wanted.insert(*location);
             }
             Item::Dynamic(location, dynamic) => {
                 wanted.insert(*location);
@@ -2956,6 +3000,7 @@ pub(super) fn finish(
             .get(index)
             .is_some_and(|d| d.items.iter().any(|i| matches!(i, Item::Table(_))))
     });
+    let footnoted = cx.notes.footnoted();
     let off_flow = |index: usize| {
         floats.body.is_some_and(|body| index >= body)
             || floated.iter().any(|drafts| drafts.contains(&index))
@@ -3184,6 +3229,20 @@ pub(super) fn finish(
                         }),
                     };
                     let inline = shapes_or_picture(cx, shapes, picture, alt, provenance);
+                    paragraph.content.extend(inline);
+                }
+                Item::Missing(location, missing) => {
+                    let fragment = boxes.get(&location).filter(|f| drawing::shown(f.size));
+                    let picture =
+                        fragment.and_then(|f| cx.render.export(f, &missing.alt, missing.id));
+                    let shapes = match in_box(index) {
+                        true => Some(Err(in_text_box("image".into(), missing.id))),
+                        false if footnoted.iter().any(|drafts| drafts.contains(&index)) => {
+                            Some(Err(in_footnote("image".into(), missing.id)))
+                        }
+                        false => fragment.map(|f| missing.drawing(f.size, cx.db.layout_cache())),
+                    };
+                    let inline = shapes_or_picture(cx, shapes, picture, missing.alt, missing.id);
                     paragraph.content.extend(inline);
                 }
                 Item::Dynamic(location, dynamic) => {

@@ -25,8 +25,8 @@ fn emu(pt: f64) -> i64 {
 
 /// What exports boxes and images as pictures, in the build's fonts.
 pub(super) struct Render<'a> {
-    db: &'a dyn Db,
-    build: Build<'a>,
+    pub(super) db: &'a dyn Db,
+    pub(super) build: Build<'a>,
     fonts: &'a folio_core::fonts::Fonts,
     faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
     svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,

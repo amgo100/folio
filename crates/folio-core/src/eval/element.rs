@@ -735,8 +735,7 @@ impl Vm<'_> {
                     .with_code(MISSING_IMAGE)
                     .with_hint(
                         "until the file exists, a box with the image's `alt` text stands in its \
-                         place, and Word and PowerPoint files leave the image out; `--ci` and \
-                         `--strict` make this an error",
+                         place; `--ci` and `--strict` make this an error",
                     ),
             );
             return Ok((Value::Str(path.as_str().into()), true));

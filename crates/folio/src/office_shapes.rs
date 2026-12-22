@@ -164,6 +164,7 @@ pub(crate) fn item_shapes(
                     align: shapes::TextAlign::Start,
                     turns: 0,
                     baseline: baseline(label),
+                    line: 0,
                     provenance,
                 };
                 // A label in the middle of its rectangle, circle or

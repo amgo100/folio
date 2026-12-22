@@ -3334,8 +3334,7 @@ impl Collector<'_> {
 
     /// Appends the object of an `image` or `icon` element: its image, or
     /// the box that stands for one whose file does not exist (SPEC §7.2,
-    /// #1341) where Folio lays the build out. Word and PowerPoint files
-    /// leave such an image out, as does a stylesheet that hides the box.
+    /// #1341), which a stylesheet that hides it leaves out.
     fn image_object(
         &mut self,
         style: &ComputedStyle,
@@ -3343,7 +3342,7 @@ impl Collector<'_> {
         node: &StyledNode,
         out: &mut Builder,
     ) {
-        let missing = self.laid_out && element.field(eval::MISSING).is_some();
+        let missing = element.field(eval::MISSING).is_some();
         let Some(part) = node.part(crate::style::PLACEHOLDER_PART).filter(|part| {
             let display = part.style.value(self.props, builtin_id!("display"));
             missing && element.field("path").is_some() && !matches!(display, Some(Value::None))

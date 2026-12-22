@@ -21,7 +21,7 @@ variants = ["exam", "key"]
 targets = ["pdf", "docx", "pptx"]
 
 [variants.key]
-targets = ["pdf"]
+targets = ["pdf", "docx", "pptx"]
 "#;
 
 /// Lines 200pt wide.
@@ -325,20 +325,289 @@ fn without_alt_text_it_names_the_file() {
     assert_eq!(text, "assets/a.png");
 }
 
+/// A part of a build's Office file, its text.
+fn part(world: &World, target: Target, name: &str) -> String {
+    let compiled = folio::compile(world, target, Some(&exam())).unwrap();
+    let bytes = compiled.output.expect("an output");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut out).unwrap();
+    out
+}
+
+const DOCUMENT: &str = "word/document.xml";
+const SLIDE: &str = "ppt/slides/slide1.xml";
+
 #[test]
-fn word_and_powerpoint_leave_the_image_out() {
-    for (target, main) in [
-        (Target::Docx, format!("Before.\n\n{BALL}\nAfter.\n")),
-        (Target::Pptx, format!("#slide[\nBefore.\n\n{BALL}]\n")),
+fn word_and_powerpoint_show_the_box_as_a_text_box() {
+    for (target, name, main, body, centred) in [
+        (
+            Target::Docx,
+            DOCUMENT,
+            format!("Before.\n\n{BALL}\nAfter.\n"),
+            "wps:bodyPr",
+            r#"<w:jc w:val="center"/>"#,
+        ),
+        (
+            Target::Pptx,
+            SLIDE,
+            format!("#slide[\nBefore.\n\n{BALL}]\n"),
+            "a:bodyPr",
+            r#"algn="ctr""#,
+        ),
     ] {
         let world = world(&main, "");
-        let compiled = folio::compile(&world, target, Some(&exam())).unwrap();
-        assert!(compiled.output.is_some(), "{:?}", compiled.diagnostics);
         assert_eq!(
             problems(&world, target),
             missing(Severity::Warning, "ball.png")
         );
+        let xml = part(&world, target, name);
+        let shape = xml
+            .split(r#"name="missing image""#)
+            .nth(1)
+            .expect("the box");
+        assert!(shape.contains(r#"prst="rect""#), "{shape}");
+        assert!(shape.contains("<a:custDash>"), "{shape}");
+        assert!(shape.contains(centred), "{shape}");
+        assert!(shape.contains("A ball"), "{shape}");
+        let body = shape.split(&format!("<{body} ")).nth(1).expect("its text");
+        assert!(body.starts_with(r#"wrap="square""#), "{body}");
+        // The padding of the box and its line.
+        assert!(!body.contains(r#"lIns="0""#), "{body}");
+        assert!(xml.contains(r#"descr="A ball"#), "{xml}");
     }
+}
+
+/// Word nests no text box in another.
+#[test]
+fn word_shows_the_box_as_a_picture_inside_a_text_box() {
+    let sheet = "figure { placement: wrap; }";
+    let main = format!("#figure[{BALL}]\n{}\n", "Words beside it. ".repeat(20));
+    let world = world(&main, sheet);
+    let xml = part(&world, Target::Docx, DOCUMENT);
+    assert!(!xml.contains(r#"name="missing image""#), "{xml}");
+    assert!(xml.contains("<pic:pic>"), "{xml}");
+    let build = folio::BuildKey {
+        variant: Some(exam()),
+        version: None,
+        target: Target::Docx,
+    };
+    let report = folio::export_report(&world, [build]).unwrap();
+    assert!(
+        format!("{report:?}").contains("stands in a text box"),
+        "{report:?}"
+    );
+}
+
+/// The text is what the box has room for, and starts its lines where the
+/// stylesheet says.
+#[test]
+fn office_boxes_hold_the_words_that_fit() {
+    let words = "One two three four five six seven eight nine ten. ".repeat(12);
+    let image = format!("#image(\"a.png\", alt: \"{words}\", width: 100pt)");
+    let sheet = "image > placeholder { align: start; border-radius: 6pt; }";
+    let world = world(&format!("#slide[\n{image}\n]\n"), sheet);
+    for (target, name) in [(Target::Docx, DOCUMENT), (Target::Pptx, SLIDE)] {
+        let xml = part(&world, target, name);
+        let shape = xml
+            .split(r#"name="missing image""#)
+            .nth(1)
+            .expect("the box");
+        assert!(shape.contains(r#"prst="roundRect""#), "{shape}");
+        let own = shape.split("txBody").nth(1).unwrap_or(shape);
+        let own = own.split("txbxContent").nth(1).unwrap_or(own);
+        let shown = own.matches("One two").count();
+        assert!((1..12).contains(&shown), "{shown} of 12: {own}");
+        // A full box leaves its lines as close as their font sets them.
+        let own_lines = match target {
+            Target::Docx => {
+                assert!(own.contains(r#"<w:jc w:val="left"/>"#), "{own}");
+                own.contains(r#"w:line="20""#)
+            }
+            _ => !own.contains("<a:lnSpc>"),
+        };
+        assert!(own_lines, "{own}");
+    }
+}
+
+/// Lines with room to spare stand as far apart as in the PDF.
+#[test]
+fn office_boxes_space_their_lines_as_the_pdf_does() {
+    let image = "#image(\"a.png\", alt: \"One two three four five six seven eight nine\", \
+                 width: 100pt)";
+    let world = world(&format!("#slide[\n{image}\n]\n"), "");
+    let lines = drawn(&world).text;
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let apart = (lines[1].1.y - lines[0].1.y).to_pt();
+    let xml = part(&world, Target::Docx, DOCUMENT);
+    let line = format!(r#"w:line="{:.0}""#, (apart * 20.0).floor());
+    assert!(xml.contains(&line), "{line}: {xml}");
+    let xml = part(&world, Target::Pptx, SLIDE);
+    assert!(xml.contains("<a:lnSpc>"), "{xml}");
+}
+
+/// A footnote in Word has no text boxes: the box is a picture there.
+#[test]
+fn word_shows_the_box_as_a_picture_in_a_footnote() {
+    let main = "Text#footnote[See #image(\"a.png\", alt: \"A sketch\", width: 80pt).] here.\n";
+    let xml = part(&world(main, ""), Target::Docx, "word/footnotes.xml");
+    assert!(!xml.contains("wps:txbx"), "{xml}");
+    assert!(xml.contains("<pic:pic>"), "{xml}");
+    assert!(xml.contains(r#"descr="A sketch""#), "{xml}");
+}
+
+/// A figure with a picture that exists and one that does not shows both on
+/// a slide, and one with a missing picture alone keeps its caption.
+#[test]
+fn a_figure_on_a_slide_keeps_its_missing_picture_and_its_caption() {
+    let todo = "#image(\"todo.png\", alt: \"A graph\", width: 60pt)";
+    for (body, pictures) in [
+        (
+            format!("#image(\"ball.svg\", alt: \"A ball\", width: 60pt) {todo}"),
+            1,
+        ),
+        (todo.to_owned(), 0),
+    ] {
+        let main = format!("#slide[\n= Title\n\n#figure[{body}][Two pictures.]\n]\n");
+        let mut world = world(&main, "");
+        world.set_file("ball.svg", RED.as_bytes().to_vec()).unwrap();
+        let xml = part(&world, Target::Pptx, SLIDE);
+        assert_eq!(xml.matches(r#"name="missing image""#).count(), 1, "{xml}");
+        assert_eq!(xml.matches("<p:pic>").count(), pictures, "{xml}");
+        assert!(xml.contains("Two pictures."), "{xml}");
+    }
+}
+
+/// On a step that restyles the image, its words keep the box's look.
+#[test]
+fn a_step_leaves_the_words_of_the_box_their_look() {
+    let main = "#slide[\nFirst.\n#pause\n#image(\"a.png\", alt: \"A graph\", width: 80pt)\n]\n";
+    let world = world(main, "image:step(2) { color: red; font-size: 30pt; }");
+    let xml = part(&world, Target::Pptx, "ppt/slides/slide2.xml");
+    let shape = xml
+        .split(r#"name="missing image""#)
+        .nth(1)
+        .expect("the box");
+    assert!(shape.contains("4D4D4D"), "{shape}");
+    assert!(!shape.contains(r#"sz="3000""#), "{shape}");
+}
+
+/// Text in several directions keeps all of its words.
+#[test]
+fn office_boxes_keep_every_run_of_their_text() {
+    let main = "#image(\"a.png\", alt: \"כדור 12 13 עמודים 5-10\", width: 200pt)\n";
+    let world = world(main, "doc { lang: \"he\"; }");
+    let shape = shape(&world, Target::Docx, DOCUMENT);
+    for word in ["כדור", "12", "13", "עמודים"] {
+        assert!(shape.contains(word), "{word}: {shape}");
+    }
+    let letters: String = shape
+        .split("<w:t ")
+        .skip(1)
+        .filter_map(|t| t.split_once('>')?.1.split_once('<').map(|(t, _)| t))
+        .collect();
+    assert!(letters.ends_with("5-10"), "{letters}");
+}
+
+/// The first box of a missing image in a part, and what follows it.
+fn shape(world: &World, target: Target, name: &str) -> String {
+    let xml = part(world, target, name);
+    let (_, shape) = xml.split_once(r#"name="missing image""#).expect("the box");
+    let end = shape.find("</wps:wsp>").or(shape.find("</p:sp>"));
+    shape[..end.unwrap_or(shape.len())].to_owned()
+}
+
+/// A character no font has takes no letter of the text with it.
+#[test]
+fn office_boxes_keep_their_text_beside_a_character_no_font_has() {
+    let main = "#image(\"a.png\", alt: \"A \u{10ffff} diagram\", width: 200pt)\n";
+    let shape = shape(&world(main, ""), Target::Docx, DOCUMENT);
+    assert!(shape.contains("diagram"), "{shape}");
+}
+
+/// Corners whose curve is wider than the padding are a path, whose text
+/// keeps the padding alone.
+#[test]
+fn office_boxes_with_large_corners_keep_their_padding() {
+    for (radius, preset) in [("6pt", true), ("50%", false)] {
+        let sheet = format!("image > placeholder {{ border-radius: {radius}; padding: 6pt; }}");
+        let shape = shape(&world(&format!("{BALL}\n"), &sheet), Target::Docx, DOCUMENT);
+        assert_eq!(shape.contains(r#"prst="roundRect""#), preset, "{shape}");
+        assert_eq!(shape.contains("<a:custGeom>"), !preset, "{shape}");
+        // Six points and half of the line.
+        assert_eq!(shape.contains(r#"lIns="80963""#), !preset, "{shape}");
+    }
+}
+
+/// The letters of a box's text alone are in the font a deck embeds.
+#[test]
+fn a_deck_embeds_the_letters_of_the_box() {
+    let font = |alt: &str| {
+        let manifest = format!("{MANIFEST}\n[output]\nembed-fonts = true\n");
+        let mut world = World::builder().build(&manifest, None).unwrap();
+        let sheet = PAGE.replace("Source Serif 4", "STIX Two Text");
+        world.set_source("main.fsty", &sheet).unwrap();
+        let image = format!("#image(\"a.png\", alt: \"{alt}\", width: 200pt)");
+        let main = format!("#slide[\nabc\n\n{image}\n]\n");
+        world.set_source("main.fol", &main).unwrap();
+        let compiled = folio::compile(&world, Target::Pptx, Some(&exam())).unwrap();
+        let bytes = compiled.output.expect("a deck").to_vec();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut size = 0;
+        for i in 0..archive.len() {
+            let file = archive.by_index(i).unwrap();
+            if file.name().unwrap().starts_with("ppt/fonts/") {
+                size += file.size();
+            }
+        }
+        size
+    };
+    assert!(font("Quartz & Jug @ §") > font("cab"));
+}
+
+/// An answer that a paper only measures is not in its file, nor is the text
+/// of a missing image in it.
+#[test]
+fn a_measured_box_is_no_leak() {
+    let main = "Question.\n\n#figure(class: \"answer\")[#image(\"todo.png\", alt: \
+                \"Graph of velocity against time for the falling ball\")]\n";
+    let sheet = "@variant exam { figure.answer { display: space; } }";
+    let world = world(main, sheet);
+    for target in [Target::Docx, Target::Pptx, Target::Pdf] {
+        let leaks = folio::check_leaks(&world, target, Some(&exam()), None).unwrap();
+        assert!(
+            leaks.iter().all(|d| d.severity != Severity::Error),
+            "{leaks:?}"
+        );
+    }
+}
+
+/// Dots are round, and corners that differ leave the text its padding.
+#[test]
+fn office_boxes_keep_their_dots_and_padding() {
+    let sheet = "image > placeholder { border: 2pt dotted #333333; padding: 6pt; \
+                 border-radius: 20pt 0pt 0pt 20pt; }";
+    let xml = part(&world(&format!("{BALL}\n"), sheet), Target::Docx, DOCUMENT);
+    let shape = xml
+        .split(r#"name="missing image""#)
+        .nth(1)
+        .expect("the box");
+    assert!(shape.contains(r#"cap="rnd""#), "{shape}");
+    // The padding and half of the line.
+    assert!(shape.contains(r#"lIns="88900""#), "{shape}");
+}
+
+/// Borders that differ by side are lines on the box; a stylesheet that
+/// hides the box leaves the image out.
+#[test]
+fn office_boxes_follow_their_style() {
+    let main = format!("{BALL}\n");
+    let sides = "image > placeholder { border: none; border-left: 3pt solid; }";
+    let xml = part(&world(&main, sides), Target::Docx, DOCUMENT);
+    assert_eq!(xml.matches(r#"name="border""#).count(), 1, "{xml}");
+    let hidden = "image > placeholder { display: none; }";
+    let xml = part(&world(&main, hidden), Target::Docx, DOCUMENT);
+    assert!(!xml.contains("missing image"), "{xml}");
 }
 
 #[test]
@@ -355,10 +624,12 @@ fn hidden_alt_text_stays_out_of_the_other_variant() {
     assert_eq!(shown.boxes.len(), 1);
     for variant in ["exam", "key"] {
         let name = Name::new(variant).unwrap();
-        let leaks = folio::check_leaks(&world, Target::Pdf, Some(&name), None).unwrap();
-        assert!(
-            leaks.iter().all(|d| d.severity != Severity::Error),
-            "{leaks:?}"
-        );
+        for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+            let leaks = folio::check_leaks(&world, target, Some(&name), None).unwrap();
+            assert!(
+                leaks.iter().all(|d| d.severity != Severity::Error),
+                "{leaks:?}"
+            );
+        }
     }
 }

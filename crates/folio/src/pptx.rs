@@ -5742,6 +5742,9 @@ struct Native {
     /// leaves out or hides (SPEC §10.4): not drawn, the rest where the
     /// drawing's layout puts them, so what is hidden keeps its place.
     unshown: HashSet<(Span, Location)>,
+    /// For an image whose file does not exist, the box that stands for it
+    /// (SPEC §7.2, #1341), which its laid-out box sizes.
+    missing: Option<crate::missing::Missing>,
 }
 
 impl Native {
@@ -7536,7 +7539,49 @@ impl<'a> Cx<'a> {
             ids,
             labels,
             unshown,
+            missing: None,
         }
+    }
+
+    /// The box that stands for an object's image, where its file does not
+    /// exist.
+    fn missing(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        fonts: &ThemeFonts,
+    ) -> Option<Native> {
+        let (image, placeholder) = (object.image.as_ref()?, object.placeholder.as_ref()?);
+        let id = self.id(object.span, object.location);
+        // A step restyles the image and not its part: its words keep their
+        // own look, as on the PDF's step page.
+        let step = self.step.take();
+        let pieces = self
+            .label_pieces(placeholder.paragraph, fonts)
+            .unwrap_or_default();
+        self.step = step;
+        let text = folio_core::layout::BoxText::new(
+            self.render.db,
+            self.render.build,
+            self.props,
+            placeholder.paragraph,
+        );
+        let missing = crate::missing::Missing::new(
+            self.props,
+            image,
+            &placeholder.style,
+            object.span,
+            (pieces, text),
+            id,
+        );
+        Some(Native {
+            name: object.element.name.to_string(),
+            alt: missing.alt.clone(),
+            id,
+            ids: HashMap::new(),
+            labels: HashMap::new(),
+            unshown: HashSet::new(),
+            missing: Some(missing),
+        })
     }
 
     /// The primitives of a drawing, by node and instance, that the step
@@ -8052,7 +8097,10 @@ impl<'a> Cx<'a> {
                 let marks = |at: usize| notes.iter().any(|n| n.range.contains(&at));
                 let mut text = paragraph.paragraph.text.char_indices();
                 text.any(|(at, c)| !c.is_whitespace() && c != folio_text::OBJECT && !marks(at))
-                    || paragraph.objects.iter().any(|o| o.image.is_none())
+                    // The box of a missing image, which no placeholder of a
+                    // layout holds, stands with the text (#1341).
+                    || (paragraph.objects.iter())
+                        .any(|o| o.image.is_none() || o.placeholder.is_some())
                     || (notes.iter())
                         .any(|n| self.collected.notes.get(n.note).is_some_and(|n| n.margin))
             }
@@ -8685,6 +8733,7 @@ impl<'a> Cx<'a> {
                     let paragraph = &self.collected.paragraphs[*index];
                     for object in &paragraph.objects {
                         if let Some(image) = &object.image
+                            && object.placeholder.is_none()
                             && let Some(picture) = self.picture(object.span, object.location, image)
                         {
                             out.push((object.location, picture));
@@ -8874,23 +8923,26 @@ impl<'a> Cx<'a> {
                             // One already on the slide, in a placeholder or
                             // over a table's cell, only keeps its room.
                             let drawn = self.drawn.contains(&object.location);
-                            let picture = if shown == Shown::Hidden || drawn {
+                            let kind = if shown == Shown::Hidden || drawn {
                                 None
+                            } else if object.placeholder.is_some() {
+                                self.missing(object, fonts)
+                                    .map(|missing| FreeKind::Native(Box::new(missing)))
                             } else {
                                 self.picture(object.span, object.location, image)
+                                    .map(|picture| {
+                                        FreeKind::Picture(picture, Some(Box::new(image.clone())))
+                                    })
                             };
-                            let placed = drawn || picture.is_some();
+                            let placed = drawn || kind.is_some();
                             // The cell's text stands clear of it.
                             if drawn && self.in_cell && in_text.is_none() {
                                 self.away.push(object.location);
                             }
-                            if let Some(picture) = picture {
-                                let image = Some(Box::new(image.clone()));
-                                free.push(Free {
-                                    location: object.location,
-                                    kind: FreeKind::Picture(picture, image),
-                                });
-                            }
+                            free.extend(kind.map(|kind| Free {
+                                location: object.location,
+                                kind,
+                            }));
                             if shown == Shown::Hidden || placed {
                                 // A picture among words, such as an icon
                                 // (SPEC §7.2, D-1642-3), stands over the text
@@ -10284,9 +10336,19 @@ fn place(
                 });
                 let plain = drawings.get(&(location, 0));
                 let resolved = drawings.get(&(location, step)).or(plain);
-                let shapes = plain
-                    .zip(resolved)
-                    .map(|(plain, resolved)| native.shapes(plain, resolved));
+                let shapes = match &native.missing {
+                    Some(missing) => boxes.get(&location).map(|(_, _, fragment)| {
+                        let at = folio_component::Point::zero();
+                        let own = innermost(fragment, location, at);
+                        let size = own.map_or(fragment.size, |(_, size)| size);
+                        missing
+                            .drawing(size, render.db.layout_cache())
+                            .map(Box::new)
+                    }),
+                    None => plain
+                        .zip(resolved)
+                        .map(|(plain, resolved)| native.shapes(plain, resolved)),
+                };
                 match (own, shapes) {
                     (Some(frame), Some(Ok(drawing))) => {
                         slide.shapes.push(Shape::Drawing { frame, drawing });

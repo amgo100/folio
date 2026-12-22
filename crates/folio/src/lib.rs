@@ -63,6 +63,7 @@ pub mod loader;
 pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
+mod missing;
 mod office_backdrops;
 mod office_shapes;
 pub mod outline;
