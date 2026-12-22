@@ -128,7 +128,7 @@ Applies to any element.
 | `display` | `auto`, `none`, `block`, `inline`, `run-in`, `hidden`, `space`, `overlay`, or `placeholder("…")`. `run-in` sets a heading, or another block of one paragraph's text, at the start of the paragraph after it | `auto` | no | yes |
 | `run-in-separator` | A string: what stands between a `display: run-in` element and the paragraph it starts, in the element's own look: `". "` | an em space | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
-| `visibility` | `visible`, `hidden`: hides the element and all it holds, and keeps its space. A rule on a component's state may set it; PDF, Word and PowerPoint leave hidden content out | `visible` | no | yes |
+| `visibility` | `visible`, `hidden`: hides the element and all it holds, and keeps its space. A rule on a component's state may set it; PDF, Word and PowerPoint leave out what stays hidden | `visible` | no | yes |
 
 `display` is how variants hide content: see the [variants guide](variants.md).
 
@@ -255,6 +255,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | `overflow` | `auto`, `error`, `clip` or `shrink`: whether a rendering larger than its `reserve` is accepted (`clip`, `shrink`) or not: for a live region an error (`auto`, `error`), for a dynamic element a warning (`auto`) or an error | `auto` | no | checked; layout does not clip or shrink yet |
 | `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies. `auto` is its largest rendering; a smaller box is a warning (an error with `overflow: error`) | `auto` | no | checked; layout does not keep the box yet |
 | `fallback` | On a dynamic element, what PDF, DOCX and PPTX show: `auto` (its component's: a countdown's time, a slider's caption), `caption` (its label and value), `none`, or text (`text("5 minutes")` or a string) | `auto` | no | yes |
+| `static-state` | `auto`, or the name of a state the dynamic element declares: the state a PDF shows it in, on every step, with all that the state's rules restyle. `auto` is the state it starts in | `auto` | no | yes in PDF; Word and PowerPoint do not read it yet, and a live build ignores it |
 | `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
 | `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |
 | `slide-area` | `auto`, or the name of an area of the slide's layout: on a block at the top of a slide, the area it stands in | `auto` | no | yes |

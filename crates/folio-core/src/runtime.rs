@@ -214,6 +214,7 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
             );
         }
     });
+    out.extend(static_states(db, build, host, root));
     if build.target(db) == folio_component::Target::Live {
         let mut live = Vec::new();
         let mut rendered = HashSet::new();
@@ -237,6 +238,111 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
     for diagnostic in out {
         diag::report(db, diagnostic);
     }
+}
+
+/// The errors of `static-state` on the elements that a build shows (SPEC
+/// §10.5, D-1712-2), at its declaration: a name that is no state the element
+/// declares, and a state of a package's element that no event a build tries
+/// brings it to; and a warning where the element has no states at all.
+fn static_states(
+    db: &dyn Db,
+    build: Build<'_>,
+    host: &crate::component::ComponentHost,
+    root: &Element,
+) -> Vec<Diagnostic> {
+    let property = crate::style::builtin_id!("static-state");
+    let mut out = Vec::new();
+    let Some(styled) = crate::style::styles(db, build).as_ref() else {
+        return out;
+    };
+    let mut set = HashMap::new();
+    fn find<'a>(
+        node: &'a crate::style::StyledNode,
+        props: &crate::style::Properties,
+        property: crate::style::PropId,
+        out: &mut HashMap<folio_component::Location, &'a folio_component::Value>,
+    ) {
+        if matches!(node.name, crate::style::NodeName::Element(_))
+            && let Some(value) = node.style.value(props, property)
+            && !matches!(value, folio_component::Value::Auto)
+        {
+            out.entry(node.location).or_insert(value);
+        }
+        for child in &node.children {
+            find(child, props, property, out);
+        }
+    }
+    find(&styled.root, &styled.properties, property, &mut set);
+    if set.is_empty() {
+        return out;
+    }
+    walk(root, &mut |element, _| {
+        let Some(value) = set.remove(&element.location) else {
+            return;
+        };
+        let name = &element.name;
+        let states: Vec<&str> = name
+            .namespace
+            .as_ref()
+            .and_then(|namespace| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+            })
+            .filter(|c| c.runtime_decl(name.name.as_str()).is_some())
+            .map(|c| c.states(name.name.as_str()))
+            .unwrap_or_default()
+            .iter()
+            .map(|state| state.as_str())
+            // The core's own, which no package declares.
+            .filter(|state| {
+                *state != crate::package::dynamic::PAUSED
+                    || element.field(crate::eval::dynamic::SUBJECT).is_none()
+            })
+            .collect();
+        let at = || {
+            let explained = crate::style::explain(db, build, element.location)?;
+            let mut entries = explained.entries.into_iter();
+            entries.find(|e| e.property == property)?.declaration
+        };
+        // Checked where it is computed.
+        let folio_component::Value::Keyword(state) = value else {
+            return;
+        };
+        let diagnostic = if states.is_empty() {
+            Diagnostic::warning(
+                Span::detached(),
+                eco_format!("`{name}` has no states, so `static-state` does nothing on it"),
+            )
+            .with_hint("set it on the element whose state changes")
+        } else if states.contains(&state.as_str()) {
+            let unmet = element.field(crate::eval::dynamic::SUBJECT).is_some()
+                && crate::eval::dynamic::view_in(db, build.project(db), element, state).is_none();
+            if !unmet {
+                return;
+            }
+            Diagnostic::error(
+                Span::detached(),
+                eco_format!(
+                    "no event a build tries brings this `{name}` to its state `{state}`, so \
+                     nothing can show it there"
+                ),
+            )
+            .with_related(element.span, "it is here")
+        } else {
+            let listed: Vec<String> = states.iter().map(|state| format!("`{state}`")).collect();
+            Diagnostic::error(
+                Span::detached(),
+                eco_format!("`{name}` has no state `{state}`"),
+            )
+            .with_hint(eco_format!("its states are {}", listed.join(", ")))
+        };
+        let mut diagnostic = diagnostic.with_code(CODE);
+        diagnostic.span = at().map_or(element.span, |at| at.span).into();
+        if !out.contains(&diagnostic) {
+            out.push(diagnostic);
+        }
+    });
+    out
 }
 
 /// The errors of the elements `live` of a live build, which change on their
@@ -560,7 +666,7 @@ fn refs<'v>(value: &'v Value, seen: &mut Seen, f: &mut impl FnMut(Ref<'v>)) {
 
 /// Calls `f` on every element of a tree, an element before what it holds,
 /// with the element that holds it.
-fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Option<&'e Element>)) {
+pub(crate) fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Option<&'e Element>)) {
     fn inner<'e>(
         element: &'e Element,
         parent: Option<&'e Element>,

@@ -821,3 +821,103 @@ fn a_state_rule_on_a_live_region_s_content_is_warned_of() {
         ["this rule matches content of a live region, which a state does not restyle"]
     );
 }
+
+/// The text of the PDF build's pages, by page.
+fn printed(world: &World) -> Vec<String> {
+    let variant = Name::new("slides").unwrap();
+    let pages = folio::deck_pages(world, Target::Pdf, Some(&variant))
+        .unwrap()
+        .unwrap();
+    let pages = pages.pages.iter();
+    pages
+        .map(|page| {
+            let black = folio_component::Color::rgb(0, 0, 0);
+            let red = folio_component::Color::rgb(0xd6, 0x27, 0x28);
+            let (black, red) = (
+                in_colour(&page.fragment, black),
+                in_colour(&page.fragment, red),
+            );
+            format!("{black}|{red}")
+        })
+        .collect()
+}
+
+/// A PDF shows a package's element, and all its states restyle, in the state
+/// it starts in, or in the one `static-state` names (SPEC §10.5).
+#[test]
+fn a_pdf_shows_the_static_state() {
+    let slide = "#score(target: 2)\n\n#hint(class: \"end\")[Well done]\n\n\
+                 #hint(class: \"start\")[Keep going]\n\n#hint[The end]";
+    let rules = "hint.end { visibility: hidden; }\n\
+                 score:won + hint.end { visibility: visible; color: #d62728; }\n\
+                 slide:has(score:won) hint.start { visibility: hidden; }\n\
+                 slide:has(score:counting) hint.start { color: #d62728; }\n";
+    let first = hinted(rules, slide);
+    assert_eq!(errors(&first), Vec::<String>::new());
+    assert_eq!(printed(&first), ["0 pointsThe end|Keep going"]);
+    let won = hinted(&format!("{rules}score {{ static-state: won; }}\n"), slide);
+    assert_eq!(errors(&won), Vec::<String>::new());
+    assert_eq!(printed(&won), ["2 pointsThe end|Well done"]);
+    // What the state does not show is in no part of the file.
+    let variant = Name::new("slides").unwrap();
+    let leaks = folio::check_leaks(&won, Target::Pdf, Some(&variant), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:?}");
+    // A live build begins in the first state all the same.
+    let (dynamics, session) = live(&won);
+    let shown = text(&won, &dynamics, &session);
+    assert!(shown.contains("0 points") && shown.contains("Keep going"));
+    assert!(!shown.contains("Well done"), "{shown}");
+}
+
+/// A step's rules and the static state's hold together.
+#[test]
+fn a_static_state_holds_on_every_step() {
+    let world = hinted(
+        "score { static-state: won; }\n\
+         score:won + hint { color: #d62728; }\n\
+         hint:step(2) { background: #eeeeee; }\n",
+        "#score(target: 1)\n\n#hint[Well done]\n\n#pause\n\n#hint[More]",
+    );
+    assert_eq!(errors(&world), Vec::<String>::new());
+    assert_eq!(
+        printed(&world),
+        ["1 points|Well done", "1 pointsMore|Well done"]
+    );
+}
+
+/// `static-state` names a state its element declares and a build can reach.
+#[test]
+fn a_static_state_is_checked_at_its_declaration() {
+    let found = |rules: &str, slide: &str| {
+        let world = hinted(rules, slide);
+        let variant = Name::new("slides").unwrap();
+        let found = folio::check(&world, Target::Pdf, Some(&variant)).unwrap();
+        let of = found.diagnostics.into_iter();
+        of.filter(|d| !d.message.contains("is not locked"))
+            .map(|d| {
+                assert!(!d.span.is_detached());
+                let hints: Vec<_> = d.hints.iter().map(ToString::to_string).collect();
+                format!("{}; {}", d.message, hints.join("; "))
+            })
+            .collect::<Vec<_>>()
+    };
+    let score = "#score(target: 1)";
+    assert_eq!(
+        found("score { static-state: lost; }\n", score),
+        ["`quiz.score` has no state `lost`; its states are `counting`, `won`"]
+    );
+    assert_eq!(
+        found("score { static-state: paused; }\n", score),
+        ["`quiz.score` has no state `paused`; its states are `counting`, `won`"]
+    );
+    assert_eq!(
+        found(
+            "hint { static-state: won; }\n",
+            "#score(target: 1)\n\n#hint[Well done]"
+        ),
+        [
+            "`quiz.hint` has no states, so `static-state` does nothing on it; \
+          set it on the element whose state changes"
+        ]
+    );
+}

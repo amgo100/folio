@@ -29,6 +29,8 @@ struct Site<'a> {
     path: Vec<Location>,
     /// Whether every ancestor shows its content.
     shown: bool,
+    /// The `static-state` of the dynamic element it stands in.
+    state: Option<Name>,
 }
 
 /// The styles of a build's document with what its graphic generators draw
@@ -85,7 +87,7 @@ pub(super) fn apply_into(
         props_of(styled),
         &doc.root,
         &styled.root,
-        true,
+        (true, None),
         &mut Vec::new(),
         &mut sites,
     );
@@ -213,6 +215,10 @@ pub(super) fn apply_into(
             properties,
             fonts: families,
             cases,
+            state: site.state.clone().filter(|_| {
+                crate::style::static_state::shows_static(db, build)
+                    && site.element.field(crate::eval::dynamic::SUBJECT).is_some()
+            }),
         };
         let file = file_of(db, build, site.element.span);
         let key = DrawKey::new(
@@ -244,8 +250,18 @@ pub(super) fn apply_into(
                 }
             }
         };
-        if let Some(body) = body {
-            bodies.insert(site.element.location, body);
+        if let Some((body, unit)) = body {
+            let mut fields = EcoVec::new();
+            if let Some(unit) = unit {
+                fields.push((DRAWN_UNIT.into(), unit));
+            }
+            // What it says in words in the state a static target shows.
+            if let Some(state) = &inputs.state
+                && let Some(alt) = crate::eval::dynamic::alt_in(db, project, site.element, state)
+            {
+                fields.push(("alt".into(), Value::Str(alt)));
+            }
+            bodies.insert(site.element.location, (body, fields));
             generated.push(GeneratedDrawing {
                 location: site.element.location,
                 file,
@@ -350,7 +366,7 @@ fn find<'a>(
     props: &Properties,
     element: &'a Element,
     node: &'a StyledNode,
-    shown: bool,
+    (shown, state): (bool, Option<&Name>),
     path: &mut Vec<Location>,
     out: &mut Vec<Site<'a>>,
 ) {
@@ -360,20 +376,28 @@ fn find<'a>(
             node,
             path: path.clone(),
             shown,
+            state: state.cloned(),
         });
         return;
     }
     let shown = shown && displayed(props, node);
+    let own = match element.field(crate::eval::dynamic::SUBJECT) {
+        Some(_) => crate::style::static_state::named(props, &node.style),
+        None => state.cloned(),
+    };
+    let state = own.as_ref();
     path.push(element.location);
     for (child, child_node) in styled_children(element, node) {
         match child {
-            Child::Element(inner) => find(host, props, inner, child_node, shown, path, out),
+            Child::Element(inner) => {
+                find(host, props, inner, child_node, (shown, state), path, out);
+            }
             Child::Part(_, content) => {
                 let shown = shown && displayed(props, child_node);
                 let mut kids = StyledChildren::new(child_node);
                 for inner in content_elements(content) {
                     if let Some(inner_node) = kids.element(inner) {
-                        find(host, props, inner, inner_node, shown, path, out);
+                        find(host, props, inner, inner_node, (shown, state), path, out);
                     }
                 }
             }
@@ -574,9 +598,10 @@ pub(super) fn locations_in(content: &Content, out: &mut HashSet<Location>) {
     }
 }
 
-/// What a generated instance's drawing gives it: its body, and the scale
-/// it is drawn to where the generator gives one ([`DRAWN_UNIT`]).
-pub(super) type DrawnBody = (Content, Option<Value>);
+/// What a generated instance's drawing gives it: its body, and fields
+/// beside it, such as the scale it is drawn to where the generator gives
+/// one ([`DRAWN_UNIT`]).
+pub(super) type DrawnBody = (Content, EcoVec<(EcoString, Value)>);
 
 /// `element` with each generated instance's body replaced by its drawing,
 /// copying only the elements on the way to one (`affected`).
@@ -585,13 +610,13 @@ pub(super) fn join(
     drawn: &HashMap<Location, DrawnBody>,
     affected: &HashSet<Location>,
 ) -> Element {
-    if let Some((body, unit)) = drawn.get(&element.location) {
+    if let Some((body, fields)) = drawn.get(&element.location) {
         let mut element = element.clone();
         element
             .fields
             .insert(BODY.into(), Value::Content(body.clone()));
-        if let Some(unit) = unit {
-            element.fields.insert(DRAWN_UNIT.into(), unit.clone());
+        for (name, value) in fields {
+            element.fields.insert(name.clone(), value.clone());
         }
         return element;
     }

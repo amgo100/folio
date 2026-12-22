@@ -467,7 +467,7 @@ pub(crate) fn style(
     // of that step, each slide's on its own elements, so that what the
     // rules change reaches all they hold through the cascade, relative
     // values included; it is compared with the style stage's tree.
-    let Some(base) = crate::style::styles(db, build).as_ref() else {
+    let Some(base) = crate::style::shown_styles(db, build) else {
         return out;
     };
     let mut before = HashMap::new();
@@ -491,6 +491,14 @@ pub(crate) fn style(
             }
             let mut affected = HashSet::new();
             holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+            // The static states' rules hold over every step's (SPEC §10.5).
+            let mut decls = decls;
+            for (at, fixed) in crate::style::static_state::static_decls(db, build)
+                .into_iter()
+                .flatten()
+            {
+                decls.entry(*at).or_default().extend(fixed.iter().cloned());
+            }
             crate::style::styled_with_steps(db, build, decls, &base.root, affected)
         };
         let mut after = HashMap::new();

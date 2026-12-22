@@ -634,8 +634,18 @@ score:won + hint {
 
 The state may stand on any part of a selector, or inside `:has(..)`, as in
 `slide:has(score:won) hint`. Nothing on the slide moves, since a state may
-change paint only. PDF, Word and PowerPoint never show the hint: they leave
-its space blank, and its text is not in the file.
+change paint only. Word and PowerPoint never show the hint: they leave its
+space blank, and its text is not in the file. So does a PDF, which shows the
+score as it starts, unless a stylesheet names another state for it:
+
+```fsty
+score {
+  static-state: won;
+}
+```
+
+The PDF then shows the score won and the hint with it. A live build ignores
+`static-state`.
 
 When Folio builds the deck it tries the element out, with its timed events
 and some clicks, to find how each state looks and keep room for it. A
@@ -643,7 +653,8 @@ mistake in any state is an error then, not during the lesson. If something
 still goes wrong live, the element keeps its last picture and the presenter
 view says why.
 
-PDF and Word show the first state. PowerPoint plays an element whose timed
+PDF shows the first state, or the one `static-state` names, and Word the
+first. PowerPoint plays an element whose timed
 events come to an end without a click or a key, started with its slide, on
 a step or by a click: its states change at their times, and a ring that
 empties clockwise from its top does so smoothly. Text that counts, such as a timer's figures,

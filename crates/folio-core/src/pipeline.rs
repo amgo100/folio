@@ -124,7 +124,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     if build.step(db).is_some() {
         return select(db, build.base(db)).clone();
     }
-    let styled = styles(db, build).as_ref()?;
+    let styled = crate::style::shown_styles(db, build)?;
     let project = build.project(db);
     let variant = build.variant(db).clone();
     let doc = document(db, project, variant.clone(), build.version(db).clone()).as_ref()?;
@@ -580,7 +580,7 @@ pub fn step_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<steps::StepStyle
 /// (`:nth(n)`, `:first`, `+`) counts the same siblings with `:step` as
 /// without it, those a variant hides included (SPEC §10.2, #914), with what
 /// generators draw (§3.2).
-fn matched_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
+pub(crate) fn matched_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
     let drawn = styles(db, build)
         .as_ref()
         .and_then(|styled| styled.document.as_deref());

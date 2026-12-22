@@ -43,6 +43,7 @@ mod props;
 mod rules;
 mod selector;
 mod state;
+pub(crate) mod static_state;
 mod template;
 mod tree;
 mod value;
@@ -90,6 +91,7 @@ pub use self::state::{
     ActiveRules, Condition, Repainted, StateElement, StateGroup, StateMatch, StateStyle,
     StateStyles, invisible, is_invisible, repaint, state_style, state_styles,
 };
+pub use self::static_state::shown_styles;
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,

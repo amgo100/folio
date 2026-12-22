@@ -420,6 +420,63 @@ pub(crate) fn views(db: &dyn Db, project: Project, element: &Element) -> Vec<Vie
     out
 }
 
+/// Where a build first found the dynamic element of a package whose drawing
+/// `element` is, or `element` itself, in a state (SPEC §10.5).
+fn kept_in(db: &dyn Db, project: Project, element: &Element, state: &Name) -> Option<Kept> {
+    let name = &element.name.name;
+    let owner = drawn_element(name.as_str());
+    let key = owner
+        .and_then(|owner| {
+            let namespace = element.name.namespace.as_ref()?;
+            Functions::of(db, project, namespace, owner.as_str())?;
+            key(db, project, &owner, element)
+        })
+        .or_else(|| key(db, project, name, element))?;
+    let found = explored(db, key).as_ref()?;
+    let met = |moment: &&Moment| state_of(&moment.kept.now).as_ref() == Some(state);
+    found.moments.iter().find(met).map(|m| m.kept.clone())
+}
+
+/// The view a static target shows of a dynamic element of a package in the
+/// state its `static-state` names: the first in it a build tries. `element`
+/// is the element or its drawing. `None` where no event a build tries
+/// brings it there.
+pub(crate) fn view_in(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+    state: &Name,
+) -> Option<View> {
+    let kept = kept_in(db, project, element, state)?;
+    Some(kept.view(&subject_of(element)?))
+}
+
+/// The view of a dynamic element of a package as it starts.
+pub(crate) fn first_view(element: &Element) -> Option<View> {
+    let subject = subject_of(element)?;
+    Some(Kept::first(&subject).view(&subject))
+}
+
+/// What the drawing of a dynamic element of a package shows in a state, in
+/// words, as [`view_in`] finds it; `None` where its package does not say.
+pub(crate) fn alt_in(
+    db: &dyn Db,
+    project: Project,
+    drawing: &Element,
+    state: &Name,
+) -> Option<EcoString> {
+    let owner = drawn_element(drawing.name.name.as_str())?;
+    let namespace = drawing.name.namespace.as_ref()?;
+    let functions = Functions::of(db, project, namespace, owner.as_str())?;
+    let alt = functions.decl.alt.as_ref()?;
+    let subject = subject_of(drawing)?;
+    let now = Value::Dict(kept_in(db, project, drawing, state)?.drawn());
+    match functions.call(alt, [Value::Dict(subject.it.clone()), now]) {
+        Ok(Value::Str(text)) => Some(text),
+        _ => None,
+    }
+}
+
 /// Whether a package of the project draws a dynamic element.
 pub(crate) fn any_drawn(db: &dyn Db, project: Project) -> bool {
     packages(db, project)
