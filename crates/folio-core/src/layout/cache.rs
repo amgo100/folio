@@ -944,6 +944,7 @@ mod tests {
                 protrusion: false,
                 font_size: Abs::pt(10.0),
                 hang: None,
+                hung_from: None,
             },
             segments: EcoVec::from([SegmentMetrics {
                 size: Abs::pt(10.0),
@@ -1102,6 +1103,7 @@ mod tests {
                 protrusion: false,
                 font_size: Abs::pt(10.0),
                 hang: None,
+                hung_from: None,
             },
             segments: EcoVec::from([SegmentMetrics {
                 size: Abs::pt(10.0),

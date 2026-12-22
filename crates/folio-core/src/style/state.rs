@@ -454,8 +454,9 @@ pub struct Repainted {
 /// element in no state, the fragment as laid out. It lays nothing out:
 /// state rules set paint only, so every glyph keeps its place, and a change
 /// of state reads the pages the build laid out before and runs no layout
-/// query. Only the colour of text is repainted yet; the other paint
-/// properties a state rule sets show in no output.
+/// query. Only the colour of text, and of the SVG drawings that paint in
+/// it, is repainted yet; the other paint properties a state rule sets show
+/// in no output.
 pub fn repaint(
     fragment: &Fragment,
     element: &ElementStates,
@@ -548,7 +549,18 @@ fn repaint_in(
                 if cx.holds.contains(&image.location) {
                     grow(area, Rect::new(at(pos), image.size));
                 }
-                None
+                // An SVG drawing painting `currentColor` takes its
+                // element's new colour, as the text stage gave it the
+                // colour before (SPEC §7.2, #1642).
+                match cx.fills.get(&image.location) {
+                    Some((_, Paint::Solid(color))) => crate::image::recolour(&image.image, *color)
+                        .map(|recoloured| {
+                            let mut image = image.clone();
+                            image.image = recoloured;
+                            vec![(*pos, FragmentItem::Image(image))]
+                        }),
+                    _ => None,
+                }
             }
             _ => None,
         };

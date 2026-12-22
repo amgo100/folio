@@ -13,6 +13,7 @@
 
 mod builtins;
 mod link;
+pub(crate) mod listed;
 mod tree;
 mod usage;
 

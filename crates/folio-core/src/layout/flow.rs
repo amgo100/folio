@@ -74,7 +74,7 @@ use crate::fonts::Fonts;
 use crate::pipeline::slides::{PlacedArea, SlideAreas};
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{
-    SpaceKind, TableRole, Text, TextBlock, TextFlow, TextImage, TextMath, TextParagraph,
+    SpaceKind, TableRole, Text, TextBlock, TextFlow, TextImage, TextMath, TextParagraph, TextRunIn,
     TextSource, TextSpace,
 };
 
@@ -362,6 +362,9 @@ pub(super) struct ParagraphInfo {
     /// The boxes of its inline elements (SPEC §7.2), drawn behind their
     /// text.
     pub boxes: EcoVec<InlineBox>,
+    /// The run-in elements it starts with (SPEC §7.2), each set in a box
+    /// of its own on each line it is on.
+    pub run_ins: EcoVec<TextRunIn>,
 }
 
 /// A footnote anchored in a paragraph: where its anchor is, and its note.
@@ -918,9 +921,12 @@ pub(super) struct BandCell {
     /// grid's rounded box. Zero at its other corners. A ratio is of the
     /// grid's width, as a broken grid's slices take it (D-1630-1).
     pub outer: [Radius; 4],
-    /// The same where the grid stands whole on one page, a ratio of the
-    /// shorter side of its box, as the grid's own box takes it.
-    pub whole: [Radius; 4],
+    /// Which of the grid's corners its box stands in, top left first,
+    /// clockwise: where the grid stands whole on one page, the page builder
+    /// gives them the grid's radii with a ratio of the shorter side of the
+    /// grid's box as laid out there, as the grid's own box takes it
+    /// ([`grid_cell_radii`]).
+    pub corners: [bool; 4],
 }
 
 impl Leaf {
@@ -965,6 +971,9 @@ pub(super) enum Part {
     /// A block starts: its box, and the location of the element instance
     /// it is the box of.
     Open(Arc<BlockBox>, Location),
+    /// A run-in element starts, which has no box of its own (SPEC §7.2):
+    /// what it asks for before it.
+    RunIn(Arc<BlockBox>),
     /// A float left the flow here (SPEC §7.5): its index in the floats of
     /// the leaf after the boundary (or of the flow, after its last leaf),
     /// and the height it takes, zero in the flow. The page builder sets
@@ -1105,6 +1114,7 @@ impl Boundary {
                 }
                 Part::Close => f(part, y),
                 Part::Open(..) => opening.push(part),
+                Part::RunIn(_) => {}
                 Part::Float(_, h) => {
                     if *h != Abs::zero() {
                         settle(&mut y, &mut pending, &mut opening, &mut f);
@@ -1820,13 +1830,22 @@ fn leaf_height(leaf: &Leaf) -> Abs {
 /// A paragraph's text with each inline formula's reading in place of the
 /// object character of its first chunk, and its other chunks' left as
 /// they are, for a running mark, which shows a formula's text (D-1031-1).
-fn with_formulas(paragraph: &TextParagraph, maths: &[TextMath]) -> String {
+/// Of a run-in element, the bytes `range` of its paragraph (SPEC §7.2).
+fn with_formulas(
+    paragraph: &TextParagraph,
+    range: Option<Range<usize>>,
+    maths: &[TextMath],
+) -> String {
     let text = paragraph.shaped.text();
+    let range = range.unwrap_or(0..text.len());
     let mut out = String::with_capacity(text.len());
     let mut objects = paragraph.objects.iter().peekable();
     for (at, c) in text.char_indices() {
         while objects.next_if(|o| o.at < at).is_some() {}
         let object = objects.next_if(|o| o.at == at);
+        if !range.contains(&at) {
+            continue;
+        }
         match object.and_then(|o| o.math.as_ref()) {
             Some(chunk) if c == folio_text::OBJECT => {
                 if chunk.chunk == 0
@@ -1875,13 +1894,26 @@ pub(super) fn first_paragraph(block: &TextBlock) -> Option<usize> {
     })
 }
 
+/// The first text of `block`, in document order: its paragraph, as an index
+/// into the build's text, and for a run-in element (SPEC §7.2), the bytes
+/// of the paragraph's text that are the element's.
+pub(super) fn first_text(block: &TextBlock) -> Option<(usize, Option<Range<usize>>)> {
+    if let Some(run_in) = &block.run_in {
+        return Some((run_in.paragraph, Some(run_in.range.clone())));
+    }
+    block.children.iter().find_map(|child| match child {
+        TextFlow::Paragraph(i) => Some((*i, None)),
+        TextFlow::Block(b) => first_text(b),
+    })
+}
+
 /// Whether a block that starts `flow` asks for a column break (`break-before:
 /// column`), which a hidden block makes before its space, as the content
 /// would (SPEC §6.3, §13.2).
 fn column_at_start(flow: &Flow) -> bool {
     flow.items.first().is_some_and(|first| {
         first.before.parts.iter().any(
-            |part| matches!(part, Part::Open(block, _) if block.break_before == BreakBefore::Column),
+            |part| matches!(part, Part::Open(block, _) | Part::RunIn(block) if block.break_before == BreakBefore::Column),
         )
     })
 }
@@ -1895,7 +1927,7 @@ fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
     // (`Builder::boundary`): a later odd or even page wins (#849).
     let mut own = None;
     for part in first.before.parts.iter() {
-        if let Part::Open(block, _) = part {
+        if let Part::Open(block, _) | Part::RunIn(block) = part {
             own = asks(&block.break_before, own);
         }
     }
@@ -1968,7 +2000,11 @@ fn column_block(item: &Item) -> Span {
         .iter()
         .rev()
         .find_map(|part| match part {
-            Part::Open(block, _) if block.break_before == BreakBefore::Column => Some(block.span),
+            Part::Open(block, _) | Part::RunIn(block)
+                if block.break_before == BreakBefore::Column =>
+            {
+                Some(block.span)
+            }
             _ => None,
         })
         .or(match &item.leaf {
@@ -1986,7 +2022,7 @@ fn forcing_block(item: &Item) -> Span {
         .iter()
         .rev()
         .find_map(|part| match part {
-            Part::Open(block, _)
+            Part::Open(block, _) | Part::RunIn(block)
                 if matches!(
                     block.break_before,
                     BreakBefore::Page | BreakBefore::OddPage | BreakBefore::EvenPage
@@ -2015,7 +2051,7 @@ fn settle_edge<'a>(parts: impl Iterator<Item = &'a mut Part>) -> Abs {
             Part::Space(space) => largest = largest.max(std::mem::take(space)),
             Part::Lead(h) => *part = Part::Solid(*h),
             Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero() => break,
-            Part::Open(..) | Part::Close | Part::Solid(_) | Part::Float(..) => {}
+            Part::Open(..) | Part::RunIn(_) | Part::Close | Part::Solid(_) | Part::Float(..) => {}
         }
     }
     largest
@@ -2411,7 +2447,7 @@ fn blank_band(
             bottom: cell.bottom,
             last: cell.last,
             outer: cell.outer,
-            whole: cell.whole,
+            corners: cell.corners,
         })
         .collect();
     let mut out = Band {
@@ -2588,6 +2624,9 @@ impl Blanks {
 enum Event {
     Close(Arc<BlockBox>),
     Open(Arc<BlockBox>, Location),
+    /// A run-in element, whose text the paragraph after it holds (SPEC
+    /// §7.2): the space before it and the break it asks for.
+    RunIn(Arc<BlockBox>),
     /// What lies inside the box of the content a hidden block measures,
     /// above its first leaf or below its last, without the boxes (SPEC
     /// §6.3).
@@ -3150,6 +3189,10 @@ impl Builder<'_> {
         if let Some(TableRole::Grid { .. }) = block.table {
             out.grids.push(block.location);
         }
+        // The text of its running mark.
+        if let Some(run_in) = &block.run_in {
+            self.read_paragraph(run_in.paragraph, out);
+        }
         for child in &block.children {
             match child {
                 TextFlow::Paragraph(i) => self.read_paragraph(*i, out),
@@ -3234,8 +3277,9 @@ impl Builder<'_> {
         if !sets {
             return None;
         }
-        let paragraph = self.text.paragraphs.get(first_paragraph(block)?)?;
-        let text = mark_text(&with_formulas(paragraph, &self.text.maths));
+        let (paragraph, range) = first_text(block)?;
+        let paragraph = self.text.paragraphs.get(paragraph)?;
+        let text = mark_text(&with_formulas(paragraph, range, &self.text.maths));
         Some(
             Mark::new(block.element.clone(), text, block.location, true)
                 .with_number(block.number.clone()),
@@ -3546,6 +3590,12 @@ impl Builder<'_> {
         if let Some(mark) = self.mark(block) {
             self.marks.push((self.items.len(), mark));
         }
+        // A run-in element has no box: its text is in the paragraph after
+        // it (SPEC §7.2).
+        if block.run_in.is_some() {
+            self.pending.push(Event::RunIn(boxed));
+            return;
+        }
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         let sized = asked_width(block, self.props, &self.text.pictures).is_some();
@@ -3809,13 +3859,9 @@ impl Builder<'_> {
                 (start, end, heights_of, members)
             })
             .collect();
-        // The grid's rounded corners, for its cells' boxes: of its width
-        // where it breaks, of its box's shorter side where it stands whole.
-        let inset = boxed.inset();
-        let whole_height = laid
-            .iter()
-            .fold(inset.top + inset.bottom, |sum, (_, _, h, _)| sum + total(h));
-        let corners = GridCorners::new(boxed, whole_height);
+        // The grid's rounded corners, for its cells' boxes, with a ratio of
+        // its width, as where it breaks (D-1630-1).
+        let broken = grid_radii(boxed, None);
         for (start, end, heights_of, members) in laid {
             let band_cells: EcoVec<BandCell> = members
                 .iter()
@@ -3833,8 +3879,8 @@ impl Builder<'_> {
                         top,
                         bottom,
                         last: to + start == end,
-                        outer: corners.at(&corners.broken, layout, place),
-                        whole: corners.at(&corners.whole, layout, place),
+                        outer: grid_cell_radii(boxed, &broken, grid_corners(layout, place)),
+                        corners: grid_corners(layout, place),
                     }
                 })
                 .collect();
@@ -4118,7 +4164,7 @@ impl Builder<'_> {
                 bottom: top + area.rect.size.height,
                 last: false,
                 outer: Default::default(),
-                whole: Default::default(),
+                corners: Default::default(),
             });
         }
         let mut band = Band {
@@ -5001,6 +5047,7 @@ impl Builder<'_> {
                 notes,
                 trailer: paragraph.trailer,
                 boxes: super::inline::boxes(paragraph, self.props),
+                run_ins: paragraph.run_ins.clone(),
             },
             self.now,
         );
@@ -5086,25 +5133,16 @@ impl Builder<'_> {
                     out.parts.push(Part::Open(b.clone(), *location));
                     out.parts.push(Part::Solid(b.inset().top));
                     if prev.is_some() {
-                        match b.break_before {
-                            // A master's pages break where the master
-                            // changes ([`Flow::new`]).
-                            BreakBefore::Auto | BreakBefore::Named(_) => {}
-                            // The region of a layout container ends before
-                            // it, so the container moves to its next region;
-                            // in the page's own flow it falls where it falls
-                            // (SPEC §13.2).
-                            BreakBefore::Column => out.column |= self.columns,
-                            BreakBefore::Page => out.forced = true,
-                            BreakBefore::OddPage => {
-                                out.forced = true;
-                                out.parity = Some(true);
-                            }
-                            BreakBefore::EvenPage => {
-                                out.forced = true;
-                                out.parity = Some(false);
-                            }
-                        }
+                        self.break_before(&b.break_before, &mut out);
+                    }
+                }
+                Event::RunIn(b) => {
+                    out.parts.push(Part::Space(b.space_before));
+                    if b.break_before != BreakBefore::Auto {
+                        out.parts.push(Part::RunIn(b.clone()));
+                    }
+                    if prev.is_some() {
+                        self.break_before(&b.break_before, &mut out);
                     }
                 }
             }
@@ -5116,6 +5154,28 @@ impl Builder<'_> {
             self.keeps(&mut out);
         }
         out
+    }
+
+    /// Adds the break a block opened at a boundary asks for before it.
+    fn break_before(&self, asked: &BreakBefore, out: &mut Boundary) {
+        match asked {
+            // A master's pages break where the master changes
+            // ([`Flow::new`]).
+            BreakBefore::Auto | BreakBefore::Named(_) => {}
+            // The region of a layout container ends before it, so the
+            // container moves to its next region; in the page's own flow it
+            // falls where it falls (SPEC §13.2).
+            BreakBefore::Column => out.column |= self.columns,
+            BreakBefore::Page => out.forced = true,
+            BreakBefore::OddPage => {
+                out.forced = true;
+                out.parity = Some(true);
+            }
+            BreakBefore::EvenPage => {
+                out.forced = true;
+                out.parity = Some(false);
+            }
+        }
     }
 
     /// Adds the cost of breaking the blocks that stay open across a
@@ -5369,6 +5429,7 @@ pub(super) fn set_alone(
         trailer: None,
         line_slots: EcoVec::new(),
         boxes: super::inline::boxes(paragraph, props),
+        run_ins: EcoVec::new(),
     };
     let mut items = Vec::new();
     for (index, line) in layout.lines.iter().enumerate() {
@@ -5459,68 +5520,63 @@ pub(super) fn glyphs(kind: &ItemKind) -> Option<(&EcoVec<Glyph>, u16)> {
 }
 
 /// The radii of a grid's rounded corners (`border-radius`, SPEC §7.2), in
-/// points, fitted to its box as its slices fit them: `broken` with a ratio
-/// of its width, for a grid broken across pages, whose slices' heights
-/// differ (D-1630-1); `whole` with a ratio of its box's shorter side, for a
-/// grid that stands whole on one page, `height` tall.
-struct GridCorners<'a> {
-    grid: &'a BlockBox,
-    broken: [f64; 4],
-    whole: [f64; 4],
+/// points, fitted to its box as its slices fit them: with a ratio of the
+/// shorter side of its box where it stands whole on one page, `height` tall
+/// there, and of its width where it is broken across pages, whose slices'
+/// heights differ (`None`; D-1630-1).
+pub(super) fn grid_radii(grid: &BlockBox, height: Option<Abs>) -> [f64; 4] {
+    let width = grid.width.max(Abs::zero());
+    let (side, height) = match height {
+        Some(height) => {
+            let height = height.max(Abs::zero());
+            (width.min(height), height.to_pt())
+        }
+        None => (width, f64::INFINITY),
+    };
+    let r = grid.radius.map(|r| r.resolve(side).to_pt());
+    folio_draw::fit_radii(width.to_pt(), height, r)
 }
 
-impl<'a> GridCorners<'a> {
-    fn new(grid: &'a BlockBox, height: Abs) -> Self {
-        let (width, height) = (grid.width.max(Abs::zero()), height.max(Abs::zero()));
-        let resolve = |side: Abs| grid.radius.map(|r| r.resolve(side).to_pt());
-        Self {
-            grid,
-            broken: folio_draw::fit_radii(width.to_pt(), f64::INFINITY, resolve(width)),
-            whole: folio_draw::fit_radii(width.to_pt(), height.to_pt(), resolve(width.min(height))),
-        }
-    }
+/// Which of its grid's corners the cell at `place` stands in, top left
+/// first, clockwise.
+fn grid_corners(layout: &GridLayout, place: &Place) -> [bool; 4] {
+    let (top, left) = (place.row == 0, place.column == 0);
+    let bottom = place.row + place.rowspan >= layout.rows;
+    let right = place.column + place.colspan >= layout.columns.len();
+    [top && left, top && right, bottom && right, bottom && left]
+}
 
-    /// The radii the box of the cell at `place` takes, from the grid's
-    /// `fitted` radii: the grid's at the corners it shares with the grid,
-    /// less the grid's border and padding, so that its background stays
-    /// inside the grid's rounded box; none at its other corners.
-    fn at(&self, fitted: &[f64; 4], layout: &GridLayout, place: &Place) -> [Radius; 4] {
-        if self.grid.radius.iter().all(Radius::is_zero) {
-            return [Radius::default(); 4];
-        }
-        let columns = layout.columns.len();
-        let (top, left) = (place.row == 0, place.column == 0);
-        let bottom = place.row + place.rowspan >= layout.rows;
-        let right = place.column + place.colspan >= columns;
-        let inset = self.grid.inset();
-        let inner = |r: f64, across: Abs, down: Abs| Radius {
-            length: (Abs::pt(r) - across.max(down)).max(Abs::zero()),
-            ratio: Ratio::zero(),
-        };
-        let none = Radius::default();
-        [
-            if top && left {
-                inner(fitted[0], inset.left, inset.top)
-            } else {
-                none
-            },
-            if top && right {
-                inner(fitted[1], inset.right, inset.top)
-            } else {
-                none
-            },
-            if bottom && right {
-                inner(fitted[2], inset.right, inset.bottom)
-            } else {
-                none
-            },
-            if bottom && left {
-                inner(fitted[3], inset.left, inset.bottom)
-            } else {
-                none
-            },
-        ]
+/// The radii a cell's box takes at the `corners` of its grid it stands in,
+/// from the grid's `fitted` radii ([`grid_radii`]): the grid's, less its
+/// border and padding on the wider of the corner's two sides, so that the
+/// cell's background stays inside the grid's rounded box; none at its
+/// other corners.
+pub(super) fn grid_cell_radii(
+    grid: &BlockBox,
+    fitted: &[f64; 4],
+    corners: [bool; 4],
+) -> [Radius; 4] {
+    if grid.radius.iter().all(Radius::is_zero) {
+        return [Radius::default(); 4];
     }
+    let inset = grid.inset();
+    let sides = [
+        (inset.left, inset.top),
+        (inset.right, inset.top),
+        (inset.right, inset.bottom),
+        (inset.left, inset.bottom),
+    ];
+    std::array::from_fn(|i| {
+        if corners[i] {
+            let (across, down) = sides[i];
+            Radius {
+                length: (Abs::pt(fitted[i]) - across.max(down)).max(Abs::zero()),
+                ratio: Ratio::zero(),
+            }
+        } else {
+            Radius::default()
+        }
+    })
 }
 
 /// A box without spaces, padding, borders or constraints, `width` wide at
