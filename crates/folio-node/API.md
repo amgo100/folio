@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.50
+## 0.2.51
 
 Adds switches on variants (SPEC §6.1, #1329). `Project.settings()` gives
 `switches`, each with its name and values, the default first, and each
@@ -34,6 +34,19 @@ variant's `switches`, the value it has for every one, by name.
 `in-variant` and `except-variant` in `inspect`, `inspectorForm` and
 `setField` include the project's switches, and completion and hover know
 them. Breaks nothing.
+
+## 0.2.50
+
+Margin notes a component or the project declares are edited on the page
+as sidenotes are (#1614, D-1334-1). `Pages.marginNotes()` lists the margin
+notes on the pages, each by its instance as `elementOf` takes it
+(`"node:instance"`), the elements whose handle drags them to another
+anchor: not a declared note a stylesheet sets in the text (`placement: here`);
+`Project.addNote` takes such a note's name, as a call writes it (`hint`),
+besides `sidenote` and `marginfigure`; and `moveNote` moves them. A
+note's anchor is never placed inside a declared note set in the margin,
+and a note the project declares is written only where its name stands for
+its declaration. Breaks nothing.
 
 ## 0.2.49
 

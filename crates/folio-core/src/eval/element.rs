@@ -16,7 +16,7 @@ use folio_component::{
 };
 use folio_syntax::{Span, is_valid_label_literal_id};
 
-use super::content::{Content, Element, Node, Slot};
+use super::content::{Content, Element, HSPACE, Node, Slot};
 use super::error::{EvalError, EvalResult, StrResult, bail};
 use super::ops::a_type;
 use super::value::{Angle, Arg, Args, Array, Dict, Duration, Fraction, Func, Length, Value};
@@ -198,6 +198,17 @@ impl Vm<'_> {
                 {
                     bail!(arg_span, "a heading's level is 1 or more");
                 }
+                if is_builtin(name, HSPACE)
+                    && let Value::Length(amount) = &value
+                    && amount.is_negative()
+                {
+                    return Err(EvalError::new(
+                        arg_span,
+                        eco_format!("a horizontal space cannot be negative"),
+                    )
+                    .with_hint("give the width of the space: `#h(18pt)`")
+                    .into());
+                }
                 if (is_builtin(name, "image") || is_builtin(name, "icon")) && field == "path" {
                     fields.insert(key, self.image_path(value, arg_span)?);
                 } else if decl.ty == FieldType::Files {
@@ -274,6 +285,18 @@ impl Vm<'_> {
         {
             let trimmed = trim_breaks(body);
             fields.insert(BODY.into(), Value::Content(trimmed));
+        }
+        // A horizontal space reads as a space where content is read as text
+        // (SPEC §4.2): one that no line breaks at as a no-break space.
+        if is_builtin(name, HSPACE) {
+            let space = match fields.get("breakable") {
+                Some(Value::Bool(false)) => Node::Text {
+                    text: "\u{a0}".into(),
+                    span,
+                },
+                _ => Node::Space(span),
+            };
+            fields.insert(BODY.into(), Value::Content(Content::node(space)));
         }
         let block = matches!(fields.get("block"), Some(Value::Bool(true)));
         let kind = match name.name.as_str() {
