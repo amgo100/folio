@@ -38,7 +38,7 @@ use crate::project::{FormattingMode, PathPattern, Spanned};
 /// so a lint sees no part that the variant hides, replaces or condenses
 /// away (#606). A build that cannot be styled lints its document tree. A
 /// lint whose view is the same in every target of a variant reuses its
-/// result (`run_lint`). A build whose components declare no elements has
+/// result (`run_lint`). A build whose components have no elements to lint has
 /// nothing to lint, and does not read the tree here.
 pub fn check_lints(db: &dyn Db, build: Build<'_>) {
     for &file in build_files(db, build) {
@@ -52,7 +52,7 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
     let project = build.project(db);
     let linted = component_host(db, project)
         .as_ref()
-        .is_some_and(|host| host.components().any(has_elements));
+        .is_some_and(|host| host.components().any(|c| has_elements(db, project, c)));
     if linted {
         lint_variant(db, build.base(db));
     }
@@ -324,9 +324,13 @@ fn plain_markup(block: &SyntaxNode, inline: bool) -> bool {
 
 /// Whether a component has elements whose lints can run: the project's
 /// own elements have none (SPEC §4.3), so a project that declares
-/// elements does not walk its document tree for them.
-fn has_elements(component: &Registered) -> bool {
-    !crate::eval::is_project(component) && !component.declarations.elements.is_empty()
+/// elements does not walk its document tree for them. A package without
+/// elements of its own may lint those of the components it uses
+/// (D-1338-1).
+fn has_elements(db: &dyn Db, project: Project, component: &Registered) -> bool {
+    !crate::eval::is_project(component)
+        && (!component.declarations.elements.is_empty()
+            || crate::package::lints_used(db, project, component))
 }
 
 #[salsa::tracked]
@@ -358,7 +362,7 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
         build.variant(db).clone(),
         build.version(db).clone(),
     );
-    for component in host.components().filter(|c| has_elements(c)) {
+    for component in host.components().filter(|c| has_elements(db, project, c)) {
         let namespace = component.manifest.namespace();
         let mut spans = HashMap::new();
         let lint_reads = &component.declarations.lint_reads;

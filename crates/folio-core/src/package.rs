@@ -1476,6 +1476,15 @@ pub(crate) fn is_used(
         .any(|p| p.manifest.uses.iter().any(|used| used.v == *name))
 }
 
+/// Whether a component is a package with lints of elements of the
+/// components it uses.
+pub(crate) fn lints_used(db: &dyn Db, project: Project, component: &Registered) -> bool {
+    packages(db, project)
+        .iter()
+        .filter(|p| p.registered.name() == component.name())
+        .any(|p| !p.manifest.uses.is_empty() && !p.manifest.lints.is_empty())
+}
+
 /// Runs the lints of the package with namespace `namespace` over a view of
 /// its instances (SPEC §3.2, D-1148-1): for each lint, the function it
 /// names, of the package's entry file, is called with each instance of its

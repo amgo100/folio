@@ -1557,3 +1557,33 @@ fn a_wrong_name_in_a_counter_is_reported_where_it_is() {
         "{found:?}"
     );
 }
+
+/// A package may hold nothing but checks of a component's elements.
+#[test]
+fn a_package_without_elements_lints_those_it_uses() {
+    let package = "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
+                   folio-component = \"1\"\nedition = \"2027\"\nuses = [\"exam\"]\n\n\
+                   [lints.odd-marks]\nelement = \"exam.part\"\nfunction = \"check\"\n";
+    let world = world_with(
+        "exam = {}\n",
+        &[
+            ("house/folio-package.toml", package),
+            (
+                "house/lib.fol",
+                "#let check(it) = if calc.odd(it.marks) { \"odd marks\" }\n",
+            ),
+            ("styles/main.fsty", ""),
+            (
+                "main.fol",
+                "#exam.question[\n  #exam.part(marks: 3)[A.]\n  #exam.part(marks: 2)[B.]\n]\n",
+            ),
+        ],
+    );
+    let found = compile(&world, Target::Pdf);
+    let lints: Vec<&str> = found
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("house.odd-marks"))
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(lints, ["odd marks"], "{found:?}");
+}
