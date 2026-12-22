@@ -894,6 +894,13 @@ impl From<Abs> for Length {
 }
 
 impl Length {
+    /// Whether it is less than nothing at any font size: a part of it is
+    /// negative and none is positive.
+    pub fn is_negative(&self) -> bool {
+        let parts = [self.abs.to_pt(), self.em.get(), self.rem.get()];
+        parts.iter().any(|p| *p < 0.0) && parts.iter().all(|p| *p <= 0.0)
+    }
+
     /// An absolute length.
     pub fn abs(abs: Abs) -> Self {
         Self {

@@ -184,8 +184,9 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeObject", element, page, width); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
   marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
+  marginNotes() { return this.call<string[]>("marginNotes"); }
   noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
-  addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
+  addNote(page: number, x: number, y: number, kind: string) { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
   moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
   tableColumns(page: number, x: number, y: number) { return this.call<TableColumns | null>("tableColumns", page, x, y); }
   resizeColumn(grid: InstanceRef, page: number, edge: number, x: number) { return this.call<FloatChange>("resizeColumn", grid, page, edge, x); }
