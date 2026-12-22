@@ -16,7 +16,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
 use crate::engine::{FontTable, Grid, Overlay, Published, Visible};
-use crate::http::{self, MAX_HEAD, Request};
+use crate::http::{self, Externals, MAX_HEAD, Request};
 use crate::{Error, Event, Hook, PROTOCOL, Source};
 
 /// How long a client may take to send its request head.
@@ -50,6 +50,9 @@ impl Handle {
 struct Shared {
     token: Arc<str>,
     port: u16,
+    /// The addresses an editor forwards the preview through, accepted as
+    /// well as the local ones.
+    externals: Externals,
     published: watch::Receiver<Arc<Published>>,
     /// The pages each client shows, which the engine lays out first.
     visible: Arc<Visible>,
@@ -74,6 +77,7 @@ const FIGURES_KEPT: usize = 16;
 pub(crate) fn start(
     port: u16,
     token: Arc<str>,
+    externals: Externals,
     published: watch::Receiver<Arc<Published>>,
     visible: Arc<Visible>,
     broadcast: broadcast::Sender<Arc<str>>,
@@ -96,6 +100,7 @@ pub(crate) fn start(
     let shared = Arc::new(Shared {
         token,
         port: addr.port(),
+        externals,
         published,
         visible,
         stop,
@@ -136,7 +141,8 @@ async fn serve(listener: StdListener, shared: Arc<Shared>) {
 
 /// Serves one connection: one request, or a websocket.
 async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
-    let Some(request) = request(&mut stream, shared.port, &shared.token).await else {
+    let Some(request) = request(&mut stream, shared.port, &shared.token, &shared.externals).await
+    else {
         return;
     };
     let response = match request.path.as_str() {
@@ -175,9 +181,14 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
 
 /// Reads a request and checks it (see "Security" in the crate's
 /// documentation): a `GET` with the session token, naming the server
-/// itself. A request that is not one, or fails a check, is answered here
+/// itself or one of the external addresses it accepts. A request that is not one, or fails a check, is answered here
 /// with its error, and gives `None`.
-pub(crate) async fn request(stream: &mut TcpStream, port: u16, token: &str) -> Option<Request> {
+pub(crate) async fn request(
+    stream: &mut TcpStream,
+    port: u16,
+    token: &str,
+    externals: &Externals,
+) -> Option<Request> {
     let Ok(Some(request)) = tokio::time::timeout(HEAD_TIMEOUT, read_head(stream))
         .await
         .unwrap_or(Ok(None))
@@ -191,7 +202,7 @@ pub(crate) async fn request(stream: &mut TcpStream, port: u16, token: &str) -> O
             .await;
         return None;
     }
-    if !request.host_is_local(port) || !request.has_token(token) {
+    if !request.host_is_local(port, externals) || !request.has_token(token) {
         let _ = stream.write_all(&http::error("403 Forbidden")).await;
         return None;
     }
@@ -516,7 +527,7 @@ pub(crate) async fn glyphs(fonts: Arc<FontTable>, n: &str, request: &Request) ->
 /// Takes a websocket request: checks its origin, completes the handshake
 /// and serves the client.
 async fn websocket(stream: TcpStream, request: &Request, shared: Arc<Shared>) {
-    let Some(ws) = upgrade(stream, request, shared.port).await else {
+    let Some(ws) = upgrade(stream, request, shared.port, &shared.externals).await else {
         return;
     };
     client(ws, shared).await;
@@ -529,8 +540,9 @@ pub(crate) async fn upgrade(
     mut stream: TcpStream,
     request: &Request,
     port: u16,
+    externals: &Externals,
 ) -> Option<WebSocketStream<TcpStream>> {
-    if !request.origin_allowed(port) {
+    if !request.origin_allowed(port, externals) {
         let _ = stream.write_all(&http::error("403 Forbidden")).await;
         return None;
     }

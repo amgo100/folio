@@ -954,12 +954,16 @@ async fn serve(listener: StdListener, shared: Arc<Shared>) {
 
 /// Serves one connection: one request, or a websocket.
 async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
-    let Some(request) = server::request(&mut stream, shared.port, &shared.token).await else {
+    // A presentation is reached at its local addresses only: no editor
+    // forwards it through another (D-397-1).
+    let externals = http::Externals::default();
+    let Some(request) = server::request(&mut stream, shared.port, &shared.token, &externals).await
+    else {
         return;
     };
     let response = match request.path.as_str() {
         "/ws" => {
-            if let Some(ws) = server::upgrade(stream, &request, shared.port).await {
+            if let Some(ws) = server::upgrade(stream, &request, shared.port, &externals).await {
                 window(ws, shared).await;
             }
             return;

@@ -39,10 +39,14 @@
 //! that carries an `Origin` header must come from the preview's own origin
 //! (`http://127.0.0.1:<port>` or `http://localhost:<port>`); one without
 //! is a program, not a page in a browser, and is let through on its token
-//! alone. A request that fails any of these is answered with `403` and the
-//! connection closed. The token is never logged by the server; the URL
-//! that [`Preview::url`] gives holds it, for the person who started the
-//! preview.
+//! alone. An editor that reaches the preview through a forwarded port (VS
+//! Code Remote, a Codespace) names another host and origin: it hands the
+//! address it uses to [`Preview::accept_external`], and that host and
+//! origin are accepted too, for this preview only, while every other host
+//! stays refused (D-397-1). A request that fails any of these is answered
+//! with `403` and the connection closed. The token is never logged by the
+//! server; the URL that [`Preview::url`] gives holds it, for the person who
+//! started the preview.
 //!
 //! The viewer may be shown in a frame. Editors show the preview beside the
 //! source in an `<iframe>` (VS Code's Simple Browser, which the extension
@@ -538,6 +542,8 @@ impl std::error::Error for Error {}
 pub struct Preview {
     addr: SocketAddr,
     token: Arc<str>,
+    /// The external addresses the server accepts, shared with it.
+    externals: http::Externals,
     engine: engine::Handle,
     published: tokio::sync::watch::Receiver<Arc<engine::Published>>,
     broadcast: tokio::sync::broadcast::Sender<Arc<str>>,
@@ -569,9 +575,11 @@ impl Preview {
         }
         let (broadcast, _) = tokio::sync::broadcast::channel(16);
         let published = pending.published.clone();
+        let externals = http::Externals::default();
         let (server, addr, server_thread) = server::start(
             options.port,
             token.clone(),
+            externals.clone(),
             published.clone(),
             pending.visible.clone(),
             broadcast.clone(),
@@ -588,6 +596,7 @@ impl Preview {
         Ok(Self {
             addr,
             token,
+            externals,
             engine,
             published,
             broadcast,
@@ -611,6 +620,21 @@ impl Preview {
     /// The address of the viewer, with the session token.
     pub fn url(&self) -> String {
         format!("http://{}/?token={}", self.addr, self.token)
+    }
+
+    /// Accepts an external address of the preview, as well as its local
+    /// ones, until it stops: the `http` or `https` URI through which an
+    /// editor that forwards the port reaches it (VS Code Remote, a
+    /// Codespace), as `vscode.env.asExternalUri` gives it for [`Self::url`].
+    /// Requests whose `Host` header names that address, and websockets
+    /// opened from a page of its origin, pass those checks; they still need
+    /// the session token. Any other host stays refused (D-397-1). The eight
+    /// addresses named last are accepted. Fails when the URI is not an
+    /// absolute `http` or `https` address with a host.
+    pub fn accept_external(&self, uri: &str) -> Result<(), Error> {
+        let external = http::External::parse(uri).map_err(Error)?;
+        self.externals.accept(self.addr.port(), external);
+        Ok(())
     }
 
     /// Tells the preview that the files or directories at these paths were
