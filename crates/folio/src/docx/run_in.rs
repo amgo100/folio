@@ -495,6 +495,7 @@ pub(super) fn above(
         next.format.indent_start = first.format.indent_start;
         next.format.hanging = first.format.hanging;
         next.format.label_tab = first.format.label_tab;
+        next.format.text_tab = first.format.text_tab;
     }
 }
 
@@ -541,6 +542,7 @@ pub(super) fn join(
         same!(keep_next, false);
         same!(keep_lines, false);
         same!(align, Align::Start);
+        same!(first_line, 0);
         same!(hyphenate, true);
         same!(line, LineHeight::AtLeast(0));
         if let Some(line) = value(next, next_own, |f| f.line_exact) {
@@ -556,6 +558,7 @@ pub(super) fn join(
             format.indent_start = next.indent_start;
             format.hanging = next.hanging;
             format.label_tab = next.label_tab;
+            format.text_tab = next.text_tab;
         }
         let at = paragraph.content.iter().find_map(|inline| match inline {
             Inline::Run(run) => Some(run.provenance),

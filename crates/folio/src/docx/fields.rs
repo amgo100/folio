@@ -796,6 +796,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     let look = ParagraphFormat {
         align: super::styles::paragraph_format(cx.props, &block.style).align,
         line: Some(super::styles::line_height(cx.props, &block.style, cx.faces).at_least()),
+        first_line: super::styles::first_line(cx.props, &block.style),
         ..ParagraphFormat::default()
     };
     for (k, entry) in entries.iter().enumerate() {
