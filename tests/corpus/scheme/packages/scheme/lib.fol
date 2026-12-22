@@ -1,0 +1,88 @@
+// The marking points of an answer. With `any: 2`, two of them at most
+// count, whichever they are.
+#element points(any: int = none) {
+  kind: block
+  body: blocks
+}
+
+// One of several ways to the answer, each worth all of its marks.
+#element route(title: str) {
+  kind: block
+  body: blocks
+}
+
+// A marking point: what earns its marks. A `carried` one is given for a
+// wrong value carried forward. Points are numbered within their
+// question or part.
+#element point(marks: int = 1, type: str = "", carried: bool = false) {
+  kind: block
+  body: blocks
+  counter: scoped(exam.question, exam.part)
+  ref-key: "point"
+  words: (en: "MP")
+}
+
+// A level of response, for extended writing: the marks it spans, and what
+// answers at that level do.
+#element level(from: int, to: int) {
+  kind: block
+  body: blocks
+}
+
+// The marks a list of points, routes and levels is worth: levels their
+// highest, routes each the same, points their sum, or that of the `any`
+// worth most. `none` where it holds none of them.
+#let worth(list) = {
+  let items = if list.body == none { () } else { list.body }
+  let levels = items.filter(it => it.element == "level")
+  let routes = items.filter(it => it.element == "route")
+  let points = items.filter(it => it.element == "point")
+  if levels.len() > 0 {
+    levels.fold(0, (most, it) => calc.max(most, it.to))
+  } else if routes.len() > 0 {
+    worth(routes.first())
+  } else if points.len() > 0 {
+    let marks = points.map(it => it.marks).sorted().rev()
+    let any = list.at("any", default: none)
+    let count = if any == none { marks.len() } else { calc.min(any, marks.len()) }
+    marks.slice(0, count).fold(0, (sum, marks) => sum + marks)
+  }
+}
+
+#let check-list(owner, list) = {
+  let found = ()
+  let items = if list.body == none { () } else { list.body }
+  let given = worth(list)
+  if given == none { return found }
+  for route in items.filter(it => it.element == "route") {
+    let marks = worth(route)
+    if marks != none and marks != given {
+      found.push((
+        message: "this route is worth " + str(marks) + ", and the first " + str(given),
+        related: ((at: route, message: "the route"),),
+      ))
+    }
+  }
+  if given != owner.marks {
+    found.push((
+      message: "it gives " + str(owner.marks) + " marks, but its marking points are worth " + str(given),
+      field: "marks",
+      related: ((at: list, message: "the marking points"),),
+    ))
+  }
+  found
+}
+
+// The points in the answers of a question or part that gives marks.
+#let check-points(it) = {
+  if it.at("marks", default: none) == none or it.body == none { return none }
+  let found = ()
+  for answer in it.body.filter(child => child.element == "exam.answer") {
+    if answer.body != none {
+      for list in answer.body.filter(child => child.element == "points") {
+        found = found + check-list(it, list)
+      }
+    }
+  }
+  found
+}

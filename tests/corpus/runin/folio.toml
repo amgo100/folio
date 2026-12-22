@@ -8,6 +8,6 @@ styles = ["styles/notes.fsty"]
 # Run-in headings (SPEC §7.2, #1643): topic notes whose lowest headings start
 # the paragraph after them, beside a margin column, in the outline and with
 # numbers and references, and a component-like `idea` whose template draws a
-# disc before its title. PDF alone until Word's style separator is written.
+# disc before its title. In Word they are style separators.
 [variants.notes]
-targets = ["pdf"]
+targets = ["pdf", "docx"]

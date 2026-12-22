@@ -50,6 +50,8 @@ export interface PresenterElement {
   focused: boolean;
   states: string[];
   values: Record<string, number | boolean | string>;
+  /** Why its package could not answer the last event; absent when it did. */
+  problem?: string;
 }
 
 /** What a presenter window is sent. */

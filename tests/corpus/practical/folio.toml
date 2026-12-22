@@ -8,12 +8,11 @@ styles = ["styles/practical.fsty"]
 # A practical sheet from one source in two layouts (SPEC §4.3, #966):
 # `notes` sets the equipment list, the recall notes and a small figure in
 # the margin column, `sheet` sets them in the text of a page without one.
-# The stylesheets choose with `placement`; the source names no place. PDF
-# alone until the Word and PowerPoint mappings of #966 come.
+# The stylesheets choose with `placement`; the source names no place.
 [variants.notes]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 styles = ["styles/notes.fsty"]
 
 [variants.sheet]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 styles = ["styles/sheet.fsty"]

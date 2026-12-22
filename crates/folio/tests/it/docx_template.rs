@@ -309,3 +309,35 @@ fn a_reused_style_that_hyphenates_otherwise_is_reported() {
     // it; Folio's headings do not hyphenate.
     assert!(heading.iter().any(|d| d == "hyphenate"), "{heading:?}");
 }
+
+/// A page backdrop (SPEC §7.1) is left out, and reported, where the template
+/// gives the pages their headers or their size, which stay as they are; it
+/// is drawn on a page and with a header of the document's own.
+#[test]
+fn a_backdrop_gives_way_to_the_templates_page_and_headers() {
+    const BACKDROP: &str = "page { backdrop: shape(rect((0%, 0%), (100%, 5mm))); }\n";
+    const MARGINS: &str = "page { page-size: A5; margin-top: 20mm; margin-bottom: 20mm; \
+                           margin-inner: 20mm; margin-outer: 20mm; }\n";
+    const HEADER: &str = "page header { content: \"Mechanics\"; }\n";
+    let backed = |styles: &str| {
+        let world = world(&format!("{STYLES}{BACKDROP}{styles}"), Some(school()));
+        let (parts, _) = compile(&world, "sheet", Target::Docx);
+        let key = folio::BuildKey {
+            variant: Name::new("sheet"),
+            version: None,
+            target: Target::Docx,
+        };
+        let report = &folio::export_report(&world, [key]).unwrap()[0];
+        let omitted = report.items.iter().any(|item| {
+            matches!(&item.item, folio::ReportItem::Unsupported { property, .. }
+                if property == "backdrop")
+        });
+        let drawn = parts.iter().any(|(_, xml)| xml.contains("Folio: backdrop"));
+        let theirs = parts.iter().any(|(n, _)| n == "word/templateHeader1.xml");
+        (drawn, omitted, theirs)
+    };
+    assert_eq!(backed(""), (false, true, true));
+    assert_eq!(backed(MARGINS), (false, true, true));
+    assert_eq!(backed(HEADER), (false, true, false));
+    assert_eq!(backed(&format!("{MARGINS}{HEADER}")), (true, false, false));
+}

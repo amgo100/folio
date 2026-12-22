@@ -38,6 +38,7 @@ mod explain;
 mod export;
 mod grid;
 mod overrides;
+mod page_backdrop;
 mod props;
 mod rules;
 mod selector;
@@ -72,7 +73,10 @@ pub use self::export::{COLOR_SLOTS, ExportTheme, FONT_SLOTS};
 pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
+pub(crate) use self::page_backdrop::{BackdropPage, unknown_function};
+pub use self::page_backdrop::{PageBackdrop, PageBackdropDrawn, Turn};
 pub use self::props::{ColumnProps, GroupId, PropId, Properties, Property};
+pub(crate) use self::rules::slide_fields_read;
 pub use self::rules::{
     BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
     StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
@@ -89,7 +93,6 @@ pub use self::template::{
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
     LabelSource, LabelText, OfficeClass, Piece, Template, UNREAD_LABEL,
 };
-pub(crate) use self::tree::master_view;
 pub use self::tree::{
     AnimationStates, FurnitureParts, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART,
     PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns, font_declaration,
@@ -98,5 +101,6 @@ pub use self::tree::{
 pub(crate) use self::tree::{
     Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
 };
+pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};
 pub(crate) use self::value::number;
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};

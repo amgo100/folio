@@ -7,6 +7,8 @@ doc { font: "Source Serif 4"; font-size: 9pt; justify: true; hyphenate: true; }
 heading { font-size: 11pt; space-before: 8pt; space-after: 4pt; keep-with-next: true; }
 paragraph { space-after: 3pt; }
 
+/* Figures stay where they are written unless a sheet floats them. */
+figure { placement: auto; }
 figure.top { placement: top; }
 figure.bottom { placement: bottom; }
 figure.page { placement: page; }

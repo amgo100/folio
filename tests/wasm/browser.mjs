@@ -3,8 +3,8 @@
 // compiler built for WebAssembly (`crates/folio-wasm`) in a Web Worker
 // (worker.mjs). Every build's output must have the SHA-256 the
 // determinism test records for the native build
-// (`crates/folio/tests/determinism/digests.txt`), and the acceptance
-// lesson's deck must step through every slide and step, move by label and
+// (`crates/folio/tests/determinism/digests/<project>.txt`), and the
+// acceptance lesson's deck must step through every slide and step, move by label and
 // draw a thumbnail. The projects are the lesson and `figures`, whose SVG,
 // PDF and raster figures go through the rasteriser's SIMD paths in the
 // pictures DOCX keeps as fallbacks (third_party/README.md).
@@ -36,13 +36,15 @@ try {
 }
 
 const corpus = path.join(root, 'tests/corpus');
-// The digests of the native outputs, by file name (`lesson-slides.pdf`).
-const digests = new Map(fs.readFileSync(path.join(root, 'crates/folio/tests/determinism/digests.txt'), 'utf8')
-  .split('\n').filter(Boolean).map((l) => l.split(/\s+/)).map(([d, f]) => [f, d]));
+// The digests of a project's native outputs, by file name
+// (`lesson-slides.pdf`).
+const digests = (name) => Object.fromEntries(
+  fs.readFileSync(path.join(root, `crates/folio/tests/determinism/digests/${name}.txt`), 'utf8')
+    .split('\n').filter(Boolean).map((l) => l.split(/\s+/)).map(([d, f]) => [f, d]));
 
 // Each project's files by kind, as paths under /project/<name>/, and the
 // digests its builds must have.
-const projects = ['lesson', 'figures'].map((name) => {
+const projects = ['lesson', 'figures', 'timers'].map((name) => {
   const dir = path.join(corpus, name);
   const sources = [], files = [], fonts = [];
   (function walk(d) {
@@ -56,8 +58,7 @@ const projects = ['lesson', 'figures'].map((name) => {
       else files.push(rel);
     }
   })(dir);
-  const expected = Object.fromEntries([...digests].filter(([f]) => f.startsWith(name + '-')));
-  return { name, sources, files, fonts, lockfile: fs.existsSync(path.join(dir, 'folio.lock')), expected };
+  return { name, sources, files, fonts, lockfile: fs.existsSync(path.join(dir, 'folio.lock')), expected: digests(name) };
 });
 
 // What the page runs: opens the project in the worker, compiles every
@@ -138,6 +139,23 @@ try {
  if (found.length !== 1 || found[0].word !== 'recieved' || found[0].start !== 10) fail('spelling found ' + JSON.stringify(found));
  if (spelt.suggest('en-GB', 'recieved')[0] !== 'received') fail('no suggestion for recieved');
  spelt.free();
+ // An element of a package (D-1641-1): a click on the score of the
+ // example package, counted and drawn by the package on the page's thread.
+ const quiz = ${JSON.stringify(projects.find((p) => p.name === 'timers'))};
+ const read = async (f) => fetch('/project/timers/' + f);
+ const timers = new wasm.Project(await (await read('folio.toml')).text(), await (await read('folio.lock')).text());
+ for (const f of quiz.sources) timers.setSource(f, await (await read(f)).text());
+ for (const f of quiz.files) timers.setFile(f, await bytes(await read(f)));
+ const live = timers.deck('slides');
+ live.goTo(2, 1);
+ const score = () => live.views().elements.find((e) => 'points' in e.values);
+ const [x, y, w, h] = score().rect;
+ for (let i = 0; i < 3; i++) await time('a click a package answers', () => live.pointer('click', x + w / 2, y + h / 2));
+ lines.push('score: ' + JSON.stringify(score().values) + ' ' + score().states);
+ if (score().values.points !== 3 || score().states[0] !== 'won') fail('the score did not count');
+ if (!live.painted()) fail('the score was not painted');
+ live.free();
+ timers.free();
 } catch (e) { fail('error: ' + (e?.stack ?? e)); }
 window.result = { lines, failures };
 </script>`;

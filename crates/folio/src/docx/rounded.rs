@@ -139,7 +139,10 @@ fn holds_unboxable(block: &TextBlock) -> bool {
 
 /// The box layout gives an instance on the pages, the first, with how
 /// many pages hold one of its boxes.
-fn laid(pages: &folio_core::layout::Pages, location: Location) -> Option<(&Fragment, usize)> {
+pub(super) fn laid(
+    pages: &folio_core::layout::Pages,
+    location: Location,
+) -> Option<(&Fragment, usize)> {
     fn find(fragment: &Fragment, location: Location) -> Option<&Fragment> {
         fragment.items.iter().find_map(|(_, item)| match item {
             FragmentItem::Group(group) if !group.artifact => match group.location() == location {
@@ -183,7 +186,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     {
         return None;
     }
-    let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
     if !rounds(&boxed) {
         return None;
     }
@@ -216,7 +219,10 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
         return Some(Rounding::Square);
     }
     let behind = Some(Rounding::Behind);
-    if block.backdrop.is_some() || holds_unboxable(block) {
+    if block.backdrop.is_some()
+        || holds_unboxable(block)
+        || cx.run_ins.holds_unboxable(cx.collected)
+    {
         return behind;
     }
     let Ok(line) = outline(&boxed) else {
@@ -242,13 +248,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
             let Some((at, part, below)) = part_box(laid, block.location) else {
                 return behind;
             };
-            let head = BlockBox::of(
-                &header.style,
-                cx.props,
-                header.span,
-                Abs::zero(),
-                Abs::zero(),
-            );
+            let head = BlockBox::for_office(&header.style, cx.props, header.span);
             let Ok(head_line) = outline(&head) else {
                 return behind;
             };
@@ -299,6 +299,13 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
     let tab = boxed.tab.filter(|_| mid > start);
     if let Some(tab) = &tab {
         look.insets[1] = tab.below;
+        // The room its `align-content` keeps above its body is in that.
+        if cx.aligned_box(block).is_some() {
+            cx.drop_edges(mid, true, true);
+            let at = cx.id(block.span, block.location);
+            let reason = folio_ooxml::report::DirectReason::FixedPlace;
+            cx.report_direct("align-content", block, reason, at);
+        }
     }
     let props = cx.props;
     let space = |name: &str| match block.style.value(props, props.builtin(name)) {
@@ -349,7 +356,7 @@ pub(super) fn decorations(
     starts: bool,
     ends: bool,
 ) -> Vec<(Point, folio_component::Shape)> {
-    let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
     let size = slice.size;
     let radii = boxed.radii(size, starts, ends);
     let mut out: Vec<(Point, folio_component::Shape)> =
@@ -361,13 +368,7 @@ pub(super) fn decorations(
         && let Some(header) = super::templates::template_header(block)
         && let Some((at, part, _)) = part_box(slice, block.location)
     {
-        let head = BlockBox::of(
-            &header.style,
-            cx.props,
-            header.span,
-            Abs::zero(),
-            Abs::zero(),
-        );
+        let head = BlockBox::for_office(&header.style, cx.props, header.span);
         if rounds(&head) {
             let radii = head.radii(part.size, true, true);
             out.extend(

@@ -55,7 +55,7 @@ pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders,
     ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
 };
-pub use tables::{Cell, Row, RowMerge, Table, TableStyle};
+pub use tables::{Cell, CellAlign, Row, RowMerge, Table, TableStyle};
 
 use crate::archive::ZipOptions;
 use crate::deck::Metadata;

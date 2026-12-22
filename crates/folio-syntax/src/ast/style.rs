@@ -33,7 +33,7 @@ pub enum StyleItem<'a> {
     Export(ExportBlock<'a>),
     /// A render template: `render example { .. }`.
     Render(RenderBlock<'a>),
-    /// A slide master: `slide-master "Akademeia" { .. }`.
+    /// A slide master: `slide-master "School" { .. }`.
     SlideMaster(SlideMaster<'a>),
     /// A slide layout: `slide-layout "Title and Content" { .. }`.
     SlideLayout(SlideLayout<'a>),
@@ -264,7 +264,7 @@ impl<'a> RenderBlock<'a> {
 }
 
 node! {
-    /// A slide master (SPEC §11.3): `slide-master "Akademeia" { .. }`.
+    /// A slide master (SPEC §11.3): `slide-master "School" { .. }`.
     struct SlideMaster
 }
 
@@ -276,37 +276,35 @@ impl<'a> SlideMaster<'a> {
 
     /// The declarations for the master itself: `slide-size: 16:9`.
     pub fn declarations(self) -> impl DoubleEndedIterator<Item = Declaration<'a>> {
-        self.body()
-            .flat_map(|body| body.children().filter_map(SyntaxNode::cast))
+        master_body(self.0).flat_map(|body| body.children().filter_map(SyntaxNode::cast))
     }
 
     /// The rules for its placeholders: `title { .. }`.
     pub fn placeholders(self) -> impl DoubleEndedIterator<Item = PlaceholderRule<'a>> {
-        self.body()
-            .flat_map(|body| body.children().filter_map(SyntaxNode::cast))
-    }
-
-    /// The body.
-    fn body(self) -> impl DoubleEndedIterator<Item = &'a SyntaxNode> {
-        self.0
-            .children()
-            .find(|node| node.kind() == SyntaxKind::MasterBlock)
-            .into_iter()
+        master_body(self.0).flat_map(|body| body.children().filter_map(SyntaxNode::cast))
     }
 }
 
+/// The body of a slide master or a slide layout.
+fn master_body(node: &SyntaxNode) -> impl DoubleEndedIterator<Item = &SyntaxNode> {
+    node.children()
+        .find(|node| node.kind() == SyntaxKind::MasterBlock)
+        .into_iter()
+}
+
 node! {
-    /// The body of a slide master.
+    /// The body of a slide master or a slide layout.
     struct MasterBlock
 }
 
 node! {
-    /// A placeholder rule in a slide master: `title { font-size: 32pt; }`.
+    /// A placeholder rule in a slide master, `title { font-size: 32pt; }`, or
+    /// the rule of an area in a slide layout, `timer { align-content: center; }`.
     struct PlaceholderRule
 }
 
 impl<'a> PlaceholderRule<'a> {
-    /// The placeholder: `title`, `body`, `footer`.
+    /// The placeholder, `title`, `body` or `footer`, or the area.
     pub fn name(self) -> Ident<'a> {
         self.0.cast_first()
     }
@@ -330,7 +328,12 @@ impl<'a> SlideLayout<'a> {
 
     /// The declarations: `title: area(5%, 5%, 90%, 15%)`.
     pub fn declarations(self) -> impl DoubleEndedIterator<Item = Declaration<'a>> {
-        block_declarations(self.0)
+        master_body(self.0).flat_map(|body| body.children().filter_map(SyntaxNode::cast))
+    }
+
+    /// The rules for its areas: `timer { align-content: center; }`.
+    pub fn rules(self) -> impl DoubleEndedIterator<Item = PlaceholderRule<'a>> {
+        master_body(self.0).flat_map(|body| body.children().filter_map(SyntaxNode::cast))
     }
 }
 

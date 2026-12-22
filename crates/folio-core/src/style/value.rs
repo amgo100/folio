@@ -506,6 +506,12 @@ fn out_of_range(
             )),
             _ => None,
         },
+        // SPEC §11.3 (D-1640-1): an area's name is any name.
+        "slide-area" => match computed {
+            Value::Auto | Value::Keyword(_) => None,
+            Value::Str(name) if Name::new(name).is_some() => None,
+            _ => Some("`slide-area` takes `auto` or the name of an area of the layout".into()),
+        },
         // SPEC §10.3: an animation samples 2 to 60 frames.
         "animation-frames" => match computed {
             Value::Int(n) if !(2..=60).contains(n) => Some(eco_format!(
@@ -1807,8 +1813,9 @@ impl<'a> Values<'a> {
         Ok(Some(Declared::Call(name, EcoVec::from([marker]))))
     }
 
-    /// `field(doc.<name>)`: a field of the document's `#doc` call, as its
-    /// plain text, which page furniture prints (D-1331-1).
+    /// `field(doc.<name>)` and `field(slide.<name>)`: a field of the
+    /// document's `#doc` call (D-1331-1) or of the slide a page shows
+    /// (D-1638-1), which page furniture prints.
     fn doc_field(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
         let mut args = call.args().items();
         let (Some(ast::Arg::Pos(ast::Expr::FieldAccess(access))), None) =
@@ -1816,20 +1823,29 @@ impl<'a> Values<'a> {
         else {
             return bail(
                 call.args().span(),
-                "`field(..)` names a field of the document, such as `field(doc.title)`",
+                "`field(..)` names a field of the document or of the slide, such as \
+                 `field(doc.title)` or `field(slide.eyebrow)`",
             );
         };
-        if !matches!(access.target(), ast::Expr::Ident(of) if of.get() == "doc") {
-            return bail(
-                access.target().span(),
-                "`field(..)` names a field of the document, such as `field(doc.title)`",
-            );
-        }
+        // The document's `#doc` call, or the slide the page shows
+        // (D-1638-1), whose name is the call's second argument.
+        let of = match access.target() {
+            ast::Expr::Ident(of) if of.get() == "doc" => None,
+            ast::Expr::Ident(of) if of.get() == "slide" => Some("slide"),
+            other => {
+                return bail(
+                    other.span(),
+                    "`field(..)` names a field of the document or of the slide, such as \
+                     `field(doc.title)` or `field(slide.eyebrow)`",
+                );
+            }
+        };
         let field = keyword(access.field().get(), access.field().span())?;
-        Ok(Declared::Call(
-            Name::new("field").expect("a name"),
-            EcoVec::from([Declared::Keyword(field)]),
-        ))
+        let mut args = EcoVec::from([Declared::Keyword(field)]);
+        if let Some(of) = of {
+            args.push(Declared::Keyword(Name::new(of).expect("a name")));
+        }
+        Ok(Declared::Call(Name::new("field").expect("a name"), args))
     }
 
     /// `piece(text, class: "..")`: text of page furniture that rules on
@@ -1846,8 +1862,16 @@ impl<'a> Values<'a> {
         };
         for arg in call.args().items() {
             match arg {
+                // Its text, or a field it prints (D-1638-1):
+                // `piece(field(slide.mode), class: "chip")`.
+                ast::Arg::Pos(ast::Expr::FuncCall(inner))
+                    if text.is_none()
+                        && matches!(inner.callee(), ast::Expr::Ident(i) if i.get() == "field") =>
+                {
+                    text = Some(self.doc_field(inner)?);
+                }
                 ast::Arg::Pos(expr) if text.is_none() => match self.operand(expr)? {
-                    eval::Value::Str(t) => text = Some(t),
+                    eval::Value::Str(t) => text = Some(Declared::Value(eval::Value::Str(t))),
                     _ => return wrong(),
                 },
                 ast::Arg::Named(named) if named.name().get() == "class" && classes.is_none() => {
@@ -1865,10 +1889,7 @@ impl<'a> Values<'a> {
         let classes = classes.unwrap_or_default();
         Ok(Declared::Call(
             Name::new("piece").expect("a name"),
-            EcoVec::from([
-                Declared::Value(eval::Value::Str(text)),
-                Declared::Value(eval::Value::Str(classes)),
-            ]),
+            EcoVec::from([text, Declared::Value(eval::Value::Str(classes))]),
         ))
     }
 

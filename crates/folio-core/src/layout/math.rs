@@ -24,11 +24,13 @@ use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 mod draw;
-pub(super) use self::draw::{from_bez, shown_spans, state_items};
+pub(super) use self::draw::{
+    from_bez, lower_drawing, placed_kind, resolve_placed, shown_spans, state_items,
+};
 
 pub(super) use self::draw::label_paragraphs;
-pub(crate) use self::draw::redraw;
 pub use self::draw::resolved;
+pub(crate) use self::draw::{ChangedLabel, redraw};
 pub use self::draw::{
     MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
 };
@@ -363,6 +365,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
     let styled = step_styled(db, build)?;
     let props = &styled.properties;
     let body = super::PageMaster::of(&styled.page, props).body.size.width;
+    let host = super::component_host(db, build.project(db));
     let (slots, _) = super::flow::slots(
         &collected.root,
         &collected.notes,
@@ -371,6 +374,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         collected.paragraphs.len(),
         &collected.maths,
         &collected.pictures,
+        &super::Containers::new(host.as_ref(), styled),
     );
     // The pictures of a handout's slides (SPEC §10.4), which a PDF handout
     // draws and a Word handout writes as pictures; a PowerPoint handout

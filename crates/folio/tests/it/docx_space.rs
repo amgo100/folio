@@ -1170,3 +1170,38 @@ fn a_framed_answer_over_ruled_lines_breaks_as_its_rules_do() {
         assert_eq!(body.contains("<w:cantSplit/>"), whole, "{document}");
     }
 }
+
+#[test]
+fn an_answer_centred_in_its_space_keeps_the_space_once() {
+    let text = "Find it.\n\n#section(class: \"answer\")[It is 4.]\n\nAfter.\n";
+    let style = "} section.answer { display: overlay; min-height: 60mm; align-content: center;";
+    let (_, key) = paper_and_key(style, text);
+    let (document, _) = compile(&key);
+    let kept = heights(&paragraphs(&document));
+    // 60mm less the line, in two halves.
+    assert_eq!(kept.len(), 2, "{document}");
+    assert!(kept[0].abs_diff(kept[1]) <= 2, "{kept:?}");
+    let total: u32 = kept.iter().sum();
+    assert!((2_900..3_402).contains(&total), "{kept:?}");
+    // Its frame goes around the room too, and the whole stays together.
+    let (_, key) = paper_and_key(&format!("{style} border: 1pt solid #000000;"), text);
+    let (document, _) = compile(&key);
+    let kept = heights(&paragraphs(&document));
+    assert!(kept.iter().sum::<u32>() < 3_402, "{kept:?} {document}");
+    assert_eq!(document.matches("<w:pBdr>").count(), 3, "{document}");
+    assert!(paragraph_with(&document, "It is 4.").contains("<w:keepNext/>"));
+    // As in a space of its own height.
+    let style = style.replace("min-height", "space-height");
+    let (_, key) = paper_and_key(&style, text);
+    assert_eq!(heights(&paragraphs(&compile(&key).0)).len(), 2);
+}
+
+#[test]
+fn an_empty_answer_centred_over_ruled_lines_keeps_them() {
+    let text = "Find it.\n\n#section(class: \"answer\")[]\n\nAfter.\n";
+    let style = "} section.answer { display: overlay; rule-lines: 4; min-height: 100mm; \
+                 align-content: center;";
+    let (_, key) = paper_and_key(style, text);
+    let (document, _) = compile(&key);
+    assert_eq!(document.matches("<w:pBdr>").count(), 4, "{document}");
+}

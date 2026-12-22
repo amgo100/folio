@@ -224,342 +224,187 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:bookmarkStart w:id="1048576" w:name="fig_strip"/>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="3398400" cy="849600"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="The left end of a sine wave" id="5" name="Picture 5"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="The left end of a sine wave" id="5" name="Picture 5"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId5"/>
+                    <a:srcRect b="25000" t="25000"/>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="3398400" cy="849600"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+      <w:bookmarkEnd w:id="1048576"/>
+    </w:p>
+    <w:p>
       <w:pPr>
-        <w:keepNext w:val="0"/>
-        <w:keepLines w:val="0"/>
-        <w:pageBreakBefore/>
-        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+        <w:pStyle w:val="Normal3"/>
       </w:pPr>
       <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="127000" distL="0" distR="0" distT="127000" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
-                <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="margin">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionH>
-                <wp:positionV relativeFrom="margin">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionV>
-                <wp:extent cx="4248000" cy="1223742"/>
-                <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapTopAndBottom/>
-                <wp:docPr descr="" id="5" name="figure"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="1223742"/>
-                        </a:xfrm>
-                        <a:prstGeom prst="rect">
-                          <a:avLst/>
-                        </a:prstGeom>
-                        <a:noFill/>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:bookmarkStart w:id="1048576" w:name="fig_strip"/>
-                            <w:r>
-                              <w:drawing>
-                                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                                  <wp:extent cx="3398400" cy="849600"/>
-                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                                  <wp:docPr descr="The left end of a sine wave" id="6" name="Picture 6"/>
-                                  <wp:cNvGraphicFramePr>
-                                    <a:graphicFrameLocks noChangeAspect="1"/>
-                                  </wp:cNvGraphicFramePr>
-                                  <a:graphic>
-                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                                      <pic:pic>
-                                        <pic:nvPicPr>
-                                          <pic:cNvPr descr="The left end of a sine wave" id="6" name="Picture 6"/>
-                                          <pic:cNvPicPr/>
-                                        </pic:nvPicPr>
-                                        <pic:blipFill>
-                                          <a:blip r:embed="rId5"/>
-                                          <a:srcRect b="25000" t="25000"/>
-                                          <a:stretch>
-                                            <a:fillRect/>
-                                          </a:stretch>
-                                        </pic:blipFill>
-                                        <pic:spPr>
-                                          <a:xfrm>
-                                            <a:off x="0" y="0"/>
-                                            <a:ext cx="3398400" cy="849600"/>
-                                          </a:xfrm>
-                                          <a:prstGeom prst="rect">
-                                            <a:avLst/>
-                                          </a:prstGeom>
-                                        </pic:spPr>
-                                      </pic:pic>
-                                    </a:graphicData>
-                                  </a:graphic>
-                                </wp:inline>
-                              </w:drawing>
-                            </w:r>
-                            <w:bookmarkEnd w:id="1048576"/>
-                          </w:p>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal3"/>
-                            </w:pPr>
-                            <w:r>
-                              <w:t xml:space="preserve">The start of the wave</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:anchor>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
+        <w:t xml:space="preserve">The start of the wave</w:t>
       </w:r>
+    </w:p>
+    <w:p>
+      <w:bookmarkStart w:id="1048577" w:name="fig_banner"/>
       <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="127000" distL="0" distR="0" distT="127000" layoutInCell="1" locked="0" relativeHeight="251658247" simplePos="0">
-                <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="margin">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionH>
-                <wp:positionV relativeFrom="margin">
-                  <wp:posOffset>1350742</wp:posOffset>
-                </wp:positionV>
-                <wp:extent cx="4248000" cy="1506942"/>
-                <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapTopAndBottom/>
-                <wp:docPr descr="" id="7" name="figure"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="1506942"/>
-                        </a:xfrm>
-                        <a:prstGeom prst="rect">
-                          <a:avLst/>
-                        </a:prstGeom>
-                        <a:noFill/>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:bookmarkStart w:id="1048577" w:name="fig_banner"/>
-                            <w:r>
-                              <w:drawing>
-                                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                                  <wp:extent cx="3398400" cy="1132800"/>
-                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                                  <wp:docPr descr="A band across the photograph" id="8" name="Picture 8"/>
-                                  <wp:cNvGraphicFramePr>
-                                    <a:graphicFrameLocks noChangeAspect="1"/>
-                                  </wp:cNvGraphicFramePr>
-                                  <a:graphic>
-                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                                      <pic:pic>
-                                        <pic:nvPicPr>
-                                          <pic:cNvPr descr="A band across the photograph" id="8" name="Picture 8"/>
-                                          <pic:cNvPicPr/>
-                                        </pic:nvPicPr>
-                                        <pic:blipFill>
-                                          <a:blip r:embed="rId4"/>
-                                          <a:srcRect b="41667" t="13889"/>
-                                          <a:stretch>
-                                            <a:fillRect/>
-                                          </a:stretch>
-                                        </pic:blipFill>
-                                        <pic:spPr>
-                                          <a:xfrm>
-                                            <a:off x="0" y="0"/>
-                                            <a:ext cx="3398400" cy="1132800"/>
-                                          </a:xfrm>
-                                          <a:prstGeom prst="roundRect">
-                                            <a:avLst>
-                                              <a:gd fmla="val 6726" name="adj"/>
-                                            </a:avLst>
-                                          </a:prstGeom>
-                                        </pic:spPr>
-                                      </pic:pic>
-                                    </a:graphicData>
-                                  </a:graphic>
-                                </wp:inline>
-                              </w:drawing>
-                            </w:r>
-                            <w:bookmarkEnd w:id="1048577"/>
-                          </w:p>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal3"/>
-                            </w:pPr>
-                            <w:r>
-                              <w:t xml:space="preserve">A band of the photograph, with rounded corners</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:anchor>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="3398400" cy="1132800"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="A band across the photograph" id="6" name="Picture 6"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="A band across the photograph" id="6" name="Picture 6"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId4"/>
+                    <a:srcRect b="41667" t="13889"/>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="3398400" cy="1132800"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="roundRect">
+                      <a:avLst>
+                        <a:gd fmla="val 6726" name="adj"/>
+                      </a:avLst>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
       </w:r>
+      <w:bookmarkEnd w:id="1048577"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
       <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="127000" distL="0" distR="0" distT="127000" layoutInCell="1" locked="0" relativeHeight="251658249" simplePos="0">
-                <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="margin">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionH>
-                <wp:positionV relativeFrom="margin">
-                  <wp:posOffset>2984684</wp:posOffset>
-                </wp:positionV>
-                <wp:extent cx="4248000" cy="2073342"/>
-                <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapTopAndBottom/>
-                <wp:docPr descr="" id="9" name="figure"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="2073342"/>
-                        </a:xfrm>
-                        <a:prstGeom prst="rect">
-                          <a:avLst/>
-                        </a:prstGeom>
-                        <a:noFill/>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:bookmarkStart w:id="1048578" w:name="fig_card"/>
-                            <w:r>
-                              <w:drawing>
-                                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                                  <wp:extent cx="1699200" cy="1699200"/>
-                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                                  <wp:docPr descr="The block on a ramp and the forces on it" id="10" name="Picture 10"/>
-                                  <wp:cNvGraphicFramePr>
-                                    <a:graphicFrameLocks noChangeAspect="1"/>
-                                  </wp:cNvGraphicFramePr>
-                                  <a:graphic>
-                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                                      <pic:pic>
-                                        <pic:nvPicPr>
-                                          <pic:cNvPr descr="The block on a ramp and the forces on it" id="10" name="Picture 10"/>
-                                          <pic:cNvPicPr/>
-                                        </pic:nvPicPr>
-                                        <pic:blipFill>
-                                          <a:blip r:embed="rId6">
-                                            <a:extLst>
-                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
-                                              </a:ext>
-                                            </a:extLst>
-                                          </a:blip>
-                                          <a:srcRect l="23333" r="10000"/>
-                                          <a:stretch>
-                                            <a:fillRect/>
-                                          </a:stretch>
-                                        </pic:blipFill>
-                                        <pic:spPr>
-                                          <a:xfrm>
-                                            <a:off x="0" y="0"/>
-                                            <a:ext cx="1699200" cy="1699200"/>
-                                          </a:xfrm>
-                                          <a:custGeom>
-                                            <a:avLst/>
-                                            <a:gdLst/>
-                                            <a:ahLst/>
-                                            <a:cxnLst/>
-                                            <a:rect b="b" l="l" r="r" t="t"/>
-                                            <a:pathLst>
-                                              <a:path h="1699200" w="1699200">
-                                                <a:moveTo>
-                                                  <a:pt x="101600" y="0"/>
-                                                </a:moveTo>
-                                                <a:lnTo>
-                                                  <a:pt x="1699200" y="0"/>
-                                                </a:lnTo>
-                                                <a:lnTo>
-                                                  <a:pt x="1699200" y="1597600"/>
-                                                </a:lnTo>
-                                                <a:arcTo hR="101600" stAng="0" swAng="5400000" wR="101600"/>
-                                                <a:lnTo>
-                                                  <a:pt x="0" y="1699200"/>
-                                                </a:lnTo>
-                                                <a:lnTo>
-                                                  <a:pt x="0" y="101600"/>
-                                                </a:lnTo>
-                                                <a:arcTo hR="101600" stAng="10800000" swAng="5400000" wR="101600"/>
-                                                <a:close/>
-                                              </a:path>
-                                            </a:pathLst>
-                                          </a:custGeom>
-                                        </pic:spPr>
-                                      </pic:pic>
-                                    </a:graphicData>
-                                  </a:graphic>
-                                </wp:inline>
-                              </w:drawing>
-                            </w:r>
-                            <w:bookmarkEnd w:id="1048578"/>
-                          </w:p>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal3"/>
-                            </w:pPr>
-                            <w:r>
-                              <w:t xml:space="preserve">The block on the ramp, cut square</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:anchor>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
+        <w:t xml:space="preserve">A band of the photograph, with rounded corners</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:bookmarkStart w:id="1048578" w:name="fig_card"/>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="1699200" cy="1699200"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="The block on a ramp and the forces on it" id="7" name="Picture 7"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="The block on a ramp and the forces on it" id="7" name="Picture 7"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId6">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:srcRect l="23333" r="10000"/>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="1699200" cy="1699200"/>
+                    </a:xfrm>
+                    <a:custGeom>
+                      <a:avLst/>
+                      <a:gdLst/>
+                      <a:ahLst/>
+                      <a:cxnLst/>
+                      <a:rect b="b" l="l" r="r" t="t"/>
+                      <a:pathLst>
+                        <a:path h="1699200" w="1699200">
+                          <a:moveTo>
+                            <a:pt x="101600" y="0"/>
+                          </a:moveTo>
+                          <a:lnTo>
+                            <a:pt x="1699200" y="0"/>
+                          </a:lnTo>
+                          <a:lnTo>
+                            <a:pt x="1699200" y="1597600"/>
+                          </a:lnTo>
+                          <a:arcTo hR="101600" stAng="0" swAng="5400000" wR="101600"/>
+                          <a:lnTo>
+                            <a:pt x="0" y="1699200"/>
+                          </a:lnTo>
+                          <a:lnTo>
+                            <a:pt x="0" y="101600"/>
+                          </a:lnTo>
+                          <a:arcTo hR="101600" stAng="10800000" swAng="5400000" wR="101600"/>
+                          <a:close/>
+                        </a:path>
+                      </a:pathLst>
+                    </a:custGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+      <w:bookmarkEnd w:id="1048578"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The block on the ramp, cut square</w:t>
       </w:r>
     </w:p>
     <w:sectPr>

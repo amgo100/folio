@@ -1,0 +1,6 @@
+$ink: #22303c;
+$copper: #b4632d;
+
+doc { font: "Source Serif 4"; font-size: 11pt; }
+heading { space-after: 6pt; }
+paragraph { space-after: 6pt; }

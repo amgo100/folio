@@ -68,6 +68,7 @@ fn docx() -> Docx {
                             }),
                             shading: Some(Some(Rgb(0xFF, 0xCC, 0x00))),
                             margins: Some(Margins::default()),
+                            align: None,
                         },
                         ..cell(vec![text("1", 2)])
                     },
