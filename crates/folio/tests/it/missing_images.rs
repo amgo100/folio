@@ -157,6 +157,29 @@ fn ci_and_strict_builds_refuse_it() {
         missing(Severity::Error, "ball.png")
     );
     assert!(drawn(&strict).boxes.is_empty());
+
+    // The preview keeps no output, so it shows the draft.
+    strict.set_mode(BuildMode::Watch);
+    assert_eq!(
+        problems(&strict, Target::Pdf),
+        missing(Severity::Warning, "ball.png")
+    );
+    assert_eq!(drawn(&strict).boxes.len(), 1);
+}
+
+#[test]
+fn a_character_no_font_has_is_no_error_in_it() {
+    let world = world(
+        "#image(\"ball.png\", alt: \"A ball \u{7403} falls\", override: (width: 120pt))\n",
+        "",
+    );
+    let compiled = folio::compile(&world, Target::Pdf, Some(&exam())).unwrap();
+    assert_eq!(
+        problems(&world, Target::Pdf),
+        missing(Severity::Warning, "ball.png")
+    );
+    assert!(compiled.output.is_some());
+    assert_eq!(drawn(&world).boxes.len(), 1);
 }
 
 #[test]

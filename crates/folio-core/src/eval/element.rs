@@ -576,8 +576,14 @@ impl Vm<'_> {
             let message = eco_format!("file `{}` not found", path.as_str());
             // A build that has to be complete, and an icon, which has no
             // room for words, have no placeholder.
-            let complete = *self.project.mode(self.db) == BuildMode::Ci
-                || self.project.manifest(self.db).formatting.mode.v == FormattingMode::Strict;
+            let complete = match *self.project.mode(self.db) {
+                BuildMode::Ci => true,
+                BuildMode::Build => {
+                    self.project.manifest(self.db).formatting.mode.v == FormattingMode::Strict
+                }
+                // It keeps no output, as for system fonts.
+                BuildMode::Watch => false,
+            };
             if complete || !is_builtin(element, "image") {
                 return Err(EvalError::new(span, message)
                     .with_code(MISSING_IMAGE)
