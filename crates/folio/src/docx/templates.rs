@@ -79,8 +79,9 @@ pub(super) struct State {
     pub(super) rounded: HashSet<QualifiedName>,
 }
 
-/// The paragraph style a component's output takes in `owner`, as the
-/// text stage's paragraphs take theirs (the style mapping's choice).
+/// The paragraph style a component's output without text of its own, such
+/// as a picture, takes in `owner`, as the text stage's paragraphs take
+/// theirs (the style mapping's choice).
 fn paragraph_style(cx: &mut Cx<'_>, owner: &TextBlock) -> String {
     cx.paragraph_style(&owner.style)
 }
@@ -98,7 +99,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                 if items.is_empty() {
                     continue;
                 }
-                let style = paragraph_style(cx, owner);
+                let style = cx.text_style(&owner.style);
                 cx.drafts.push(Draft {
                     style,
                     format: ParagraphFormat::default(),
@@ -123,7 +124,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     let provenance = cx.id(owner.span, owner.location);
                     // An item that shows nothing keeps its marker.
                     if cx.drafts.len() == first {
-                        let style = paragraph_style(cx, owner);
+                        let style = cx.text_style(&owner.style);
                         cx.drafts.push(Draft {
                             style,
                             format: ParagraphFormat {

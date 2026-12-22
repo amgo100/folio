@@ -448,7 +448,7 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if own => {
                 let provenance = self.id(block.span, block.location);
-                let style = self.paragraph_style(&block.style);
+                let style = self.text_style(&block.style);
                 self.drafts.push(Draft {
                     style,
                     format: ParagraphFormat::default(),
@@ -1102,7 +1102,7 @@ impl<'a> Cx<'a> {
     /// holds lines of text, not a formula or a picture alone.
     fn style_for(&mut self, style: &ComputedStyle, text: bool) -> (Option<Noted>, Mask) {
         let around = super::run_in::around(&self.enclosing);
-        let mask = around
+        let mut mask = around
             .iter()
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
@@ -1145,6 +1145,8 @@ impl<'a> Cx<'a> {
         };
         if extra > 0 && frame.is_some() {
             format.line = height.multiple();
+            // Of a frame an override makes, the lines are direct too.
+            mask = styles::with_frame_lines(mask);
         }
         let Some((source, block, above)) = found else {
             let flow = self.flow(None, frame).with_extra(extra);
@@ -1249,10 +1251,17 @@ impl<'a> Cx<'a> {
 
     /// The id of the style a paragraph written now in text of the computed
     /// style `style` takes, as a paragraph of the text stage would: for
-    /// content that is not the text stage's, such as a component's output
-    /// or a picture of an element (#983).
+    /// content that is not the text stage's, such as a picture of an
+    /// element (#983).
     pub(super) fn paragraph_style(&mut self, style: &ComputedStyle) -> String {
         let (noted, mask) = self.style_for(style, false);
+        self.note_paragraph(noted, mask)
+    }
+
+    /// The same for a paragraph with lines of text, such as those of a
+    /// component's output.
+    pub(super) fn text_style(&mut self, style: &ComputedStyle) -> String {
+        let (noted, mask) = self.style_for(style, true);
         self.note_paragraph(noted, mask)
     }
 

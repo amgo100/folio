@@ -654,9 +654,10 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
     let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
     assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
-    // One frame around both, as before: the same borders.
-    assert_eq!(inner(style), plain);
-    assert_eq!(inner(formula), plain);
+    // One frame around both: the same borders, and those of a frame of text.
+    assert_eq!(inner(style), inner(formula));
+    let above = |space: (&str, &str)| space.0.parse::<u32>().unwrap();
+    assert_eq!(above(inner(style)), above(plain) + 3);
 }
 
 #[test]
@@ -670,4 +671,29 @@ fn framed_lines_on_a_baseline_grid_stay_exact() {
     assert!(!styles.contains(r#"w:lineRule="auto""#), "{styles}");
     assert!(!document.contains(r#"w:lineRule="auto""#), "{document}");
     assert_eq!(inner(paragraph(&document, &styles, "One.").1), ("10", "10"));
+}
+
+#[test]
+fn an_override_that_frames_a_block_makes_no_style_for_its_lines() {
+    let world = world(
+        "paragraph { space-before: 0pt; space-after: 0pt; }\n",
+        "#outer(override: (border: (0.5pt, \"solid\", rgb(\"#112233\")), padding: 5pt))[One.]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    let (one, _) = paragraph(&document, &styles, "One.");
+    assert!(one.contains(r#"w:lineRule="auto""#), "{one}");
+    assert!(one.contains("<w:pBdr>"), "{one}");
+    assert!(!styles.contains(r#"w:lineRule="auto""#), "{styles}");
+}
+
+#[test]
+fn a_rounded_box_between_text_and_a_frame_keeps_their_spaces() {
+    let text = "Before.\n\n#inner[Round.]\n\n#outer[One.]\n";
+    let rules = format!(
+        "paragraph {{ space-before: 0pt; space-after: 0pt; }}\n{BOX}outer {{ space-before: 8pt; }}\n"
+    );
+    let round = "inner { border: 1pt solid #445566; border-radius: 6pt; padding: 6pt; }\n";
+    let (document, styles) = compile(&world(&format!("{rules}{round}"), text));
+    let (_, style) = paragraph(&document, &styles, "One.");
+    assert_eq!(spacing(style, "before"), Some("160"), "{document}");
 }

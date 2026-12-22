@@ -448,6 +448,15 @@ pub(super) fn mask_of(property: &str) -> Mask {
     }
 }
 
+/// `mask`, and the height of the lines where it names a frame's border,
+/// padding or fill, which decides that height (D-1763-1).
+pub(super) fn with_frame_lines(mask: Mask) -> Mask {
+    match mask & (FRAME | SHADING) {
+        0 => mask,
+        _ => mask | LEADING,
+    }
+}
+
 /// What a paragraph's computed style gives it: its text's formatting and
 /// its own, each complete, so that a style based on another says every
 /// field that differs, off and zero included.
@@ -1414,7 +1423,9 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
             let flow = at.and_then(|&i| paragraphs[i].flow.as_ref());
             flow.map_or(0, |f| f.extra)
         };
-        let extra = extra(run.paragraphs.first()).min(extra(run.paragraphs.last()));
+        // The greater of the two, so that a frame that starts or ends with a
+        // formula or a picture, which has none, looks as the others do.
+        let extra = extra(run.paragraphs.first()).max(extra(run.paragraphs.last()));
         run.edges.raise(run.frame, extra / 2);
     }
     let mut out = vec![FrameEdges::default(); paragraphs.len()];
@@ -1465,6 +1476,14 @@ fn beside_frames(paragraphs: &[ParagraphUse], signatures: &mut [Signature], star
         let Some(before) = ended.insert(flow.story, i).filter(|_| !starts[i]) else {
             continue;
         };
+        // A box in a cell of its own, as a rounded one is, stands between.
+        let between = |used: &ParagraphUse| {
+            let box_in = |f: &Flow| f.story.0 != flow.story.0 && f.story.1 == flow.story.1;
+            (used.flow.as_ref()).is_some_and(|f| f.boxed == flow.boxed && box_in(f))
+        };
+        if paragraphs[before + 1..i].iter().any(between) && !paragraphs[before].table {
+            continue;
+        }
         let after = signatures[before].paragraph.space_after.unwrap_or(0);
         let space = after.max(signatures[i].paragraph.space_before.unwrap_or(0));
         let half = |at: usize| match (&paragraphs[at].flow, paragraphs[at].table) {
