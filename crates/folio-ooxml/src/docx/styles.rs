@@ -816,6 +816,10 @@ pub struct ParagraphStyle {
     /// The style it is based on: `Normal` where `None` for a paragraph
     /// style, the default paragraph font for a character style.
     pub based_on: Option<String>,
+    /// The id of the style it is linked to (`w:link`), which names it
+    /// back: a paragraph style and a character style that Word keeps in
+    /// one look, as its own `Heading 1` and `Heading 1 Char`.
+    pub link: Option<String>,
     /// Its paragraph formatting; none for a character style.
     pub paragraph: ParagraphFormat,
     /// Its text formatting.
@@ -830,6 +834,7 @@ impl ParagraphStyle {
             name: name.to_owned(),
             kind: StyleKind::Paragraph,
             based_on: None,
+            link: None,
             paragraph: ParagraphFormat::default(),
             run: RunFormat::default(),
         }
@@ -935,7 +940,13 @@ pub(crate) fn write(
     w.empty("w:unhideWhenUsed", &[]);
     w.end("w:style");
     for style in styles.iter().filter(|s| !is_normal(s)) {
-        write_style_next(&mut w, style, false, next_style(styles, style, listed));
+        write_style_next(
+            &mut w,
+            style,
+            false,
+            next_style(styles, style, listed),
+            None,
+        );
     }
     let mut written: Vec<String> = defined.iter().map(|s| (*s).to_owned()).collect();
     written.push("Normal".into());
@@ -989,15 +1000,17 @@ pub(crate) fn next_style<'a>(
 
 /// Writes a style whose next style is `Normal`.
 pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bool) {
-    write_style_next(w, style, default, "Normal");
+    write_style_next(w, style, default, "Normal", None);
 }
 
-/// Writes a style whose next paragraph style is `next`.
+/// Writes a style whose next paragraph style is `next`. Its text formatting is `look`
+/// where given, as a template writes it, else the style's own.
 pub(crate) fn write_style_next(
     w: &mut XmlWriter,
     style: &ParagraphStyle,
     default: bool,
     next: &str,
+    look: Option<&[super::dotx::RunProperty]>,
 ) {
     let character = style.kind == StyleKind::Character;
     let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
@@ -1015,18 +1028,34 @@ pub(crate) fn write_style_next(
         w.empty("w:basedOn", &[("w:val", based)]);
         w.empty("w:next", &[("w:val", next)]);
     }
-    w.empty("w:qFormat", &[]);
+    if let Some(link) = &style.link {
+        w.empty("w:link", &[("w:val", link)]);
+    }
+    // Word lists a linked pair once, by its paragraph style.
+    if !character || style.link.is_none() {
+        w.empty("w:qFormat", &[]);
+    }
     if !character && !style.paragraph.is_empty() {
         w.start("w:pPr", &[]);
         style.paragraph.write_inner(w);
         w.end("w:pPr");
     }
-    // A style names no character style of its own.
-    let run = RunFormat {
-        style: None,
-        ..style.run.clone()
-    };
-    run.write(w, None);
+    if let Some(look) = look {
+        if !look.is_empty() {
+            w.start("w:rPr", &[]);
+            for property in look {
+                property.write(w);
+            }
+            w.end("w:rPr");
+        }
+    } else {
+        // A style names no character style of its own.
+        let run = RunFormat {
+            style: None,
+            ..style.run.clone()
+        };
+        run.write(w, None);
+    }
     w.end("w:style");
 }
 
@@ -1143,6 +1172,27 @@ mod tests {
         assert!(
             run.contains(r#"<w:rPr><w:rStyle w:val="KeyTerm"/><w:i/>"#),
             "{run}"
+        );
+    }
+
+    #[test]
+    fn linked_styles_name_each_other() {
+        let mut heading = BuiltinStyle::Heading(3).style();
+        heading.link = Some("Heading3Char".into());
+        let mut linked = ParagraphStyle::character("Heading3Char", "Heading 3 Char");
+        linked.link = Some("Heading3".into());
+        let styles = [heading, linked];
+        let xml = write(&Defaults::default(), "en-GB", &styles, &[], &[], &[]);
+        let xml = String::from_utf8(xml).unwrap();
+        assert!(
+            xml.contains(r#"<w:next w:val="Normal"/><w:link w:val="Heading3Char"/><w:qFormat/>"#),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(
+                r#"<w:basedOn w:val="DefaultParagraphFont"/><w:link w:val="Heading3"/></w:style>"#
+            ),
+            "{xml}"
         );
     }
 

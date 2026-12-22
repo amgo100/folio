@@ -1607,6 +1607,17 @@ struct ParagraphUse {
     numbered: Option<u8>,
 }
 
+/// The character style a run takes, as [`Styles`] noted it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CharacterRef {
+    /// That of the inline element it is in, by the index
+    /// [`Styles::character`] gave.
+    Inline(usize),
+    /// The one that follows the style of a noted paragraph, by the
+    /// paragraph's index ([`Styles::separator`]).
+    Separator(usize),
+}
+
 /// An instance of an inline element with an export name.
 #[derive(Debug, Clone)]
 struct CharacterUse {
@@ -1623,6 +1634,11 @@ struct CharacterUse {
 /// styles are made: no style id has it, as ids are letters and digits.
 const PROVISIONAL: char = '\u{1}';
 
+/// The index of the noted paragraph a provisional id stands for.
+fn provisional(id: &str) -> Option<usize> {
+    id.strip_prefix(PROVISIONAL)?.parse().ok()
+}
+
 /// The styles a document's text takes, gathered as the body is written and
 /// made once every paragraph and run is known ([`Styles::make`]).
 #[derive(Debug, Default)]
@@ -1630,6 +1646,9 @@ pub(super) struct Styles {
     paragraphs: Vec<ParagraphUse>,
     characters: Vec<CharacterUse>,
     character_at: HashMap<Location, usize>,
+    /// The paragraphs whose run-in element has a separator after it, by
+    /// index.
+    separators: Vec<usize>,
     /// Whether the text [`Styles::make`] made styles for hyphenates
     /// anywhere, which turns Word's automatic hyphenation on.
     hyphenate: std::cell::Cell<bool>,
@@ -1736,6 +1755,18 @@ impl Styles {
         }
     }
 
+    /// Notes that a run is the separator after the run-in element whose
+    /// noted paragraph has the provisional id `id`, and returns the
+    /// character style it takes, which follows that paragraph's style, so
+    /// that restyling the element in Word restyles the run (D-1738-1).
+    pub(super) fn separator(&mut self, id: &str) -> Option<CharacterRef> {
+        let index = provisional(id)?;
+        if self.separators.last() != Some(&index) {
+            self.separators.push(index);
+        }
+        Some(CharacterRef::Separator(index))
+    }
+
     /// Notes the instance at `location` of an inline element with an
     /// export name, once, and returns its index.
     pub(super) fn character(
@@ -1745,9 +1776,9 @@ impl Styles {
         signature: RunFormat,
         mask: Mask,
         ancestor: Option<String>,
-    ) -> usize {
+    ) -> CharacterRef {
         if let Some(&index) = self.character_at.get(&location) {
-            return index;
+            return CharacterRef::Inline(index);
         }
         let index = self.characters.len();
         self.characters.push(CharacterUse {
@@ -1757,13 +1788,13 @@ impl Styles {
             ancestor: ancestor.filter(|a| a != name),
         });
         self.character_at.insert(location, index);
-        index
+        CharacterRef::Inline(index)
     }
 
     /// Notes a run of a character style that no element instance holds,
     /// such as a piece of page furniture (D-1331-1), and returns its
     /// index.
-    pub(super) fn character_unplaced(&mut self, name: &str, signature: RunFormat) -> usize {
+    pub(super) fn character_unplaced(&mut self, name: &str, signature: RunFormat) -> CharacterRef {
         let index = self.characters.len();
         self.characters.push(CharacterUse {
             name: name.to_owned(),
@@ -1771,7 +1802,7 @@ impl Styles {
             mask: 0,
             ancestor: None,
         });
-        index
+        CharacterRef::Inline(index)
     }
 
     /// Makes the styles: per source, the main style and its variants, in
@@ -2105,9 +2136,15 @@ impl Styles {
             character_styles.push(style);
         }
         styles.extend(character_styles);
+        let separated = self
+            .separators
+            .iter()
+            .filter_map(|&i| Some(groups[paragraph_group[i]?].id.as_str()));
+        let separators = separator_styles(&mut styles, &mut names, separated);
 
         Made {
             styles,
+            separators,
             paragraph_style: paragraph_group
                 .iter()
                 .map(|g| g.map(|g| (groups[g].id.clone(), groups[g].signature.0.clone())))
@@ -2127,6 +2164,71 @@ impl Styles {
             normal,
         }
     }
+}
+
+/// Adds to `styles` a character style for the separator after a run-in
+/// element of each of the paragraph styles `ids`; its id and the text
+/// formatting it gives, by its paragraph style's id (D-1738-1).
+///
+/// It is based on a character style linked to the paragraph style, as
+/// Word links its own `Heading 1 Char` to `Heading 1`, and says nothing
+/// itself. Word keeps the linked pair in one look, so restyling the
+/// paragraph style restyles the separator. The separator is not in the
+/// linked style itself, as Word lists text in a heading's linked style in
+/// a table of contents, as an entry of its own. A linked style says of
+/// text what its paragraph style says itself, on the character style
+/// linked to that one's base, below `Normal`, so that whatever restyles
+/// the paragraph reaches it.
+fn separator_styles<'a>(
+    styles: &mut Vec<ParagraphStyle>,
+    names: &mut Names,
+    ids: impl Iterator<Item = &'a str>,
+) -> HashMap<String, (String, RunFormat)> {
+    let mut linked: HashMap<String, (String, RunFormat)> = HashMap::new();
+    let mut separators: HashMap<String, (String, RunFormat)> = HashMap::new();
+    for id in ids {
+        if separators.contains_key(id) {
+            continue;
+        }
+        // The style and its bases not linked yet, itself first.
+        let mut chain: Vec<usize> = Vec::new();
+        let mut next = Some(id);
+        while let Some(id) = next.filter(|id| *id != "Normal" && !linked.contains_key(*id)) {
+            let Some(at) = styles.iter().position(|s| s.id == id) else {
+                break;
+            };
+            chain.push(at);
+            next = styles[at].based_on.as_deref();
+        }
+        for at in chain.into_iter().rev() {
+            let style = &styles[at];
+            let (id, name) = names.derived(style, "Char");
+            let base = style.based_on.as_ref().and_then(|b| linked.get(b));
+            let mut own = ParagraphStyle::character(&id, &name);
+            own.based_on = base.map(|(id, _)| id.clone());
+            own.link = Some(style.id.clone());
+            own.run = style.run.clone();
+            let look = match base {
+                Some((_, base)) => own.run.or(base),
+                None => own.run.clone(),
+            };
+            linked.insert(style.id.clone(), (id.clone(), look));
+            styles[at].link = Some(id);
+            styles.push(own);
+        }
+        let Some((base, look)) = linked.get(id) else {
+            continue;
+        };
+        let Some(style) = styles.iter().find(|s| s.id == id) else {
+            continue;
+        };
+        let (separator, name) = names.derived(style, "Separator");
+        let mut own = ParagraphStyle::character(&separator, &name);
+        own.based_on = Some(base.clone());
+        separators.insert(id.to_owned(), (separator, look.clone()));
+        styles.push(own);
+    }
+    separators
 }
 
 /// A style of a source: its signature, and whether it is the main one.
@@ -2250,6 +2352,20 @@ impl Names {
         id
     }
 
+    /// The id and name of a style made from `style`, named after it as
+    /// Word shows it with `suffix` (`Heading 1 Char`), taken.
+    fn derived(&mut self, style: &ParagraphStyle, suffix: &str) -> (String, String) {
+        let shown = BuiltinStyle::from_id(&style.id)
+            .map_or_else(|| style.name.clone(), BuiltinStyle::display_name);
+        let name = format!("{shown} {suffix}");
+        if self.has_name(&name) {
+            return self.numbered(&name);
+        }
+        let id = self.id(&folio_ooxml::docx::styles::style_id(&name));
+        self.take(&id, &name);
+        (id, name)
+    }
+
     /// The first name `base 2`, `base 3`, … whose name and id are free,
     /// taken.
     fn numbered(&mut self, base: &str) -> (String, String) {
@@ -2284,6 +2400,10 @@ pub(super) struct Made {
     /// Each noted inline element's character style id, and the text
     /// formatting the style gives over its paragraph's.
     character_style: Vec<(String, RunFormat)>,
+    /// The id of the character style of the separator after a run-in
+    /// element and the text formatting it gives, by the id of the
+    /// element's paragraph style.
+    separators: HashMap<String, (String, RunFormat)>,
     /// The formatting of `Normal`.
     normal: Signature,
 }
@@ -2302,10 +2422,7 @@ impl Made {
         ParagraphFormat,
         Vec<(&'static str, DirectReason)>,
     ) {
-        let Some(index) = id
-            .strip_prefix(PROVISIONAL)
-            .and_then(|n| n.parse::<usize>().ok())
-        else {
+        let Some(index) = provisional(id) else {
             return (id.to_owned(), None, ParagraphFormat::default(), Vec::new());
         };
         let Some((style, signature)) = &self.paragraph_style[index] else {
@@ -2330,8 +2447,7 @@ impl Made {
     /// The complete paragraph formatting of the paragraph whose draft has
     /// the style id `id`: its style's with what it says beyond it.
     pub(super) fn own_paragraph(&self, id: &str) -> Option<&ParagraphFormat> {
-        id.strip_prefix(PROVISIONAL)
-            .and_then(|n| n.parse::<usize>().ok())
+        provisional(id)
             .and_then(|index| self.paragraph_signature.get(index))
             .map(|s| &s.paragraph)
     }
@@ -2363,8 +2479,7 @@ impl Made {
     /// Whether the paragraph or table mark ([`Styles::table_mark`]) whose
     /// draft has the style id `id` starts a page.
     pub(super) fn starts_page(&self, id: &str) -> bool {
-        id.strip_prefix(PROVISIONAL)
-            .and_then(|n| n.parse::<usize>().ok())
+        provisional(id)
             .and_then(|index| self.paragraph_signature.get(index))
             .is_some_and(|s| s.paragraph.page_break_before == Some(true))
     }
@@ -2378,12 +2493,19 @@ impl Made {
         &self,
         run: &RunFormat,
         para: Option<&RunFormat>,
-        character: Option<usize>,
+        character: Option<CharacterRef>,
         mask: Mask,
         otherwise: DirectReason,
     ) -> (RunFormat, Vec<(&'static str, DirectReason)>) {
         let para = para.unwrap_or(&self.normal.run);
-        let character = character.map(|c| &self.character_style[c]);
+        // None after an element in `Normal`, which has none.
+        let character = character.and_then(|c| match c {
+            CharacterRef::Inline(index) => Some(&self.character_style[index]),
+            CharacterRef::Separator(index) => {
+                let (style, _) = self.paragraph_style[index].as_ref()?;
+                self.separators.get(style)
+            }
+        });
         let expected = in_styles(para, character.map(|(_, f)| f));
         let mut direct = run_diff(run, &expected);
         let reasons = run_fields(&direct)

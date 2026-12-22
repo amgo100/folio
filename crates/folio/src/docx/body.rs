@@ -38,9 +38,8 @@ pub(super) enum Item {
         /// The inline formula that stands in the run's place, in its
         /// format (#1020); the run's text is then empty.
         math: Option<Box<folio_ooxml::omml::Math>>,
-        /// The inline element whose character style it takes, as
-        /// [`styles::Styles::character`] noted it.
-        character: Option<usize>,
+        /// The character style it takes, as [`styles::Styles`] noted it.
+        character: Option<styles::CharacterRef>,
         /// The fields content overrides set.
         mask: Mask,
         /// Why the rest of its direct formatting is direct.
@@ -294,9 +293,9 @@ impl<'a> Cx<'a> {
         super::run_in::write(self, index);
         let (laid, from) = self.run_ins.laid(index);
         self.paragraph_at = Some(laid);
-        self.run_ins.continues = from > 0;
+        self.run_ins.enter(index, from > 0);
         self.paragraph(&self.collected.paragraphs[index]);
-        self.run_ins.continues = false;
+        self.run_ins.leave();
     }
 
     /// Whether `width` sizes a block's box (D-1632-1) in the body's flow,
@@ -1355,6 +1354,9 @@ impl<'a> Cx<'a> {
         {
             self.styles.numbered_last(reference.level);
         }
+        if written {
+            self.run_ins.styled(&style, mask);
+        }
         let provenance = self.id(paragraph.span, paragraph.location);
         // Only what is written is reported.
         if written && let Some(block) = self.enclosing.last().copied() {
@@ -1830,6 +1832,8 @@ impl<'a> Cx<'a> {
                     if let Some(at) = paragraph.trailer.filter(|a| inside(*a)) {
                         cuts.push(at);
                     }
+                    // Where a run-in element's separator ends.
+                    cuts.extend(Some(self.run_ins.separator).filter(|a| inside(*a)));
                     // Where inline boxes start and end (SPEC §7.2).
                     for inline in &paragraph.boxes {
                         cuts.extend(
@@ -1975,7 +1979,18 @@ impl<'a> Cx<'a> {
                                 items.push(Item::Inline(mark));
                             }
                         }
+                        let styled = items.len();
                         self.styled_run(&mut items, piece, &run, location, context, provenance);
+                        // In the look of the run-in element it separates
+                        // from the text (D-1738-1).
+                        if let Some((id, overridden)) = self.run_ins.separator_of(from)
+                            && let Some(Item::Styled {
+                                character, mask, ..
+                            }) = items.get_mut(styled)
+                        {
+                            *character = self.styles.separator(id);
+                            *mask |= overridden;
+                        }
                         for &comment in &covering {
                             for mark in self.comments.end(comment) {
                                 items.push(Item::Inline(mark));

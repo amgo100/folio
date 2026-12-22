@@ -294,6 +294,11 @@ def restyle_read(doc):
                 portion = items.nextElement()
                 if portion.TextPortionType != "Text":
                     continue
+                # LibreOffice ends a paragraph that one character style
+                # fills with an empty portion, which names no style though
+                # it takes the style's values.
+                if portions and not portion.getString():
+                    continue
                 portions.append((
                     tuple(portion.getPropertyValue(p) for p in RESTYLE),
                     tuple(portion.CharStyleNames or ()),
