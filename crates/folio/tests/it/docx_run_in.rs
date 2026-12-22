@@ -353,6 +353,16 @@ fn a_run_in_headings_style_is_not_based_on_its_paragraphs() {
 }
 
 #[test]
+fn a_run_in_element_takes_no_style_from_its_paragraph() {
+    let sheet = "idea { display: run-in; } paragraph { export-name: \"Body\"; }";
+    let (document, _) = compile(&world(sheet, "#idea[Title]\n\nText.\n"));
+    let all = paragraphs(&document);
+    let style = r#"<w:pStyle w:val="Body"/>"#;
+    assert!(!all[0].2.contains(style), "{document}");
+    assert!(all[1].2.contains(style), "{document}");
+}
+
+#[test]
 fn a_note_in_a_text_box_stands_after_the_whole_line() {
     let sheet = "idea { display: run-in; } figure { placement: top; }";
     let text = "Before.\n\n#figure[\n  #idea[Title#footnote[Note.]]\n\n  Text.\n]\n";

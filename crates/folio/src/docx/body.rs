@@ -636,14 +636,9 @@ impl<'a> Cx<'a> {
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((source, signature, None, None)), mask);
         }
-        let found = self
-            .enclosing
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, block)| {
-                styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
-            });
+        let found = around.iter().enumerate().rev().find_map(|(i, block)| {
+            styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
+        });
         // Alignment is inherited: the innermost block's is the paragraph's.
         let mut format = ParagraphFormat {
             align: self
@@ -656,13 +651,12 @@ impl<'a> Cx<'a> {
         // The frame and fill of a template of block properties only
         // (SPEC §5.3).
         super::templates::frame(self, &mut format);
-        let Some((source, block, at)) = found else {
+        let Some((source, block, above)) = found else {
             let flow = self.flow(None);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
         };
-        let above = at.min(around.len().saturating_sub(1));
         let ancestor = around[..above].iter().rev().find_map(|outer| {
             styles::block_style(props, outer, &self.headings).filter(|s| *s != source)
         });
@@ -684,7 +678,8 @@ impl<'a> Cx<'a> {
         // What a `TOC \o` field would collect (#108).
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
-        let flow = self.flow(Some(at));
+        let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
+        let flow = self.flow(at);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
