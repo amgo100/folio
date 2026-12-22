@@ -3457,11 +3457,15 @@ fn one_slide(collected: &Collected) -> Slides {
         .children
         .iter()
         .filter_map(|child| match child {
-            // A part, such as the document's title, is left out with the
-            // node it belongs to, as on the slides of a deck: it shares
-            // that node's location, which would name the whole document
-            // (#1687).
-            TextFlow::Block(block) if block.part.is_none() => Some(block.location),
+            // A part of the document itself, such as its title, is left
+            // out, as on the slides of a deck: it shares the root's
+            // location, which would name the whole document (#1687). The
+            // parts of other elements, such as a template's header, stay.
+            TextFlow::Block(block)
+                if block.part.is_none() || block.location != collected.root.location =>
+            {
+                Some(block.location)
+            }
             TextFlow::Block(_) | TextFlow::Paragraph(_) => None,
         })
         .collect();
