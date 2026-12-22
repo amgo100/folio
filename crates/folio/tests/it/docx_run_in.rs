@@ -134,6 +134,27 @@ fn the_two_share_one_paragraph_formatting() {
     assert!(!all[3].2.contains("w:before"), "{}", all[3].2);
 }
 
+/// Marks hung in the margin after a run-in heading: both paragraphs of the
+/// line reach as far past its end (#1343).
+#[test]
+fn both_reach_to_marks_hung_in_the_margin() {
+    let world = world(
+        "heading { display: run-in; }\n\
+         paragraph { trailer: align-end(\"(2)\"); trailer-position: margin; }\n",
+        "= Forces\n\nState them.\n",
+    );
+    let document = compile(&world).0;
+    let right = |text: &str| -> Option<String> {
+        let at = document.find(text).unwrap();
+        let start = document[..at].rfind("<w:p>").unwrap();
+        let (_, rest) = document[start..at].split_once("w:right=\"")?;
+        rest.split('"').next().map(str::to_owned)
+    };
+    let end = right("State").unwrap_or_else(|| panic!("{document}"));
+    assert!(end.starts_with('-'), "{end}: {document}");
+    assert_eq!(right("Forces"), Some(end), "{document}");
+}
+
 #[test]
 fn several_run_in_to_one_paragraph() {
     let sheet = "heading, idea { display: run-in; run-in-separator: \". \"; }";

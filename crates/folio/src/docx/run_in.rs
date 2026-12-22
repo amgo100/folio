@@ -501,9 +501,10 @@ pub(super) fn join(
         if let Some(line) = value(next, next_own, |f| f.line_exact) {
             format.line_exact = Some(line);
         }
-        // The stop of a trailer at the end of the line.
+        // The stop of a trailer at the end of the line, or past it.
         if next.end_tab.is_some() {
             format.end_tab = next.end_tab;
+            format.overhang = next.overhang;
             format.end_tab_dots = next.end_tab_dots;
         }
         if i > 0 && next.indent_start.is_some() && format.numbering.is_none() {
