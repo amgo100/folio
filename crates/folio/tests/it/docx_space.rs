@@ -1103,16 +1103,28 @@ fn a_block_in_a_narrow_framed_answer_is_as_wide_as_its_part_of_it() {
 }
 
 #[test]
-fn a_sidenote_in_a_framed_answer_stays_in_the_margin() {
-    let body = "See#sidenote[A note.] this.\n\n- One.\n- Two.";
-    let text = format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n");
-    let style = "space-height: 60mm; border: 1pt solid #000000; } \
-                 page { margin-outer: 60mm; margin-column: 45mm;";
-    let (_, key) = paper_and_key(style, &text);
+fn a_framed_answer_keeps_its_sidenote_and_a_note_its_answer() {
+    let list = "See.\n\n- One.\n- Two.";
+    let page = "} page { margin-outer: 60mm; margin-column: 45mm;";
+    // As in any table's cell, the note follows its paragraph.
+    let text = "#figure(class: \"answer\")[See#sidenote[A note.] this.\n\n- One.]\n";
+    let style = format!("space-height: 60mm; border: 1pt solid #000000; {page}");
+    let (_, key) = paper_and_key(&style, text);
     let (document, _) = compile(&key);
-    let boxed = document.split("<w:txbxContent>").nth(1).expect("a box");
-    assert!(boxed.contains("A note."), "{document}");
-    assert!(document.contains("<w:tbl>"), "{document}");
+    assert!(!document.contains("<w:txbxContent>"), "{document}");
+    let (table, _) = document.split_once("</w:tbl>").expect("a table");
+    assert!(table.contains("A note."), "{document}");
+    // An answer in a note is text in its box, whatever its width.
+    let answer = format!("#section(class: \"answer\")[{list}]");
+    let text = format!("Find it.#sidenote[{answer}] Well.\n");
+    let style = format!(
+        "}} section.answer {{ display: overlay; space-height: 20mm; width: 30mm; \
+         border: 1pt solid #000000; {page}"
+    );
+    let (_, key) = paper_and_key(&style, &text);
+    let (document, _) = compile(&key);
+    assert!(document.contains("<w:txbxContent>"), "{document}");
+    assert!(!document.contains("<w:tbl>"), "{document}");
 }
 
 #[test]
@@ -1133,5 +1145,23 @@ fn a_framed_answer_shown_with_a_template_is_whole() {
             rows,
             "{document}"
         );
+    }
+}
+
+#[test]
+fn a_framed_answer_over_ruled_lines_breaks_as_its_rules_do() {
+    for (breakable, whole) in [("true", false), ("false", true)] {
+        let world = world(
+            &format!(
+                "render card {{ header: strong(field(title)); body: slot(body); }}\n\
+                 card {{ display: overlay; rule-lines: 20; rule-breakable: {breakable}; \
+                 border: 1pt solid #000000; }}"
+            ),
+            "#element card(title: str) { kind: block\n body: blocks }\n\n\
+             #card(title: \"Answer\")[See.]\n",
+        );
+        let (document, _) = compile(&world);
+        let body = document.split("<w:tr>").nth(2).expect("a body row");
+        assert_eq!(body.contains("<w:cantSplit/>"), whole, "{document}");
     }
 }

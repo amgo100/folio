@@ -1188,7 +1188,11 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     let breakable = !matches!(
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
-    ) && (!boxed.overlay || cx.space_breakable(block));
+    ) && (!boxed.overlay
+        || match &boxed.rules {
+            Some(rules) => rules.breakable,
+            None => cx.space_breakable(block),
+        });
     // A header that `width` makes narrower than its element is a tab: its
     // row is cut to its width once layout has set it ([`fit_tabs`]).
     if let Some(header) = header

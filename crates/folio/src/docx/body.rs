@@ -391,7 +391,11 @@ impl<'a> Cx<'a> {
                 let outer = self.width;
                 let table = self.tables.count();
                 let indent = self.frame_box(block);
+                // What a table's cell keeps in it, a margin note too, whose
+                // place Word would measure from the cell.
+                self.render.floats.open += 1;
                 super::tables::framed(self, block, None);
+                self.render.floats.open -= 1;
                 super::tables::indent(self, table, indent);
                 self.width = outer;
                 return;

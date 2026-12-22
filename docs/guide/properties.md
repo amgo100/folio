@@ -90,6 +90,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `object-fit` | `fill`, `contain` or `cover`: how an image fills a box of another shape: stretched to it, whole inside it, or covering it and cropped by it | `fill` | no | images only; in Word and PowerPoint a cropped picture keeps its whole image, and `contain` gives the picture the fitted image's size |
 | `object-position` | `auto`, or a place across the box and one down it (`left top`, `centre 25%`), each a ratio of the room the image leaves (`0%` the start, `100%` the end), a length from the start, or `left`, `centre`, `right`, `top`, `bottom`; one value places the image across, or down for `top` and `bottom`; `auto` centres it | `auto` | no | images only |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
+| `align-content` | `auto`, `start`, `center`, `end`: where the content stands in a box taller than it, that is a block with a `min-height`, a grid's cell or a slide (what follows its title). `auto` is `start`, and on a slide the document's value | `auto` | no | on blocks with a `min-height`, cells and slides |
 | `rule-lines` | `none`, or a number of ruled lines after the content, or under it with `display: overlay`, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
 | `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |

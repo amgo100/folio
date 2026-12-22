@@ -59,8 +59,8 @@ use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
 use super::inline::InlineBox;
 use super::master::{
-    BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius, Rules, Sides,
-    length, stroke,
+    AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
+    Rules, Sides, length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::overlay::{OnGrid, Over, Overlay};
@@ -1464,10 +1464,17 @@ impl Flow {
 
     /// Grows a block with a `min-height` whose content is shorter (SPEC
     /// §6.3): solid space at the foot of its content, above its padding and
-    /// border, in the boundary after its last leaf. Its content is measured
+    /// border, in the boundary after its last leaf, or, as its
+    /// `align-content` says, some or all of it at the top of its content
+    /// (SPEC §7.2, D-1634-1). Its content is measured
     /// with its paragraphs broken as the flow holds them, at the body's
-    /// width, so a region of another width keeps the space found there.
+    /// width, so a region of another width keeps the space found there. A
+    /// slide the page builder aligns takes the height of its area instead.
     fn fill(&mut self, fill: &Fill) {
+        let boxed = self.fill_box(fill);
+        if boxed.is_slide() && boxed.align_content != AlignContent::Start {
+            return;
+        }
         let measured = self.content_height(fill);
         if measured >= fill.min {
             return;
@@ -1485,6 +1492,58 @@ impl Flow {
         {
             *h = (*h - (again - fill.min)).max(Abs::zero());
         }
+        self.align(fill, at);
+    }
+
+    /// Moves the space [`Self::fill`] put at the foot of a block's content,
+    /// part `at` of the boundary after its last leaf, to its top, as far as
+    /// the block's `align-content` asks. The spaces at the edges of the
+    /// content go, as they do at the edges of a page and of a cell, so that
+    /// what is placed is what shows.
+    fn align(&mut self, fill: &Fill, at: usize) {
+        let boxed = self.fill_box(fill);
+        let align = boxed.align_content;
+        if align == AlignContent::Start {
+            return;
+        }
+        let from = fill.first + fill.header;
+        if from >= fill.end {
+            return;
+        }
+        let inset = boxed.inset().top;
+        let first = &self.items[from];
+        let skip = fill.depth + first.before.opens();
+        let top = match fill.header {
+            0 => content_top(&first.before, skip - first.stack.len()),
+            // After the box of the header.
+            _ => (first.before.parts.iter())
+                .rposition(|part| matches!(part, Part::Close))
+                .map(|close| close + 1),
+        };
+        let Some(mut top) = top else {
+            return;
+        };
+        let before = &mut self.items[from].before;
+        before.parts.insert(top, Part::Solid(Abs::zero()));
+        let space = settle_edge(before.parts.make_mut()[top + 1..].iter_mut());
+        // Without padding or a border, the space at the top stands above
+        // the block's box, which stays where it is.
+        if inset == Abs::zero()
+            && fill.header == 0
+            && let Some(open) = before.parts[..top]
+                .iter()
+                .rposition(|part| matches!(part, Part::Open(..)))
+        {
+            before.parts.insert(open, Part::Space(space));
+            top += 1;
+        }
+        let foot = self.boundary_mut(fill.end).parts.make_mut();
+        settle_edge(foot[..at].iter_mut().rev());
+        foot[at] = Part::Solid(Abs::zero());
+        let left = fill.min - self.content_height(fill);
+        let above = align.above(left);
+        self.items[from].before.parts.make_mut()[top] = Part::Solid(above);
+        self.boundary_mut(fill.end).parts.make_mut()[at] = Part::Solid(left - above);
     }
 
     /// The box of the block of `fill`.
@@ -1921,6 +1980,55 @@ fn forcing_block(item: &Item) -> Span {
         })
         .or_else(|| item.stack.last().map(|(b, _)| b.span))
         .unwrap_or_else(Span::detached)
+}
+
+/// Settles what stands at an edge of a block's content, `parts` from the
+/// edge inwards up to the first that takes room whatever stands around it:
+/// spaces go, and half the leading of the line there stays, even at the
+/// foot of a page. Returns the largest of the spaces.
+fn settle_edge<'a>(parts: impl Iterator<Item = &'a mut Part>) -> Abs {
+    let mut largest = Abs::zero();
+    for part in parts {
+        match part {
+            Part::Space(space) => largest = largest.max(std::mem::take(space)),
+            Part::Lead(h) => *part = Part::Solid(*h),
+            Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero() => break,
+            Part::Open(..) | Part::RunIn(_) | Part::Close | Part::Solid(_) | Part::Float(..) => {}
+        }
+    }
+    largest
+}
+
+/// Where the content of the block that starts `skip`th in `before` starts
+/// among its parts: after the block's box and its padding and border.
+pub(super) fn content_top(before: &Boundary, skip: usize) -> Option<usize> {
+    let (open, _) = before
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(_, part)| matches!(part, Part::Open(..)))
+        .nth(skip)?;
+    let inset = matches!(before.parts.get(open + 1), Some(Part::Solid(_)));
+    Some(open + 1 + usize::from(inset))
+}
+
+/// Places the content of a cell, a flow `height` tall unbroken, in rows
+/// `rows` tall as the cell's `align-content` says.
+fn align_cell(flow: &mut Flow, height: Abs, rows: Abs) {
+    let Some(item) = flow.items.first_mut() else {
+        return;
+    };
+    let align = match item.stack.first() {
+        Some((block, _)) => block.align_content,
+        None => return,
+    };
+    let above = align.above(rows - height);
+    if above.to_pt() <= 1e-6 {
+        return;
+    }
+    if let Some(top) = content_top(&item.before, 0) {
+        item.before.parts.insert(top, Part::Solid(above));
+    }
 }
 
 /// How tall a flow is, unbroken, from the top of its outermost box to the
@@ -2751,6 +2859,9 @@ struct Fill {
     first: usize,
     /// The leaf after its last.
     end: usize,
+    /// How many of its first leaves are the header its render template
+    /// made, which stays at its top as `align-content` moves the rest.
+    header: usize,
     /// Its index in the stacks of its leaves.
     depth: usize,
     /// The height its content box has at least.
@@ -3547,6 +3658,7 @@ impl Builder<'_> {
             }
         }
         let memoises = self.memoises();
+        let mut header = 0;
         for child in block
             .children
             .iter()
@@ -3561,6 +3673,14 @@ impl Builder<'_> {
                         self.segment(b, child);
                     } else {
                         self.block(b, child);
+                    }
+                    // The header its template made, which carries its span.
+                    if b.span == block.span
+                        && b.part
+                            .as_ref()
+                            .is_some_and(|p| p.as_str() == crate::style::HEADER_PART)
+                    {
+                        header = self.items.len() - before;
                     }
                 }
             }
@@ -3668,6 +3788,7 @@ impl Builder<'_> {
             self.fills.push(Fill {
                 first: before,
                 end: self.items.len(),
+                header,
                 depth: self.stack.len() - 1,
                 min: min_height,
             });
@@ -3839,10 +3960,15 @@ impl Builder<'_> {
                     let place = &cells[i].0;
                     let from = place.row - start;
                     let to = (place.row + place.rowspan - 1).min(end) - start;
+                    let (top, bottom) = (total(&heights_of[..from]), total(&heights_of[..=to]));
+                    let mut flow = cells[i].1.clone();
+                    // A cell's content stands in its rows' height as its
+                    // `align-content` says (SPEC §7.4, D-1634-1).
+                    align_cell(&mut flow, heights[i], bottom - top);
                     BandCell {
-                        flow: cells[i].1.clone(),
-                        top: total(&heights_of[..from]),
-                        bottom: total(&heights_of[..=to]),
+                        flow,
+                        top,
+                        bottom,
                         last: to + start == end,
                         outer: grid_cell_radii(boxed, &broken, grid_corners(layout, place)),
                         corners: grid_corners(layout, place),
@@ -5822,6 +5948,7 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         breakable: true,
         break_before: BreakBefore::Auto,
         min_height: Abs::zero(),
+        align_content: AlignContent::Start,
         rules: None,
         overlay: false,
         squares: None,

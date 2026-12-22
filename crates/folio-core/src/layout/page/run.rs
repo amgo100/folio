@@ -12,17 +12,17 @@ use folio_syntax::Span;
 
 use super::super::container::ContainerRead;
 use super::super::flow::{
-    Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, KEEP, Leaf, Note, ParagraphInfo,
-    Part, UNBREAKABLE, Walk,
+    Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
+    ParagraphInfo, Part, UNBREAKABLE, Walk, content_top,
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
-use super::super::master::{BaselineGrid, BlockBox, Extend, GridAlign, GridSnap};
+use super::super::master::{AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap};
 use super::super::paragraph::LineSlot;
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
 use super::floats::{DEFER, Exclusion, FloatSet, Limits, Waiting};
-use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
+use super::{Aligned, Aligning, CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
 pub(in crate::layout) struct PageRequest<'a> {
@@ -95,6 +95,77 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// before at the latest, even where that leaf would fit
     /// (`LayoutCx::flow_into_before`, SPEC §3.3, D-1126-1).
     pub(in crate::layout) until: Option<usize>,
+    /// How the page aligns the content of the slide that starts on it
+    /// (`align-content`, SPEC §11.3), if it does.
+    pub(in crate::layout) align: Option<SlideAlign>,
+}
+
+/// How a page aligns the content of the slide that starts on it, what
+/// follows its title (`align-content`, SPEC §11.3, D-1634-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(in crate::layout) struct SlideAlign {
+    /// Where the content stands.
+    align: AlignContent,
+    /// The top and foot of its layout's `body` area, from the top of the
+    /// page's body, or the whole body.
+    area: Option<(Abs, Abs)>,
+    /// The leaves of the flow from the slide's first to the last of its
+    /// title, which its content follows: none for a slide without one.
+    titled: usize,
+    /// Where the slide's last step sets its content, which a step before
+    /// it takes.
+    last: Option<Abs>,
+}
+
+/// The box of the slide among the blocks `stack` that a leaf is in, by its
+/// place there: the innermost that asks for a slide's page master.
+fn slide_box(stack: &[(Arc<BlockBox>, Location)]) -> Option<usize> {
+    stack.iter().rposition(|(block, _)| block.is_slide())
+}
+
+impl SlideAlign {
+    /// How the page that starts at leaf `item` of `flow` aligns its slide
+    /// among `slides`: `None` where it holds none, one at the top, one
+    /// whose title is part of a leaf with its content (in a layout
+    /// container or a table), or one whose last step is not aligned.
+    pub(super) fn of(
+        flow: &Flow,
+        item: usize,
+        area: Option<(Abs, Abs)>,
+        slides: &Aligning<'_>,
+    ) -> Option<Self> {
+        let stack = &flow.items.get(item)?.stack;
+        let depth = slide_box(stack)?;
+        let (block, location) = &stack[depth];
+        let align = Some(block.align_content).filter(|a| *a != AlignContent::Start)?;
+        let slide = slides.slides.slides.iter().find(|s| s.start == *location)?;
+        let within = |item: &Item, location: Location| {
+            item.stack.iter().any(|(_, block)| *block == location)
+        };
+        let titled = match slide.title {
+            None => 0,
+            Some(title) => {
+                flow.items[item..]
+                    .iter()
+                    .take_while(|item| within(item, *location))
+                    .enumerate()
+                    .filter(|(_, item)| within(item, title))
+                    .last()?
+                    .0
+                    + 1
+            }
+        };
+        let last = match &slides.last {
+            None => None,
+            Some(last) => Some(last.iter().find(|a| a.slide == *location)?.top),
+        };
+        Some(Self {
+            align,
+            area,
+            titled,
+            last,
+        })
+    }
 }
 
 /// How far a block reaches past the body on a page, into the margin
@@ -659,6 +730,7 @@ impl<'a> Run<'a> {
             container_floats: None,
             column_breaks: false,
             until: None,
+            align: None,
         }
     }
 
@@ -2218,6 +2290,152 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
     (bottom + carried.height > height - reserved).then_some(read)
 }
 
+/// Places the content of a slide that the page holds whole, what follows
+/// its title, between the top and the foot of its layout's `body` area as
+/// its `align-content` asks (SPEC §11.3, D-1634-1): space before the first
+/// block of it. Content that starts lower than the area, below a tall
+/// title, is placed between there and the foot, and notes at the page's
+/// foot take their room first. A step before the slide's last sets its
+/// content where the last does, as far as it fits. Content taller than the
+/// area stays where it is, and so does that of a page with floats out of
+/// the text. Returns where it stands; `None` for a slide it does not align.
+fn align_slide(
+    run: &mut Run<'_>,
+    found: &Break,
+    floats: &FloatSet<'_>,
+    first: bool,
+) -> Option<Aligned> {
+    let SlideAlign {
+        align,
+        area,
+        titled,
+        last,
+    } = run.page.align?;
+    let flow = run.flow;
+    let state = &run.page.state;
+    let end = found.end;
+    if end == 0
+        || state.line > 0
+        || !state.band.is_empty()
+        || state.container.is_some()
+        || floats.top + floats.bottom + floats.wrap_foot() > Abs::zero()
+        || !run.bleeds.is_empty()
+    {
+        return None;
+    }
+    // The page holds the slide whole: it starts and ends there.
+    let stack = &flow.items[state.item].stack;
+    let depth = slide_box(stack)?;
+    let slide = stack[depth].1;
+    let inside = |item: Option<&Item>| {
+        item.is_some_and(|item| item.stack.iter().any(|(_, location)| *location == slide))
+    };
+    let next = run.state_at(end, state);
+    if state.item > 0 && inside(flow.items.get(state.item - 1))
+        || next.line > 0
+        || !next.band.is_empty()
+        || next.container.is_some()
+        || inside(flow.items.get(next.item))
+    {
+        return None;
+    }
+    // Its content starts after the leaves of its title.
+    let start = run.leaves[..end]
+        .iter()
+        .position(|leaf| leaf.item >= state.item + titled)?;
+    // Where the space goes in the boundary before the content: at the top
+    // of the slide's own content, or after the title's box.
+    let before = &run.leaves[start].before;
+    let at = if start == 0 {
+        let skip = (depth + before.opens()).checked_sub(stack.len())?;
+        content_top(before, skip)?
+    } else {
+        before
+            .parts
+            .iter()
+            .rposition(|part| matches!(part, Part::Close))?
+            + 1
+    };
+    // Where the content stands now, as the page is assembled: the top of
+    // its first block and the foot of its last.
+    let measure = |run: &Run<'_>| {
+        let mut y = Abs::zero();
+        let mut top = Abs::zero();
+        for (k, leaf) in run.leaves[..end].iter().enumerate() {
+            let how = if k > 0 || first {
+                Walk::Through
+            } else {
+                Walk::Top
+            };
+            if k == start {
+                let parts = &leaf.before.parts;
+                let block = parts.iter().skip(at).find(|p| matches!(p, Part::Open(..)));
+                let mut found = None;
+                let height = leaf.before.walk(how, |part, at| {
+                    if block.is_some_and(|block| std::ptr::eq(block, part)) {
+                        found = Some(at);
+                    }
+                });
+                top = y + found.unwrap_or(height);
+                y += height;
+            } else {
+                y += floats.walk(run, k, how);
+            }
+            y += leaf.shift + leaf.height();
+        }
+        // The slide's box closes after those inside it.
+        let last = &flow.items[run.leaves[end - 1].item].stack;
+        let skip = last.len() - 1 - depth;
+        let mut closes = 0;
+        let mut foot = None;
+        let height = run.boundary(end).walk(Walk::Bottom, |part, at| {
+            if let Part::Close = part {
+                if closes == skip {
+                    foot = Some(at - last[depth].0.inset().bottom);
+                }
+                closes += 1;
+            }
+        });
+        (top, y + foot.unwrap_or(height))
+    };
+    let (top, foot) = measure(run);
+    let page = run.page.region.height - found.notes.height - stack[depth].0.inset().bottom;
+    let (from, to) = area.map_or((Abs::zero(), page), |(from, to)| (from, to.min(page)));
+    let from = from.max(top);
+    let height = foot - top;
+    let left = to - from - height;
+    let asked = match last {
+        Some(last) => last.min(to - height),
+        None => from + align.above(left.max(Abs::zero())),
+    };
+    let mut moved = (asked - top).max(Abs::zero());
+    // The lines stay on the page's baseline grid.
+    if let Some(grid) = run.page.grid {
+        moved = grid.step * (moved.to_pt() / grid.step.to_pt() + EPSILON).floor();
+    }
+    if left <= Abs::zero() || moved.to_pt() <= EPSILON {
+        moved = Abs::zero();
+    } else {
+        run.leaves[start]
+            .before
+            .parts
+            .insert(at, Part::Solid(moved));
+        // Spaces that collapsed across the place of the space add up around
+        // it: it gives way to them.
+        let (stands, _) = measure(run);
+        let extra = stands - (top + moved);
+        if extra.to_pt() > EPSILON {
+            run.leaves[start].before.parts.make_mut()[at] =
+                Part::Solid((moved - extra).max(Abs::zero()));
+        }
+    }
+    Some(Aligned {
+        slide,
+        top: top + moved,
+        moved,
+    })
+}
+
 /// Breaks and assembles a page; returns it with the run it read, the
 /// leaf of the run after the last whose boundary after it was read, and
 /// whether the page ends at a forced break before that leaf, which starts
@@ -2309,6 +2527,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     };
     // Space moved above a block for a line the page does not hold goes.
     run.unsnap_after(found.end);
+    let aligned = align_slide(&mut run, &found, &floats, first);
     let (fragment, used, margin, keepouts, baselines, slices) =
         assemble(&run, &notes, &floats, &found, first);
     let relaxed = if found.forced {
@@ -2446,6 +2665,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let out = PageOut {
         hash: content_hash(&fragment),
         fragment,
+        aligned,
         baselines: baselines.into_iter().collect(),
         used,
         next,

@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-use folio_component::{Abs, ExportClass, Location, Mapping};
+use folio_component::{Abs, ExportClass, Location, Mapping, Value};
 use folio_core::layout::{BreakBefore, Line, SpaceHeight};
 use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
@@ -551,6 +551,8 @@ impl Cx<'_> {
             && framed
             && text
             && !self.note_style
+            // A margin note that holds a table is no text box.
+            && !self.enclosing.iter().any(|b| super::notes::is_margin_note(b))
             && super::templates::template_header(block).is_none_or(|h| h.children.is_empty())
             && self.indents(block)
     }
@@ -569,10 +571,14 @@ impl Cx<'_> {
         let Some(place) = places.get(&block.location) else {
             return 0;
         };
-        self.width = place.size.width.min(self.width).max(Abs::pt(1.0));
         // Word's indents are from the sides of a cell or a column, which
-        // layout's box does not tell.
-        match self.in_body(block) {
+        // layout's box does not tell: only a `width` narrows it there.
+        let body = self.in_body(block);
+        let width = block.style.value(self.props, self.props.builtin("width"));
+        if body || !matches!(width, None | Some(Value::Auto)) {
+            self.width = place.size.width.min(self.width).max(Abs::pt(1.0));
+        }
+        match body {
             true => twips(place.at.x),
             false => 0,
         }

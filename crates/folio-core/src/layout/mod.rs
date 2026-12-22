@@ -113,8 +113,8 @@ pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_t
 pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
-    BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Radius, Region, Rules, Sides, stroke,
+    AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
+    PageMaster, Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;
@@ -124,7 +124,7 @@ pub use self::math::{
     clip_below, drawing_items, resolve_backdrop, resolved,
 };
 pub use self::page::{
-    FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
+    Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
     PageStats, Pages, Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight,
     deck_pages, handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts,
     slide_step_pages,

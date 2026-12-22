@@ -2739,6 +2739,7 @@ fn one_slide(collected: &Collected) -> Slides {
         master: None,
         size: folio_core::pipeline::slides::DEFAULT_SLIDE_SIZE,
         slides: [Slide {
+            align_content: folio_core::layout::AlignContent::Start,
             start: collected.root.location,
             span: collected.root.span,
             blocks,
