@@ -123,7 +123,7 @@ fn fallback_xref_map_inner<'a>(
                 let is_object = cloned.skip::<Object<'_>>(false).is_some();
                 // Folio: objects can be written inside a comment or another
                 // object, and each reads on to its end.
-                if !limits.charge((cloned.offset() - start) as u64) {
+                if !limits.charge(cloned.scanned(start)) {
                     break;
                 }
                 if is_object {
@@ -139,10 +139,15 @@ fn fallback_xref_map_inner<'a>(
             // Then, try to check whether we have a dictionary, in particular a trailer
             // dictionary.
             let mut probe_reader = r.clone();
-            if r.peek_bytes(2).is_some_and(|b| b == b"<<")
-                && let Some(probe) =
-                    { probe_dict(&mut probe_reader, &dummy_ctx, Some(b"<<"), b">>") }
-            {
+            let probe = r
+                .peek_bytes(2)
+                .is_some_and(|b| b == b"<<")
+                .then(|| probe_dict(&mut probe_reader, &dummy_ctx, Some(b"<<"), b">>"))
+                .flatten();
+            if !limits.charge(probe_reader.scanned(cur_pos)) {
+                break;
+            }
+            if let Some(probe) = probe {
                 r = probe_reader;
                 if probe.has_root || probe.has_type {
                     let mut dict_reader = Reader::new(probe.data);
@@ -158,8 +163,11 @@ fn fallback_xref_map_inner<'a>(
                             root_ref = last_obj_num;
                         }
 
-                        if let Some(stream) = old_r.read::<Stream<'_>>(&dummy_ctx)
-                            && dict.get::<Name<'_>>(TYPE).as_deref() == Some(b"ObjStm")
+                        // Folio: the type first, as looking for the end of a
+                        // stream that is none reads on.
+                        if dict.get::<Name<'_>>(TYPE).as_deref() == Some(b"ObjStm")
+                            && let Some(stream) = old_r.read::<Stream<'_>>(&dummy_ctx)
+                            && limits.charge(old_r.scanned(cur_pos))
                             && let Some(data) = stream.decoded_with(limits).ok()
                             && let Some(last_obj_num) = last_obj_num
                             && let Some(offsets) = object_offsets(&stream, &data)
@@ -219,7 +227,7 @@ fn fallback_xref_map_inner<'a>(
             EntryType::Normal(offset) => {
                 let mut reader = Reader::new(data.as_ref().get(*offset..)?);
                 let root = reader.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx);
-                limits.charge(reader.offset() as u64);
+                limits.charge(reader.scanned(0));
                 Some(check(&root?.get()))
             }
             EntryType::ObjStream(obj_num, idx) => {
@@ -229,7 +237,7 @@ fn fallback_xref_map_inner<'a>(
                 };
                 let mut reader = Reader::new(data.as_ref().get(*offset..)?);
                 let stream = reader.read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx);
-                limits.charge(reader.offset() as u64);
+                limits.charge(reader.scanned(0));
                 let stream = stream?.get();
                 let data = stream.decoded_with(limits).ok()?;
                 let offsets = object_offsets(&stream, &data)?;
@@ -604,18 +612,23 @@ impl XRef {
                 ctx.set_in_object_stream(false);
                 r.jump(offset);
 
-                if let Some(object) = r.read_with_context::<IndirectObject<T>>(&ctx) {
-                    if object.id() == &id {
-                        return Some(object.get());
-                    }
-                } else {
-                    // There is a valid object at the offset, it's just not of the type the caller
-                    // expected, which is fine.
-                    if let Some(skipped) = r.skip::<IndirectObject<Object<'_>>>(false) {
-                        repr.limits.charge(skipped.len() as u64);
-                        return None;
-                    }
-                };
+                let object = r.read_with_context::<IndirectObject<T>>(&ctx);
+                // If there is a valid object at the offset, it's just not of the type the
+                // caller expected, which is fine.
+                let other =
+                    object.is_none() && r.skip::<IndirectObject<Object<'_>>>(false).is_some();
+                // Folio: what is read is charged for, whether it is an object
+                // or not, as it can be read any number of times.
+                repr.limits.charge(r.scanned(offset));
+
+                if other {
+                    return None;
+                }
+                if let Some(object) = object
+                    && object.id() == &id
+                {
+                    return Some(object.get());
+                }
 
                 // The xref table is broken, try to repair if not already repaired.
                 if self.is_repaired() {
@@ -1133,17 +1146,10 @@ impl<'a> ObjectStream<'a> {
         let mut r = Reader::new(self.data);
         r.jump(offset);
         r.skip_white_spaces_and_comments();
-        // Folio: see `IndirectObject::read`.
-        if !self
-            .ctx
-            .xref()
-            .limits()
-            .charge((r.offset() - offset) as u64)
-        {
-            return None;
-        }
-
-        r.read_with_context::<T>(&self.ctx)
+        let object = r.read_with_context::<T>(&self.ctx);
+        // Folio: see `XRef::get_with`.
+        self.ctx.xref().limits().charge(r.scanned(offset));
+        object
     }
 }
 

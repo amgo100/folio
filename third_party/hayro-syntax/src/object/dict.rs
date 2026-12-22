@@ -120,7 +120,20 @@ impl<'a> Dict<'a> {
     {
         let offset = *self.offsets()?.get(key.as_ref())?;
 
-        Reader::new(&self.data()[offset..]).read_with_context::<MaybeRef<T>>(self.ctx())
+        // Folio: what is read is charged for, as a value can be read any
+        // number of times. A content stream is read once each time it is
+        // decoded, which is charged for already.
+        let mut r = Reader::new(&self.data()[offset..]);
+        if self.ctx().in_content_stream() {
+            return r.read_with_context::<MaybeRef<T>>(self.ctx());
+        }
+        let limits = self.limits();
+        if limits.reached().is_some() {
+            return None;
+        }
+        let value = r.read_with_context::<MaybeRef<T>>(self.ctx());
+        limits.charge(r.scanned(0));
+        value
     }
 
     /// Counts `bytes` that a reader builds from this dictionary, or from the
@@ -219,11 +232,6 @@ fn read_inner<'a>(
     start_tag: Option<&[u8]>,
     end_tag: &[u8],
 ) -> Option<Dict<'a>> {
-    // Folio: a file past a limit is refused, so nothing more is read.
-    if !ctx.in_content_stream() && ctx.xref().limits().reached().is_some() {
-        return None;
-    }
-
     // TODO: Figure out how to
     // 1) Make dictionaries easily cloneable without wrapping in Arc.
     // 2) Maybe have an efficient per-document allocator pool for hashmaps
@@ -244,13 +252,6 @@ fn read_inner<'a>(
             Some(())
         },
     )?;
-
-    // Folio: what is read is charged for, as an object can be read any
-    // number of times. A content stream is read once each time it is
-    // decoded, which is charged for already.
-    if !ctx.in_content_stream() && !ctx.xref().limits().charge(data.len() as u64) {
-        return None;
-    }
 
     Some(Dict(Inner::Some(Arc::new(Repr {
         data,

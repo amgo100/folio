@@ -717,8 +717,7 @@ fn a_profile_chosen_often() {
     read(pdf(mark, content.as_bytes(), &[data]), "stream.pdf");
 }
 
-/// A large object read for every operator, also as something it is not, and
-/// a large root that every trailer of a file without a table names.
+/// A large object read for every operator, also as something it is not.
 #[test]
 fn objects_read_over_and_over() {
     let page = "/Resources << /ExtGState << /G 5 0 R >> >>";
@@ -731,9 +730,35 @@ fn objects_read_over_and_over() {
     ] {
         wears(pdf(page, content.as_bytes(), &[object.into_bytes()]), name);
     }
+    let page = "/Resources << /ColorSpace << /C 5 0 R >> /XObject << /X 5 0 R >> >>";
+    let content = "/C cs ".repeat(500_000);
+    for (name, object) in [
+        ("string.pdf", format!("({space})")),
+        ("after.pdf", format!("<<>>{space}")),
+    ] {
+        wears(pdf(page, content.as_bytes(), &[object.into_bytes()]), name);
+    }
+    let content = "/X Do ".repeat(500_000);
+    let objects = [b"<<>>".to_vec(), space.clone().into_bytes()];
+    wears(pdf(page, content.as_bytes(), &objects), "unended.pdf");
+}
+
+/// Files without a table, whose repair read the rest of the file at every
+/// object, dictionary or trailer in it.
+#[test]
+fn repairs_that_read_over_and_over() {
+    let space = " ".repeat(10 << 20);
     let comments: String = (1..200_000).map(|i| format!("{i} 0 obj % ")).collect();
-    let file = format!("%PDF-1.7\n{comments}\n");
-    cannot_be_read(&error(file.into_bytes(), "comments.pdf"), "PDF");
+    let strings: String = (1..200_000).map(|i| format!("{i} 0 obj ( ")).collect();
+    for (name, body) in [
+        ("comments.pdf", comments),
+        ("strings.pdf", strings),
+        ("types.pdf", "<</Type/X>>\n".repeat(200_000)),
+        ("probes.pdf", "<< % ".repeat(500_000)),
+    ] {
+        let file = format!("%PDF-1.7\n{body}\n");
+        cannot_be_read(&error(file.into_bytes(), name), "PDF");
+    }
     let trailers = "<</Root 1 0 R>>\n".repeat(200_000);
     for (name, root) in [
         ("roots.pdf", format!("<<{space}>>")),

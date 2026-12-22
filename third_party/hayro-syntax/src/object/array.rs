@@ -102,17 +102,7 @@ impl Default for Array<'_> {
 
 impl<'a> Readable<'a> for Array<'a> {
     fn read(r: &mut Reader<'a>, ctx: &ReaderContext<'a>) -> Option<Self> {
-        // Folio: a file past a limit is refused, so nothing more is read.
-        if !ctx.in_content_stream() && ctx.xref().limits().reached().is_some() {
-            return None;
-        }
-
         let bytes = r.skip::<Array<'_>>(ctx.in_content_stream())?;
-
-        // Folio: charged for as a dictionary is.
-        if !ctx.in_content_stream() && !ctx.xref().limits().charge(bytes.len() as u64) {
-            return None;
-        }
 
         Some(Self {
             data: &bytes[1..bytes.len() - 1],

@@ -74,10 +74,12 @@ are trusted:
   `DecodeFailure::StreamTooLarge`; a stream's data in the file counts too; the arithmetic of
   the predictors no longer overflows.
 - `src/data.rs`: an object stream is kept with its offsets, read once.
-- `src/object/dict.rs`, `src/object/array.rs`, `src/object/indirect.rs`,
-  `src/object/stream.rs`: dictionaries, arrays, the white space around
-  objects and what is searched for a stream's end are charged for each time
-  they are read; `Dict::charge` and `Dict::limits`,
+- `src/byte_reader.rs`, `src/reader.rs`: `Reader::scanned`, how much a
+  reader has read, also where it then failed and was moved back; a stream's
+  data that its length passes over is left out (`src/object/stream.rs`).
+  Every object looked up (`src/xref.rs`) and every value of a dictionary
+  (`src/object/dict.rs`) is charged for by it each time it is read.
+- `src/object/dict.rs`: `Dict::charge` and `Dict::limits`,
   with which `hayro-interpret` counts what it builds, and the steps
   functions take (`Limits::step`).
 - `src/page.rs`: page trees nest at most `MAX_NESTING` deep, each node and

@@ -11,6 +11,10 @@ pub struct Reader<'a> {
     pub offset: usize,
     // Folio: how many arrays and dictionaries the reader is inside.
     depth: u32,
+    // Folio: how far the reader got before it was moved back, and the bytes
+    // it passed over without reading them (see `Reader::scanned`).
+    furthest: usize,
+    passed: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -21,6 +25,8 @@ impl<'a> Reader<'a> {
             data,
             offset: 0,
             depth: 0,
+            furthest: 0,
+            passed: 0,
         }
     }
 
@@ -31,7 +37,28 @@ impl<'a> Reader<'a> {
             data,
             offset,
             depth: 0,
+            furthest: 0,
+            passed: 0,
         }
+    }
+
+    /// How many bytes the reader has read since it was at `start`, also those
+    /// it was moved back over after a failure, but not those it passed over
+    /// (Folio).
+    pub(crate) fn scanned(&self, start: usize) -> u64 {
+        (self.furthest.max(self.offset))
+            .saturating_sub(start)
+            .saturating_sub(self.passed) as u64
+    }
+
+    /// Records that `bytes` were passed over without reading them (Folio).
+    pub(crate) fn pass(&mut self, bytes: usize) {
+        self.passed += bytes;
+    }
+
+    /// Records that all the data was read, in a search that failed (Folio).
+    pub(crate) fn search_failed(&mut self) {
+        self.furthest = self.data.len();
     }
 
     /// Runs `f` one array or dictionary deeper, or returns `None` when that
@@ -62,6 +89,7 @@ impl<'a> Reader<'a> {
     /// Moves the reader to the specified offset.
     #[inline]
     pub fn jump(&mut self, offset: usize) {
+        self.furthest = self.furthest.max(self.offset);
         self.offset = offset;
     }
 

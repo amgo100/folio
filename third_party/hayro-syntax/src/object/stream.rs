@@ -269,21 +269,12 @@ impl<'a> Readable<'a> for Stream<'a> {
         }
 
         let offset = r.offset();
-        // Folio: what is searched for the stream's ends is charged for, but
-        // not data that its length passes over.
-        let limits = ctx.xref().limits();
         parse_proper(r, &dict)
-            .inspect(|stream| {
-                let read = r.offset() - offset;
-                limits.charge(read.saturating_sub(stream.data.len()) as u64);
-            })
             .or_else(|| {
                 warn!("failed to parse stream, trying to parse it manually");
 
                 r.jump(offset);
-                let stream = parse_fallback(r, &dict);
-                limits.charge((r.offset() - offset) as u64);
-                stream
+                parse_fallback(r, &dict)
             })
             .error_none("was unable to manually parse the stream")
     }
@@ -365,12 +356,17 @@ fn parse_proper<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
     let data = r.read_bytes(length as usize)?;
     r.skip_white_spaces();
     r.forward_tag(b"endstream")?;
+    // Folio: a stream's data is not read here.
+    r.pass(data.len());
 
     Some(Stream::new(data, dict.clone()))
 }
 
 fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
-    let stream_offset = find_needle(r.tail()?, b"stream")?;
+    let Some(stream_offset) = find_needle(r.tail()?, b"stream") else {
+        r.search_failed();
+        return None;
+    };
     r.read_bytes(stream_offset)?;
     r.forward_tag(b"stream")?;
 
@@ -380,7 +376,10 @@ fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>>
         .or_else(|| r.forward_tag(b"\r"))?;
 
     let tail = r.tail()?;
-    let endstream_offset = find_needle(tail, b"endstream")?;
+    let Some(endstream_offset) = find_needle(tail, b"endstream") else {
+        r.search_failed();
+        return None;
+    };
     let data_end = trim_trailing_ascii_whitespace(&tail[..endstream_offset]);
     let data = tail.get(..data_end)?;
 
