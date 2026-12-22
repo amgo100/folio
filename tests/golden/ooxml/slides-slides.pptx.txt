@@ -80,7 +80,7 @@
 == ppt/slideMasters/slideMaster1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <p:cSld name="Akademeia">
+  <p:cSld name="School">
     <p:bg>
       <p:bgRef idx="1001">
         <a:schemeClr val="bg1"/>
@@ -662,9 +662,9 @@
 </Relationships>
 == ppt/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Akademeia">
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="School">
   <a:themeElements>
-    <a:clrScheme name="Akademeia">
+    <a:clrScheme name="School">
       <a:dk1>
         <a:srgbClr val="000000"/>
       </a:dk1>
@@ -702,7 +702,7 @@
         <a:srgbClr val="954F72"/>
       </a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="Akademeia">
+    <a:fontScheme name="School">
       <a:majorFont>
         <a:latin typeface="Source Serif 4"/>
         <a:ea typeface=""/>
@@ -955,9 +955,9 @@
 </Relationships>
 == ppt/theme/theme2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Akademeia">
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="School">
   <a:themeElements>
-    <a:clrScheme name="Akademeia">
+    <a:clrScheme name="School">
       <a:dk1>
         <a:srgbClr val="000000"/>
       </a:dk1>
@@ -995,7 +995,7 @@
         <a:srgbClr val="954F72"/>
       </a:folHlink>
     </a:clrScheme>
-    <a:fontScheme name="Akademeia">
+    <a:fontScheme name="School">
       <a:majorFont>
         <a:latin typeface="Source Serif 4"/>
         <a:ea typeface=""/>

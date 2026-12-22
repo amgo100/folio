@@ -178,6 +178,8 @@ pub enum Target {
     Title,
     /// The body placeholder, or the text box in its place.
     Body,
+    /// The text of this index in [`super::DeckSlide::areas`].
+    Area(usize),
     /// The picture of this index in [`super::DeckSlide::pictures`].
     Picture(usize),
     /// The shape of this index in [`super::DeckSlide::shapes`].

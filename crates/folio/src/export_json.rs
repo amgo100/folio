@@ -372,6 +372,7 @@ pub fn reason_name(reason: DirectReason) -> Option<&'static str> {
     Some(match reason {
         DirectReason::ContentOverride => "content-override",
         DirectReason::NoStyleEquivalent => "no-style-equivalent",
+        DirectReason::FixedPlace => "fixed-place",
         DirectReason::NoExportName => "no-export-name",
         DirectReason::FixedText => "fixed-text",
         _ => return None,
