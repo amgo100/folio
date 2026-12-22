@@ -957,6 +957,186 @@ fn blocks(
     out
 }
 
+/// The top margin of the cell in the last row of table `index`, an element's
+/// body in its one-cell table, in twentieths of a point.
+pub(super) fn body_top(cx: &Cx<'_>, index: usize) -> u32 {
+    let Some(Some(draft)) = cx.tables.drafts.get(index) else {
+        return 0;
+    };
+    let cell = draft.rows.last().and_then(|row| row.cells.first());
+    cell.and_then(|cell| cell.format.margins)
+        .unwrap_or(draft.look.margins)
+        .top
+}
+
+/// Moves the padding above and below the body of table `index`, an
+/// element's one-cell table whose body Folio breaks across pages, from its
+/// cell's margins into low rows of their own (#1727). Word repeats a cell's
+/// margins on each page the cell goes on to, where Folio's layout pads the
+/// block once, so that it would set fewer lines on each page than the
+/// shapes behind them are drawn for.
+pub(super) fn part_padding(cx: &mut Cx<'_>, index: usize) {
+    let Some(Some(draft)) = cx.tables.drafts.get_mut(index) else {
+        return;
+    };
+    let Some(body) = draft.rows.last_mut() else {
+        return;
+    };
+    let ([cell], false, None) = (body.cells.as_mut_slice(), body.cant_split, body.min_height)
+    else {
+        return;
+    };
+    let margins = cell.format.margins.unwrap_or(draft.look.margins);
+    let sides = Margins {
+        top: 0,
+        bottom: 0,
+        ..margins
+    };
+    cell.format.margins = Some(sides);
+    let content = cell.content.clone();
+    let format = cell.format.clone();
+    let (span, width) = (cell.span, cell.width);
+    let low = |height: u32, at: usize| RowDraft {
+        header: false,
+        cant_split: true,
+        keep_next: false,
+        min_height: Some(height),
+        cells: vec![CellDraft {
+            span,
+            merge: RowMerge::None,
+            width,
+            format: format.clone(),
+            content: at..at,
+            low: true,
+        }],
+    };
+    if margins.bottom > 0 {
+        draft.rows.push(low(margins.bottom, content.end));
+    }
+    if margins.top > 0 {
+        let at = draft.rows.len() - 1 - usize::from(margins.bottom > 0);
+        draft.rows.insert(
+            at,
+            RowDraft {
+                keep_next: true,
+                ..low(margins.top, content.start)
+            },
+        );
+    }
+}
+
+/// What a box of one line of text needs to keep it on one line in Word.
+pub(super) struct LineRoom {
+    /// How wide Folio sets the line.
+    pub(super) text: Abs,
+    /// The room it wants beside it, in twentieths of a point.
+    pub(super) wanted: u32,
+}
+
+/// The room Word needs beside the text of `boxed`, where it is one line, as
+/// in a box as wide as its content (#1727): Word sets text without Folio's
+/// kerning and at its own font's widths, so a line that just fits in Folio
+/// breaks there. `None` for several lines and a box without text.
+pub(super) fn line_room(boxed: &folio_component::Fragment) -> Option<LineRoom> {
+    use folio_component::{Fragment, FragmentItem};
+    /// The left and right ends of the text and the baselines of its first
+    /// and last line, with the largest font size.
+    #[derive(Default)]
+    struct Text {
+        ends: Option<(Abs, Abs)>,
+        baselines: Option<(Abs, Abs)>,
+        size: Abs,
+    }
+    fn walk(fragment: &Fragment, at: folio_component::Point, out: &mut Text) {
+        for (offset, item) in &fragment.items {
+            let here = at + *offset;
+            let wide = match item {
+                FragmentItem::Group(group) => {
+                    if !group.artifact {
+                        walk(group, here, out);
+                    }
+                    continue;
+                }
+                FragmentItem::Text(run) => {
+                    let (top, foot) = out.baselines.unwrap_or((here.y, here.y));
+                    out.baselines = Some((top.min(here.y), foot.max(here.y)));
+                    out.size = out.size.max(run.size);
+                    run.width()
+                }
+                FragmentItem::Object(object) => object.size.width,
+                FragmentItem::Image(image) => image.size.width,
+                _ => continue,
+            };
+            let (start, end) = out.ends.unwrap_or((here.x, here.x + wide));
+            out.ends = Some((start.min(here.x), end.max(here.x + wide)));
+        }
+    }
+    let mut text = Text::default();
+    walk(boxed, folio_component::Point::zero(), &mut text);
+    let ((start, end), (top, foot)) = (text.ends?, text.baselines?);
+    // A superscript stands less than a line above its baseline.
+    if foot - top > text.size * 0.8 {
+        return None;
+    }
+    let text = end - start;
+    // A twentieth of the line and two points.
+    let wanted = twips(text * 0.05) + 40;
+    Some(LineRoom { text, wanted })
+}
+
+/// The sides, start and end, a line can take room on without moving: those
+/// its text is not flush with.
+pub(super) fn room_sides(align: Option<folio_ooxml::docx::Align>) -> (bool, bool) {
+    match align {
+        Some(folio_ooxml::docx::Align::End) => (true, false),
+        Some(folio_ooxml::docx::Align::Center) => (true, true),
+        _ => (false, true),
+    }
+}
+
+/// Takes `lacking` from the padding at the `start` and `end` of a line on
+/// the sides `open` to it ([`room_sides`]), from both alike for a centred
+/// line, which stays where it is; returns what is still lacking.
+pub(super) fn take_padding(
+    lacking: u32,
+    open: (bool, bool),
+    start: &mut u32,
+    end: &mut u32,
+) -> u32 {
+    match open {
+        (true, true) => {
+            let each = lacking.div_ceil(2).min(*start).min(*end);
+            *start -= each;
+            *end -= each;
+            lacking.saturating_sub(2 * each)
+        }
+        (true, false) => {
+            let given = lacking.min(*start);
+            *start -= given;
+            lacking - given
+        }
+        _ => {
+            let given = lacking.min(*end);
+            *end -= given;
+            lacking - given
+        }
+    }
+}
+
+/// How much of `lacking` a box takes from the room beside it at its start
+/// and end: half from each side for a centred line, else from the side
+/// `open` to its text, the rest from the other.
+pub(super) fn take_beside(lacking: u32, open: (bool, bool), start: u32, end: u32) -> (u32, u32) {
+    let first = match open {
+        (true, true) => lacking / 2,
+        (true, false) => lacking,
+        _ => 0,
+    }
+    .min(start);
+    let last = (lacking - first).min(end);
+    (first + (lacking - first - last).min(start - first), last)
+}
+
 /// Cuts the header row of each table whose header is a tab, narrower than
 /// its element (D-1632-1), to the tab's box as layout sets it: the tab a
 /// cell of its width, with its fill and borders, and the rest of the row
@@ -981,7 +1161,7 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
         }
         None
     }
-    for (element, header, index) in std::mem::take(&mut cx.tabs) {
+    for (element, header, index, align) in std::mem::take(&mut cx.tabs) {
         let Some(boxed) = pages
             .pages
             .iter()
@@ -996,9 +1176,9 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
             continue;
         };
         let total = draft.columns.iter().sum::<u32>();
-        let tab_width = twips(tab.size.width).clamp(20, total);
-        let lead = twips(at.x).min(total - tab_width);
-        let trail = total - tab_width - lead;
+        let mut tab_width = twips(tab.size.width).clamp(20, total);
+        let mut lead = twips(at.x).min(total - tab_width);
+        let mut trail = total - tab_width - lead;
         if lead == 0 && trail == 0 {
             continue;
         }
@@ -1014,6 +1194,22 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
             let look = draft.look.margins;
             margins.left = margins.left.saturating_sub(look.left);
             margins.right = margins.right.saturating_sub(look.right);
+        }
+        // A label of one line keeps it in Word: its cell's margins give way
+        // on the sides its text is not flush with, then the cells beside it.
+        if let Some(room) = line_room(tab) {
+            let mut inset = cell.format.margins.unwrap_or(draft.look.margins);
+            let inner = tab_width.saturating_sub(inset.left + inset.right);
+            let spare = twips(tab.size.width - room.text).saturating_sub(tab_width - inner);
+            if spare < room.wanted {
+                let open = room_sides(align);
+                let lacking =
+                    take_padding(room.wanted - spare, open, &mut inset.left, &mut inset.right);
+                cell.format.margins = Some(inset);
+                let (before, after) = take_beside(lacking, open, lead, trail);
+                (lead, trail) = (lead - before, trail - after);
+                tab_width += before + after;
+            }
         }
         cell.width = tab_width;
         let empty = |width: u32, content: usize| CellDraft {
@@ -1049,6 +1245,11 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
         }
         draft.columns = columns;
     }
+}
+
+/// Where the drafts of the cells of table `index` end.
+pub(super) fn end(cx: &Cx<'_>, index: usize) -> Option<usize> {
+    Some(cx.tables.drafts.get(index)?.as_ref()?.end)
 }
 
 /// Sets a table `indent` twentieths of a point from the start of its column.
@@ -1276,7 +1477,9 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             None | Some(Value::Auto)
         )
     {
-        cx.tabs.push((block.location, header.location, index));
+        let align = super::styles::paragraph_format(props, &header.style).align;
+        cx.tabs
+            .push((block.location, header.location, index, align));
     }
     let (outer, depth) = (cx.width, cx.depth);
     let mut rows = Vec::with_capacity(2);

@@ -288,6 +288,14 @@ Word 16.0 build 20527 (Microsoft 365) on Windows 11, 14 December 2026, through `
 
 The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (which shows each formula's fallback picture), December 2026.
 
+### Rounded blocks' text boxes and slices (§7.2, §11.2, #1727): confirmed in Word
+
+`probe-1727/generate.py <folder>` writes documents of text boxes placed one way each (`boxes-*.docx`) and of bars behind a paragraph broken across pages, in a one-cell table and in the body (`slices-*.docx`). Word 16.0 build 20527, 22 December 2026, exported to PDF and measured from the pages' pictures:
+
+- **A text box with the text above and below it, in a paragraph of its own.** Placed from that paragraph (`relativeFrom="paragraph"`), with an offset and an equal `distT`, it stands where it is written, and a box that grows by 56pt moves all below it by 56pt. An offset of 0 with a `distT` above 0 moves the text above the box below it. The offset is measured from above the paragraph's space before, which Word sets again below the box: the paragraph has none. Box E of the probe falls in the middle of page 2, so it does not show a box that has no room left; Folio's own output does: Word moves it whole to the next page, with what follows it.
+- **A drawing anchored in the middle of a paragraph** is drawn on the page of the text it is anchored in. An offset of 0 from the margin is the top of the page's body; in a table's cell, the top of the cell's text on that page. Word repeats a cell's top and bottom margins on every page the cell goes on to.
+- **Limits.** Word sets a line a few points lower than Folio and may fit a line or two fewer on a page, so the last slice of a long block can end above its last lines, and an edit that moves lines to another page leaves the slices as they were (§16.2). LibreOffice draws no shape anchored in the part of a paragraph that goes on to a new page.
+
 ## Notes for the writers
 
 What a writer must do that the specification does not spell out:

@@ -46,6 +46,7 @@ mod docx_math;
 mod docx_notes;
 mod docx_numbering;
 mod docx_outline;
+mod docx_rounded;
 mod docx_run_in;
 mod docx_sections;
 mod docx_space;

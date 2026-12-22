@@ -234,6 +234,11 @@ impl<'a> Cx<'a> {
                 id,
                 element: block.element.to_string(),
                 cell,
+                line: {
+                    let inset = block_box(self.props, block).inset();
+                    let align = styles::paragraph_format(self.props, &block.style).align;
+                    (inset.left + inset.right, super::tables::room_sides(align))
+                },
                 outer,
                 aside: self.in_body[aside..].to_vec(),
             });
@@ -3323,6 +3328,9 @@ struct Anchor {
     /// stands.
     at: usize,
     own: Option<Own>,
+    /// The space its paragraph keeps after it, where it is a rounded block's
+    /// own, in twentieths of a point.
+    after: u32,
     drawing: Anchored,
 }
 
@@ -3358,23 +3366,7 @@ fn anchor_floats(
     // Whether a paragraph starts a page, by its own format or its style's
     // and the styles that style is based on.
     let breaks = |paragraph: &Paragraph| {
-        let mut found = paragraph.format.page_break_before;
-        let mut id = Some(paragraph.style.as_str());
-        let mut depth = 0;
-        while found.is_none()
-            && let Some(at) = id
-            && depth < 16
-        {
-            let style = styles.iter().find(|s| s.id == at);
-            found = style.and_then(|s| s.paragraph.page_break_before);
-            // A style based on none is based on `Normal`, as written.
-            id = match style.and_then(|s| s.based_on.as_deref()) {
-                None if at != "Normal" => Some("Normal"),
-                based => based,
-            };
-            depth += 1;
-        }
-        found == Some(true)
+        inherited(paragraph, styles, |format| format.page_break_before) == Some(true)
     };
     use folio_ooxml::docx::drawing::{
         Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
@@ -3455,12 +3447,68 @@ fn anchor_floats(
     // its header's or its own drafts made ([`super::rounded`]).
     let mut framed_at: HashMap<Location, usize> = HashMap::new();
     for (float, _) in &chosen {
-        if matches!(float.kind, FloatKind::Framed | FloatKind::Tab { .. }) {
+        if matches!(float.kind, FloatKind::Framed { .. } | FloatKind::Tab { .. }) {
             let start = blocks_of(float.drafts.clone()).start;
+            let clears = matches!(
+                body.get(start),
+                Some(Block::Paragraph(p)) if matches!(p.content.as_slice(), [Inline::ClearBreak])
+            );
+            let start = start + usize::from(clears);
             let at = framed_at.entry(float.location).or_insert(start);
             *at = (*at).min(start);
         }
     }
+    // The space the paragraph of a rounded block's boxes keeps after them,
+    // less the point it is high, and the space above the box: what its own
+    // space before has more than the block before keeps after it, the larger
+    // of the two between them, as Folio collapses them (#1727). Nothing at
+    // the top of a page, where Folio drops it.
+    // The floats out of the flow, whose own distances Word keeps.
+    let outside: HashSet<Location> = (chosen.iter())
+        .filter(|(f, _)| !matches!(f.kind, FloatKind::Framed { .. } | FloatKind::Tab { .. }))
+        .map(|(f, _)| f.location)
+        .collect();
+    let after_box = |space: Abs| twips(space).saturating_sub(LOW);
+    let above_box = |float: &drawing::Float, place: &drawing::Place, start: usize| {
+        if place.at.y <= Abs::pt(0.01) {
+            return 0;
+        }
+        let mut at = start;
+        // Word's distance from what stands above, by which Folio's layout
+        // sets the box: a table's space after it, that of the blocks around
+        // the box and the room a baseline grid adds count in it.
+        let mut laid = drawing::above(&pages.pages[place.page], float.location, place, &outside);
+        let before = loop {
+            let Some(index) = at.checked_sub(1) else {
+                break 0;
+            };
+            // Its own first block may be the break above it.
+            let mut others = chosen.iter().filter(|(f, _)| f.location != float.location);
+            let inside = others.find_map(|(f, _)| {
+                let blocks = blocks_of(f.drafts.clone());
+                blocks.contains(&index).then_some((f, blocks.start))
+            });
+            match inside {
+                Some((f, _)) if matches!(f.kind, FloatKind::Framed { .. }) => {
+                    // As its own paragraph keeps it.
+                    break LOW + after_box(f.space.1);
+                }
+                // One that left the flow, before what stands before it.
+                Some((_, first)) => {
+                    at = first;
+                    laid = None;
+                }
+                None => {
+                    break match &body[index] {
+                        Block::Paragraph(paragraph) => space_after(paragraph, styles),
+                        Block::Table(_) => 0,
+                    };
+                }
+            }
+        };
+        let gap = laid.unwrap_or(float.space.0).max(Abs::zero());
+        twips(gap).saturating_sub(before)
+    };
     let mut anchors = Vec::new();
     for &(float, place) in &chosen {
         let after = (float.drafts.end..count).find(|&d| candidate(d));
@@ -3496,28 +3544,57 @@ fn anchor_floats(
         // Not at the paragraph after it, or not on its page: where layout
         // sets it on the page.
         let moved = anchor != after || anchor.and_then(page_of) != Some(place.page);
-        let blocks = blocks_of(float.drafts.clone());
-        // A rounded block's box where layout sets it on its page, anchored
-        // at a paragraph of its own where it stands in the flow, its tab
-        // `at` in it ([`super::rounded`]). The text after it moves down as
-        // Word grows it. From the margins, not the paragraph: LibreOffice
-        // sets a text box placed from its paragraph apart from its text.
+        let mut blocks = blocks_of(float.drafts.clone());
+        // The break that clears it below a `wrap` float stays in the body,
+        // above its box ([`clear_wraps`]).
+        if framed_at.get(&float.location) == Some(&(blocks.start + 1)) {
+            blocks.start += 1;
+        }
+        // A rounded block's box `above` its own paragraph's top, where it
+        // stands in the flow, its tab `at` in it ([`super::rounded`]): what
+        // follows it moves down as Word grows it, and it moves with what
+        // stands before it (#1727). The paragraph's one line goes below the
+        // box, whose distance above leaves it no room there: the distance is
+        // the offset, as one larger would move the text above the box.
+        let above = framed_at
+            .get(&float.location)
+            .and_then(|&start| {
+                let (block, _) = chosen.iter().find(|(f, _)| {
+                    f.location == float.location && matches!(f.kind, FloatKind::Framed { .. })
+                })?;
+                Some(i64::from(above_box(block, &place, start)) * TWIP)
+            })
+            .unwrap_or(0);
+        // The width it lacks for its one line, from the body beside it.
+        let widened = match float.kind {
+            FloatKind::Framed { lacking, open } => {
+                let body = pages.pages[place.page].master.body.size.width;
+                let beside = body - place.at.x - place.size.width;
+                let (before, after) = super::tables::take_beside(
+                    twips(lacking),
+                    open,
+                    twips(place.at.x.max(Abs::zero())),
+                    twips(beside.max(Abs::zero())),
+                );
+                (styles::points(before), styles::points(after))
+            }
+            _ => (Abs::zero(), Abs::zero()),
+        };
         let framed = |at: Point| {
             (
                 Position::Offset(Relative::Margin, emu(place.at.x + at.x)),
-                Position::Offset(Relative::Margin, emu((place.at.y + at.y).max(Abs::zero()))),
+                Position::Offset(Relative::Paragraph, above + emu(at.y)),
             )
         };
         let (horizontal, vertical, wrap, distance) = match float.kind {
-            FloatKind::Framed => {
-                let (horizontal, vertical) = framed(Point::zero());
+            FloatKind::Framed { .. } => {
+                let (horizontal, vertical) = framed(Point::new(-widened.0, Abs::zero()));
                 (
                     horizontal,
                     vertical,
                     Wrap::TopAndBottom,
                     Distance {
-                        top: emu(float.space.0),
-                        bottom: emu(float.space.1),
+                        top: above,
                         ..Distance::default()
                     },
                 )
@@ -3573,16 +3650,23 @@ fn anchor_floats(
         };
         let size = match float.kind {
             FloatKind::Tab { size, .. } => size,
-            _ => place.size,
+            _ => folio_component::Size::new(
+                place.size.width + widened.0 + widened.1,
+                place.size.height,
+            ),
         };
         let block = |draft: usize| block_of.get(draft).copied().unwrap_or(body.len());
         // A rounded block's boxes in their own paragraph where it stands.
         if let Some(&start) = framed_at.get(&float.location)
-            && matches!(float.kind, FloatKind::Framed | FloatKind::Tab { .. })
+            && matches!(float.kind, FloatKind::Framed { .. } | FloatKind::Tab { .. })
         {
             anchors.push(Anchor {
                 at: start,
                 own: Some(Own::Alone(start)),
+                after: match float.kind {
+                    FloatKind::Framed { .. } => after_box(float.space.1),
+                    _ => 0,
+                },
                 drawing: Anchored {
                     content: Floated::TextBox(body[blocks.clone()].to_vec()),
                     width: emu(size.width),
@@ -3610,6 +3694,7 @@ fn anchor_floats(
                 (false, Some(_)) if last => Some(Own::Alone(blocks.start)),
                 (false, Some(_)) => None,
             },
+            after: 0,
             drawing: Anchored {
                 content: Floated::TextBox(body[blocks.clone()].to_vec()),
                 width: emu(size.width),
@@ -3695,6 +3780,44 @@ fn anchor_floats(
     }
 }
 
+/// The height of the line of a [`low`] paragraph, in twentieths of a point.
+const LOW: u32 = 20;
+
+/// EMU of a twentieth of a point.
+const TWIP: i64 = folio_ooxml::content::EMU_PER_PT / 20;
+
+/// The space a paragraph keeps after it, by its own format or its style's
+/// and the styles that style is based on, in twentieths of a point.
+fn space_after(paragraph: &Paragraph, styles: &[folio_ooxml::docx::ParagraphStyle]) -> u32 {
+    inherited(paragraph, styles, |format| format.space_after).unwrap_or(0)
+}
+
+/// What `of` reads of a paragraph's own format, or its style's and the
+/// styles that style is based on.
+fn inherited<T>(
+    paragraph: &Paragraph,
+    styles: &[folio_ooxml::docx::ParagraphStyle],
+    of: impl Fn(&ParagraphFormat) -> Option<T>,
+) -> Option<T> {
+    let mut found = of(&paragraph.format);
+    let mut id = Some(paragraph.style.as_str());
+    let mut depth = 0;
+    while found.is_none()
+        && let Some(at) = id
+        && depth < 16
+    {
+        let style = styles.iter().find(|s| s.id == at);
+        found = style.and_then(|s| of(&s.paragraph));
+        // A style based on none is based on `Normal`, as written.
+        id = match style.and_then(|s| s.based_on.as_deref()) {
+            None if at != "Normal" => Some("Normal"),
+            based => based,
+        };
+        depth += 1;
+    }
+    found
+}
+
 /// An empty paragraph as low as Word sets one, without spacing, keeps or
 /// a page break but where `page` says, whatever `Normal` gives: one that
 /// anchors floats or parts tables without moving the text.
@@ -3703,7 +3826,7 @@ pub(super) fn low(page: bool) -> Paragraph {
     paragraph.format.page_break_before = Some(page);
     paragraph.format.keep_next = Some(false);
     paragraph.format.keep_lines = Some(false);
-    paragraph.format.line_exact = Some(20);
+    paragraph.format.line_exact = Some(LOW);
     paragraph.format.space_before = Some(0);
     paragraph.format.space_after = Some(0);
     paragraph
@@ -3737,10 +3860,16 @@ fn own_paragraphs(
             .map(|a| Inline::Anchored(Box::new(a.drawing.clone())))
             .collect();
         let page = matches!(own, Own::Page(_)) || (carried && !paged && done.len() == 1);
-        let paragraph = Paragraph {
+        let mut paragraph = Paragraph {
             content,
             ..low(page)
         };
+        let after = anchors
+            .iter()
+            .filter(|a| a.at == index && a.own == Some(own))
+            .map(|a| a.after)
+            .max();
+        paragraph.format.space_after = after;
         body.push(Block::Paragraph(paragraph));
     }
     (
@@ -3803,6 +3932,9 @@ pub(super) struct Fitted {
     /// whose box layout's is measured in, and that block's border and
     /// padding at the start.
     cell: Option<(Abs, Location, Abs)>,
+    /// Its border and padding across it, and the sides its text leaves
+    /// open ([`super::tables::room_sides`]).
+    line: (Abs, (bool, bool)),
     /// The list indent its box stands in already, which its paragraphs'
     /// own list indents count too.
     outer: i32,
@@ -3835,6 +3967,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
         id,
         element,
         cell,
+        line: (inset, open),
         outer,
         aside,
     } in fitted.iter().rev()
@@ -3864,6 +3997,21 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
         if start == 0 && end == 0 {
             continue;
         }
+        // One line of text keeps it in Word, from the room beside the box
+        // (#1727).
+        let room = super::rounded::laid(pages, *location)
+            .and_then(|(laid, _)| Some((laid.size.width, super::tables::line_room(laid)?)));
+        let (start, end) = match room {
+            Some((width, room)) => {
+                let spare = styles::twips(width - room.text - *inset);
+                let lacking = room.wanted.saturating_sub(spare);
+                let beside = |side: i32| u32::try_from(side).unwrap_or(0);
+                let (before, after) =
+                    super::tables::take_beside(lacking, *open, beside(start), beside(end));
+                (start - before as i32, end - after as i32)
+            }
+            None => (start, end),
+        };
         for index in range.clone() {
             if unfitted.iter().chain(aside).any(|r| r.contains(&index)) {
                 continue;

@@ -60,7 +60,7 @@
               <w:top w:type="dxa" w:w="57"/>
               <w:left w:type="dxa" w:w="170"/>
               <w:bottom w:type="dxa" w:w="57"/>
-              <w:right w:type="dxa" w:w="170"/>
+              <w:right w:type="dxa" w:w="91"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -134,8 +134,8 @@
         <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
       </w:tblPr>
       <w:tblGrid>
-        <w:gridCol w:w="5478"/>
-        <w:gridCol w:w="1212"/>
+        <w:gridCol w:w="5605"/>
+        <w:gridCol w:w="1085"/>
       </w:tblGrid>
       <w:tr>
         <w:trPr>
@@ -143,13 +143,13 @@
         </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="5478"/>
+            <w:tcW w:type="dxa" w:w="5605"/>
             <w:shd w:color="auto" w:fill="1F5FA8" w:val="clear"/>
             <w:tcMar>
               <w:top w:type="dxa" w:w="57"/>
               <w:left w:type="dxa" w:w="170"/>
               <w:bottom w:type="dxa" w:w="57"/>
-              <w:right w:type="dxa" w:w="170"/>
+              <w:right w:type="dxa" w:w="0"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>
@@ -167,7 +167,7 @@
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="1212"/>
+            <w:tcW w:type="dxa" w:w="1085"/>
             <w:tcMar>
               <w:top w:type="dxa" w:w="0"/>
               <w:left w:type="dxa" w:w="0"/>
@@ -623,7 +623,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:ind w:left="0" w:right="5498"/>
+        <w:ind w:left="0" w:right="5411"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Conserved</w:t>
@@ -632,7 +632,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal7"/>
-        <w:ind w:left="1588" w:right="1588"/>
+        <w:ind w:left="1487" w:right="1486"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Elastic: kinetic energy conserved too</w:t>
@@ -641,7 +641,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal8"/>
-        <w:ind w:left="5679" w:right="0"/>
+        <w:ind w:left="5601" w:right="0"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Inelastic</w:t>
@@ -707,7 +707,7 @@
               <w:top w:type="dxa" w:w="57"/>
               <w:left w:type="dxa" w:w="170"/>
               <w:bottom w:type="dxa" w:w="57"/>
-              <w:right w:type="dxa" w:w="170"/>
+              <w:right w:type="dxa" w:w="92"/>
             </w:tcMar>
           </w:tcPr>
           <w:p>

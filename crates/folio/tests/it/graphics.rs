@@ -1074,21 +1074,24 @@ fn a_continued_slice_frames_the_lines_carried_over() {
     );
     let docx = folio::compile(&w, Target::Docx, None).unwrap();
     let document = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
-    // Each slice's group, in order: its vertical offset from its paragraph.
+    // Each slice's group, in order: what it is placed from down the page,
+    // and how far.
     let mut offsets = Vec::new();
     for anchor in document.split("<wp:anchor ").skip(1) {
         let anchor = &anchor[..anchor.find("</wp:anchor>").unwrap()];
         if !anchor.contains(r#"name="example backdrop""#) {
             continue;
         }
-        let vertical = &anchor[anchor.find("<wp:positionV").unwrap()..];
-        let at = vertical.find("<wp:posOffset>").unwrap() + "<wp:posOffset>".len();
-        let end = vertical.find("</wp:posOffset>").unwrap();
-        offsets.push(vertical[at..end].parse::<i64>().unwrap());
+        let (_, vertical) = anchor
+            .split_once(r#"<wp:positionV relativeFrom=""#)
+            .unwrap();
+        let (from, rest) = vertical.split_once(r#""><wp:posOffset>"#).unwrap();
+        let (offset, _) = rest.split_once("</wp:posOffset>").unwrap();
+        offsets.push((from.to_owned(), offset.parse::<i64>().unwrap()));
     }
     // Each group is in `mc:AlternateContent`, anchored again in its
     // fallback.
-    let offsets: Vec<i64> = offsets.into_iter().step_by(2).collect();
+    let offsets: Vec<(String, i64)> = offsets.into_iter().step_by(2).collect();
     assert_eq!(
         offsets.len(),
         pages.pages.len(),
@@ -1098,18 +1101,12 @@ fn a_continued_slice_frames_the_lines_carried_over() {
             .map(|d| d.message.to_string())
             .collect::<Vec<_>>()
     );
-    // The first slice up by the padding; on each page Folio starts inside
-    // a paragraph, the slice up over that paragraph's lines, at least one
-    // line of 10pt text (12,700 EMU a point); elsewhere from its paragraph.
-    assert_eq!(offsets[0], -6 * 12_700, "{offsets:?}");
-    for (k, &offset) in offsets.iter().enumerate().skip(1) {
-        match continued.contains(&k) {
-            true => assert!(offset <= -10 * 12_700, "slice {k}: {offsets:?}"),
-            false => assert!(
-                offset <= 0 && offset > -10 * 12_700,
-                "slice {k}: {offsets:?}"
-            ),
-        }
+    // The first slice up by the padding from its paragraph; the others from
+    // the top of their page's body, which the lines carried over start at,
+    // wherever Word breaks them (#1727).
+    assert_eq!(offsets[0], ("paragraph".to_owned(), -6 * 12_700));
+    for (k, offset) in offsets.iter().enumerate().skip(1) {
+        assert_eq!(*offset, ("margin".to_owned(), 0), "slice {k}: {offsets:?}");
     }
     let report = folio::export_report(
         &w,
