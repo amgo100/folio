@@ -55,10 +55,16 @@ pub(super) fn set_line(
     };
     // A block trailer on the line is set flush with the end of the slot
     // (SPEC §5.1, §5.2): what the line leaves of its slot comes before it.
+    // One that hangs in the margin stands past the paragraph's whole width,
+    // also where the line is narrower beside a float (§7.7).
+    let end = match info.style.hung_from {
+        Some(_) => info.slot.offset + info.slot.width - slot.offset,
+        None => slot.width,
+    };
     let mut trailer = info
         .trailer
         .filter(|&at| !rtl && line.range.contains(&at) && at < line.content_end)
-        .map(|at| (at, (slot.width - line.x - line.width).max(Abs::zero())));
+        .map(|at| (at, (end - line.x - line.width).max(Abs::zero())));
 
     // A hyphen at the left: the repeated one of a left-to-right line, or
     // the inserted one of a right-to-left line.
