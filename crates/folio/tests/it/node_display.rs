@@ -757,3 +757,48 @@ fn assert_no_leak_found(world: &World) {
         assert!(found.is_empty(), "{target:?}: {found:?}");
     }
 }
+
+/// A content field that a node hides counts where it is written for the
+/// numbering group, whichever variant hides it.
+#[test]
+fn a_hidden_field_counts_before_those_after_it() {
+    let content = "#element task() {\n  kind: block\n  \
+                   body: slots(law: blocks, note: blocks, stem: blocks)\n}\n\n\
+                   #task[\n  #law[#figure(caption: [One])[A.] <one>]\n  \
+                   #note[#figure(caption: [Two])[B.] <two>]\n  #stem[Stem.]\n]\n\n\
+                   See @two.\n";
+    let world = world_of(
+        &render("body: slot(stem) box(slot(law)) slot(note);"),
+        "task box { display: hidden; }\n",
+        content,
+    );
+    assert_eq!(diagnostics(&world), [] as [String; 0]);
+    for variant in ["paper", "key"] {
+        let text = folio::text(&world, Target::Pdf, Some(&name(variant)))
+            .unwrap()
+            .unwrap();
+        let last = text.paragraphs.last().map(|p| p.shaped.text());
+        assert_eq!(last, Some("See Figure\u{a0}2."), "{variant}");
+    }
+}
+
+/// A list shows no number that a node of the instance's template hides.
+#[test]
+fn a_list_leaves_out_a_hidden_number() {
+    let content = "#element task(marks: int = 0) {\n  kind: block\n  body: blocks\n}\n\n\
+                   #task(marks: 737)[Stem.]\n\n#list-of(task)[Worth #field(\"marks\").]\n";
+    let world = world_of(
+        &render("body: slot(body) box(field(marks));"),
+        "task box { display: hidden; }\n",
+        content,
+    );
+    let last = |variant: &str| {
+        let text = folio::text(&world, Target::Pdf, Some(&name(variant)))
+            .unwrap()
+            .unwrap();
+        let last = text.paragraphs.last().unwrap();
+        last.shaped.text().to_string()
+    };
+    assert!(last("key").contains("737"), "{}", last("key"));
+    assert!(!last("paper").contains("737"), "{}", last("paper"));
+}

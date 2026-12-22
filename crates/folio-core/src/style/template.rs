@@ -4021,14 +4021,16 @@ impl<R: Restyle> Expander<'_, '_, R> {
         }
     }
 
-    /// The text of a plain field, which Select does not take out of the
-    /// element as it does the content of a content field.
+    /// A plain field, which Select does not take out of the element as it
+    /// does the content of a content field, with its text where it is one.
     fn discards_field(&mut self, name: &Name) {
-        if let Some(eval::Value::Str(text)) = self.element.get(name) {
-            self.withheld.text.push(text.clone());
-            if !self.withheld.fields.contains(name) {
-                self.withheld.fields.push(name.clone());
-            }
+        match self.element.get(name) {
+            None | Some(eval::Value::None | eval::Value::Content(_)) => return,
+            Some(eval::Value::Str(text)) => self.withheld.text.push(text.clone()),
+            Some(_) => {}
+        }
+        if !self.withheld.fields.contains(name) {
+            self.withheld.fields.push(name.clone());
         }
     }
 
