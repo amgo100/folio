@@ -1266,6 +1266,40 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             }
         }
     }
+    // How the lines of each block stand in Folio's layout, where shapes
+    // stand on lines or layout places anything beside text: what those
+    // slides set in PowerPoint (SPEC §7.2, §11.3).
+    let line_sets: HashMap<Location, LineSet> = {
+        let lined = deck_slides.iter().any(|made| {
+            made.lined || made.areas.iter().any(|part| part.lined) || !made.free.is_empty()
+        });
+        let settled = lined.then(|| folio_core::pipeline::settle(db, build).clone());
+        let set = settled.and_then(|s| {
+            let pass = build.pass_of(db, s);
+            let lines = folio_core::layout::lines(db, pass).as_ref()?;
+            Some((lines, folio_core::text::text(db, pass).as_ref()?))
+        });
+        set.map_or_else(HashMap::new, |(lines, text)| {
+            let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
+                let length = |name: &str| match block.style.value(props, props.builtin(name)) {
+                    Some(Value::Length(l)) => *l,
+                    _ => Abs::zero(),
+                };
+                let first = lines.paragraphs.get(*index)?.lines.first()?;
+                let (size, leading) = (length("font-size"), length("leading"));
+                let paragraph = text.paragraphs.get(*index)?;
+                let input = folio_core::layout::input(paragraph, props, cx.render.fonts);
+                // Its text at its own size, on the line, not raised.
+                let own = input
+                    .segments
+                    .iter()
+                    .find(|s| s.size == size && s.shift == Abs::zero())
+                    .map(|s| (s.ascent, s.descent));
+                Some((*owner, LineSet::of(first, own, size, leading, scale)?))
+            };
+            cx.first_paragraphs.iter().filter_map(set).collect()
+        })
+    };
     // A slide taller than its page, whose pictures would run past its foot.
     let smaller = tall::fit_pictures(
         &deck_slides,
@@ -1282,9 +1316,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     _ => 0.0,
                 }
             },
-            |text| {
+            |text, opens| {
                 let block = cx.blocks.get(&text);
-                block.and_then(|b| leading_of(props, b)).unwrap_or(0)
+                let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
+                let half = if opens { 0 } else { leading / 2 };
+                half + line_sets.get(&text).map_or(0, LineSet::lower)
             },
         ),
     );
@@ -1366,33 +1402,6 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             (single > 0.0).then(|| (owner, single / (single + leading)))
         })
         .collect();
-    // How the lines of each block stand in Folio's layout, where shapes
-    // stand on lines: what those slides set in PowerPoint (SPEC §7.2).
-    let line_sets: HashMap<Location, LineSet> = {
-        let lined = deck_slides.iter().any(|made| {
-            made.lined
-                || made.areas.iter().any(|part| part.lined)
-                || made
-                    .free
-                    .iter()
-                    .any(|f| matches!(f.kind, FreeKind::Cells(_)))
-        });
-        let settled = lined.then(|| folio_core::pipeline::settle(db, build).clone());
-        let lines =
-            settled.and_then(|s| folio_core::layout::lines(db, build.pass_of(db, s)).as_ref());
-        lines.map_or_else(HashMap::new, |lines| {
-            let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
-                let length = |name: &str| match block.style.value(props, props.builtin(name)) {
-                    Some(Value::Length(l)) => *l,
-                    _ => Abs::zero(),
-                };
-                let first = lines.paragraphs.get(*index)?.lines.first()?;
-                let (size, leading) = (length("font-size"), length("leading"));
-                Some((*owner, LineSet::of(first, size, leading, scale)?))
-            };
-            cx.first_paragraphs.iter().filter_map(set).collect()
-        })
-    };
     // The leading of each block's lines, which Folio sets half above and
     // half below each and PowerPoint's single spacing leaves out: part of
     // the space between two blocks.
@@ -1642,7 +1651,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if !on_template {
                 for item in &mut free {
                     if let FreeKind::Group(grouped) = &mut item.kind {
-                        grouped.space(&inner, &leadings, scale);
+                        grouped.space(measured, scale);
                     }
                 }
             }
@@ -2672,7 +2681,10 @@ impl Draft {
     /// The blocks that hold the text of its grouped elements.
     fn grouped_owners(&self) -> impl Iterator<Item = Location> + '_ {
         self.free.iter().flat_map(|f| match &f.kind {
-            FreeKind::Group(grouped) => grouped.owners.clone(),
+            FreeKind::Group(grouped) => {
+                let head = grouped.header.as_ref().and_then(|header| header.owner);
+                grouped.owners.iter().copied().chain(head).collect()
+            }
             _ => Vec::new(),
         })
     }
@@ -2929,8 +2941,20 @@ fn rounded_space(emu: i64, scale: (f64, f64)) -> u32 {
 
 impl Grouped {
     /// Gives the paragraphs of its body the space layout keeps above their
-    /// blocks.
-    fn space(&mut self, extents: &Extents, leadings: &HashMap<Location, i64>, scale: (f64, f64)) {
+    /// blocks, and finds where its text and its header's start.
+    fn space(&mut self, measured: Measured<'_>, scale: (f64, f64)) {
+        let (extents, leadings) = (measured.extents, measured.leadings);
+        let top = |owner: Location| {
+            let (_, top, _) = measured.on_first_line(owner)?;
+            Some((top as f64 * scale.1).round() as i64)
+        };
+        // Text that `align-content` moves in its box PowerPoint moves too.
+        if self.body.0.anchor.is_none() {
+            self.top = self.owners.first().copied().and_then(top);
+        }
+        if let Some(header) = &mut self.header {
+            header.top = header.owner.and_then(top);
+        }
         if self.body.0.paragraphs.len() != self.owners.len() {
             return;
         }
@@ -2959,6 +2983,11 @@ struct LineSet {
     size: f64,
     /// How many times the size of layout's the slide is, down it.
     scale: f64,
+    /// The ascent and the height of a line of its text alone, in points.
+    text: (f64, f64),
+    /// How far above its text's ascent its first line reaches, for a tall
+    /// object in it, in points.
+    raised: f64,
 }
 
 /// The share of an exact line spacing above the baseline in PowerPoint, in
@@ -2967,21 +2996,44 @@ const EXACT_DROP: f64 = 0.75;
 
 impl LineSet {
     /// The lines of a paragraph set at `size`, of which `line` is the
-    /// first, on a slide `scale` times the size of layout's.
+    /// first and `text` the ascent and descent of its text, on a slide
+    /// `scale` times the size of layout's.
     fn of(
         line: &folio_core::layout::Line,
+        text: Option<(Abs, Abs)>,
         size: Abs,
         leading: Abs,
         scale: (f64, f64),
     ) -> Option<Self> {
         let tall = (line.ascent + line.descent).to_pt();
         let pitch = tall + leading.to_pt();
+        let (ascent, descent) = text
+            .filter(|(ascent, descent)| *ascent + *descent > Abs::zero())
+            .unwrap_or((line.ascent, line.descent));
         (pitch > 0.0 && tall > 0.0).then(|| Self {
             pitch,
             ascent: line.ascent.to_pt() / tall,
             size: size.to_pt(),
             scale: scale.1,
+            text: (ascent.to_pt(), (ascent + descent).to_pt()),
+            raised: (line.ascent - ascent).to_pt().max(0.0),
         })
+    }
+
+    /// How far below the top of a line of its text in layout the top of
+    /// PowerPoint's is, for both to have one baseline, in EMU of layout's
+    /// page.
+    fn lower(&self) -> i64 {
+        emu(Abs::pt(self.text.0 - self.single().1))
+    }
+
+    /// The height of a line in PowerPoint's own single spacing, 1.2 times
+    /// the font's size, and how far below its top its baseline is: the
+    /// font's ascent and descent share it. In points of layout's page.
+    fn single(&self) -> (f64, f64) {
+        let (ascent, tall) = self.text;
+        let single = 1.2 * self.size / self.scale;
+        (single, single * ascent / tall)
     }
 
     /// From one line's baseline to the next's, in points, where the last
@@ -3028,9 +3080,9 @@ impl Measured<'_> {
     }
 
     /// Where a text starts, on its first page, beside what is laid out
-    /// (`laid`): the page, the top of its first block's text, and what of
-    /// that block's leading stands above its line there.
-    /// Where its lines are exact, layout's baselines say where it starts.
+    /// (`laid`): the page, the top of its first block's text, and how far
+    /// below it PowerPoint's line starts, below its leading there.
+    /// Layout's baselines say where it starts, where they are known.
     fn start(
         &self,
         owners: &[Location],
@@ -3043,20 +3095,20 @@ impl Measured<'_> {
             .flat_map(|(i, o)| boxes(o).iter().map(move |(p, f)| (i, *o, *p, *f)))
             .map(|(i, owner, page, f)| {
                 // Shapes on its lines meet them where its baselines are.
-                let on_lines = self.on_lines(owner).filter(|_| self.is_exact(i));
-                match on_lines.filter(|(p, ..)| *p == page) {
-                    Some((_, top, _)) => (page, top, i),
-                    None => (page, self.text_top(owner, page, f, laid), i),
+                let exact = self.on_lines(owner).filter(|_| self.is_exact(i));
+                if let Some((_, top, _)) = exact.filter(|(p, ..)| *p == page) {
+                    return (page, top, 0);
                 }
-            })
-            .min_by_key(|(page, top, _)| (*page, *top))
-            .map(|(page, top, i)| {
-                let above = match self.is_exact(i) {
-                    true => 0,
-                    false => self.half_leading(&owners[i], page, top),
+                let top = self.text_top(owner, page, f, laid);
+                let line = self.on_first_line(owner).filter(|_| !self.is_exact(i));
+                let above = match line.filter(|(p, ..)| *p == page) {
+                    Some((_, line, _)) => (line - top).max(0),
+                    None if self.is_exact(i) => 0,
+                    None => self.half_leading(&owner, page, top),
                 };
                 (page, top, above)
             })
+            .min_by_key(|(page, top, _)| (*page, *top))
     }
 
     /// How far apart the lines of a block stand on its first page, in
@@ -3084,6 +3136,25 @@ impl Measured<'_> {
         let above = emu(Abs::pt(pitch * drop));
         let below = first.reach + emu(Abs::pt(pitch * (1.0 - drop)));
         Some((first.page, first.baseline - above, first.baseline + below))
+    }
+
+    /// Where PowerPoint's text of a block starts and ends down layout's
+    /// page, in EMU, for its first line, in PowerPoint's own spacing, to
+    /// stand on layout's baseline: with its page. A line is as much taller
+    /// there as an object in it makes it in layout.
+    fn on_first_line(&self, owner: Location) -> Option<(usize, i64, i64)> {
+        let set = self.line_sets.get(&owner)?;
+        let first = self.extents.first_lines.get(&owner)?;
+        let (single, drop) = set.single();
+        let points = |pt: f64| emu(Abs::pt(pt));
+        let more = first.lines.saturating_sub(1) as f64;
+        let leading = self.leadings.get(&owner).copied().unwrap_or(0);
+        // What tall objects add to the lines after the first.
+        let evenly = points(more * set.text.1) + more as i64 * leading;
+        let taller = (first.reach - evenly).max(0);
+        let top = first.baseline - points(set.raised + drop);
+        let foot = first.baseline + points(single - drop + more * single) + taller;
+        Some((first.page, top, foot))
     }
 
     /// Where a column set starts across a slide and how wide it is, in EMU,
@@ -3255,9 +3326,19 @@ impl Measured<'_> {
             let tighter = self.tighter.get(owner).filter(|_| !exact);
             let height = (height as f64 * tighter.copied().unwrap_or(1.0)) as i64;
             let space = self.spaces.and_then(|s| s.get(owner)).copied();
-            let line = match exact {
-                true => *top,
-                false => top + self.half_leading(owner, page, *top),
+            let set = self
+                .on_first_line(*owner)
+                .filter(|(p, ..)| !exact && *p == page);
+            // Not the lines of one paragraph for a block of several.
+            let alone = owners.iter().filter(|o| *o == owner).count() == 1;
+            let height = match set.filter(|_| alone) {
+                Some((_, top, foot)) => foot - top,
+                None => height,
+            };
+            let line = match (exact, set) {
+                (true, _) => *top,
+                (_, Some((_, line, _))) => line,
+                _ => top + self.half_leading(owner, page, *top),
             };
             let Some(at) = reached else {
                 reached = Some(line + height);
@@ -3733,7 +3814,9 @@ fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64,
                 Some((page, top, _)) => (page, top),
                 None => {
                     let (page, f) = boxed(i)?.first()?;
-                    (*page, f.y + half(i))
+                    let line = measured.on_first_line(owners[i]);
+                    let line = line.filter(|(p, ..)| p == page);
+                    (*page, line.map_or(f.y + half(i), |(_, top, _)| top))
                 }
             };
             let above = on_lines(before).filter(|(p, ..)| *p == page);
@@ -5108,7 +5191,10 @@ impl Free {
     fn measured(&self) -> Vec<Location> {
         match &self.kind {
             FreeKind::Cells(cells) => cells.measured().collect(),
-            FreeKind::Group(grouped) => grouped.owners.clone(),
+            FreeKind::Group(grouped) => {
+                let head = grouped.header.as_ref().and_then(|header| header.owner);
+                grouped.owners.iter().copied().chain(head).collect()
+            }
             FreeKind::Backdrop(_) => vec![self.location],
             _ => Vec::new(),
         }
@@ -5612,6 +5698,10 @@ struct GroupHeader {
     inner: Vec<(Vec<Location>, Look)>,
     /// The text of each cell of its row, with the path to it.
     cells: Vec<(Vec<Location>, TextBody)>,
+    /// The block of its first paragraph, and where its text starts down
+    /// the slide for its first line to stand where layout sets it.
+    owner: Option<Location>,
+    top: Option<i64>,
 }
 
 /// What [`FreeKind::Group`] holds.
@@ -5624,6 +5714,9 @@ struct Grouped {
     body: (TextBody, Look),
     /// The block each paragraph of the body's text is the content of.
     owners: Vec<Location>,
+    /// Where its text starts down the slide for its first line to stand
+    /// where layout sets it.
+    top: Option<i64>,
     /// The element's backdrop, behind its panels.
     backdrop: Option<Backdrop>,
 }
@@ -6430,11 +6523,14 @@ impl<'a> Cx<'a> {
                     }
                 }
             }
+            // The line stands where layout sets the first cell's text.
+            let mut owner = block.location;
             if let Some(grouped) = &mut self.grouped {
+                owner = grouped.get(before).copied().unwrap_or(owner);
                 grouped.truncate(before);
             }
             if let Some(line) = line {
-                self.push(body, line, block.location);
+                self.push(body, line, owner);
             }
             return;
         }
@@ -6889,6 +6985,10 @@ impl<'a> Cx<'a> {
         };
         TextBody {
             paragraphs,
+            // PowerPoint keeps room inside a text box and above a formula,
+            // which would set it below its laid-out box; in the middle of
+            // the box, as much of that room is above it as below (#1756).
+            anchor: Some(folio_ooxml::deck::Anchor::Middle),
             ..TextBody::default()
         }
     }
@@ -7390,6 +7490,7 @@ impl<'a> Cx<'a> {
         let mut head = TextBody::default();
         let mut body = TextBody::default();
         let mut cells = Vec::new();
+        let mut head_owner = None;
         let placed = free.len();
         // Its component's own output (D-92-1), or its name where it has a
         // placeholder, in place of its content.
@@ -7413,6 +7514,7 @@ impl<'a> Cx<'a> {
                     let before = self.grouped.as_ref().map_or(0, Vec::len);
                     self.block(b, &base, fonts, 0, &mut head, free, true);
                     if let Some(grouped) = &mut self.grouped {
+                        head_owner = grouped.get(before).copied();
                         grouped.truncate(before);
                     }
                     cells = std::mem::replace(&mut self.row_cells, outer).unwrap_or_default();
@@ -7453,6 +7555,8 @@ impl<'a> Cx<'a> {
                         path_to(header, location, &mut path).then_some((path, text))
                     })
                     .collect(),
+                owner: head_owner,
+                top: None,
             });
         // Its text stands in a box taller than it as `align-content` says.
         let boxed = self.box_of(block);
@@ -7470,6 +7574,7 @@ impl<'a> Cx<'a> {
             header,
             body: (body, body_look),
             owners,
+            top: None,
             backdrop: self.backdrop(block).map(|mut b| {
                 b.boxed.border = Default::default();
                 b
@@ -9531,6 +9636,7 @@ fn place(
                     header,
                     body: (body, mut body_look),
                     owners: _,
+                    top,
                     backdrop,
                 } = *grouped;
                 // Behind its panels; where it cannot be shapes, its
@@ -9610,13 +9716,23 @@ fn place(
                 });
                 let mut lines = Vec::new();
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
-                let above = header.is_some().then_some(above);
+                // Its text starts where its first line stands on layout's
+                // baseline, inside its box.
+                let inside = |top: i64, of: Frame| {
+                    let down = top - of.y;
+                    (down >= 0 && down < of.height).then_some(down)
+                };
+                let above = top
+                    .and_then(|top| inside(top, frame))
+                    .or(header.is_some().then_some(above));
                 let mut panels = vec![body_look.panel(frame, above, body, &mut lines)];
                 if let Some(GroupHeader {
                     text: head,
                     look: head_look,
                     inner,
                     cells,
+                    owner: _,
+                    top,
                 }) = header
                 {
                     // The boxes inside the header, between its own box and its
@@ -9642,7 +9758,8 @@ fn place(
                         ..look.clone()
                     };
                     if boxed.is_empty() && cells.is_empty() {
-                        panels.push(head_look.panel(header_frame, None, head, &mut lines));
+                        let above = top.and_then(|top| inside(top, header_frame));
+                        panels.push(head_look.panel(header_frame, above, head, &mut lines));
                     } else {
                         panels.push(head_look.panel(
                             header_frame,

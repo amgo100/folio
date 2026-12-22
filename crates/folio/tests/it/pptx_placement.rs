@@ -414,13 +414,13 @@ fn a_formula_alone_in_its_paragraph_stays_inline() {
 
 #[test]
 fn text_beside_a_table_starts_where_layout_starts_its_line() {
-    // The first line is below half its leading, 4pt of 8pt.
+    // The first line is below half its leading, 4pt more of it for 8pt.
     let top = |leading: &str| {
         let style = format!("paragraph {{ leading: {leading}; }}\n");
         let slide = slides(&world(&style, &format!("  = Title\n\n  Above\n\n{TABLE}"))).remove(0);
         frame(shape(&slide, "Above"))[1]
     };
-    let lower = top("16pt") - top("8pt");
+    let lower = top("28pt") - top("20pt");
     assert!((3.5..4.5).contains(&lower), "{lower}");
 }
 
@@ -481,4 +481,100 @@ fn text_without_a_placeholder_keeps_the_space_between_its_paragraphs() {
     let body = shape(&slide, "Second");
     assert!(!body.contains("<p:ph"), "{body}");
     assert!(space_before(body, "Second").is_some(), "{body}");
+}
+
+/// How far below the top of a line PowerPoint sets the baseline of 11pt
+/// Source Serif 4 in its own spacing: the font's ascent and descent, 1.036
+/// and 0.335, share 1.2 times the size (`tests/office/README.md`).
+const DROP: f64 = 1.2 * 11.0 * 1.036 / (1.036 + 0.335);
+
+/// Where layout sets the baseline of the text `word` on the first page, in
+/// points.
+fn baseline(world: &World, word: &str) -> f64 {
+    use folio_component::{Abs, Fragment, FragmentItem};
+    fn walk(fragment: &Fragment, y: Abs, word: &str) -> Option<Abs> {
+        fragment.items.iter().find_map(|(at, item)| match item {
+            FragmentItem::Group(group) => walk(group, y + at.y, word),
+            FragmentItem::Text(run) if run.text.contains(word) => Some(y + at.y),
+            _ => None,
+        })
+    }
+    let pages = folio::pages(world, Target::Pptx, Name::new("a").as_ref());
+    let pages = pages.unwrap().expect("pages");
+    walk(&pages.pages[0].fragment, Abs::zero(), word)
+        .unwrap_or_else(|| panic!("no {word:?}"))
+        .to_pt()
+}
+
+/// Where PowerPoint sets the baseline of the first line of the shape that
+/// holds `text`.
+fn first_baseline(slide: &str, text: &str) -> f64 {
+    let shape = shape(slide, text);
+    let inset = shape.split("tIns=\"").nth(1).map_or(3.6, |inset| {
+        inset.split('"').next().unwrap().parse::<f64>().unwrap() / 12700.0
+    });
+    frame(shape)[1] + inset + DROP
+}
+
+fn close(a: f64, b: f64) {
+    assert!((a - b).abs() < 0.3, "{a} is not {b}");
+}
+
+#[test]
+fn text_under_a_picture_stands_on_layouts_baselines() {
+    // A caption has a space above it, which the picture's foot alone does
+    // not give (#1757).
+    let text = "  = Title\n\n  #figure(caption: [Caption])[\n    #draw(width: 60pt)[\n      \
+                #shape(rect((0, 0), (3, 2)))\n    ]\n  ]\n\n  Below\n";
+    let world = world("", text);
+    let slide = slides(&world).remove(0);
+    close(
+        first_baseline(&slide, "Caption"),
+        baseline(&world, "Caption"),
+    );
+}
+
+#[test]
+fn text_around_a_formula_stands_on_layouts_baselines() {
+    for leading in ["2pt", "9pt"] {
+        let style = format!("paragraph {{ leading: {leading}; }}\n");
+        let text = "  = Title\n\n  Above\n\n  $ a / b = c $\n\n  Below\n";
+        let world = world(&style, text);
+        let slide = slides(&world).remove(0);
+        let above = first_baseline(&slide, "Above");
+        close(above, baseline(&world, "Above"));
+        // One line of 13.2pt, then the room of the formula.
+        let room = space_before(shape(&slide, "Below"), "Below").expect("the formula's room");
+        close(
+            above + 13.2 + f64::from(room) / 100.0,
+            baseline(&world, "Below"),
+        );
+        // The formula in the middle of its laid-out box, whatever room
+        // PowerPoint keeps around it (#1756).
+        let formula = slide.split("<mc:Choice").nth(1).unwrap();
+        assert!(formula.contains("anchor=\"ctr\""), "{formula}");
+    }
+}
+
+#[test]
+fn the_text_of_a_group_and_its_header_stand_on_layouts_baselines() {
+    let styles = "card { padding: 6pt; background: #eeeeee; }\n\
+                  card header { background: #1f5fa8; color: #ffffff; padding: 3pt; }\n\
+                  card paragraph { space-before: 9pt; }\n\
+                  render card { header: row(\"Heading\"); body: slot(body); }\n";
+    let world = world(styles, "  = Title\n\n  #card[Inside]\n");
+    let slide = slides(&world).remove(0);
+    for word in ["Heading", "Inside"] {
+        close(first_baseline(&slide, word), baseline(&world, word));
+    }
+}
+
+#[test]
+fn the_text_of_a_grid_as_shapes_stands_on_layouts_baselines() {
+    let world = world(
+        "grid { pptx-grid: shapes; }\ncell { padding: 5pt; }\n",
+        &format!("  = Title\n\n{TABLE}"),
+    );
+    let slide = slides(&world).remove(0);
+    close(first_baseline(&slide, "One"), baseline(&world, "One"));
 }
