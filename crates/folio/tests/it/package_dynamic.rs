@@ -604,3 +604,75 @@ fn a_text_of_several_words_stays_on_one_line() {
         assert!(shown.contains("all done"), "{words}: {shown}");
     }
 }
+
+/// The warnings of the deck.
+fn warnings(world: &World) -> Vec<String> {
+    let variant = Name::new("slides").unwrap();
+    let found = folio::compile(world, Target::Pdf, Some(&variant)).unwrap();
+    let found = found.diagnostics.iter().filter(|d| !d.is_error());
+    found.map(|d| d.message.to_string()).collect()
+}
+
+#[test]
+fn a_text_grows_in_the_middle_and_at_its_ends() {
+    // The number after a word, before one and between two, and words that
+    // are new altogether.
+    for (words, shown) in [
+        ("\"Score \" + str(now.points)", "Score10"),
+        ("str(now.points) + \" points\"", "10points"),
+        ("\"Now \" + str(now.points) + \" points\"", "Now10points"),
+        (
+            "if now.points > 0 { \"Now \" + str(now.points) + \" in all\" } else { \"Now in all\" }",
+            "Now10inall",
+        ),
+    ] {
+        let lib = COUNT_LIB.replace(
+            "{ str(now.points) + \" points\" }",
+            &format!("{{ {words} }}"),
+        );
+        let world = world(COUNT, &lib, "#count(target: 12)");
+        let (dynamics, mut session) = live(&world);
+        for _ in 0..10 {
+            click(&dynamics, &mut session);
+        }
+        let now = text(&world, &dynamics, &session).replace(char::is_whitespace, "");
+        assert_eq!(now, shown, "{words}");
+    }
+}
+
+#[test]
+fn a_later_text_in_another_font_is_a_warning() {
+    let lib = COUNT_LIB.replace("\"all done\"", "\"\u{2200} done\"");
+    let found = warnings(&world(COUNT, &lib, "#count()"));
+    assert!(
+        found
+            .iter()
+            .any(|w| w.contains("needs another font than `0 points`")),
+        "{found:?}"
+    );
+    // A character that both texts have there does not change.
+    let lib = COUNT_LIB
+        .replace("\"all done\"", "\"\u{2200} 9 points\"")
+        .replace("str(now.points) + ", "\"\u{2200} \" + str(now.points) + ");
+    for lib in [&lib, COUNT_LIB] {
+        let found = warnings(&world(COUNT, lib, "#count()"));
+        assert!(!found.iter().any(|w| w.contains("font")), "{found:?}");
+    }
+}
+
+#[test]
+fn an_edit_gives_a_waiting_element_its_new_words() {
+    let lib = COUNT_LIB.replace("str(now.points) + ", "str(it.target - now.points) + ");
+    let mut world = world(COUNT, &lib, "#count(target: 5)");
+    let (dynamics, mut session) = live(&world);
+    click(&dynamics, &mut session);
+    assert_eq!(view(&dynamics, &session).words.as_deref(), Some("4 points"));
+    world
+        .set_source("main.fol", "#slide[\n#count(target: 8)\n]\n")
+        .unwrap();
+    let (edited, _) = live(&world);
+    let entries = edited.elements().iter().map(|d| d.entry());
+    session.recompile(edited.slides(), entries, Some(0));
+    assert_eq!(view(&edited, &session).words.as_deref(), Some("7 points"));
+    assert_eq!(text(&world, &edited, &session), "7\u{a0}points");
+}

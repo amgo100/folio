@@ -245,6 +245,23 @@ pub fn respond(
     }
 }
 
+/// The state of a dynamic element of a package that an edit kept, with the
+/// words it shows after the edit; any other element's as it is.
+pub fn reworded(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+    state: &folio_component::StateBlob,
+) -> folio_component::StateBlob {
+    match &element.namespace {
+        Some(namespace) => {
+            crate::eval::dynamic::reworded(db, project, namespace, &element.name, fields, state)
+        }
+        None => state.clone(),
+    }
+}
+
 /// Makes a dynamic element of a package ready to answer events: what
 /// [`respond`] reads of the build's trying it is worked out now and not at
 /// its first event, while an audience waits.

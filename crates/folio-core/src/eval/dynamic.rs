@@ -494,9 +494,16 @@ pub(crate) fn views(db: &dyn Db, project: Project, element: &Element) -> Vec<Vie
     let Some(found) = found(db, project, element) else {
         return Vec::new();
     };
+    let functions =
+        element.name.namespace.as_ref().and_then(|namespace| {
+            Functions::of(db, project, namespace, element.name.name.as_str())
+        });
     let mut out = Vec::new();
     for moment in &found.moments {
-        for kept in looks(&moment.kept) {
+        for mut kept in looks(&moment.kept) {
+            if let Some(functions) = &functions {
+                kept.words = functions.words(&subject, &kept).and_then(Result::ok);
+            }
             let view = kept.view(&subject);
             if !out.contains(&view) {
                 out.push(view);
@@ -708,6 +715,27 @@ pub(crate) fn respond(
     };
     kept.drew(shown.map(|e| e.message));
     kept.encode()
+}
+
+/// The state of a dynamic element kept across an edit, with the words its
+/// package, as edited, gives it (SPEC §10.5): no event may follow that
+/// would work them out.
+pub(crate) fn reworded(
+    db: &dyn Db,
+    project: Project,
+    namespace: &Name,
+    element: &Name,
+    fields: &folio_component::Instance,
+    state: &StateBlob,
+) -> StateBlob {
+    let words = || {
+        let functions = Functions::of(db, project, namespace, element.as_str())?;
+        let subject = Subject::of(fields)?;
+        let mut kept = Kept::decode(state)?;
+        kept.words = Some(functions.words(&subject, &kept.pictured())?.ok()?);
+        Some(kept.encode())
+    };
+    words().unwrap_or_else(|| state.clone())
 }
 
 /// Tries a dynamic element of a package out and draws its states, which

@@ -1008,13 +1008,28 @@ fn retext(
     if prefix == old.len() && prefix == new.len() {
         return None;
     }
-    // A change that only inserts takes the character before it along, so
-    // that it is anchored in a run.
-    if prefix + suffix == old.len() {
-        if prefix > 0 {
+    // A change that only inserts takes a character beside it along, so
+    // that it is anchored in a run, and one that starts or ends with a
+    // space the character past it: what is set anew starts and ends with
+    // characters that glyphs show.
+    let seen = |c: Option<&char>| c.is_some_and(|&c| normal(c).is_some());
+    loop {
+        let changed = &old[prefix..old.len() - suffix];
+        let back = prefix > 0;
+        let on = suffix > 0;
+        if changed.is_empty() {
+            let before = back && (seen(old.get(prefix - 1)) || !on);
+            if before {
+                prefix -= 1;
+            } else {
+                suffix = suffix.checked_sub(1)?;
+            }
+        } else if back && !seen(changed.first()) {
             prefix -= 1;
+        } else if on && !seen(changed.last()) {
+            suffix -= 1;
         } else {
-            suffix = suffix.checked_sub(1)?;
+            break;
         }
     }
     let changed_old = &old[prefix..old.len() - suffix];

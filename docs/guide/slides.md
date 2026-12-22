@@ -609,8 +609,9 @@ drawing. Declare it with `kind: inline`, and name a function `text` in place
 of `draw` and `alt`. It gets the same two values and returns a string, such
 as `str(now.points) + " points"`.
 
-Folio keeps room for the longest text it finds, so the line never moves. The
-countdown above is made this way: see
+Folio keeps room for the longest text it finds, so the line never moves. A
+count with no end needs that room from you: `reserve: "000 points"` in the
+stylesheet. The countdown above is made this way: see
 [`clock/lib.fol`](examples/slides/explore/clock/lib.fol).
 
 A field of type `start` lets the page say when the clock starts, as for a
