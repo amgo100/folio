@@ -174,6 +174,7 @@ List labels, against the expected 1. (a) (b) 2. (a) 4. (a) (c) 5. (a) 7. (a):
 - **List X** (override only the gapped level) and **list Y** (override the gapped level and the levels above): Question 5's part (a) shows "(c)". A start override sets the level's start for its whole instance, so after the part 4(b) gap level 1 restarts at 3 for every later question in that instance.
 - **List Z** (as Y, and Question 5 starts another instance): every label as expected. This is the encoding §11.2 now specifies.
 - Word continues numbering across instances of one abstract list: in list X, Question 5 is 5 without an override on level 0.
+- A start override gives no value to a level that has no paragraph (#1729, `runin-notes.docx` of the corpus, 22 Dec 2026): below an unnumbered heading 1.2 that is in no list, 1.2.1 with overrides 1, 2 and 1 shows 1.1.1, in the same list definition and in one of its own. It shows 1.2.1 where the unnumbered heading is an item whose level has an empty label, which adds no space before the heading and no tab to its contents entry, and where the list definition itself starts the second level at 2.
 - A question inserted after 2(a) (Enter at its end, then Shift+Tab) is 3, and Question 4 stays 4. One inserted at the start of Question 4 (Enter before its text) takes that instance's start, 4, and Question 4 becomes 5.
 
 ### OMML in `a14:m` (§8.3): confirmed in PowerPoint; LibreOffice shows the fallback; Keynote not tested
