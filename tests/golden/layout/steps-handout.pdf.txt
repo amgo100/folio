@@ -1,10 +1,10 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 960.00 × 540.00, 2 page(s)
-page 1 960.00 × 540.00, 6 line(s)
-  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 73.58..408.45
-    box (0.00, 36.00) 864.00 × 379.15 main.fol:1:2 baselines 37.58..372.45
-      box (0.00, 0.00) 864.00 × 379.15 main.fol:3:2 baselines 37.58..372.45
-        box (0.00, 0.00) 864.00 × 379.15 main.fol:4:3 baselines 37.58..372.45
+page 1 960.00 × 540.00, 7 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 73.58..398.45
+    box (0.00, 36.00) 864.00 × 369.15 main.fol:1:2 baselines 37.58..362.45
+      box (0.00, 0.00) 864.00 × 369.15 main.fol:3:2 baselines 37.58..362.45
+        box (0.00, 0.00) 864.00 × 369.15 main.fol:4:3 baselines 37.58..362.45
           box (0.00, 0.00) 864.00 × 54.13 main.fol:4:3 baselines 37.58..37.58 keep penalty 10000
             text (0.00, 37.58) SourceSerif4-Bold 30.00 w 240.36 17 glyph(s) "Projectile motion"
           box (0.00, 69.13) 864.00 × 84.84 main.fol:6:3 baselines 27.22..71.64
@@ -19,15 +19,15 @@ page 1 960.00 × 540.00, 6 line(s)
                 text (20.66, 27.22) SourceSerif4-Regular 20.00 w 207.92 25 glyph(s) "Vertical acceleration is "
                 box (228.58, 18.38) 10.04 × 12.94 main.fol:7:30
                   text (0.00, 8.84) NewCMMath-Regular 20.00 w 10.04 1 glyph(s) "𝑔"
-          box (0.00, 173.97) 864.00 × 60.42 main.fol:9:4 baselines 27.22..27.22
+          box (0.00, 173.97) 864.00 × 40.42 main.fol:9:4 baselines 27.22..27.22
             box (0.00, 0.00) 864.00 × 40.42 main.fol:9:15 baselines 27.22..27.22
               box (0.00, 0.00) 864.00 × 40.42 main.fol:9:22 baselines 27.22..27.22
                 text (295.28, 27.22) SourceSerif4-Regular 20.00 w 273.44 30 glyph(s) "The path, drawn on step three."
-          box (0.00, 244.39) 864.00 × 40.42 main.fol:11:4 baselines 27.22..27.22
+          box (0.00, 234.39) 864.00 × 40.42 main.fol:11:4 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 202.54 23 glyph(s) "The path is a parabola."
-          box (0.00, 294.81) 864.00 × 40.42 main.fol:13:4 baselines 27.22..27.22
+          box (0.00, 284.81) 864.00 × 40.42 main.fol:13:4 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 239.20 28 glyph(s) "Air resistance is neglected."
-          box (0.00, 345.23) 864.00 × 33.92 main.fol:15:4 baselines 27.22..27.22
+          box (0.00, 335.23) 864.00 × 33.92 main.fol:15:4 baselines 27.22..27.22
             text (0.00, 27.22) SourceSerif4-Regular 20.00 w 228.92 25 glyph(s) "Keep this on the handout."
 page 2 960.00 × 540.00, 2 line(s)
   box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.08..89.85
