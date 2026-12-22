@@ -449,3 +449,42 @@ fn a_fraction_s_bar_is_the_formula_s_alone() {
     };
     assert_eq!(bars("Find $x/2$"), bars("Find $x$"));
 }
+
+/// Word shows an element, and what its states restyle, in the state that
+/// `static-state` names, which may be another than PDF's (SPEC §10.5,
+/// D-1712-2).
+#[test]
+fn word_shows_the_static_state() {
+    let text = slide(
+        "  #timer(6min, after: [Next: *question 3*])\n\n  #hint[Swap papers]\n\n  #hint[Hand in]",
+    );
+    let rules = "timer:over + hint { visibility: visible; color: #1a7f37; }\n";
+    let mut world = world(&text);
+    world
+        .set_source(
+            "deck.fsty",
+            &format!("{DECK}hint {{ visibility: hidden; }}\n{rules}"),
+        )
+        .unwrap();
+    let first = document(&world);
+    assert!(first.contains(">6:00<"), "{first}");
+    assert!(!first.contains("Swap papers"), "{first}");
+    let named = "@target docx { timer { static-state: over; } }\n";
+    world
+        .set_source(
+            "deck.fsty",
+            &format!("{DECK}hint {{ visibility: hidden; }}\n{rules}{named}"),
+        )
+        .unwrap();
+    let over = document(&world);
+    for shown in ["Pens down", "Time’s up", "Swap papers"] {
+        assert!(over.contains(shown), "{shown}: {over}");
+    }
+    let styles = parts(&world, Target::Docx, "word/styles.xml").remove(0);
+    assert!(styles.contains("1A7F37"), "{styles}");
+    assert!(!over.contains(">6:00<"), "{over}");
+    assert!(!over.contains("Hand in"), "{over}");
+    let pages = folio::pages(&world, Target::Pdf, Some(&variant()));
+    let pages = format!("{:?}", pages.unwrap().unwrap().pages);
+    assert!(pages.contains("6:00") && !pages.contains("Swap papers"));
+}

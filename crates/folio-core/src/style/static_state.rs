@@ -16,11 +16,11 @@ use crate::db::{Build, Db, component_host};
 use crate::eval::Element;
 
 /// Whether a build shows its dynamic elements in their static states: a PDF
-/// build. A live build runs them. Office builds show no element in a state
-/// until they are mapped (#1712), and what every target shares, a common tree
+/// or a Word build. A live build runs them. PowerPoint shows no element in a
+/// state until it plays what states restyle (#1712), and what every target shares, a common tree
 /// styled without target overlays, does not depend on one.
 pub(crate) fn shows_static(db: &dyn Db, build: Build<'_>) -> bool {
-    build.target(db) == Target::Pdf && !build.untargeted(db)
+    matches!(build.target(db), Target::Pdf | Target::Docx) && !build.untargeted(db)
 }
 
 /// Whether a build shows static states and its document holds an element that
