@@ -294,4 +294,33 @@ fn marks_hang_past_their_column_and_not_in_a_float() {
     assert_eq!(column, Some(page));
     let float = indent("Text.\n\n#figure[#notes[Boxed.]]\n", "Boxed.");
     assert!(float.is_none_or(|right| right >= 0), "{float:?}");
+    // Nor in a paragraph whose frame (of a render template), width or end Word's right indent
+    // would move (#1343).
+    for style in [
+        "border: 1pt solid; padding: 2mm;",
+        "background: #eeeeee;",
+        "width: 60%;",
+        "align: end;",
+        "align: center;",
+    ] {
+        let world = world(
+            &format!("{sheet}render notes {{ body: slot(); }}\n.plain {{ {style} }}\n"),
+            &format!("{ELEMENT}#notes(class: \"plain\")[Set in.]\n"),
+        );
+        let written = document(&world);
+        assert!(!written.contains("w:right=\"-"), "{style}: {written}");
+        let key = BuildKey {
+            variant: Some(Name::new("notes").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        assert!(
+            reports[0].items.iter().any(|item| matches!(
+                &item.item,
+                ReportItem::Unsupported { property, .. } if property == "trailer-position"
+            )),
+            "{style}"
+        );
+    }
 }

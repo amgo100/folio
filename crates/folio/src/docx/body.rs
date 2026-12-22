@@ -10,7 +10,8 @@ use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::{
-    Align, Block, Border, Inline, Paragraph, ParagraphFormat, Run, RunFormat, VertAlign,
+    Align, Block, Border, Inline, Paragraph, ParagraphBorders, ParagraphFormat, Run, RunFormat,
+    VertAlign,
 };
 use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
@@ -209,17 +210,21 @@ impl<'a> Cx<'a> {
         super::sections::leave(self, block, entered);
     }
 
+    /// Whether a block sets a `width` of its own.
+    fn narrowed(&self, block: &TextBlock) -> bool {
+        !matches!(
+            block.style.value(self.props, self.props.builtin("width")),
+            None | Some(Value::Auto)
+        )
+    }
+
     /// Whether `width` sizes a block's box (D-1632-1) in the body's flow,
     /// where Word's paragraph indents can narrow its paragraphs to it: not
     /// in a note, a float or a rounded block's text box or table, which
     /// their own writers place from layout ([`super::rounded`]), nor a
     /// framed element's tab, whose cell is cut to it ([`super::tables::fit_tabs`]).
     fn fits(&self, block: &TextBlock) -> bool {
-        let asked = !matches!(
-            block.style.value(self.props, self.props.builtin("width")),
-            None | Some(Value::Auto)
-        );
-        asked
+        self.narrowed(block)
             && !self.collected.pictures.contains(&block.location)
             && !self.note_style
             && !super::notes::is_margin_note(block)
@@ -609,14 +614,7 @@ impl<'a> Cx<'a> {
 
     /// A block's frame ([`frame_of`]), with a dashed side reported as
     /// drawn solid.
-    fn frame(
-        &mut self,
-        block: &TextBlock,
-    ) -> (
-        Option<folio_ooxml::docx::ParagraphBorders>,
-        Option<Option<Rgb>>,
-        u32,
-    ) {
+    fn frame(&mut self, block: &TextBlock) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
         let (borders, shading, added, dashed) = frame_of(self.props, block);
         if dashed {
             let at = self.id(block.span, block.location);
@@ -863,7 +861,19 @@ impl<'a> Cx<'a> {
         if paragraph.hung_from.is_some()
             && let Some(tab) = format.end_tab
         {
-            self.hang(at, tab, &mut format);
+            // Word's right indent moves a frame, and lines set by their
+            // end, with it; a narrowed block's ends where its box does.
+            let plain = noted.as_ref().is_none_or(|(_, signature, ..)| {
+                signature.paragraph.borders.unwrap_or_default() == ParagraphBorders::default()
+                    && signature.paragraph.shading.flatten().is_none()
+                    && !matches!(signature.paragraph.align, Some(Align::Center | Align::End))
+            });
+            let mut inside = self.enclosing.iter().skip(self.cell.0);
+            let place = match plain && !inside.any(|b| self.narrowed(b)) {
+                true => self.hanging(),
+                false => Hang::Never,
+            };
+            self.hang(at, tab, place, &mut format);
         }
         // A list item's paragraph is written, its label all it shows.
         let written = !items.is_empty() || start.numbered;
@@ -1078,11 +1088,12 @@ impl<'a> Cx<'a> {
     /// past the end of its lines, at `tab` from the margin (`trailer-position:
     /// margin`, D-1343-1): a tab stop as far in the margin as the trailer
     /// ends in Folio's layout, and a right indent that reaches it. Where
-    /// there is no room to hang it, in a cell inside a table or in a text
-    /// box, the trailer stands at the end of the line, and the report says
+    /// `place` is [`Hang::Never`], as in a cell inside a table, a text box,
+    /// or a paragraph with a frame or a `width`, or centred or set at the
+    /// end, the trailer stands at the end of the line, and the report says
     /// so.
-    fn hang(&mut self, index: Option<usize>, tab: u32, format: &mut ParagraphFormat) {
-        let room = match self.hanging() {
+    fn hang(&mut self, index: Option<usize>, tab: u32, place: Hang, format: &mut ParagraphFormat) {
+        let room = match place {
             // A page's or a column's width, which the tab is set from.
             Hang::Page => Some(twips(self.width).min(self.page.text_width())),
             Hang::Cell(width) => Some(width),
@@ -1985,12 +1996,7 @@ fn trim(items: &mut Vec<Item>) {
 fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
-) -> (
-    Option<folio_ooxml::docx::ParagraphBorders>,
-    Option<Option<Rgb>>,
-    u32,
-    bool,
-) {
+) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32, bool) {
     let boxed = block_box(props, block);
     let fill = boxed.background.as_ref().map(|paint| {
         let folio_component::Paint::Solid(color) = paint;
@@ -2005,7 +2011,7 @@ fn frame_of(
         }),
         None => super::templates::padding_side(fill, padding),
     };
-    let borders = folio_ooxml::docx::ParagraphBorders {
+    let borders = ParagraphBorders {
         top: side(&boxed.border.top, boxed.padding.top),
         left: side(&boxed.border.left, boxed.padding.left),
         bottom: side(&boxed.border.bottom, boxed.padding.bottom),
@@ -2017,7 +2023,7 @@ fn frame_of(
         side.map_or(0, |s| s.space * 20 + s.border.width * 20 / 8)
     };
     let added = height(&borders.top) + height(&borders.bottom);
-    let borders = (borders != folio_ooxml::docx::ParagraphBorders::default()).then_some(borders);
+    let borders = (borders != ParagraphBorders::default()).then_some(borders);
     // A paragraph's border is a solid line.
     let dashed = [
         &boxed.border.top,
