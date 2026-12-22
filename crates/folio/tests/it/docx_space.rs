@@ -1150,11 +1150,16 @@ fn a_framed_answer_shown_with_a_template_is_whole() {
 
 #[test]
 fn a_framed_answer_over_ruled_lines_breaks_as_its_rules_do() {
-    for (breakable, whole) in [("true", false), ("false", true)] {
+    let by = [
+        ("rule-breakable: true", false),
+        ("space-breakable: true", false),
+        ("rule-breakable: false", true),
+    ];
+    for (breakable, whole) in by {
         let world = world(
             &format!(
                 "render card {{ header: strong(field(title)); body: slot(body); }}\n\
-                 card {{ display: overlay; rule-lines: 20; rule-breakable: {breakable}; \
+                 card {{ display: overlay; rule-lines: 20; {breakable}; \
                  border: 1pt solid #000000; }}"
             ),
             "#element card(title: str) { kind: block\n body: blocks }\n\n\

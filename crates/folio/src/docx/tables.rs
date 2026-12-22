@@ -1190,7 +1190,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         Some(Value::Bool(false))
     ) && (!boxed.overlay
         || match &boxed.rules {
-            Some(rules) => rules.breakable,
+            Some(rules) => rules.breakable || cx.space_breakable(block),
             None => cx.space_breakable(block),
         });
     // A header that `width` makes narrower than its element is a tab: its
