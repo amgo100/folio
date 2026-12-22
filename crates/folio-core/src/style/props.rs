@@ -1455,6 +1455,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Paint,
     );
 
+    // SPEC §11.3, #1639: what a grid becomes in PowerPoint: a table, a
+    // shape for each cell where layout sets it, or as its cells need.
+    prop(
+        "pptx-grid",
+        any_of([Auto, kw(&["table", "shapes"])]),
+        Value::Auto,
+        Paint,
+    );
+
     // Math (SPEC §8.1): inherited, like text properties, so that a
     // section or the whole document can set them.
     group = GroupId::MATH;

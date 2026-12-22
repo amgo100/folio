@@ -1208,18 +1208,22 @@ fn backdrops_in_office() {
     assert!(document.contains("<wpg:wgp>"), "{document}");
 
     // PowerPoint holds a table cell's text in the cell, where no backdrop
-    // goes: it is left out with a warning once per build.
-    let w = world(FRAME, &in_cell);
-    let pptx = folio::compile(&w, Target::Pptx, None).unwrap();
-    let warned = pptx
-        .diagnostics
-        .iter()
-        .filter(|d| {
+    // goes: such a grid is shapes (#1639), and as a table, where asked, it
+    // leaves the backdrop out with a warning once per build.
+    let warned = |style: &str| {
+        let w = world(style, &in_cell);
+        let pptx = folio::compile(&w, Target::Pptx, None).unwrap();
+        let slide = zip_part(&pptx.output.expect("a PPTX file"), "ppt/slides/slide1.xml");
+        let left_out = pptx.diagnostics.iter().filter(|d| {
             d.message
                 .starts_with("PowerPoint holds this element's text")
-        })
-        .count();
-    assert_eq!(warned, 1, "{:?}", pptx.diagnostics);
+        });
+        (left_out.count(), slide.matches("example backdrop").count())
+    };
+    // The example outside the grid keeps its own in both.
+    assert_eq!(warned(FRAME), (0, 4));
+    let table = format!("{FRAME}grid {{ pptx-grid: table; }}\n");
+    assert_eq!(warned(&table), (1, 2));
 }
 
 /// The text of a part of a zip package.

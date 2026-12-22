@@ -147,6 +147,13 @@ enum ItemEntry {
         count: u32,
         location: Option<Location>,
     },
+    /// A grid a PowerPoint file holds as shapes, not as a table (#1639).
+    Grid {
+        reason: &'static str,
+        holds: Option<String>,
+        ungrouped: bool,
+        location: Option<Location>,
+    },
     /// An inline box a PowerPoint file draws as a shape where Folio's
     /// layout sets it.
     Placed {
@@ -244,6 +251,17 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
         ReportItem::FromPages { element, count, .. } => ItemEntry::FromPages {
             element: element.clone(),
             count: *count,
+            location: item_location(world, item),
+        },
+        ReportItem::Grid {
+            holds, ungrouped, ..
+        } => ItemEntry::Grid {
+            reason: match holds {
+                Some(_) => "content",
+                None => "asked",
+            },
+            holds: holds.clone(),
+            ungrouped: *ungrouped,
             location: item_location(world, item),
         },
         ReportItem::Placed { element, count, .. } => ItemEntry::Placed {
