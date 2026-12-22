@@ -380,9 +380,10 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 
 - **Word joins frames by where they start**: at the lesser of a paragraph's first line and its left indent, not at `w:left`. A paragraph at `w:left` 20pt with `w:hanging` 20pt stands in the frame of one at 0.
 - **A tab at the start of a hanging line stops at the left indent**, without a stop of its own and past the default stops, also in justified, right-aligned and centred text; centred text is centred between its indents with the tab. Later tabs and a right stop keep their places. A second tab goes on to a stop past the indent.
-- **A display formula (`m:oMathPara`) hangs without a tab**: it joins the frame, whose sides beside it stand about 4.5pt further out.
+- **A display formula (`m:oMathPara`) hangs without a tab**: it joins the frame, but Word leaves its indents out, so the sides beside it stand further out by their space and width (#1767).
 - **`w:firstLine` keeps the frame whole**, on the paragraph or in its style.
 - LibreOffice agrees on all but the formula, whose frame it does not move.
+- **Folio's own file** (`tests/corpus/indents`), the same day: each box in one frame but for the formula's sides, the later paragraphs of list items at the place Folio's PDF gives them within 0.2pt, and first lines 14pt in, in the text, in a box and in a list item in a box.
 
 ### Line spacing in frames (§11.2, #1763): confirmed
 
