@@ -74,7 +74,8 @@ build again instead. `folio build --report export` lists these answers.
 
 These values also work on one piece of an element's render template: a cell,
 a row, a box or the header. An answer line set as a grid can hide its value and
-keep its symbol, its line and its unit where they are:
+keep its symbol, its line and its unit where they are, as in the
+[`answer-lines`](examples/variants/answer-lines/) example:
 
 ```fsty
 render answerline {
@@ -82,7 +83,9 @@ render answerline {
 }
 
 @variant exam {
-  answerline cell:nth-col(2) { display: space; }
+  answerline cell:nth-col(2) {
+    display: space;
+  }
 }
 ```
 
