@@ -183,6 +183,18 @@ fn a_character_no_font_has_is_no_error_in_it() {
 }
 
 #[test]
+fn a_stylesheet_can_hide_the_box() {
+    let world = world(BALL, "image > placeholder { display: none; }\n");
+    assert_eq!(
+        problems(&world, Target::Pdf),
+        missing(Severity::Warning, "ball.png")
+    );
+    let drawn = drawn(&world);
+    assert_eq!((drawn.boxes.len(), drawn.images), (0, 0));
+    assert_eq!(drawn.text, []);
+}
+
+#[test]
 fn a_drawing_s_label_keeps_its_words_around_the_box() {
     let world = world(
         "#draw(alt: \"d\")[\n  #path((0, 0), (4, 3))\n  #label((1, 1))[Before \

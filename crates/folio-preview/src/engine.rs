@@ -1673,7 +1673,7 @@ impl Engine {
                     .into_iter()
                     .map(|mut o| {
                         if strict && let Ok(compiled) = &mut o.result {
-                            refuse_missing_images(compiled);
+                            refuse_missing_images(compiled.diagnostics.make_mut());
                         }
                         let path = manifest
                             .versioned_output_path(o.variant.as_ref(), o.version.as_ref(), o.target)
@@ -1701,10 +1701,10 @@ impl Engine {
 }
 
 /// Makes the images a strict project's build lacks errors, as `folio build`
-/// does, so that it is not written: the preview shows a box in their place
-/// (SPEC §7.2, D-1341-1), which no file of a strict project holds.
-fn refuse_missing_images(compiled: &mut folio::Compiled) {
-    for diagnostic in compiled.diagnostics.make_mut() {
+/// does, so that it is neither written nor presented: only the preview shows
+/// a box in their place (SPEC §7.2, D-1341-1).
+pub(crate) fn refuse_missing_images(diagnostics: &mut [Diagnostic]) {
+    for diagnostic in diagnostics {
         if diagnostic.code.as_deref() == Some(folio::eval::MISSING_IMAGE) {
             diagnostic.severity = Severity::Error;
             // Its hint is about the box.

@@ -3202,6 +3202,31 @@ fn a_presentation_acknowledges_each_window_s_messages() {
 }
 
 #[test]
+fn a_strict_deck_with_a_missing_image_is_not_presented() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[variants.deck]\ntargets = [\"live\"]\n";
+    let deck = "#slide[\n= Balls\n\n#image(\"nowhere.png\", alt: \"A ball\")\n]\n";
+    std::fs::write(dir.path().join("main.fol"), deck).unwrap();
+    let start = |manifest: &str| {
+        std::fs::write(dir.path().join("folio.toml"), manifest).unwrap();
+        let options = folio_preview::present::PresentOptions::new(dir.path());
+        folio_preview::present::Presenter::start(options)
+    };
+    // A draft is presented with the box.
+    start(manifest).unwrap().stop();
+    let strict = format!("{manifest}\n[formatting]\nmode = \"strict\"\n");
+    let error = start(&strict).err().unwrap();
+    let missing: Vec<_> = error
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.contains("nowhere"))
+        .map(|d| d.severity)
+        .collect();
+    assert_eq!(missing, [folio::Severity::Error]);
+}
+
+#[test]
 fn a_presentation_refuses_other_origins_and_hosts() {
     // #137: the presentation's websocket and pages, as the preview's, need
     // the token, the server's own host name and, from a page, its origin.
