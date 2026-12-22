@@ -24,8 +24,12 @@ export const RESIZE_COLUMN_LABEL = "Resize column";
 /** The narrowest a dragged column becomes, in points, as `folio::table_columns` keeps it. */
 const MIN_COLUMN = 6;
 
-/** The elements whose handle anchors them again: margin notes (SPEC §7.6). */
-const NOTES = new Set(["sidenote", "marginfigure"]);
+/**
+ * The built-in elements whose handle anchors them again: margin notes
+ * (SPEC §7.6). A core with `marginNotes` lists the notes a component or
+ * the project declares too (#1614).
+ */
+const NOTES: ReadonlySet<string> = new Set(["sidenote", "marginfigure"]);
 
 /** A handle's mark: a snap target's, or a block's grip. */
 export type SnapMark = Extract<Mark, { kind: "handle" }>;
@@ -87,6 +91,8 @@ export class BlockHandles {
   private adding = false;
   // Each page's margin column, with the list it was asked for.
   private readonly margins = new Map<number, { list: unknown; rect: NoteRect | null }>();
+  /** The margin notes on the pages laid out last, by their lists. */
+  private noted: { lists: unknown; notes: ReadonlySet<string> } | null = null;
 
   constructor(session: EditorSession) {
     this.session = session;
@@ -122,12 +128,13 @@ export class BlockHandles {
     this.resizable = null;
     this.note = null;
     this.columns = null;
-    const overlay = await this.overlay(page, { block: element, dragged: null });
+    const [overlay, notes] = await Promise.all([
+      this.overlay(page, { block: element, dragged: null }),
+      this.notesShown(),
+    ]);
     if (seq !== this.seq || this.dragged !== null) return;
     this.overlays.clear();
     if (overlay) this.overlays.set(page, overlay);
-    // The block, or the nearest element around it, that is a float: an
-    // image or a caption inside a figure drags the figure's placement.
     const handles = (overlay?.marks ?? []).filter((m): m is SnapMark => m.kind === "handle");
     const own = handles.find((m) => m.handle === "block");
     this.resizable = own && RESIZABLE.has(own.element) && this.core.resizeObject
@@ -137,7 +144,7 @@ export class BlockHandles {
     // The block, or the nearest element around it, that is a margin note:
     // a paragraph inside a note drags the note onto the body, and among
     // the note's blocks while in the margin.
-    const noted = own ? [own, ...around].find((m) => NOTES.has(m.element)) : undefined;
+    const noted = own ? [own, ...around].find((m) => NOTES.has(m.element) || notes.has(`${m.span.source}:${m.span.instance}`)) : undefined;
     this.note = noted && this.core.moveNote ? { page, ref: noted.span, own: noted === own } : null;
     if (this.core.tableColumns && this.core.resizeColumn) {
       let table: TableColumns | null = null;
@@ -149,6 +156,8 @@ export class BlockHandles {
       if (seq !== this.seq || this.dragged !== null) return;
       this.columns = table && table.edges.length > 2 ? { page, table } : null;
     }
+    // The block, or the nearest element around it, that is a float: an
+    // image or a caption inside a figure drags the figure's placement.
     if (own && this.core.floatTargets) {
       for (const [i, m] of [own, ...around].entries()) {
         let targets: FloatTarget[] = [];
@@ -485,6 +494,25 @@ export class BlockHandles {
       await this.session.select(placed.path, inside, inside);
     }
     return true;
+  }
+
+  /**
+   * The margin notes on the pages shown, by their instances (#1614), asked
+   * for once per layout: an answer that lists none, as before the core has
+   * pages, is asked for again.
+   */
+  private async notesShown(): Promise<ReadonlySet<string>> {
+    const lists = this.session.view().lists;
+    if (this.noted?.lists === lists) return this.noted.notes;
+    let listed: string[];
+    try {
+      listed = (await this.core.marginNotes?.()) ?? [];
+    } catch {
+      listed = [];
+    }
+    const notes = new Set(listed);
+    if (notes.size > 0) this.noted = { lists, notes };
+    return notes;
   }
 
   /** Asks for page `page`'s margin column where it is not known for the list shown. */
