@@ -1,0 +1,45 @@
+$accent: #1f5fa8;
+
+slide-master "Lesson" {
+  slide-size: 16:9;
+  background: #f4f1ea;
+  title { font: "Source Sans 3"; font-size: 32pt; color: $accent; }
+  body  { font: "Source Serif 4"; font-size: 18pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+
+heading[level=2] { slide-role: title; }
+
+grid.panes { column-tracks: 3fr 2fr; border-top: none; border-bottom: none; }
+
+// Cards beside one another, each with its background and round corners.
+grid.cards { column-tracks: 1fr 1fr 1fr; border-top: none; border-bottom: none; }
+grid.cards > cell {
+  background: #e8eef7;
+  border: 1pt solid $accent;
+  border-radius: 8pt;
+  padding: 3mm;
+}
+grid.cards > cell.dark { background: $accent; color: #ffffff; }
+
+// Text alone, which would be a table: asked to be shapes, so that each card
+// comes in on its own step.
+grid.built { pptx-grid: shapes; }
+
+// A table asked to be shapes, whose corner cells follow its corners.
+grid.units {
+  pptx-grid: shapes;
+  border: 1.5pt solid $accent;
+  border-radius: 10pt;
+  header-rule: 1.5pt solid $accent;
+}
+grid.units > cell { border-bottom: 0.5pt solid #b8c4d6; }
+grid.units > cell:nth-col(1) { background: #dbe5f2; }
+grid.units > cell:nth-col(2) { align: center; }
+
+render keypoint {
+  body: slot(body);
+  backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%)), class: "bar");
+}
+keypoint { padding: 3mm 3mm 3mm 6mm; background: #fff4d6; }
+keypoint > backdrop shape.bar { stroke: none; fill: #d9822b; }

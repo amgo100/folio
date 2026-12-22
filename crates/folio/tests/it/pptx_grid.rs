@@ -1,0 +1,364 @@
+//! Grids in PowerPoint (SPEC §11.3, #1639): a table where their cells hold
+//! text, else, or where `pptx-grid` asks, a text box for each cell where
+//! layout sets it, with what a table cannot hold above them.
+
+use std::io::{Cursor, Read};
+
+use folio::{BuildKey, Name, Target, World};
+use folio_ooxml::report::ReportItem;
+
+const STYLES: &str = r#"
+doc { font: "Source Serif 4"; font-size: 11pt; }
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title { font: "Source Sans 3"; font-size: 32pt; }
+  body  { font: "Source Serif 4"; font-size: 20pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+heading[level=2] { slide-role: title; }
+cell { background: #e8eef7; }
+"#;
+
+const DRAWING: &str =
+    "#draw(unit: 1cm, alt: \"A box\")[\n        #shape(rect((0, 0), (2, 1)))\n      ]";
+
+fn world(styles: &str, slide: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fsty", &format!("{STYLES}{styles}"))
+        .unwrap();
+    let text = format!("#slide[\n  == Grids\n\n{slide}\n]\n");
+    world.set_source("main.fol", &text).unwrap();
+    world
+}
+
+/// The build's slides, its diagnostics and the grids its report lists:
+/// what each holds and whether it is ungrouped.
+#[allow(clippy::type_complexity)]
+fn build(world: &World) -> (Vec<String>, Vec<String>, Vec<(Option<String>, bool)>) {
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(world, Target::Pptx, Some(&variant)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let bytes = compiled.output.expect("a PPTX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut slides = Vec::new();
+    while let Ok(mut file) = archive.by_name(&format!("ppt/slides/slide{}.xml", slides.len() + 1)) {
+        let mut text = String::new();
+        file.read_to_string(&mut text).unwrap();
+        slides.push(text);
+    }
+    let leaks = folio::check_leaks(world, Target::Pptx, Some(&variant), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:?}");
+    let key = BuildKey {
+        variant: Some(variant),
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    let grids = reports[0]
+        .items
+        .iter()
+        .filter_map(|item| match &item.item {
+            ReportItem::Grid {
+                holds, ungrouped, ..
+            } => {
+                assert!(item.span.is_some(), "{item:?}");
+                Some((holds.clone(), *ungrouped))
+            }
+            _ => None,
+        })
+        .collect();
+    (slides, messages, grids)
+}
+
+/// The names of the slide's groups, in order.
+fn groups(slide: &str) -> Vec<&str> {
+    slide
+        .split("<p:nvGrpSpPr>")
+        .skip(2)
+        .map(|g| {
+            let from = g.find("name=\"").unwrap() + 6;
+            &g[from..from + g[from..].find('"').unwrap()]
+        })
+        .collect()
+}
+
+fn count(slide: &str, what: &str) -> usize {
+    slide.matches(what).count()
+}
+
+#[test]
+fn a_grid_of_text_is_a_table_unless_asked() {
+    let text = "  #grid[\n    | a | $x^2$ |\n    | b | *c* |\n  ]";
+    let boxes = |slide: &str| count(&slide[..slide.find("<mc:Fallback").unwrap()], "<p:grpSp>");
+    let (slides, _, grids) = build(&world("", text));
+    assert_ne!(count(&slides[0], "<p:graphicFrame>"), 0, "{}", slides[0]);
+    assert!(groups(&slides[0]).is_empty(), "{}", slides[0]);
+    assert!(grids.is_empty(), "{grids:?}");
+
+    let (slides, _, grids) = build(&world("grid { pptx-grid: shapes; }", text));
+    assert_eq!(count(&slides[0], "<p:graphicFrame>"), 0, "{}", slides[0]);
+    assert_eq!(boxes(&slides[0]), 1, "{}", slides[0]);
+    assert_eq!(grids, [(None, false)]);
+}
+
+#[test]
+fn what_a_table_cannot_hold_makes_shapes() {
+    let cases = [
+        (DRAWING.to_owned(), "draw", "<p:pic>"),
+        ("$ v = u + a t $".to_owned(), "math", "<a14:m "),
+        (
+            "#grid[\n        | s | t |\n      ]".to_owned(),
+            "grid",
+            "<p:graphicFrame>",
+        ),
+    ];
+    for (content, element, written) in cases {
+        let text = format!(
+            "  Before.\n\n  #grid[\n    #cell[Beside.]\n    #cell[\n      Text.\n\n      \
+             {content}\n    ]\n  ]\n\n  After."
+        );
+        let (slides, _, grids) = build(&world("", &text));
+        let slide = &slides[0];
+        assert_eq!(groups(slide), ["grid"], "{slide}");
+        assert_eq!(grids, [(Some(element.to_owned()), false)]);
+        // Above the group's text boxes, not in them.
+        let end = slide.find("</p:grpSp>").unwrap();
+        assert!(slide[end..].contains(written), "{element}: {slide}");
+        // The text around it is the body's.
+        assert!(slide.find("Before.") < slide.find("<p:grpSp>"), "{slide}");
+        assert!(slide.find("After.") < slide.find("<p:grpSp>"), "{slide}");
+
+        // A table asked for leaves it out, and says so.
+        let table = world("grid { pptx-grid: table; }", &text);
+        let (slides, messages, grids) = build(&table);
+        assert!(groups(&slides[0]).is_empty(), "{}", slides[0]);
+        assert!(grids.is_empty(), "{grids:?}");
+        assert!(
+            messages.iter().any(|m| m.contains("`pptx-grid: auto`")),
+            "{messages:?}"
+        );
+    }
+}
+
+#[test]
+fn cells_stand_where_layout_sets_them_in_the_masters_styles() {
+    let styles = "grid { pptx-grid: shapes; column-tracks: 1fr 3fr; border-top: none; \
+                  border-bottom: none; }\n\
+                  cell { border: 1pt solid #1f5fa8; border-radius: 6pt; padding: 10pt; }\n\
+                  cell:nth-col(2) { align: center; font-size: 14pt; }";
+    let text = "  #grid[\n    #cell[One.]\n    #cell[Two.]\n  ]";
+    let (slides, ..) = build(&world(styles, text));
+    let slide = &slides[0];
+    let group = &slide[slide.find("<p:grpSp>").unwrap()..];
+    let boxes: Vec<&str> = group.split("<p:sp>").skip(1).collect();
+    assert_eq!(boxes.len(), 2, "{group}");
+    let number = |text: &str, name: &str| -> i64 {
+        let from = text.find(&format!("{name}=\"")).unwrap() + name.len() + 2;
+        let rest = &text[from..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let off = |b: &str| number(&b[b.find("<a:off").unwrap()..], "x");
+    let width = |b: &str| number(&b[b.find("<a:ext").unwrap()..], "cx");
+    // A quarter and three quarters of the body, each its outline's width
+    // smaller, one after the other.
+    assert!(
+        (width(boxes[1]) - 3 * width(boxes[0])).abs() < 30_000,
+        "{group}"
+    );
+    assert!(
+        (off(boxes[1]) - off(boxes[0]) - width(boxes[0]) - 12_700).abs() < 3,
+        "{group}"
+    );
+    for b in &boxes {
+        // Its background, its outline, its rounded corners, its insets.
+        assert!(b.contains("E8EEF7") && b.contains("1F5FA8"), "{b}");
+        assert!(b.contains("<a:custGeom>"), "{b}");
+        // Padding and border, less half the outline, for the shape's own.
+        assert_eq!(number(b, "lIns"), 11 * 12_700 - 6_350, "{b}");
+        // The master's body levels, which its text takes.
+        assert!(b.contains("<a:lvl1pPr") && b.contains("sz=\"2000\""), "{b}");
+    }
+    // Only what differs from them is written on the text.
+    let run = |b: &str| b[b.find("<a:r>").unwrap()..].to_owned();
+    assert!(!run(boxes[0]).contains("sz="), "{}", boxes[0]);
+    assert!(!run(boxes[0]).contains("<a:latin"), "{}", boxes[0]);
+    assert!(run(boxes[1]).contains("sz=\"1400\""), "{}", boxes[1]);
+    assert!(boxes[1].contains("algn=\"ctr\""), "{}", boxes[1]);
+}
+
+#[test]
+fn cells_come_in_on_their_steps() {
+    let text = "  #grid[\n    #cell[One.]\n    #cell(steps: \"2-\")[Two.]\n    \
+                #cell[\n      Three.\n\n      #uncover(\"3-\")[Four.]\n    ]\n  ]";
+    let (slides, _, grids) = build(&world("grid { pptx-grid: shapes; }", text));
+    // One slide with a click for each step.
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    assert_eq!(grids, [(None, true)]);
+    // Each cell a group of its own; the text of the one a step changes
+    // inside apart from its box, with its copy for the click.
+    let names = groups(slide);
+    assert!(
+        names.iter().filter(|n| **n == "cell").count() >= 5,
+        "{names:?}"
+    );
+    assert!(slide.contains("<p:timing"), "{slide}");
+    // The last holds the hidden text too, which keeps its space.
+    for (word, times) in [("One.", 1), ("Two.", 1), ("Three.", 2), ("Four.", 2)] {
+        assert_eq!(count(slide, word), times, "{word}: {slide}");
+    }
+
+    // A grid that comes in whole stays one group.
+    let whole = "  #uncover(\"2-\")[\n    #grid[\n      | a | b |\n    ]\n  ]";
+    let (slides, _, grids) = build(&world("grid { pptx-grid: shapes; }", whole));
+    assert_eq!(slides.len(), 1);
+    assert_eq!(grids, [(None, false)]);
+    assert_eq!(groups(&slides[0]), ["grid"], "{}", slides[0]);
+}
+
+#[test]
+fn backdrops_stand_between_the_cells_and_their_text() {
+    let text = "  #grid[\n    #cell[#keypoint[Charge is conserved.]]\n    #cell[Beside.]\n  ]";
+    let world = keypoints("", text);
+    let (slides, _, grids) = build(&world);
+    let slide = &slides[0];
+    assert_eq!(grids, [(Some("keypoint".to_owned()), false)]);
+    assert_eq!(
+        groups(slide),
+        ["grid", "keypoint backdrop", "grid"],
+        "{slide}"
+    );
+    let backdrop = slide.find("keypoint backdrop").unwrap();
+    assert!(slide.find("E8EEF7").unwrap() < backdrop, "{slide}");
+    assert!(slide.find("Charge is").unwrap() > backdrop, "{slide}");
+}
+
+#[test]
+fn a_grid_taller_than_its_slide_is_warned_of() {
+    let rows = "    | a | b |\n".repeat(30);
+    let grid = format!("#grid[\n{rows}  ]");
+    // Once, also where it comes in on a later step.
+    for text in [
+        format!("  {grid}"),
+        format!("  #uncover(\"2-3\")[{grid}]\n\n  #only(\"4\")[End.]"),
+    ] {
+        let (_, messages, _) = build(&world("grid { pptx-grid: shapes; }", &text));
+        let warned = messages
+            .iter()
+            .filter(|m| m.contains("taller than its slide"));
+        assert_eq!(warned.count(), 1, "{messages:?}");
+    }
+}
+
+/// A world with an element that has a backdrop.
+fn keypoints(styles: &str, text: &str) -> World {
+    let element = "keypoint { padding: 6pt; }\n\
+                   render keypoint { body: slot(body); \
+                   backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%))); }\n";
+    let mut world = world(&format!("{element}{styles}"), text);
+    let slide = format!(
+        "#element keypoint() {{\n  kind: block\n  body: blocks\n}}\n\n\
+         #slide[\n  == Grids\n\n{text}\n]\n"
+    );
+    world.set_source("main.fol", &slide).unwrap();
+    world
+}
+
+#[test]
+fn what_comes_in_on_a_step_keeps_its_place_back_to_front() {
+    let text = "  #grid(header-rows: 1)[\n    #cell[Head.]\n    #cell(steps: \"2-\")[Late.]\n    \
+                #cell[\n      Intro.\n\n      #uncover(\"2-\")[#keypoint[Charge.]]\n    ]\n    \
+                #cell[Beside.]\n  ]";
+    let styles = "grid { column-tracks: 1fr 1fr; header-rule: 2pt solid #c0392b; }";
+    let (slides, ..) = build(&keypoints(styles, text));
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    // The backdrop below the text it comes in with, and the late header
+    // cell below the header's rule.
+    let backdrop = slide.find("keypoint backdrop").expect(slide);
+    assert!(slide.rfind("Charge.").unwrap() > backdrop, "{slide}");
+    assert!(slide.find("Intro.").unwrap() > backdrop, "{slide}");
+    assert!(slide.find("Late.") < slide.find("C0392B"), "{slide}");
+}
+
+#[test]
+fn text_beside_what_a_step_hides_stays() {
+    // On a slide a step of which changes a drawing, which is placed from
+    // its step pages.
+    let text = "  #draw(unit: 1cm, alt: \"A box\")[\n    #shape(rect((0, 0), (2, 1)))\n    \
+                #only(\"2-\")[#shape(rect((1, 0), (2, 1)))]\n  ]\n\n  \
+                #grid[\n    #cell[\n      #only(\"2-\")[First.\n\n      Second.]\n\n      \
+                Always.\n    ]\n  ]";
+    let (slides, ..) = build(&world("grid { pptx-grid: shapes; }", text));
+    assert!(slides[0].contains("Always."), "{}", slides[0]);
+}
+
+#[test]
+fn a_list_in_a_cell_is_indented_once() {
+    let text = "  #grid[\n    #cell[\n      - One.\n\n        More.\n      - Two.\n    ]\n  ]";
+    let (slides, ..) = build(&world("grid { pptx-grid: shapes; }", text));
+    // The cell's own padding alone, 0.5em.
+    assert!(slides[0].contains("lIns=\"127000\""), "{}", slides[0]);
+}
+
+#[test]
+fn a_slides_picture_in_a_cell_stands_above_its_box() {
+    let text = "  #grid[\n    #cell[Text.]\n    #cell[#figure[#image(\"a.svg\", alt: \"A box\")][A box.]]\n  ]";
+    let mut world = world("figure { slide-role: picture; }", text);
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><rect width="60" height="30" fill="#c0392b"/></svg>"##;
+    world.set_file("a.svg", svg.as_bytes().to_vec()).unwrap();
+    let (slides, ..) = build(&world);
+    let slide = &slides[0];
+    assert!(
+        slide.find("<p:pic>").unwrap() > slide.find("</p:grpSp>").unwrap(),
+        "{slide}"
+    );
+}
+
+#[test]
+fn an_inline_box_in_a_cell_stands_below_its_text() {
+    let mut world = world(
+        "pill { background: #fff4d6; border: 1pt solid #d9822b; padding: 0pt 4pt; }",
+        "",
+    );
+    let text = "#element pill() {\n  kind: inline\n  body: inline\n}\n\n\
+                #slide[\n  == Grids\n\n  #grid[\n    #cell[Do it #pill[now], please.]\n    \
+                #cell[Beside.]\n  ]\n]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (slides, _, grids) = build(&world);
+    let slide = &slides[0];
+    assert_eq!(grids, [(Some("pill".to_owned()), false)]);
+    let pill = slide.find("Folio: pill").expect(slide);
+    assert!(slide.find("E8EEF7").unwrap() < pill, "{slide}");
+    assert!(slide.find("please").unwrap() > pill, "{slide}");
+    // Its lines as far apart as layout sets them, to meet the shape.
+    assert!(slide.contains("<a:spcPts"), "{slide}");
+}
+
+#[test]
+fn a_hanging_marker_in_a_cell_is_indented_once() {
+    let mut world = world(
+        "grid { pptx-grid: shapes; }\n\
+         step { numbering: \"1.\"; marker-position: hanging 20pt; }",
+        "",
+    );
+    let text = "#element step() {\n  kind: block\n  body: blocks\n  counter: auto\n}\n\n\
+                #slide[\n  == Grids\n\n  #grid[\n    #cell[#step[Weigh it.]]\n  ]\n]\n";
+    world.set_source("main.fol", text).unwrap();
+    let (slides, ..) = build(&world);
+    let slide = &slides[0];
+    // The gutter on the paragraph, the cell's padding alone on its box.
+    assert!(
+        slide.contains("marL=\"254000\" indent=\"-254000\""),
+        "{slide}"
+    );
+    assert!(slide.contains("lIns=\"127000\""), "{slide}");
+}

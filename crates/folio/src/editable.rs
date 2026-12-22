@@ -11,7 +11,8 @@
 //!   element or a function, whose fields are edited on the page, or it is
 //!   written in a function's body and shown where the function is called,
 //!   so that its definition opens in the source pane;
-//! - *generated*: made by a loop, shown from an imported file, or the value
+//! - *generated*: made by a loop or a list with a body
+//!   (`#list-of(question)[..]`), shown from an imported file, or the value
 //!   of an expression, such as a variable or a field read from a data
 //!   file. It is read-only on the page, and *Edit source* jumps to the
 //!   loop (or the row of the data file the iteration showed), the
@@ -324,6 +325,7 @@ impl<'a> Classifier<'a> {
         // The loops around the node, innermost first, and whether a
         // function's body holds them.
         let mut loops = Vec::new();
+        let mut list = None;
         let mut function = None;
         let mut in_function = false;
         let mut top_binding = None;
@@ -344,6 +346,15 @@ impl<'a> Classifier<'a> {
                     }
                 }
                 SyntaxKind::LetBinding => top_binding = Some(here.range()),
+                // The body of a list is set for each element it lists
+                // (SPEC §4.5); the list's own call is no content of it.
+                SyntaxKind::FuncCall
+                    if list.is_none()
+                        && here.range() != found.range()
+                        && folio_edit::repeats(&here) =>
+                {
+                    list = Some(here.range());
+                }
                 _ => {}
             }
             at = here.parent().cloned();
@@ -362,6 +373,9 @@ impl<'a> Classifier<'a> {
                 .flatten();
             let jump = row.unwrap_or_else(|| place(innermost.range()));
             return Some(made_class(Class::Generated, jump));
+        }
+        if let Some(list) = list {
+            return Some(made_class(Class::Generated, place(list)));
         }
         if let Some((binding, bound)) = function {
             let definition = place(binding.range());

@@ -101,5 +101,8 @@ test("a save writes the text that is shown", { skip }, async () => {
   // keys do not reach.
   await window.getByRole("button", { name: "Save" }).click();
   await until("the save ends", (s) => s.modified.length === 0, 10_000);
-  assert.equal(await readFile(join(root, "main.fol"), "utf8"), shown);
+  // The core has the save; the main process writes the file just after.
+  const onDisk = () => readFile(join(root, "main.fol"), "utf8");
+  for (const end = Date.now() + 10_000; await onDisk() !== shown && Date.now() < end;) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await onDisk(), shown);
 });

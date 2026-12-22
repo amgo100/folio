@@ -468,3 +468,147 @@ fn a_grid_in_a_sized_block_in_a_block_widened_to_the_left_moves_with_it() {
     assert!(wide_x < body_x, "{wide_x:?} {body_x:?}");
     assert!(close(wide_in, body_in), "{wide_in:?} {body_in:?}");
 }
+
+/// The text of a part of a zip package.
+fn zip_part(bytes: &[u8], name: &str) -> String {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name(name).unwrap();
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+
+/// Word's document part of a build.
+fn document(style: &str, text: &str) -> String {
+    let w = world(style, text);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    zip_part(&docx.output.expect("a DOCX file"), "word/document.xml")
+}
+
+/// In Word, a fitted block's paragraphs are indented to the box layout
+/// gives it, so its lines, frame and shading stand where Folio's do
+/// (D-1632-1): from the end for a block at the start, from both sides for
+/// a centred one.
+#[test]
+fn word_indents_a_fitted_block_to_its_box() {
+    let style = "chip { width: 50mm; background: #e0e0e0; }\n";
+    // A 118mm body: 68mm (3855 twentieths of a point) beside a 50mm chip.
+    let start = document(style, "#chip[Kinetic energy]\n");
+    assert!(start.contains(r#"w:right="3855""#), "{start}");
+    let centred = document(
+        &format!("{style}chip {{ align: center; }}\n"),
+        "#chip[Kinetic energy]\n",
+    );
+    assert!(centred.contains(r#"w:left="1928""#), "{centred}");
+    assert!(centred.contains(r#"w:right="1928""#), "{centred}");
+    // A block that spans its column is not indented.
+    let plain = document("chip { background: #e0e0e0; }\n", "#chip[Kinetic energy]\n");
+    assert!(!plain.contains("w:ind "), "{plain}");
+}
+
+/// A framed element's fitted header is a cell as wide as its tab beside an
+/// empty one, and a fitted box in a template's row cell is indented from
+/// the cell's sides (D-1632-1).
+#[test]
+fn word_cuts_a_fitted_tab_and_indents_a_box_in_a_cell() {
+    let tab = document(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card > header { width: 40mm; background: #1f5fa8; padding: 0pt; }\n\
+         card > paragraph { background: #e8eef7; }\n",
+        "#card[Momentum is conserved.]\n",
+    );
+    // 40mm is 2268 twentieths of a point: the tab's cell, with its fill.
+    assert!(tab.contains(r#"<w:gridCol w:w="2268"/>"#), "{tab}");
+    assert!(
+        tab.contains(r#"<w:tcW w:w="2268" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1F5FA8"/>"#),
+        "{tab}"
+    );
+    let cell = document(
+        "render card { header: row(box(strong(field(label))), field(label)); body: slot(); }\n\
+         card box { width: 40mm; }\n",
+        "#card[Momentum is conserved.]\n",
+    );
+    // The box stands at the start of its cell, the rest of the cell after it.
+    let at = cell.find("Key idea").expect("the box's text");
+    let before = &cell[..at];
+    let ind = &before[before.rfind("<w:ind ").expect("an indent")..];
+    assert!(ind.starts_with(r#"<w:ind w:left="0" w:right=""#), "{ind}");
+}
+
+/// Word's indents of a fitted block are measured where Word measures them
+/// (D-1632-1): a chip in a list item from the body, its item's indent
+/// counted once; none in a column set, whose columns Word measures from,
+/// nor for a block written as a table, which Word sets as wide as its
+/// column.
+#[test]
+fn word_indents_fitted_blocks_only_where_it_measures_them() {
+    let style = "chip { width: 50mm; background: #e0e0e0; }\n";
+    let listed = document(style, "- Energy\n\n  #chip[Kinetic energy]\n");
+    let at = listed.find("Kinetic energy").expect("the chip");
+    let before = &listed[..at];
+    let ind = &before[before.rfind("<w:ind ").expect("an indent")..];
+    // The item's text starts at 360 twentieths; the chip there, once.
+    let left: i32 = ind
+        .split(r#"w:left=""#)
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .and_then(|v| v.parse().ok())
+        .expect("a start indent");
+    assert!(left < 720, "{ind}");
+    let mut world = World::new(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n",
+    )
+    .unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{PAGE}{style}doc {{ columns: 2; }}\n"),
+        )
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("{DECLS}#chip[Kinetic energy]\n"))
+        .unwrap();
+    let docx = folio::compile(&world, Target::Docx, None).unwrap();
+    let columns = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
+    assert!(columns.contains("<w:cols "), "{columns}");
+    assert!(!columns.contains("<w:ind "), "{columns}");
+    let framed = document(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card { width: 60mm; align: center; }\n",
+        "#card[Momentum is conserved.]\n",
+    );
+    assert!(!framed.contains("<w:ind "), "{framed}");
+}
+
+/// A footnote anchored in a fitted block keeps its own indents in Word,
+/// and a list inside a fitted block indents its items from the box's side
+/// (D-1632-1).
+#[test]
+fn word_leaves_notes_and_keeps_lists_in_a_fitted_block() {
+    let style = "card { width: 50mm; background: #e0e0e0; }\n";
+    let noted = folio::compile(
+        &world(style, "#card[Energy#footnote[See page 3.] is conserved.]\n"),
+        Target::Docx,
+        None,
+    )
+    .unwrap();
+    let notes = zip_part(&noted.output.expect("a DOCX file"), "word/footnotes.xml");
+    assert!(!notes.contains("<w:ind "), "{notes}");
+    let listed = document(
+        &format!("{style}card {{ align: end; }}\n"),
+        "#card[\n  - Kinetic\n  - Potential\n]\n",
+    );
+    let at = listed.find("Kinetic").expect("the item");
+    let before = &listed[..at];
+    let ind = &before[before.rfind("<w:ind ").expect("an indent")..];
+    // 68mm beside the box, then the item's own indent.
+    let left: i32 = ind
+        .split(r#"w:left=""#)
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .and_then(|v| v.parse().ok())
+        .expect("a start indent");
+    assert!(left > 3855, "{ind}");
+}

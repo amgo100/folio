@@ -316,4 +316,7 @@ function received(data) {
 hintEl.hidden = false;
 setTimeout(() => (hintEl.hidden = true), 6000);
 idle();
-connect();
+// Once `effects.js`, `runtime.js` and `animate.js`, loaded after this one,
+// have run: a connection open before them would never ask for the tables of
+// the animations.
+document.addEventListener("DOMContentLoaded", connect);
