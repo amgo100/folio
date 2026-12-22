@@ -1080,3 +1080,65 @@ fn a_breakable_space_in_an_answer_keeps_its_height() {
         assert_same_rules(&paper, &key);
     }
 }
+
+#[test]
+fn an_answer_over_graph_paper_stands_on_its_lines() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"space\")[{}\n\nSecond.]\n\nAfter.\n",
+        prose(30)
+    );
+    // The grid is counted from the top of the border box, whatever the
+    // border and padding take.
+    for (levels, step) in [
+        ("5mm 0.3pt #c4c4c4", 5.0),
+        ("2mm 0.3pt #c4c4c4, 10mm 0.6pt #808080", 2.0),
+    ] {
+        for inset in [
+            "",
+            "border: 0.5pt solid #000000;",
+            "border: 1pt solid #000000; padding: 4pt;",
+        ] {
+            let of = |display: &str| {
+                let style = format!(
+                    "figure.space {{ background-grid: {levels}; space-height: 60mm; {inset} \
+                     display: {display}; }}\n"
+                );
+                pages(&world(&style, &text))
+            };
+            let (paper, key) = (of("space"), of("overlay"));
+            assert_same_end(&paper, &key);
+            let mut lines = page_baselines(&key.pages[0]);
+            lines.pop();
+            let answer = &lines[1..];
+            assert!(answer.len() > 2, "{lines:?}");
+            let step = Abs::mm(step);
+            for pair in answer.windows(2) {
+                let squares = (pair[1] - pair[0]).to_pt() / step.to_pt();
+                assert!(
+                    squares > 0.5 && (squares - squares.round()).abs() < 0.01,
+                    "{lines:?}"
+                );
+            }
+            // The box starts where the paper has its own.
+            let top = box_top(&key.pages[0]);
+            assert!(close(top, box_top(&paper.pages[0])));
+            let above = (answer[0] - top).to_pt().rem_euclid(step.to_pt());
+            // The first line is in the first square that holds it.
+            let within = if inset.contains("padding") {
+                27.0
+            } else {
+                17.0
+            };
+            assert!((answer[0] - top).to_pt() < within, "{lines:?}");
+            // A line of text ends just above a line of the grid.
+            let descent = step.to_pt() - above;
+            assert!((2.0..5.5).contains(&descent), "{descent} {lines:?}");
+        }
+    }
+}
+
+/// The top of the highest shape on a page.
+fn box_top(page: &Page) -> Abs {
+    let tops = page_shapes(page).into_iter().map(|(p, _)| p.y.to_pt());
+    Abs::pt(tops.fold(f64::INFINITY, f64::min))
+}

@@ -54,7 +54,7 @@ Rules inside `@variant markscheme { … }` apply only to that variant.
 | `none` | Nothing, and no space |
 | `hidden` | Empty space as tall as the content would be |
 | `space` | Ruled lines (`rule-lines: n`) or an empty box as tall as the content |
-| `overlay` | The space of `space`, with the content over it, on its ruled lines |
+| `overlay` | The space of `space`, with the content over it, on its ruled lines or its `background-grid` |
 | `placeholder("text")` | The text in place of the content |
 | `block`, `inline` | The content |
 

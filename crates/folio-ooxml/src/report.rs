@@ -1,15 +1,16 @@
 //! The export report (SPEC §2.5, §5.5, §11.2): what a DOCX or PPTX file
 //! could not say as Office says it.
 //!
-//! A writer collects six kinds of item: properties with no Office
+//! A writer collects eight kinds of item: properties with no Office
 //! equivalent, which the file leaves out; direct formatting it had to use;
 //! drawings asked for as shapes and written as pictures, with why; block
-//! decorations a Word file draws as Folio's pages set them; the
+//! decorations a Word file draws as Folio's pages set them; grids a
+//! PowerPoint file holds as shapes, not tables; the
 //! fonts the file's recipients need; and, for DOCX, where each of the
 //! document's styles landed (the mapping report of SPEC §11.2): defined
 //! by Folio, or reused from the document's Word template. Items are kept
 //! once each, in the order first reported, so the report is the same on
-//! every run. A seventh kind, how PowerPoint plays a slide's steps and
+//! every run. A ninth kind, how PowerPoint plays a slide's steps and
 //! animations ([`Coverage`], SPEC §11.3), the `folio` crate adds to a
 //! PPTX build's report from the deck it gives the writer.
 
@@ -133,6 +134,20 @@ pub enum ReportItem {
         /// How many blocks of it.
         count: u32,
         /// Where the first was met with a known source.
+        first: Option<ProvenanceId>,
+    },
+    /// A grid a PowerPoint file holds as shapes, a text box for each cell
+    /// where Folio's layout sets it, not as a table (SPEC §11.3, #1639).
+    /// One per grid.
+    Grid {
+        /// The element in a cell that a PowerPoint table cannot hold;
+        /// `None` where `pptx-grid: shapes` asks for shapes.
+        holds: Option<String>,
+        /// Whether its cells are shapes of their own, not one group,
+        /// because a step changes what the grid holds and PowerPoint plays
+        /// no effect on a part of a group.
+        ungrouped: bool,
+        /// Where it comes from.
         first: Option<ProvenanceId>,
     },
     /// An inline element's box a PowerPoint file draws as a shape where
@@ -503,6 +518,22 @@ impl ExportReport {
         }
     }
 
+    /// Reports a grid written as shapes ([`ReportItem::Grid`]).
+    pub fn grid(&mut self, holds: Option<&str>, ungrouped: bool, at: ProvenanceId) {
+        let key = (8, at.0.to_string(), String::new(), 0);
+        if self.index.contains_key(&key) {
+            return;
+        }
+        self.push(
+            key,
+            ReportItem::Grid {
+                holds: holds.map(str::to_owned),
+                ungrouped,
+                first: Some(at),
+            },
+        );
+    }
+
     /// Reports a font the file uses. A font reported as embedded once stays
     /// embedded.
     pub fn font(&mut self, family: &str, embedded: bool) {
@@ -639,6 +670,23 @@ mod tests {
                     first: Some(ProvenanceId(4)),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn keeps_each_grid_written_as_shapes_once() {
+        let mut r = ExportReport::new();
+        r.grid(Some("image"), false, ProvenanceId(3));
+        r.grid(Some("image"), false, ProvenanceId(3));
+        r.grid(None, true, ProvenanceId(5));
+        let item = |holds: Option<&str>, ungrouped, at| ReportItem::Grid {
+            holds: holds.map(str::to_owned),
+            ungrouped,
+            first: Some(ProvenanceId(at)),
+        };
+        assert_eq!(
+            r.items(),
+            [item(Some("image"), false, 3), item(None, true, 5)]
         );
     }
 

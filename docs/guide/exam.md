@@ -21,9 +21,10 @@ in place of the lines.
 The component comes with Folio; a project that uses it declares it in
 `folio.toml`, as `folio new exam` does. The examples on this
 page are in [`examples/exam`](examples/exam/):
-[`paper`](examples/exam/paper/) (a paper and its mark scheme) and
+[`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
-table). The full rules are in
+table) and [`grid`](examples/exam/grid/) (a class test with a marks grid).
+The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
 ## A project for an exam
@@ -130,6 +131,37 @@ Answer *all* questions. The total mark for this paper is #exam.total-marks().
 
 In the `paper` example this prints *8*, in the exam and the mark scheme
 alike.
+
+## A marks grid
+
+`#list-of(question)[...]` sets its body once for each question the variant
+shows. In a grid it makes a row for each, such as a table on the cover with
+a column for the marks awarded:
+
+```fol
+#grid(column-tracks: (14mm, 1fr, 1fr))[
+  | Q | Marks | Awarded |
+  |---|---|---|
+  #list-of(question)[
+    | #counter() | #field("total") | |
+  ]
+  | Total | #exam.total-marks() | |
+]
+```
+
+Inside the brackets, `#counter()` is the question's number, `#term()` its
+word (*Question*) and `#field("total")` one of its fields: `total` is its
+total, and `marks` only what its own `marks:` gives. Write the row on a line
+of its own, as every pipe row is. A question that a variant hides has no
+row there, though `#exam.total-marks()` still counts it.
+
+It works for any element and outside a grid too:
+
+```fol
+#list-of(figure)[
+  - #term() #counter(), #field("caption")
+]
+```
 
 ## Answers
 

@@ -76,6 +76,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `border-bottom` | As `border-top` | `auto` | no | yes |
 | `border-left` | As `border-top` | `auto` | no | yes |
 | `background` | `none`, or a colour | `none` | no | yes |
+| `background-grid` | `none`, or a grid behind the block, across its whole box: a list of levels as [`grid-levels`](#graphics) takes, such as `5mm` or `2mm 0.3pt #c4c4c4, 10mm 0.6pt #808080`. Answer space (`display: space`) shows it | `none` | no | yes in PDF and the preview; in Word and PowerPoint not yet behind answer space |
 | `border-radius` | One radius for every corner, or a list of one to four, as in CSS (from the top-left corner, clockwise): `6pt`, `6pt 0pt`; each a length or a ratio of the box's shorter side (`50%` makes a pill), none negative. The background and borders follow the rounded corners; a block broken across pages rounds only the corners each page's part has, a table's corner cells take its corners, and an inline box (a pill) rounds the ends its line holds. On an image it clips the image to its box's rounded corners | `0pt` | no | yes in PDF and the preview; Word and PowerPoint draw square corners for now, except PowerPoint's shapes of inline boxes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
@@ -84,8 +85,8 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `running-mark` | `auto`, `true`, `false`: the element sets a running mark, its first paragraph's text, for headers and footers; `auto` for headings and sections | `auto` | no | yes |
 | `trailer` | A render template's items set at the end of the block's first paragraphs, after an em; `align-end(..)` flush right, on a line of its own where it does not fit: `align-end("[" field(marks) "]")` | `none` | no | yes |
 | `width` | `auto`, `fit-content`, a length, a ratio such as `60%`, or a number of line widths; above 0. A block's border box: `fit-content` as wide as its widest line, a length that wide, a ratio or number that part of its parent's content; never wider than its parent's content, and placed by its `align` (`.tab { width: fit-content; }`). In a column set, and in a block that `extend` widens, every block spans its parent. An image keeps its natural size with `fit-content`. A drawing's length is the width its geometry spans; its ratio or number is that part of its line's width for its whole box, labels and lines included, its geometry scaled to fit and its height keeping its shape. A handout's slide (`slide`) is a picture of the slide as wide as its lines with `auto` | `auto` | no | blocks, images, drawings and a handout's slides; a warning on other inline elements and a deck's slides, at a rule that names the element or else at the element |
-| `aspect-ratio` | `auto`, or a number above 0 (`1`, `4 / 3`): an image's box's width over its height; `auto` takes the image's own shape | `auto` | no | images only, in PDF and the preview; Word and PowerPoint keep the image's own shape for now |
-| `object-fit` | `fill`, `contain` or `cover`: how an image fills a box of another shape: stretched to it, whole inside it, or covering it and cropped by it | `fill` | no | images only; in PDF and the preview; Word and PowerPoint show the whole image at its own shape for now |
+| `aspect-ratio` | `auto`, or a number above 0 (`1`, `4 / 3`): an image's box's width over its height; `auto` takes the image's own shape | `auto` | no | images only |
+| `object-fit` | `fill`, `contain` or `cover`: how an image fills a box of another shape: stretched to it, whole inside it, or covering it and cropped by it | `fill` | no | images only; in Word and PowerPoint a cropped picture keeps its whole image, and `contain` gives the picture the fitted image's size |
 | `object-position` | `auto`, or a place across the box and one down it (`left top`, `centre 25%`), each a ratio of the room the image leaves (`0%` the start, `100%` the end), a length from the start, or `left`, `centre`, `right`, `top`, `bottom`; one value places the image across, or down for `top` and `bottom`; `auto` centres it | `auto` | no | images only |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, or under it with `display: overlay`, not negative | `none` | no | yes |
@@ -99,7 +100,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `grid-snap` | `auto`, `none`, `lines`, `block`, `rows` or a fraction: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block. `rows` on a table makes each row whole grid lines tall. A fraction above 0 and at most 1 (`1/2`, `0.5` or `50%`) puts every baseline on a finer grid of that fraction of the step, as a large heading of several lines may want; the line after it is on the page's grid again. Not inherited, so the paragraphs of a block that snaps as a whole snap their own lines | `auto` | no | yes |
 | `grid-snap-align` | `below`, `above` or `centre`: where the space a block that snaps as a whole leaves goes, after it, before it or half each | `below` | no | yes |
 
-`rule-*` and `space-*` belong to answer space: see the [exam guide](exam.md). With `display: overlay`, content stands on the ruled lines of its space, and `grid-snap` and `grid-snap-align` on the blocks inside it say how.
+`rule-*` and `space-*` belong to answer space: see the [exam guide](exam.md). With `display: overlay`, content stands on the ruled lines of its space, or on the finest lines of its `background-grid`, and `grid-snap` and `grid-snap-align` on the blocks inside it say how.
 
 ## Numbering
 
@@ -120,7 +121,8 @@ Applies to any element.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `display` | `auto`, `none`, `block`, `inline`, `hidden`, `space`, `overlay`, or `placeholder("…")` | `auto` | no | yes |
+| `display` | `auto`, `none`, `block`, `inline`, `run-in`, `hidden`, `space`, `overlay`, or `placeholder("…")`. `run-in` sets a heading, or another block of one paragraph's text, at the start of the paragraph after it | `auto` | no | yes |
+| `run-in-separator` | A string: what stands between a `display: run-in` element and the paragraph it starts, in the element's own look: `". "` | an em space | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
 
 `display` is how variants hide content: see the [variants guide](variants.md).
@@ -191,7 +193,7 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 
 ## Graphics
 
-Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `arrow`, `label`, `axis`, `group`); set on any element, they inherit into the drawings inside it.
+Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `arrow`, `label`, `axis`, `grid-paper`, `group`); set on any element, they inherit into the drawings inside it.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -212,7 +214,9 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `label-position` | `auto`, `start`, `middle`, `end`, or a ratio of the line's length: where along it a label stands. `auto` is the end of a line and a shape's middle | `auto` | yes | yes |
 | `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
 | `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
+| `label-avoid` | `auto` for labels and legends to keep clear of a primitive's lines, `none` to let them stand on them, as the default stylesheets do for graph paper and a plot's gridlines | `auto` | yes | yes |
 | `tick-length` | A length: how far an axis's tick reaches on each side of it, set on its parts `axis > tick` and `axis > minor-tick` (minor ticks 1pt, and hidden, by default) | `2pt` | yes | yes |
+| `grid-levels` | The levels of graph paper (`#grid-paper`, and the paper under a plot), finest first: each a distance between lines and, optionally, their width, colour and dash style, such as `2mm 0.3pt #c4c4c4, 10mm 0.6pt #808080`; or `none` | `5mm` | yes | yes |
 | `legend-position` | `auto` (the corner whose block meets the least of the drawing's lines), `top-left`, `top-right`, `bottom-left`, `bottom-right`: the corner of the drawing a legend (`group(legend: true)`) stands in, inside the box its axes enclose where it has axes, set on the legend's group | `auto` | yes | yes |
 | `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | no | yes |
 | `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | no | yes |
@@ -264,6 +268,7 @@ Applies to any element, for Office files.
 | `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (editable Office shapes; a drawing they cannot express is its picture, listed in the export report) | `image` | no | yes |
 | `docx-template` | On `doc`: `none`, or the path of a Word template (`.dotx`), relative to the stylesheet and inside the project. A DOCX build is written on it: the template's styles of the document's style names are reused, and its theme, page setup and headers apply where the stylesheets set none ([SPEC §11.2](../SPEC.md#112-docx)). A variant can name another, or `none` | `none` | no | yes |
 | `docx-note` | On a note (`footnote`, `sidenote`, `marginfigure`): `text-box` (a text box in the margin beside its anchor's line) or `footnote` (a Word footnote; a margin figure's caption and picture in the note) in DOCX ([SPEC §11.2](../SPEC.md#112-docx)). The base stylesheet gives footnotes `footnote`; a class gives some notes the other | `text-box` | no | yes |
+| `pptx-grid` | On a grid: `auto` (a PowerPoint table where every cell holds text only, else shapes), `table`, or `shapes` (a text box for each cell where the slide's layout sets it, with pictures, drawings and formulas in their places) in PPTX ([SPEC §11.3](../SPEC.md#113-pptx)) | `auto` | no | yes |
 | `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
 
 ## Math
@@ -305,6 +310,8 @@ With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
 ## Plot
 
 The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. A series or fit with a `name` (`#series(.., name: "Measured")`) has an entry in the plot's legend, which a rule on `legend` styles, hides (`legend { display: none; }`) or places (`legend { legend-position: bottom-right; }`). It adds properties of its own: one its fits read, and two for its axes, whose ticks and minor ticks `tick-length` and `axis > minor-tick` style (see [Graphics](#graphics)).
+
+`plot grid-paper { display: block; }` puts graph paper under a plot, with the levels its `grid-levels` lists. For a plot whose values fall on the paper's lines, write what a square of the coarsest level is worth along `x` and `y`: `#plot(x: (0, 50, "t", "s"), y: (0, 12, "V", "V"), square: (10, 4))`. The plot is then as large as its squares, with a tick at each.
 
 ```
 fit { stroke: 0.8pt dashed; show-equation: true; }

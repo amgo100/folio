@@ -95,6 +95,13 @@ impl OnGrid {
             if (end - y).to_pt() <= FUZZ {
                 end += grid.step;
             }
+            // Text alone needs no more room than its size, such as below a
+            // border that takes a little of the first step.
+            let text = line.ascent <= strut.ascent && line.descent <= strut.descent;
+            let near = grid.snap(y);
+            if text && near < end && near - y >= strut.size + below {
+                end = near;
+            }
             line.baseline = end - foot;
             line.ascent = line.baseline - y;
             line.descent = foot;

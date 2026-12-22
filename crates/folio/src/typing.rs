@@ -336,7 +336,9 @@ impl Typist {
             let props = folio_core::pipeline::step_styled(db, build).map(|s| s.properties.clone());
             let listed = folio_core::model::uses(db, world.project(), self.variant.clone(), None)
                 .as_ref()
-                .is_none_or(|uses| uses.builtin("outline") || uses.builtin("list-of"));
+                .is_none_or(|uses| {
+                    uses.builtin("outline") || uses.builtin("list-of") || uses.builtin("list-value")
+                });
             (props, listed)
         })?;
         let Some(props) = props else {

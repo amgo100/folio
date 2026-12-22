@@ -35,7 +35,7 @@ impl Transaction<'_> {
         check_range(self.text(), &(at..at))?;
         let root = LinkedNode::new(self.source().root());
         let Row { row, grid } = row_at(&root, at)?;
-        if repeated(&row, &grid) {
+        if repeated(&row) {
             return Err(EditError::NotInTable(at));
         }
         let text = self.text();
@@ -63,7 +63,7 @@ impl Transaction<'_> {
         check_range(self.text(), &(at..at))?;
         let root = LinkedNode::new(self.source().root());
         let Row { row, grid } = row_at(&root, at)?;
-        if repeated(&row, &grid) || is_separator(&row, self.text()) {
+        if repeated(&row) || is_separator(&row, self.text()) {
             return Err(EditError::NotInTable(at));
         }
         let text = self.text();
@@ -440,30 +440,10 @@ pub(crate) fn is_separator(row: &LinkedNode<'_>, text: &str) -> bool {
         })
 }
 
-/// Whether a row is written in a loop, a function or a binding inside its
-/// grid, which may write it more than once.
-pub(crate) fn repeated(row: &LinkedNode<'_>, grid: &LinkedNode<'_>) -> bool {
-    ancestors(row.clone())
-        .skip(1)
-        .take_while(|n| n.range() != grid.range())
-        .any(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::ForLoop
-                    | SyntaxKind::WhileLoop
-                    | SyntaxKind::Closure
-                    | SyntaxKind::LetBinding
-            )
-        })
-        || ancestors(grid.clone()).any(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::ForLoop
-                    | SyntaxKind::WhileLoop
-                    | SyntaxKind::Closure
-                    | SyntaxKind::LetBinding
-            )
-        })
+/// Whether a row is written in code that may write it, or its grid, more
+/// than once.
+pub(crate) fn repeated(row: &LinkedNode<'_>) -> bool {
+    ancestors(row.clone()).any(|n| crate::repeats(&n))
 }
 
 /// The start of the line that holds byte `at`.
