@@ -105,16 +105,22 @@ not run the other rows of the table above: the full tests, the benchmarks,
 fuzzing, `tests/pdf/corpus.py` and `tests/office/check.py`. Run those
 locally when the table says so.
 
-Two more workflows run Folio Studio on Windows and macOS, on every push to
-`main` that concerns them and on the pull requests that change what they
-check, so that other pull requests do not wait for them:
+Two more workflows run Folio Studio on Windows and macOS. On Windows they
+run on every push to `main` that concerns them and on the pull requests
+that change what they check, so that other pull requests do not wait for
+them:
 
 | Workflow | On pull requests that change | What it does |
 | --- | --- | --- |
 | `studio.yml` | `studio/`, `packages/` | the TypeScript packages' checks, then `cargo test -p folio-node --all-features --test it studio`: Studio's smoke test and its end-to-end tests (`studio/e2e`) in Electron |
-| `studio-installers.yml` | Studio's packaging, `scripts/addon/` | the unsigned Windows installer and macOS disk images built, installed on the runner and opened on the acceptance exam (`studio/scripts/check-package.mjs`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
+| `studio-installers.yml` | Studio's packaging, `scripts/addon/` | the unsigned installer built, installed on the runner and opened on the acceptance exam (`studio/scripts/check-package.mjs`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
 
 A pull request on which they run merges when they passed too.
+
+On macOS both run once a day on `main`, and by hand (*Run workflow* on the
+Actions page). GitHub has few macOS runners and cancels a job that finds
+none in a quarter of an hour, so a macOS run never holds back a merge: one
+that was cancelled says nothing, and one that failed is filed as a bug.
 
 ### Per-PR and full tests
 

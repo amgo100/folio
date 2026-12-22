@@ -1,7 +1,8 @@
 # Folio Studio's tests in Electron on Windows and macOS (#159); Linux's run
-# in ci.yml. For every push to main, and for pull requests that change
-# Studio or the TypeScript packages, so that others do not wait for them
-# (tests/README.md, "Hosted CI").
+# in ci.yml. Windows: for every push to main, and for pull requests that
+# change Studio or the TypeScript packages, so that others do not wait for
+# them. macOS, whose runners are few and often not to be had: once a day on
+# main and by hand, never for a pull request (tests/README.md, "Hosted CI").
 name: Studio
 
 on:
@@ -15,15 +16,17 @@ on:
       - ".github/workflows/studio.yml"
   push:
     branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 # On main a run that started ends, and of those waiting only the newest is
-# kept: macOS runners are few.
+# kept. The macOS runs wait by themselves, so that Windows never waits too.
 concurrency:
-  group: studio-${{ github.event.pull_request.number || github.ref }}
+  group: studio-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && 'macos' || 'windows' }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -41,11 +44,11 @@ jobs:
   e2e:
     name: Studio on ${{ matrix.system }}
     strategy:
-      fail-fast: false
       matrix:
-        include:
-          - { system: Windows, runner: windows-2025 }
-          - { system: macOS, runner: macos-26 }
+        include: >-
+          ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name)
+          && '[{"system": "macOS", "runner": "macos-26"}]'
+          || '[{"system": "Windows", "runner": "windows-2025"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:

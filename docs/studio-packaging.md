@@ -93,9 +93,9 @@ on and add notarisation (`mac.notarize`).
 ### Checked in CI
 
 `.github/workflows/studio-installers.yml` builds the Windows installer and
-the macOS disk images on GitHub's runners when Studio, its packages or the
-packaging changes on `main`, and on pull requests that change the
-packaging. It installs each (on macOS the Apple silicon one) and runs
+the macOS disk images on GitHub's runners: Windows when Studio, its
+packages or the packaging changes on `main`, and on pull requests that
+change the packaging; macOS once a day on `main` and by hand. It installs each (on macOS the Apple silicon one) and runs
 `node studio/scripts/check-package.mjs <executable>`, which opens the
 acceptance exam in the installed app and waits for its pages. The
 installers, whose addon is built with little optimisation to save the

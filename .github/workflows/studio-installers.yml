@@ -1,6 +1,8 @@
 # Folio Studio's unsigned installers for Windows and macOS, built, installed
 # and opened as a check (#158; docs/studio-packaging.md). They are thrown
 # away with the runner: nothing is signed, uploaded or published (D-75-6).
+# Windows runs when what it checks changes; macOS, whose runners are few,
+# once a day on main and by hand (tests/README.md, "Hosted CI").
 name: Studio installers
 
 on:
@@ -22,13 +24,15 @@ on:
       - "package-lock.json"
       - "Cargo.lock"
       - ".github/workflows/studio-installers.yml"
+  schedule:
+    - cron: "47 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: studio-installers-${{ github.event.pull_request.number || github.ref }}
+  group: studio-installers-${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && 'macos' || 'windows' }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -46,6 +50,7 @@ defaults:
 jobs:
   windows:
     name: Windows installer
+    if: ${{ !contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) }}
     runs-on: windows-2025
     timeout-minutes: 90
     steps:
@@ -80,6 +85,7 @@ jobs:
 
   macos:
     name: macOS disk image
+    if: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -99,11 +105,8 @@ jobs:
             . -> target/addon-dist/build
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Addon and disk images
-        # electron-builder signs nothing for a pull request, lest a fork's
-        # reach a certificate. There is none here, only the ad hoc signature
-        # Apple silicon asks for, which main's builds have too.
-        env:
-          CSC_FOR_PULL_REQUEST: "true"
+        # Never for a pull request: electron-builder leaves out the ad hoc
+        # signature there, without which Apple silicon runs no app.
         run: node studio/scripts/package.mjs
       # The runner is Apple silicon; the Intel image is only built.
       - name: Install it from its disk image
