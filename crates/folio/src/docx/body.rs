@@ -586,9 +586,10 @@ impl<'a> Cx<'a> {
         let mut left = (height.to_pt() * 20.0)
             .round()
             .clamp(20.0, f64::from(u32::MAX)) as u32;
+        let page = self.page.text_height().saturating_sub(frame);
         let slice = match block.style.value(props, props.builtin("rule-spacing")) {
-            Some(Value::Length(l)) if breakable => twips(*l).max(left / 1000),
-            _ => self.page.text_height().saturating_sub(frame),
+            Some(Value::Length(l)) if breakable => twips(*l).max(left / 1000).min(page),
+            _ => page,
         }
         .clamp(20, MAX_LINE);
         loop {
@@ -604,7 +605,8 @@ impl<'a> Cx<'a> {
                         true => super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
                         false => super::grid::SnapKind::Part,
                     },
-                    line + frame,
+                    // Word draws one frame around them all.
+                    if last { line + frame } else { line },
                 ),
             );
             self.drafts.push(Draft {
