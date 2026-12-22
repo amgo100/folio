@@ -73,7 +73,7 @@
       </p:grpSpPr>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr descr="" id="6" name="Folio: frame shape.top"/>
+          <p:cNvPr descr="" id="6" name="Folio: backdrop shape.top"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
@@ -110,7 +110,7 @@
       </p:grpSp>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr descr="" id="8" name="Folio: frame shape.mode"/>
+          <p:cNvPr descr="" id="8" name="Folio: backdrop shape.mode"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
@@ -191,7 +191,7 @@
       </p:grpSp>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr descr="" id="10" name="Folio: frame label.mode"/>
+          <p:cNvPr descr="" id="10" name="Folio: backdrop label.mode"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
@@ -256,7 +256,7 @@
       </p:grpSp>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr descr="" id="12" name="Folio: frame label.side"/>
+          <p:cNvPr descr="" id="12" name="Folio: backdrop label.side"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
