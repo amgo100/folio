@@ -223,8 +223,12 @@ pub(super) struct Title {
 impl Title {
     /// The text of a placeholder that stands for the title.
     pub(super) fn of_text(text: &EcoString) -> Self {
+        let pieces = match text.trim() {
+            "" => Vec::new(),
+            text => vec![TitlePiece::Text(text.into())],
+        };
         Title {
-            pieces: vec![TitlePiece::Text(text.clone())],
+            pieces,
             no_alt: Vec::new(),
         }
     }

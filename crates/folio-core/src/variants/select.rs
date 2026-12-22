@@ -710,6 +710,12 @@ impl<'a> Select<'a> {
                 .iter()
                 .flat_map(|w| w.replaced.iter().map(|(p, _)| p.clone())),
         );
+        all.extend(
+            expansion
+                .withheld
+                .iter()
+                .flat_map(|w| w.held.iter().cloned()),
+        );
         let blocks = expansion.spaces();
         let kept = expansion.withheld.as_ref().map_or(&[][..], |w| &w.kept[..]);
         held_placements(&blocks, kept, &mut all);

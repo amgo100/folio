@@ -110,10 +110,7 @@ fn diagnostics(world: &World) -> Vec<String> {
 fn assert_nothing_leaks(world: &World, what: &str) {
     let paper = name("paper");
     assert!(!shown(&pages(world, "paper")).contains("SECRET"), "{what}");
-    for target in [Target::Pdf, Target::Docx, Target::Pptx, Target::Live] {
-        let found = folio::check_leaks(world, target, Some(&paper), None).unwrap();
-        assert!(found.is_empty(), "{what}, {target:?}: {found:?}");
-    }
+    assert_no_leak_found(world);
     for target in [Target::Docx, Target::Pptx] {
         let compiled = folio::compile(world, target, Some(&paper)).unwrap();
         let text = folio_ooxml::extract::extract_text(compiled.output.as_deref().unwrap()).unwrap();
@@ -646,5 +643,76 @@ fn a_placeholder_is_content_to_a_mapping() {
                 "{text}"
             );
         }
+    }
+}
+
+/// Content a node in a line holds is not shown after a header without a
+/// body, nor by a later node of an inline element's template.
+#[test]
+fn content_held_without_a_block_stays_held() {
+    let header = render("header: \"H \" strong(field(law));");
+    let world = world_of(
+        &header,
+        "task strong { display: hidden; }\n",
+        "#element task(law: content) { kind: block; body: blocks }\n\n\
+         #task(law: [SECRETLAW])[Shown.]\n",
+    );
+    assert_nothing_leaks(&world, "header");
+    assert!(shown(&pages(&world, "paper")).contains("Shown."));
+
+    let content = "#element w(law: content) { kind: inline; body: inline }\n\n\
+                   A #w(law: [SECRETLAW])[word] here.\n";
+    for node in ["box", "row", "stack", "grid", "strong"] {
+        let world = world_of(
+            &format!("render w {{ body: {node}(field(law)) \" mid \" field(law) slot(); }}\n"),
+            &format!("w {node} {{ display: hidden; }}\n"),
+            content,
+        );
+        assert_nothing_leaks(&world, node);
+        assert!(shown(&pages(&world, "paper")).contains("midword"));
+    }
+}
+
+/// A list shows nothing for a title that no text on the page stands for.
+#[test]
+fn a_list_leaves_out_a_title_no_text_stands_for() {
+    for rules in [
+        "figure box { display: hidden; }\n\
+         figure box box { display: placeholder(\"[gap]\"); }\n",
+        "figure box box { display: placeholder(\"\"); }\n",
+    ] {
+        let world = world_of(
+            "figure { placement: here; }\n\
+             render figure { body: slot() box(\"x\" box(field(caption))); }\n",
+            rules,
+            "#list-of(target: figure)\n\n#figure(caption: [SECRETCAPTION])[Inside]\n",
+        );
+        let text = shown(&pages(&world, "paper"));
+        assert!(text.starts_with("Inside"), "{rules}: {text}");
+    }
+}
+
+/// The words of a template are not the element's to hide: a page header
+/// may say them too.
+#[test]
+fn words_of_a_template_elsewhere_in_the_file_are_no_leak() {
+    let words = "Show every step of your working in the space provided below";
+    for mode in ["none", "hidden"] {
+        let world = world(
+            &format!(
+                "page header {{ content: \"{words}\"; }}\n{}",
+                render(&format!("body: slot(stem) box(\"{words}\");"))
+            ),
+            &format!("task box {{ display: {mode}; }}\n"),
+        );
+        assert_no_leak_found(&world);
+    }
+}
+
+#[track_caller]
+fn assert_no_leak_found(world: &World) {
+    for target in [Target::Pdf, Target::Docx, Target::Pptx, Target::Live] {
+        let found = folio::check_leaks(world, target, Some(&name("paper")), None).unwrap();
+        assert!(found.is_empty(), "{target:?}: {found:?}");
     }
 }
