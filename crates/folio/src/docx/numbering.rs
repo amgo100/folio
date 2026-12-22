@@ -203,9 +203,7 @@ impl Place {
     /// its place, and one after the label its text to the indent.
     pub(super) fn hang(&self, format: &mut ParagraphFormat) {
         let gutter = format.hanging.replace(self.into_frame()).unwrap_or(0);
-        if gutter > 0 {
-            format.label_tab = Some(format.indent_start.unwrap_or(0) - gutter);
-        }
+        format.label_tab = Some(self.into_frame() - gutter);
     }
 }
 
@@ -335,7 +333,7 @@ pub(super) fn start(
     format: &mut ParagraphFormat,
     framed: bool,
 ) -> Start {
-    let start = marked(cx, paragraph, format);
+    let start = marked(cx, paragraph, format, framed);
     if format.numbering.is_none() {
         count_unseen(cx, paragraph, format);
     }
@@ -429,7 +427,12 @@ fn hide_levels(state: &mut State) {
 }
 
 /// The start of a paragraph by the markers it starts with.
-fn marked(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, format: &mut ParagraphFormat) -> Start {
+fn marked(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    format: &mut ParagraphFormat,
+    framed: bool,
+) -> Start {
     let waiting = std::mem::take(&mut cx.numbers.waiting);
     // Footnotes go to their own part (#110), and furniture has none.
     if cx.note_style {

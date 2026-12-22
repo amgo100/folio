@@ -395,10 +395,10 @@ pub struct ParagraphFormat {
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
     pub hanging: Option<i32>,
-    /// A tab stop at this distance from the start, in twentieths of a
-    /// point, for a label that starts with a tab: one that stands between
-    /// the start of the first line and the indent. A frame's side moves it
-    /// as it does [`Self::indent_start`].
+    /// A tab stop for a label that starts with a tab, in twentieths of a
+    /// point from the start of the first line: Word measures a tab in a
+    /// label from there, not from the margin as it does others (#1741,
+    /// `tests/office`), so a frame's side does not move it.
     pub label_tab: Option<i32>,
     /// Alignment.
     pub align: Option<Align>,
@@ -549,7 +549,6 @@ impl ParagraphFormat {
         if self.end_tab.is_some() || self.label_tab.is_some() {
             w.start("w:tabs", &[]);
             if let Some(at) = self.label_tab {
-                let at = at + self.borders.map_or(0, |b| b.inset().0);
                 w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
             }
             if let Some(at) = self.end_tab {

@@ -1230,8 +1230,11 @@ impl<'a> Cx<'a> {
             indent_start: place.indent(bordered),
             ..ParagraphFormat::default()
         };
+        // Answer lines are borders too, which Word draws as frames.
+        let mut pieces = self.pieces(paragraph);
+        let framed = bordered || filled || pieces.is_some();
         // A list item's marker is its numbering, a figure's number a field.
-        let start = super::numbering::start(self, paragraph, &mut format, bordered || filled);
+        let start = super::numbering::start(self, paragraph, &mut format, framed);
         // Markers that hang (SPEC §4.5): the text starts where Folio's
         // layout starts it in its list, and the first line the gutter
         // before it, where Word sets the label and the tab after it.
@@ -1245,7 +1248,6 @@ impl<'a> Cx<'a> {
         if start.tabbed {
             place.hang(&mut format);
         }
-        let mut pieces = self.pieces(paragraph);
         if let (Some(pieces), Some((_, signature, _, _))) = (&mut pieces, &noted) {
             pieces.whole = signature.paragraph.outline_level.is_some();
         }
