@@ -800,6 +800,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // one page unless `rule-breakable: true` lets a page break fall between
     // two of them.
     prop("min-height", Length, pt(0.0), Layout);
+    // SPEC §7.2 (D-1634-1): where content stands in a box taller than it:
+    // a block with a `min-height`, a cell in its row, a slide's body.
+    // `auto` is `start`, and on a slide what `doc` says.
+    prop(
+        "align-content",
+        kw(&["auto", "start", "center", "end"]),
+        word("auto"),
+        Layout,
+    );
     prop(
         "rule-lines",
         any_of([PropertyType::None, Int]),

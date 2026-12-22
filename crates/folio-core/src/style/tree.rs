@@ -138,6 +138,11 @@ pub struct MasterStyle {
     /// The colour its pages are filled with, behind all they show: a
     /// slide's background (SPEC §11.3), on the masters of slides alone.
     pub background: Option<folio_component::Color>,
+    /// The top and the foot of the `body` area of the slides' layout, from
+    /// the top of the page's body (SPEC §11.3, D-1634-1), on the masters of
+    /// slides whose layout has one: `align-content` places a slide's
+    /// content between them.
+    pub body_area: Option<(folio_component::Abs, folio_component::Abs)>,
     /// The items and pieces of its header and footer (D-1331-1).
     pub parts: FurnitureParts,
 }
@@ -845,6 +850,7 @@ fn style_walk(
                     header,
                     footer,
                     background: None,
+                    body_area: None,
                     parts,
                 });
             }
@@ -3513,6 +3519,7 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
             if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
                 decls.extend(margins(body));
             }
+            let body_area = layout.and_then(|(_, l)| l.body_area(size));
             // A slide's layout is the same on every slide: decks are
             // one-sided, and a deck has as many pages as its slides,
             // unpadded.
@@ -3538,6 +3545,7 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                             header: default.header.clone(),
                             footer: default.footer.clone(),
                             background,
+                            body_area,
                             parts: default.parts.clone(),
                         });
                     }
@@ -3590,8 +3598,9 @@ impl<'a> Restyler<'a> {
     /// `style`, an element's on a step, with what the Sequence stage gave
     /// the element (`sequenced`, from `before`, the style stage's style):
     /// the page master of its slide (`break-before`) and its float's place
-    /// (`placement`), where the Sequence stage changed them and the step
-    /// does not.
+    /// (`placement`), and where a slide's content stands
+    /// (`align-content`), where the Sequence stage changed them and the
+    /// step does not.
     pub(crate) fn sequenced(
         &mut self,
         props: &Properties,
@@ -3599,13 +3608,17 @@ impl<'a> Restyler<'a> {
         sequenced: &ComputedStyle,
         before: &ComputedStyle,
     ) -> ComputedStyle {
-        let ids: Vec<_> = [builtin_id!("break-before"), builtin_id!("placement")]
-            .into_iter()
-            .filter(|&id| {
-                sequenced.get(props, id) != before.get(props, id)
-                    && style.get(props, id) == before.get(props, id)
-            })
-            .collect();
+        let ids: Vec<_> = [
+            builtin_id!("break-before"),
+            builtin_id!("placement"),
+            builtin_id!("align-content"),
+        ]
+        .into_iter()
+        .filter(|&id| {
+            sequenced.get(props, id) != before.get(props, id)
+                && style.get(props, id) == before.get(props, id)
+        })
+        .collect();
         if ids.is_empty() {
             return style.clone();
         }
@@ -3622,6 +3635,21 @@ impl<'a> Restyler<'a> {
         let id = builtin_id!("placement");
         let value = DeclValue::Value(Declared::Keyword(Name::new("here").expect("an identifier")));
         let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
+    /// `style` with `align-content: value`: where a slide's content stands
+    /// (SPEC §11.3, D-1634-1), as the Sequence stage resolves it.
+    pub(crate) fn align_content(&mut self, style: &ComputedStyle, value: &str) -> ComputedStyle {
+        let key = (style.clone(), eco_format!("align-content: {value}"));
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("align-content");
+        let word = DeclValue::Value(Declared::Keyword(Name::new(value).expect("an identifier")));
+        let asked = self.styler.compute(None, [(id, &word)]);
         let out = self.styler.adopt(style, &asked, &[id]);
         self.memo.insert(key, out.clone());
         out

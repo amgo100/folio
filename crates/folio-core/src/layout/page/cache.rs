@@ -14,7 +14,7 @@ use super::super::flow::{Beside, Boundary, Float, FlowStats, Item, Leaf, Part, S
 use super::super::footnote::Carried;
 use super::super::master::BaselineGrid;
 use super::floats::{Limits, Waiting};
-use super::run::{PageRequest, layout_page};
+use super::run::{PageRequest, SlideAlign, layout_page};
 use super::{MAX_AGE, PageOut, State};
 use crate::hash::Fx;
 
@@ -91,6 +91,8 @@ pub(super) struct Entry {
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
+    /// How it aligned its slide ([`PageRequest::align`]).
+    align: Option<SlideAlign>,
     /// The leaves of the flow the builder read.
     items: Vec<Item>,
     /// Whether the page ends at a forced break before the last of
@@ -249,6 +251,7 @@ impl PageCache {
             note_grid: page.note_grid,
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
             body: page.body,
+            align: page.align,
             at_break: at_break && stop > state.item && breaks_before(&flow.items[stop - 1]),
             items: flow.items[state.item..stop].to_vec(),
             views,
@@ -366,6 +369,7 @@ impl Entry {
             || self.margin_gap != page.margin_gap
             || self.margin_outer != page.margin_outer
             || self.grid != page.grid
+            || self.align != page.align
             || self.note_grid != page.note_grid
             || self
                 .sided
