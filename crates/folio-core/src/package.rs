@@ -32,11 +32,13 @@ mod computed;
 mod furniture;
 mod insert;
 mod mappings;
+mod outputs;
 
 pub(crate) use self::backdrops::backdrop;
 pub use self::computed::compute;
 pub use self::furniture::{FurnitureRuns, furniture};
 pub use self::mappings::export;
+pub use self::outputs::{PackageOutputFile, package_output};
 
 use std::borrow::Cow;
 
