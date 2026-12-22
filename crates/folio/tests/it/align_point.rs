@@ -287,6 +287,35 @@ fn space_beside_an_image_does_not_make_its_line_one_of_text() {
 }
 
 #[test]
+fn an_image_that_is_a_share_of_its_line_has_the_height_it_is_placed_at() {
+    // The figure at the side makes the lines of the paragraph shorter, and
+    // the image with them.
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\">\
+               <rect width=\"60\" height=\"40\"/></svg>";
+    let text = format!(
+        "{BEFORE}#figure[{PICTURE}][Side]\n\nFirst. \\ #image(\"a.svg\", alt: \"A box.\", width: 50%)\
+         #marginfigure[Words.][Caption] \\ Last.\n"
+    );
+    let at = |value: &str| {
+        let style = format!(
+            "figure {{ placement: wrap; width: 60%; }}\nmarginfigure {{ align-point: {value}; }}\n"
+        );
+        let mut world = world(&style, &text);
+        world.set_file("a.svg", svg.as_bytes()).unwrap();
+        pages(&world)
+    };
+    let (pages, mut height) = (at("top"), None);
+    walk(&pages.pages[0].fragment, Point::zero(), &mut |_, item| {
+        if let FragmentItem::Image(image) = item {
+            height = Some(image.size.height.to_pt());
+        }
+    });
+    let height = height.expect("the image");
+    assert!(height < 50.0, "{height}");
+    close(note(&at("bottom")).1 - note(&pages).0, height);
+}
+
+#[test]
 fn a_note_beside_a_row_before_a_wide_block_stays_there() {
     let style = "wide { extend: outer; space-before: 6pt; }\n";
     let text = format!(

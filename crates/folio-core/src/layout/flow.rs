@@ -555,14 +555,10 @@ impl Level {
         }
     }
 
-    /// Line `line` of `info` broken as `layout`, whose top is at `y`.
-    pub(super) fn line(
-        info: &ParagraphInfo,
-        layout: &ParagraphLayout,
-        line: usize,
-        y: Abs,
-    ) -> Self {
-        let line = &layout.lines[line];
+    /// Line `line` of `info`, whose top is at `y`: the paragraph as it is
+    /// placed, whose pictures may have another size than in the flow.
+    pub(super) fn line(info: &ParagraphInfo, line: usize, y: Abs) -> Self {
+        let line = &info.layout.lines[line];
         let baseline = y + line.ascent;
         let range = line.range.start..line.content_end;
         let paragraph = &info.shaped.paragraph;

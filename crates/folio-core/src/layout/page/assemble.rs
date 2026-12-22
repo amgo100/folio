@@ -978,10 +978,8 @@ fn beside(run: &Run<'_>, k: usize, end: usize, y: Abs, after: bool, asm: &mut As
 /// its middle, and its first baseline or else its foot.
 fn level_of(run: &Run<'_>, k: usize, end: usize, y: Abs) -> Level {
     let leaf = &run.leaves[k];
-    if let Some((paragraph, line)) = &leaf.line
-        && let Leaf::Paragraph(info) = &run.flow.items[leaf.item].leaf
-    {
-        return Level::line(info, &paragraph.layout, *line, y);
+    if let Some((paragraph, line)) = &leaf.line {
+        return Level::line(paragraph, *line, y);
     }
     // A read of a band may be several leaves, each a part of it.
     if let Some(piece) = &leaf.piece {
