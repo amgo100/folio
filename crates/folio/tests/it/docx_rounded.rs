@@ -516,6 +516,10 @@ fn a_long_block_s_header_grows_with_its_text() {
     assert_eq!(fills, ["E8EEF7", "1F5FA8", "E8EEF7"]);
     // As wide as the padding beside it.
     assert!(rows[1].contains("<w:tcW w:w=\"160\""), "{}", rows[1]);
+    // Enter at its end goes on in its bold.
+    let header = &rows[1][..rows[1].find("Key idea").unwrap()];
+    let bold = "<w:rPr><w:b/><w:bCs/></w:rPr>";
+    assert!(header.contains(&format!("{bold}</w:pPr>")), "{header}");
     assert!(rows[2].contains("1F5FA8") && rows[2].contains("<w:keepNext/>"));
     assert!(rows[2].contains("<w:gridSpan w:val=\"3\"/>"));
     assert!(rows[3].contains("<w:shd"));
@@ -610,6 +614,24 @@ fn a_header_s_border_on_the_block_s_keeps_its_shapes() {
     let (block, header) = ("border: 1pt solid #1f5fa8;", "border: 1pt solid #a03020;");
     assert!(rounded(block, "") && rounded("", header));
     assert!(!rounded(block, header));
+}
+
+/// The cell after a header with a border names that border too: Word leaves
+/// a white line beside the block's own border otherwise.
+#[test]
+fn the_cell_after_a_bordered_header_names_its_border() {
+    let (_, row) = header_of(
+        "border: 1pt solid #1f5fa8; border-radius: 6pt;",
+        "border: 2pt solid #a03020;",
+    );
+    let cells: Vec<&str> = row.split("<w:tc>").skip(1).collect();
+    assert_eq!(cells.len(), 3);
+    let line = |cell: &str, side: &str| {
+        let borders = between(cell, "<w:tcBorders>", "</w:tcBorders>");
+        between(borders, &format!("<w:{side} "), "/>").to_owned()
+    };
+    assert_eq!(line(cells[2], "left"), line(cells[1], "right"));
+    assert!(line(cells[2], "right").contains("1F5FA8"));
 }
 
 /// A corner deeper than the padding makes its low row as tall as it, as the

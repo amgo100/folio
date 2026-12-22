@@ -1869,7 +1869,11 @@ fn strip(
     }
     row.cells.push(cell);
     if end < width {
+        // The header's border as well: Word starts the background of a cell
+        // at the middle of a border only its neighbour names, and ends it as
+        // much before its own right border.
         let borders = CellBorders {
+            left: look.right.map(Some),
             right: block.right,
             ..CellBorders::default()
         };

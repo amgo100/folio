@@ -327,6 +327,14 @@ Folio's own output, in Word 16.0 build 20527, 22 December 2026, exported to PDF.
 - **`w:trHeight` with `atLeast` does not count the cell's top and bottom margins**: a header's row of 34.7pt with margins of 2.85pt each was about 5.5pt taller.
 - **LibreOffice** drops some shapes anchored in the part of a cell that goes on to a new page, so the bottom is anchored in a lowest row of its own, not at the end of the text's cell.
 
+The second version, with a header's row of three cells, a leading heading in a row of its own and the bottom anchored in a 1pt row after the text:
+
+- **A block that starts with a heading** stays on one page with it, with no gap in the background between the two rows.
+- **The rounded bottom is on the page of the last line** wherever Word breaks. With the text moved down by 48pt to 60pt it reaches into the page's bottom margin, whole, and only the empty row after it goes to the next page, where what follows the block starts lower by its height (20pt here).
+- **A header's row grows** by a line (20.2pt) for a second line typed in it, with no gap in the background or the side lines. Its text starts 3.2pt lower below it than Folio's, as Word puts a line's leading above its text.
+- **Text typed after Enter at a paragraph's end has the format of its mark**, not of the text before it: a header's bold is now on its mark as well as on its text (that fix is not yet checked in Word).
+- **The background of a cell after one with a right border** starts at the middle of that border and ends as much before its own right border (2pt and 1pt lines: a white line of 0.84pt), where only the first cell names the border. A cell that names its own left border starts and ends at its lines' inner edges, so the cell after a header names the header's border too (not yet checked in Word).
+
 ### Line spacing and list indents (§7.2, §11.3, #1728): confirmed
 
 `line-spacing.pptx` exported as PDF by PowerPoint on Windows, December 2026. The baseline of the first line below its box's top, in points:

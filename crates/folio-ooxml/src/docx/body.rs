@@ -401,8 +401,10 @@ pub struct Paragraph {
     /// `w:specVanish`), so that a run-in heading keeps its style and its
     /// place in the outline (SPEC §11.2, D-1643-2).
     pub run_in: bool,
-    /// Whether Enter at its end gives another paragraph of its style, not of
-    /// `Normal`, as in a template's header, whose text has its own colour.
+    /// Whether Enter at its end gives another paragraph like it, in its
+    /// style, not in `Normal`, and with the direct formatting its text
+    /// shares on its mark, as in a template's header, whose text has its own
+    /// colour and may be bold.
     pub stays: bool,
 }
 
@@ -451,7 +453,11 @@ impl From<String> for StyleName {
 /// `Normal` or formats itself.
 pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
     let styled = paragraph.style != "Normal";
-    if !styled && paragraph.format.is_empty() && !paragraph.run_in {
+    let mark = match paragraph.stays && !paragraph.run_in {
+        true => shared_format(&paragraph.content),
+        false => RunFormat::default(),
+    };
+    if !styled && paragraph.format.is_empty() && !paragraph.run_in && mark.is_empty() {
         return;
     }
     w.start("w:pPr", &[]);
@@ -465,7 +471,28 @@ pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
         w.empty("w:specVanish", &[]);
         w.end("w:rPr");
     }
+    mark.write(w, None);
     w.end("w:pPr");
+}
+
+/// What the direct formatting of all the text of `content` has in common,
+/// which a paragraph's mark gives the text typed after Enter. Raised text and
+/// an inline box are a passage's own.
+fn shared_format(content: &[Inline]) -> RunFormat {
+    let mut formats = content.iter().filter_map(|inline| match inline {
+        Inline::Run(run) => Some(&run.format),
+        Inline::Field(field) => Some(&field.format),
+        _ => None,
+    });
+    let Some(first) = formats.next() else {
+        return RunFormat::default();
+    };
+    RunFormat {
+        vert: None,
+        shading: None,
+        border: None,
+        ..formats.fold(first.clone(), |shared, format| shared.common(format))
+    }
 }
 
 /// Writes a run: its direct formatting, then its text, tabs and breaks.
