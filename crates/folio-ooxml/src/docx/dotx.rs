@@ -530,6 +530,9 @@ fn read_paragraph_property(paragraph: &mut ParagraphFormat, name: &str, start: &
             if let Some(v) = twips_attr(start, "left").or_else(|| twips_attr(start, "start")) {
                 paragraph.indent_start = Some(v.clamp(-31_680, 31_680) as i32);
             }
+            if let Some(v) = twips_attr(start, "right").or_else(|| twips_attr(start, "end")) {
+                paragraph.indent_end = Some(v.clamp(-31_680, 31_680) as i32);
+            }
         }
         "jc" => {
             paragraph.align = match attr(start, "val").as_deref() {
@@ -845,8 +848,38 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
         .get("Normal")
         .cloned()
         .unwrap_or_else(|| "Normal".into());
+    let reused = |id: &str| {
+        let found = sheet.by_id(placed.ids.get(id)?)?;
+        Some(resolve_template(sheet, &found.id).1.indent_end.unwrap_or(0))
+    };
+    let on_template = |id: &str| {
+        let mut id = id;
+        for _ in 0..64 {
+            if reused(id).is_some() {
+                return true;
+            }
+            let base = own.iter().find(|s| s.id == id);
+            let Some(base) = base.and_then(base_or_normal) else {
+                break;
+            };
+            id = base;
+        }
+        false
+    };
     for style in &mut defined {
         let original = style.based_on.clone();
+        // On a style of the template's, whose borders and indents are its
+        // own, a frame says all its sides, and one that only stands further
+        // in counts from there.
+        if let Some(base) = original.as_deref().filter(|id| on_template(id)) {
+            style.paragraph.borders_base = None;
+            if style.paragraph.borders.is_none()
+                && let Some(end) = &mut style.paragraph.indent_end
+            {
+                let (as_written, there) = ends(&own, base, &reused, 0);
+                *end += there - as_written;
+            }
+        }
         style.based_on = match (original, style.kind) {
             (Some(base), _) => Some(placed.ids.get(&base).cloned().unwrap_or(base)),
             (None, StyleKind::Character) => default_font.clone(),
@@ -1039,6 +1072,7 @@ fn merge_paragraph(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphF
         out.line_at_least = base.line_at_least;
     }
     out.indent_start = out.indent_start.or(base.indent_start);
+    out.indent_end = out.indent_end.or(base.indent_end);
     out.align = out.align.or(base.align);
     out.outline_level = out.outline_level.or(base.outline_level);
     out.hyphenate = out.hyphenate.or(base.hyphenate);
@@ -1071,6 +1105,43 @@ fn resolve_own(own: &[ParagraphStyle], docx: &Docx, id: &str) -> (RunFormat, Par
         run.or(&docx.defaults.run),
         merge_paragraph(&paragraph, &docx.defaults.paragraph),
     )
+}
+
+/// The style that one of the document's paragraph styles is based on:
+/// `Normal` where it names none.
+fn base_or_normal(style: &ParagraphStyle) -> Option<&str> {
+    let normal = style.kind == StyleKind::Paragraph && style.id != "Normal";
+    (style.based_on.as_deref()).or_else(|| normal.then_some("Normal"))
+}
+
+/// The indent from the end that the style `id` of the document's has as
+/// written, its frame's side included, and the one it has once those of its
+/// bases that `reused` finds in the template are the template's: a style
+/// that only stands further in than its base stands as much further in
+/// than the template's (D-1740-1).
+fn ends(
+    own: &[ParagraphStyle],
+    id: &str,
+    reused: &dyn Fn(&str) -> Option<i32>,
+    depth: usize,
+) -> (i32, i32) {
+    let Some(style) = own.iter().find(|s| s.id == id) else {
+        return (0, 0);
+    };
+    let format = &style.paragraph;
+    let base = match base_or_normal(style) {
+        Some(base) if depth < 64 => ends(own, base, reused, depth + 1),
+        _ => (0, 0),
+    };
+    let (end, on_template) = match (format.borders, format.indent_end) {
+        (Some(borders), end) => {
+            let end = end.unwrap_or(0) + borders.inset().1;
+            (end, end)
+        }
+        (None, Some(end)) => (end, base.1 + end - base.0),
+        (None, None) => base,
+    };
+    (end, reused(id).unwrap_or(on_template))
 }
 
 /// The look of a template's style: its chain of bases over the template's

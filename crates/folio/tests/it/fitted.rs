@@ -536,6 +536,83 @@ fn word_cuts_a_fitted_tab_and_indents_a_box_in_a_cell() {
     assert!(ind.starts_with(r#"<w:ind w:left="0" w:right=""#), "{ind}");
 }
 
+/// A chip as wide as its text keeps it on one line in Word, its indents
+/// giving way beside it: at its end, at its start for one at the end of the
+/// line, on both sides alike for a centred one (#1727).
+#[test]
+fn word_keeps_a_fitted_chip_on_one_line() {
+    const TEXT: &str = "#chip[Elastic: kinetic energy conserved too]\n";
+    let sides = |align: &str| {
+        let style = format!("chip {{ width: fit-content; align: {align}; padding: 2pt 6pt; }}\n");
+        let laid = placed_runs(&first_page(&world(&style, TEXT)).fragment, Point::zero());
+        let (from, to) = laid
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(from, to), (x, _, wide)| {
+                (from.min(x.to_pt()), to.max((*x + *wide).to_pt()))
+            });
+        let xml = document(&style, TEXT);
+        let indent = |side: &str| -> f64 {
+            let Some((_, rest)) = xml.split_once(&format!("w:{side}=\"")) else {
+                return 0.0;
+            };
+            rest[..rest.find('"').unwrap()].parse::<f64>().unwrap() / 20.0
+        };
+        (from, to, indent("left"), indent("right"))
+    };
+    for align in ["start", "center", "end"] {
+        let (from, to, left, right) = sides(align);
+        // Its padding, 6pt on each side, stays.
+        let room = body().to_pt() - left - right - 12.0;
+        let wanted = (to - from) * 1.05 + 2.0;
+        assert!((room - wanted).abs() < 0.2, "{align}: {room} {wanted}");
+        match align {
+            "start" => assert_eq!(left, 0.0),
+            "end" => assert_eq!(right, 0.0),
+            _ => assert!((left - right).abs() < 0.2, "{left} {right}"),
+        }
+    }
+}
+
+/// A tab as wide as its label keeps it on one line in Word, which sets text
+/// a little wider than Folio (#1727): the cell's margin after the label
+/// gives way, then the empty cell beside it.
+#[test]
+fn word_keeps_a_fitted_tabs_label_on_one_line() {
+    const LABEL: &str = "#card(label: \"Common mistake: momentum is a vector\")[Text.]\n";
+    let tab = |padding: &str| {
+        let style = format!(
+            "render card {{ header: strong(field(label)); body: slot(); }}\n\
+             card > header {{ width: fit-content; background: #1f5fa8; padding: {padding}; }}\n\
+             card > paragraph {{ background: #e8eef7; }}\n"
+        );
+        let xml = document(&style, LABEL);
+        let cell = &xml[..xml.find("Common").unwrap()];
+        let cell = &cell[cell.rfind("<w:tcPr>").unwrap()..];
+        let number = |from: &str| -> f64 {
+            let (_, rest) = cell.split_once(from).unwrap_or_else(|| panic!("{cell}"));
+            rest[..rest.find('"').unwrap()].parse::<f64>().unwrap() / 20.0
+        };
+        let margins = number("<w:left w:w=\"") + number("<w:right w:w=\"");
+        (number("<w:tcW w:w=\""), margins, number("<w:left w:w=\""))
+    };
+    // The label's width, from the tab's own box.
+    let tight = backgrounds(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card > header { width: fit-content; background: #1f5fa8; }\n",
+        LABEL,
+    )[0]
+    .1
+    .to_pt();
+    for (padding, start) in [("0pt", 0.0), ("2pt 9pt", 9.0)] {
+        let (width, margins, left) = tab(padding);
+        assert!(
+            width - margins >= tight * 1.05 + 1.9,
+            "{padding}: {width}pt less {margins}pt for {tight}pt of text"
+        );
+        assert_eq!(left, start, "{padding}");
+    }
+}
+
 /// Word's indents of a fitted block are measured where Word measures them
 /// (D-1632-1): a chip in a list item from the body, its item's indent
 /// counted once; in a column set from the sides of its column (#1732);

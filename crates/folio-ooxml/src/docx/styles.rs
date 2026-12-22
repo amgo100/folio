@@ -103,6 +103,26 @@ impl RunFormat {
         }
     }
 
+    /// What `self` and `other` say alike.
+    pub(crate) fn common(&self, other: &Self) -> Self {
+        fn alike<T: PartialEq + Clone>(one: &Option<T>, other: &Option<T>) -> Option<T> {
+            one.clone().filter(|_| one == other)
+        }
+        Self {
+            style: alike(&self.style, &other.style),
+            font: alike(&self.font, &other.font),
+            size: alike(&self.size, &other.size),
+            color: alike(&self.color, &other.color),
+            bold: alike(&self.bold, &other.bold),
+            italic: alike(&self.italic, &other.italic),
+            vert: alike(&self.vert, &other.vert),
+            shading: alike(&self.shading, &other.shading),
+            border: alike(&self.border, &other.border),
+            caps: alike(&self.caps, &other.caps),
+            tracking: alike(&self.tracking, &other.tracking),
+        }
+    }
+
     /// What `self` says that differs from `base`, which is what text in
     /// `self`'s format says beyond a style of `base`'s. A bold or italic
     /// that `base` does not set is taken as off.
@@ -408,6 +428,10 @@ pub struct ParagraphFormat {
     /// Its frame: borders on its sides, which a block's `border` and
     /// `padding` give.
     pub borders: Option<ParagraphBorders>,
+    /// The frame of the style it is based on, where [`Self::borders`]
+    /// changes it: only the sides that differ are written, so that
+    /// restyling the others there reaches it.
+    pub borders_base: Option<Box<ParagraphBorders>>,
     /// The fill behind it, which a block's `background` gives, or
     /// explicitly none.
     pub shading: Option<Option<Rgb>>,
@@ -504,13 +528,17 @@ impl ParagraphFormat {
             // A frame says each side, a side without a border as none; a
             // rule alone says only its own.
             let framed = self.borders.is_some();
+            let base = self.borders_base.as_ref().filter(|_| framed);
             w.start("w:pBdr", &[]);
-            for (name, side) in [
-                ("w:top", frame.top),
-                ("w:left", frame.left),
-                ("w:bottom", bottom),
-                ("w:right", frame.right),
+            for (name, side, base) in [
+                ("w:top", frame.top, base.map(|b| b.top)),
+                ("w:left", frame.left, base.map(|b| b.left)),
+                ("w:bottom", bottom, base.map(|b| b.bottom)),
+                ("w:right", frame.right, base.map(|b| b.right)),
             ] {
+                if base == Some(side) {
+                    continue;
+                }
                 match side {
                     Some(side) => w.empty(
                         name,

@@ -189,7 +189,7 @@ fn deck() -> Deck {
     let mut second = DeckSlide::new(1);
     second.title = Some(body(&["A picture"], 7));
     second.pictures = vec![
-        (picture(8), content),
+        (picture(8), frame(w / 2, h / 4, w * 2 / 5, h / 2)),
         (picture(9), frame(0, 0, 914_400, 457_200)),
     ];
     second.shapes.push(Shape::Text {
@@ -232,6 +232,7 @@ fn deck() -> Deck {
                 size: Some(2000),
                 ..TextStyle::default()
             },
+            space_before: None,
         },
         layouts,
         slides: vec![first, second, third],
@@ -565,6 +566,7 @@ fn slides_on_several_masters() {
             ..TextStyle::default()
         },
         body: TextStyle::default(),
+        space_before: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -691,6 +693,7 @@ fn each_masters_footer_reads_on_its_background() {
             color: Some(Color::Rgb(Rgb(0xff, 0xff, 0xff))),
             ..TextStyle::default()
         },
+        space_before: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();

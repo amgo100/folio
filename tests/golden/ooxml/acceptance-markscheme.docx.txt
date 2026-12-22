@@ -6582,9 +6582,9 @@
     <w:pPr>
       <w:keepNext w:val="0"/>
       <w:pBdr>
-        <w:top w:color="000000" w:space="4" w:sz="4" w:val="single"/>
+        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:left w:color="000000" w:space="7" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="4" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:right w:color="000000" w:space="7" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:ind w:left="150" w:right="150"/>

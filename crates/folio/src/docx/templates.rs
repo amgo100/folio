@@ -58,7 +58,7 @@ use folio_syntax::Span;
 
 use super::Cx;
 use super::body::{Draft, Item};
-use super::styles::twips;
+use super::styles::{Framed, twips};
 
 /// What the export of templates keeps track of while a document is
 /// written.
@@ -353,19 +353,50 @@ pub(super) enum Exported {
 /// around consecutive paragraphs that have the same, and none around
 /// another: the blocks around that one, and those around a table, are in
 /// the export report as left out there (#1732).
-pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
-    frame_of(cx, Some(format), None);
+///
+/// Returns that frame, for the paragraphs' [`super::styles::Flow`].
+pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) -> Option<Framed> {
+    frame_of(cx, Some(format), None)
 }
 
 /// Notes that what is written now, such as an answer space's lines, takes
 /// no frame or fill of the blocks around it but `drawn`, whose own it is
 /// written in, for the export report.
 pub(super) fn unframed(cx: &mut Cx<'_>, drawn: Option<&TextBlock>) {
-    frame_of(cx, None, drawn);
+    let _ = frame_of(cx, None, drawn);
+}
+
+/// The frame `borders` and `fill` of `block`, the one at `at` in
+/// [`Cx::enclosing`]; none where it has neither.
+pub(super) fn framed(
+    cx: &Cx<'_>,
+    at: usize,
+    borders: ParagraphBorders,
+    fill: Option<Rgb>,
+) -> Option<Framed> {
+    if borders == ParagraphBorders::default() && fill.is_none() {
+        return None;
+    }
+    let block = *cx.enclosing.get(at)?;
+    let inset = super::body::block_box(cx.props, block).inset();
+    Some(Framed {
+        block: at,
+        borders,
+        fill,
+        holds: (inset.top > Abs::zero(), inset.bottom > Abs::zero()),
+        span: block.span,
+        location: block.location,
+        element: block.element.to_string(),
+    })
 }
 
 /// [`frame`], or [`unframed`] without a `format`.
-fn frame_of(cx: &mut Cx<'_>, mut format: Option<&mut ParagraphFormat>, drawn: Option<&TextBlock>) {
+fn frame_of(
+    cx: &mut Cx<'_>,
+    mut format: Option<&mut ParagraphFormat>,
+    drawn: Option<&TextBlock>,
+) -> Option<Framed> {
+    let mut found = None;
     let props = cx.props;
     let mut dashed = None;
     let mut lost = Vec::new();
@@ -507,6 +538,7 @@ fn frame_of(cx: &mut Cx<'_>, mut format: Option<&mut ParagraphFormat>, drawn: Op
         if fill.is_some() && !anchored {
             format.shading = Some(fill);
         }
+        found = framed(cx, i, borders, fill.filter(|_| !anchored));
     }
     for (block, border, background) in lost {
         if !(cx.templates.unframed).insert((block.location, block.part.clone())) {
@@ -533,6 +565,7 @@ fn frame_of(cx: &mut Cx<'_>, mut format: Option<&mut ParagraphFormat>, drawn: Op
             at: None,
         });
     }
+    found
 }
 
 /// Indents every paragraph whose own start indent (a list's, a nested
@@ -558,6 +591,30 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         }
         None
     }
+    // How much further in from the end than its frame's side a style
+    // stands, beside a frame it would join (#1740).
+    fn shift(
+        styles: &HashMap<&str, &folio_ooxml::docx::ParagraphStyle>,
+        id: &str,
+        right: i32,
+    ) -> i32 {
+        let mut id = id;
+        for _ in 0..styles.len() {
+            let Some(style) = styles.get(id) else {
+                return 0;
+            };
+            match (style.paragraph.borders, style.paragraph.indent_end) {
+                (Some(_), end) => return end.unwrap_or(0),
+                (None, Some(end)) => return end - right,
+                (None, None) => {}
+            }
+            let Some(base) = style.based_on.as_deref() else {
+                return 0;
+            };
+            id = base;
+        }
+        0
+    }
     let mut each = |paragraph: &mut folio_ooxml::docx::Paragraph, _| {
         if paragraph.format.borders.is_some() {
             return;
@@ -571,7 +628,7 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         }
         // A fitted block's indent from the end (D-1632-1).
         if let Some(indent) = &mut paragraph.format.indent_end {
-            *indent += right;
+            *indent += right + shift(&styles, &paragraph.style, right);
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);

@@ -809,6 +809,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             &cx.enclosing,
             cx.enclosing.len().checked_sub(1),
             cx.cell,
+            None,
         );
         let style = cx.styles.body_paragraph(
             super::styles::StyleSource::Builtin(builtin),

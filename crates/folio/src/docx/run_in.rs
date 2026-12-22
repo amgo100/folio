@@ -65,7 +65,7 @@ pub(super) struct Head {
     /// The greatest space before of what stands on its line, in twentieths
     /// of a point, or `None` where the line starts a table's cell, at whose
     /// edge Folio sets none.
-    above: Option<u32>,
+    pub(super) above: Option<u32>,
 }
 
 impl State<'_> {

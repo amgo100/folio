@@ -1073,7 +1073,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="518160" y="510690"/>
-            <a:ext cx="11155680" cy="5675226"/>
+            <a:ext cx="10832592" cy="5675226"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>

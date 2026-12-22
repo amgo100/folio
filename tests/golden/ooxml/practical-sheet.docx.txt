@@ -413,12 +413,13 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
+      <w:spacing w:before="0"/>
       <w:ind w:left="110" w:right="110"/>
     </w:pPr>
   </w:style>
@@ -429,9 +430,9 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
@@ -446,9 +447,9 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
@@ -463,13 +464,13 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:top w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
-        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="10" w:sz="4" w:val="single"/>
         <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
-      <w:spacing w:before="38"/>
+      <w:spacing w:after="0" w:before="38"/>
       <w:ind w:left="110" w:right="110"/>
     </w:pPr>
   </w:style>
@@ -517,7 +518,7 @@
         <w:right w:val="nil"/>
       </w:pBdr>
       <w:spacing w:after="0" w:before="0" w:line="358" w:lineRule="atLeast"/>
-      <w:ind w:left="190" w:right="0"/>
+      <w:ind w:left="190" w:right="1"/>
     </w:pPr>
     <w:rPr>
       <w:i/>
