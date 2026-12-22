@@ -382,7 +382,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         collected.paragraphs.len(),
         &collected.maths,
         &collected.pictures,
-        &super::Containers::new(host.as_ref(), styled),
+        &super::Containers::new(host.as_ref(), styled, build.target(db)),
     );
     // The pictures of a handout's slides (SPEC §10.4), which a PDF handout
     // draws and a Word handout writes as pictures; a PowerPoint handout
