@@ -13,7 +13,7 @@ use folio_text::{Item, ItemKind, Paragraph, Segment, SegmentKind};
 
 use super::flow::{ParagraphInfo, em, glyphs};
 use super::inline::{self, LinePart};
-use crate::text::TextSource;
+use crate::text::{TextRunIn, TextSource};
 
 /// Sets line `index` of a paragraph with its baseline at `baseline`, adding
 /// its glyph runs to `out`. Positions are from the top-left of the body.
@@ -52,6 +52,9 @@ pub(super) fn set_line(
         baseline,
         out,
         current: None,
+        run_ins: &info.run_ins,
+        run_in: None,
+        placed: Vec::new(),
     };
     // A block trailer on the line is set flush with the end of the slot
     // (SPEC §5.1, §5.2): what the line leaves of its slot comes before it.
@@ -132,6 +135,7 @@ pub(super) fn set_line(
                 for at in at {
                     let chars = at..at + text[at..].chars().next().map_or(0, char::len_utf8);
                     pen = frame.settle(&mut runs, Some(&chars), pen);
+                    runs.enter(chars.start);
                     pen = past_markers(&mut hang, &mut runs, at, pen);
                     pen = frame.open(&mut runs, &chars, rtl_run, pen);
                     let from = pen;
@@ -161,6 +165,7 @@ pub(super) fn set_line(
             } = placed;
             let chars = cluster..end.min(text.len());
             pen = frame.settle(&mut runs, Some(&chars), pen);
+            runs.enter(chars.start);
             pen = past_markers(&mut hang, &mut runs, cluster, pen);
             if let Some((at, shift)) = trailer
                 && cluster >= at
@@ -223,32 +228,87 @@ pub(super) fn set_line(
     }
     frame.settle(&mut runs, None, pen);
     runs.flush();
+    let placed = runs.placed;
+    let reach = |range: Range<usize>| {
+        let mut up = Abs::zero();
+        let mut down = Abs::zero();
+        // Text reaches as far as its fonts, raised or lowered with it.
+        for (s, m) in segments.iter().zip(&info.metrics) {
+            if s.range.start < range.end
+                && s.range.end > range.start
+                && !matches!(s.kind, SegmentKind::Object)
+            {
+                up = up.max(m.ascent);
+                down = down.max(m.descent);
+            }
+        }
+        // An object, such as a formula or an image, as far as it does.
+        for object in info.objects.iter().filter(|o| range.contains(&o.at)) {
+            if let Some(m) = &object.metrics {
+                up = up.max(m.ascent + m.shift);
+                down = down.max(m.descent - m.shift);
+            }
+        }
+        (up, down)
+    };
+    if placed.iter().any(Option::is_some) {
+        let items = out.split_off(first_item);
+        out.extend(run_in_groups(info, items, &placed, &reach, baseline));
+    }
     if frame.parts.iter().any(|p| p.extent.is_some()) {
-        let reach = |range: Range<usize>| {
-            let mut up = Abs::zero();
-            let mut down = Abs::zero();
-            // Text reaches as far as its fonts, raised or lowered with it.
-            for (s, m) in segments.iter().zip(&info.metrics) {
-                if s.range.start < range.end
-                    && s.range.end > range.start
-                    && !matches!(s.kind, SegmentKind::Object)
-                {
-                    up = up.max(m.ascent);
-                    down = down.max(m.descent);
-                }
-            }
-            // An object, such as a formula or an image, as far as it does.
-            for object in info.objects.iter().filter(|o| range.contains(&o.at)) {
-                if let Some(m) = &object.metrics {
-                    up = up.max(m.ascent + m.shift);
-                    down = down.max(m.descent - m.shift);
-                }
-            }
-            (up, down)
-        };
         let drawn = inline::draw(&info.boxes, &frame.parts, &reach, baseline);
         out.splice(first_item..first_item, drawn);
     }
+}
+
+/// The items of a line, `items`, with those of each run-in element (SPEC
+/// §7.2), which `placed` tells for each, in a box of the element's own
+/// where its first stands: it reaches across what the element sets on the
+/// line, and as far above and below the baseline as its text does.
+fn run_in_groups(
+    info: &ParagraphInfo,
+    items: Vec<(Point, FragmentItem)>,
+    placed: &[Option<usize>],
+    reach: &dyn Fn(Range<usize>) -> (Abs, Abs),
+    baseline: Abs,
+) -> Vec<(Point, FragmentItem)> {
+    let width = |item: &FragmentItem| match item {
+        FragmentItem::Text(run) => run.width(),
+        FragmentItem::Group(group) => group.size.width,
+        FragmentItem::Object(object) => object.size.width,
+        _ => Abs::zero(),
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for (i, (pos, item)) in items.iter().enumerate() {
+        let Some(index) = placed.get(i).copied().flatten() else {
+            out.push((*pos, item.clone()));
+            continue;
+        };
+        // Each element's items make one box, at the first of them.
+        if placed[..i].contains(&Some(index)) {
+            continue;
+        }
+        let run_in = &info.run_ins[index];
+        let own = || {
+            items
+                .iter()
+                .zip(placed)
+                .filter(|(_, p)| **p == Some(index))
+                .map(|(item, _)| item)
+        };
+        let (left, right) = own().fold((pos.x, pos.x), |(lo, hi), (at, item)| {
+            (lo.min(at.x), hi.max(at.x + width(item)))
+        });
+        let (up, down) = reach(run_in.range.clone());
+        let origin = Point::new(left, baseline - up);
+        let mut group =
+            Fragment::new(Size::new(right - left, up + down)).with_location(run_in.location);
+        for (at, item) in own() {
+            group.push(Point::new(at.x - origin.x, at.y - origin.y), item.clone());
+        }
+        out.push((origin, FragmentItem::Group(group)));
+    }
+    out
 }
 
 /// The pen at the character at `at`: past the end of hanging markers, at
@@ -470,9 +530,38 @@ struct Runs<'a> {
     baseline: Abs,
     out: &'a mut Vec<(Point, FragmentItem)>,
     current: Option<Current>,
+    /// The run-in elements the paragraph starts with (SPEC §7.2).
+    run_ins: &'a [TextRunIn],
+    /// The one of them that what is set now is in.
+    run_in: Option<usize>,
+    /// The one each item added to `out` is in; empty in a paragraph that
+    /// starts with none.
+    placed: Vec<Option<usize>>,
 }
 
 impl Runs<'_> {
+    /// Notes that what is set next shows the text from byte `at` on, which
+    /// may be in another run-in element than what was set last: its glyphs
+    /// are then a run of their own.
+    fn enter(&mut self, at: usize) {
+        if self.run_ins.is_empty() {
+            return;
+        }
+        let run_in = self.run_ins.iter().position(|r| r.range.contains(&at));
+        if run_in != self.run_in {
+            self.flush();
+            self.run_in = run_in;
+        }
+    }
+
+    /// Adds an item of the line.
+    fn add(&mut self, at: Point, item: FragmentItem) {
+        if !self.run_ins.is_empty() {
+            self.placed.push(self.run_in);
+        }
+        self.out.push((at, item));
+    }
+
     /// Adds a glyph at `pen`, showing the bytes `range` of the paragraph's
     /// text, from the element instance `instance` (as [`instance`] gives
     /// it), and returns the pen after it.
@@ -524,7 +613,7 @@ impl Runs<'_> {
                 glyph
             })
             .collect();
-        self.out.push((
+        self.add(
             Point::new(current.x, self.baseline - current.key.shift),
             FragmentItem::Text(GlyphRun {
                 font: FontId(current.key.face),
@@ -534,7 +623,7 @@ impl Runs<'_> {
                 glyphs,
                 instances,
             }),
-        ));
+        );
     }
 
     /// Places the object whose character is at byte `at` of the
@@ -564,18 +653,17 @@ impl Runs<'_> {
                 .iter()
                 .map(|(pos, item)| (Point::new(pos.x, m.ascent + pos.y), item.clone()))
                 .collect();
-            self.out
-                .push((Point::new(pen, top), FragmentItem::Group(chunk)));
+            self.add(Point::new(pen, top), FragmentItem::Group(chunk));
             return pen + m.width + tracking;
         }
-        self.out.push((
+        self.add(
             Point::new(pen, top),
             FragmentItem::Object(ObjectBox::new(
                 Size::new(m.width, m.ascent + m.descent),
                 m.ascent,
                 object.location,
             )),
-        ));
+        );
         pen + m.width + tracking
     }
 
@@ -601,6 +689,13 @@ impl Runs<'_> {
             return pen;
         };
         let len = u32::try_from(c.len_utf8()).unwrap_or(1);
+        // A hyphen a break inserts shows no text of its own: it is where
+        // the character before it is.
+        let shown = if shows.is_empty() {
+            shows.start.saturating_sub(1)
+        } else {
+            shows.start
+        };
         let from = instance(&info.sources, shows.clone());
         let source = info.source(shows);
         let size = paint.size;
@@ -636,10 +731,11 @@ impl Runs<'_> {
             },
         };
         let width = run.width();
-        self.out.push((
+        self.enter(shown);
+        self.add(
             Point::new(pen, self.baseline - paint.shift),
             FragmentItem::Text(run),
-        ));
+        );
         pen + width
     }
 }

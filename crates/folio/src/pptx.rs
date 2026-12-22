@@ -4021,6 +4021,11 @@ impl<'a> Cx<'a> {
             }
             return;
         }
+        // A run-in element is text of the paragraph it starts (SPEC §7.2),
+        // whatever its component's own output is.
+        if block.run_in.is_some() {
+            return;
+        }
         // A component's own output for the instance, in place of its
         // content (D-92-1).
         if block.part.is_none()

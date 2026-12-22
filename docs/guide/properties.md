@@ -120,7 +120,8 @@ Applies to any element.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `display` | `auto`, `none`, `block`, `inline`, `hidden`, `space`, or `placeholder("…")` | `auto` | no | yes |
+| `display` | `auto`, `none`, `block`, `inline`, `run-in`, `hidden`, `space`, or `placeholder("…")`. `run-in` sets a heading, or another block of one paragraph's text, at the start of the paragraph after it | `auto` | no | yes |
+| `run-in-separator` | A string: what stands between a `display: run-in` element and the paragraph it starts, in the element's own look: `". "` | an em space | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
 
 `display` is how variants hide content: see the [variants guide](variants.md).

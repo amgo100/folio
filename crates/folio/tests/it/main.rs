@@ -131,6 +131,7 @@ mod rem;
 mod resolve;
 mod row_footnotes;
 mod rtl;
+mod run_in;
 mod scoped_tokens;
 mod script_dates;
 mod script_number_siblings;
