@@ -424,19 +424,42 @@ pub(crate) fn is_own_field(schema: Option<&folio_component::ElementSchema>, name
         && !schema.is_some_and(|s| s.field(name).is_some())
 }
 
+/// A node and everything inside it, in order.
+fn descendants(node: &SyntaxNode) -> Vec<&SyntaxNode> {
+    let mut out = vec![node];
+    for child in node.children() {
+        out.extend(descendants(child));
+    }
+    out
+}
+
 /// Warns of each named field of a `#slide` that no header or footer
-/// prints (D-1638-1), unless one calls a component's furniture function,
-/// which may read any.
+/// prints (D-1638-1), a master's PowerPoint footer included, unless one
+/// calls a component's furniture function, which may read any.
 fn unread_fields(
     db: &dyn Db,
     build: Build<'_>,
     slides: &[Slide],
     elements: &HashMap<Location, &Element>,
+    sheet: &SlideSheet,
 ) {
     let cascade = crate::style::cascade(db, build);
-    let Some(read) = crate::style::slide_fields_read(cascade) else {
+    let Some(mut read) = crate::style::slide_fields_read(cascade) else {
         return;
     };
+    // And what the masters' footers print in PowerPoint (`field(slide.x)`).
+    for master in &sheet.masters {
+        if let Some(footer) = master.placeholder("footer") {
+            for node in descendants(&footer.rule) {
+                if let Some(access) = node.cast::<folio_syntax::ast::FieldAccess<'_>>()
+                    && let folio_syntax::ast::Expr::Ident(of) = access.target()
+                    && of.get() == "slide"
+                {
+                    read.insert(access.field().get().clone());
+                }
+            }
+        }
+    }
     let project = build.project(db);
     for slide in slides {
         let Some(element) = elements.get(&slide.start) else {
@@ -611,7 +634,7 @@ pub(crate) fn split(
         slide.steps = counter.highest;
     }
     let mut slides = plan.slides;
-    unread_fields(db, build, &slides, &elements);
+    unread_fields(db, build, &slides, &elements, sheet);
     let slide_of = plan.slide_of;
     let shown = plan.shown;
 

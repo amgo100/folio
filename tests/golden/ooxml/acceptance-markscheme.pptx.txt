@@ -2078,6 +2078,51 @@
           </p:sp>
         </mc:Fallback>
       </mc:AlternateContent>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Folio: footer"/>
+          <p:cNvSpPr txBox="1"/>
+          <p:nvPr/>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="11098911" y="6610769"/>
+            <a:ext cx="483489" cy="151562"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+          <a:noFill/>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="Source Sans 3"/>
+                <a:ea typeface="Source Sans 3"/>
+                <a:cs typeface="Source Sans 3"/>
+              </a:rPr>
+              <a:t>Turn over</a:t>
+            </a:r>
+            <a:endParaRPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="Source Sans 3"/>
+              <a:ea typeface="Source Sans 3"/>
+              <a:cs typeface="Source Sans 3"/>
+            </a:endParaRPr>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -5097,6 +5142,51 @@
           </a:prstGeom>
         </p:spPr>
       </p:pic>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Folio: footer"/>
+          <p:cNvSpPr txBox="1"/>
+          <p:nvPr/>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="9076030" y="6610769"/>
+            <a:ext cx="2506370" cy="151562"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+          <a:noFill/>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="Source Sans 3"/>
+                <a:ea typeface="Source Sans 3"/>
+                <a:cs typeface="Source Sans 3"/>
+              </a:rPr>
+              <a:t>Question 3 continues on the next page Turn over</a:t>
+            </a:r>
+            <a:endParaRPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="Source Sans 3"/>
+              <a:ea typeface="Source Sans 3"/>
+              <a:cs typeface="Source Sans 3"/>
+            </a:endParaRPr>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -6833,6 +6923,51 @@
           </p:sp>
         </mc:Fallback>
       </mc:AlternateContent>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Folio: footer"/>
+          <p:cNvSpPr txBox="1"/>
+          <p:nvPr/>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="11098911" y="6610769"/>
+            <a:ext cx="483489" cy="151562"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+          <a:noFill/>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="Source Sans 3"/>
+                <a:ea typeface="Source Sans 3"/>
+                <a:cs typeface="Source Sans 3"/>
+              </a:rPr>
+              <a:t>Turn over</a:t>
+            </a:r>
+            <a:endParaRPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="Source Sans 3"/>
+              <a:ea typeface="Source Sans 3"/>
+              <a:cs typeface="Source Sans 3"/>
+            </a:endParaRPr>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -7969,6 +8104,51 @@
           </a:prstGeom>
         </p:spPr>
       </p:pic>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Folio: footer"/>
+          <p:cNvSpPr txBox="1"/>
+          <p:nvPr/>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="9673819" y="6610769"/>
+            <a:ext cx="1908581" cy="151562"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+          <a:noFill/>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="Source Sans 3"/>
+                <a:ea typeface="Source Sans 3"/>
+                <a:cs typeface="Source Sans 3"/>
+              </a:rPr>
+              <a:t>Question 5 continues on the next page</a:t>
+            </a:r>
+            <a:endParaRPr b="1" cap="none" i="0" lang="en-GB" sz="900">
+              <a:solidFill>
+                <a:srgbClr val="000000"/>
+              </a:solidFill>
+              <a:latin typeface="Source Sans 3"/>
+              <a:ea typeface="Source Sans 3"/>
+              <a:cs typeface="Source Sans 3"/>
+            </a:endParaRPr>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>

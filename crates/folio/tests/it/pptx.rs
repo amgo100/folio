@@ -3106,3 +3106,29 @@ fn a_slide_s_furniture_is_its_own_text_boxes() {
         "{first}"
     );
 }
+
+/// The master's footer may read its slide (#1638): a slide's field and
+/// its deck section's number are each slide's own footer text.
+#[test]
+fn the_master_s_footer_reads_its_slide() {
+    let world = world(
+        &MASTER.replace(
+            "body  { font-size: 20pt; }",
+            "body  { font-size: 20pt; }\n  footer { content: field(slide.eyebrow) \" \" section-number() \"/\" section-count(); }",
+        ),
+        "= Forces\n\n#slide(eyebrow: [Worked])[Alpha.]\n\n= Energy\n\n#slide(eyebrow: [Practice])[Beta.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    let unexpected: Vec<&String> = messages
+        .iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(unexpected.is_empty(), "{unexpected:?}");
+    let slides: Vec<&(String, String)> = parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+        .collect();
+    let all: String = slides.iter().map(|(_, x)| x.as_str()).collect();
+    assert!(all.contains("Worked 1/2"), "{all}");
+    assert!(all.contains("Practice 2/2"), "{all}");
+}
