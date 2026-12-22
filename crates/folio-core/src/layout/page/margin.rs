@@ -556,9 +556,11 @@ pub(super) fn marker(
         .unwrap_or(height);
     // Beside the anchor line, or else just below the notes that stand
     // there, or just above them where that passes the column's foot.
+    let (head, foot) = pending.column;
     let beside = match pending.text {
         true => pending.at.y - first,
-        false => pending.at.y,
+        // Inside the column, where the leaf is lower than the marker.
+        false => pending.at.y.min(foot - height).max(head),
     };
     let mut boxes = pending.occupied.clone();
     boxes.sort_by(|a, b| a.0.to_pt().total_cmp(&b.0.to_pt()));
@@ -573,7 +575,6 @@ pub(super) fn marker(
             below = to + MARKER_GAP;
         }
     }
-    let (head, foot) = pending.column;
     let top = if below + height <= foot {
         below
     } else {
