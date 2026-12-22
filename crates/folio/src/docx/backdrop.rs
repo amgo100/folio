@@ -40,13 +40,13 @@ use std::ops::Range;
 use folio_component::{Abs, Fragment, FragmentItem, Location, Point, Size};
 use folio_core::text::TextBlock;
 use folio_ooxml::content::{EMU_PER_PT, Picture};
-use folio_ooxml::docx::Inline;
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, InlineDrawing, Position, Relative, Wrap,
 };
+use folio_ooxml::docx::{Block, Inline};
 
 use super::Cx;
-use super::body::{Draft, Item};
+use super::body::{Draft, Item, in_effect};
 
 /// How a slice's group is placed down the page.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -352,8 +352,11 @@ pub(super) fn anchor(
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
-        // So is a rounded block drawn behind its text, with or without one.
-        let in_cell = (rounded || super::templates::template_header(block).is_some())
+        // So is a rounded block drawn behind its text, with or without one,
+        // and an answer over its space ([`super::overlay`]).
+        let in_cell = (rounded
+            || cx.framing.contains(&block.location)
+            || super::templates::template_header(block).is_some())
             && drafts
                 .get(range.start)
                 .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
@@ -762,6 +765,16 @@ pub(super) fn anchor(
                 ));
             }
             framed |= !anchors.is_empty();
+            // Word leaves out the space before a paragraph at a page's top.
+            let page_top = k > 0 && below <= Abs::zero();
+            if !anchors.is_empty() && !in_cell && !page_top {
+                let filled = boxed.background.is_some() && boxed.padding.top > Abs::zero();
+                cx.raised.push(Raised {
+                    draft,
+                    provenance: id,
+                    framed: k == 0 && (boxed.border.top.is_some() || filled),
+                });
+            }
             // In drawing order: the group, then the cut parts above it.
             for anchored in anchors.into_iter().rev() {
                 drafts[draft]
@@ -801,6 +814,70 @@ fn place(
         (Anchoring::Page, _) => Position::Offset(Relative::Page, emu(at.y)),
     };
     (horizontal, vertical)
+}
+
+/// A slice of an element's box whose backdrop is anchored at a paragraph of
+/// the body.
+#[derive(Debug)]
+pub(super) struct Raised {
+    draft: usize,
+    /// The element's.
+    provenance: folio_ooxml::provenance::ProvenanceId,
+    /// Whether the slice starts with the element's top border, or the
+    /// padding of a filled one, which Word has as a border too.
+    framed: bool,
+}
+
+/// Moves the backdrops anchored at paragraphs of `body` to where Word sets
+/// those paragraphs. Word measures from above the space before a paragraph
+/// and above its frame, but below the space after the one before it, of
+/// which it takes the larger: what the first is larger by comes on top, and
+/// the element's own frame starts there, not its border and padding above.
+/// Measured in Word on `tests/office/docx/answer-space.docx` (#1730).
+pub(super) fn settle(
+    cx: &mut Cx<'_>,
+    styles: &[folio_ooxml::docx::ParagraphStyle],
+    body: &mut [Block],
+) {
+    // The paragraphs whose frame an element has taken: that of the inner
+    // of two, noted first, is the one Word draws.
+    let mut taken = Vec::new();
+    for raised in std::mem::take(&mut cx.raised) {
+        let Some(&at) = cx.sections.block_of.get(raised.draft) else {
+            continue;
+        };
+        let Some((Block::Paragraph(paragraph), above)) =
+            body.get_mut(..=at).and_then(<[Block]>::split_last_mut)
+        else {
+            continue;
+        };
+        let starts_page = in_effect(paragraph, styles, |f| f.page_break_before) == Some(true);
+        let after = match above.last() {
+            Some(Block::Paragraph(above)) if !starts_page => {
+                in_effect(above, styles, |f| f.space_after).unwrap_or(0)
+            }
+            _ => 0,
+        };
+        let before = in_effect(paragraph, styles, |f| f.space_before).unwrap_or(0);
+        let extra = i64::from(before.saturating_sub(after)) * EMU_PER_PT / 20;
+        let framed = raised.framed
+            && !taken.contains(&at)
+            && in_effect(paragraph, styles, |f| f.borders).is_some_and(|b| b.top.is_some());
+        if framed {
+            taken.push(at);
+        }
+        for inline in &mut paragraph.content {
+            if let Inline::Anchored(anchored) = inline
+                && anchored.provenance == raised.provenance
+                && let Position::Offset(Relative::Paragraph, offset) = &mut anchored.vertical
+            {
+                *offset = match framed {
+                    true => extra,
+                    false => *offset + extra,
+                };
+            }
+        }
+    }
 }
 
 /// How far below the top of `slice` the first box of the element instance

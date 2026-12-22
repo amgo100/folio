@@ -743,7 +743,7 @@ impl<'a> Cx<'a> {
                 style,
                 format: ParagraphFormat {
                     keep_next: (!breakable && !last).then_some(true),
-                    line_exact: Some(line),
+                    line_exact: Some(above_rule(line, 1, rule)),
                     border_bottom: rule,
                     ..ParagraphFormat::default()
                 },
@@ -2554,6 +2554,14 @@ pub(super) fn block_box(
     folio_core::layout::BlockBox::for_office(&block.style, props, block.span)
 }
 
+/// How tall each of the `lines` of a paragraph is that takes `height` with
+/// the rule below it, in twentieths of a point: Word adds the rule's width
+/// to its lines, whose height is exact or the least (#1730).
+pub(super) fn above_rule(height: u32, lines: u32, rule: Option<Border>) -> u32 {
+    let width = rule.map_or(0, |r| (r.width.clamp(2, 96) * 5).div_ceil(2));
+    (height.saturating_sub(width) / lines.max(1)).clamp(20, MAX_LINE)
+}
+
 /// A stroke as a paragraph border: a solid line of its width and colour.
 pub(super) fn stroke_border(stroke: &folio_component::Stroke) -> Border {
     let folio_component::Paint::Solid(color) = &stroke.paint;
@@ -3126,6 +3134,7 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         clear_wraps(cx, &floats, pages, &mut body);
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);
+        super::backdrop::settle(cx, &made.styles, &mut body);
     }
     (
         body,
@@ -3336,6 +3345,32 @@ enum Own {
     Alone(usize),
 }
 
+/// What `get` reads of a paragraph's formatting: its own, or else its
+/// style's or that of the styles it is based on; `None` where none says it.
+pub(super) fn in_effect<T>(
+    paragraph: &Paragraph,
+    styles: &[folio_ooxml::docx::ParagraphStyle],
+    get: impl Fn(&ParagraphFormat) -> Option<T>,
+) -> Option<T> {
+    let mut found = get(&paragraph.format);
+    let mut id = Some(paragraph.style.as_str());
+    let mut depth = 0;
+    while found.is_none()
+        && let Some(at) = id
+        && depth < 16
+    {
+        let style = styles.iter().find(|s| s.id == at);
+        found = style.and_then(|s| get(&s.paragraph));
+        // A style based on none is based on `Normal`, as written.
+        id = match style.and_then(|s| s.based_on.as_deref()) {
+            None if at != "Normal" => Some("Normal"),
+            based => based,
+        };
+        depth += 1;
+    }
+    found
+}
+
 /// Anchors the floats Word gets as anchored text boxes (SPEC §11.2):
 /// those that layout places out of the flow, and `wrap` floats. Each is
 /// anchored at the paragraph after it, or, where that paragraph starts on
@@ -3355,27 +3390,8 @@ fn anchor_floats(
     body: &mut Vec<Block>,
 ) {
     use drawing::{FloatKind, Side};
-    // Whether a paragraph starts a page, by its own format or its style's
-    // and the styles that style is based on.
-    let breaks = |paragraph: &Paragraph| {
-        let mut found = paragraph.format.page_break_before;
-        let mut id = Some(paragraph.style.as_str());
-        let mut depth = 0;
-        while found.is_none()
-            && let Some(at) = id
-            && depth < 16
-        {
-            let style = styles.iter().find(|s| s.id == at);
-            found = style.and_then(|s| s.paragraph.page_break_before);
-            // A style based on none is based on `Normal`, as written.
-            id = match style.and_then(|s| s.based_on.as_deref()) {
-                None if at != "Normal" => Some("Normal"),
-                based => based,
-            };
-            depth += 1;
-        }
-        found == Some(true)
-    };
+    let breaks =
+        |p: &Paragraph| in_effect(p, styles, |format| format.page_break_before) == Some(true);
     use folio_ooxml::docx::drawing::{
         Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
     };

@@ -233,6 +233,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
         backgrounds: Default::default(),
+        raised: Default::default(),
         framing: Default::default(),
         boxes: Default::default(),
         behind: Default::default(),
@@ -638,6 +639,9 @@ struct Cx<'a> {
     /// The elements whose backdrop Word anchors, whose background is a
     /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
     backgrounds: HashSet<Location>,
+    /// The paragraphs of the body that backdrops are anchored at, which
+    /// [`backdrop::settle`] places them by.
+    raised: Vec<backdrop::Raised>,
     /// The rounded blocks written in text boxes of their own, whose
     /// paragraphs take no frame of theirs ([`rounded`]).
     framing: HashSet<Location>,
