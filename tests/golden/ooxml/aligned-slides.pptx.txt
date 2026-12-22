@@ -286,6 +286,9 @@
     </p:titleStyle>
     <p:bodyStyle>
       <a:lvl1pPr algn="l" indent="-228600" marL="228600">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -298,6 +301,9 @@
         </a:defRPr>
       </a:lvl1pPr>
       <a:lvl2pPr algn="l" indent="-228600" marL="685800">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -310,6 +316,9 @@
         </a:defRPr>
       </a:lvl2pPr>
       <a:lvl3pPr algn="l" indent="-228600" marL="1143000">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -322,6 +331,9 @@
         </a:defRPr>
       </a:lvl3pPr>
       <a:lvl4pPr algn="l" indent="-228600" marL="1600200">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -334,6 +346,9 @@
         </a:defRPr>
       </a:lvl4pPr>
       <a:lvl5pPr algn="l" indent="-228600" marL="2057400">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -346,6 +361,9 @@
         </a:defRPr>
       </a:lvl5pPr>
       <a:lvl6pPr algn="l" indent="-228600" marL="2514600">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -358,6 +376,9 @@
         </a:defRPr>
       </a:lvl6pPr>
       <a:lvl7pPr algn="l" indent="-228600" marL="2971800">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -370,6 +391,9 @@
         </a:defRPr>
       </a:lvl7pPr>
       <a:lvl8pPr algn="l" indent="-228600" marL="3429000">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -382,6 +406,9 @@
         </a:defRPr>
       </a:lvl8pPr>
       <a:lvl9pPr algn="l" indent="-228600" marL="3886200">
+        <a:spcBef>
+          <a:spcPts val="2300"/>
+        </a:spcBef>
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
         <a:defRPr b="0" i="0" sz="2000">
@@ -854,6 +881,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="3300"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -1174,9 +1204,227 @@
           <a:chExt cx="0" cy="0"/>
         </a:xfrm>
       </p:grpSpPr>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="2" name="card backdrop"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="731520" y="1236116"/>
+            <a:ext cx="10728960" cy="939800"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="10728960" cy="939800"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="3" name="card background"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="10728960" cy="939800"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path h="939800" stroke="0" w="10728960">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="10728960" y="0"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="10728960" y="939800"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="939800"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="0"/>
+                  </a:lnTo>
+                  <a:close/>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:solidFill>
+              <a:srgbClr val="E9F1FA"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="4" name="card border"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="6350" y="6350"/>
+              <a:ext cx="10716260" cy="927100"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="927100" w="10716260">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="10716260" y="0"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="10716260" y="927100"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="927100"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="0"/>
+                  </a:lnTo>
+                  <a:close/>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="1F5FA8"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="5" name="card backdrop"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="731520" y="2277516"/>
+            <a:ext cx="10728960" cy="939800"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="10728960" cy="939800"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="6" name="card background"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="10728960" cy="939800"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path h="939800" stroke="0" w="10728960">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="10728960" y="0"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="10728960" y="939800"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="939800"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="0"/>
+                  </a:lnTo>
+                  <a:close/>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:solidFill>
+              <a:srgbClr val="E9F1FA"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="7" name="card border"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="6350" y="6350"/>
+              <a:ext cx="10716260" cy="927100"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path fill="none" h="927100" w="10716260">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="10716260" y="0"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="10716260" y="927100"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="927100"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="0"/>
+                  </a:lnTo>
+                  <a:close/>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:noFill/>
+            <a:ln cap="flat" w="12700">
+              <a:solidFill>
+                <a:srgbClr val="1F5FA8"/>
+              </a:solidFill>
+              <a:prstDash val="solid"/>
+              <a:miter lim="800000"/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="2" name="Title"/>
+          <p:cNvPr id="8" name="Title"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
@@ -1184,7 +1432,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="731520" y="411480"/>
+            <a:ext cx="10728960" cy="824636"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -1202,7 +1455,7 @@
       </p:sp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="3" name="Content"/>
+          <p:cNvPr id="9" name="Content"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
@@ -1212,8 +1465,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="731520" y="1409344"/>
-            <a:ext cx="10728960" cy="4900016"/>
+            <a:off x="792480" y="1409344"/>
+            <a:ext cx="10607040" cy="4900016"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -1223,6 +1476,9 @@
           <a:lstStyle/>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="3700"/>
+              </a:lnSpc>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -1233,6 +1489,12 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="3700"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="5272"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -1243,6 +1505,12 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:lnSpc>
+                <a:spcPts val="3700"/>
+              </a:lnSpc>
+              <a:spcBef>
+                <a:spcPts val="3124"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -1255,7 +1523,7 @@
       </p:sp>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr id="4" name="task"/>
+          <p:cNvPr id="10" name="task"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
@@ -1269,7 +1537,7 @@
         </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="5" name="TextBox 4"/>
+            <p:cNvPr id="11" name="TextBox 10"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
@@ -1323,7 +1591,7 @@
         </p:sp>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="6" name="TextBox 5"/>
+            <p:cNvPr id="12" name="TextBox 11"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>

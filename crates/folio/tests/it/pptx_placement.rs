@@ -1,0 +1,263 @@
+//! What a PowerPoint slide shows stands where Folio's layout sets it (SPEC
+//! §11.3): the title clear of the content below it, blocks' boxes behind
+//! their text, the space between paragraphs (#1731), a slide taller than
+//! its page (#1733) and centred captions (#1734).
+
+use std::io::{Cursor, Read};
+
+use folio::{BuildKey, DirectReason, Name, ReportItem, Severity, Target, World};
+
+const ELEMENTS: &str = "#element card() {\n  kind: block\n  body: blocks\n}\n\n";
+
+/// A slide of 400 × 300pt; the title's area is 15–60pt down, the body's
+/// 75–270pt.
+const STYLES: &str = r#"
+doc { font: "Source Serif 4"; font-size: 11pt; }
+slide-master "M" { slide-size: 400pt 300pt; }
+slide-layout "L" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }
+heading { slide-role: title; }
+"#;
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.a]\ntargets = [\"pptx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("{ELEMENTS}#slide[\n{text}\n]\n"))
+        .unwrap();
+    world
+}
+
+/// The parts of the compiled deck whose names start with `prefix` and end
+/// in a number, in order.
+fn parts(world: &World, prefix: &str) -> Vec<String> {
+    let compiled = folio::compile(world, Target::Pptx, Name::new("a").as_ref()).unwrap();
+    let errors = compiled.diagnostics.iter();
+    let errors: Vec<_> = errors.filter(|d| d.severity == Severity::Error).collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    let bytes = compiled.output.expect("a deck");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    (1..)
+        .map_while(|n| {
+            let mut out = String::new();
+            let mut file = archive.by_name(&format!("{prefix}{n}.xml")).ok()?;
+            file.read_to_string(&mut out).unwrap();
+            Some(out)
+        })
+        .collect()
+}
+
+fn slides(world: &World) -> Vec<String> {
+    parts(world, "ppt/slides/slide")
+}
+
+/// The export report's entries, as element, property and `fitted`, `fixed`
+/// or `left out`.
+fn report(world: &World) -> Vec<(String, String, &'static str)> {
+    let key = BuildKey {
+        variant: Name::new("a"),
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    let items = reports[0].items.iter();
+    items
+        .filter_map(|item| match &item.item {
+            ReportItem::Direct {
+                property,
+                element,
+                reason,
+                ..
+            } => match reason {
+                DirectReason::FittedToSlide => Some((element.clone(), property.clone(), "fitted")),
+                DirectReason::FixedPlace => Some((element.clone(), property.clone(), "fixed")),
+                _ => None,
+            },
+            ReportItem::Unsupported {
+                property, element, ..
+            } => Some((element.clone(), property.clone(), "left out")),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The `p:sp` of a slide that holds `text`.
+fn shape<'a>(slide: &'a str, text: &str) -> &'a str {
+    slide
+        .split("<p:sp>")
+        .skip(1)
+        .map(|sp| sp.split("</p:sp>").next().unwrap_or_default())
+        .find(|sp| sp.contains(text))
+        .unwrap_or_else(|| panic!("no shape holds {text}: {slide}"))
+}
+
+/// The left, top, width and height of the first frame in `xml`, in points.
+fn frame(xml: &str) -> [f64; 4] {
+    let xml = xml.split("<a:xfrm>").nth(1);
+    let xml = xml.expect("a frame of its own");
+    let number = |tag: &str, name: &str| {
+        let tag = xml
+            .split(tag)
+            .nth(1)
+            .unwrap_or_else(|| panic!("no {tag}: {xml}"));
+        let value = tag.split(&format!("{name}=\"")).nth(1).unwrap();
+        value.split('"').next().unwrap().parse::<f64>().unwrap() / 12700.0
+    };
+    [
+        number("<a:off", " x"),
+        number("<a:off", " y"),
+        number("<a:ext ", "cx"),
+        number("<a:ext ", "cy"),
+    ]
+}
+
+/// The space above the paragraph that holds `text`, in hundredths of a
+/// point, where it carries one of its own.
+fn space_before(shape: &str, text: &str) -> Option<u32> {
+    let paragraph = shape.split("<a:p>").find(|p| p.contains(text)).unwrap();
+    let points = paragraph.split("<a:spcBef><a:spcPts val=\"").nth(1)?;
+    Some(points.split('"').next().unwrap().parse().unwrap())
+}
+
+const TABLE: &str = "  #grid[\n  #cell[One]\n  #cell[Two]\n  ]\n";
+
+#[test]
+fn a_title_ends_above_the_content_below_it() {
+    // The title's area reaches 105pt down, past where layout starts the
+    // table below a title of one line.
+    let world = world(
+        "slide { slide-layout: \"Tall\"; }\n\
+         slide-layout \"Tall\" { title: area(5%, 5%, 90%, 30%); }\n",
+        &format!("  = Title\n\n{TABLE}"),
+    );
+    let slide = slides(&world).remove(0);
+    let [_, top, _, height] = frame(shape(&slide, "Title"));
+    let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
+    let below = table.split("<a:off").nth(1).unwrap();
+    let below = below
+        .split(" y=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let below = below.parse::<f64>().unwrap() / 12700.0;
+    assert!(top + height <= below + 0.01, "{top} + {height} > {below}");
+    assert!(height >= 16.0, "{height}");
+}
+
+#[test]
+fn a_blocks_box_is_a_shape_behind_its_text() {
+    let world = world(
+        "card { background: #ffe0a0; border: 1pt solid #204060; padding: 10pt; \
+         min-height: 80pt; align: center; align-content: center; }\n",
+        "  = Title\n\n  #card[Inside]\n",
+    );
+    let slide = slides(&world).remove(0);
+    let fill = slide.find("FFE0A0").expect("the card's fill");
+    assert!(slide.contains("204060"), "{slide}");
+    assert!(fill < slide.find("Inside").unwrap(), "the box is behind");
+    let group = slide.split("<p:grpSp>").nth(1).expect("a group");
+    let [_, box_top, _, box_height] = frame(group);
+    assert!((101.0..=103.0).contains(&box_height), "{box_height}");
+    let text = shape(&slide, "Inside");
+    assert!(text.contains("<p:ph idx=\"1\"/>"), "{text}");
+    assert!(text.contains(r#"algn="ctr""#), "{text}");
+    // Its first line starts about the middle of the box, not at its top.
+    let [_, text_top, ..] = frame(text);
+    let line = text_top - box_top;
+    assert!((30.0..=46.0).contains(&line), "{line}");
+    let left_out = report(&world);
+    assert!(left_out.iter().all(|r| r.2 != "left out"), "{left_out:?}");
+}
+
+#[test]
+fn a_box_that_grows_by_steps_keeps_its_slide_whole() {
+    let world = world(
+        "card { background: #ffe0a0; padding: 10pt; }\n",
+        "  = Title\n\n  #card[\n    First\n\n    #pause\n\n    Second\n  ]\n",
+    );
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1, "one slide with a click");
+    assert!(slides[0].contains("<p:timing>"), "{}", slides[0]);
+    assert_eq!(slides[0].matches("FFE0A0").count(), 1);
+}
+
+#[test]
+fn a_box_that_cannot_be_drawn_is_reported() {
+    let world = world(
+        "card { background: #ffe0a0; }\n",
+        "  = Title\n\n  #grid[\n  #cell[\n    #card[Inside]\n  ]\n  #cell[Two]\n  ]\n",
+    );
+    assert!(!slides(&world).remove(0).contains("FFE0A0"));
+    let entry = ("project.card".into(), "background".into(), "left out");
+    let report = report(&world);
+    assert!(report.contains(&entry), "{report:?}");
+}
+
+#[test]
+fn paragraphs_keep_the_space_between_them() {
+    let world = world(
+        "paragraph { space-before: 0pt; space-after: 8pt; }\n\
+         card { space-before: 30pt; }\n",
+        "  = Title\n\n  First\n\n  Second\n\n  Third\n\n  Fourth\n\n  #card[Apart]\n",
+    );
+    let slide = slides(&world).remove(0);
+    let body = shape(&slide, "Second");
+    // The space most paragraphs have is the master's, so they carry none.
+    for text in ["Second", "Third", "Fourth"] {
+        assert_eq!(space_before(body, text), None, "{body}");
+    }
+    let master = parts(&world, "ppt/slideMasters/slideMaster").remove(0);
+    let styles = master.split("<p:bodyStyle>").nth(1).unwrap();
+    let common = space_before(&format!("<a:p>{styles}"), "").or_else(|| {
+        let points = styles.split("<a:spcBef><a:spcPts val=\"").nth(1)?;
+        points.split('"').next()?.parse().ok()
+    });
+    let common = common.expect("the master's space between paragraphs");
+    // 8pt and the leading of 0.65em, which PowerPoint's lines do not have.
+    assert!((1500..=1530).contains(&common), "{common}");
+    let own = space_before(body, "Apart").expect("a space of its own");
+    assert!(own >= common + 2000, "{own} against {common}");
+}
+
+#[test]
+fn a_picture_too_tall_for_its_slide_is_fitted() {
+    let text = "  = Title\n\n  Above\n\n  #draw(width: 300pt)[\n    \
+                #shape(rect((0, 0), (30, 26)))\n  ]\n\n  Below\n";
+    let world = world("", text);
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1);
+    let picture = slides[0].split("<p:pic>").nth(1).expect("a picture");
+    let [left, top, width, height] = frame(picture);
+    assert!(top + height <= 300.0, "{top} + {height}");
+    // The box is as wide as the slide's text, 360pt, and starts with it.
+    let ratio = width / height;
+    assert!((1.36..1.38).contains(&ratio), "{ratio}");
+    assert!((19.9..20.1).contains(&left), "{left}");
+    let report = report(&world);
+    assert!(
+        report.iter().any(|r| r.1 == "width" && r.2 == "fitted"),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_caption_is_centred_under_its_picture() {
+    let world = world(
+        "",
+        "  = Title\n\n  #figure(caption: [The box])[\n    #draw(width: 100pt)[\n      \
+         #shape(rect((0, 0), (10, 5)))\n    ]\n  ]\n",
+    );
+    let slide = slides(&world).remove(0);
+    let shape = shape(&slide, "The box");
+    let caption = shape
+        .split("<a:p>")
+        .find(|p| p.contains("The box"))
+        .unwrap();
+    assert!(caption.contains(r#"algn="ctr""#), "{caption}");
+}

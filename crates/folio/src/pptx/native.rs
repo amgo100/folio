@@ -727,7 +727,7 @@ fn settings_of(body: &TextBody) -> TextBody {
 }
 
 /// Where a shape is on its slide.
-fn frame_of(shape: &Shape) -> Frame {
+pub(super) fn frame_of(shape: &Shape) -> Frame {
     match shape {
         Shape::Math { frame, .. }
         | Shape::Text { frame, .. }

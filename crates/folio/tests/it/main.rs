@@ -138,6 +138,7 @@ mod pptx;
 mod pptx_areas;
 mod pptx_flipbook;
 mod pptx_grid;
+mod pptx_placement;
 mod pptx_template;
 mod promote;
 mod quantities;

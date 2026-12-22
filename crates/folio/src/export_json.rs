@@ -390,6 +390,7 @@ pub fn reason_name(reason: DirectReason) -> Option<&'static str> {
         DirectReason::ContentOverride => "content-override",
         DirectReason::NoStyleEquivalent => "no-style-equivalent",
         DirectReason::FixedPlace => "fixed-place",
+        DirectReason::FittedToSlide => "fitted-to-slide",
         DirectReason::NoExportName => "no-export-name",
         DirectReason::FixedText => "fixed-text",
         _ => return None,

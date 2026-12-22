@@ -40,6 +40,9 @@ pub enum DirectReason {
     /// space Folio's layout gives, which does not follow edits in Office:
     /// content placed in a taller box (`align-content`, D-1634-2).
     FixedPlace,
+    /// The content is taller than the room its slide has, so it is written
+    /// smaller than the property makes it, to fit (SPEC §11.3).
+    FittedToSlide,
 }
 
 /// What a style of the mapping report styles.
