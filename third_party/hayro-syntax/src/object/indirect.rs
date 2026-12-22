@@ -34,9 +34,16 @@ where
 
         ctx.set_obj_number(id);
         ctx.parent_chain_push(id);
+        // Folio: the white space and comments around an object are charged
+        // for, as they can be long; the object charges for itself.
+        let limits = ctx.xref().limits();
+        let start = r.offset();
         r.skip_white_spaces_and_comments();
+        limits.charge((r.offset() - start) as u64);
         let inner = r.read_with_context::<T>(&ctx)?;
+        let end = r.offset();
         r.skip_white_spaces_and_comments();
+        limits.charge((r.offset() - end) as u64);
         // We are lenient and don't require it.
         r.forward_tag(b"endobj");
 

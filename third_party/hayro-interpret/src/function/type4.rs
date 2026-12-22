@@ -13,8 +13,8 @@ use std::ops::Rem;
 pub(crate) struct Type4 {
     program: Vec<PostScriptOp>,
     clamper: Clamper,
-    // Folio: the bytes the program is written in.
-    len: u64,
+    // Folio: the steps an evaluation takes.
+    cost: u64,
 }
 
 impl Type4 {
@@ -30,17 +30,19 @@ impl Type4 {
             return None;
         }
 
+        let ops = parse_procedure(&program)?;
+
         Some(Self {
             clamper,
-            len: program.len() as u64,
-            program: parse_procedure(&program)?,
+            cost: 4 + program.len() as u64 / 8 + powers(&ops),
+            program: ops,
         })
     }
 
     /// What an evaluation costs: a program has no loops, so it runs each
     /// operator at most once (Folio).
     pub(super) fn cost(&self) -> u64 {
-        4 + self.len / 8
+        self.cost
     }
 
     /// Evaluate the function with the given input.
@@ -432,6 +434,24 @@ fn eval_inner(procedure: &[PostScriptOp], arg_stack: &mut InterpreterStack) -> O
     Some(())
 }
 
+/// The steps that a program's powers, logarithms and angles take besides
+/// what each operator does (Folio).
+fn powers(ops: &[PostScriptOp]) -> u64 {
+    ops.iter()
+        .map(|op| match op {
+            PostScriptOp::Atan
+            | PostScriptOp::Cos
+            | PostScriptOp::Exp
+            | PostScriptOp::Ln
+            | PostScriptOp::Log
+            | PostScriptOp::Sin => 3,
+            PostScriptOp::If(then) => powers(then),
+            PostScriptOp::IfElse(then, other) => powers(then) + powers(other),
+            _ => 0,
+        })
+        .sum()
+}
+
 fn parse_procedure(data: &[u8]) -> Option<Vec<PostScriptOp>> {
     let mut r = Reader::new(data);
     parse_procedure_inner(&mut r, 0)
@@ -632,7 +652,7 @@ mod tests {
         let procedure = parse_procedure(procedure.as_bytes()).unwrap();
 
         let type4 = Type4 {
-            len: prog.len() as u64,
+            cost: 4,
             program: procedure,
             clamper: Clamper {
                 domain: TupleVec::default(),
@@ -923,7 +943,7 @@ mod tests {
 
         let type4 = Function(
             Arc::new(FunctionType::Type4(Type4 {
-                len: 4,
+                cost: 4,
                 program: procedure,
                 clamper: Clamper {
                     domain: smallvec![(-5.0, 5.0), (-5.0, 5.0), (-5.0, 5.0)],

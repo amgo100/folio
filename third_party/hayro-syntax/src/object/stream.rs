@@ -269,12 +269,21 @@ impl<'a> Readable<'a> for Stream<'a> {
         }
 
         let offset = r.offset();
+        // Folio: what is searched for the stream's ends is charged for, but
+        // not data that its length passes over.
+        let limits = ctx.xref().limits();
         parse_proper(r, &dict)
+            .inspect(|stream| {
+                let read = r.offset() - offset;
+                limits.charge(read.saturating_sub(stream.data.len()) as u64);
+            })
             .or_else(|| {
                 warn!("failed to parse stream, trying to parse it manually");
 
                 r.jump(offset);
-                parse_fallback(r, &dict)
+                let stream = parse_fallback(r, &dict);
+                limits.charge((r.offset() - offset) as u64);
+                stream
             })
             .error_none("was unable to manually parse the stream")
     }

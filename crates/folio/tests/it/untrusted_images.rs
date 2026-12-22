@@ -703,6 +703,20 @@ fn colours_that_functions_give() {
     wears(figure(32, 1, samples(32)), "inks.pdf");
 }
 
+/// A colour profile of 500 KB chosen 6,000 times: it is decoded once, and
+/// looking it up again reads little.
+#[test]
+fn a_profile_chosen_often() {
+    let page = "/Resources << /ColorSpace << /C [/ICCBased 5 0 R] >> >>";
+    let profile = stream("/N 4 /Alternate /DeviceCMYK", &vec![0; 500_000]);
+    let content = "/C cs 0 0 0 1 scn 0 0 1 1 re f ".repeat(100);
+    read(pdf(page, content.as_bytes(), &[profile]), "profile.pdf");
+    let mark = "/Resources << /Properties << /P 5 0 R >> >>";
+    let content = "/OC /P BDC EMC ".repeat(6_000);
+    let data = stream("", &vec![0; 500_000]);
+    read(pdf(mark, content.as_bytes(), &[data]), "stream.pdf");
+}
+
 /// A large object read for every operator, also as something it is not, and
 /// a large root that every trailer of a file without a table names.
 #[test]
@@ -717,6 +731,9 @@ fn objects_read_over_and_over() {
     ] {
         wears(pdf(page, content.as_bytes(), &[object.into_bytes()]), name);
     }
+    let comments: String = (1..200_000).map(|i| format!("{i} 0 obj % ")).collect();
+    let file = format!("%PDF-1.7\n{comments}\n");
+    cannot_be_read(&error(file.into_bytes(), "comments.pdf"), "PDF");
     let trailers = "<</Root 1 0 R>>\n".repeat(200_000);
     for (name, root) in [
         ("roots.pdf", format!("<<{space}>>")),

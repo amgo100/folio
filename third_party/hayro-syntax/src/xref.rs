@@ -118,8 +118,15 @@ fn fallback_xref_map_inner<'a>(
             if let Some(obj_id) = r.read::<ObjectIdentifier>(&dummy_ctx) {
                 let mut cloned = r.clone();
                 // Check that the object following it is actually valid before inserting it.
+                let start = cloned.offset();
                 cloned.skip_white_spaces_and_comments();
-                if cloned.skip::<Object<'_>>(false).is_some() {
+                let is_object = cloned.skip::<Object<'_>>(false).is_some();
+                // Folio: objects can be written inside a comment or another
+                // object, and each reads on to its end.
+                if !limits.charge((cloned.offset() - start) as u64) {
+                    break;
+                }
+                if is_object {
                     xref_map.insert(obj_id, EntryType::Normal(cur_pos));
                     last_obj_num = Some(obj_id);
                     dummy_ctx.set_obj_number(obj_id);
@@ -208,21 +215,22 @@ fn fallback_xref_map_inner<'a>(
     let mut checked = FxHashMap::<ObjectIdentifier, bool>::default();
     let check = |dict: &Dict<'_>| -> bool { dict.contains_key(PAGES) };
     let check_ref = |id: ObjectIdentifier| -> Option<bool> {
-        let reader_at = |id: &ObjectIdentifier| match xref_map.get(id)? {
-            EntryType::Normal(offset) => Some(Reader::new(data.as_ref().get(*offset..)?)),
-            EntryType::ObjStream(..) => None,
-        };
-
         match xref_map.get(&id)? {
-            EntryType::Normal(_) => {
-                let obj =
-                    reader_at(&id)?.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx)?;
-                Some(check(&obj.get()))
+            EntryType::Normal(offset) => {
+                let mut reader = Reader::new(data.as_ref().get(*offset..)?);
+                let root = reader.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx);
+                limits.charge(reader.offset() as u64);
+                Some(check(&root?.get()))
             }
             EntryType::ObjStream(obj_num, idx) => {
-                let stream = reader_at(&ObjectIdentifier::new(*obj_num as i32, 0))?
-                    .read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx)?
-                    .get();
+                let id = ObjectIdentifier::new(*obj_num as i32, 0);
+                let EntryType::Normal(offset) = xref_map.get(&id)? else {
+                    return None;
+                };
+                let mut reader = Reader::new(data.as_ref().get(*offset..)?);
+                let stream = reader.read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx);
+                limits.charge(reader.offset() as u64);
+                let stream = stream?.get();
                 let data = stream.decoded_with(limits).ok()?;
                 let offsets = object_offsets(&stream, &data)?;
                 let object_stream = ObjectStream::new(&data, &offsets, &dummy_ctx);
@@ -232,6 +240,10 @@ fn fallback_xref_map_inner<'a>(
     };
 
     for dict in trailer_dicts {
+        if limits.reached().is_some() {
+            break;
+        }
+
         let valid = match dict.get_raw::<Dict<'_>>(ROOT) {
             Some(MaybeRef::Ref(r)) => {
                 let id = r.into();
@@ -593,9 +605,6 @@ impl XRef {
                 r.jump(offset);
 
                 if let Some(object) = r.read_with_context::<IndirectObject<T>>(&ctx) {
-                    // Folio: what surrounds an object is read with it, and
-                    // may be long.
-                    repr.limits.charge(r.offset().saturating_sub(offset) as u64);
                     if object.id() == &id {
                         return Some(object.get());
                     }
@@ -1124,6 +1133,15 @@ impl<'a> ObjectStream<'a> {
         let mut r = Reader::new(self.data);
         r.jump(offset);
         r.skip_white_spaces_and_comments();
+        // Folio: see `IndirectObject::read`.
+        if !self
+            .ctx
+            .xref()
+            .limits()
+            .charge((r.offset() - offset) as u64)
+        {
+            return None;
+        }
 
         r.read_with_context::<T>(&self.ctx)
     }

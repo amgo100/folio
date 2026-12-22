@@ -65,15 +65,19 @@ are trusted:
   read within the limits.
 - `src/xref.rs`: the limits passed to the reading and repair of the
   cross-reference table; its streams' entries are charged for, and are at
-  most `MAX_OBJECTS`; entries of no bytes are refused.
+  most `MAX_OBJECTS`; entries of no bytes are refused; the repair checks
+  each root once and charges for what it reads again; a file past a limit
+  reads no more objects.
 - `src/object/stream.rs`, `src/filter/mod.rs`, `src/filter/lzw_flate.rs`,
   `src/filter/run_length.rs`, `src/filter/ascii_85.rs`: Flate, LZW,
   run-length and ASCII85 decoding stop past the limit, with a new
   `DecodeFailure::StreamTooLarge`; a stream's data in the file counts too; the arithmetic of
   the predictors no longer overflows.
 - `src/data.rs`: an object stream is kept with its offsets, read once.
-- `src/object/dict.rs`, `src/object/array.rs`: dictionaries and arrays are
-  charged for each time they are read; `Dict::charge` and `Dict::limits`,
+- `src/object/dict.rs`, `src/object/array.rs`, `src/object/indirect.rs`,
+  `src/object/stream.rs`: dictionaries, arrays, the white space around
+  objects and what is searched for a stream's end are charged for each time
+  they are read; `Dict::charge` and `Dict::limits`,
   with which `hayro-interpret` counts what it builds, and the steps
   functions take (`Limits::step`).
 - `src/page.rs`: page trees nest at most `MAX_NESTING` deep, each node and
