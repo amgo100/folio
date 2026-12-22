@@ -366,17 +366,18 @@ fn office_builds_measure_display_style_and_warn_once_of_stacked_limits() {
     let halves = "A half $1/2$ and $integral_0^1 x$ and $lim_(x -> 0) x$ here.\n";
     let sums = "A sum $sum_(i=1)^n i$ and another $sum_(i=1)^n i$ here.\n";
     let large = first_formula(display, halves, Target::Pdf).0;
+    let (stacked, none) = first_formula(display, sums, Target::Pdf);
+    assert!(none.is_empty(), "PDF sets them");
     for target in [Target::Docx, Target::Pptx] {
         let (height, none) = first_formula(display, halves, target);
         assert!(none.is_empty(), "{none:?}");
         assert_eq!(height, large, "layout measures what the file shows");
-        let (_, told) = first_formula(display, sums, target);
+        let (height, told) = first_formula(display, sums, target);
         assert_eq!(told.len(), 1, "{told:?}");
+        assert!(height < stacked, "the limits beside the sign");
         let (_, none) = first_formula("", sums, target);
         assert!(none.is_empty(), "{none:?}");
     }
-    let (_, none) = first_formula(display, sums, Target::Pdf);
-    assert!(none.is_empty(), "PDF sets them");
 }
 
 #[test]

@@ -395,7 +395,8 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         &|w, look| match (look.size, base) {
             (RunSize::Text, _) | (_, None) => format.write(w, None),
             (size, Some(base)) => RunFormat {
-                size: Some(size.of(base)),
+                // The largest type Word has: 1638pt.
+                size: Some(size.of(base).min(3276)),
                 ..format.clone()
             }
             .write(w, None),

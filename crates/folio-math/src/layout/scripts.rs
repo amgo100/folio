@@ -157,7 +157,7 @@ pub(crate) fn layout_nary(ctx: &mut Ctx, nary: &Nary, style: Style, out: &mut Ve
         .sub
         .as_ref()
         .map(|row| layout_script(ctx, row, style.sub()));
-    let limits = display && !crate::is_integral(nary.op);
+    let limits = display && !ctx.limits_beside && !crate::is_integral(nary.op);
     let parts = if limits {
         [sup, None, sub, None]
     } else {

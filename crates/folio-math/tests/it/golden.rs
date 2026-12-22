@@ -107,6 +107,7 @@ fn every_font_sets_the_corpus() {
             vector: folio_math::layout::VectorStyle::default(),
             number: folio_math::NumberFormat::POINT,
             display_style: false,
+            limits_beside: false,
         };
         let (dump, page) = lay_out(&options);
         let dir = manifest().join("tests/golden");

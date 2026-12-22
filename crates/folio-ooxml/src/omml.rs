@@ -469,8 +469,8 @@ enum Level {
     /// The formula itself, set as a display's: fractions and large
     /// operators here are enlarged.
     Display,
-    /// A part of an enlarged fraction, at the size of the text: a fraction
-    /// inside it stays small, as in a display.
+    /// A part of an enlarged fraction, at the size of the text: fractions
+    /// and cells inside it stay small, as in a display.
     Part,
     /// At the size the application gives it: all of a formula that is not
     /// enlarged, and scripts, cells and inner fractions of one that is.
@@ -486,8 +486,9 @@ impl Level {
         }
     }
 
-    /// The level of scripts, limits and the cells of a matrix.
-    fn inner(self) -> Self {
+    /// The level of scripts and limits, which the application shrinks by
+    /// itself.
+    fn script(self) -> Self {
         match self {
             Self::Display => Self::Text,
             level => level,
@@ -728,7 +729,7 @@ impl Writer<'_, '_> {
 
     /// An argument element of a script or a limit.
     fn script(&mut self, name: &str, nodes: &[Node]) {
-        self.at(self.level.inner(), |this| this.arg(name, nodes, false));
+        self.at(self.level.script(), |this| this.arg(name, nodes, false));
     }
 
     /// An argument element of an optional script.
@@ -866,7 +867,7 @@ impl Writer<'_, '_> {
                             .any(|n| matches!(n, Node::AlignPoint(_)))
                     });
                 let body = |this: &mut Self| {
-                    this.at(this.level.inner(), |this| {
+                    this.at(Level::Text, |this| {
                         if aligned {
                             this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
                         } else {
@@ -889,7 +890,7 @@ impl Writer<'_, '_> {
                 self.delimited(Some('{'), None, None, |this| {
                     this.flush();
                     this.w.start("m:e", &[]);
-                    this.at(this.level.inner(), |this| {
+                    this.at(Level::Text, |this| {
                         this.eq_arr(cases.cases.iter(), true, &[]);
                     });
                     this.w.end("m:e");

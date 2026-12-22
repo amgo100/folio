@@ -48,6 +48,7 @@ use super::styles::{
 use super::tables::TableStyle;
 use super::{Block, Docx, Inline, Paragraph};
 use crate::ns;
+use crate::omml::Enlarge;
 use crate::opc::{Error, Package, PartId, RelId};
 use crate::report::{ExportReport, ReportStyleKind, StyleOrigin};
 use crate::template::{
@@ -741,6 +742,9 @@ pub(crate) struct Placed {
     /// The final id of each of the document's paragraph and character
     /// style ids.
     ids: HashMap<String, String>,
+    /// The size of the text of its paragraph styles, in half-points, once
+    /// those the template has are the template's, by the document's ids.
+    sizes: HashMap<String, u32>,
     /// The final id of each of its table style ids.
     table_ids: HashMap<String, String>,
     /// The styles the document defines, under their final ids, names and
@@ -1053,6 +1057,11 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             }
         }
     }
+    placed.sizes = own
+        .iter()
+        .filter(|s| s.kind == StyleKind::Paragraph)
+        .filter_map(|s| Some((s.id.clone(), size_on(&own, sheet, &placed.ids, &s.id)?)))
+        .collect();
     placed.normal = normal.clone();
     placed.normal_default = sheet.default_of(DotxStyleKind::Paragraph).is_none()
         && defined.iter().any(|s| s.id == normal);
@@ -1188,6 +1197,7 @@ fn remap_blocks(blocks: &mut [Block], placed: &Placed) {
 }
 
 fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
+    let size = placed.sizes.get(&paragraph.style).copied();
     if let Some(id) = placed.ids.get(&paragraph.style) {
         paragraph.style = id.clone();
     }
@@ -1208,10 +1218,16 @@ fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
             ) => remap_run(format),
             Inline::Note(mark) => remap_run(&mut mark.format),
             Inline::FormattedPicture(_, format) => remap_run(format),
+            // The larger parts of a formula go by the size its text has on
+            // the template (D-1333-3).
+            Inline::Math(math) => {
+                if let (Some(Enlarge::Word(base)), Some(size)) = (&mut math.math.enlarge, size) {
+                    *base = size;
+                }
+            }
             Inline::Mark(_)
             | Inline::Picture(_)
             | Inline::Drawing(_)
-            | Inline::Math(_)
             | Inline::PositionTab(_)
             | Inline::ClearBreak => {}
             Inline::Anchored(anchored) => {
@@ -1309,6 +1325,30 @@ fn ends(
         (None, None) => base,
     };
     (end, reused(id).unwrap_or(on_template))
+}
+
+/// The size of the text of the document's paragraph style `id`, in
+/// half-points, once the styles of `ids` that the template has are the
+/// template's; `None` where nothing in its chain of bases says one.
+fn size_on(
+    own: &[ParagraphStyle],
+    sheet: &DotxStyles,
+    ids: &HashMap<String, String>,
+    id: &str,
+) -> Option<u32> {
+    let mut id = id;
+    for _ in 0..64 {
+        if let Some(found) = ids.get(id).and_then(|id| sheet.by_id(id)) {
+            // Word's own default where the template says none: 10pt.
+            return Some(resolve_template(sheet, &found.id).0.size.unwrap_or(20));
+        }
+        let style = own.iter().find(|s| s.id == id)?;
+        if style.run.size.is_some() {
+            return style.run.size;
+        }
+        id = base_or_normal(style)?;
+    }
+    None
 }
 
 /// The look of a template's style: its chain of bases over the template's

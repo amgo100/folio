@@ -209,6 +209,12 @@ fn word_gets_the_parts_of_an_inline_display_fraction_in_larger_type() {
 }
 
 #[test]
+fn cells_in_a_part_are_left_for_word_to_shrink() {
+    let xml = enlarged(r"\frac{\begin{pmatrix} a \\ b \end{pmatrix}}{c}", WORD);
+    assert!(xml.contains("<m:e><m:r><m:t>a</m:t></m:r></m:e>"), "{xml}");
+}
+
+#[test]
 fn powerpoint_gets_the_parts_an_argument_size_larger() {
     let larger = r#"<m:argPr><m:argSz m:val="1"/></m:argPr>"#;
     let xml = enlarged(r"\frac{x^2 + \frac{a}{b}}{c}", Enlarge::PowerPoint);
