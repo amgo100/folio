@@ -25,6 +25,7 @@ use super::Cx;
 use super::body::{Draft, Item, stroke_border, trim};
 use super::grid::{Snap, SnapKind};
 use super::styles::twips;
+use folio_component::{ExportClass, Mapping, Value};
 
 /// The greatest height Word gives a line exactly (1,584pt), in
 /// twentieths of a point.
@@ -506,26 +507,17 @@ pub(super) fn hyphenate(items: &mut [Item]) {
 }
 
 /// Has the space left below the drafts at `body`, the content over it,
-/// follow the last of them in one frame, kept with them all where the space
-/// is `whole`; there may be no `rest` of it. Returns whether they are
-/// framed: Word frames no table.
+/// follow the last of them in one frame; there may be no `rest` of it.
+/// Returns whether they are framed: Word frames no table.
 pub(super) fn join(
     drafts: &mut [Draft],
     body: &[usize],
-    whole: bool,
     rest: bool,
     borders: Option<ParagraphBorders>,
     shading: Option<Option<Rgb>>,
 ) -> bool {
     if let Some(&last) = body.last().filter(|_| rest) {
         drafts[last].format.space_after = Some(0);
-    }
-    if whole {
-        for &i in body {
-            if rest || Some(&i) != body.last() {
-                drafts[i].format.keep_next = Some(true);
-            }
-        }
     }
     let table = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Table(_)));
     if body.iter().any(|&i| table(&drafts[i])) {
@@ -547,9 +539,24 @@ impl Cx<'_> {
     pub(super) fn frames_apart(&self, block: &TextBlock) -> bool {
         let boxed = super::body::block_box(self.props, block);
         let framed = boxed.border != Default::default() || boxed.background.is_some();
+        // A template that is written as a picture or as tables is.
+        let text = matches!(
+            self.mapping(&block.location),
+            None | Some(Mapping::Text)
+                | Some(Mapping::Template(
+                    ExportClass::Block | ExportClass::HeaderBody
+                ))
+        ) && !super::templates::nested(block, block.span, false);
+        // Layout tells how wide a block in the body is.
+        let auto = matches!(
+            block.style.value(self.props, self.props.builtin("width")),
+            None | Some(Value::Auto)
+        );
         boxed.overlay
             && boxed.rules.is_none()
             && framed
+            && text
+            && (auto || self.in_body(block))
             && !self.note_style
             && super::templates::template_header(block).is_none_or(|h| h.children.is_empty())
             && self.indents(block)

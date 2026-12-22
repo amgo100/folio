@@ -205,8 +205,18 @@ impl<'a> Cx<'a> {
             block.style.value(self.props, self.props.builtin("width")),
             None | Some(Value::Auto)
         );
-        asked
-            && !self.collected.pictures.contains(&block.location)
+        asked && self.in_flow(block) && !self.enclosing.iter().any(|b| b.float)
+    }
+
+    /// Whether a block stands in the body's own flow, not in a table's cell.
+    pub(super) fn in_body(&self, block: &TextBlock) -> bool {
+        self.in_flow(block) && self.cell.1 == 0
+    }
+
+    /// Whether a block stands in the body's flow or a cell in it, where
+    /// Word's indents are from the sides layout measures from.
+    fn in_flow(&self, block: &TextBlock) -> bool {
+        !self.collected.pictures.contains(&block.location)
             && !self.note_style
             && !super::notes::is_margin_note(block)
             // Word's indents are from a column's sides, not the body's.
@@ -217,7 +227,6 @@ impl<'a> Cx<'a> {
                 !self.boxes.contains_key(&b.location)
                     && !self.behind.contains(&b.location)
                     && drawing::out_of_flow(self, b).is_none()
-                    && !b.float
             })
     }
 
@@ -377,8 +386,15 @@ impl<'a> Cx<'a> {
                 self.render.floats.open -= 1;
                 return;
             }
-            if self.frames_apart(block) && self.framing.insert(block.location) {
+            if self.frames_apart(block) {
+                if self.in_body(block) {
+                    let table = self.tables.count();
+                    self.frames.push((block.location, table));
+                }
+                self.framing.insert(block.location);
+                self.render.floats.open += 1;
                 super::tables::framed(self, block, None);
+                self.render.floats.open -= 1;
                 return;
             }
         }
@@ -454,8 +470,15 @@ impl<'a> Cx<'a> {
         // A picture of the element shows them already.
         if over {
             self.close_over(block, start);
-        } else if exported != Some(super::templates::Exported::Picture) {
-            self.sized(block, start);
+        } else if match exported {
+            None => true,
+            Some(super::templates::Exported::Picture) => false,
+            // In its table already ([`super::tables::framed`]).
+            Some(super::templates::Exported::Table) => {
+                !block_box(self.props, block).overlay || self.framing.contains(&block.location)
+            }
+        } {
+            self.sized(block, start, false);
         }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
@@ -644,8 +667,9 @@ impl<'a> Cx<'a> {
 
     /// What a sized block (SPEC §6.3) adds after the drafts it wrote from
     /// `start`: its ruled lines; or, where it wrote nothing, an empty box
-    /// of its `min-height`, framed as its box is.
-    pub(super) fn sized(&mut self, block: &TextBlock, start: usize) {
+    /// of its `min-height`, framed as its box is, unless a `table` it stands
+    /// in is its frame.
+    pub(super) fn sized(&mut self, block: &TextBlock, start: usize, table: bool) {
         let props = self.props;
         let boxed = block_box(props, block);
         let content = self.drafts.len() > start;
@@ -673,7 +697,9 @@ impl<'a> Cx<'a> {
         }
         // A rounded box, and one written as a table, is drawn around its
         // content.
-        let drawn = self.framing.contains(&block.location) || self.behind.contains(&block.location);
+        let drawn = table
+            || self.framing.contains(&block.location)
+            || self.behind.contains(&block.location);
         let height = match space {
             Some(left) if content => left + super::overlay::edge_spaces(props, block, drawn),
             Some(space) => space,
@@ -690,7 +716,7 @@ impl<'a> Cx<'a> {
         if boxed.overlay && !content {
             self.answer(block);
         }
-        let (mut borders, mut shading, frame) = match drawn && content {
+        let (mut borders, mut shading, frame) = match table || drawn && content {
             true => (None, None, 0),
             false => self.frame(block),
         };
@@ -711,8 +737,7 @@ impl<'a> Cx<'a> {
         .clamp(20, MAX_LINE);
         if content {
             let body = self.body_drafts(start);
-            let framed =
-                super::overlay::join(&mut self.drafts, &body, !breakable, rest, borders, shading);
+            let framed = super::overlay::join(&mut self.drafts, &body, rest, borders, shading);
             if !breakable {
                 super::tables::keep_with_next(self, &body, rest);
             }
@@ -2254,6 +2279,7 @@ pub(super) fn finish(
     let pages = match wanted.is_empty()
         && cx.fitted.is_empty()
         && cx.tabs.is_empty()
+        && cx.frames.is_empty()
         && !spaces
         && floats.list.is_empty()
         && floats.kept.is_empty()
@@ -2290,6 +2316,7 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         fit(cx, &mut drafts, pages);
         super::tables::fit_tabs(cx, pages);
+        super::tables::fit_frames(cx, pages);
     }
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {

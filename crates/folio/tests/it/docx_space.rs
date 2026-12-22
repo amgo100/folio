@@ -983,3 +983,87 @@ fn a_rounded_answer_keeps_the_space_it_leaves() {
         assert!((2_000..3_402).contains(&left), "{left}: {document}");
     }
 }
+
+/// The indent and width of the first table, in twentieths of a point.
+fn first_table(document: &str) -> (u32, u32) {
+    let table = document.split("<w:tbl>").nth(1).expect("a table");
+    let number = |tag: &str| {
+        let at = table.split(&format!("<{tag} w:w=\"")).nth(1)?;
+        at.split('"').next()?.parse().ok()
+    };
+    (
+        number("w:tblInd").unwrap_or(0),
+        number("w:tblW").expect("a width"),
+    )
+}
+
+#[test]
+fn a_framed_answer_with_a_list_is_as_wide_as_its_box() {
+    let list = "#figure(class: \"answer\")[See.\n\n- One.\n- Two.]";
+    let framed = "space-height: 60mm; border: 1pt solid #000000;";
+    let style = format!("{framed} width: 80mm;");
+    let (_, key) = paper_and_key(&style, &format!("Find it.\n\n{list}\n"));
+    let (_, width) = first_table(&compile(&key).0);
+    assert!(width.abs_diff(4_535) <= 2, "{width}");
+    let style = format!("{framed} }} .in {{ padding: 0pt 0pt 0pt 40pt;");
+    let text = format!("Find it.\n\n#section(class: \"in\")[\n{list}\n]\n");
+    let (_, key) = paper_and_key(&style, &text);
+    let (indent, width) = first_table(&compile(&key).0);
+    assert_eq!(indent, 800);
+    assert!((indent + width).abs_diff(9_071) <= 2, "{width}");
+}
+
+#[test]
+fn a_framed_answer_that_writes_nothing_keeps_its_space() {
+    let body = "#section(class: \"in\")[]";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n\nAfter.\n");
+    let style = "space-height: 60mm; border: 1pt solid #000000; } \
+                 .in { padding: 0pt 0pt 0pt 9pt;";
+    let (_, key) = paper_and_key(style, &text);
+    let (document, _) = compile(&key);
+    let left: u32 = heights(&paragraphs(&document)).iter().sum();
+    assert!((3_200..=3_402).contains(&left), "{left}: {document}");
+}
+
+#[test]
+fn a_figure_in_a_framed_answer_stays_in_it() {
+    let float = "#figure(class: \"up\")[Up there.]";
+    let body = format!("See.\n\n- One.\n\n{float}\n");
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[\n{body}\n]\n\nAfter.\n");
+    let style = "space-height: 60mm; border: 1pt solid #000000; } .up { placement: top;";
+    let (_, key) = paper_and_key(style, &text);
+    let (document, _) = compile(&key);
+    assert!(!document.contains("<w:txbxContent>"), "{document}");
+    let table = document.split("<w:tbl>").nth(1).expect("a table");
+    let table = table.split("</w:tbl>").next().expect("its end");
+    assert!(
+        table.contains("One.") && table.contains("Up there."),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_table_that_ends_an_unbreakable_answer_is_not_tied_to_what_follows() {
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n| c | d |\n| e | f |\n]";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{table}]\n\nAfter.\n");
+    let (_, key) = paper_and_key("space-height: 5mm; space-breakable: false;", &text);
+    let (document, _) = compile(&key);
+    let row = |cell: &str| paragraph_with(&document, &format!(">{cell}<")).to_owned();
+    assert!(row("a").contains("<w:keepNext/>"), "{document}");
+    assert!(!row("e").contains("<w:keepNext/>"), "{document}");
+}
+
+#[test]
+fn an_answer_with_a_header_has_its_space_once_in_its_table() {
+    let world = world(
+        "render card { header: strong(field(title)); body: slot(body); }\n\
+         card { display: overlay; space-height: 60mm; border: 1pt solid #000000; }",
+        "#element card(title: str) { kind: block\n body: blocks }\n\n\
+         #card(title: \"Answer\")[See.]\n\nAfter.\n",
+    );
+    let (document, _) = compile(&world);
+    let (table, after) = document.split_once("</w:tbl>").expect("a table");
+    assert_eq!(heights(&paragraphs(table)).len(), 1, "{document}");
+    assert!(heights(&paragraphs(after)).is_empty(), "{document}");
+    assert!(!table.contains("<w:pBdr>"), "{document}");
+}

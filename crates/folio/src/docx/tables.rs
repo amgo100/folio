@@ -70,6 +70,8 @@ struct TableDraft {
     name: String,
     /// Its look, which its style gives.
     look: Look,
+    /// How far from the start of its column it stands ([`fit_frames`]).
+    indent: u32,
     /// The width of each column, in twentieths of a point.
     columns: Vec<u32>,
     rows: Vec<RowDraft>,
@@ -497,6 +499,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
+        indent: 0,
         columns: widths,
         rows: rows_out,
         end: cx.drafts.len(),
@@ -872,6 +875,7 @@ fn blocks(
         }
         out.push(Block::Table(Table {
             style: ids[k].clone(),
+            indent: draft.indent,
             columns: draft.columns,
             rows,
         }));
@@ -974,21 +978,59 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
     }
 }
 
-/// Keeps the tables among the drafts at `body` with what follows them,
-/// the last of the drafts only where a `rest` does.
-pub(super) fn keep_with_next(cx: &mut Cx<'_>, body: &[usize], rest: bool) {
-    for &i in body {
-        if !rest && Some(&i) == body.last() {
-            break;
+/// Sets each answer framed as a table ([`Cx::frames_apart`]) in the box
+/// layout gives it on the page where it starts, where its `width` or the
+/// blocks around it make it narrower than the body.
+pub(super) fn fit_frames(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
+    let frames = std::mem::take(&mut cx.frames);
+    let wanted = frames.iter().map(|(location, _)| *location).collect();
+    let places = super::drawing::places(pages, &wanted);
+    for (location, index) in frames {
+        let Some(place) = places.get(&location) else {
+            continue;
+        };
+        let Some(Some(draft)) = cx.tables.drafts.get_mut(index) else {
+            continue;
+        };
+        let body = twips(pages.pages[place.page].master.body.size.width);
+        let indent = twips(place.at.x).min(body);
+        let width = twips(place.size.width).clamp(20, (body - indent).max(20));
+        draft.indent = indent;
+        draft.columns = vec![width];
+        for cell in draft.rows.iter_mut().flat_map(|row| &mut row.cells) {
+            cell.width = width;
         }
-        for item in &cx.drafts[i].items {
-            if let Item::Table(index) = item
-                && let Some(Some(table)) = cx.tables.drafts.get_mut(*index)
-            {
-                table.keep_next = true;
-                for row in &mut table.rows {
-                    row.cant_split = true;
-                }
+    }
+}
+
+/// Keeps the paragraphs and tables of the drafts at `body` with what
+/// follows them, what ends them only where a `rest` does.
+pub(super) fn keep_with_next(cx: &mut Cx<'_>, body: &[usize], rest: bool) {
+    let past = body.last().map_or(0, |last| last + 1);
+    // Where the last table's cells end: they are kept by their rows.
+    let mut inside = 0;
+    for &i in body {
+        if i < inside {
+            continue;
+        }
+        let draft = &mut cx.drafts[i];
+        let table = draft.items.iter().find_map(|item| match item {
+            Item::Table(index) => Some(*index),
+            _ => None,
+        });
+        let Some(table) = table else {
+            if rest || i + 1 < past {
+                draft.format.keep_next = Some(true);
+            }
+            continue;
+        };
+        if let Some(Some(table)) = cx.tables.drafts.get_mut(table) {
+            inside = table.end;
+            table.keep_next |= rest || table.end < past;
+            let last = table.rows.len().saturating_sub(1);
+            for (r, row) in table.rows.iter_mut().enumerate() {
+                row.keep_next |= r < last;
+                row.cant_split = true;
             }
         }
     }
@@ -1213,8 +1255,8 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             _ => {
                 super::templates::body(cx, block);
                 // What content laid over a space leaves of it.
-                if boxed.overlay && cx.drafts.len() > start {
-                    cx.sized(block, start);
+                if boxed.overlay {
+                    cx.sized(block, start, true);
                 }
             }
         }
@@ -1275,6 +1317,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
+        indent: 0,
         columns: vec![width],
         rows,
         end: cx.drafts.len(),

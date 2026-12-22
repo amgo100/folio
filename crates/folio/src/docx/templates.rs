@@ -624,7 +624,7 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
 
 /// Whether a template's layout (a `row` or `grid`) of the element made
 /// by `span` stands in a cell of another of its layouts, below `block`.
-fn nested(block: &TextBlock, span: Span, inside: bool) -> bool {
+pub(super) fn nested(block: &TextBlock, span: Span, inside: bool) -> bool {
     block.children.iter().any(|child| match child {
         TextFlow::Block(part) if part.span == span && part.part.is_some() => {
             let layout = matches!(part.table, Some(TableRole::Grid { .. }));
