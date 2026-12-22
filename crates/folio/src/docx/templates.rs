@@ -291,7 +291,7 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> Option<Export
     if class == Some(ExportClass::Grid) {
         // A table's look is its grid's: the element's own frame and fill
         // around it are not written.
-        let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+        let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
         let sides = [
             &boxed.border.top,
             &boxed.border.left,
@@ -404,7 +404,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if !framed_as_block(cx, element) && !in_cell && !own_box {
             continue;
         }
-        let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+        let boxed = BlockBox::for_office(&block.style, props, block.span);
         let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
             stroke.as_ref().map(|stroke| {
                 let folio_component::Paint::Solid(color) = &stroke.paint;
@@ -568,8 +568,7 @@ pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
     fn framed_inside(cx: &Cx<'_>, block: &TextBlock) -> bool {
         block.children.iter().any(|child| match child {
             TextFlow::Block(inner) => {
-                let boxed =
-                    BlockBox::of(&inner.style, cx.props, inner.span, Abs::zero(), Abs::zero());
+                let boxed = BlockBox::for_office(&inner.style, cx.props, inner.span);
                 let sides = &boxed.border;
                 boxed.background.is_some()
                     || sides.top.is_some()
@@ -697,7 +696,7 @@ const MAX_LINE: u32 = 31_680;
 /// below it, spaced as the rule is.
 fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     let props = cx.props;
-    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, props, block.span);
     let Some(stroke) = [&boxed.border.top, &boxed.border.bottom]
         .into_iter()
         .find_map(|s| s.as_ref())

@@ -677,6 +677,31 @@ impl BlockBox {
         }
     }
 
+    /// The box of a block of a style as the Office writers read it, wherever
+    /// it stands and however wide it is: a border that draws no line
+    /// (`border-color: none`) is none, its room padding.
+    pub fn for_office(style: &ComputedStyle, props: &Properties, span: Span) -> Self {
+        let mut boxed = Self::of(style, props, span, Abs::zero(), Abs::zero());
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &mut boxed.border;
+        let padding = &mut boxed.padding;
+        for (stroke, padding) in [
+            (top, &mut padding.top),
+            (right, &mut padding.right),
+            (bottom, &mut padding.bottom),
+            (left, &mut padding.left),
+        ] {
+            if let Some(stroke) = stroke.take_if(|stroke| unseen(stroke)) {
+                *padding += stroke.thickness;
+            }
+        }
+        boxed
+    }
+
     /// The lines of the space its content lies over (`display: overlay`,
     /// SPEC §6.3), as a baseline grid from the top of its content: its
     /// ruled lines, or, without any, those of the finest level of its
@@ -714,6 +739,23 @@ impl BlockBox {
             Some(Value::Auto) | None => all.clone(),
             Some(v) => stroke(v),
         };
+        // `border-color` paints the borders there are (D-1641-3): `none`
+        // keeps their room without a line.
+        let painted = |stroke: Option<Stroke>| {
+            let paint = match value("border-color") {
+                Some(Value::Color(color)) => *color,
+                Some(Value::None) => Color {
+                    a: 0,
+                    ..Color::BLACK
+                },
+                _ => return stroke,
+            };
+            stroke.map(|stroke| Stroke {
+                paint: Paint::Solid(paint),
+                ..stroke
+            })
+        };
+        let side = |name: &str| painted(side(name));
         Self {
             span,
             x,
@@ -1138,6 +1180,12 @@ pub(crate) fn logical(
         *end_side = (*l).max(Abs::zero());
     }
     sides
+}
+
+/// Whether a border draws no line, only keeping its room (`border-color:
+/// none`).
+pub(super) fn unseen(stroke: &Stroke) -> bool {
+    matches!(stroke.paint, Paint::Solid(color) if color.a == 0)
 }
 
 /// `sides` with the gutter of a hanging marker added at the start of the

@@ -545,6 +545,88 @@ countdown.starter {
 `fallback` takes `auto` (the component's), `caption` (the label and the
 value), `none`, or text.
 
+### Elements of your own that change
+
+A package can hold elements that change during a presentation: a timer
+with a ring, a score, a traffic light. You write three functions, and Folio
+keeps the state, runs the clock and shows the drawing. This score goes up
+by one at each click.
+
+In `folio-package.toml`, name the states the element can be in and the
+functions:
+
+```toml
+[dynamic.score]
+states = ["counting", "won"]
+init = "score-init"
+on = "score-on"
+draw = "score-draw"
+alt = "score-alt"
+```
+
+In the package's `lib.fol`, declare the element and write them:
+
+```fol
+#element score(target: int = 5) { kind: block }
+
+#let score-init(it) = (state: "counting", points: 0)
+
+#let score-on(it, now, event) = if event.kind == "click" {
+  let points = now.points + 1
+  (state: if points >= it.target { "won" } else { "counting" }, points: points)
+} else {
+  now
+}
+
+#let score-draw(it, now) = {
+  shape(circle((0, 0), 18))
+  label((0, 0))[#now.points]
+}
+
+#let score-alt(it, now) = "A score, out of " + str(it.target)
+```
+
+- `score-init` gives the state at the start: a dictionary with the name of
+  the state in `state`, and any numbers, texts or times you want to keep.
+- `score-on` gets the element's fields, the state now and what happened,
+  and gives the state after it. `event.kind` is `"start"`, `"time"`,
+  `"click"` or `"input"`.
+- `score-draw` draws a state, and `score-alt`, which you may leave out, says
+  the drawing in words.
+
+For something that happens after a time, put `next` in the state: with
+`(state: "red", next: 5s)`, a `"time"` event comes five seconds later. In
+`draw`, `now.left` is the time left until then and `now.elapsed` the time
+since the state began, so a drawing can move as the clock runs. `runs: true`
+starts a clock with no end, for a stopwatch, and `paused: true` holds it.
+
+A field of type `start` lets the page say when the clock starts, as for a
+countdown. Without one, it starts when the slide is shown. Left out of the call,
+it is a click, and a click starts the element again once its time is up.
+
+The drawing is an element named after yours, `score-drawing`, and so is each
+content field. A stylesheet can paint them by state:
+
+```fsty
+score-drawing {
+  width: 1.5cm;
+}
+
+score-drawing:won {
+  background: #cfe8d5;
+}
+```
+
+When Folio builds the deck it tries the element out, with its timed events
+and some clicks, to find how each state looks and keep room for it. A
+mistake in any state is an error then, not during the lesson. If something
+still goes wrong live, the element keeps its last picture and the presenter
+view says why. PDF, PowerPoint and Word show the first state.
+
+[This project](examples/slides/score) holds the score. The one in
+[`tests/corpus/timers`](../../tests/corpus/timers) has a timer with a
+ring, a traffic light and a stopwatch made the same way.
+
 ## Live regions
 
 `#live` draws content from the values of a slide's inputs. A graph the

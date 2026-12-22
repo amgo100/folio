@@ -75,6 +75,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `border-right` | As `border-top` | `auto` | no | yes |
 | `border-bottom` | As `border-top` | `auto` | no | yes |
 | `border-left` | As `border-top` | `auto` | no | yes |
+| `border-color` | `auto`, `none` or a colour: the colour of the borders the block has, over the ones they name. `none` draws no line and keeps its room, so a rule on a state (`card:open`) can bring a frame out | `auto` | no | yes |
 | `background` | `none`, or a colour | `none` | no | yes |
 | `background-grid` | `none`, or a grid behind the block, across its whole box: a list of levels as [`grid-levels`](#graphics) takes, such as `5mm` or `2mm 0.3pt #c4c4c4, 10mm 0.6pt #808080`. Answer space (`display: space`) shows it | `none` | no | yes in PDF and the preview; in Word and PowerPoint not yet behind answer space |
 | `border-radius` | One radius for every corner, or a list of one to four, as in CSS (from the top-left corner, clockwise): `6pt`, `6pt 0pt`; each a length or a ratio of the box's shorter side (`50%` makes a pill), none negative. The background and borders follow the rounded corners; a block broken across pages rounds only the corners each page's part has, a table's corner cells take its corners, and an inline box (a pill) rounds the ends its line holds. On an image it clips the image to its box's rounded corners | `0pt` | no | yes in PDF and the preview; Word and PowerPoint draw square corners for now, except PowerPoint's shapes of inline boxes |

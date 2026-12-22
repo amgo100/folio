@@ -162,13 +162,8 @@ pub(super) fn box_format(
     props: &Properties,
     style: &ComputedStyle,
 ) -> (Option<Rgb>, Option<FrameSide>) {
-    let block = folio_core::layout::BlockBox::of(
-        style,
-        props,
-        folio_syntax::Span::detached(),
-        Abs::zero(),
-        Abs::zero(),
-    );
+    let span = folio_syntax::Span::detached();
+    let block = folio_core::layout::BlockBox::for_office(style, props, span);
     let shading = block
         .background
         .as_ref()
@@ -401,9 +396,9 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "keep-together" => KEEP_LINES,
         "baseline-shift" => VERT | LEADING,
         "break-before" => BREAK,
-        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" | "padding"
-        | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "padding-start"
-        | "padding-end" => FRAME,
+        "border" | "border-color" | "border-top" | "border-right" | "border-bottom"
+        | "border-left" | "padding" | "padding-top" | "padding-right" | "padding-bottom"
+        | "padding-left" | "padding-start" | "padding-end" => FRAME,
         "background" => SHADING,
         "text-transform" => CAPS,
         _ => 0,

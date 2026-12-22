@@ -463,6 +463,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
             | "border-right"
             | "border-bottom"
             | "border-left"
+            | "border-color"
             | "border-radius"
             | "box-decoration-break" => Applies::Boxes,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
@@ -707,6 +708,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     for side in ["border-top", "border-right", "border-bottom", "border-left"] {
         prop(side, Any, Value::Auto, Layout);
     }
+    // D-1641-3: the colour of the borders, over the one each names; `none`
+    // draws no line and keeps the room of its thickness, so that a rule on
+    // a state brings a border out without laying anything out again.
+    prop(
+        "border-color",
+        any_of([Auto, PropertyType::None, PropertyType::Color]),
+        Value::Auto,
+        Paint,
+    );
     prop(
         "background",
         any_of([PropertyType::None, PropertyType::Color]),

@@ -364,6 +364,14 @@ function showRuntime(views) {
     const r = clipped[0];
     warning.textContent = `A live region is clipped: it is ${cm(r.overflow)} cm tall, ` +
       `its box ${cm(r.rect[3])} cm`;
+    return;
+  }
+  // An element whose package could not answer an event shows what it did
+  // before it (SPEC §10.5).
+  const stuck = (views.elements || []).find((e) => e.problem);
+  if (stuck) {
+    warning.hidden = false;
+    warning.textContent = stuck.problem;
   }
 }
 q("pause").addEventListener("click", () => send({ type: "pause" }));

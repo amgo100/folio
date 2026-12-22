@@ -106,6 +106,36 @@ fn pointer_input_maps_from_any_window() {
 }
 
 #[test]
+fn an_element_of_a_package_answers_a_host_s_clicks() {
+    // `tests/corpus/timers`: a score that the example package counts.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/timers");
+    let mut host = open_in_memory(&dir);
+    let deck = host.deck(Some("slides")).expect("lays out");
+    let mut present = Present::new(deck.expect("a deck"));
+    present.go_to(2, 1);
+    let score = |present: &Present| {
+        let state = present.presenter().expect("started");
+        let mut elements = state.elements.into_iter();
+        elements
+            .find(|e| e.values.contains_key("points"))
+            .expect("a score")
+    };
+    let [x, y, w, h] = score(&present).rect;
+    let lists = present.deck_mut().step(2, 1).expect("a step");
+    let slide = Viewport::new(0.0, 0.0, lists.width.into(), lists.height.into()).unwrap();
+    for _ in 0..3 {
+        present
+            .pointer("click", x + w / 2.0, y + h / 2.0, slide)
+            .expect("a click");
+    }
+    let won = score(&present);
+    assert_eq!(won.values["points"], 3);
+    assert_eq!(won.states, ["won"]);
+    assert_eq!(won.problem, None);
+    assert!(present.deck_mut().painted().expect("paints").is_some());
+}
+
+#[test]
 fn the_audience_state_keeps_to_what_the_audience_sees() {
     let mut present = lesson();
     let _ = slider(&mut present);

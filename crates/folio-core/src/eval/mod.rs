@@ -107,13 +107,14 @@ pub(crate) use self::animate::{is_still as animation_is_still, state_at as anima
 mod captures;
 mod content;
 mod decl;
+pub(crate) mod dynamic;
 mod element;
 mod error;
 mod generate;
 pub use self::generate::is_core_field;
 pub(crate) use self::generate::{
-    DRAWN_FILL, DRAWN_FROM, DRAWN_UNIT, DrawInputs, DrawKey, Drawn, Shown, drawing,
-    drawing_at_once, drawn_from, instance_children, is_wrapper, plain,
+    DRAWN_FILL, DRAWN_FROM, DRAWN_UNIT, DrawInputs, DrawKey, Drawn, HELD_BACK, SHOWN_IN, Shown,
+    drawing, drawing_at_once, drawn_from, instance_children, is_wrapper, plain, state_names,
 };
 mod graphic;
 mod grid;
@@ -419,7 +420,7 @@ pub(crate) fn call_closure(
     depth: u32,
     mode: Mode,
 ) -> Memo<Value> {
-    run_closure(db, project, closure, args, depth, mode)
+    run_closure(db, project, closure, args, depth, mode, None)
 }
 
 /// Calls a closure: the body of [`call_closure`], which a call made
@@ -429,7 +430,8 @@ pub(crate) fn call_closure(
 /// it makes so for as long as it evaluates, so a repeat, or a second
 /// lookup of the same call, reuses it as it would a memo; what is charged
 /// against the limits, and the errors recovered from, are the same either
-/// way, and the query that makes the call reads what the call reads.
+/// way, and the query that makes the call reads what the call reads. The
+/// caller may bound it by limits of its own, with the calls it keeps.
 pub(crate) fn run_closure(
     db: &dyn Db,
     project: Project,
@@ -437,6 +439,7 @@ pub(crate) fn run_closure(
     args: Args,
     depth: u32,
     mode: Mode,
+    bound: Option<(Limits, Arc<std::sync::Mutex<vm::Made>>)>,
 ) -> Memo<Value> {
     let mut vm = Vm::new(
         db,
@@ -446,6 +449,9 @@ pub(crate) fn run_closure(
         depth,
         closure.captured().clone(),
     );
+    if let Some((limits, made)) = bound {
+        vm.bound_by(limits, made);
+    }
     // What the call makes is open until it returns to its call site, so
     // the memo serves every site (SPEC §2.3).
     vm.origin = crate::locate::Origin::OPEN;

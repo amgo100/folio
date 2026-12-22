@@ -186,7 +186,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
     {
         return None;
     }
-    let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
     if !rounds(&boxed) {
         return None;
     }
@@ -248,13 +248,7 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
             let Some((at, part, below)) = part_box(laid, block.location) else {
                 return behind;
             };
-            let head = BlockBox::of(
-                &header.style,
-                cx.props,
-                header.span,
-                Abs::zero(),
-                Abs::zero(),
-            );
+            let head = BlockBox::for_office(&header.style, cx.props, header.span);
             let Ok(head_line) = outline(&head) else {
                 return behind;
             };
@@ -362,7 +356,7 @@ pub(super) fn decorations(
     starts: bool,
     ends: bool,
 ) -> Vec<(Point, folio_component::Shape)> {
-    let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
     let size = slice.size;
     let radii = boxed.radii(size, starts, ends);
     let mut out: Vec<(Point, folio_component::Shape)> =
@@ -374,13 +368,7 @@ pub(super) fn decorations(
         && let Some(header) = super::templates::template_header(block)
         && let Some((at, part, _)) = part_box(slice, block.location)
     {
-        let head = BlockBox::of(
-            &header.style,
-            cx.props,
-            header.span,
-            Abs::zero(),
-            Abs::zero(),
-        );
+        let head = BlockBox::for_office(&header.style, cx.props, header.span);
         if rounds(&head) {
             let radii = head.radii(part.size, true, true);
             out.extend(

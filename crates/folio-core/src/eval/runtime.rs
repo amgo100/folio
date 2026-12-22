@@ -144,6 +144,10 @@ impl Vm<'_> {
             .with_hint("a stylesheet changes what it shows with `fallback`")
             .into());
         }
+        if let Some(body) = self.dynamic(&mut element)? {
+            element.fields.insert(BODY.into(), Value::Content(body));
+            return Ok(element);
+        }
         let view = super::generate::flat(&element);
         let fallback = fallback(behaviour, &view);
         let content = self.fallback_content(&fallback, &element, span)?;
