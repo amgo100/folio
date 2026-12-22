@@ -720,6 +720,10 @@ fn a_caption_shown_before_its_picture_stays_in_the_text() {
         assert_eq!(slide.matches("The box").count(), 1, "{slide}");
         assert!(!slide.contains("txBox"), "{slide}");
     }
+    // Without a caption, nothing keeps the figure's room.
+    for slide in slides(&captioned("", &text.replace("[The box]", ""))) {
+        assert!(!shape(&slide, "Below").contains("spcPts"), "{slide}");
+    }
 }
 
 /// Text below a drawing that layout places stays below it, with the room of

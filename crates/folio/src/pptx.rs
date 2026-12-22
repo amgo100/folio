@@ -678,7 +678,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 let mut pictures = Vec::new();
                 cx.images(block, &mut pictures);
                 let alone = pictures.len() == 1;
-                let shows = matches!(cx.shown(*location), Shown::Visible(_));
+                let shows = matches!(cx.shown(*location), Shown::Visible(_))
+                    && holds_words(block, collected);
                 for (picture, _) in pictures {
                     if !matches!(cx.shown(picture), Shown::Visible(_)) {
                         // A caption shown before its picture has none to
