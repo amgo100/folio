@@ -1,0 +1,23 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/paper.fsty"]
+
+[components]
+exam = {}
+units = {}
+
+[variants.paper]
+targets = ["pdf"]
+
+[variants.booklet]
+targets = ["pdf", "docx"]
+
+[variants.table]
+targets = ["pdf"]
+
+[numbering-groups.test]
+variants = ["paper", "booklet", "table"]
+shared-counters = ["question", "part", "figure", "equation"]

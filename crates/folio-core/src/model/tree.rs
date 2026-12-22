@@ -724,7 +724,7 @@ impl Model<'_> {
         if super::collected::is_collected(&element) {
             // A slide alone does not hold what it prints ([`scoped_document`]).
             self.lists += 1;
-            super::collected::prepare(&mut element);
+            super::collected::prepare(self.db, &mut element);
         }
         self.fields(element)
     }

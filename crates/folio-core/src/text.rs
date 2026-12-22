@@ -2115,6 +2115,11 @@ impl Collector<'_> {
                 self.not_laid_out(element);
                 return;
             }
+            // The place of what is collected, in an entry that nothing is
+            // printed in, which a space may measure (SPEC §6.2).
+            if crate::model::collected::is_slot(element) {
+                return;
+            }
             // An empty grid or cell is laid out as such (SPEC §7.4).
             if is_builtin(&element.name, "grid") || is_builtin(&element.name, "cell") {
                 return;
