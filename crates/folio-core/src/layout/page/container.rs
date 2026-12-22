@@ -733,7 +733,7 @@ impl Cx<'_> {
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;
         fragment.push_fragment(Point::new(-leaf.x, Abs::zero()), inner);
-        let notes_left = !out.queue.is_empty() || out.note_overflow.is_some();
+        let notes_left = !out.queue.is_empty() || out.note_overflow.is_some() || out.notes_left;
         self.pieces.push((
             fragment.clone(),
             PieceMarks {
@@ -755,7 +755,7 @@ impl Cx<'_> {
         FlowPiece::new(fragment, next, false)
             .with_break(f64::from_bits(out.cost), out.last_line)
             .with_leading(out.last_leading)
-            .with_notes_left(notes_left)
+            .with_notes(out.notes_height, notes_left)
     }
 }
 

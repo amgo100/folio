@@ -560,6 +560,9 @@ pub struct FlowPiece {
     /// holds no text or the context does not tell. Added under interface
     /// version 1.
     pub last_leading: Option<Abs>,
+    /// How tall the notes at the region's foot are, with the separator above
+    /// them; zero without any. Added under interface version 1.
+    pub notes: Abs,
     /// Whether notes at the region's foot ([`LayoutCx::notes_in_regions`])
     /// did not fit there, so that some are left out or overflow it: a taller
     /// region holds more of them. Added under interface version 1.
@@ -577,6 +580,7 @@ impl FlowPiece {
             cost: 0.0,
             last_line: Abs::zero(),
             last_leading: None,
+            notes: Abs::zero(),
             notes_left: false,
         }
     }
@@ -595,8 +599,10 @@ impl FlowPiece {
         self
     }
 
-    /// The part, whose notes did not all fit where `left`.
-    pub fn with_notes_left(mut self, left: bool) -> Self {
+    /// The part, with notes `height` tall at its foot, which did not all
+    /// fit where `left`.
+    pub fn with_notes(mut self, height: Abs, left: bool) -> Self {
+        self.notes = height;
         self.notes_left = left;
         self
     }

@@ -347,6 +347,7 @@ struct FlowPiece {
     cost: f64,                    // what the break that ends it costs
     last_line: Abs,               // the height of its last line
     last_leading: Option<Abs>,    // the leading of that line's paragraph
+    notes: Abs,                   // how tall the notes at its foot are
     notes_left: bool,             // notes at its foot did not fit there
 }
 

@@ -3148,6 +3148,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         overflow,
         queue,
         note_overflow,
+        notes_height: found.notes.height,
+        notes_left: (run.leaves[..found.end].iter())
+            .filter_map(|leaf| leaf.container.as_ref())
+            .any(|laid| laid.notes_left),
         reports,
         inner,
         wrap_moved: floats.moved(floats.entries.len()).into_iter().collect(),

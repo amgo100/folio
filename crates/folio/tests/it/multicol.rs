@@ -1562,6 +1562,51 @@ fn a_short_set_with_notes_ends_below_them() {
     }
 }
 
+/// Notes under its columns count as no lines of a set in a table cell, and
+/// a set around one with such notes leaves none of them out.
+#[test]
+fn notes_in_nested_layouts_count_for_what_they_are() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let per = "footnote-columns: per-column;";
+    let noted = format!("{} Noted.#footnote[{}]", prose(3, 40), prose(5, 30));
+    let cell = format!(
+        "{ELEMENT}Before it.\n\n#grid[\n#cell[#set(class: \"bal\")[{noted}]]\n]\n\nAfter it.\n"
+    );
+    let lay = |main: &str, rules: &str| {
+        let world = world_with(main, &short_sheet(rules));
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        page_runs(&pages(&world).pages[0])
+    };
+    // The note stands under the second column: the first is all text.
+    let plain = lay(&cell, &format!(".bal {{ {per} }}\n"));
+    let mut lines: Vec<i64> = plain
+        .iter()
+        .filter(|(at, t)| at.x < half && !t.contains(" it."))
+        .map(|(at, _)| at.y.to_pt().round() as i64)
+        .collect();
+    lines.dedup();
+    let rules = format!(".bal {{ {per} column-min-lines: {}; }}\n", lines.len() + 1);
+    let runs = lay(&cell, &rules);
+    assert!(plain.iter().any(|(at, t)| at.x > half && t.len() > 12));
+    // In one column, no line starts past the middle.
+    let right = runs.iter().filter(|(at, t)| at.x > half && t.len() > 12);
+    assert_eq!(right.count(), 0, "{} lines: {runs:?}", lines.len());
+    // A set in a set, with a note of several lines.
+    let inner = format!(
+        "{}\n\n#set(class: \"in\")[{} Noted.#footnote[{} Its end.]]\n\n{}",
+        prose(1, 30),
+        prose(2, 20),
+        prose(5, 40),
+        prose(4, 20)
+    );
+    let runs = lay(
+        &set_of("bal", &inner),
+        &format!(".in {{ columns: 1; {per} }}\n"),
+    );
+    assert!(runs.iter().any(|(_, t)| t.contains("end.")), "{runs:?}");
+}
+
 /// A set in a table cell takes room for its notes, and no more; and one
 /// whose note fits nowhere is balanced all the same, not filled in order.
 #[test]

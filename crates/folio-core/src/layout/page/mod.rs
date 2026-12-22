@@ -650,6 +650,10 @@ struct PageOut {
     queue: EcoVec<Carried>,
     /// The source of a footnote that overflows the page, and by how much.
     note_overflow: Option<(Span, Abs)>,
+    /// How tall the notes at its foot are with the separator.
+    notes_height: Abs,
+    /// Whether a layout container on it left out notes of its regions.
+    notes_left: bool,
     /// What else the page reports as `page-overflow` warnings: problems of
     /// the layout containers on it (SPEC §3.3) and page breaks it could not
     /// make, each with its source.

@@ -568,7 +568,7 @@ fn is_short(
         // What stands above a first baseline further down, such as a
         // picture, counts.
         let top = (filled.fragment.first_baseline).min(last + step.unwrap_or_default());
-        let below = filled.fragment.size.height - top;
+        let below = filled.text - top;
         if below >= line.pitch(last, filled.last_leading, step) * (least - 1) as f64 {
             return false;
         }
@@ -667,6 +667,8 @@ struct Filled {
     /// Whether the segment ends in the region: the flow ends, or the block
     /// that spans the columns below it comes next.
     ended: bool,
+    /// How far down its columns reach without the notes under them.
+    text: Abs,
     /// Whether notes under its columns found no room there.
     notes_left: bool,
 }
@@ -770,6 +772,7 @@ fn balance(
                 break;
             }
             lowered = true;
+            tries = 0;
             low = 0;
             continue;
         }
@@ -976,6 +979,7 @@ fn fill_stretched(
     let mut cost = 0.0;
     let mut last_line = Abs::zero();
     let mut last_leading = None;
+    let mut text = Abs::zero();
     let mut notes_left = false;
     let mut feet = Vec::new();
     let mut starts = Vec::new();
@@ -1009,6 +1013,7 @@ fn fill_stretched(
         starts.push(at.clone());
         height_sum += piece.fragment.size.height;
         cost += piece.cost;
+        text = text.max(piece.fragment.size.height - piece.notes);
         notes_left |= piece.notes_left;
         if piece.last_line > Abs::zero()
             && (last_line == Abs::zero() || piece.last_line < last_line)
@@ -1034,6 +1039,7 @@ fn fill_stretched(
         last_leading,
         next: at,
         ended,
+        text,
         notes_left,
     })
 }
