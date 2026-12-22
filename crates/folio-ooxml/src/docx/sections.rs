@@ -68,6 +68,11 @@ impl PageSetup {
         self.width.saturating_sub(self.left + self.right)
     }
 
+    /// The height between the margins.
+    pub fn text_height(&self) -> u32 {
+        self.height.saturating_sub(self.top + self.bottom)
+    }
+
     /// Whether its pages are wider than they are tall.
     pub fn landscape(&self) -> bool {
         self.width > self.height

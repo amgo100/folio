@@ -89,8 +89,10 @@ mod inline;
 pub mod linebreak;
 mod master;
 mod math;
+mod overlay;
 mod page;
 mod paragraph;
+
 mod set;
 pub mod typing;
 

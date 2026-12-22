@@ -54,8 +54,19 @@ Rules inside `@variant markscheme { … }` apply only to that variant.
 | `none` | Nothing, and no space |
 | `hidden` | Empty space as tall as the content would be |
 | `space` | Ruled lines (`rule-lines: n`) or an empty box as tall as the content |
+| `overlay` | The space of `space`, with the content over it, on its ruled lines or its `background-grid` |
 | `placeholder("text")` | The text in place of the content |
 | `block`, `inline` | The content |
+
+`overlay` makes a key that looks like the paper filled in: each line of the
+answer stands on a ruled line, the lines left over stay empty, and the pages
+break where the paper's do. Write `figure.answer { display: overlay; }` in the
+key's `@variant` block, with a `color` for the answers if you like.
+
+A formula taller than a line takes as many lines as it needs, with the rules
+behind it. `grid-snap-align: centre` on it centres it in them, and an answer
+too long for its space adds lines. Word shows the answer without the lines
+at present.
 
 The [stylesheets](stylesheets.md) page explains rules and selectors.
 
