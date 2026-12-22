@@ -1,2 +1,2 @@
-65423605e468215ba8c14a277c45c0afff7600ef68b945f7bb2c8d0fc7af883b  figures-figures.docx
+56f2d5ff5bd3d26acd887c8b84c4777325fbcb08029432abe1a9e87c6417da66  figures-figures.docx
 2bea5605998aa9bb0a065f6771b0c6a9e97f77a6b9b9767a846e9ef3f1a41005  figures-figures.pdf

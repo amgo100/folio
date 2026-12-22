@@ -112,10 +112,11 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                         false => "•\t".to_owned(),
                     };
                     let first = cx.drafts.len();
-                    cx.depth = cx.depth.saturating_add(1);
+                    let place = cx.place;
+                    cx.place.deeper();
+                    let indent = cx.place.indent(false).unwrap_or(0);
                     export_blocks(cx, item, owner);
-                    cx.depth = cx.depth.saturating_sub(1);
-                    let indent = super::numbering::indent(cx.depth.saturating_add(1));
+                    cx.place = place;
                     // A nested list's items keep their own, deeper indent.
                     for draft in &mut cx.drafts[first..] {
                         draft.format.indent_start.get_or_insert(indent);
