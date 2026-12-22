@@ -121,6 +121,7 @@ pub use self::master::{
     AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
     PageMaster, Radius, Region, Rules, Sides, stroke,
 };
+pub(crate) use self::math::aspect_ratio;
 use self::math::maths;
 pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};

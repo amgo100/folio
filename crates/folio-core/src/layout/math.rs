@@ -38,6 +38,7 @@ pub use self::draw::{
 
 use super::Cache;
 use super::cache::CachedMath;
+use super::flow::Placeholder;
 use super::paragraph::{ObjectBreak, ObjectMetrics};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
@@ -46,7 +47,7 @@ use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
-use crate::text::{TextImage, TextMath, TextObject, TextSlide, collect_text};
+use crate::text::{TextImage, TextMath, TextObject, TextSlide, collect_text, text};
 
 /// How far apart an equation and its number are at least, in ems.
 const NUMBER_GUTTER: f64 = 0.5;
@@ -91,6 +92,9 @@ pub(super) struct LaidImage {
     pub metrics: ObjectMetrics,
     /// The image, drawn above the baseline.
     pub items: EcoVec<(Point, FragmentItem)>,
+    /// For an image whose file does not exist, the box drawn in its place
+    /// (SPEC §7.2, #1341), which `items` hold at this size.
+    pub placeholder: Option<Arc<Placeholder>>,
     /// For a drawing, the drawing resolved, which `items` lower (SPEC
     /// §9.4); `None` for an image.
     pub drawing: Option<Arc<resolved::ResolvedDrawing>>,
@@ -182,6 +186,13 @@ impl Maths {
             }),
         };
         Some((metrics, &laid.items))
+    }
+
+    /// What draws the box that stands for the image of an object whose
+    /// file does not exist (SPEC §7.2, #1341), at whatever size it has.
+    pub(super) fn placeholder(&self, object: &TextObject) -> Option<Arc<Placeholder>> {
+        object.placeholder.as_ref()?;
+        self.images.0.get(&object.location)?.placeholder.clone()
     }
 
     /// The picture of a handout's slide as layout sets it in its line
@@ -402,6 +413,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         None
     };
     let mut warned = build.is_pass(db) || !draws;
+    let mut metrics = None;
     for (paragraph, slot) in collected.paragraphs.iter().zip(&slots) {
         if !paragraph
             .objects
@@ -439,10 +451,19 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
             let Some(image) = &object.image else {
                 continue;
             };
-            images.insert(
-                object.location,
-                laid_image(image, object.location, slot.width, indent),
-            );
+            let mut laid = laid_image(image, object.location, slot.width, indent);
+            if let Some(placeholder) = &object.placeholder
+                && let Some(text) = text(db, build)
+                && let Some(label) = text.paragraphs.get(placeholder.paragraph)
+            {
+                let metrics = metrics
+                    .get_or_insert_with(|| super::FaceMetrics::new(fonts(db, build.project(db))));
+                let placeholder =
+                    Placeholder::new(label, &placeholder.style, image, props, metrics);
+                laid.items = placeholder.items(laid.metrics, db.layout_cache());
+                laid.placeholder = Some(Arc::new(placeholder));
+            }
+            images.insert(object.location, laid);
         }
     }
     Some(Images(images))
@@ -475,6 +496,7 @@ pub(super) fn laid_image(
     LaidImage {
         metrics,
         items,
+        placeholder: None,
         drawing: None,
         states: EcoVec::new(),
     }
@@ -550,6 +572,7 @@ pub(super) fn laid_slide(
     LaidImage {
         metrics,
         items,
+        placeholder: None,
         drawing: None,
         states: EcoVec::new(),
     }
@@ -627,7 +650,7 @@ pub fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     .max(Abs::zero())
     .min(max);
     // Its box's own shape (`aspect-ratio`, #1633), else the image's.
-    let height = match aspect(&image.fit[0]) {
+    let height = match aspect_ratio(&image.fit[0]) {
         Some(aspect) => width / aspect,
         None if natural.width > Abs::zero() => {
             natural.height * (width.to_pt() / natural.width.to_pt())
@@ -639,7 +662,7 @@ pub fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
 
 /// An image's box's width over its height, where `aspect-ratio` gives
 /// one greater than zero.
-fn aspect(value: &Value) -> Option<f64> {
+pub(crate) fn aspect_ratio(value: &Value) -> Option<f64> {
     let ratio = match value {
         Value::Ratio(r) => r.get(),
         value => crate::style::number(value)?,
