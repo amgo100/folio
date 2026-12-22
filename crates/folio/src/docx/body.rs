@@ -152,14 +152,15 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block);
         // One aligned in the body's box leaves the indents of the lists
         // around it (D-1646-1).
-        let depth = self.depth;
+        let place = self.place;
         let in_body = folio_core::layout::in_body(block, self.props);
         let aside = self.in_body.len();
-        if in_body {
-            self.depth = 0;
-        }
         // The list indent the block's box stands in already.
-        let outer = super::numbering::indent(self.depth);
+        let outer = match in_body {
+            true => 0,
+            false => self.place.indent(false).unwrap_or(0),
+        };
+        self.place.enter(self.props, block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
         let tables = self.tables.count();
@@ -196,7 +197,7 @@ impl<'a> Cx<'a> {
             self.kept(above, true);
         }
         self.block_inner(block);
-        self.depth = depth;
+        self.place = place;
         if let Some((_, below)) = room {
             self.keep_room(block, below);
         }
@@ -544,8 +545,14 @@ impl<'a> Cx<'a> {
             }
         }
         let item = own && exported.is_none() && super::numbering::is_item(self, block);
-        if item {
-            self.depth = self.depth.saturating_add(1);
+        let place = self.place;
+        // A list's items, and those whose markers hang, are placed by their
+        // boxes.
+        if item
+            && block.element.namespace.is_some()
+            && folio_core::layout::hanging(&block.style, self.props).is_none()
+        {
+            self.place.deeper();
         }
         let children = match exported {
             Some(_) => &[][..],
@@ -562,9 +569,7 @@ impl<'a> Cx<'a> {
                 TextFlow::Block(child) => self.block(child),
             }
         }
-        if item {
-            self.depth = self.depth.saturating_sub(1);
-        }
+        self.place = place;
         // A display formula of the block, as Office Math (SPEC §8.3), or a
         // picture of its box where it is too large for Word's equations.
         // A picture of the element shows it already.
@@ -1269,24 +1274,36 @@ impl<'a> Cx<'a> {
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
         let at = self.paragraph_at.take();
         let (noted, mask) = self.style_of(paragraph);
-        let mut format = ParagraphFormat::default();
-        if self.depth > 0 {
-            format.indent_start = Some(super::numbering::indent(self.depth));
-        }
+        let place = self.place;
+        let (bordered, filled) = noted.as_ref().map_or((false, false), |(_, s, ..)| {
+            let borders = s.paragraph.borders.unwrap_or_default();
+            (
+                borders != ParagraphBorders::default(),
+                s.paragraph.shading.flatten().is_some(),
+            )
+        });
+        let mut format = ParagraphFormat {
+            indent_start: place.indent(bordered),
+            ..ParagraphFormat::default()
+        };
+        // Answer lines are borders too, which Word draws as frames.
+        let mut pieces = self.pieces(paragraph);
+        let framed = bordered || filled || pieces.is_some();
         // A list item's marker is its numbering, a figure's number a field.
-        let start = super::numbering::start(self, paragraph, &mut format);
+        let start = super::numbering::start(self, paragraph, &mut format, framed);
         // Markers that hang (SPEC §4.5): the text starts where Folio's
         // layout starts it in its list, and the first line the gutter
         // before it, where Word sets the label and the tab after it.
         if let Some(hang) = paragraph.hang
             && !self.note_style
         {
-            let left = super::hanging_start(self.props, self.enclosing.iter().copied());
             let gutter = twips(hang.gutter) as i32;
-            format.indent_start = Some((twips(left) as i32).max(gutter));
+            format.indent_start = Some(format.indent_start.unwrap_or(0).max(gutter));
             format.hanging = Some(gutter);
         }
-        let mut pieces = self.pieces(paragraph);
+        if start.tabbed {
+            place.hang(&mut format);
+        }
         if let (Some(pieces), Some((_, signature, _, _))) = (&mut pieces, &noted) {
             pieces.whole = signature.paragraph.outline_level.is_some();
         }
@@ -1486,6 +1503,7 @@ impl<'a> Cx<'a> {
             skip: 0,
             field: None,
             numbered: false,
+            tabbed: false,
         };
         let context = RunContext {
             paragraph,
