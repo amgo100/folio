@@ -2618,7 +2618,7 @@ impl Collector<'_> {
         }
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
-            if crate::layout::draws_box(style, self.props) {
+            if crate::layout::paints_box(style, self.props) {
                 out.boxes.push(TextBox {
                     range: start..separator,
                     span: element.span,
