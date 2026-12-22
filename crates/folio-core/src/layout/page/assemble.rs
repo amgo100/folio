@@ -318,9 +318,8 @@ impl Assembler {
                         .is_some_and(|o| o.continued && y <= o.top)
             }
         };
-        if !rest && let Some(around) = at.around() {
-            self.rules_around(&item.stack[..over], y - start + around);
-        }
+        let around = at.around().filter(|_| !rest);
+        self.rules_around(&item.stack[..over], around.map(|a| y - start + a));
         let widen = self.widen;
         let Some(open) = self.open.get_mut(over) else {
             return;
@@ -347,21 +346,21 @@ impl Assembler {
         }
     }
 
-    /// Notes where the ruled lines go on, on a page it continues on, of the
-    /// innermost of the blocks `stack` that lies over lines and whose
-    /// content starts at `top`: a leaf over the lines of a block in it says
-    /// so before any of its own does.
-    fn rules_around(&mut self, stack: &[(Arc<BlockBox>, Location)], top: Abs) {
-        let around = stack.iter().rposition(|(b, _)| b.lines().is_some());
-        let Some(open) = around.and_then(|i| self.open.get_mut(i)) else {
-            return;
-        };
-        if let Some(grid) = open.block.lines()
-            && open.continued
-            && open.next_rule.is_none()
-        {
-            let above = (open.top - top).to_pt() / grid.step.to_pt();
-            open.next_rule = Some(top + grid.step * ((above + 1e-6).floor().max(0.0) + 1.0));
+    /// Notes where the ruled lines go on, on a page they continue on, of
+    /// the blocks `stack` that lie over lines, before any leaf of their own
+    /// does: a leaf over the lines of a block in them says so. The content
+    /// of the innermost starts at `top`, where that is known; the lines of
+    /// any other go on from the top of the page.
+    fn rules_around(&mut self, stack: &[(Arc<BlockBox>, Location)], mut top: Option<Abs>) {
+        for open in self.open[..stack.len()].iter_mut().rev() {
+            let Some(grid) = open.block.lines() else {
+                continue;
+            };
+            let top = top.take().unwrap_or(open.top);
+            if open.continued && open.next_rule.is_none() {
+                let above = (open.top - top).to_pt() / grid.step.to_pt();
+                open.next_rule = Some(top + grid.step * ((above + 1e-6).floor().max(0.0) + 1.0));
+            }
         }
     }
 
@@ -927,7 +926,11 @@ pub(super) fn draw_band(
                         extended: false,
                         items: Vec::new(),
                         rules: Vec::new(),
-                        next_rule: None,
+                        // The lines of one that goes on do too.
+                        next_rule: block
+                            .lines()
+                            .filter(|_| !finished)
+                            .map(|grid| top + start.wait + grid.step),
                         baselines: None,
                     }],
                     items: Vec::new(),

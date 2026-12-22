@@ -1354,3 +1354,22 @@ fn a_page_break_below_an_answers_text_costs_what_it_does_in_its_space() {
     }
     assert!(moved > 5);
 }
+
+#[test]
+fn every_answer_around_another_has_rules_on_a_page_that_one_fills() {
+    let style = "figure.answer { rule-lines: 120; rule-spacing: 8mm; rule-breakable: true; }\n\
+                 figure.box { display: overlay; rule-lines: 130; rule-spacing: 7mm; \
+                 rule-breakable: true; }\n\
+                 figure.inner { display: overlay; rule-lines: 150; rule-spacing: 5mm; \
+                 rule-breakable: true; }\n";
+    let text = "#figure(class: \"answer\")[First.\n\n#figure(class: \"box\")[Second.\n\n\
+                #figure(class: \"inner\")[Third.]]]\n";
+    let (_, key) = paper_and_key(style, text);
+    let mut rules: Vec<f64> = Vec::new();
+    for (rule, _) in page_shapes(&key.pages[1]) {
+        rules.push(rule.y.to_pt());
+    }
+    // Those of each block, from the top of the page down.
+    let blocks = 1 + rules.windows(2).filter(|w| w[1] < w[0]).count();
+    assert_eq!(blocks, 3, "{rules:?}");
+}
