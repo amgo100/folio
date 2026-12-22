@@ -258,7 +258,7 @@ fn a_pause_and_a_box_before_it_keep_their_places() {
     }
     let world = world(
         "#slide[A #pause#h(18pt, breakable: false) B]",
-        "slide-master base { slide-size: (300pt, 200pt); }",
+        "slide-master \"Base\" { slide-size: 300pt 200pt; }",
     );
     let name = folio_component::Name::new("main").unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&name)).unwrap();
@@ -351,7 +351,8 @@ fn word_and_powerpoint_make_the_space_as_wide_by_its_character_spacing() {
         );
         // In the size of its text.
         let source = format!("#slide[Mass#h({width}pt)Speed]");
-        let slide = "slide-master base { slide-size: (600pt, 300pt); }\nslide { font-size: 20pt; }";
+        let slide =
+            "slide-master \"Base\" { slide-size: 600pt 300pt; }\nslide { font-size: 20pt; }";
         let xml = part(
             &world(&source, slide),
             Target::Pptx,
