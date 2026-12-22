@@ -144,6 +144,12 @@ pub(super) enum Kind {
         number: NumberFormat,
         lang: folio_text::Lang,
     },
+    /// The word and full number of an entry of a collection (D-1335-1): the
+    /// numbered elements it is of, outermost first.
+    FullNumber {
+        word: Option<EcoString>,
+        links: EcoVec<crate::variants::collect::Link>,
+    },
     /// A total of a field, shown with a decimal marker.
     Total { field: EcoString, marker: char },
     /// A component's aggregate (D-72-1), shown with a decimal marker.

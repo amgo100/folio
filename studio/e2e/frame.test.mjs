@@ -43,10 +43,10 @@ test("Ctrl+` closes and opens the dock, the keyboard going to its source", { ski
   const dock = window.getByRole("region", { name: "Source and problems" });
   assert.ok(await window.locator("#source").isVisible());
   await window.locator("#editor").focus();
-  await window.keyboard.press("Control+Backquote");
+  await window.keyboard.press("ControlOrMeta+Backquote");
   assert.ok(await window.locator("#source").isHidden());
   assert.equal(await dock.getByRole("button", { name: "Show the dock" }).getAttribute("aria-expanded"), "false");
-  await window.keyboard.press("Control+Backquote");
+  await window.keyboard.press("ControlOrMeta+Backquote");
   assert.ok(await window.locator("#source").isVisible());
   await window.waitForFunction(() => document.getElementById("source").contains(document.activeElement)
     || document.getElementById("source").shadowRoot?.activeElement !== null);

@@ -342,15 +342,20 @@ pub(super) fn settle(
                     let line = measured
                         .on_first_line(*owner)
                         .filter(|(p, ..)| !text.lined && *p == page);
+                    let opens = measured.text_top(&text.owners, *owner, page, inside, &laid);
                     let (top, foot, fits) = match (on_lines.filter(|_| exact), line) {
                         (Some((_, top, foot)), _) => (top, foot, true),
                         (None, Some((_, top, foot))) if alone => (top, foot, true),
                         (None, Some((_, top, _))) => (top, f.y + f.height, false),
-                        (None, None) => {
-                            let top = measured.text_top(*owner, page, inside, &laid);
-                            (top, f.y + f.height, false)
-                        }
+                        (None, None) => (opens, f.y + f.height, false),
                     };
+                    // Clear of what opens its block, such as an image on its
+                    // line.
+                    let lower = match opens > inside.y {
+                        true => (opens - top).max(0),
+                        false => 0,
+                    };
+                    let (top, foot) = (top + lower, foot + lower);
                     blocks.push((i, *owner, top, foot, fits));
                 }
             }

@@ -71,6 +71,8 @@ pub use unicode_math_class::MathClass;
 pub struct Formula {
     lines: EcoVec<Line>,
     depth: u32,
+    size: u64,
+    text_len: u64,
     display_style: bool,
 }
 
@@ -79,11 +81,29 @@ impl Formula {
     pub fn new(lines: impl IntoIterator<Item = Line>) -> Self {
         let lines: EcoVec<Line> = lines.into_iter().collect();
         let depth = lines.iter().map(|line| line.row.depth()).max().unwrap_or(0);
+        let (size, text_len) = lines.iter().fold((0u64, 0u64), |(size, text_len), line| {
+            (
+                size.saturating_add(line.row.size()),
+                text_len.saturating_add(line.row.text_len()),
+            )
+        });
         Self {
             lines,
             depth,
+            size,
+            text_len,
             display_style: false,
         }
+    }
+
+    /// The number of nodes in its lines ([`Row::size`]), in constant time.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// The bytes of text in its lines ([`Row::text_len`]), in constant time.
+    pub fn text_len(&self) -> u64 {
+        self.text_len
     }
 
     /// The formula, asking for display style where it is inline, or not.

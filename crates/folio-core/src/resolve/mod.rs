@@ -99,11 +99,13 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locale;
 use crate::locate::StyledChildren;
+use crate::model::collected;
 use crate::model::listed::{self, LIST_VALUE};
 use crate::model::{document, schema};
 use crate::style::{
     Child, ComputedStyle, PropId, Properties, Styled, StyledNode, content_elements, styled_children,
 };
+use crate::variants::collect::Link;
 use crate::variants::select::{Measure, Space, WithheldTitle};
 
 /// The no-break space between a word and its number, and after a marker,
@@ -229,14 +231,16 @@ pub struct Resolution {
     /// footnotes are numbered per page, the footnotes. Empty when the build
     /// has neither.
     pub pages: PageNumbers,
-    /// The footnotes, in document order.
+    /// The footnotes, in document order; where content is collected (SPEC
+    /// §6.2), in the order they are printed in.
     pub footnotes: EcoVec<Footnote>,
     /// Whether footnotes are numbered from 1 on every page: `page {
     /// counter-reset: footnote; }`.
     pub footnotes_per_page: bool,
     /// Whether a footnote is anchored in a float, whose note goes to the
-    /// page the float is placed on: footnotes are then numbered in the
-    /// order of their pages (SPEC §7.8, D-80-8).
+    /// page the float is placed on, or in content that is collected:
+    /// footnotes are then numbered in the order of their pages (SPEC §7.8,
+    /// D-80-8).
     pub footnotes_in_floats: bool,
     /// The queries: totals, outlines and figure lists (SPEC §4.5), in
     /// document order.
@@ -618,6 +622,63 @@ impl Resolution {
         self.nested = nested;
     }
 
+    /// Puts the footnotes in the order that `root`, the tree the variant
+    /// prints, holds them in, with the values they have in it, and says
+    /// whether that changed it.
+    fn print_order(&mut self, root: &Element) -> bool {
+        /// Where each footnote is printed, and whether in a collection.
+        fn walk(element: &Element, moved: bool, places: &mut HashMap<Location, (usize, bool)>) {
+            if is_builtin(&element.name, "footnote") {
+                let n = places.len();
+                places.entry(element.location).or_insert((n, moved));
+            }
+            let moved = moved || is_builtin(&element.name, collected::ENTRY);
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for child in content_elements(content) {
+                        walk(child, moved, places);
+                    }
+                }
+            }
+        }
+        let mut places = HashMap::new();
+        walk(root, false, &mut places);
+        // One that a space measures stays after the one before it.
+        let mut last = (0, false);
+        // The stretch between two restarts of the counter each is in.
+        let mut stretch = 0;
+        let mut order = Vec::with_capacity(self.footnotes.len());
+        for (i, footnote) in self.footnotes.iter().enumerate() {
+            last = places.get(&footnote.location).copied().unwrap_or(last);
+            stretch += usize::from(i > 0 && footnote.value == 1);
+            order.push((last.0, i, last.1, stretch));
+        }
+        if order.is_sorted() {
+            return false;
+        }
+        order.sort_unstable();
+        let old = std::mem::take(&mut self.footnotes);
+        // The counter goes on through a collection, and restarts at the
+        // first footnote after each element that restarts it that is
+        // printed where it is written.
+        let (mut value, mut current) = (0, 0);
+        self.footnotes = order
+            .iter()
+            .map(|&(_, i, moved, stretch)| {
+                let restarts = !moved && stretch != current;
+                if !moved {
+                    current = stretch;
+                }
+                value = if restarts { 1 } else { value + 1 };
+                Footnote {
+                    value,
+                    ..old[i].clone()
+                }
+            })
+            .collect();
+        true
+    }
+
     /// Numbers the footnotes by their pages: in the order of their pages,
     /// in document order within a page, so that a note a float moved is
     /// numbered where it is set (D-80-8); and from 1 on each page where
@@ -828,7 +889,7 @@ fn resolve_with(
     styled: &Styled,
     slide_numbers: Option<HashMap<Location, u32>>,
 ) -> Resolution {
-    let Some(root) = crate::pipeline::selected_root(db, build) else {
+    let Some(root) = crate::pipeline::counted_root(db, build) else {
         return Resolution::default();
     };
     let mut walk = Walk::new(db, build, &styled.properties);
@@ -844,6 +905,15 @@ fn resolve_with(
     if walk.out.footnotes_in_floats && shares_footnotes(db, build, &mut walk) {
         walk.out.footnotes_in_floats = false;
     }
+    // Footnotes in what is collected are numbered where they are printed
+    // (SPEC §6.2), as those a float moves are, unless a group shares them.
+    let moved = crate::pipeline::select(db, build.base(db))
+        .as_ref()
+        .is_some_and(crate::pipeline::Selected::collects)
+        && !walk.out.footnotes.is_empty()
+        && !shares_footnotes(db, build, &mut walk)
+        && crate::pipeline::selected_root(db, build).is_some_and(|root| walk.out.print_order(root));
+    walk.out.footnotes_in_floats |= moved;
     // Numbers and labels are looked up as references resolve.
     // Reference text first: a supplement shows a citation's text (#495).
     walk.references_text(&styled.root.style);
@@ -854,6 +924,9 @@ fn resolve_with(
     walk.queries(root, &styled.root);
     let mut out = walk.out;
     out.reindex();
+    if moved {
+        out.number_footnotes(&PageNumbers::default());
+    }
     out
 }
 
@@ -1098,15 +1171,15 @@ struct Counter {
 }
 
 /// A counter declared `within` an element, and its name.
-struct WithinDecl {
-    counter: EcoString,
+pub(crate) struct WithinDecl {
+    pub counter: EcoString,
     within: Within,
 }
 
 /// A counter scoped to an element, and its name.
-struct ScopeDecl {
-    counter: EcoString,
-    scope: QualifiedName,
+pub(crate) struct ScopeDecl {
+    pub counter: EcoString,
+    pub scope: QualifiedName,
 }
 
 /// A reference waiting for every label of the tree.
@@ -1222,7 +1295,7 @@ fn aggregate_elements(db: &dyn Db, build: Build<'_>) -> HashSet<QualifiedName> {
 
 /// The counters that components' elements declare `within` another
 /// element. No built-in element's counter is.
-fn within_decls(db: &dyn Db, build: Build<'_>) -> Vec<WithinDecl> {
+pub(crate) fn within_decls(db: &dyn Db, build: Build<'_>) -> Vec<WithinDecl> {
     let Some(host) = component_host(db, build.project(db)).as_ref() else {
         return Vec::new();
     };
@@ -1263,7 +1336,7 @@ fn own(component: &Registered, name: &QualifiedName) -> QualifiedName {
 /// The counters that components' elements declare scoped to elements. No
 /// built-in element's counter is: an `enum`'s items are counted within it
 /// by the walk itself.
-fn scope_decls(db: &dyn Db, build: Build<'_>) -> Vec<ScopeDecl> {
+pub(crate) fn scope_decls(db: &dyn Db, build: Build<'_>) -> Vec<ScopeDecl> {
     let Some(host) = component_host(db, build.project(db)).as_ref() else {
         return Vec::new();
     };
@@ -1809,6 +1882,10 @@ impl Walk<'_> {
     fn query(&mut self, element: &Element, style: &ComputedStyle) {
         let list = is_builtin(&element.name, "outline") || is_builtin(&element.name, "list-of");
         let total = is_builtin(&element.name, "total");
+        if collected::is_full_number(element) {
+            self.full_number_query(element, style);
+            return;
+        }
         if is_builtin(&element.name, LIST_VALUE) {
             self.value_query(element, style);
             return;
@@ -1890,6 +1967,58 @@ impl Walk<'_> {
                 lang,
             },
         });
+    }
+
+    /// Takes the word and number of an entry of a collection (D-1335-1),
+    /// to resolve once the whole tree is walked.
+    fn full_number_query(&mut self, element: &Element, style: &ComputedStyle) {
+        let Some(numbered) = crate::pipeline::select(self.db, self.build.base(self.db))
+            .as_ref()
+            .and_then(|s| s.numbered.iter().find(|n| n.location == element.location))
+        else {
+            return;
+        };
+        let lang = self.lang(style);
+        let word = numbered.links.first().and_then(|first| {
+            let counted = self.counted(&first.element);
+            self.word(&first.element, &counted, &lang)
+        });
+        self.pending_queries.push(query::Pending {
+            location: element.location,
+            span: element.span,
+            target: EcoString::new(),
+            kind: query::Kind::FullNumber {
+                word: word.map(|(word, _)| capitalise(&word)),
+                links: numbered.links.clone(),
+            },
+        });
+    }
+
+    /// The word and full number of an entry of a collection: the number of
+    /// the outermost element of `links` as a reference shows it, then those
+    /// inside it as they are printed (*Question 3(b)(ii)*).
+    fn full_number(&self, word: Option<&EcoString>, links: &[Link]) -> EcoString {
+        let mut out = EcoString::new();
+        for link in links {
+            let Some(number) = self.out.number(Target::element(link.location)) else {
+                continue;
+            };
+            let own = if out.is_empty() && word.is_some() {
+                shown(Some(&link.pattern), &number.values)
+            } else {
+                link.pattern.format(&number.values)
+            };
+            let own = own.trim().trim_end_matches('.');
+            // `3` and `1` are 3.1, not 31.
+            if out.ends_with(char::is_alphanumeric) && own.starts_with(char::is_alphanumeric) {
+                out.push('.');
+            }
+            out.push_str(own);
+        }
+        match word {
+            Some(word) if !out.is_empty() => eco_format!("{word}{NBSP}{out}"),
+            _ => out,
+        }
     }
 
     /// What an element of an entry of a list shows of the instance the
@@ -2127,6 +2256,8 @@ impl Walk<'_> {
             };
             values.insert(q.location, pieces);
         }
+        // An outline lists what is printed, in the order it is printed in.
+        let printed = crate::pipeline::selected_root(self.db, self.build).unwrap_or(root);
         let mut out = Vec::with_capacity(pending.len());
         for q in pending {
             let result = match &q.kind {
@@ -2143,7 +2274,7 @@ impl Walk<'_> {
                         number: *number,
                     };
                     let mut no_alt = Vec::new();
-                    let entries = query::instances(root, &q.target)
+                    let entries = query::instances(printed, &q.target)
                         .into_iter()
                         .filter(|element| shown.contains(&element.location))
                         .filter_map(|element| {
@@ -2191,6 +2322,9 @@ impl Walk<'_> {
                 }
                 query::Kind::Value { .. } => {
                     QueryResult::Value(values.get(&q.location).cloned().unwrap_or_default())
+                }
+                query::Kind::FullNumber { word, links } => {
+                    QueryResult::Value(text_pieces(self.full_number(word.as_ref(), links)))
                 }
                 query::Kind::Aggregate {
                     namespace,
