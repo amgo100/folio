@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use crate::{
     Span, SyntaxKind, SyntaxNode, is_newline, parse, parse_stylesheet, reparse_block,
-    reparse_markup, reparse_style_block, reparse_stylesheet_items,
+    reparse_markup, reparse_paragraphs, reparse_style_block, reparse_stylesheet_items,
 };
 
 /// Refresh the given syntax node with as little parsing as possible.
@@ -24,27 +24,54 @@ pub(crate) fn reparse(
     replacement_len: usize,
 ) -> Range<usize> {
     let style = root.kind() == SyntaxKind::Stylesheet;
-    // The guard (#334): an incremental reparse is kept only when neither the
-    // old tree nor the new one has a syntax error, and the reparsed range is
-    // not deeply nested. See `reusable`.
+    // The guard (#334): an incremental reparse of the smallest range is kept
+    // only when neither the old tree nor the new one has a syntax error, and
+    // the reparsed range is not deeply nested. See `reusable`. Otherwise
+    // whole paragraphs are parsed again (#390), see `reparse_around`.
     // Whether a `}` ends a remark's passage depends on the text before it
     // (SPEC §12.5), so a source with passages is parsed in full: one the new
     // text has, or one the edit took away. A start the edit did not touch
     // is in the new text too, so only the leaves at the edit are looked at
     // (#1548).
-    let failure = if root.diagnosis().errors
-        || (!style && (text.contains("/*{") || has_passage(root, 0, &replaced)))
-    {
+    let passages = !style && (text.contains("/*{") || has_passage(root, 0, &replaced));
+    // Whether later lines keep their numbers, which some errors name.
+    let edited = replaced.start..replaced.start + replacement_len;
+    let lines_stay =
+        !text[edited.clone()].chars().any(is_newline) && !has_newline(root, 0, &replaced);
+    let failure = if passages {
         Failure::NotHere
     } else {
-        let indentation = moves_indentation(root, text, &replaced, replacement_len);
-        let edit_end = replaced.start + replacement_len;
-        match try_reparse(text, replaced, replacement_len, None, root, 0, style) {
-            Ok(range) if reusable(root, text, &range, edit_end, indentation) => return range,
-            // The tree is whole and numbered: the full parse is spliced into
-            // it as into the old tree.
-            Ok(_) => Failure::NotHere,
-            Err(failure) => failure,
+        let mut failure = Failure::NotHere;
+        if !root.diagnosis().errors {
+            // Kept to go back to: the attempt changes the tree.
+            let old = root.clone();
+            let indentation = moves_indentation(root, text, &replaced, replacement_len);
+            failure = match try_reparse(
+                text,
+                replaced.clone(),
+                replacement_len,
+                None,
+                root,
+                0,
+                style,
+            ) {
+                Ok(range) if reusable(root, text, &range, edited.end, indentation) => {
+                    return range;
+                }
+                Ok(_) => {
+                    *root = old;
+                    Failure::NotHere
+                }
+                Err(failure) => failure,
+            };
+        }
+        if failure == Failure::NotHere {
+            match reparse_around(root, text, replaced, replacement_len, lines_stay) {
+                Ok(range) => return range,
+                Err(failure) => failure,
+            }
+        } else {
+            failure
         }
     };
     let mut new = if style {
@@ -84,10 +111,11 @@ pub(crate) const DEPTH_GUARD: usize = 64;
 /// is. The reparser checks the delimiters and the start-of-line state at the
 /// edges of the range; those checks are exact for text without syntax errors,
 /// but a broken item next to the range can take in or give up text in ways
-/// they do not see (#273, #274, #334). So an edit to a tree with an error, or
-/// one that makes an error, is parsed in full, which keeps the span numbers
-/// of the top-level items it leaves alone (`replace_root`); and so is a
-/// reparse deep in the tree, where the depth limit may differ (`DEPTH_GUARD`).
+/// they do not see (#273, #274, #334). So after an edit to a tree with an
+/// error, or one that makes an error, whole paragraphs are parsed again from
+/// the top level ([`reparse_around`]), or a stylesheet in full; and so after
+/// a reparse deep in the tree, where the depth limit may differ
+/// (`DEPTH_GUARD`).
 ///
 /// So `try_reparse` only ever sees an error-free old tree, and its checks for
 /// erroneous items at the edges of a range no longer decide anything. They
@@ -100,7 +128,7 @@ pub(crate) const DEPTH_GUARD: usize = 64;
 /// in a marker after the edit on its line among its own items
 /// (`widen_to_line`); past the `]` or `}` of the block a reparse stayed in,
 /// only a `[` can open a list on the line, whose markers depend on nothing
-/// but its indentation. So a reparse is also parsed in full when the edit,
+/// but its indentation. So a reparse is also not kept when the edit,
 /// which ends at `edit_end`, moves the indentation of its line
 /// (`indentation`, [`moves_indentation`]) and a marker follows the range on
 /// that line (#597).
@@ -117,6 +145,146 @@ fn reusable(
             && edit_end <= range.end
             && !text[edit_end..range.end].chars().any(is_newline)
             && scan_line(root, 0, range.end) == Scan::Marker)
+}
+
+/// Parses again the top-level paragraphs around an edit, whatever errors the
+/// old tree or the new text has (#390): from a paragraph break before the
+/// edit to the first one after it where the parse meets the old one, or to
+/// the end of the text. Fails for a stylesheet, whose items no paragraph
+/// break parts.
+///
+/// The parser reads the text from its start once, so what it makes of a
+/// stretch depends only on the text it has read and its state where the
+/// stretch starts.
+///
+/// - **Before**: what comes before the paragraph break where the parse
+///   starts was made without reading the edited text. An item reads no more
+///   than one token past its end, and past the break only `else` and `.`
+///   could continue it; between the break and the edit lie an item and one
+///   more paragraph break. An item that read further, such as one with an
+///   unclosed `[`, holds the text it read, so no top-level break parts it
+///   from the edit. The exception is a `"` after a broken item on its line:
+///   the item read it as a string of code, which it takes in only if the
+///   string is unclosed. So the parse starts before such an item, unless
+///   the string closes before the edit.
+/// - **After**: where an expression starts after a paragraph break that lies
+///   past the edit, in both the old parse and the new one, the two are in
+///   the same state if the same number of the text's brackets is open: the
+///   break ends the scan for Markdown's bold (`closes_markdown_strong`), and
+///   a column counts from a newline past the edit. The text from there on is
+///   the same, so the old nodes are what the parse would make. Two things
+///   reach across: an unexpected token removes the empty errors before it,
+///   so the parse does not stop after one; and the hint on an unclosed `[`
+///   names lines, so nodes with errors are kept only if `lines_stay`.
+fn reparse_around(
+    root: &mut SyntaxNode,
+    text: &str,
+    replaced: Range<usize>,
+    replacement_len: usize,
+    lines_stay: bool,
+) -> Result<Range<usize>, Failure> {
+    if root.kind() != SyntaxKind::Markup || root.span().id().is_none() {
+        return Err(Failure::NotHere);
+    }
+    let children = root.children().as_slice();
+    let parbreak = |node: &SyntaxNode| node.kind() == SyntaxKind::Parbreak;
+
+    // Where the parse starts: the index and offset of the child, and the
+    // brackets open there. `last` is the last paragraph break passed with an
+    // item after it.
+    let mut from = (0, 0, 0);
+    let mut last: Option<(usize, usize, usize)> = None;
+    let mut item = false;
+    // Whether an item with an error ended last on this line.
+    let mut broken = false;
+    let (mut offset, mut nesting) = (0, 0);
+    for (i, child) in children.iter().enumerate() {
+        let end = offset + child.len();
+        if end > replaced.start {
+            break;
+        }
+        if parbreak(child) {
+            if item && let Some(last) = last {
+                from = last;
+            }
+            if item || last.is_none() {
+                last = Some((i, offset, nesting));
+            }
+            item = false;
+        } else if !child.kind().is_trivia() && !child.is_empty() {
+            item = true;
+        }
+        if child.kind() == SyntaxKind::SmartQuote
+            && child.leaf_text() == "\""
+            && broken
+            && !string_closes(&text[end..replaced.start])
+        {
+            break;
+        }
+        if child.diagnosis().errors {
+            broken = true;
+        } else if !child.kind().is_trivia() || child.leaf_text().chars().any(is_newline) {
+            broken = false;
+        }
+        next_nesting(child, &mut nesting);
+        offset = end;
+    }
+    let (start, start_offset, start_nesting) = from;
+
+    // The children from this one on may be kept.
+    let keep = match lines_stay {
+        true => 0,
+        false => children
+            .iter()
+            .rposition(|child| child.diagnosis().errors)
+            .map_or(0, |i| i + 1),
+    };
+
+    // Follows the old children to the places where the parse may stop.
+    let mut end = start;
+    let mut old_offset = start_offset;
+    let mut old_nesting = start_nesting;
+    let mut after_break = false;
+    let edit_end = replaced.start + replacement_len;
+    let mut new_end = text.len();
+    let newborns = reparse_paragraphs(text, start_offset, start_nesting, |at, nesting| {
+        if at < edit_end {
+            return false;
+        }
+        let old = at - replacement_len + replaced.len();
+        while old_offset < old {
+            let child = &children[end];
+            if !child.kind().is_trivia() {
+                after_break = false;
+            } else if parbreak(child) && old_offset >= replaced.end {
+                after_break = true;
+            }
+            next_nesting(child, &mut old_nesting);
+            old_offset += child.len();
+            end += 1;
+        }
+        let meets = old_offset == old && after_break && nesting == old_nesting && end >= keep;
+        if meets {
+            new_end = at;
+        }
+        meets
+    });
+    if new_end == text.len() {
+        end = children.len();
+    }
+    root.replace_children(start..end, newborns)
+        .map(|()| start_offset..new_end)
+        .map_err(|_| Failure::Unnumberable)
+}
+
+/// Whether a string of code closes in `text`, which follows its first quote.
+fn string_closes(text: &str) -> bool {
+    let mut escaped = false;
+    text.bytes().any(|b| {
+        let closes = b == b'"' && !escaped;
+        escaped = b == b'\\' && !escaped;
+        closes
+    })
 }
 
 /// Whether replacing `replaced` of the old tree `root` with
@@ -225,17 +393,14 @@ enum Failure {
 /// leading and trailing top-level items that are equal apart from spans, with
 /// their span numbers and shared subtrees, and numbers only the items between
 /// them in the gap their predecessors leave. A full reparse is forced by an
-/// edit such as an unbalanced `]`, which changes one item: without this, every
+/// edit to a file with a remark's passage, which may change one item: without this, every
 /// span in the file would be renumbered, and every memoised result keyed on
 /// one, such as a call of a closure defined in the file, would be computed
 /// again (#241). When the gap is too narrow, the neighbouring kept items are
 /// numbered again too, a widening number of them on each side, as after any
 /// incremental reparse; when even all of them do not fit, the whole new tree
-/// is numbered. `root` must be whole and numbered: the old tree, or the
-/// tree an incremental reparse made that the guard then rejected (only
-/// items equal to the full parse apart from spans are kept, so a wrong
-/// incremental result never survives), never one half changed by a failed
-/// attempt.
+/// is numbered. `root` must be the old tree, never one half changed by a
+/// failed attempt.
 fn replace_root(root: &mut SyntaxNode, mut new: SyntaxNode) {
     let id = root.span().id().expect("a numbered root");
     if root.kind() == new.kind() && root.is_inner() && new.is_inner() {
@@ -1029,7 +1194,7 @@ mod tests {
             Incr("a~bb~c~d~e~f #f[- x\n y]~g\n\n"),
         );
         // An edit to the indentation of a line inside a block, on which a
-        // later `[` opens a list, is parsed in full.
+        // later `[` opens a list, is not reparsed inside the block.
         test("#g[\n  x] #f[- a\n  b]", Edit::Range(4..5), "", All);
         test("#{\n  1} #f[- a\n  b]", Edit::Range(4..5), "", All);
         test("#g[\n x] #f[- a\n  b]", Edit::At(4), " ", All);
@@ -1038,7 +1203,7 @@ mod tests {
             "x\n\n#g[x\n  y] #f[- a\n  b]\n\nz~w",
             Edit::Range(7..8),
             "",
-            All,
+            Incr("x\n\n#g[x  y] #f[- a\n  b]\n\n"),
         );
         // Other edits there are not.
         test(
@@ -1158,10 +1323,11 @@ mod tests {
     }
 
     /// A full reparse keeps the spans of the top-level items before and after
-    /// the one the edit changed (#241).
+    /// the one the edit changed (#241). A file with a remark's passage is
+    /// parsed in full after every edit.
     #[test]
     fn test_full_reparse_keeps_spans_of_unchanged_items() {
-        let text = "#let g(x) = x + 1\n\nA #g(2) b.\n\nMore text here.\n";
+        let text = "#let g(x) = x + 1\n\nA #g(2) b.\n\nMore text /*{here}? why */.\n";
         for (at, with) in [
             (text.find("A ").unwrap(), "]"),
             (text.find("More").unwrap(), "]"),
@@ -1191,17 +1357,17 @@ mod tests {
         }
     }
 
-    /// Spans still resolve after many forced full reparses in a row, each of
+    /// Spans still resolve after many reparses to the file's end in a row, each of
     /// which narrows the gap before the item after the edit until the items
     /// kept before the edit are numbered again too.
     #[test]
-    fn test_repeated_full_reparses_keep_spans_ordered() {
+    fn test_repeated_reparses_to_the_end_keep_spans_ordered() {
         let mut source = Source::detached("a\n\n#let f(x) = x\n\nb c d\n");
         let mut renumbered = 0;
         for i in 0..200 {
             let at = source.text().find("b c").unwrap();
             // The spans of the items wholly before `at` and from `from` on:
-            // those a full reparse keeps.
+            // those a reparse keeps.
             let kept = |source: &Source, from: usize| {
                 let mut offset = 0;
                 let mut spans = vec![];
@@ -1217,7 +1383,8 @@ mod tests {
             // A paragraph of its own, so the gap before `b c d` halves each
             // time.
             let with = if i % 2 == 0 { "]\n\n" } else { "x ]\n\n" };
-            assert_eq!(source.edit(at..at, with), 0..source.text().len());
+            // The unexpected `]` is an error, so whole paragraphs are parsed.
+            assert_eq!(source.edit(at..at, with).end, source.text().len());
             assert_spans_resolve(&source);
             renumbered += usize::from(kept(&source, at + with.len()) != before);
         }
@@ -1234,9 +1401,9 @@ mod tests {
     }
 
     /// Edits whose reparse depends on text outside the reparsed range are
-    /// parsed in full (#334, #273, #274): the old or the new text has a
-    /// syntax error, or the range is nested deeper than the parser's depth
-    /// limit allows a reparse that starts at depth 0 to see.
+    /// not reparsed in the smallest range (#334, #273, #274): the old or the
+    /// new text has a syntax error, or the range is nested deeper than the
+    /// parser's depth limit allows a reparse that starts at depth 0 to see.
     #[test]
     fn test_reparse_guard() {
         use Reparse::*;
@@ -1250,10 +1417,83 @@ mod tests {
              - item\n- two #f(3)\n=#x\n\n#{ let y = a ;\"y }\n= Head\nMore *text$e.\n",
             Edit::Range(99..102),
             ")",
-            All,
+            Incr(
+                "\n\nA #g(2) b.\n\n a - ement a\n#let f(x)\"= [#x]\n\n\
+                 - item\n- two #f(3)\n=#x\n\n#{ let y = a ) }\n= Head\nMore *text$e.\n",
+            ),
         );
         // Error-free text is still reparsed incrementally.
         test("a #f(x) b~c~d~e", Edit::Match("x"), "y", Incr("a #f(y) "));
+    }
+
+    /// A file with syntax errors is reparsed by paragraphs around the edit,
+    /// from the break before the paragraph before it (#390).
+    #[test]
+    fn test_reparse_around_errors() {
+        use Reparse::*;
+        let text = "a )\n\n#let x = )\n\nb\n\nc\n\nd word\n\ne\n\n#f(\n\ng";
+        let around = Incr("\n\nc\n\nd words\n\n");
+        test(text, Edit::After("word"), "s", around.clone());
+        // An edit that makes the first error, and one that mends the last.
+        test(
+            "a\n\nb\n\nc\n\nd word\n\ne\n\ng",
+            Edit::After("word"),
+            "#f(])",
+            Incr("\n\nc\n\nd word#f(])\n\n"),
+        );
+        test(
+            "a\n\nb\n\nc\n\nd #f(]\n\ne\n\ng",
+            Edit::After("#f("),
+            ")",
+            Incr("\n\nc\n\nd #f()]\n\n"),
+        );
+        // What an opening bracket takes in is parsed again; so is the text
+        // after one that another bracket closed.
+        test(
+            "a\n\nb\n\nc )\n\nd word\n\ne",
+            Edit::After("word"),
+            "#[",
+            Incr("\n\nc )\n\nd word#[\n\ne"),
+        );
+        test(
+            "] a\n\nb\n\nc [\n\nd ]\n\ne",
+            Edit::Match("["),
+            "",
+            Incr("\n\nb\n\nc \n\nd ]\n\n"),
+        );
+        // A `]` removes the empty error before it, so the parse goes on past
+        // the break between them.
+        test(
+            "a )\n\nb\n\nc\n\nd\n\n] e\n\nf",
+            Edit::After("d"),
+            "\n#let x =",
+            Incr("\n\nc\n\nd\n#let x =\n\n] e\n\n"),
+        );
+    }
+
+    /// A `"` after a broken item on its line is read as a string of code,
+    /// which the item takes in where the string is unclosed: so whether a
+    /// far-off quote closes it decides where the item ends (#390).
+    #[test]
+    fn test_reparse_around_a_quote_after_an_error() {
+        use Reparse::*;
+        let text = "a\n\n#let f(x)\"b\n\nc\n\nd\n\ne\" f\n\ng";
+        test(text, Edit::Match("e\""), "e", All);
+        // One that closes before the edit is settled.
+        let text = "a\n\n#let f(x)\"b\" \n\nc\n\nd\n\ne\" f\n\ng";
+        test(text, Edit::Match("e\""), "e", Incr("\n\nd\n\ne f\n\n"));
+    }
+
+    /// The hint on an unclosed `[` names lines, so an edit that moves the
+    /// lines after it parses such an item again (#390).
+    #[test]
+    fn test_reparse_around_a_hint_that_names_lines() {
+        use Reparse::*;
+        let text = "a\n\nb\n\nc\n\n#q[\n  #r[\n    d\n]\n";
+        assert!(format!("{:?}", parse(text)).contains("on line 10"));
+        test(text, Edit::Match("a"), "x", Incr("x\n\n"));
+        test(text, Edit::Match("a"), "x\ny", All);
+        test(text, Edit::Match("\n\nb"), "\n\n\nb", All);
     }
 
     /// Whether an empty `**` closes a Markdown-style bold depends on the
