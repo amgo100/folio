@@ -70,6 +70,9 @@ pub(super) enum Item {
         location: Location,
         part: Option<folio_component::Name>,
     },
+    /// Where a line of a paragraph over ruled lines starts, by its index
+    /// ([`super::overlay`]), until the paragraph is written.
+    Line(usize),
     /// Where a table stands, by its index in [`super::tables`]'s drafts:
     /// the drafts after it, to its end, are its cells'.
     Table(usize),
@@ -322,6 +325,11 @@ impl<'a> Cx<'a> {
             Some(_) => &[][..],
             None => &block.children[..],
         };
+        // Content over the ruled lines of its space ([`super::overlay`]).
+        let over = exported.is_none() && self.open_over(block);
+        if over {
+            self.answer(block);
+        }
         for child in children {
             match child {
                 TextFlow::Paragraph(index) => {
@@ -348,12 +356,16 @@ impl<'a> Cx<'a> {
                 .iter()
                 .find(|m| m.display && m.location == block.location)
         {
+            let first = self.drafts.len();
             self.display_math(math, block);
+            self.display_over(math.location, first);
         }
         // A sized block's ruled lines after its content, or the box of one
         // with nothing to set (SPEC §6.3).
         // A picture of the element shows them already.
-        if exported != Some(super::templates::Exported::Picture) {
+        if over {
+            self.close_over(block, start);
+        } else if exported != Some(super::templates::Exported::Picture) {
             self.sized(block, start);
         }
         if let Some(kind) = float {
@@ -408,16 +420,11 @@ impl<'a> Cx<'a> {
         if kind == SpaceKind::Sized && self.ruled_lines(block, true) {
             return;
         }
-        let props = self.props;
         let (borders, shading, frame) = match kind {
             SpaceKind::Sized => self.frame(block),
             _ => (None, None, 0),
         };
-        let breakable = kind != SpaceKind::Sized
-            || matches!(
-                block.style.value(props, props.builtin("space-breakable")),
-                Some(Value::Bool(true))
-            );
+        let breakable = kind != SpaceKind::Sized || self.space_breakable(block);
         let flow = self.body_flow();
         let style = self.styles.exact_paragraph(&self.defaults, flow);
         // Its height is known once layout has laid the build out
@@ -460,7 +467,26 @@ impl<'a> Cx<'a> {
         let Some(rules) = block_box(self.props, block).rules else {
             return false;
         };
-        let lines = rules.count;
+        let breakable = rules.breakable || answer && self.space_breakable(block);
+        self.empty_lines(block, rules.count as u32, breakable);
+        true
+    }
+
+    /// Whether the space of `block` may break across pages
+    /// (`space-breakable`).
+    pub(super) fn space_breakable(&self, block: &TextBlock) -> bool {
+        let property = self.props.builtin("space-breakable");
+        matches!(
+            block.style.value(self.props, property),
+            Some(Value::Bool(true))
+        )
+    }
+
+    /// Writes `lines` empty ruled lines of `block`.
+    pub(super) fn empty_lines(&mut self, block: &TextBlock, lines: u32, breakable: bool) {
+        let Some(rules) = block_box(self.props, block).rules else {
+            return;
+        };
         let rule = rules.stroke.as_ref().map(stroke_border);
         if rules.stroke.as_ref().is_some_and(|s| s.dash.is_some()) {
             let at = self.id(block.span, block.location);
@@ -470,13 +496,6 @@ impl<'a> Cx<'a> {
                 at: Some(at),
             });
         }
-        let props = self.props;
-        let breakable = rules.breakable
-            || (answer
-                && matches!(
-                    block.style.value(props, props.builtin("space-breakable")),
-                    Some(Value::Bool(true))
-                ));
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
         let provenance = self.id(block.span, block.location);
         for i in 0..lines {
@@ -510,7 +529,6 @@ impl<'a> Cx<'a> {
             DirectReason::NoStyleEquivalent,
             provenance,
         );
-        true
     }
 
     /// A block's frame ([`frame_of`]), with a dashed side reported as
@@ -541,35 +559,35 @@ impl<'a> Cx<'a> {
     fn sized(&mut self, block: &TextBlock, start: usize) {
         let props = self.props;
         let boxed = block_box(props, block);
-        let space = match block.style.value(props, props.builtin("space-height")) {
-            Some(Value::Length(l)) if boxed.overlay => *l,
-            _ => Abs::zero(),
+        let content = self.drafts.len() > start;
+        // What layout leaves empty of the space that content lies over.
+        let space = match boxed.overlay && boxed.rules.is_none() {
+            true => self.space_under(block).map(|s| s.height),
+            false => None,
         };
-        // What `display: overlay` shows is set without the space under it.
-        let lost = match &boxed.rules {
-            Some(_) => Some("rule-lines"),
-            None => (space > Abs::zero()).then_some("space-height"),
-        };
-        if boxed.overlay
-            && self.drafts.len() > start
-            && let Some(property) = lost
-        {
+        // What stands over ruled lines is set without them where layout
+        // has no lines of its own for it.
+        if boxed.overlay && boxed.rules.is_some() && content {
             let at = self.id(block.span, block.location);
             self.omitted.push(folio_ooxml::docx::Omitted {
-                property: property.into(),
+                property: "rule-lines".into(),
                 element: block.element.to_string(),
                 at: Some(at),
             });
             return;
         }
-        if boxed.overlay && lost.is_some() {
+        if boxed.overlay && !content {
             self.answer(block);
         }
-        if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {
+        if self.ruled_lines(block, boxed.overlay) || content && space.is_none() {
             return;
         }
-        let height = boxed.min_height.max(space);
-        if height <= Abs::zero() {
+        let height = match space {
+            Some(left) if content => left + super::overlay::edge_spaces(props, block),
+            Some(space) => space,
+            None => boxed.min_height,
+        };
+        if height.to_pt() < 1.0 {
             return;
         }
         let (borders, shading, frame) = self.frame(block);
@@ -577,11 +595,7 @@ impl<'a> Cx<'a> {
         // No taller than the page, as layout sets it, or, where it may
         // break, in slices of `rule-spacing` as layout divides it, of which
         // there are a thousand at most.
-        let breakable = space > Abs::zero()
-            && matches!(
-                block.style.value(props, props.builtin("space-breakable")),
-                Some(Value::Bool(true))
-            );
+        let breakable = space.is_some() && self.space_breakable(block);
         // Not clamped as `twips` clamps, since it may take several pages.
         let mut left = (height.to_pt() * 20.0)
             .round()
@@ -592,6 +606,10 @@ impl<'a> Cx<'a> {
             _ => page,
         }
         .clamp(20, MAX_LINE);
+        if content {
+            let drafts = &mut self.drafts[start..];
+            super::overlay::join(drafts, !breakable, borders, shading);
+        }
         loop {
             let line = left.min(slice);
             left -= line;
@@ -606,7 +624,7 @@ impl<'a> Cx<'a> {
                         false => super::grid::SnapKind::Part,
                     },
                     // Word draws one frame around them all.
-                    if last { line + frame } else { line },
+                    if last && !content { line + frame } else { line },
                 ),
             );
             self.drafts.push(Draft {
@@ -624,7 +642,7 @@ impl<'a> Cx<'a> {
             }
         }
         self.report_direct(
-            match space > boxed.min_height {
+            match space.is_some() {
                 true => "space-height",
                 false => "min-height",
             },
@@ -815,11 +833,13 @@ impl<'a> Cx<'a> {
             format.indent_start = Some((twips(left) as i32).max(gutter));
             format.hanging = Some(gutter);
         }
+        let pieces = self.pieces(paragraph);
         let context = RunContext {
             paragraph,
             mask,
             exported: noted.is_some(),
             start: &start,
+            pieces: pieces.as_ref(),
         };
         let mut items = self.runs(&context, &mut format);
         // A list item's paragraph is written, its label all it shows.
@@ -872,6 +892,13 @@ impl<'a> Cx<'a> {
                     .floats
                     .paragraphs
                     .insert(self.drafts.len(), index);
+            }
+            // Its lines over those of its block's space (SPEC §6.3).
+            if let Some(pieces) = &pieces {
+                let size = styles::font_size(self.props, &paragraph.style);
+                self.write_lines(pieces, &style, &format, items, size, provenance);
+                super::notes::after_paragraph(self, paragraph);
+                return;
             }
             // Its lines on the page's baseline grid (SPEC §7.3).
             if let Some(index) = at
@@ -950,6 +977,7 @@ impl<'a> Cx<'a> {
             mask: 0,
             exported: false,
             start: &start,
+            pieces: None,
         };
         let mut format = ParagraphFormat::default();
         // A label's runs carry no comments: Word gets the drawing's shapes.
@@ -1022,6 +1050,16 @@ impl<'a> Cx<'a> {
         let text = paragraph.paragraph.text.as_str();
         let mut items: Vec<Item> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
+        // Where its lines start, of a paragraph written line by line, that
+        // are still to come; and whether the next one starts with a hyphen.
+        let mut starts = context.pieces.into_iter().flat_map(|p| p.starts());
+        let mut starts = (1..).zip(&mut starts).peekable();
+        let lines: Vec<usize> = context
+            .pieces
+            .into_iter()
+            .flat_map(|p| p.starts().map(|(at, ..)| at))
+            .collect();
+        let mut repeated = false;
         // Footnote anchors, raised.
         let anchors: Vec<std::ops::Range<usize>> =
             paragraph.notes.iter().map(|a| a.range.clone()).collect();
@@ -1039,6 +1077,14 @@ impl<'a> Cx<'a> {
                         .iter()
                         .filter(|o| o.at >= range.start && o.at < range.end)
                     {
+                        while let Some((line, (_, hyphen, _))) =
+                            starts.next_if(|(_, (at, ..))| *at <= object.at)
+                        {
+                            if hyphen {
+                                super::overlay::hyphenate(&mut items);
+                            }
+                            items.push(Item::Line(line));
+                        }
                         // A note's anchor without a marker (#110).
                         if let Some(anchor) =
                             paragraph.notes.iter().find(|a| a.range.start == object.at)
@@ -1097,6 +1143,14 @@ impl<'a> Cx<'a> {
                             && !seen_math.contains(&chunk.formula)
                         {
                             seen_math.push(chunk.formula);
+                            // A formula is written whole, though it may
+                            // take several lines.
+                            let last = paragraph
+                                .objects
+                                .iter()
+                                .rfind(|o| o.math.is_some_and(|m| m.formula == chunk.formula))
+                                .map_or(object.at, |o| o.at);
+                            while starts.next_if(|(_, (at, ..))| *at <= last).is_some() {}
                             // The comments on the formula or inside it.
                             let covering = self.comments.covering_node(object.span);
                             let provenance = self.id(object.span, object.location);
@@ -1183,10 +1237,20 @@ impl<'a> Cx<'a> {
                     if let Some((field, _)) = &start.field {
                         cuts.extend([field.start, field.end].into_iter().filter(|a| inside(*a)));
                     }
+                    cuts.extend(lines.iter().copied().filter(|a| inside(*a)));
                     cuts.sort_unstable();
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        while let Some((line, (_, hyphen, repeats))) =
+                            starts.next_if(|(_, (at, ..))| *at <= from)
+                        {
+                            if hyphen {
+                                super::overlay::hyphenate(&mut items);
+                            }
+                            items.push(Item::Line(line));
+                            repeated = repeats;
+                        }
                         if to <= start.skip {
                             continue;
                         }
@@ -1238,8 +1302,15 @@ impl<'a> Cx<'a> {
                         {
                             piece = before.to_owned();
                         }
+                        // The line's end is its paragraph's.
+                        if context.pieces.is_some() {
+                            piece.retain(|c| c != '\n');
+                        }
                         if piece.is_empty() {
                             continue;
+                        }
+                        if std::mem::take(&mut repeated) {
+                            piece.insert(0, '-');
                         }
                         let source = paragraph
                             .sources
@@ -1817,7 +1888,7 @@ impl<'a> Cx<'a> {
 
 /// A paragraph does not start or end with spaces, and one that only
 /// spaces are left of is no paragraph.
-fn trim(items: &mut Vec<Item>) {
+pub(super) fn trim(items: &mut Vec<Item>) {
     let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
     // A comment's marks hold no text: what is at the edges is looked for
     // past them (SPEC §12.5).
@@ -1919,7 +1990,7 @@ fn frame_of(
 }
 
 /// A block's box as layout reads it from its computed style.
-fn block_box(
+pub(super) fn block_box(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> folio_core::layout::BlockBox {
@@ -1992,7 +2063,7 @@ pub(super) fn finish(
             }
             Item::Space { .. } => spaces = true,
             Item::Slide { .. } => slides = true,
-            Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
+            Item::Inline(_) | Item::Styled { .. } | Item::Table(_) | Item::Line(_) => {}
         }
     }
     // The last layout pass of the page-number fixpoint, which lays the
@@ -2148,7 +2219,7 @@ pub(super) fn finish(
         for item in draft.items {
             match item {
                 Item::Inline(inline) => paragraph.content.push(inline),
-                Item::Table(_) => {}
+                Item::Table(_) | Item::Line(_) => {}
                 Item::Styled {
                     run,
                     math,
@@ -3072,6 +3143,8 @@ pub(super) struct RunContext<'p> {
     exported: bool,
     /// What the paragraph's start becomes ([`super::numbering::start`]).
     start: &'p super::numbering::Start,
+    /// The lines it is written in, over ruled lines ([`super::overlay`]).
+    pieces: Option<&'p super::overlay::Pieces<'p>>,
 }
 
 /// Adds to a paragraph's direct formatting what its style lacks, where

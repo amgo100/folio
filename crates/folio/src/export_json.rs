@@ -147,6 +147,12 @@ enum ItemEntry {
         count: u32,
         location: Option<Location>,
     },
+    /// A block a Word file holds as a paragraph for each of its lines.
+    FixedLines {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
     /// An inline box a PowerPoint file draws as a shape where Folio's
     /// layout sets it.
     Placed {
@@ -242,6 +248,11 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             location: item_location(world, item),
         },
         ReportItem::FromPages { element, count, .. } => ItemEntry::FromPages {
+            element: element.clone(),
+            count: *count,
+            location: item_location(world, item),
+        },
+        ReportItem::FixedLines { element, count, .. } => ItemEntry::FixedLines {
             element: element.clone(),
             count: *count,
             location: item_location(world, item),

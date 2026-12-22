@@ -391,7 +391,8 @@ fn an_overlaid_answer_stays_in_the_flow_and_an_empty_one_keeps_its_lines() {
     let (document, _) = compile(&world);
     assert!(document.contains("It is 4"), "{document}");
     assert!(!document.contains("wp:anchor"), "{document}");
-    assert_eq!(exact_empty(&paragraphs(&document)).len(), 4, "{document}");
+    // Three below the answer, and the four of the other.
+    assert_eq!(exact_empty(&paragraphs(&document)).len(), 7, "{document}");
 }
 
 #[test]
@@ -414,30 +415,147 @@ fn an_empty_overlaid_answer_breaks_as_its_space_does() {
     }
 }
 
+/// The key of the paper in `styles`, in which `figure.answer` shows its
+/// space, with the figure over it.
+fn paper_and_key(styles: &str, text: &str) -> (World, World) {
+    let of = |display: &str| {
+        world(
+            &format!("figure.answer {{ align: start; display: {display}; {styles} }}"),
+            text,
+        )
+    };
+    (of("space"), of("overlay"))
+}
+
+/// The paragraphs with a rule below them, each with how high its line is at
+/// least, in twips, and its text.
+fn ruled(world: &World) -> Vec<(u32, String)> {
+    let (document, _) = compile(world);
+    paragraphs(&document)
+        .into_iter()
+        .filter(|p| p.contains("<w:between "))
+        .map(|p| {
+            let (_, line) = p.split_once("w:line=\"").unwrap();
+            let text = p.split("<w:t ").skip(1).filter_map(|t| {
+                let (_, t) = t.split_once('>')?;
+                Some(t.split_once('<')?.0)
+            });
+            (
+                line.split('"').next().unwrap().parse().unwrap(),
+                text.collect(),
+            )
+        })
+        .collect()
+}
+
+const PROSE: &str = "The resultant force on the trolley is the pull of the string less the \
+                     friction at its axles, so the acceleration is smaller than it would be \
+                     without friction, and it falls as the trolley speeds up.";
+
 #[test]
-fn an_overlaid_answer_without_lines_keeps_or_reports_its_space() {
-    let of = |body: &str| {
-        let world = world(
-            "figure.answer { display: overlay; space-height: 60mm; }",
-            &format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n"),
+fn an_answer_over_ruled_lines_is_a_paragraph_for_each_line() {
+    let text = format!(
+        "Explain it.\n\n#figure(class: \"answer\")[{PROSE}\n\n\
+         - An item that is long enough that its words go on to the second line of the list, \
+         where they start under it.\n\n$ a = F / m $\n\nThe end.]\n\nAfter.\n"
+    );
+    let (paper, key) = paper_and_key("rule-lines: 12; font-size: 13pt;", &text);
+    let (paper, lines) = (ruled(&paper), ruled(&key));
+    assert_eq!(paper.len(), 12);
+    // The paper's lines, whatever the answer takes of them.
+    let height = |lines: &[(u32, String)]| lines.iter().map(|(h, _)| h).sum::<u32>();
+    assert_eq!(height(&lines), height(&paper), "{lines:?}");
+    // The words of the answer, in lines no longer than Folio's.
+    let words: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
+    assert!(
+        words.len() > 6 && words.last().unwrap().is_empty(),
+        "{words:?}"
+    );
+    assert!(words.iter().all(|t| t.len() < 100), "{words:?}");
+    let joined = words.join(" ").replace("- ", "");
+    assert!(joined.contains("where they start under it."), "{joined}");
+    // One label for the item, and its second line under its text.
+    let (document, _) = compile(&key);
+    assert_eq!(document.matches("<w:numPr>").count(), 1, "{document}");
+    assert_eq!(document.matches("<w:tab/>").count(), 1, "{document}");
+}
+
+#[test]
+fn a_word_broken_between_ruled_lines_has_its_hyphen() {
+    let text = "Explain it.\n\n#figure(class: \"answer\")[Internationalisation of measurements \
+                notwithstanding, electromagnetism incontrovertibly demonstrates \
+                interrelationships.]\n";
+    let (_, key) = paper_and_key(
+        "rule-lines: 8; hyphenate: true; justify: true; padding-end: 105mm;",
+        text,
+    );
+    let lines = ruled(&key);
+    let text: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
+    assert!(text.iter().any(|t| t.ends_with('-')), "{text:?}");
+    assert_eq!(
+        text.concat().replace('-', "").replace(' ', ""),
+        "Internationalisationofmeasurementsnotwithstanding,electromagnetism\
+         incontrovertiblydemonstratesinterrelationships."
+    );
+}
+
+#[test]
+fn an_answer_over_ruled_lines_breaks_where_its_space_may() {
+    let text = format!("Explain it.\n\n#figure(class: \"answer\")[{PROSE}]\n\nAfter.\n");
+    for (breakable, kept) in [(false, 5), (true, 0)] {
+        let (paper, key) = paper_and_key(
+            &format!("rule-lines: 6; rule-breakable: {breakable};"),
+            &text,
         );
-        let (document, _) = compile(&world);
+        for world in [paper, key] {
+            let (document, _) = compile(&world);
+            let of = |p: &&&str| p.contains("<w:between ") && p.contains("<w:keepNext/>");
+            let paragraphs = paragraphs(&document);
+            assert_eq!(paragraphs.iter().filter(of).count(), kept, "{document}");
+        }
+    }
+}
+
+#[test]
+fn the_report_says_that_the_lines_of_an_answer_do_not_wrap() {
+    let text = format!("Explain it.\n\n#figure(class: \"answer\")[{PROSE}]\n");
+    let (paper, key) = paper_and_key("rule-lines: 6;", &text);
+    let fixed = |world: &World| {
         let key = BuildKey {
             variant: Some(Name::new("paper").unwrap()),
             version: None,
             target: Target::Docx,
         };
-        let reports = folio::export_report(&world, [key]).unwrap();
-        let omitted = reports[0].items.iter().any(|item| {
-            matches!(
-                &item.item,
-                ReportItem::Unsupported { property, .. } if property == "space-height"
-            )
-        });
-        (exact_empty(&paragraphs(&document)).len(), omitted)
+        let reports = folio::export_report(world, [key]).unwrap();
+        reports[0].items.iter().any(|item| {
+            matches!(&item.item, ReportItem::FixedLines { element, count: 1, .. } if element == "figure")
+        })
     };
-    assert_eq!(of(""), (1, false));
-    assert_eq!(of("It is 4."), (0, true));
+    assert!(!fixed(&paper));
+    assert!(fixed(&key));
+}
+
+#[test]
+fn an_answer_in_a_box_keeps_the_rest_of_its_space() {
+    let of = |body: &str| {
+        let (_, key) = paper_and_key(
+            "space-height: 60mm; border: 1pt solid #000000;",
+            &format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n"),
+        );
+        let (document, _) = compile(&key);
+        let paragraphs = paragraphs(&document);
+        let framed = paragraphs.iter().filter(|p| p.contains("<w:pBdr>")).count();
+        (heights(&paragraphs), framed)
+    };
+    let (whole, framed) = of("");
+    assert_eq!((whole.len(), framed), (1, 1));
+    // The answer is in the box too, and the space is shorter by it.
+    let (rest, framed) = of("It is 4.");
+    assert_eq!((rest.len(), framed), (1, 2));
+    assert!(
+        rest[0] < whole[0] && rest[0] + 600 > whole[0],
+        "{rest:?} {whole:?}"
+    );
 }
 
 #[test]

@@ -63,6 +63,7 @@ mod grid;
 mod math;
 mod notes;
 mod numbering;
+mod overlay;
 mod rounded;
 mod sections;
 mod styles;
@@ -231,6 +232,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
+        over: Vec::new(),
+        fixed_lines: Vec::new(),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
@@ -263,6 +266,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         omitted: std::mem::take(&mut cx.omitted),
         pictures: std::mem::take(&mut cx.pictures),
         from_pages: std::mem::take(&mut cx.from_pages),
+        fixed_lines: std::mem::take(&mut cx.fixed_lines),
         template,
         hyphenate: cx.styles.hyphenate(),
         ..Docx::default()
@@ -634,6 +638,11 @@ struct Cx<'a> {
     /// The decorated blocks whose frames are placed from Folio's pages,
     /// for the export report (D-1241-1).
     from_pages: Vec<(String, ProvenanceId)>,
+    /// The open blocks whose content is written over their ruled lines,
+    /// innermost last ([`overlay`]).
+    over: Vec<overlay::Over<'a>>,
+    /// The elements so written, whose lines do not wrap in Word.
+    fixed_lines: Vec<(String, ProvenanceId)>,
 }
 
 impl Cx<'_> {

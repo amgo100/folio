@@ -166,6 +166,26 @@ pub(super) fn note(cx: &mut Cx<'_>, snap: Snap) {
     }
 }
 
+/// Notes how the draft written last meets the grid.
+pub(super) fn renote(cx: &mut Cx<'_>, snap: Snap) {
+    if let Some(last) = cx.drafts.len().checked_sub(1)
+        && gridded(cx)
+    {
+        cx.grid.snaps.insert(last, snap);
+    }
+}
+
+/// Has the draft written last end the block that those before it are parts
+/// of.
+pub(super) fn end_parts(cx: &mut Cx<'_>) {
+    if let Some(last) = cx.drafts.len().checked_sub(1)
+        && let Some(snap) = cx.grid.snaps.get_mut(&last)
+        && snap.kind == SnapKind::Part
+    {
+        snap.kind = SnapKind::Block(GridAlign::Below);
+    }
+}
+
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).

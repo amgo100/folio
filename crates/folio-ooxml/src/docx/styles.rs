@@ -70,6 +70,9 @@ pub struct RunFormat {
     pub shading: Option<Rgb>,
     /// All capitals (`w:caps`): the text as written, shown in capitals.
     pub caps: Option<bool>,
+    /// Space added after every character, in twentieths of a point
+    /// (`w:spacing`): negative for text set tighter.
+    pub tracking: Option<i32>,
     /// The border around the text (`w:bdr`), with the space between it and
     /// the text in points: the border of the inline element's box it is
     /// in, or of a piece of page furniture (D-1331-1). Word draws one
@@ -96,6 +99,7 @@ impl RunFormat {
             shading: self.shading.or(base.shading),
             border: self.border.or(base.border),
             caps: self.caps.or(base.caps),
+            tracking: self.tracking.or(base.tracking),
         }
     }
 
@@ -125,6 +129,7 @@ impl RunFormat {
             shading: differs(&self.shading, &base.shading),
             border: differs(&self.border, &base.border),
             caps: flag(self.caps, base.caps),
+            tracking: differs(&self.tracking, &base.tracking),
         }
     }
 
@@ -158,6 +163,9 @@ impl RunFormat {
         }
         if self.caps.is_some() {
             out.push("text-transform");
+        }
+        if self.tracking.is_some() {
+            out.push("tracking");
         }
         out
     }
@@ -205,6 +213,9 @@ impl RunFormat {
                 &[("w:val", &rgb.hex()), ("w:themeColor", theme_color(slot))],
             ),
             None => {}
+        }
+        if let Some(tracking) = self.tracking {
+            w.empty("w:spacing", &[("w:val", &tracking.to_string())]);
         }
         if let Some(size) = self.size {
             let size = size.to_string();

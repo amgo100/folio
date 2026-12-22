@@ -82,6 +82,9 @@ export function reportLines(items: readonly ExportReportItem[]): string[] {
       case "from-pages":
         lines.push(`${text(item.element)} is framed as Folio's pages break it, so it can drift after edits in Word${times(item.count)}`);
         break;
+      case "fixed-lines":
+        lines.push(`${text(item.element)} has a paragraph for each of its ruled lines, so its words do not wrap after edits in Word${times(item.count)}`);
+        break;
       case "font":
         if (item.embedded === false) lines.push(`The font ${text(item.family)} is not embedded: readers need it installed`);
         break;

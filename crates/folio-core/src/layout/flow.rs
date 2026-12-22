@@ -64,7 +64,7 @@ use super::master::{
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::overlay::{OnGrid, Over, Overlay};
-use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
+use super::page::{MAX_ANSWER_SCALE, Overlaid, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
     SegmentMetrics,
@@ -4288,6 +4288,7 @@ impl Builder<'_> {
                     part: block.part.clone(),
                     kind: space.kind,
                     height,
+                    over: EcoVec::new(),
                 });
                 return (self.shared.block(Arc::new(sized), self.now), Some(blanks));
             }
@@ -4332,6 +4333,7 @@ impl Builder<'_> {
             part: block.part.clone(),
             kind: space.kind,
             height,
+            over: EcoVec::new(),
         });
         (self.shared.block(Arc::new(sized), self.now), Some(blanks))
     }
@@ -4636,10 +4638,21 @@ impl Builder<'_> {
             None => {
                 let height = self.space_height(block, &sized, Some(block));
                 let full = sized.min_height.max(height);
+                let left = full - self.content_height(block, &sized);
+                let least = match breakable {
+                    true => left,
+                    false => left - (full - self.room(Some(&sized))).max(Abs::zero()),
+                };
+                self.spaces.borrow_mut().push(SpaceHeight {
+                    location: block.location,
+                    part: block.part.clone(),
+                    kind: SpaceKind::Sized,
+                    height: least.max(Abs::zero()),
+                    over: EcoVec::new(),
+                });
                 // Over the lines of an outer space, its content is set on
                 // those, and the block grows below it as a whole.
                 if breakable && self.over.is_none() {
-                    let left = full - self.content_height(block, &sized);
                     if left.to_pt() > 1e-6 {
                         let spacing =
                             length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
@@ -4769,11 +4782,44 @@ impl Builder<'_> {
         };
         // Content that is not on the grid, or padding, may end between two
         // rules: the rest of its last line.
+        let lying = self.items[first..].iter().zip(&over.ends);
+        let lying = lying.filter_map(|(item, end)| match &item.leaf {
+            Leaf::Paragraph(info) => Some(Overlaid {
+                span: info.span,
+                location: Location::DETACHED,
+                lines: Some(info.layout.clone()),
+                width: info.slot.width,
+                end: *end,
+            }),
+            Leaf::Box(object) if object.display.is_some() => Some(Overlaid {
+                span: Span::detached(),
+                location: object.location,
+                lines: None,
+                width: object.size.width,
+                end: *end,
+            }),
+            Leaf::Empty => None,
+            _ => Some(Overlaid {
+                span: Span::detached(),
+                location: Location::DETACHED,
+                lines: None,
+                width: boxed.content().1,
+                end: *end,
+            }),
+        });
+        let lying = lying.collect();
         let (mut taken, rest) = over.lines(top);
         if rest > Abs::zero() {
             self.leaf(blank(rules.spacing - rest), Origin::Empty);
             taken += 1;
         }
+        self.spaces.borrow_mut().push(SpaceHeight {
+            location: block.location,
+            part: block.part.clone(),
+            kind: SpaceKind::Sized,
+            height: rules.spacing * rules.count.saturating_sub(taken) as f64,
+            over: lying,
+        });
         if taken < rules.count {
             let line = blank(rules.spacing);
             for _ in taken..rules.count {

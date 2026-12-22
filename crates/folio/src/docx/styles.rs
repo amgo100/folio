@@ -150,6 +150,7 @@ pub(super) fn run_format(
         shading: None,
         border: None,
         caps,
+        tracking: None,
     }
 }
 
@@ -282,6 +283,14 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
     let ascent = (size * ascent + shift).max(Abs::zero());
     let descent = (size * descent - shift).max(Abs::zero());
     twips(ascent + descent + length("leading").max(Abs::zero())).max(20)
+}
+
+/// The font size of text in a style.
+pub(super) fn font_size(props: &Properties, style: &ComputedStyle) -> Abs {
+    match style.value(props, props.builtin("font-size")) {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::zero(),
+    }
 }
 
 /// Whether text in a style hyphenates, as layout decides: as `hyphenate`
@@ -564,6 +573,7 @@ pub(super) fn run_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
             &Some(mine.caps.unwrap_or(false)),
             &Some(base.caps.unwrap_or(false)),
         ),
+        tracking: differs(&mine.tracking, &base.tracking),
     }
 }
 
@@ -585,6 +595,7 @@ fn partial_diff(mine: &RunFormat, base: &RunFormat) -> RunFormat {
         shading: set(&mine.shading, &base.shading),
         border: set(&mine.border, &base.border),
         caps: set(&mine.caps, &base.caps),
+        tracking: set(&mine.tracking, &base.tracking),
     }
 }
 
@@ -633,6 +644,7 @@ fn in_styles(para: &RunFormat, character: Option<&RunFormat>) -> RunFormat {
         border: character.border.or(para.border),
         // `w:caps` toggles as bold does (ECMA-376 §17.7.3).
         caps: toggle(para.caps, character.caps),
+        tracking: character.tracking.or(para.tracking),
     }
 }
 

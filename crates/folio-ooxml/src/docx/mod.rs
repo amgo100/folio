@@ -117,6 +117,9 @@ pub struct Docx {
     /// each its element and where it was met, for the export report
     /// ([`crate::report::ReportItem::FromPages`]).
     pub from_pages: Vec<(String, ProvenanceId)>,
+    /// The blocks written a paragraph for each of their lines, by element
+    /// ([`crate::report::ReportItem::FixedLines`]).
+    pub fixed_lines: Vec<(String, ProvenanceId)>,
     /// The Word template the document is written on (SPEC §11.2,
     /// `docx-template`), if any.
     pub template: Option<DocxTemplate>,
@@ -177,6 +180,7 @@ impl Default for Docx {
             omitted: Vec::new(),
             pictures: Vec::new(),
             from_pages: Vec::new(),
+            fixed_lines: Vec::new(),
             template: None,
             fonts: Vec::new(),
             footnotes: Vec::new(),
@@ -332,6 +336,9 @@ impl Docx {
         }
         for (element, at) in &self.from_pages {
             report.from_pages(element, Some(*at));
+        }
+        for (element, at) in &self.fixed_lines {
+            report.fixed_lines(element, Some(*at));
         }
         crate::fonts::add_docx(&mut pkg, document, &self.fonts)?;
         crate::fonts::report(&self.fonts, &mut report);
