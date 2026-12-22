@@ -129,6 +129,18 @@ pub type Steps = EcoVec<(Option<u64>, Option<u64>)>;
 /// pseudo-class.
 type NamedStates = Vec<(Option<usize>, EcoVec<Name>)>;
 
+/// Where in a selector a compound stands.
+#[derive(Debug, Clone, Default)]
+struct Place {
+    /// Whether it is the selector's subject: its last compound.
+    subject: bool,
+    /// Whether it is in a `:not(..)`, or in a `:has(..)` in one.
+    negated: bool,
+    /// For the compound of a `:not(..)`, the name in the compound the
+    /// `:not(..)` stands on, which it tests too.
+    outer: Option<NodeName>,
+}
+
 /// The compounds of a selector that name states, from the left, each with
 /// those its element must be in.
 pub type AskedStates = EcoVec<(Asked, EcoVec<Name>)>;
@@ -1076,7 +1088,8 @@ fn sheet_items<'a>(
     }
 }
 
-/// The qualified element names a compound names, in `:has()` too.
+/// The qualified element names a compound names, in `:has()` and `:not()`
+/// too.
 fn compound_names(compound: &Compound) -> Box<dyn Iterator<Item = &QualifiedName> + '_> {
     let own = match &compound.name {
         Some(NodeName::Element(q)) => Some(q),
@@ -1085,7 +1098,7 @@ fn compound_names(compound: &Compound) -> Box<dyn Iterator<Item = &QualifiedName
     Box::new(
         own.into_iter()
             .chain(compound.pseudos.iter().flat_map(|p| match p {
-                Pseudo::Has(inner) => compound_names(inner),
+                Pseudo::Has(inner) | Pseudo::Not(inner) => compound_names(inner),
                 _ => Box::new(std::iter::empty()),
             })),
     )
@@ -2094,9 +2107,7 @@ impl<'a> Compiler<'a> {
             return match applies {
                 Applies::Pages | Applies::Anywhere | Applies::Furniture => None,
                 // Read from the `page` rule of every page (SPEC §7.1).
-                Applies::DocumentPages
-                    if !subject.pseudos.is_empty() || !subject.classes.is_empty() =>
-                {
+                Applies::DocumentPages if subject.tells_pages_apart() => {
                     Some(Inapplicable::SomePages)
                 }
                 Applies::DocumentPages => None,
@@ -2119,6 +2130,12 @@ impl<'a> Compiler<'a> {
         match applies {
             Applies::Furniture if is_furniture(&selector.steps) => None,
             Applies::Furniture => Some(Inapplicable::OffFurniture(vec![describe(subject)])),
+            // So does `:not(:first)`, for some pages.
+            Applies::DocumentPages
+                if selector.matches(&[&page_view()]) && subject.tells_pages_apart() =>
+            {
+                Some(Inapplicable::SomePages)
+            }
             // A selector that matches the page's view, as `[level!=1]`
             // does, sets the page.
             Applies::Pages | Applies::DocumentPages => (!selector.matches(&[&page_view()]))
@@ -2867,7 +2884,14 @@ impl<'a> Compiler<'a> {
                 .is_some_and(|ident| ident.get() == "page"),
         );
         for (i, (combinator, compound)) in steps_ast.into_iter().enumerate() {
-            let (compound, spec, named) = self.compound(values, compound, i == last)?;
+            let (compound, spec, named) = self.compound(
+                values,
+                compound,
+                Place {
+                    subject: i == last,
+                    ..Place::default()
+                },
+            )?;
             if spec.is_some() {
                 step_spec = spec;
             }
@@ -2901,7 +2925,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Compiles a compound selector, with the steps of its `:step(..)`
-    /// pseudo-class, which only the `subject` of a selector may have, and
+    /// pseudo-class, which only the subject of a selector may have, and
     /// the states it names (SPEC §3.2): those of its element
     /// (`slider:dragging`) under `None`, and those of the child of a
     /// `:has(..)` under that pseudo-class's index.
@@ -2909,13 +2933,16 @@ impl<'a> Compiler<'a> {
         &self,
         values: &Values<'_>,
         compound: ast::CompoundSelector<'_>,
-        subject: bool,
+        place: Place,
     ) -> Option<(Compound, Option<Steps>, NamedStates)> {
         let mut parts: Vec<SimpleSelector<'_>> = compound.parts().collect();
         let mut out = Compound::default();
         let mut steps = None;
         let mut own: EcoVec<Name> = EcoVec::new();
         let mut states = NamedStates::new();
+        // The element a compound tests: in a `:not(..)` that names none,
+        // the one the `:not(..)` stands on.
+        let about = |out: &Compound| out.name.clone().or_else(|| place.outer.clone());
 
         if let Some(ident) = compound.element() {
             let qualified = match parts.first() {
@@ -2957,7 +2984,16 @@ impl<'a> Compiler<'a> {
             if qualified.is_some() {
                 parts.remove(0);
             }
-            out.name = Some(self.name(ident, qualified)?);
+            let name = self.name(ident, qualified)?;
+            // A name nothing has was reported as one whose rule matches
+            // nothing; left out by `:not(..)`, it would match everything.
+            if place.negated
+                && let NodeName::Part(part) = &name
+                && !self.is_part(part)
+            {
+                return None;
+            }
+            out.name = Some(name);
         }
 
         for part in parts {
@@ -2966,7 +3002,16 @@ impl<'a> Compiler<'a> {
                 SimpleSelector::Id(id) => out.label = Some(id.label().into()),
                 SimpleSelector::Attr(attr) => {
                     let test = self.attr(values, attr)?;
-                    self.lint_attr_field(out.name.as_ref(), &test.field, attr.field().span());
+                    let known = self.lint_attr_field(
+                        about(&out).as_ref(),
+                        &test.field,
+                        attr.field().span(),
+                        place.negated,
+                    );
+                    // As for an unknown element's name.
+                    if place.negated && !known {
+                        return None;
+                    }
                     out.attrs.push(test);
                 }
                 SimpleSelector::Pseudo(pseudo) => {
@@ -2985,7 +3030,7 @@ impl<'a> Compiler<'a> {
                     // side (SPEC §7.1); its place in the build is known
                     // only once its pages are, so `:last` and `:nth(n)`
                     // cannot match it.
-                    if out.name == Some(NodeName::Page)
+                    if about(&out) == Some(NodeName::Page)
                         && matches!(name.get().as_str(), "last" | "nth")
                     {
                         // A malformed position is still an error.
@@ -3005,7 +3050,7 @@ impl<'a> Compiler<'a> {
                         return None;
                     }
                     if matches!(name.get().as_str(), "left" | "right")
-                        && out.name != Some(NodeName::Page)
+                        && about(&out) != Some(NodeName::Page)
                     {
                         self.report(
                             Diagnostic::warning(
@@ -3021,7 +3066,7 @@ impl<'a> Compiler<'a> {
                         return None;
                     }
                     // A page has no children, and steps belong to slides.
-                    if out.name == Some(NodeName::Page)
+                    if about(&out) == Some(NodeName::Page)
                         && matches!(name.get().as_str(), "has" | "step")
                     {
                         self.warn_not_yet(
@@ -3049,11 +3094,21 @@ impl<'a> Compiler<'a> {
                                 );
                                 return None;
                             };
-                            let (inner, _, named) = self.compound(values, inner, false)?;
-                            if !inner.pseudos.is_empty() {
+                            let within = Place {
+                                negated: place.negated,
+                                ..Place::default()
+                            };
+                            let (inner, _, named) = self.compound(values, inner, within)?;
+                            // A child is seen without its position or
+                            // children, so only a `:not` of what it is
+                            // itself may test it (D-1342-1).
+                            let plain =
+                                |p: &Pseudo| matches!(p, Pseudo::Not(n) if n.pseudos.is_empty());
+                            if !inner.pseudos.iter().all(plain) {
                                 self.error(
                                     span,
-                                    "the child in `:has(..)` cannot have pseudo-classes",
+                                    "the child in `:has(..)` cannot have pseudo-classes, \
+                                     but for `:not(..)` without any",
                                 );
                                 return None;
                             }
@@ -3061,11 +3116,45 @@ impl<'a> Compiler<'a> {
                             states.extend(named.into_iter().map(|(_, names)| (has, names)));
                             out.pseudos.push(Pseudo::Has(Box::new(inner)));
                         }
-                        "step" => {
-                            if !subject {
+                        "not" => {
+                            let Some(inner) = pseudo.negated() else {
                                 self.error(
                                     span,
-                                    "`:step(..)` belongs on the last compound of a selector",
+                                    "`:not(..)` names what to leave out, such as `:not(.hard)`",
+                                );
+                                return None;
+                            };
+                            let within = Place {
+                                negated: true,
+                                outer: about(&out),
+                                ..Place::default()
+                            };
+                            let (inner, ..) = self.compound(values, inner, within)?;
+                            // A page is told apart only as the first and by
+                            // its side, and has one master's name.
+                            if out.name == Some(NodeName::Page)
+                                && (inner.label.is_some()
+                                    || !inner.attrs.is_empty()
+                                    || inner.classes.len() > 1
+                                    || inner.pseudos.iter().any(|p| {
+                                        !matches!(p, Pseudo::First | Pseudo::Left | Pseudo::Right)
+                                    }))
+                            {
+                                self.warn_not_yet(
+                                    span,
+                                    "`page:not(..)` tests a page as the first, by its side or \
+                                     by its master's name, so this rule is ignored",
+                                );
+                                return None;
+                            }
+                            out.pseudos.push(Pseudo::Not(Box::new(inner)));
+                        }
+                        "step" => {
+                            if !place.subject {
+                                self.error(
+                                    span,
+                                    "`:step(..)` belongs on the last compound of a selector, outside \
+                                     `:has(..)` and `:not(..)`",
                                 );
                                 return None;
                             }
@@ -3076,15 +3165,38 @@ impl<'a> Compiler<'a> {
                             steps = Some(spec.ranges().map(|r| r.bounds()).collect());
                         }
                         other => {
-                            let declared = self.element_states(out.name.as_ref());
+                            let about = about(&out);
+                            let declared = self.element_states(about.as_ref());
                             if let Some(state) = declared.iter().find(|s| s.as_str() == other) {
+                                // A rule on states applies while elements
+                                // are in them, and only repaints what the
+                                // rules without states set (D-1342-2).
+                                if place.negated {
+                                    self.report(
+                                        Diagnostic::error(
+                                            span,
+                                            eco_format!(
+                                                "`:{other}`, a component state, cannot stand in \
+                                                 `:not(..)`"
+                                            ),
+                                        )
+                                        .with_hint(
+                                            eco_format!(
+                                                "set how the element looks out of the state in a \
+                                             rule without it, and what changes in a rule on \
+                                             `:{other}`"
+                                            ),
+                                        ),
+                                    );
+                                    return None;
+                                }
                                 if !own.contains(state) {
                                     own.push(state.clone());
                                 }
                                 continue;
                             }
                             if let (false, Some(NodeName::Element(element))) =
-                                (declared.is_empty(), &out.name)
+                                (declared.is_empty(), &about)
                             {
                                 let list = declared
                                     .iter()
@@ -3104,7 +3216,7 @@ impl<'a> Compiler<'a> {
                                 return None;
                             }
                             self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `slider:dragging`"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)`, `:not(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `slider:dragging`"),
                             );
                             return None;
                         }
@@ -3395,12 +3507,20 @@ impl<'a> Compiler<'a> {
     /// compound does not have, so it matches nothing (SPEC §5.1, #591):
     /// neither a field of its schema, its body or a slot, nor a field every
     /// element takes. A compound without an element's name is not judged.
-    fn lint_attr_field(&self, name: Option<&NodeName>, field: &EcoString, span: Span) {
+    /// Whether the field is one it may have; in a `:not(..)` (`negated`),
+    /// the rule is left out otherwise.
+    fn lint_attr_field(
+        &self,
+        name: Option<&NodeName>,
+        field: &EcoString,
+        span: Span,
+        negated: bool,
+    ) -> bool {
         let Some(NodeName::Element(element)) = name else {
-            return;
+            return true;
         };
         let Some(schema) = crate::model::schema(self.db, self.values.project, element) else {
-            return;
+            return true;
         };
         let mut known: Vec<EcoString> = schema
             .fields
@@ -3432,11 +3552,18 @@ impl<'a> Compiler<'a> {
         if known.contains(field)
             || (element.namespace.is_none() && element.name.as_str() == "slide")
         {
-            return;
+            return true;
         }
         let mut diagnostic = Diagnostic::warning(
             span,
-            eco_format!("`{element}` has no field `{field}`, so this test matches nothing"),
+            if negated {
+                eco_format!(
+                    "`{element}` has no field `{field}`, so `:not(..)` would leave nothing out; \
+                     the rule is ignored"
+                )
+            } else {
+                eco_format!("`{element}` has no field `{field}`, so this test matches nothing")
+            },
         );
         if field.as_str() == "label" {
             diagnostic = diagnostic.with_hint("select an element by its label with `#name`");
@@ -3444,6 +3571,7 @@ impl<'a> Compiler<'a> {
             diagnostic = diagnostic.with_hint(eco_format!("did you mean `{close}`?"));
         }
         self.report(diagnostic);
+        false
     }
 
     fn attr(&self, values: &Values<'_>, attr: ast::AttrSelector<'_>) -> Option<AttrTest> {
@@ -3695,6 +3823,10 @@ pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>>
                 if e.namespace.is_none() && e.name.as_str() == "slide")
             {
                 out.extend(compound.attrs.iter().map(|a| a.field.clone()));
+                // And `slide:not([mode="solo"])`.
+                for inner in compound.negated() {
+                    out.extend(inner.attrs.iter().map(|a| a.field.clone()));
+                }
             }
         }
     }
