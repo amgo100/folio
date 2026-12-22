@@ -82,11 +82,12 @@ pub use self::rules::{
     StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
 };
 pub use self::selector::{
-    Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
-    Position, Pseudo, Role, Selector, Specificity, Subject,
+    Asked, Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName,
+    NodeView, Position, Pseudo, Role, Selector, Specificity, Spot, Subject, Ways,
 };
 pub use self::state::{
-    ElementStates, Repainted, StateStyle, StateStyles, repaint, state_style, state_styles,
+    ActiveRules, Condition, Repainted, StateElement, StateGroup, StateMatch, StateStyle,
+    StateStyles, repaint, state_style, state_styles,
 };
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,

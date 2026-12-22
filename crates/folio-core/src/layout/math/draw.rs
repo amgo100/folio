@@ -915,7 +915,35 @@ pub(crate) fn redraw(
     change: &mut dyn FnMut(&mut DrawItem),
     labels: &HashMap<usize, ChangedLabel>,
 ) -> EcoVec<(Point, FragmentItem)> {
-    let (moved, shift) = resolve_again(drawing, resolved, change, labels);
+    lowered(resolve_again(drawing, resolved, change, labels))
+}
+
+/// A drawing whose primitives `looks` gives, by index, are painted in other
+/// looks, those of a change of state (SPEC §10.5), each label on the side it
+/// was laid out on, so that nothing moves: what it draws, from the start of
+/// its baseline.
+pub(crate) fn relook(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    looks: &HashMap<usize, Look>,
+) -> EcoVec<(Point, FragmentItem)> {
+    let mut i = 0;
+    let mut change = |item: &mut DrawItem| {
+        if let Some(look) = looks.get(&i) {
+            item.look = look.clone();
+        }
+        i += 1;
+    };
+    lowered(resolve_changed(
+        drawing,
+        resolved,
+        &mut change,
+        &HashMap::new(),
+        true,
+    ))
+}
+
+fn lowered((moved, shift): (ResolvedDrawing, Point)) -> EcoVec<(Point, FragmentItem)> {
     lower_drawing(moved)
         .items
         .into_iter()
@@ -930,6 +958,21 @@ pub(crate) fn resolve_again(
     resolved: &ResolvedDrawing,
     change: &mut dyn FnMut(&mut DrawItem),
     labels: &HashMap<usize, ChangedLabel>,
+) -> (ResolvedDrawing, Point) {
+    // The labels of a drawing that follows a dynamic element's states keep
+    // the sides they were laid out on, so that they stay in its box and do
+    // not jump as what is shown changes.
+    resolve_changed(drawing, resolved, change, labels, drawing.follows_states())
+}
+
+/// [`resolve_again`], each label on the side it was laid out on where
+/// `keep_sides`.
+fn resolve_changed(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    change: &mut dyn FnMut(&mut DrawItem),
+    labels: &HashMap<usize, ChangedLabel>,
+    keep_sides: bool,
 ) -> (ResolvedDrawing, Point) {
     let (ux, uy) = (resolved.unit[0].get(), resolved.unit[1].get());
     let mut frame = TextDrawing {
@@ -963,10 +1006,7 @@ pub(crate) fn resolve_again(
         })
         .collect();
     let mut label = |index: usize| set.get(&index).cloned();
-    // The labels of a drawing that follows a dynamic element's states keep
-    // the sides they were laid out on, so that they stay in its box and do
-    // not jump as what is shown changes.
-    let sides: HashMap<usize, Side> = if drawing.follows_states() {
+    let sides: HashMap<usize, Side> = if keep_sides {
         let labels = resolved.labels.iter();
         labels.map(|l| (l.paragraph, l.side)).collect()
     } else {
