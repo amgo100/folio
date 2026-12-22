@@ -286,7 +286,7 @@ fn ruled_lines_are_drawn_between_paragraphs_with_the_same_rule() {
     let line = Paragraph {
         format: ParagraphFormat {
             line_exact: Some(454),
-            border_bottom: Some(rule),
+            border_bottom: Some(folio_ooxml::docx::Rule::new(rule)),
             ..ParagraphFormat::default()
         },
         ..Paragraph::default()
