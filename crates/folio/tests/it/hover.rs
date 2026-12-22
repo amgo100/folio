@@ -95,3 +95,19 @@ fn a_switch_shows_its_values() {
     let page = hover::hover(&world, "main.fol", 3).unwrap().text;
     assert!(page.contains("`audience`"), "{page}");
 }
+
+/// An element's name in a `:not(..)` shows its schema, as elsewhere in a
+/// selector (#1342).
+#[test]
+fn an_element_left_out_shows_its_schema() {
+    let manifest = format!("{MANIFEST}styles = [\"s.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let sheet = "question:not(:has(part)):not(figure) { color: #111111; }\n";
+    world.set_source("s.fsty", sheet).unwrap();
+    for (name, title) in [("part", "exam.part"), ("figure", "figure")] {
+        let at = sheet.find(name).unwrap() + 2;
+        let found = hover::hover(&world, "s.fsty", at).unwrap();
+        assert!(found.text.contains(&format!("`{title}`")), "{}", found.text);
+    }
+}

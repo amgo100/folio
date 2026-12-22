@@ -550,8 +550,8 @@ pub enum AttrOp {
 }
 
 node! {
-    /// A pseudo-class: `:first`, `:nth(2)`, `:has(answer)`, `:step(2-)`, or a
-    /// component state such as `:expired`.
+    /// A pseudo-class: `:first`, `:nth(2)`, `:has(answer)`, `:not(.hard)`,
+    /// `:step(2-)`, or a component state such as `:expired`.
     struct PseudoClass
 }
 
@@ -573,6 +573,11 @@ impl<'a> PseudoClass<'a> {
 
     /// The child tested by `:has(..)`.
     pub fn has(self) -> Option<CompoundSelector<'a>> {
+        self.args()?.try_cast_first()
+    }
+
+    /// The compound selector of `:not(..)`, which the node must not match.
+    pub fn negated(self) -> Option<CompoundSelector<'a>> {
         self.args()?.try_cast_first()
     }
 

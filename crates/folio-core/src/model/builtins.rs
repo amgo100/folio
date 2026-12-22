@@ -319,6 +319,17 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 optional("instance", FieldType::Int),
             ])
             .build(),
+        // `#collected("schemes")` prints the elements a stylesheet collects
+        // under that name (SPEC §6.2, D-1335-1), in entries that the
+        // document model and Select make ([`super::collected`]).
+        element(super::collected::COLLECTED, Block, true)
+            .fields([FieldDecl::required(name("name"), FieldType::Str)])
+            .positional(["name"])
+            .build(),
+        element(super::collected::ENTRY, Block, false)
+            .fields([optional(super::collected::HEADER, FieldType::Content)])
+            .body(content(Blocks))
+            .build(),
         element("total", ElementKind::Inline, true)
             .fields([
                 FieldDecl::required(name("target"), FieldType::Element),

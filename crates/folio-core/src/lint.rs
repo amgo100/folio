@@ -370,7 +370,7 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
     let Some(host) = component_host(db, project).as_ref() else {
         return;
     };
-    let root = match crate::pipeline::selected_root(db, build) {
+    let root = match crate::pipeline::counted_root(db, build) {
         Some(root) => root,
         None => match document(
             db,

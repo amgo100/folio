@@ -125,19 +125,21 @@ impl<'a> Render<'a> {
     /// An image as a picture at the size layout gives it in lines `line`
     /// wide: PNG and upright JPEG as they are, any other (WebP, GIF, SVG,
     /// PDF, a JPEG to turn) as an SVG drawing with a PNG fallback, its SVG
-    /// text in the project's fonts as in PDF. `None` where it cannot be
+    /// text in the project's fonts as in PDF. `indent` is how much further
+    /// in than the others the first line starts. `None` where it cannot be
     /// converted.
     pub(super) fn picture(
         &mut self,
         image: &TextImage,
         line: Abs,
+        indent: Abs,
         provenance: ProvenanceId,
     ) -> Option<Picture> {
         let loaded = &image.loaded;
         let bytes = loaded.image.bytes().to_vec();
         let upright = loaded.image.orientation() == Orientation::Normal;
         let crate::office_shapes::OfficePicture { size, clip, .. } =
-            crate::office_shapes::picture_clip(image, image_size(image, line));
+            crate::office_shapes::picture_clip(image, image_size(image, line, indent));
         // A cropped image is stored whole, at its own shape, which the crop
         // reads in proportions of.
         let whole = match &clip {
@@ -187,12 +189,13 @@ fn capped(size: Size) -> Size {
     Size::new(size.width * scale, size.height * scale)
 }
 
-/// The size of an image's box in lines `line` wide, as layout sizes it
+/// The size of an image's box in lines `line` wide, the first of which
+/// starts `indent` further in, as layout sizes it
 /// (`folio_core::layout::image_size`, its `aspect-ratio` included). A side
 /// longer than Word's largest page narrows both in proportion.
-fn image_size(image: &TextImage, line: Abs) -> Size {
+fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     let line = line.max(Abs::zero());
-    capped(folio_core::layout::image_size(image, line, Abs::zero()))
+    capped(folio_core::layout::image_size(image, line, indent))
 }
 
 /// The fonts of a [`Render`], as `folio-render` reads them.

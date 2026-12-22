@@ -24,7 +24,7 @@ use crate::eval::{self, Element};
 use crate::db::{Build, Db, Project, component_host};
 use crate::lint::view;
 use crate::model::document;
-use crate::pipeline::selected_root;
+use crate::pipeline::counted_root;
 use crate::variants::common::{common_tree, group_build};
 
 /// The value of aggregate `name` of the component with namespace
@@ -43,7 +43,7 @@ pub fn aggregate(db: &dyn Db, build: Build<'_>, namespace: Name, name: Name) -> 
     let common = group_build(db, build).and_then(|group| common_tree(db, group).as_ref());
     let root = match common {
         Some(tree) => &tree.root,
-        None => selected_root(db, build)?,
+        None => counted_root(db, build)?,
     };
     let reads = |field: &str| decl.reads.iter().any(|f| f.as_str() == field);
     let tree = view(component, &[], root, &reads, &mut HashMap::new());

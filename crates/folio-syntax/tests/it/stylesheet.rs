@@ -765,10 +765,34 @@ fn excluded_selectors_are_rejected() {
         errors("question:has(part:has(answer)) { a: 1; }"),
         ["`:has` cannot be nested"]
     );
+    // `:not` takes one compound selector (D-1342-1).
+    for text in [
+        "answer:not(.x) { a: 1; }",
+        "question:not(:has(part)) { a: 1; }",
+        "paragraph:not(:first):not([lang=\"pl\"]) { a: 1; }",
+        ":not(heading) { a: 1; }",
+        "question:has(part:not(.easy)) { a: 1; }",
+    ] {
+        ok(text);
+    }
     assert_eq!(
-        errors("answer:not(.x) { a: 1; }"),
-        ["the pseudo-class `:not` is not supported"]
+        errors("answer:not(.x, .y) { a: 1; }"),
+        ["`:not` takes one compound selector"]
     );
+    assert_eq!(
+        errors("answer:not(part answer) { a: 1; }"),
+        ["`:not` tests the node itself"]
+    );
+    assert_eq!(
+        errors("answer:not(> part) { a: 1; }"),
+        ["`:not` tests the node itself"]
+    );
+    assert_eq!(
+        errors("answer:not(:not(.x)) { a: 1; }"),
+        ["`:not` cannot be nested"]
+    );
+    assert_eq!(errors("answer:not() { a: 1; }"), ["expected selector"]);
+    assert_eq!(errors("answer:not { a: 1; }"), ["expected argument list"]);
     // The rule still parses after the error.
     let root = root("heading ~ paragraph { indent: 0; }");
     assert_eq!(count(&root, SyntaxKind::Declaration), 1);
