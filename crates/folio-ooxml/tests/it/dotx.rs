@@ -347,10 +347,9 @@ fn the_larger_parts_of_a_formula_go_by_the_templates_size() {
         ));
         paragraph
     };
-    let sizes = |style: &str, template: bool| {
-        let dotx = Arc::new(read_dotx(&school(), Limits::default()).unwrap());
+    let sizes = |style: &str, template: Option<&Arc<folio_ooxml::docx::Dotx>>| {
         let docx = Docx {
-            template: template.then(|| DocxTemplate::new(dotx)),
+            template: template.map(|dotx| DocxTemplate::new(dotx.clone())),
             ..document()
         };
         let docx = Docx {
@@ -365,11 +364,17 @@ fn the_larger_parts_of_a_formula_go_by_the_templates_size() {
             .map(|rest| rest.split('"').next().unwrap().to_owned())
             .collect::<Vec<_>>()
     };
+    let school = Arc::new(read_dotx(&school(), Limits::default()).unwrap());
     // 1.4 times 14pt, and 1.4 times the template's 16pt.
-    assert_eq!(sizes("Heading1", false), ["39", "39"]);
-    assert_eq!(sizes("Heading1", true), ["45", "45"]);
+    assert_eq!(sizes("Heading1", None), ["39", "39"]);
+    assert_eq!(sizes("Heading1", Some(&school)), ["45", "45"]);
     // The document's own style on the template keeps its own size, 8pt.
-    assert_eq!(sizes("Header", true), ["22", "22"]);
+    assert_eq!(sizes("Header", Some(&school)), ["22", "22"]);
+    // A template without `Normal`: its defaults, 15pt.
+    let bare = with_styles(&format!(
+        r#"<?xml version="1.0"?><w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="30"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>"#
+    ));
+    assert_eq!(sizes("Normal", Some(&bare)), ["42", "42"]);
 }
 
 #[test]

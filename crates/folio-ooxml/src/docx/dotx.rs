@@ -1068,7 +1068,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
     placed.sizes = own
         .iter()
         .filter(|s| s.kind == StyleKind::Paragraph)
-        .filter_map(|s| Some((s.id.clone(), size_on(&own, sheet, &placed.ids, &s.id)?)))
+        .map(|s| (s.id.clone(), size_on(&own, sheet, &placed.ids, &s.id)))
         .collect();
     placed.normal = normal.clone();
     placed.normal_default = sheet.default_of(DotxStyleKind::Paragraph).is_none()
@@ -1337,26 +1337,29 @@ fn ends(
 
 /// The size of the text of the document's paragraph style `id`, in
 /// half-points, once the styles of `ids` that the template has are the
-/// template's; `None` where nothing in its chain of bases says one.
+/// template's: the template's defaults where nothing in its chain of bases
+/// says one, and Word's own, 10pt, where they say none.
 fn size_on(
     own: &[ParagraphStyle],
     sheet: &DotxStyles,
     ids: &HashMap<String, String>,
     id: &str,
-) -> Option<u32> {
-    let mut id = id;
+) -> u32 {
+    let mut next = Some(id);
+    let mut size = None;
     for _ in 0..64 {
+        let Some(id) = next.filter(|_| size.is_none()) else {
+            break;
+        };
         if let Some(found) = ids.get(id).and_then(|id| sheet.by_id(id)) {
-            // Word's own default where the template says none: 10pt.
-            return Some(resolve_template(sheet, &found.id).0.size.unwrap_or(20));
+            size = resolve_template(sheet, &found.id).0.size;
+            break;
         }
-        let style = own.iter().find(|s| s.id == id)?;
-        if style.run.size.is_some() {
-            return style.run.size;
-        }
-        id = base_or_normal(style)?;
+        let style = own.iter().find(|s| s.id == id);
+        size = style.and_then(|s| s.run.size);
+        next = style.and_then(base_or_normal);
     }
-    None
+    size.or(sheet.run.size).unwrap_or(20)
 }
 
 /// The look of a template's style: its chain of bases over the template's
