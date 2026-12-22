@@ -1590,7 +1590,7 @@ A template is untrusted input, read within the limits of a PowerPoint template (
 **Masters and layouts** are defined in the stylesheet and become a `slideMaster` with typed placeholders in its `slideLayout`s:
 
 ```
-slide-master "Akademeia" {
+slide-master "School" {
   slide-size: 16:9; background: $paper;
   title  { font: "Source Sans 3"; font-size: 32pt; color: $accent; }
   body   { font: "Source Sans 3"; font-size: 20pt; bullet-levels: 3; }
