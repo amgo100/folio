@@ -1888,14 +1888,14 @@ const MOST_KEPT: usize = 3;
 /// with the next whole on the page of the row after it, which a text of
 /// several pages cannot be.
 fn part_flowing(rows: &mut Vec<Row>, mut row: Row, styles: &[ParagraphStyle]) {
-    use super::body::inherited;
+    use super::body::in_effect;
     // A row kept whole is kept as it is.
     let ([cell], false) = (row.cells.as_mut_slice(), row.cant_split) else {
         rows.push(row);
         return;
     };
     let kept = |block: &Block| match block {
-        Block::Paragraph(p) => inherited(p, styles, |f| f.keep_next) == Some(true),
+        Block::Paragraph(p) => in_effect(p, styles, |f| f.keep_next) == Some(true),
         _ => false,
     };
     let content = &mut cell.content;
@@ -1919,8 +1919,8 @@ fn part_flowing(rows: &mut Vec<Row>, mut row: Row, styles: &[ParagraphStyle]) {
     if let (Some(Block::Paragraph(above)), Some(Block::Paragraph(below))) =
         (lead.last_mut(), content.first_mut())
     {
-        let after = inherited(above, styles, |f| f.space_after).unwrap_or(0);
-        let before = inherited(below, styles, |f| f.space_before).unwrap_or(0);
+        let after = in_effect(above, styles, |f| f.space_after).unwrap_or(0);
+        let before = in_effect(below, styles, |f| f.space_before).unwrap_or(0);
         above.format.space_after = Some(after.max(before));
         below.format.space_before = Some(0);
     }

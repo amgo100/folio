@@ -1101,10 +1101,11 @@ fn a_continued_slice_frames_the_lines_carried_over() {
             .map(|d| d.message.to_string())
             .collect::<Vec<_>>()
     );
-    // The first slice up by the padding from its paragraph; the others from
+    // The first slice up by the padding from its text, which stands 5.5pt of
+    // space below where Word measures from (#1730); the others from
     // the top of their page's body, which the lines carried over start at,
     // wherever Word breaks them (#1727).
-    assert_eq!(offsets[0], ("paragraph".to_owned(), -6 * 12_700));
+    assert_eq!(offsets[0], ("paragraph".to_owned(), -12_700 / 2));
     for (k, offset) in offsets.iter().enumerate().skip(1) {
         assert_eq!(*offset, ("margin".to_owned(), 0), "slice {k}: {offsets:?}");
     }

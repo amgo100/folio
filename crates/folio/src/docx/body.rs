@@ -298,19 +298,6 @@ impl<'a> Cx<'a> {
         self.run_ins.continues = false;
     }
 
-    /// The columns the blocks written now stand in, if any.
-    pub(super) fn in_column(&self) -> Option<InColumn> {
-        super::sections::current_columns(self).map(|c| InColumn {
-            width: self.width,
-            gap: styles::points(c.space),
-            count: c.count,
-            set: super::sections::set_block(self).map(|b| {
-                let inset = block_box(self.props, b).inset();
-                (b.location, [inset.left, inset.right])
-            }),
-        })
-    }
-
     /// Whether `width` sizes a block's box (D-1632-1) in the body's flow,
     /// or a column's, where Word's paragraph indents can narrow its
     /// paragraphs to it: not in a note, a float out of the flow or a rounded
@@ -777,7 +764,7 @@ impl<'a> Cx<'a> {
                 style,
                 format: ParagraphFormat {
                     keep_next: (!breakable && !last).then_some(true),
-                    line_exact: Some(line),
+                    line_exact: Some(above_rule(line, 1, rule)),
                     border_bottom: rule,
                     ..ParagraphFormat::default()
                 },
@@ -987,7 +974,7 @@ impl<'a> Cx<'a> {
     /// The space above and below the content of a block taller than it
     /// whose `align-content` moves it ([`Self::aligned_box`]), as Folio's
     /// layout sets it, in twentieths of a point.
-    fn room_around(&self, block: &TextBlock) -> Option<(u32, u32)> {
+    pub(super) fn room_around(&self, block: &TextBlock) -> Option<(u32, u32)> {
         let (_, room) = self.aligned_box(block)?;
         let (above, below) = (twips(room.above), twips(room.below));
         (above > 0 || below > 0).then_some((above, below))
@@ -2518,7 +2505,7 @@ pub(super) fn trim(items: &mut Vec<Item>, continues: bool) {
 /// how much the frame adds to its paragraph's height in Word, in
 /// twentieths of a point (the padding and borders at its top and foot),
 /// and whether a side is dashed or dotted, which Word draws solid.
-fn frame_of(
+pub(super) fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32, bool) {
@@ -2587,6 +2574,14 @@ pub(super) fn block_box(
     block: &TextBlock,
 ) -> folio_core::layout::BlockBox {
     folio_core::layout::BlockBox::for_office(&block.style, props, block.span)
+}
+
+/// How tall each of the `lines` of a paragraph is that takes `height` with
+/// the rule below it, in twentieths of a point: Word adds the rule's width
+/// to its lines, whose height is exact or the least (#1730).
+pub(super) fn above_rule(height: u32, lines: u32, rule: Option<Border>) -> u32 {
+    let width = rule.map_or(0, |r| (r.width.clamp(2, 96) * 5).div_ceil(2));
+    (height.saturating_sub(width) / lines.max(1)).clamp(20, MAX_LINE)
 }
 
 /// A stroke as a paragraph border: a solid line of its width and colour.
@@ -2682,6 +2677,7 @@ fn shapes_or_picture(
 /// Returns the body, the boxes exported, the styles and the table styles.
 pub(super) fn finish(
     cx: &mut Cx<'_>,
+    template: Option<&folio_ooxml::docx::dotx::Dotx>,
 ) -> (
     Vec<Block>,
     Vec<Fragment>,
@@ -3161,6 +3157,7 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         clear_wraps(cx, &floats, pages, &mut body);
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);
+        super::backdrop::settle(cx, &grid, &made.styles, template, &mut body);
     }
     (
         body,
@@ -3374,6 +3371,32 @@ enum Own {
     Alone(usize),
 }
 
+/// What `get` reads of a paragraph's formatting: its own, or else its
+/// style's or that of the styles it is based on; `None` where none says it.
+pub(super) fn in_effect<T>(
+    paragraph: &Paragraph,
+    styles: &[folio_ooxml::docx::ParagraphStyle],
+    get: impl Fn(&ParagraphFormat) -> Option<T>,
+) -> Option<T> {
+    let mut found = get(&paragraph.format);
+    let mut id = Some(paragraph.style.as_str());
+    let mut depth = 0;
+    while found.is_none()
+        && let Some(at) = id
+        && depth < 16
+    {
+        let style = styles.iter().find(|s| s.id == at);
+        found = style.and_then(|s| get(&s.paragraph));
+        // A style based on none is based on `Normal`, as written.
+        id = match style.and_then(|s| s.based_on.as_deref()) {
+            None if at != "Normal" => Some("Normal"),
+            based => based,
+        };
+        depth += 1;
+    }
+    found
+}
+
 /// Anchors the floats Word gets as anchored text boxes (SPEC §11.2):
 /// those that layout places out of the flow, and `wrap` floats. Each is
 /// anchored at the paragraph after it, or, where that paragraph starts on
@@ -3393,11 +3416,8 @@ fn anchor_floats(
     body: &mut Vec<Block>,
 ) {
     use drawing::{FloatKind, Side};
-    // Whether a paragraph starts a page, by its own format or its style's
-    // and the styles that style is based on.
-    let breaks = |paragraph: &Paragraph| {
-        inherited(paragraph, styles, |format| format.page_break_before) == Some(true)
-    };
+    let breaks =
+        |p: &Paragraph| in_effect(p, styles, |format| format.page_break_before) == Some(true);
     use folio_ooxml::docx::drawing::{
         Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
     };
@@ -3414,7 +3434,13 @@ fn anchor_floats(
         let end = block_of.get(range.end).copied().unwrap_or(body.len());
         start..end.max(start)
     };
-    let locations: HashSet<Location> = floats.list.iter().map(|f| f.location).collect();
+    let sets = floats.list.iter().filter_map(|f| match f.kind {
+        FloatKind::Framed { column, .. } => column?.set.map(|(set, _)| set),
+        _ => None,
+    });
+    let locations: HashSet<Location> = (floats.list.iter().map(|f| f.location))
+        .chain(sets)
+        .collect();
     let places = drawing::places(pages, &locations);
     let chosen: Vec<(&drawing::Float, drawing::Place)> = floats
         .list
@@ -3595,18 +3621,27 @@ fn anchor_floats(
                 Some(i64::from(above_box(block, &place, start)) * TWIP)
             })
             .unwrap_or(0);
-        // The width it lacks for its one line, from the body beside it.
+        // The width it lacks for its one line, from the body beside it, or
+        // from the column it stands in.
         let widened = match float.kind {
-            FloatKind::Framed { lacking, open } => {
-                let body = pages.pages[place.page].master.body.size.width;
-                let beside = body - place.at.x - place.size.width;
-                let (before, after) = super::tables::take_beside(
-                    twips(lacking),
-                    open,
-                    twips(place.at.x.max(Abs::zero())),
-                    twips(beside.max(Abs::zero())),
-                );
-                (styles::points(before), styles::points(after))
+            FloatKind::Framed {
+                lacking,
+                open,
+                column,
+            } => {
+                let stands = match column {
+                    Some(column) => column.laid(place.at.x, &places),
+                    None => Some((pages.pages[place.page].master.body.size.width, place.at.x)),
+                };
+                stands.map_or((Abs::zero(), Abs::zero()), |(width, x)| {
+                    let (before, after) = super::tables::take_beside(
+                        twips(lacking),
+                        open,
+                        twips(x.max(Abs::zero())),
+                        twips((width - x - place.size.width).max(Abs::zero())),
+                    );
+                    (styles::points(before), styles::points(after))
+                })
             }
             _ => (Abs::zero(), Abs::zero()),
         };
@@ -3819,33 +3854,7 @@ const TWIP: i64 = folio_ooxml::content::EMU_PER_PT / 20;
 /// The space a paragraph keeps after it, by its own format or its style's
 /// and the styles that style is based on, in twentieths of a point.
 fn space_after(paragraph: &Paragraph, styles: &[folio_ooxml::docx::ParagraphStyle]) -> u32 {
-    inherited(paragraph, styles, |format| format.space_after).unwrap_or(0)
-}
-
-/// What `of` reads of a paragraph's own format, or its style's and the
-/// styles that style is based on.
-pub(super) fn inherited<T>(
-    paragraph: &Paragraph,
-    styles: &[folio_ooxml::docx::ParagraphStyle],
-    of: impl Fn(&ParagraphFormat) -> Option<T>,
-) -> Option<T> {
-    let mut found = of(&paragraph.format);
-    let mut id = Some(paragraph.style.as_str());
-    let mut depth = 0;
-    while found.is_none()
-        && let Some(at) = id
-        && depth < 16
-    {
-        let style = styles.iter().find(|s| s.id == at);
-        found = style.and_then(|s| of(&s.paragraph));
-        // A style based on none is based on `Normal`, as written.
-        id = match style.and_then(|s| s.based_on.as_deref()) {
-            None if at != "Normal" => Some("Normal"),
-            based => based,
-        };
-        depth += 1;
-    }
-    found
+    in_effect(paragraph, styles, |format| format.space_after).unwrap_or(0)
 }
 
 /// An empty paragraph as low as Word sets one, without spacing, keeps or
@@ -3977,7 +3986,7 @@ pub(super) struct Fitted {
 
 /// The columns a fitted block stands in, as Word sets them: across the
 /// margins, whatever holds them.
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub(super) struct InColumn {
     width: Abs,
     gap: Abs,
@@ -3986,9 +3995,46 @@ pub(super) struct InColumn {
     /// side; none
     /// for a page's columns.
     pub(super) set: Option<(Location, [Abs; 2])>,
+    /// That block's own columns and gap, which a set in a set has in
+    /// layout but not in Word.
+    own: Option<(u32, Abs)>,
+}
+
+impl Cx<'_> {
+    /// The columns the block being written stands in, if any.
+    pub(super) fn in_column(&self) -> Option<InColumn> {
+        super::sections::current_columns(self).map(|c| InColumn {
+            width: self.width,
+            gap: styles::points(c.space),
+            count: c.count,
+            set: super::sections::set_block(self).map(|b| {
+                let inset = block_box(self.props, b).inset();
+                (b.location, [inset.left, inset.right])
+            }),
+            own: super::sections::set_block(self)
+                .and_then(|b| super::sections::set_columns(self.props, b))
+                .map(|c| (c.count, styles::points(c.space))),
+        })
+    }
 }
 
 impl InColumn {
+    /// The width of the column layout sets a box at `x`, from the body's
+    /// side, in, and how far the box is from that column's side.
+    fn laid(&self, x: Abs, places: &HashMap<Location, drawing::Place>) -> Option<(Abs, Abs)> {
+        let (Some((set, inset)), Some((count, gap))) = (&self.set, self.own) else {
+            return Some((self.width, self.offset(x, places)?));
+        };
+        let set = places.get(set)?;
+        let count = f64::from(count.max(1));
+        let inner = set.size.width - inset[0] - inset[1];
+        let width = (inner - gap * (count - 1.0)) * (1.0 / count);
+        let x = x - set.at.x - inset[0];
+        let step = (width + gap).to_pt().max(1.0);
+        let before = ((x.to_pt() + 0.5) / step).floor().max(0.0);
+        Some((width, x - Abs::pt(before * step)))
+    }
+
     /// How far `x`, from the body's side, is from the side of the column it
     /// is in; none where layout's columns are not Word's, as in a set with
     /// padding.

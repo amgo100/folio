@@ -18,11 +18,10 @@ const DECLS: &str = "#element field() {\n  kind: block\n  body: blocks\n}\n\n\
 const FIELD: &str = "field { background: #e8eef7; border-radius: 6pt; padding: 8pt; \
                      space-before: 6pt; space-after: 6pt; breakable: true; }\n";
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
-
 fn world(style: &str, text: &str) -> World {
-    let mut world = World::new(MANIFEST).unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
+    let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
@@ -30,14 +29,6 @@ fn world(style: &str, text: &str) -> World {
         .set_source("main.fol", &format!("{DECLS}{text}"))
         .unwrap();
     world
-}
-
-/// [`world`] with the multicol component.
-fn with_multicol(style: &str, text: &str) -> World {
-    let mut w = world(style, text);
-    let manifest = format!("{MANIFEST}[components]\nmulticol = {{}}\n");
-    w.set_manifest(&manifest).unwrap();
-    w
 }
 
 /// Word's document part of a build, and its diagnostics.
@@ -687,7 +678,7 @@ fn a_long_block_no_table_holds_keeps_its_shapes() {
     ] {
         let mut w = world(&style, &text);
         if style.contains("columns") {
-            w = with_multicol(&style, &text);
+            w = world(&style, &text);
         }
         let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
         assert!(pages.pages.len() > 1, "{style}");
@@ -707,7 +698,7 @@ fn a_long_block_in_a_column_keeps_its_place() {
         "#card[\n  - Item\n\n    {}\n]\n",
         long("#field").replace('\n', "\n    ")
     );
-    let w = with_multicol(&style, &text);
+    let w = world(&style, &text);
     let (xml, messages) = document(&w);
     assert!(xml.contains("<w:shd"), "{messages:?}");
     let number = |from: &str| between(&xml, from, "\"").parse::<f64>().unwrap() / 20.0;
@@ -739,4 +730,35 @@ fn a_long_block_sets_the_space_below_its_header_once() {
         "{}",
         &rows[3][..900]
     );
+}
+
+/// A rounded box in a column takes the width its line lacks from its own
+/// column, not from the one beside it (#1727).
+#[test]
+fn a_box_in_a_column_is_widened_within_it() {
+    // Where the box ends and how wide it is, in a set with `more`.
+    let boxed = |more: &str, text: &str| {
+        let w = world(
+            &format!(
+                "field {{ background: #e8eef7; border-radius: 3pt; width: fit-content; \
+                 padding: 0pt; }}\n.two {{ columns: 2; column-gap: 6mm; {more} }}\n"
+            ),
+            &format!("#section(class: \"two\")[\n#field[{text}]\n]\n"),
+        );
+        let (xml, _) = document(&w);
+        let boxed = placed(&xml).remove(0).xml;
+        let across = between(&boxed, "<wp:positionH ", "</wp:positionH>");
+        let at: f64 = between(across, "<wp:posOffset>", "<").parse().unwrap();
+        let wide: f64 = between(&boxed, "<wp:extent cx=\"", "\"").parse().unwrap();
+        ((at + wide) / 12_700.0, wide / 12_700.0)
+    };
+    // The first of two columns of 56mm in the 118mm body.
+    let column = 56.0 * 72.0 / 25.4;
+    let (end, _) = boxed("", "Impulse is a change of momentum");
+    assert!(end <= column + 0.1, "{end}pt in a column of {column}pt");
+    assert!(end > column - 3.0, "the text nearly fills it: {end}pt");
+    // In a set with padding, whose columns Word sets elsewhere, as well.
+    let (_, plain) = boxed("", "Impulse");
+    let (_, padded) = boxed("padding: 8pt;", "Impulse");
+    assert!((plain - padded).abs() < 0.2, "{plain}pt and {padded}pt");
 }
