@@ -122,6 +122,7 @@ Most diagnostics have no code yet. These have one:
 | `orphan` | warning | A page break leaves fewer lines of a paragraph at the foot of a page than `orphans` asks for. At the paragraph. |
 | `broken-keep-with-next` | warning | A page break separates a block from the next despite `keep-with-next`. At the block. |
 | `broken-keep-together` | warning | A page break falls inside a block despite `keep-together`. At the block. |
+| `crosses-spread` | warning | In a two-sided document, a block with `keep-on-spread` is on pages that do not face each other (SPEC §7.1). The message names its first and last page. At the block. |
 | `broken-unbreakable` | warning | A page break falls inside a block despite `breakable: false`. At the block. |
 | `page-overflow` | warning | Something is taller than the space a page has for it. At what does not fit. |
 | `page-ref-off-slides` | warning | In a build with slides, a page reference (`#ref(<l>, form: "page")`) to a target on no slide, such as a formula sheet among the handout notes: a deck has no pages, so it shows the reference's normal form (SPEC §4.5, D-1447-1). At the reference. |

@@ -740,6 +740,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     );
     prop("keep-with-next", Bool, Value::Bool(false), Layout);
     prop("keep-together", Bool, Value::Bool(false), Layout);
+    // SPEC §7.1 (#1340): in a two-sided document, a page break that parts
+    // two spreads avoids the block, and one that falls in it is a warning
+    // (D-1340-1).
+    prop("keep-on-spread", Bool, Value::Bool(false), Layout);
     prop(
         "break-before",
         any_of([

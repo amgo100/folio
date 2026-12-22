@@ -612,6 +612,7 @@ impl Cx<'_> {
             note: false,
             places_notes: self.in_regions,
             outer_right: true,
+            ends_spread: false,
             drops_start: self.top,
             container_floats: self.edges,
             column_breaks: self.columns,

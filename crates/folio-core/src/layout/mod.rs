@@ -821,6 +821,9 @@ pub mod codes {
     pub const BROKEN_KEEP_WITH_NEXT: &str = "broken-keep-with-next";
     /// A page break inside a block with `keep-together`.
     pub const BROKEN_KEEP_TOGETHER: &str = "broken-keep-together";
+    /// A block with `keep-on-spread` that runs from one spread to another
+    /// (SPEC §7.1).
+    pub const CROSSES_SPREAD: &str = "crosses-spread";
     /// A page break inside a block with `breakable: false`.
     pub const BROKEN_UNBREAKABLE: &str = "broken-unbreakable";
     /// Content taller than the space a page has for it.

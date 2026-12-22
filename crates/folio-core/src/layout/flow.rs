@@ -29,7 +29,8 @@
 //! than `orphans` lines on the page or fewer than `widows` on the next
 //! costs [`WIDOW`]; a break directly after a block with `keep-with-next`,
 //! or inside one with `keep-together`, costs [`KEEP`]; inside a block with
-//! `breakable: false`, [`UNBREAKABLE`]. A block with `break-before: page`
+//! `breakable: false`, [`UNBREAKABLE`]; inside one with `keep-on-spread`,
+//! [`KEEP`] where the page is the last of its spread. A block with `break-before: page`
 //! forces a break before it; `odd-page` and `even-page` also ask for a page
 //! of that parity, and `column` breaks nothing in a body of one column. Costs add up, and they are costs, not rules: the page
 //! builder takes the cheapest break and reports the constraints it had to
@@ -295,6 +296,7 @@ pub(crate) fn draws_no_box(style: &ComputedStyle, props: &Properties, span: Span
         && boxed.background.is_none()
         && !boxed.keep_with_next
         && !boxed.keep_together
+        && !boxed.keep_on_spread
         && boxed.breakable
         && boxed.break_before == BreakBefore::Auto
         && boxed.min_height == Abs::zero()
@@ -1084,6 +1086,11 @@ pub(super) enum Constraint {
     KeepWithNext(Span),
     /// It breaks a block with `keep-together`.
     KeepTogether(Span),
+    /// It breaks a block with `keep-on-spread`, which costs [`KEEP`] where
+    /// the page ends its spread and nothing elsewhere (SPEC §7.1), so the
+    /// penalty of its boundary leaves it out. The blocks that cross a
+    /// spread are reported once every page is laid out.
+    KeepOnSpread,
     /// It breaks a block with `breakable: false`.
     Unbreakable(Span),
     /// It falls between the ruled lines of a block without
@@ -1223,6 +1230,13 @@ impl Boundary {
     /// The height between the leaves on one page.
     pub(super) fn gap(&self) -> Abs {
         self.walk(Walk::Through, |_, _| {})
+    }
+
+    /// What a break here costs a page more than [`Self::penalty`] where the
+    /// page is the last of its spread (`keep-on-spread`, SPEC §7.1).
+    pub(super) fn spread_penalty(&self) -> f64 {
+        let across = |c: &&Constraint| **c == Constraint::KeepOnSpread;
+        KEEP * self.constraints.iter().filter(across).count() as f64
     }
 
     /// How many blocks start here.
@@ -5333,6 +5347,7 @@ impl Builder<'_> {
             }
             Bare::Keeps => {
                 root.keep_together = false;
+                root.keep_on_spread = false;
                 root.breakable = true;
             }
         }
@@ -6392,6 +6407,9 @@ fn breaking(b: &BlockBox, out: &mut Boundary) {
         out.penalty += KEEP;
         out.constraints.push(Constraint::KeepTogether(b.span));
     }
+    if b.keep_on_spread {
+        out.constraints.push(Constraint::KeepOnSpread);
+    }
 }
 
 /// A paragraph set on its own lines, apart from any flow: a label of a
@@ -6659,6 +6677,7 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         radius: Default::default(),
         keep_with_next: false,
         keep_together: false,
+        keep_on_spread: false,
         breakable: true,
         break_before: BreakBefore::Auto,
         min_height: Abs::zero(),
