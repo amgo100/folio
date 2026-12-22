@@ -1097,9 +1097,6 @@ impl Collector<'_> {
         let stays = part.is_none() && self.staying.take_if(|at| *at == element.location).is_some();
         let margin = part.is_none() && role == LayoutRole::Margin && !stays;
         let note = part.is_none() && declared_role(element) == LayoutRole::Margin;
-        if part.is_none() && !self.laid_out {
-            self.kept_by_kind(element, style);
-        }
         let backdrop = self.background_grid(element, style);
         self.blocks.push(TextBlock {
             style: style.clone(),
@@ -1263,45 +1260,9 @@ impl Collector<'_> {
         }
     }
 
-    /// Where layout puts `element`, styled `style`, in this build.
+    /// Where `element`, styled `style`, is put.
     fn role(&self, element: &Element, style: &ComputedStyle) -> LayoutRole {
-        if self.laid_out {
-            layout_role(element, style, self.props)
-        } else {
-            // Word and PowerPoint place elements by their kind.
-            declared_role(element)
-        }
-    }
-
-    /// Warns that Word and PowerPoint leave `element` where its kind puts
-    /// it, where its `placement` asks for another place (#966).
-    fn kept_by_kind(&mut self, element: &Element, style: &ComputedStyle) {
-        let asked = layout_role(element, style, self.props);
-        let declared = declared_role(element);
-        // Their floats stay in the flow with `placement: here`.
-        if asked == declared || (declared == LayoutRole::Float && asked == LayoutRole::Flow) {
-            return;
-        }
-        let key = eco_format!("kept-by-kind:{}:{asked:?}", element.name);
-        if !self.reported.insert(key) {
-            return;
-        }
-        let place = match declared {
-            LayoutRole::Flow => "in the text",
-            LayoutRole::Float => "as a float",
-            LayoutRole::Margin => "as a margin note",
-        };
-        diag::report(
-            self.db,
-            Diagnostic::warning(
-                element.span,
-                eco_format!(
-                    "the `placement` of `{}` is not implemented in Word and PowerPoint yet, so \
-                     it is set {place}",
-                    element.name
-                ),
-            ),
-        );
+        layout_role(element, style, self.props)
     }
 
     /// Whether the innermost blocks open are in a table cell.
@@ -1355,8 +1316,15 @@ impl Collector<'_> {
             _ => None,
         };
         if let Some(within) = within {
-            self.report_once(
-                eco_format!("margin-within:{:?}", element.location),
+            // In every target: its content is in none.
+            if !self
+                .reported
+                .insert(eco_format!("margin-within:{:?}", element.location))
+            {
+                return;
+            }
+            diag::report(
+                self.db,
                 Diagnostic::error(
                     element.span,
                     eco_format!(
@@ -1384,8 +1352,7 @@ impl Collector<'_> {
     /// collected, for any other element, and for a note whose number its
     /// anchor shows.
     fn anchors_only(&mut self, element: &Element, node: &StyledNode) -> bool {
-        if !self.laid_out
-            || self.in_note
+        if self.in_note
             || !is_builtin(&element.name, "paragraph")
             || node.template.is_some()
             || !self.markers.is_empty()
