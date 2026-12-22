@@ -618,8 +618,8 @@ impl<'a> Cx<'a> {
     /// The style of a paragraph of text in the computed style `style`,
     /// written now, as [`Self::style_of`] gives a paragraph's.
     fn style_for(&mut self, style: &ComputedStyle) -> (Option<Noted>, Mask) {
-        let mask = self
-            .enclosing
+        let around = super::run_in::around(&self.enclosing);
+        let mask = around
             .iter()
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
@@ -662,7 +662,8 @@ impl<'a> Cx<'a> {
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
         };
-        let ancestor = self.enclosing[..at].iter().rev().find_map(|outer| {
+        let above = at.min(around.len().saturating_sub(1));
+        let ancestor = around[..above].iter().rev().find_map(|outer| {
             styles::block_style(props, outer, &self.headings).filter(|s| *s != source)
         });
         // A heading is a level of the outline whatever its style is named,

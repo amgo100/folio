@@ -266,6 +266,11 @@ pub(super) fn start(
         _ => return Start::default(),
     };
     let provenance = cx.id(paragraph.span, location);
+    // Word shows the number of the first paragraph on a line alone.
+    if cx.run_ins.follows() {
+        omit(cx, block, provenance);
+        return Start::default();
+    }
     match plan(cx, block, kind, &joined, RunFormat::default(), provenance) {
         Some(reference) => {
             format.numbering = Some(reference);
@@ -467,7 +472,9 @@ fn plan(
     };
     // A hanging number is followed by a tab to its text, at the
     // paragraph's indent (SPEC §4.5).
-    let hangs = folio_core::layout::hanging(&block.style, cx.props).is_some();
+    // Nothing hangs from a run-in element (SPEC §7.2).
+    let hangs =
+        block.run_in.is_none() && folio_core::layout::hanging(&block.style, cx.props).is_some();
     let suffix = match kind {
         Kind::Heading if !hangs => Suffix::Space,
         Kind::Heading => Suffix::Tab,

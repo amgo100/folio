@@ -46,6 +46,18 @@ fn parts(world: &World) -> (String, String, Vec<String>) {
     (read("word/document.xml"), read("word/styles.xml"), messages)
 }
 
+/// Part `name` of the document a build writes.
+fn part(world: &World, name: &str) -> String {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut data = String::new();
+    let mut file = archive.by_name(name).unwrap();
+    file.read_to_string(&mut data).unwrap();
+    data
+}
+
 /// Whether a paragraph says `what`, itself or by its style.
 fn says(styles: &str, paragraph: &str, what: &str) -> bool {
     let tag = what.split([' ', '/']).next().unwrap();
@@ -294,21 +306,59 @@ fn a_paragraph_that_shows_nothing_ends_the_line() {
 }
 
 #[test]
-fn a_numbered_element_after_another_keeps_its_list_number() {
+fn a_numbered_element_after_another_has_its_number_as_text() {
     let sheet = "idea { display: run-in; numbering: \"1\"; run-in-separator: \". \"; }";
     let (document, _) = compile(&world(sheet, "#idea[One]\n\n#idea[Two]\n\nText.\n"));
-    assert_eq!(
-        texts(&document),
-        [
-            is(true, "One"),
-            is(true, ". "),
-            is(true, "Two"),
-            is(false, ". Text.")
-        ]
-    );
     let all = paragraphs(&document);
-    let numbered: Vec<bool> = all.iter().map(|p| p.2.contains("<w:numPr>")).collect();
-    assert_eq!(numbered, [true, false, true, false], "{document}");
+    // The first is a list item, whose number its style gives.
+    assert_eq!(all[0].1, "One", "{document}");
+    assert!(
+        all[2].1.starts_with('2') && all[2].1.ends_with("Two"),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_hanging_marker_does_not_hang_from_a_run_in_heading() {
+    let numbering = |hang: &str| {
+        let sheet = format!("{RUN_IN}heading {{ numbering: \"1\"; {hang} }}");
+        part(&world(&sheet, "= Head\n\nText.\n"), "word/numbering.xml")
+    };
+    assert_eq!(numbering("marker-position: hanging 10mm;"), numbering(""));
+}
+
+#[test]
+fn a_paragraphs_rounded_box_with_a_run_in_heading_is_no_text_box() {
+    let sheet = "paragraph { background: #eeeeee; border-radius: 4pt; }";
+    let boxed = |more: &str| {
+        let text = "= Head\n\nText.\n";
+        compile(&world(&format!("{sheet}{more}"), text))
+            .0
+            .contains("<w:txbxContent>")
+    };
+    assert!(boxed(""));
+    assert!(!boxed(RUN_IN));
+}
+
+#[test]
+fn a_run_in_headings_style_is_not_based_on_its_paragraphs() {
+    let sheet = format!("{RUN_IN}paragraph {{ export-name: \"Body\"; }}");
+    let (_, styles, _) = parts(&world(&sheet, "= Head\n\nText.\n"));
+    let (_, heading) = styles.split_once("w:styleId=\"Heading1\"").unwrap();
+    let heading = heading.split("</w:style>").next().unwrap();
+    assert!(
+        !heading.contains("<w:basedOn w:val=\"Body\"/>"),
+        "{heading}"
+    );
+}
+
+#[test]
+fn a_note_in_a_text_box_stands_after_the_whole_line() {
+    let sheet = "idea { display: run-in; } figure { placement: top; }";
+    let text = "Before.\n\n#figure[\n  #idea[Title#footnote[Note.]]\n\n  Text.\n]\n";
+    let (document, _) = compile(&world(sheet, text));
+    let [title, own, note] = ["Title", "Text.", "Note."].map(|t| document.find(t).unwrap());
+    assert!(title < own && own < note, "{document}");
 }
 
 #[test]

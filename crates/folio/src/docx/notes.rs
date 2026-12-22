@@ -1109,8 +1109,9 @@ struct Marks<'n> {
 /// set after its paragraph, and so is a mark whose note has no blocks.
 fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Marks<'_>) {
     let mut at = 0;
+    // Nothing stands between a run-in element and its paragraph.
+    let mut after: Vec<Block> = Vec::new();
     while at < blocks.len() {
-        let mut after: Vec<Block> = Vec::new();
         match &mut blocks[at] {
             Block::Paragraph(paragraph) => {
                 for inline in &mut paragraph.content {
@@ -1162,8 +1163,12 @@ fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Ma
                 }
             }
         }
+        if matches!(&blocks[at], Block::Paragraph(p) if p.run_in) && at + 1 < blocks.len() {
+            at += 1;
+            continue;
+        }
         let added = after.len();
-        blocks.splice(at + 1..at + 1, after);
+        blocks.splice(at + 1..at + 1, after.drain(..));
         at += 1 + added;
     }
 }

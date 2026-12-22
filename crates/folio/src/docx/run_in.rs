@@ -27,12 +27,15 @@ use folio_text::Segment;
 
 use super::Cx;
 
+/// The paragraph of the text stage each paragraph [`split`] made or cut is a
+/// part of, and where in its text it starts.
+type Parts = HashMap<usize, (usize, usize)>;
+
 /// What the walk keeps of paragraphs that run in.
 #[derive(Debug, Default)]
 pub(super) struct State<'a> {
-    /// The paragraph of the text stage each paragraph [`split`] made or cut
-    /// is a part of, and where in its text it starts.
-    parts: HashMap<usize, (usize, usize)>,
+    /// What [`split`] made.
+    parts: Parts,
     /// The run-in elements whose paragraph is not written yet.
     pub(super) queue: Vec<&'a TextBlock>,
     /// What runs in to a paragraph is written now: its element, for the
@@ -40,6 +43,8 @@ pub(super) struct State<'a> {
     open: Option<String>,
     /// [`Head::above`] of what is written now.
     above: Option<u32>,
+    /// Whether what is written now runs in after another element.
+    after: bool,
     /// Whether the paragraph written now goes on after a run-in element.
     pub(super) continues: bool,
     /// The drafts that run in to the paragraph written next.
@@ -65,7 +70,7 @@ pub(super) struct Head {
 
 impl State<'_> {
     /// With what [`split`] says of the paragraphs it made.
-    pub(super) fn new(parts: HashMap<usize, (usize, usize)>) -> Self {
+    pub(super) fn new(parts: Parts) -> Self {
         Self {
             parts,
             ..Self::default()
@@ -76,6 +81,24 @@ impl State<'_> {
     /// elements.
     pub(super) fn separates(&self) -> bool {
         self.continues && self.open.is_some()
+    }
+
+    /// Whether the run-in element written now stands on its line after
+    /// another, where Word shows no list number.
+    pub(super) fn follows(&self) -> bool {
+        self.after && self.open.is_some()
+    }
+
+    /// Whether a run-in element that waits for the paragraph written next
+    /// is a heading or holds a note, which Word sets in no text box.
+    pub(super) fn holds_unboxable(&self, collected: &Collected) -> bool {
+        self.queue.iter().any(|block| {
+            block.element.namespace.is_none() && block.element.name.as_str() == "heading"
+                || block.children.iter().any(|child| {
+                    matches!(child, TextFlow::Paragraph(i)
+                        if !collected.paragraphs[*i].notes.is_empty())
+                })
+        })
     }
 
     /// Where paragraph `index` stands in the text layout sets: the
@@ -110,7 +133,8 @@ pub(super) fn write(cx: &mut Cx<'_>, index: usize) {
     for block in &blocks {
         super::sections::starts_line(cx, block);
     }
-    for block in blocks {
+    for (i, block) in blocks.into_iter().enumerate() {
+        cx.run_ins.after = i > 0;
         cx.run_ins.open = Some(block.element.to_string());
         let children = block.children.iter().filter_map(|child| match child {
             TextFlow::Paragraph(index) => Some(*index),
@@ -132,6 +156,26 @@ pub(super) fn write(cx: &mut Cx<'_>, index: usize) {
         super::sections::leave(cx, block, super::sections::Entered::at(from));
     }
     cx.run_ins.open = None;
+}
+
+/// The blocks that `enclosing`, the blocks around what is written now, give
+/// its style: without those of the paragraph a run-in element, the last of
+/// them, is written in, which stand beside it and not around it.
+pub(super) fn around<'a>(enclosing: &[&'a TextBlock]) -> Vec<&'a TextBlock> {
+    let mut out = enclosing.to_vec();
+    if let Some((&own, before)) = enclosing.split_last()
+        && own.run_in.is_some()
+    {
+        let holds = |b: &&TextBlock| {
+            let held = |c: &TextFlow| matches!(c, TextFlow::Block(c) if std::ptr::eq(c, own));
+            b.children.iter().any(held)
+        };
+        if let Some(parent) = before.iter().rposition(holds) {
+            out.truncate(parent + 1);
+            out.push(own);
+        }
+    }
+    out
 }
 
 /// Writes one paragraph that runs in to the next, which `continues` the
@@ -190,7 +234,7 @@ pub(super) fn notes<'a>(
 /// again, in its block, and the paragraph it runs in to without it, from
 /// its separator on; with what [`State::laid`] reads. `None` where no
 /// element runs in.
-pub(super) fn split(collected: &Collected) -> Option<(Collected, HashMap<usize, (usize, usize)>)> {
+pub(super) fn split(collected: &Collected) -> Option<(Collected, Parts)> {
     if collected.paragraphs.iter().all(|p| p.run_ins.is_empty()) {
         return None;
     }
