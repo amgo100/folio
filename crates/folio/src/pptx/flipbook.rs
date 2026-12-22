@@ -627,6 +627,15 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
             .entry((timed.target, timed.paragraph))
             .or_insert(timed.effect.class);
     }
+    for animated in slide
+        .interactive
+        .iter()
+        .flat_map(|i| i.clicks.iter().flatten())
+    {
+        first
+            .entry((animated.target, animated.paragraph))
+            .or_insert(animated.effect.class);
+    }
     let later = |target: Target, paragraph: Option<u32>| {
         first.get(&(target, paragraph)) == Some(&Class::Entrance)
     };
@@ -670,6 +679,7 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
     slide.motions = Vec::new();
     slide.flipbooks = Vec::new();
     slide.timelines = Vec::new();
+    slide.interactive = Vec::new();
     slide.advance = Some(advance);
     slide
 }

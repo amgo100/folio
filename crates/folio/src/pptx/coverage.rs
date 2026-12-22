@@ -208,6 +208,15 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
                 coverage.effect(class, preset);
             }
             coverage.timed += slide.timelines.len() as u32;
+            for animated in slide
+                .interactive
+                .iter()
+                .flat_map(|i| i.clicks.iter().flatten())
+            {
+                let (class, preset) = effect_name(animated.effect.class, animated.effect.preset);
+                coverage.effect(class, preset);
+            }
+            coverage.interactive += slide.interactive.len() as u32;
             coverage.motions += slide.motions.len() as u32;
             coverage.flipbooks += slide.flipbooks.len() as u32;
             coverage.frame_slides += u32::from(slide.advance.is_some());
@@ -294,6 +303,7 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
             || coverage.motions > 0
             || coverage.flipbooks > 0
             || coverage.timed > 0
+            || coverage.interactive > 0
             || coverage.samples > 0
             || !coverage.still.is_empty();
         if animated {

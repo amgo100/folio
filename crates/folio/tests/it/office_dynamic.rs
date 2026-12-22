@@ -291,9 +291,22 @@ fn an_element_without_a_start_plays_with_its_slide() {
 }
 
 #[test]
-fn an_element_that_goes_round_or_waits_for_clicks_stands_still() {
+fn an_element_that_goes_round_stands_still() {
     let light = "\"red\": (state: \"amber\", next: 1s), \"amber\": (state: \"red\", next: 5s)";
-    for world in [self::light(light), world(&slide("  #score([Team A])"))] {
+    let mut by_clicks = world(&slide("  #traffic-light()"));
+    let clicked = LIB
+        .replace(
+            "if event.kind == \"time\" { light-next",
+            "if event.kind == \"click\" { light-next",
+        )
+        .replace(", next: 1s)", ")")
+        .replace(", next: 2s)", ")")
+        .replace(", next: 5s)", ")");
+    assert!(clicked.contains("#let light-init(it) = (state: \"red\")"));
+    by_clicks.set_source("school/lib.fol", &clicked).unwrap();
+    // And a stopwatch, which clicks start and stop, has a clock.
+    let watch = world(&slide("  #stopwatch()"));
+    for world in [self::light(light), by_clicks, watch] {
         let slides = slides(&world);
         assert_eq!(slides.len(), 1);
         // Its first state in shapes, and nothing that plays.
@@ -1020,4 +1033,162 @@ fn a_samples_warning_reaches_the_build() {
         .filter(|d| d.message.contains("takes no space"))
         .count();
     assert_eq!(says, 1, "{:?}", compiled.diagnostics);
+}
+
+/// What each click on an element plays, by the elements that clicks change:
+/// how many effects.
+fn clicks(slide: &str) -> Vec<Vec<usize>> {
+    slide
+        .split("nodeType=\"interactiveSeq\"")
+        .skip(1)
+        .map(|sequence| {
+            let clicks = sequence.split("nodeType=\"clickEffect\"").skip(1);
+            clicks
+                .map(|click| 1 + click.matches("nodeType=\"withEffect\"").count())
+                .collect()
+        })
+        .collect()
+}
+
+const SCORES: &str = "  #score([Team A], target: 2)\n\n  #hint[A has won.]\n\n  \
+                      #score([Team B], target: 3)\n\n  #hint[B has won.]";
+
+/// A score plays a change for each click on it, and stays at its last
+/// (SPEC §11.3, #1712).
+#[test]
+fn clicks_on_a_score_play_its_changes() {
+    let world = world(&slide("  #score([Team A], target: 3)"));
+    let slide = &slides(&world)[0];
+    // The figure, and with the last click the disc too.
+    assert_eq!(clicks(slide), [[2, 2, 4]], "{slide}");
+    for points in ["0", "1", "2", "3"] {
+        assert_eq!(slide.matches(&format!("<a:t>{points}</a:t>")).count(), 1);
+    }
+    // A further click does nothing, and one elsewhere is the slide's.
+    assert!(slide.contains("restart=\"never\" fill=\"hold\" evtFilter=\"cancelBubble\""));
+    assert!(!slide.contains("mainSeq"), "{slide}");
+    // On a shape over all others that shows nothing.
+    let (_, trigger) = slide.split_once("name=\"score trigger\"").unwrap();
+    assert!(!trigger.contains("<p:cNvPr "), "{trigger}");
+    assert!(trigger.contains("<a:alpha val=\"0\"/>"), "{trigger}");
+    let report = report(&world, Target::Pptx);
+    assert!(report.contains("interactive: 1"), "{report}");
+    assert!(!report.contains("Fallback"), "{report}");
+}
+
+/// What a score's states restyle plays with the click that brings them, each
+/// score apart from the other.
+#[test]
+fn clicks_restyle_other_elements() {
+    let world = world(&slide(SCORES));
+    let slide = &slides(&world)[0];
+    assert_eq!(clicks(slide), [vec![2, 5], vec![2, 2, 5]], "{slide}");
+    assert_eq!(on_paragraphs(slide, "entr").len(), 2);
+    assert!(slide.contains("A has won.") && slide.contains("B has won."));
+    let report = report(&world, Target::Pptx);
+    assert!(report.contains("interactive: 2"), "{report}");
+    assert!(!report.contains("Restyled"), "{report}");
+}
+
+/// Clicks on two elements come in any order, so what both change keeps its
+/// static state; so does what a step or a clock changes too.
+#[test]
+fn what_clicks_and_something_else_change_keeps_its_static_state() {
+    // A first win, or both.
+    for rule in [
+        "section:has(score:won) .both { visibility: visible; }",
+        "section:has(score:won) .both { visibility: hidden; }\n\
+         section:has(score.a:won):has(score.b:won) .both { visibility: visible; }",
+        // The one what holds it, the other what it holds.
+        "section:has(score.a:won) list { color: #c00000; }\n\
+         section:has(score.b:won) .both { visibility: visible; }",
+    ] {
+        let text = "  #score(class: \"a\", [Team A], target: 2)\n\n  \
+                    #score(class: \"b\", [Team B], target: 2)\n\n  \
+                    - One\n\n    #hint(class: \"both\")[A team has won.]";
+        let world = styled(rule, &slide(text));
+        let slide = &slides(&world)[0];
+        assert_eq!(clicks(slide), [[2, 4], [2, 4]], "{rule}: {slide}");
+        assert!(!slide.contains("A team has won."), "{rule}: {slide}");
+        let report = report(&world, Target::Pptx);
+        assert!(report.contains("Restyled"), "{rule}: {report}");
+    }
+    // A timer beside it.
+    let rules = "section:has(score:won) .tip { color: #c00000; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }";
+    let text = "  #timer(3min, start: on-step(1))\n\n  #score([Team A], target: 2)\n\n  \
+                #hint(class: \"tip\")[Use the gradient.]";
+    let world = styled(rules, &slide(text));
+    let slide = &slides(&world)[0];
+    assert_eq!(clicks(slide), [[2, 4]], "{slide}");
+    assert!(slide.contains("wheel(1)") && !slide.contains("gradient"));
+    // And a step.
+    let rules = ".tip { visibility: visible; }\n\
+                 section:has(score:won) .tip { color: #c00000; }";
+    let text = "  #score([Team A], target: 2)\n\n  #pause\n\n  \
+                #hint(class: \"tip\")[Use the gradient.]";
+    let world = styled(rules, &self::slide(text));
+    let slide = slides(&world).pop().unwrap();
+    assert_eq!(clicks(&slide), [[2, 4]], "{slide}");
+    assert!(slide.contains("gradient") && !slide.contains("C00000"));
+}
+
+/// A clock and clicks on one slide change each its own.
+#[test]
+fn a_timer_and_a_score_play_beside_each_other() {
+    let rules = ".own { visibility: visible; }\n\
+                 section:has(score:won) .own { color: #c00000; }\n\
+                 section:has(timer:over) .tip { visibility: visible; }";
+    let text =
+        format!("{RESTYLED}\n\n  #score([Team A], target: 2)\n\n  #hint(class: \"own\")[Read on.]");
+    let world = styled(rules, &slide(&text));
+    let slide = &slides(&world)[0];
+    assert_eq!(clicks(slide), [[2, 5]], "{slide}");
+    let entered = on_paragraphs(slide, "entr");
+    assert_eq!(entered, [("1".into(), 180_000, "1".into())]);
+    let report = report(&world, Target::Pptx);
+    assert!(report.contains("interactive: 1") && report.contains("timed: 1"));
+}
+
+/// An element that another's states change does not play by clicks, as the
+/// two may come in any order: it is in its static state.
+#[test]
+fn a_score_that_something_else_changes_stands_still() {
+    let hides = "section:has(timer:over) score { visibility: hidden; }";
+    let text = "  #timer(3min, start: on-step(1))\n\n  #score([Team A], target: 2)\n\n  \
+                #hint[A has won.]";
+    let timed = styled(hides, &slide(text));
+    // One that a step brings in, or that an earlier PowerPoint slide shows.
+    let later = world(&slide(
+        "  First.\n\n  #pause\n\n  #score([Team A], target: 2)",
+    ));
+    // One with a click that changes nothing in view before one that does.
+    let mut unseen = world(&slide("  #score([Team A], target: 3)"));
+    let lib = LIB.replace("[#now.points]", "[#calc.max(now.points, 1)]");
+    unseen.set_source("school/lib.fol", &lib).unwrap();
+    for world in [timed, later, unseen] {
+        let slide = slides(&world).pop().unwrap();
+        assert!(!slide.contains("interactiveSeq"), "{slide}");
+        assert!(!slide.contains("A has won."), "{slide}");
+        assert!(report(&world, Target::Pptx).contains("element: \"score\", reason: Fallback"));
+    }
+}
+
+/// A click that starts an element is its first.
+#[test]
+fn a_click_starts_an_element_that_clicks_change() {
+    let mut world = world(&slide("  #score([Team A], target: 2, start: on-click)"));
+    let lib = LIB
+        .replace(
+            "team: content, target: int = 5)",
+            "team: content, target: int = 5, start: start = none)",
+        )
+        .replace(
+            "if event.kind == \"click\" and now.state == \"counting\"",
+            "if event.kind in (\"start\", \"click\") and now.state == \"counting\"",
+        );
+    assert_ne!(lib, LIB);
+    world.set_source("school/lib.fol", &lib).unwrap();
+    let slide = &slides(&world)[0];
+    assert_eq!(clicks(slide), [[2, 4]], "{slide}");
 }

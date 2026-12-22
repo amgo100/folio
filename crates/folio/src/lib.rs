@@ -2176,6 +2176,7 @@ impl ExportReport {
             sum.motions += c.motions;
             sum.flipbooks += c.flipbooks;
             sum.timed += c.timed;
+            sum.interactive += c.interactive;
             sum.frame_slides += c.frame_slides;
             sum.samples += c.samples;
             sum.transitions += u32::from(c.transition.is_some());
@@ -2213,6 +2214,8 @@ pub struct CoverageSummary {
     pub flipbooks: u32,
     /// The dynamic elements played on one slide.
     pub timed: u32,
+    /// The dynamic elements that clicks on them play on one slide.
+    pub interactive: u32,
     /// The slides of flipbooks' frames.
     pub frame_slides: u32,
     /// The slides of live regions' samples.

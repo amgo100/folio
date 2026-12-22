@@ -133,16 +133,16 @@ pub(crate) struct Made {
     /// style than the text stage did, by a `:step` rule or an alert's
     /// emphasis, with what it is set in: the faces it needs (#1038).
     pub stepped: Vec<crate::docx::embed::Extra>,
-    /// What of the dynamic elements it was to play by time (SPEC §10.5) it
+    /// What of the dynamic elements it was to play (SPEC §10.5) it
     /// could not: a deck that has some is made again without
     /// ([`Self::newly_unplayed`]).
     pub unplayed: Unplayed,
-    /// The dynamic elements the deck was made to play by time
+    /// The dynamic elements the deck was made to play
     /// ([`Build::played`]), whose build its slides are of.
     pub played: Option<Played>,
 }
 
-/// What a deck could not play by time ([`Made::unplayed`]).
+/// What a deck could not play ([`Made::unplayed`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Unplayed {
     /// The dynamic elements themselves.
@@ -1459,7 +1459,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let flipbooks = flipbook::before_planning(db, build, &deck_slides, &mut drawings);
     // The boxes behind text that is on another slide or page than they are.
     let mut left_boxes: Vec<Location> = Vec::new();
-    // The dynamic elements the deck is to play by time, by their slides,
+    // The dynamic elements the deck is to play, by their slides,
     // and what their states restyle (SPEC §10.5).
     let played = build.played(db).clone();
     let playing: Vec<(usize, Location)> = match &played {
@@ -2038,7 +2038,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             build.sample(db).is_some()
                 || source.is_some_and(|s| !folio_core::live::sample_pages(db, build, s).is_empty())
         };
-        // The dynamic elements it plays by time, and what they restyle.
+        // The dynamic elements it plays, and what they restyle.
         let plays_here: HashSet<Location> = playing
             .iter()
             .filter(|(slide, _)| *slide == group)
@@ -2086,9 +2086,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 flipbooks: &flipbooks,
                 restyled: &restyled_here,
             };
-            let at: Vec<u32> = source.moments.iter().map(|m| clock::millis(m.at)).collect();
+            let causes: Vec<_> = source.moments.iter().map(|m| m.cause).collect();
             let moments = native::Moments {
-                at: &at,
+                causes: &causes,
                 plays: &plays_here,
             };
             let joined = native::join(made, &moments, &controls);
@@ -2100,6 +2100,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 && let Some(last) = fitted.last_mut()
             {
                 last.timelines.push(clock::waiting(joined.timed));
+            }
+            if let Some(last) = fitted.last_mut() {
+                for (on, clicks) in joined.clicked {
+                    // One that is not among the slide's shapes does not
+                    // play (`clock::apply`).
+                    let own = clock::index_of(last, on, &cx.provenance);
+                    last.interactive
+                        .extend(own.map(|own| clock::waiting_clicks(own, clicks)));
+                }
             }
             // And the backdrops a moment would draw another way.
             for at in &cx.redrawn {
@@ -4497,6 +4506,7 @@ fn split(
             motions: _,
             flipbooks: _,
             timelines: _,
+            interactive: _,
             advance: _,
             footer,
             furniture,
