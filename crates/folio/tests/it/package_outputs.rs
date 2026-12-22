@@ -175,8 +175,6 @@ fn a_value_json_cannot_hold_is_an_error_in_the_package() {
         ]
     );
     assert!(paper.packages.is_empty());
-    // The PDF is still written.
-    assert!(paper.output.is_some());
 }
 
 #[test]
@@ -218,5 +216,39 @@ fn a_file_that_holds_hidden_text_leaks() {
             .iter()
             .any(|e| e.contains("does not show is in its package's output file")),
         "{errors:?}"
+    );
+}
+
+#[test]
+fn an_output_may_not_replace_the_build_s_own_file() {
+    let package = std::fs::read_to_string(dir().join("packages/ahs-scan/folio-package.toml"))
+        .unwrap()
+        .replace("extension = \"marking.json\"", "extension = \"pdf\"");
+    let world = world_with(None, &[("packages/ahs-scan/folio-package.toml", &package)]);
+    let paper = compile(&world, "paper");
+    assert_eq!(
+        errors(&paper),
+        [
+            "output `scan.marking` would replace the build's own `.pdf` file | give the output \
+          an extension of its own, such as `marking.json`"
+        ]
+    );
+    assert!(paper.packages.is_empty());
+}
+
+#[test]
+fn a_check_reports_what_the_build_would() {
+    let manifest = std::fs::read_to_string(dir().join("folio.toml"))
+        .unwrap()
+        .replace("\"scan.marking\"", "\"scan.marks\"");
+    let world = world_with(Some(&manifest), &[]);
+    let checked = folio::check(&world, Target::Pdf, Some(&Name::new("paper").unwrap())).unwrap();
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .any(|d| d.message == "no package declares the output `scan.marks`"),
+        "{:?}",
+        checked.diagnostics
     );
 }

@@ -20,6 +20,7 @@ use std::collections::{HashMap, HashSet};
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Location, Name, Scalar, Target};
 use folio_core::db::Bytes;
+use folio_core::db::Read;
 use folio_core::diag::Reported;
 use folio_core::eval::{Array, Dict, Value, from_json};
 use folio_core::package::package_output;
@@ -50,32 +51,54 @@ impl PackageFile {
     }
 }
 
+/// What the package files of a build come to.
+#[derive(Default)]
+pub(crate) struct Found<'w> {
+    /// The files, in the order the variant names them.
+    pub files: EcoVec<PackageFile>,
+    /// The problems found that the build has not reported already.
+    pub diagnostics: EcoVec<Diagnostic>,
+    /// The files the packages' functions read.
+    pub reads: Vec<&'w Read>,
+}
+
+/// The extensions an output may not take: those of the files a build
+/// writes itself, which it would replace.
+const TARGET_EXTENSIONS: &[&str] = &["pdf", "docx", "pptx"];
+
 /// The package files a PDF build writes, with the problems found: none
-/// for another target, or when its PDF was not written (`written`).
-/// `leaks` says whether the leak check searches them.
-pub(crate) fn package_files(
-    world: &World,
-    build: folio_core::db::Build<'_>,
+/// for another target, or when its PDF is not written (`written`).
+/// `known` holds the build's own diagnostics, which are not repeated;
+/// `leaks` says whether the leak check searches the files.
+pub(crate) fn package_files<'w>(
+    world: &'w World,
+    build: folio_core::db::Build<'w>,
     key: &BuildKey,
     written: bool,
+    known: &[Diagnostic],
     leaks: bool,
-) -> (EcoVec<PackageFile>, EcoVec<Diagnostic>) {
-    let mut files = EcoVec::new();
-    let mut diagnostics = EcoVec::new();
+) -> Found<'w> {
+    let mut found = Found::default();
     if key.target != Target::Pdf || !written {
-        return (files, diagnostics);
+        return found;
     }
+    let Found {
+        files,
+        diagnostics,
+        reads,
+    } = &mut found;
     let manifest = world.manifest();
     let Some(variant) = key
         .variant
         .as_ref()
         .and_then(|name| manifest.variants.iter().find(|v| &v.name.v == name))
     else {
-        return (files, diagnostics);
+        return found;
     };
     if variant.outputs.is_empty() {
-        return (files, diagnostics);
+        return found;
     }
+    let mut extensions: Vec<&EcoString> = Vec::new();
     let db = world.db();
     let project = world.project();
     let packages = folio_core::package::packages(db, project);
@@ -116,6 +139,36 @@ pub(crate) fn package_files(
             );
             continue;
         };
+        if TARGET_EXTENSIONS.contains(&decl.extension.v.as_str()) {
+            diagnostics.push(
+                Diagnostic::error(
+                    decl.extension.span,
+                    eco_format!(
+                        "output `{}` would replace the build's own `.{}` file",
+                        wanted.v,
+                        decl.extension.v
+                    ),
+                )
+                .with_hint("give the output an extension of its own, such as `marking.json`"),
+            );
+            continue;
+        }
+        if extensions.contains(&&decl.extension.v) {
+            diagnostics.push(
+                Diagnostic::error(
+                    wanted.span,
+                    eco_format!(
+                        "output `{}` would be written to the same file as another output the \
+                         variant lists, which ends in `.{}`",
+                        wanted.v,
+                        decl.extension.v
+                    ),
+                )
+                .with_hint("list only one of them, or give one another extension"),
+            );
+            continue;
+        }
+        extensions.push(&decl.extension.v);
         let elements: Vec<String> = decl
             .elements
             .iter()
@@ -128,7 +181,17 @@ pub(crate) fn package_files(
             None
         } else {
             match Query::new(world, &elements.join(", ")) {
-                Ok(query) => Some(crate::query::run_in(world, key, &query)),
+                Ok(query) => {
+                    let queried = crate::query::run_in(world, key, &query);
+                    // What the query warns of, such as a field too large
+                    // to give, beside what the build reports itself.
+                    for diagnostic in &queried.diagnostics {
+                        if !known.contains(diagnostic) && !diagnostics.contains(diagnostic) {
+                            diagnostics.push(diagnostic.clone());
+                        }
+                    }
+                    Some(queried)
+                }
                 Err(error) => {
                     let at = decl.elements[0].span;
                     let mut diagnostic = Diagnostic::error(
@@ -144,20 +207,22 @@ pub(crate) fn package_files(
             }
         };
         let input = build_value(world, build, key, found.as_ref());
-        let file = package_output(
-            db,
-            project,
-            namespace.clone(),
-            wanted.v.name.clone(),
-            input.clone(),
-        );
+        let call = || {
+            (
+                project,
+                namespace.clone(),
+                wanted.v.name.clone(),
+                input.clone(),
+            )
+        };
+        let (p, n, o, v) = call();
+        let file = package_output(db, p, n, o, v);
+        let (p, n, o, v) = call();
         diagnostics.extend(crate::collect(package_output::accumulated::<Reported>(
-            db,
-            project,
-            namespace.clone(),
-            wanted.v.name.clone(),
-            input,
+            db, p, n, o, v,
         )));
+        let (p, n, o, v) = call();
+        reads.extend(package_output::accumulated::<Read>(db, p, n, o, v));
         let Some(file) = file else {
             continue;
         };
@@ -171,7 +236,7 @@ pub(crate) fn package_files(
             bytes: file.bytes.clone(),
         });
     }
-    (files, diagnostics)
+    found
 }
 
 /// The build as an output's function receives it.

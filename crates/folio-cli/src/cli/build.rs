@@ -603,33 +603,49 @@ pub(super) fn try_write(
         }
     };
     refuse_read(root, &path, read).map_err(message(false))?;
+    // The files packages write beside the PDF (D-1645-1), checked before
+    // anything is written, so that a PDF is never left beside a file of
+    // an older build.
+    let mut beside = Vec::new();
+    for package in &compiled.packages {
+        let at = package.path_beside(path.as_str());
+        let Some(at) = ProjectPath::new(&at) else {
+            return Err(WriteError {
+                message: format!("the output path `{at}` is not a path in the project"),
+                may_pass: false,
+            });
+        };
+        refuse_read(root, &at, read).map_err(cannot(at.as_str(), false))?;
+        beside.push((at, &package.bytes));
+    }
     if compiled.has_errors() {
         return Ok(Written::Skipped(path.as_str().to_owned()));
     }
     let (root, file) = resolve(root, path.as_str(), true).map_err(message(true))?;
+    let beside = beside
+        .into_iter()
+        .map(|(at, bytes)| {
+            let (dir, file) =
+                resolve(&root, at.as_str(), true).map_err(cannot(at.as_str(), true))?;
+            Ok((dir, file, at, bytes))
+        })
+        .collect::<Result<Vec<_>, WriteError>>()?;
     // Directories created on the way hold no file a build read.
     replace(&root, &file, bytes, None).map_err(message(true))?;
-    // The files packages write beside the PDF (D-1645-1).
-    for package in &compiled.packages {
-        let beside = package.path_beside(path.as_str());
-        let Some(beside) = ProjectPath::new(&beside) else {
-            return Err(WriteError {
-                message: format!("the output path `{beside}` is not a path in the project"),
-                may_pass: false,
-            });
-        };
-        let message = |may_pass: bool| {
-            let path = beside.as_str().to_owned();
-            move |e: io::Error| WriteError {
-                message: format!("cannot write `{path}`: {e}"),
-                may_pass,
-            }
-        };
-        refuse_read(&root, &beside, read).map_err(message(false))?;
-        let (root, file) = resolve(&root, beside.as_str(), true).map_err(message(true))?;
-        replace(&root, &file, &package.bytes, None).map_err(message(true))?;
+    for (dir, file, at, bytes) in beside {
+        replace(&dir, &file, bytes, None).map_err(cannot(at.as_str(), true))?;
     }
     Ok(Written::File(path.as_str().to_owned()))
+}
+
+/// The error of a file at `path` that cannot be written, as [`write`]
+/// says it.
+fn cannot(path: &str, may_pass: bool) -> impl FnOnce(io::Error) -> WriteError + use<> {
+    let path = path.to_owned();
+    move |e| WriteError {
+        message: format!("cannot write `{path}`: {e}"),
+        may_pass,
+    }
 }
 
 /// Finds what would stop [`write`] from placing a build's output at `path`

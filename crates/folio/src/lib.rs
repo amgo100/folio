@@ -233,9 +233,17 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
         version: None,
         target,
     };
-    let (packages, found) =
-        outputs::package_files(world, build, &key, built.output.is_some(), true);
-    diagnostics.extend(found);
+    let found = outputs::package_files(
+        world,
+        build,
+        &key,
+        built.output.is_some(),
+        &diagnostics,
+        runs_leak_check(world, true),
+    );
+    diagnostics.extend(found.diagnostics);
+    read.extend(found.reads);
+    let packages = found.files;
     let files = files(world, read);
     Compiled {
         sources: built.sources.clone(),
@@ -373,12 +381,22 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, false));
     strict_a11y(world, build, &mut diagnostics);
+    // A check computes the packages' files as the build would, to report
+    // their problems, but does not search them for leaks.
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: None,
+        target,
+    };
+    let found = outputs::package_files(world, build, &key, checked.writes, &diagnostics, false);
+    diagnostics.extend(found.diagnostics);
     Checked {
         sources: checked.sources.clone(),
         files: files(world, {
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
             read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
+            read.extend(found.reads);
             read
         }),
         writes: checked.writes,
@@ -1449,9 +1467,17 @@ pub fn compile_versioned(
             version: Some(version.clone()),
             target,
         };
-        let (packages, found) =
-            outputs::package_files(world, build, &key, built.output.is_some(), true);
-        diagnostics.extend(found);
+        let found = outputs::package_files(
+            world,
+            build,
+            &key,
+            built.output.is_some(),
+            &diagnostics,
+            runs_leak_check(world, true),
+        );
+        diagnostics.extend(found.diagnostics);
+        read.extend(found.reads);
+        let packages = found.files;
         Compiled {
             sources: built.sources.clone(),
             files: files(world, read),
@@ -1497,9 +1523,17 @@ pub fn check_versioned(
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, false));
         strict_a11y(world, build, &mut diagnostics);
+        let key = BuildKey {
+            variant: variant.cloned(),
+            version: Some(version.clone()),
+            target,
+        };
+        let found = outputs::package_files(world, build, &key, checked.writes, &diagnostics, false);
+        diagnostics.extend(found.diagnostics);
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));
+        read.extend(found.reads);
         Checked {
             sources: checked.sources.clone(),
             files: files(world, read),
