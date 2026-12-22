@@ -1,0 +1,873 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Measuring the acceleration of free fall</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Free fall</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A ball that falls from rest covers a distance which grows with the square of the time, as long as the drag on it is small.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The drag grows with the speed of the ball, so a heavy ball and a short drop give the better result, and the time is short enough to need a light gate.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The time is measured from the release to the moment the ball cuts the beam.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>648000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>142875</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4032000" cy="2541143"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="method backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                    <wpg:wgp>
+                      <wpg:cNvGrpSpPr/>
+                      <wpg:grpSpPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4032000" cy="2541143"/>
+                          <a:chOff x="0" y="0"/>
+                          <a:chExt cx="4032000" cy="2541143"/>
+                        </a:xfrm>
+                      </wpg:grpSpPr>
+                      <wps:wsp>
+                        <wps:cNvPr id="2" name="method border"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="6350" y="6350"/>
+                            <a:ext cx="4019300" cy="2528443"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="2528443" w="4019300">
+                                <a:moveTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4019300" y="0"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="4019300" y="2528443"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="2528443"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:lnTo>
+                                <a:close/>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="12700">
+                            <a:solidFill>
+                              <a:srgbClr val="336699"/>
+                            </a:solidFill>
+                            <a:custDash>
+                              <a:ds d="300000" sp="200000"/>
+                            </a:custDash>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                    </wpg:wgp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+          <mc:Fallback>
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>648000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>142875</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4032000" cy="2541143"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="method backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:pic>
+                      <pic:nvPicPr>
+                        <pic:cNvPr descr="" id="1" name="method backdrop"/>
+                        <pic:cNvPicPr/>
+                      </pic:nvPicPr>
+                      <pic:blipFill>
+                        <a:blip r:embed="rId5">
+                          <a:extLst>
+                            <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                              <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
+                            </a:ext>
+                          </a:extLst>
+                        </a:blip>
+                        <a:stretch>
+                          <a:fillRect/>
+                        </a:stretch>
+                      </pic:blipFill>
+                      <pic:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4032000" cy="2541143"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                      </pic:spPr>
+                    </pic:pic>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Fallback>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Follow these steps for each height.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:left="440"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Set the height of the ball above the beam with a metre rule.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:ind w:left="440"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Read the scale at eye level, once at the top and once at the bottom, so that the error of the height is known.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:ind w:left="440"/>
+      </w:pPr>
+      <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:oMathParaPr>
+          <m:jc m:val="centerGroup"/>
+        </m:oMathParaPr>
+        <m:oMath>
+          <m:r>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            </w:rPr>
+            <m:t xml:space="preserve">h</m:t>
+          </m:r>
+          <m:r>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            </w:rPr>
+            <m:t xml:space="preserve">=</m:t>
+          </m:r>
+          <m:sSub>
+            <m:e>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">h</m:t>
+              </m:r>
+            </m:e>
+            <m:sub>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">1</m:t>
+              </m:r>
+            </m:sub>
+          </m:sSub>
+          <m:r>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            </w:rPr>
+            <m:t xml:space="preserve">−</m:t>
+          </m:r>
+          <m:sSub>
+            <m:e>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">h</m:t>
+              </m:r>
+            </m:e>
+            <m:sub>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">2</m:t>
+              </m:r>
+            </m:sub>
+          </m:sSub>
+        </m:oMath>
+      </m:oMathPara>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:left="440"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Release the ball.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:numPr>
+          <w:ilvl w:val="1"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:left="740"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Take the time five times.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+        <w:ind w:left="740"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Leave out a reading that differs from the others by more than a tenth.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Before the lesson:</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal9"/>
+        <w:tabs>
+          <w:tab w:pos="300" w:val="left"/>
+        </w:tabs>
+        <w:ind w:hanging="300" w:left="425"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Charge the timer.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+        <w:ind w:hanging="300" w:left="425"/>
+      </w:pPr>
+      <w:r>
+        <w:tab/>
+        <w:t xml:space="preserve">It takes about an hour, and the display dims when the battery is low.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal11"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The gradient of the graph of the height against the square of the time is half the acceleration.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal12"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A line that misses the origin shows a delay in the release, which adds the same time to every reading.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal13"/>
+        <w:tabs>
+          <w:tab w:pos="300" w:val="left"/>
+        </w:tabs>
+        <w:ind w:hanging="300" w:left="450"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Its size is read from the graph.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+        <w:tabs>
+          <w:tab w:pos="730" w:val="left"/>
+        </w:tabs>
+        <w:ind w:hanging="300" w:left="450"/>
+      </w:pPr>
+      <w:r>
+        <w:tab/>
+        <w:tab/>
+        <w:t xml:space="preserve">It is the square of the time at which the line meets the axis, and the gradient does not depend on it.</w:t>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:h="11906" w:w="8391"/>
+      <w:pgMar w:bottom="1020" w:footer="390" w:gutter="0" w:header="390" w:left="1020" w:right="1020" w:top="1020"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
+  <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Measuring the acceleration of free fall</dc:title>
+</cp:coreProperties>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:sz w:val="20"/>
+        <w:szCs w:val="20"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:spacing w:line="404" w:lineRule="atLeast"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="320" w:line="569" w:lineRule="atLeast"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="32"/>
+      <w:szCs w:val="32"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="140" w:before="336" w:line="514" w:lineRule="atLeast"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="28"/>
+      <w:szCs w:val="28"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:ind w:firstLine="280"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="FFFFFF" w:space="8" w:sz="2" w:val="single"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:spacing w:before="255" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="140" w:right="140"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal4"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:spacing w:before="100" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="140" w:right="140"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal5"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:spacing w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="140" w:right="140"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:ind w:left="140" w:right="140"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:spacing w:after="340" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="140" w:right="140"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="EEF3F8" w:space="9" w:sz="2" w:val="single"/>
+        <w:left w:color="EEF3F8" w:space="6" w:sz="2" w:val="single"/>
+        <w:bottom w:color="EEF3F8" w:space="8" w:sz="2" w:val="single"/>
+        <w:right w:color="EEF3F8" w:space="6" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="EEF3F8" w:val="clear"/>
+      <w:spacing w:before="160" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="125" w:right="125"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal9"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:numPr>
+        <w:ilvl w:val="0"/>
+        <w:numId w:val="2"/>
+      </w:numPr>
+      <w:pBdr>
+        <w:top w:color="EEF3F8" w:space="9" w:sz="2" w:val="single"/>
+        <w:left w:color="EEF3F8" w:space="6" w:sz="2" w:val="single"/>
+        <w:bottom w:color="EEF3F8" w:space="8" w:sz="2" w:val="single"/>
+        <w:right w:color="EEF3F8" w:space="6" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="EEF3F8" w:val="clear"/>
+      <w:spacing w:before="100" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="125" w:right="125"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="EEF3F8" w:space="9" w:sz="2" w:val="single"/>
+        <w:left w:color="EEF3F8" w:space="6" w:sz="2" w:val="single"/>
+        <w:bottom w:color="EEF3F8" w:space="8" w:sz="2" w:val="single"/>
+        <w:right w:color="EEF3F8" w:space="6" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="EEF3F8" w:val="clear"/>
+      <w:spacing w:after="160" w:line="354" w:lineRule="auto"/>
+      <w:ind w:left="125" w:right="125"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal11" w:type="paragraph">
+    <w:name w:val="Normal 11"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="336699" w:space="9" w:sz="12" w:val="dotted"/>
+        <w:left w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+        <w:bottom w:color="336699" w:space="8" w:sz="12" w:val="dotted"/>
+        <w:right w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+      </w:pBdr>
+      <w:spacing w:before="160" w:line="354" w:lineRule="auto"/>
+      <w:ind w:firstLine="280" w:left="150" w:right="150"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal12" w:type="paragraph">
+    <w:name w:val="Normal 12"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="336699" w:space="9" w:sz="12" w:val="dotted"/>
+        <w:left w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+        <w:bottom w:color="336699" w:space="8" w:sz="12" w:val="dotted"/>
+        <w:right w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+      </w:pBdr>
+      <w:spacing w:line="354" w:lineRule="auto"/>
+      <w:ind w:firstLine="280" w:left="150" w:right="150"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal13" w:type="paragraph">
+    <w:name w:val="Normal 13"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal13"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:numPr>
+        <w:ilvl w:val="0"/>
+        <w:numId w:val="3"/>
+      </w:numPr>
+      <w:pBdr>
+        <w:top w:color="336699" w:space="9" w:sz="12" w:val="dotted"/>
+        <w:left w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+        <w:bottom w:color="336699" w:space="8" w:sz="12" w:val="dotted"/>
+        <w:right w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+      </w:pBdr>
+      <w:spacing w:before="100" w:line="354" w:lineRule="auto"/>
+      <w:ind w:firstLine="280" w:left="150" w:right="150"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal14" w:type="paragraph">
+    <w:name w:val="Normal 14"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="336699" w:space="9" w:sz="12" w:val="dotted"/>
+        <w:left w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+        <w:bottom w:color="336699" w:space="8" w:sz="12" w:val="dotted"/>
+        <w:right w:color="336699" w:space="6" w:sz="12" w:val="dotted"/>
+      </w:pBdr>
+      <w:spacing w:after="160" w:line="354" w:lineRule="auto"/>
+      <w:ind w:firstLine="280" w:left="150" w:right="150"/>
+    </w:pPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:doNotExpandShiftReturn/>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== word/numbering.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Bulleted list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="bullet"/>
+      <w:suff w:val="space"/>
+      <w:lvlText w:val="•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+    <w:lvl w:ilvl="1">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="bullet"/>
+      <w:suff w:val="space"/>
+      <w:lvlText w:val="–"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:abstractNum w:abstractNumId="1">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Numbered list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:pStyle w:val="Normal9"/>
+      <w:suff w:val="space"/>
+      <w:lvlText w:val="&#9;%1."/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:abstractNum w:abstractNumId="2">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Bulleted list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:pStyle w:val="Normal13"/>
+      <w:suff w:val="space"/>
+      <w:lvlText w:val="&#9;•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+  <w:num w:numId="2">
+    <w:abstractNumId w:val="1"/>
+  </w:num>
+  <w:num w:numId="3">
+    <w:abstractNumId w:val="2"/>
+  </w:num>
+</w:numbering>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+9611 bytes, sha256 23d9d981701115d446355f0ceea204894852937b116a09e28d1414608d2beb1b
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+323 bytes, sha256 f972c9e4e41c24ba3003cf2a65c129b2f444a89b057c52fba91ebe6c765bb9b3

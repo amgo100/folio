@@ -942,3 +942,252 @@ fn text_of_a_group_on_another_page_does_not_place_its_first() {
     let inset: f64 = inset.split('"').next().unwrap().parse().unwrap();
     assert!(inset / 12700.0 < 45.0, "{inset}");
 }
+
+/// Words beside the image of a figure that is its slide's picture are text
+/// of the slide, on the image's line where layout sets it (#1772).
+#[test]
+fn words_beside_a_figures_image_are_on_the_slide() {
+    let text = "  = Title\n\n  #figure[#image(\"a.svg\", alt: \"A box\", width: 60pt) Beside it][The box]\n\n  Below\n";
+    let styles = "slide-layout \"Q\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  slide { slide-layout: \"Q\"; }\n";
+    let slide = slides(&captioned(styles, text)).remove(0);
+    let body = shape(&slide, "Beside it");
+    assert!(body.contains("The box") && body.contains("Below"), "{body}");
+    assert_eq!(slide.matches("Beside it").count(), 1, "{slide}");
+    assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+    // Its room in the line, before the words.
+    let line = body.split("<a:p>").find(|p| p.contains("Beside it"));
+    let line = line.unwrap();
+    assert!(line.find('\u{a0}') < line.find("Beside it"), "{line}");
+    assert!(line.contains(" spc=\""), "{line}");
+    let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
+    assert!((picture[2] - 60.0).abs() < 0.1, "{picture:?}");
+    // Its baseline is the picture's foot: PowerPoint sets one three quarters
+    // of an exact spacing down its line.
+    let spacing = line.split("<a:lnSpc><a:spcPts val=\"").nth(1).unwrap();
+    let spacing = spacing.split('"').next().unwrap().parse::<f64>().unwrap() / 100.0;
+    let baseline = frame(body)[1] + 3.6 + 0.75 * spacing;
+    let foot = picture[1] + picture[3];
+    assert!((baseline - foot).abs() < 1.0, "{baseline} {picture:?}");
+}
+
+/// Words beside an image that a placeholder holds stand in the body, with
+/// no room for the image, on every step alike (#1772).
+#[test]
+fn words_beside_a_placeholders_picture_stand_in_the_body() {
+    for image in [
+        "#image(\"a.svg\", alt: \"A box\", width: 60pt)",
+        "#uncover(on: \"2-\")[#image(\"a.svg\", alt: \"A box\", width: 60pt)]",
+    ] {
+        let text = format!("  = Title\n\n  #figure[{image} Beside it][The box]\n\n  Below\n");
+        let slides = slides(&captioned("", &text));
+        for slide in &slides {
+            let body = shape(slide, "Beside it");
+            assert!(body.contains("The box") && body.contains("Below"), "{body}");
+            assert!(!body.contains('\u{a0}'), "{body}");
+        }
+        let last = slides.last().unwrap();
+        assert_eq!(last.matches("<p:pic>").count(), 1, "{last}");
+        assert!(
+            last.split("<p:pic>")
+                .nth(1)
+                .unwrap()
+                .contains("type=\"pic\"")
+        );
+    }
+}
+
+/// So are a table, a formula and a list in such a figure, and words beside
+/// an image in a table's cell, which keeps its picture (#1772).
+#[test]
+fn whatever_a_picture_figure_holds_is_on_the_slide() {
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 60pt)";
+    let text = format!(
+        "  = Title\n\n  #figure[\n  {image}\n\n  - Item\n\n{TABLE}\n  $ x = 11 $\n  ][The box]\n"
+    );
+    let slide = slides(&captioned("", &text)).remove(0);
+    for part in ["Item", "One", "Two", "The box", "<m:oMath"] {
+        assert!(slide.contains(part), "{part}: {slide}");
+    }
+    let text =
+        format!("  = Title\n\n  #grid[\n  #cell[#figure[{image} Beside it][The box]]\n  ]\n");
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  grid { pptx-grid: table; }\n";
+    let slide = slides(&captioned(styles, &text)).remove(0);
+    let table = slide.split("<p:graphicFrame>").nth(1).expect("a table");
+    assert!(
+        table.contains("Beside it") && table.contains("The box"),
+        "{table}"
+    );
+    assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+}
+
+/// Words between two images of a figure stand between them, and its caption
+/// under the second (#1772).
+#[test]
+fn words_between_a_figures_images_stand_between_them() {
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 60pt)";
+    let text = format!("  = Title\n\n  #figure[{image}\n\n  Between\n\n  {image}][The box]\n");
+    let styles =
+        "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n";
+    let slide = slides(&captioned(styles, &text)).remove(0);
+    let pictures: Vec<[f64; 4]> = slide.split("<p:pic>").skip(1).map(frame).collect();
+    let [first, second] = pictures[..] else {
+        panic!("{pictures:?}");
+    };
+    let body = shape(&slide, "Between");
+    let top = frame(body)[1] + 3.6;
+    assert!(
+        top > first[1] + first[3] - 1.0 && top + 11.0 < second[1],
+        "{top} {pictures:?}"
+    );
+    let caption = top + 13.2 + f64::from(space_before(body, "The box").unwrap()) / 100.0;
+    let foot = second[1] + second[3];
+    assert!(
+        (foot..foot + 20.0).contains(&caption),
+        "{caption} {pictures:?}"
+    );
+}
+
+/// An image that no placeholder holds stands in the gap its line keeps, and
+/// one in a table in a figure is on the slide; a footnote's mark alone beside
+/// an image is not written (#1772).
+#[test]
+fn a_figures_other_images_and_marks() {
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 60pt)";
+    let text = format!("  = Title\n\n  #figure[{image} and {image} both][The box]\n");
+    let slide = slides(&captioned("", &text)).remove(0);
+    assert_eq!(slide.matches("<p:pic>").count(), 2, "{slide}");
+    let line = shape(&slide, "both").matches('\u{a0}').count();
+    assert_eq!(line, 2, "{slide}");
+
+    let text =
+        format!("  = Title\n\n  #figure[#grid[\n  #cell[{image}]\n  #cell[Two]\n  ]][The box]\n");
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  grid { pptx-grid: table; }\n";
+    let slide = slides(&captioned(styles, &text)).remove(0);
+    assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+    assert!(
+        slide.contains("Two") && slide.contains("The box"),
+        "{slide}"
+    );
+    // Over the table, whose cells' fill would cover it.
+    assert!(slide.find("<p:graphicFrame>") < slide.find("<p:pic>"));
+
+    let text = format!("  = Title\n\n  #figure[{image}#footnote[Source]][The box]\n\n  Below\n");
+    let slide = slides(&captioned("", &text)).remove(0);
+    assert!(!slide.contains("<a:t>1</a:t>"), "{slide}");
+}
+
+/// A figure in a figure: each image is on the slide once, in its placeholder
+/// or not, and so is each caption (#1772).
+#[test]
+fn a_figure_in_a_figure_is_on_the_slide_once() {
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 60pt)";
+    let free =
+        "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n";
+    for styles in ["", free] {
+        for inner in ["", "[Inner words]"] {
+            let text = format!("  = Title\n\n  #figure[#figure[{image}]{inner}][Outer words]\n");
+            let slide = slides(&captioned(styles, &text)).remove(0);
+            assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+            assert_eq!(slide.matches("Outer words").count(), 1, "{slide}");
+            let inner_words = usize::from(!inner.is_empty());
+            assert_eq!(slide.matches("Inner words").count(), inner_words, "{slide}");
+        }
+    }
+}
+
+/// A figure that only arranges its images in a grid leaves no grid behind
+/// when a placeholder takes its image (#1772).
+#[test]
+fn a_grid_of_images_leaves_no_empty_cells() {
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 60pt)";
+    let text = format!("  = Title\n\n  #figure[#grid[\n  #cell[{image}]\n  ]][The box]\n");
+    let slide = slides(&captioned("", &text)).remove(0);
+    assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+    assert_eq!(slide.matches("The box").count(), 1, "{slide}");
+    assert!(!slide.contains("<p:graphicFrame>"), "{slide}");
+    assert!(!slide.contains("<p:grpSp>"), "{slide}");
+}
+
+/// In a grid's cell too, words beside an image sized by its line stand clear
+/// under it (#1772).
+#[test]
+fn words_in_a_cell_stand_under_an_image_sized_by_its_line() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  grid { pptx-grid: shapes; }\n";
+    let image = "#image(\"a.svg\", alt: \"A box\", width: 25%)";
+    let text = format!(
+        "  = Title\n\n  #grid[\n  #cell[#figure[{image} Beside it][The box]]\n  #cell[Two]\n  ]\n"
+    );
+    let slide = slides(&captioned(styles, &text)).remove(0);
+    let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
+    let body = shape(&slide, "Beside it");
+    let inset = body.split("tIns=\"").nth(1).unwrap();
+    let inset: f64 = inset.split('"').next().unwrap().parse().unwrap();
+    let top = frame(body)[1] + inset / 12_700.0;
+    let foot = picture[1] + picture[3];
+    assert!(top >= foot - 0.1, "{top} above {foot}: {slide}");
+}
+
+/// The caption of a figure that runs onto a second page of its slide stands
+/// under all the figure holds (#1772).
+#[test]
+fn a_caption_on_a_second_page_stands_under_its_figure() {
+    let styles = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n\
+                  grid { pptx-grid: table; }\n";
+    let text = "  = Title\n\n  #figure[\n  Read this:\n\n  #image(\"a.svg\", alt: \"A box\", width: 150pt)\n\n  \
+                #grid[\n  #cell[One]\n  #cell[Two]\n  ]\n  ][The box]\n";
+    let slide = slides(&captioned(styles, text)).remove(0);
+    let body = shape(&slide, "The box");
+    let space = f64::from(space_before(body, "The box").unwrap()) / 100.0;
+    // Past the picture and the table, which are over 100pt with their
+    // spaces.
+    assert!(space > 100.0, "{space}: {slide}");
+}
+
+/// The words of a line whose image is sized by it stand clear under the
+/// image, at their size, whatever is above (#1772).
+#[test]
+fn words_beside_an_image_sized_by_its_line_stand_under_it() {
+    let styles =
+        "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n";
+    for above in ["", "  Above\n\n"] {
+        for (open, close) in [("#figure[", "][The box]"), ("", "")] {
+            let text = format!(
+                "  = Title\n\n{above}  {open}#image(\"a.svg\", alt: \"A box\", width: 25%) Beside it{close}\n\n  Below\n\n  More\n\n  Last\n"
+            );
+            let slide = slides(&captioned(styles, &text)).remove(0);
+            assert!(!slide.contains("fontScale"), "{slide}");
+            let picture = frame(slide.split("<p:pic>").nth(1).unwrap());
+            let body = shape(&slide, "Beside it");
+            let mut top = frame(body)[1] + 3.6;
+            if !above.is_empty() {
+                top += 13.2 + f64::from(space_before(body, "Beside it").unwrap()) / 100.0;
+            }
+            let foot = picture[1] + picture[3];
+            assert!(
+                (foot - 1.0..foot + 12.0).contains(&top),
+                "{top} {picture:?}"
+            );
+        }
+    }
+}
+
+/// A figure's image between its words keeps its place on the steps that hide
+/// it, and none where a placeholder holds it (#1772).
+#[test]
+fn a_figures_image_between_words_keeps_its_place_or_none() {
+    let image = "#uncover(on: \"2-\")[#image(\"a.svg\", alt: \"A box\", width: 60pt)]";
+    let text = format!("  = Title\n\n  #figure[Above\n\n  {image}\n\n  Under it][The box]\n");
+    let wide =
+        "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); body: area(5%, 25%, 90%, 65%); }\n";
+    for (styles, room) in [(wide, true), ("", false)] {
+        let slides = slides(&captioned(styles, &text));
+        assert_eq!(slides.len(), 1, "one slide with a click");
+        let body = shape(&slides[0], "Under it");
+        let space = space_before(body, "Under it").unwrap_or(0);
+        assert_eq!(space > 3000, room, "{space}");
+    }
+}

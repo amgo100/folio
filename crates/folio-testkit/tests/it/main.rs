@@ -17,6 +17,7 @@ mod live_dynamic;
 mod live_packages;
 mod live_regions;
 mod live_target;
+mod pptx_text;
 mod refdoc;
 mod roundtrip;
 mod shapes;
