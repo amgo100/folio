@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-11-28 09:09:56.110242044 +0000
++++ b/Cargo.toml	2026-12-22 20:40:01.853390416 +0000
 @@ -48,12 +48,14 @@
      "dep:rustc-hash",
      "zune-jpeg?/std",
@@ -19,8 +19,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  ]
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-28 09:09:56.110849497 +0000
-@@ -0,0 +1,53 @@
++++ b/FOLIO.md	2026-12-22 20:40:01.853557544 +0000
+@@ -0,0 +1,79 @@
 +# hayro-syntax 0.7.2, patched for Folio
 +
 +This is the crates.io release of `hayro-syntax` 0.7.2
@@ -71,12 +71,38 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +- `src/object/dict.rs`: `Dict::entries` leaves out an entry that cannot be
 +  read instead of panicking, as the array iterator does.
 +
++What a file may take decompressed is limited where the caller asks for it
++(#376), with `Pdf::new_limited`; `Pdf::new` reads as before, for files that
++are trusted:
++
++- `src/limits.rs` (new), `src/lib.rs`: `MAX_STREAM_BYTES` (256 MiB), the
++  most the streams other than images take decompressed, together and each
++  counted once, and the most any filter writes; `MAX_READ_BYTES` (2 GiB),
++  the most that reading decompresses and builds, counted every time; and
++  `Limits`, the meter that the file's cross-reference table carries. Once
++  a limit is reached, nothing more is decompressed.
++- `src/pdf.rs`: `Pdf::new_limited`, and `Pdf::limit_reached`, which says
++  which `Limit` a file reached, so that Folio can refuse the figure.
++- `src/xref.rs`: the limits passed to the reading and repair of the
++  cross-reference table; its streams' entries are charged for, and are at
++  most `MAX_OBJECTS`; entries of no bytes are refused.
++- `src/object/stream.rs`, `src/filter/mod.rs`, `src/filter/lzw_flate.rs`,
++  `src/filter/run_length.rs`: Flate, LZW and run-length decoding stop past
++  the limit, with a new `DecodeFailure::StreamTooLarge`; the arithmetic of
++  the predictors no longer overflows.
++- `src/data.rs`: an object stream is kept with its offsets, read once.
++- `src/object/dict.rs`: `Dict::charge`, with which `hayro-interpret`
++  counts what it builds.
++- `src/page.rs`: page trees nest at most `MAX_NESTING` deep, each node and
++  page is charged for, and a page's content streams, joined, are no longer
++  than one may be.
++
 +The whole change is `third_party/patches/hayro-syntax.patch` in Folio's repository;
 +`scripts/patch-third-party.sh` rebuilds this directory from the release and
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 --- a/src/byte_reader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/byte_reader.rs	2026-11-28 09:09:56.111351490 +0000
++++ b/src/byte_reader.rs	2026-12-22 20:40:01.854374581 +0000
 @@ -9,19 +9,42 @@
      pub data: &'a [u8],
      /// The current byte-offset.
@@ -122,9 +148,99 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
      }
  
      /// Returns `true` if the reader has reached the end of the data.
+diff -ruN a/src/data.rs b/src/data.rs
+--- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/data.rs	2026-12-22 20:40:01.854684369 +0000
+@@ -1,6 +1,8 @@
++use crate::limits::MAX_OBJECTS;
+ use crate::object::ObjectIdentifier;
+ use crate::object::Stream;
+-use crate::reader::ReaderContext;
++use crate::object::dict::keys::{FIRST, N};
++use crate::reader::{Reader, ReaderContext, ReaderExt};
+ use crate::sync::HashMap;
+ use crate::sync::{Arc, Mutex, MutexExt};
+ use crate::util::SegmentList;
+@@ -65,7 +67,9 @@
+ pub(crate) struct Data {
+     data: PdfData,
+     // 32 segments are more than enough as we can't have more objects than this.
+-    decoded: SegmentList<Option<Vec<u8>>, 32>,
++    // Folio: each with the numbers and offsets of its objects, read once
++    // rather than for each object looked up.
++    decoded: SegmentList<Option<(Vec<u8>, ObjectOffsets)>, 32>,
+     map: Mutex<HashMap<ObjectIdentifier, usize>>,
+ }
+ 
+@@ -90,10 +94,16 @@
+         &self.data
+     }
+ 
+-    /// Get access to the data of a decoded object stream.
+-    pub(crate) fn get_with(&self, id: ObjectIdentifier, ctx: &ReaderContext<'_>) -> Option<&[u8]> {
++    /// Get access to the data of a decoded object stream, and the numbers and
++    /// offsets of its objects.
++    pub(crate) fn get_with(
++        &self,
++        id: ObjectIdentifier,
++        ctx: &ReaderContext<'_>,
++    ) -> Option<(&[u8], &[(u32, usize)])> {
+         if let Some(&idx) = self.map.get().get(&id) {
+-            self.decoded.get(idx)?.as_deref()
++            let (data, offsets) = self.decoded.get(idx)?.as_ref()?;
++            Some((data, offsets))
+         } else {
+             // Block scope to keep the lock short-lived.
+             let idx = {
+@@ -102,12 +112,42 @@
+                 locked.insert(id, idx);
+                 idx
+             };
+-            self.decoded
++            let (data, offsets) = self
++                .decoded
+                 .get_or_init(idx, || {
+                     let stream = ctx.xref().get_with::<Stream<'_>>(id, ctx)?;
+-                    stream.decoded().ok().map(Cow::into_owned)
++                    let data = stream.decoded().ok().map(Cow::into_owned)?;
++                    let offsets = object_offsets(&stream, &data)?;
++                    Some((data, offsets))
+                 })
+-                .as_deref()
++                .as_ref()?;
++            Some((data, offsets))
+         }
+     }
+ }
++
++/// The numbers and offsets of the objects in an object stream (Folio).
++pub(crate) type ObjectOffsets = Vec<(u32, usize)>;
++
++/// Reads the numbers and offsets of the objects in an object stream, of
++/// which there may be at most [`MAX_OBJECTS`] (Folio).
++pub(crate) fn object_offsets(stream: &Stream<'_>, data: &[u8]) -> Option<ObjectOffsets> {
++    let num_objects = stream.dict().get::<usize>(N)?;
++    let first_offset = stream.dict().get::<usize>(FIRST)?;
++    if num_objects > MAX_OBJECTS {
++        return None;
++    }
++
++    let mut r = Reader::new(data);
++    let mut offsets = Vec::new();
++
++    for _ in 0..num_objects {
++        r.skip_white_spaces_and_comments();
++        let obj_num = r.read_without_context::<u32>()?;
++        r.skip_white_spaces_and_comments();
++        let relative_offset = r.read_without_context::<usize>()?;
++        offsets.push((obj_num, first_offset.checked_add(relative_offset)?));
++    }
++
++    Some(offsets)
++}
 diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
 --- a/src/filter/ccitt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/ccitt.rs	2026-11-28 09:09:56.112032648 +0000
++++ b/src/filter/ccitt.rs	2026-12-22 20:40:01.854743143 +0000
 @@ -8,6 +8,18 @@
  use core::iter;
  use hayro_ccitt::{DecodeSettings, Decoder, DecoderContext, EncodingMode};
@@ -159,7 +275,7 @@ diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
          rows,
 diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
 --- a/src/filter/jbig2.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jbig2.rs	2026-11-28 09:09:56.112100153 +0000
++++ b/src/filter/jbig2.rs	2026-12-22 20:40:01.854792601 +0000
 @@ -8,6 +8,25 @@
  use alloc::vec::Vec;
  use core::iter;
@@ -201,8 +317,8 @@ diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
      // into an RGBA8 image.
 diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
 --- a/src/filter/jpx.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jpx.rs	2026-11-28 09:09:56.112128471 +0000
-@@ -18,6 +18,27 @@
++++ b/src/filter/jpx.rs	2026-12-22 20:40:01.854802424 +0000
+@@ -18,6 +18,26 @@
      }
  }
  
@@ -219,8 +335,7 @@ diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
 +
 +// Folio: see `too_large`.
 +fn image_too_large(image: &hayro_jpeg2000::Image<'_>) -> bool {
-+    let channels =
-+        u64::from(image.color_space().num_channels()) + u64::from(image.has_alpha());
++    let channels = u64::from(image.color_space().num_channels()) + u64::from(image.has_alpha());
 +    u64::from(image.width())
 +        .saturating_mul(u64::from(image.height()))
 +        .saturating_mul(channels.max(4))
@@ -230,7 +345,7 @@ diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
  pub(crate) fn decode(data: &[u8], params: &ImageDecodeParams) -> Option<FilterResult<'static>> {
      use crate::object::stream::ImageColorSpace;
  
-@@ -48,6 +69,11 @@
+@@ -48,6 +68,11 @@
          },
      };
      let has_alpha = image.has_alpha();
@@ -242,10 +357,309 @@ diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
      let bitmap = image.decode().ok()?;
  
      let (mut data, mut alpha) = if !has_alpha {
+diff -ruN a/src/filter/lzw_flate.rs b/src/filter/lzw_flate.rs
+--- a/src/filter/lzw_flate.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/filter/lzw_flate.rs	2026-12-22 20:40:01.854813081 +0000
+@@ -8,40 +8,57 @@
+     use super::*;
+     use crate::filter::lzw_flate::{PredictorParams, apply_predictor};
+     use crate::object::Dict;
++    use crate::object::stream::DecodeFailure;
+ 
++    // Folio: a stream that writes more than `limit` bytes is a failure of
++    // its own, found as soon as it does, in each of the decoders.
+     #[cfg(feature = "unsafe")]
+-    pub(crate) fn decode(data: &[u8], params: &Dict<'_>) -> Option<Vec<u8>> {
++    pub(crate) fn decode(
++        data: &[u8],
++        params: &Dict<'_>,
++        limit: usize,
++    ) -> Result<Vec<u8>, DecodeFailure> {
+         use flate2::read::{DeflateDecoder, ZlibDecoder};
+         use std::io::Read;
+ 
+-        fn zlib_stream(data: &[u8]) -> Option<Vec<u8>> {
+-            let mut decoder = ZlibDecoder::new(data);
++        // The data, at most one byte past the limit, or `None` where the
++        // stream is broken.
++        fn inflate(decoder: impl Read, limit: usize) -> Option<Vec<u8>> {
+             let mut result = Vec::new();
+-            decoder.read_to_end(&mut result).ok().map(|_| result)
++            decoder
++                .take((limit as u64).saturating_add(1))
++                .read_to_end(&mut result)
++                .ok()
++                .map(|_| result)
+         }
+ 
+-        fn deflate_stream(data: &[u8]) -> Option<Vec<u8>> {
+-            let mut decoder = DeflateDecoder::new(data);
+-            let mut result = Vec::new();
+-            decoder.read_to_end(&mut result).ok().map(|_| result)
+-        }
+-
+-        let decoded = zlib_stream(data)
+-            .or_else(|| deflate_stream(data))
++        let decoded = inflate(ZlibDecoder::new(data), limit)
++            .or_else(|| inflate(DeflateDecoder::new(data), limit))
+             .or_else(|| {
+                 warn!("flate stream is broken, decoding with fallback");
+ 
+-                fallback::decode(data)
+-            })?;
++                fallback::decode(data, limit)
++            })
++            .ok_or(DecodeFailure::StreamDecode)?;
++        if decoded.len() > limit {
++            return Err(DecodeFailure::StreamTooLarge);
++        }
+         let params = PredictorParams::from_params(params);
+-        apply_predictor(decoded, &params)
++        apply_predictor(decoded, &params).ok_or(DecodeFailure::StreamDecode)
+     }
+ 
+     #[cfg(not(feature = "unsafe"))]
+-    pub(crate) fn decode(data: &[u8], params: &Dict<'_>) -> Option<Vec<u8>> {
+-        let decoded = fallback::decode(data)?;
++    pub(crate) fn decode(
++        data: &[u8],
++        params: &Dict<'_>,
++        limit: usize,
++    ) -> Result<Vec<u8>, DecodeFailure> {
++        let decoded = fallback::decode(data, limit).ok_or(DecodeFailure::StreamDecode)?;
++        if decoded.len() > limit {
++            return Err(DecodeFailure::StreamTooLarge);
++        }
+         let params = PredictorParams::from_params(params);
+-        apply_predictor(decoded, &params)
++        apply_predictor(decoded, &params).ok_or(DecodeFailure::StreamDecode)
+     }
+ 
+     /// Ported from <https://github.com/mozilla/pdf.js/blob/master/src/core/flate_stream.js>
+@@ -50,11 +67,12 @@
+         use alloc::vec;
+         use alloc::vec::Vec;
+ 
+-        pub(crate) fn decode(data: &[u8]) -> Option<Vec<u8>> {
+-            flate_decode(data)
++        // Folio: decoding stops once it has written more than `limit` bytes.
++        pub(crate) fn decode(data: &[u8], limit: usize) -> Option<Vec<u8>> {
++            flate_decode(data, limit)
+         }
+ 
+-        fn flate_decode(data: &[u8]) -> Option<Vec<u8>> {
++        fn flate_decode(data: &[u8], limit: usize) -> Option<Vec<u8>> {
+             if data.len() >= 2 {
+                 let cmf = data[0];
+                 let flg = data[1];
+@@ -63,12 +81,12 @@
+                     && ((cmf as u16) << 8 | flg as u16).is_multiple_of(31)
+                     && (flg & 0x20) == 0
+                 {
+-                    let mut stream = FlateStream::new(&data[2..]);
++                    let mut stream = FlateStream::new(&data[2..], limit);
+                     return stream.decode();
+                 }
+             }
+ 
+-            let mut stream = FlateStream::new(data);
++            let mut stream = FlateStream::new(data, limit);
+             stream.decode()
+         }
+ 
+@@ -78,23 +96,25 @@
+             code_buf: u32,
+             code_size: u8,
+             output: Vec<u8>,
++            limit: usize,
+             eof: bool,
+         }
+ 
+         impl<'a> FlateStream<'a> {
+-            fn new(data: &'a [u8]) -> Self {
++            fn new(data: &'a [u8], limit: usize) -> Self {
+                 FlateStream {
+                     data,
+                     pos: 0,
+                     code_buf: 0,
+                     code_size: 0,
+                     output: Vec::new(),
++                    limit,
+                     eof: false,
+                 }
+             }
+ 
+             fn decode(&mut self) -> Option<Vec<u8>> {
+-                while !self.eof && self.pos < self.data.len() {
++                while !self.eof && self.pos < self.data.len() && self.output.len() <= self.limit {
+                     self.read_block();
+                 }
+ 
+@@ -272,7 +292,7 @@
+                     }
+                 };
+ 
+-                loop {
++                while self.output.len() <= self.limit {
+                     let code1 = match self.get_code(&lit_code_table) {
+                         Some(c) => c,
+                         None => {
+@@ -565,16 +585,27 @@
+     use crate::bit_reader::BitReader;
+     use crate::filter::lzw_flate::{PredictorParams, apply_predictor};
+     use crate::object::Dict;
++    use crate::object::stream::DecodeFailure;
+     use alloc::vec;
+     use alloc::vec::Vec;
+ 
+     /// Decode a LZW-encoded stream.
+-    pub(crate) fn decode(data: &[u8], params: &Dict<'_>) -> Option<Vec<u8>> {
++    // Folio: a stream that writes more than `limit` bytes is a failure of
++    // its own.
++    pub(crate) fn decode(
++        data: &[u8],
++        params: &Dict<'_>,
++        limit: usize,
++    ) -> Result<Vec<u8>, DecodeFailure> {
+         let params = PredictorParams::from_params(params);
+ 
+-        let decoded = decode_impl(data, params.early_change)?;
++        let decoded =
++            decode_impl(data, params.early_change, limit).ok_or(DecodeFailure::StreamDecode)?;
++        if decoded.len() > limit {
++            return Err(DecodeFailure::StreamTooLarge);
++        }
+ 
+-        apply_predictor(decoded, &params)
++        apply_predictor(decoded, &params).ok_or(DecodeFailure::StreamDecode)
+     }
+ 
+     const CLEAR_TABLE: usize = 256;
+@@ -582,7 +613,7 @@
+     const MAX_ENTRIES: usize = 4096;
+     const INITIAL_SIZE: u16 = 258;
+ 
+-    fn decode_impl(data: &[u8], early_change: bool) -> Option<Vec<u8>> {
++    fn decode_impl(data: &[u8], early_change: bool, limit: usize) -> Option<Vec<u8>> {
+         let mut table = Table::new(early_change);
+         let mut bit_size = table.code_length();
+         let mut reader = BitReader::new(data);
+@@ -590,6 +621,10 @@
+         let mut prev = None;
+ 
+         loop {
++            if decoded.len() > limit {
++                return Some(decoded);
++            }
++
+             let next = match reader.read(bit_size) {
+                 Some(code) => code as usize,
+                 None => {
+@@ -716,12 +751,16 @@
+ }
+ 
+ impl PredictorParams {
+-    fn bits_per_pixel(&self) -> u8 {
+-        self.bits_per_component * self.colors
++    // Folio: without overflow, here and in `apply_predictor`, on the values
++    // a file may give.
++    fn bits_per_pixel(&self) -> usize {
++        usize::from(self.bits_per_component) * usize::from(self.colors)
+     }
+ 
+     fn row_length_in_bytes(&self) -> usize {
+-        (self.columns * self.bits_per_pixel() as usize).div_ceil(8)
++        self.columns
++            .saturating_mul(self.bits_per_pixel())
++            .div_ceil(8)
+     }
+ }
+ 
+@@ -764,6 +803,12 @@
+                 row_len
+             };
+ 
++            // Folio: no whole row is no data, and a row of no bytes, or far
++            // longer than the data, is not allocated.
++            if row_len == 0 || data.len() < total_row_len {
++                return Some(vec![]);
++            }
++
+             let num_rows = data.len() / total_row_len;
+ 
+             if !matches!(params.bits_per_component, 1 | 2 | 4 | 8 | 16) {
+@@ -773,10 +818,7 @@
+             }
+ 
+             let (bit_size, chunk_len) = if is_png_predictor {
+-                (
+-                    8,
+-                    (params.colors * params.bits_per_component).div_ceil(8) as usize,
+-                )
++                (8, params.bits_per_pixel().div_ceil(8))
+             } else {
+                 (params.bits_per_component, params.colors as usize)
+             };
+@@ -962,7 +1004,7 @@
+     #[test]
+     fn decode_lzw() {
+         let input = [0x80, 0x0B, 0x60, 0x50, 0x22, 0x0C, 0x0C, 0x85, 0x01];
+-        let decoded = lzw::decode(&input, &Dict::default()).unwrap();
++        let decoded = lzw::decode(&input, &Dict::default(), 1 << 20).unwrap();
+ 
+         assert_eq!(decoded, vec![45, 45, 45, 45, 45, 65, 45, 45, 45, 66]);
+     }
+@@ -973,7 +1015,7 @@
+             0x78, 0x9c, 0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x7, 0x0, 0x5, 0x8c, 0x1, 0xf5,
+         ];
+ 
+-        let decoded = flate::decode(&input, &Dict::default()).unwrap();
++        let decoded = flate::decode(&input, &Dict::default(), 1 << 20).unwrap();
+         assert_eq!(decoded, b"Hello");
+     }
+ 
+@@ -981,7 +1023,7 @@
+     fn decode_flate() {
+         let input = [0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x7, 0x0];
+ 
+-        let decoded = flate::decode(&input, &Dict::default()).unwrap();
++        let decoded = flate::decode(&input, &Dict::default(), 1 << 20).unwrap();
+         assert_eq!(decoded, b"Hello");
+     }
+     
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-11-28 09:09:56.112200580 +0000
-@@ -106,6 +106,19 @@
++++ b/src/filter/mod.rs	2026-12-22 20:40:01.854887944 +0000
+@@ -85,6 +85,8 @@
+         data: &[u8],
+         params: &Dict<'_>,
+         #[cfg_attr(not(feature = "images"), allow(unused))] image_params: &ImageDecodeParams,
++        // Folio: the most bytes the filter may write.
++        limit: usize,
+     ) -> Result<FilterResult<'static>, DecodeFailure> {
+         let res = match self {
+             Self::AsciiHexDecode => ascii_hex::decode(data)
+@@ -93,19 +95,30 @@
+             Self::Ascii85Decode => ascii_85::decode(data)
+                 .map(FilterResult::from_data)
+                 .ok_or(DecodeFailure::StreamDecode),
+-            Self::RunLengthDecode => run_length::decode(data)
+-                .map(FilterResult::from_data)
+-                .ok_or(DecodeFailure::StreamDecode),
+-            Self::LzwDecode => lzw_flate::lzw::decode(data, params)
+-                .map(FilterResult::from_data)
+-                .ok_or(DecodeFailure::StreamDecode),
+-            Self::FlateDecode => lzw_flate::flate::decode(data, params)
+-                .map(FilterResult::from_data)
+-                .ok_or(DecodeFailure::StreamDecode),
++            Self::RunLengthDecode => run_length::decode(data, limit).map(FilterResult::from_data),
++            Self::LzwDecode => {
++                lzw_flate::lzw::decode(data, params, limit).map(FilterResult::from_data)
++            }
++            Self::FlateDecode => {
++                lzw_flate::flate::decode(data, params, limit).map(FilterResult::from_data)
++            }
+             #[cfg(feature = "images")]
              Self::DctDecode => {
                  dct::decode(data, params, image_params).ok_or(DecodeFailure::ImageDecode)
              }
@@ -265,12 +679,74 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
              #[cfg(feature = "images")]
              Self::CcittFaxDecode => {
                  ccitt::decode(data, params, image_params).ok_or(DecodeFailure::ImageDecode)
+diff -ruN a/src/filter/run_length.rs b/src/filter/run_length.rs
+--- a/src/filter/run_length.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/filter/run_length.rs	2026-12-22 20:40:01.854900970 +0000
+@@ -1,13 +1,20 @@
++use crate::object::stream::DecodeFailure;
+ use crate::reader::Reader;
+ use alloc::vec;
+ use alloc::vec::Vec;
+ 
+-pub(crate) fn decode(data: &[u8]) -> Option<Vec<u8>> {
++// Folio: what a stream writes past `limit` bytes is a failure of its own,
++// as in the other filters that expand their data.
++pub(crate) fn decode(data: &[u8], limit: usize) -> Result<Vec<u8>, DecodeFailure> {
+     let mut reader = Reader::new(data);
+     let mut decoded = vec![];
+ 
+     loop {
+-        let length = reader.read_byte()?;
++        if decoded.len() > limit {
++            return Err(DecodeFailure::StreamTooLarge);
++        }
++
++        let length = reader.read_byte().ok_or(DecodeFailure::StreamDecode)?;
+ 
+         match length {
+             128 => break,
+@@ -21,12 +28,14 @@
+             }
+             _ => {
+                 let length = 257 - length as usize;
+-                decoded.extend([reader.read_byte()?].repeat(length));
++                decoded.extend(
++                    [reader.read_byte().ok_or(DecodeFailure::StreamDecode)?].repeat(length),
++                );
+             }
+         }
+     }
+ 
+-    Some(decoded)
++    Ok(decoded)
+ }
+ 
+ #[cfg(test)]
+@@ -37,7 +46,7 @@
+     fn run_length() {
+         let input = vec![4, 10, 11, 12, 13, 14, 253, 3, 128];
+         assert_eq!(
+-            decode(&input).unwrap(),
++            decode(&input, 9).unwrap(),
+             vec![10, 11, 12, 13, 14, 3, 3, 3, 3]
+         );
+     }
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-11-28 09:09:56.112267370 +0000
-@@ -111,3 +111,12 @@
++++ b/src/lib.rs	2026-12-22 20:40:01.854916784 +0000
+@@ -93,6 +93,7 @@
+ 
+ pub mod content;
+ mod crypto;
++mod limits;
+ pub mod metadata;
+ pub mod object;
+ pub mod page;
+@@ -110,4 +111,14 @@
+ 
  pub use data::PdfData;
  pub use filter::*;
++pub use limits::{Limit, MAX_READ_BYTES, MAX_STREAM_BYTES};
  pub use pdf::*;
 +
 +// Folio: limits on hostile input (Folio #333; see FOLIO.md).
@@ -281,9 +757,124 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +/// How deeply arrays and dictionaries may nest in an object; deeper ones
 +/// are not read, so that reading them does not overflow the stack (Folio).
 +pub const MAX_NESTING: u32 = 256;
+diff -ruN a/src/limits.rs b/src/limits.rs
+--- a/src/limits.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/limits.rs	2026-12-22 20:40:01.855251583 +0000
+@@ -0,0 +1,111 @@
++//! What reading one untrusted file may take (Folio #376, #382; see
++//! FOLIO.md).
++
++use crate::object::ObjectIdentifier;
++use crate::sync::{Arc, HashMap, Mutex, MutexExt};
++
++/// The most a file's streams other than images may take decompressed, in
++/// bytes: together, each counted once however often it is read, and the
++/// most any one filter may write.
++pub const MAX_STREAM_BYTES: u64 = crate::MAX_IMAGE_BYTES;
++
++/// The most that reading a file may decompress and build, in bytes, with
++/// each stream counted as often as it is read.
++pub const MAX_READ_BYTES: u64 = 2 << 30;
++
++/// The most objects a file may have: the limit of PDF 1.7, annex C.
++pub(crate) const MAX_OBJECTS: usize = 8_388_607;
++
++/// A limit that reading a file reached.
++#[derive(Debug, Copy, Clone, PartialEq, Eq)]
++pub enum Limit {
++    /// The streams take more than [`MAX_STREAM_BYTES`] decompressed.
++    Stream,
++    /// Reading the file takes more than [`MAX_READ_BYTES`].
++    Read,
++}
++
++#[derive(Default)]
++struct Meter {
++    /// What was decompressed and built, counted every time.
++    read: u64,
++    /// The bytes of the streams in `seen`.
++    streams: u64,
++    seen: HashMap<ObjectIdentifier, ()>,
++    /// The first limit reached.
++    reached: Option<Limit>,
++}
++
++/// The limits of one file, shared by all that reads it; without a meter,
++/// nothing is limited.
++#[derive(Clone, Default)]
++pub(crate) struct Limits(Option<Arc<Mutex<Meter>>>);
++
++impl core::fmt::Debug for Limits {
++    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
++        write!(f, "Limits {{ .. }}")
++    }
++}
++
++impl Limits {
++    pub(crate) const NONE: Self = Self(None);
++
++    pub(crate) fn new() -> Self {
++        Self(Some(Arc::default()))
++    }
++
++    /// The first limit reached, if any.
++    pub(crate) fn reached(&self) -> Option<Limit> {
++        self.0.as_ref()?.get().reached
++    }
++
++    /// Records that a stream took more than it may.
++    pub(crate) fn reach(&self, limit: Limit) {
++        if let Some(meter) = &self.0 {
++            meter.get().reached.get_or_insert(limit);
++        }
++    }
++
++    /// The most bytes a filter may write.
++    pub(crate) fn filter_bytes(&self) -> usize {
++        match &self.0 {
++            Some(_) => MAX_STREAM_BYTES as usize,
++            None => usize::MAX,
++        }
++    }
++
++    /// Counts `bytes` decompressed or built; `false` when that is more than
++    /// the file may take.
++    pub(crate) fn charge(&self, bytes: u64) -> bool {
++        let Some(meter) = &self.0 else {
++            return true;
++        };
++        let mut meter = meter.get();
++        if meter.reached.is_some() {
++            return false;
++        }
++        meter.read = meter.read.saturating_add(bytes);
++        if meter.read > MAX_READ_BYTES {
++            meter.reached.get_or_insert(Limit::Read);
++            return false;
++        }
++        true
++    }
++
++    /// Counts a stream's `bytes` once; `false` when the file's streams then
++    /// take more than they may.
++    pub(crate) fn stream(&self, id: ObjectIdentifier, bytes: u64) -> bool {
++        let Some(meter) = &self.0 else {
++            return true;
++        };
++        let mut meter = meter.get();
++        if meter.seen.insert(id, ()).is_none() {
++            meter.streams = meter.streams.saturating_add(bytes);
++        }
++        if meter.streams > MAX_STREAM_BYTES {
++            meter.reached.get_or_insert(Limit::Stream);
++            return false;
++        }
++        true
++    }
++}
 diff -ruN a/src/math.rs b/src/math.rs
 --- a/src/math.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/math.rs	2026-11-28 09:09:56.112326696 +0000
++++ b/src/math.rs	2026-12-22 20:40:01.854939703 +0000
 @@ -40,11 +40,8 @@
  
  #[inline(always)]
@@ -300,7 +891,7 @@ diff -ruN a/src/math.rs b/src/math.rs
          let mut base = x;
 diff -ruN a/src/object/array.rs b/src/object/array.rs
 --- a/src/object/array.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/array.rs	2026-11-28 09:09:56.112416261 +0000
++++ b/src/object/array.rs	2026-12-22 20:40:01.854976974 +0000
 @@ -70,6 +70,14 @@
  
  impl Skippable for Array<'_> {
@@ -340,7 +931,7 @@ diff -ruN a/src/object/array.rs b/src/object/array.rs
          None
 diff -ruN a/src/object/dict.rs b/src/object/dict.rs
 --- a/src/object/dict.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/dict.rs	2026-11-28 09:09:56.112509439 +0000
++++ b/src/object/dict.rs	2026-12-22 20:40:01.855011143 +0000
 @@ -99,9 +99,11 @@
      pub fn entries(&self) -> impl Iterator<Item = (Name<'a>, MaybeRef<Object<'a>>)> + '_ {
          let mut sorted_keys = self.keys().collect::<Vec<_>>();
@@ -356,7 +947,21 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
          })
      }
  
-@@ -158,6 +160,14 @@
+@@ -121,6 +123,13 @@
+         Reader::new(&self.data()[offset..]).read_with_context::<MaybeRef<T>>(self.ctx())
+     }
+ 
++    /// Counts `bytes` that a reader builds from this dictionary, or from the
++    /// stream that has it, towards what reading the file may take; `false`
++    /// when that is more than [`crate::MAX_READ_BYTES`] (Folio).
++    pub fn charge(&self, bytes: u64) -> bool {
++        self.ctx().xref().limits().charge(bytes)
++    }
++
+     pub(crate) fn ctx(&self) -> &ReaderContext<'a> {
+         match &self.0 {
+             Inner::Empty => ReaderContext::dummy_ref(),
+@@ -158,6 +167,14 @@
  
  impl Skippable for Dict<'_> {
      fn skip(r: &mut Reader<'_>, is_content_stream: bool) -> Option<()> {
@@ -371,7 +976,7 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
          r.forward_tag(b"<<")?;
  
          loop {
-@@ -270,6 +280,21 @@
+@@ -270,6 +287,21 @@
      r: &mut Reader<'a>,
      ctx: &ReaderContext<'a>,
      start_tag: Option<&[u8]>,
@@ -395,8 +1000,96 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
  ) -> Option<&'a [u8]>
 diff -ruN a/src/object/stream.rs b/src/object/stream.rs
 --- a/src/object/stream.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/stream.rs	2026-11-28 09:09:56.112758656 +0000
-@@ -240,6 +240,10 @@
++++ b/src/object/stream.rs	2026-12-22 20:40:01.855102304 +0000
+@@ -2,6 +2,7 @@
+ 
+ use crate::crypto::DecryptionTarget;
+ use crate::filter::Filter;
++use crate::limits::{Limit, Limits};
+ use crate::object;
+ use crate::object::Dict;
+ use crate::object::Name;
+@@ -157,8 +158,23 @@
+     /// Note that the result of this method will not be cached, so calling it multiple
+     /// times is expensive.
+     pub fn decoded(&self) -> Result<Cow<'a, [u8]>, DecodeFailure> {
+-        self.decoded_image(&ImageDecodeParams::default())
+-            .map(|r| r.data)
++        self.decoded_with(&self.dict.ctx().xref().limits())
++    }
++
++    // Folio: `decoded`, within `limits`, which a stream read before the
++    // file's cross-reference table has no other way to know. The bytes of a
++    // stream that is an object of the file count once towards what the
++    // file's streams may take together.
++    pub(crate) fn decoded_with(&self, limits: &Limits) -> Result<Cow<'a, [u8]>, DecodeFailure> {
++        let data = self
++            .filtered(&ImageDecodeParams::default(), limits)
++            .map(|r| r.data)?;
++        if let (Cow::Owned(data), Some(id)) = (&data, self.dict.obj_id())
++            && !limits.stream(id, data.len() as u64)
++        {
++            return Err(DecodeFailure::StreamTooLarge);
++        }
++        Ok(data)
+     }
+ 
+     /// Return the decoded data of the stream, and return image metadata
+@@ -167,6 +183,26 @@
+         &self,
+         image_params: &ImageDecodeParams,
+     ) -> Result<FilterResult<'a>, DecodeFailure> {
++        self.filtered(image_params, &self.dict.ctx().xref().limits())
++    }
++
++    // Folio: the stream's data through its filters, each of which may write
++    // no more than `limits` allow.
++    fn filtered(
++        &self,
++        image_params: &ImageDecodeParams,
++        limits: &Limits,
++    ) -> Result<FilterResult<'a>, DecodeFailure> {
++        // A file past a limit is refused, so nothing more is decompressed.
++        if limits.reached().is_some() {
++            return Err(DecodeFailure::StreamTooLarge);
++        }
++
++        // A byte a row more, for the predictors of an image as large as an
++        // image may be.
++        let filter_bytes = limits
++            .filter_bytes()
++            .saturating_add(image_params.height as usize);
+         let data = self.raw_data();
+         let filters_and_params = self.filters_and_params();
+ 
+@@ -177,11 +213,21 @@
+             .iter()
+             .zip(filters_and_params.params.iter())
+         {
+-            let new = filter.apply(
+-                current.as_ref().map(|c| c.data.as_ref()).unwrap_or(&data),
+-                params,
+-                image_params,
+-            )?;
++            let new = filter
++                .apply(
++                    current.as_ref().map(|c| c.data.as_ref()).unwrap_or(&data),
++                    params,
++                    image_params,
++                    filter_bytes,
++                )
++                .inspect_err(|e| {
++                    if matches!(e, DecodeFailure::StreamTooLarge) {
++                        limits.reach(Limit::Stream);
++                    }
++                })?;
++            if !limits.charge(new.data.len() as u64) {
++                return Err(DecodeFailure::StreamTooLarge);
++            }
+             current = Some(new);
+         }
+ 
+@@ -240,6 +286,14 @@
      Decryption,
      /// An unknown failure occurred.
      Unknown,
@@ -404,6 +1097,494 @@ diff -ruN a/src/object/stream.rs b/src/object/stream.rs
 +    /// [`crate::MAX_IMAGE_BYTES`], by its own header or decode parameters,
 +    /// and was not decoded (Folio).
 +    ImageTooLarge,
++    /// A stream would take more memory decompressed than
++    /// [`crate::MAX_STREAM_BYTES`], or reading the file more than
++    /// [`crate::MAX_READ_BYTES`] (Folio).
++    StreamTooLarge,
  }
  
  /// An image color space.
+diff -ruN a/src/page.rs b/src/page.rs
+--- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/page.rs	2026-12-22 20:40:01.855144012 +0000
+@@ -18,6 +18,11 @@
+ use alloc::vec::Vec;
+ use core::ops::Deref;
+ 
++/// Folio: what a page or a node of the page tree is charged, in bytes: more
++/// than its memory, for the time that reading it takes. One deep in the tree
++/// keeps the resources of all the nodes above it, and is charged for them.
++const PAGE_BYTES: u64 = 8 << 10;
++
+ /// Attributes that can be inherited.
+ #[derive(Debug, Clone)]
+ struct PagesContext {
+@@ -56,6 +61,7 @@
+             &mut pages,
+             pages_ctx,
+             Resources::new(Dict::empty(), None, ctx),
++            0,
+         )?;
+ 
+         Some(Self { pages, xref })
+@@ -77,6 +83,10 @@
+                     true,
+                 )
+             {
++                // Folio: each page is charged for.
++                if !dict.charge(PAGE_BYTES) {
++                    break;
++                }
+                 pages.push(page);
+             }
+         }
+@@ -107,7 +117,14 @@
+     entries: &mut Vec<Page<'a>>,
+     mut ctx: PagesContext,
+     resources: Resources<'a>,
++    depth: u32,
+ ) -> Option<()> {
++    // Folio: page trees nested more deeply than `MAX_NESTING` are not read,
++    // and each node and page is charged for.
++    if depth >= crate::MAX_NESTING {
++        return None;
++    }
++
+     if let Some(media_box) = pages_dict.get::<Rect>(MEDIA_BOX) {
+         ctx.media_box = Some(media_box);
+     }
+@@ -128,9 +145,13 @@
+     let kids = pages_dict.get::<Array<'a>>(KIDS)?;
+ 
+     for dict in kids.iter::<Dict<'_>>() {
++        if !pages_dict.charge(PAGE_BYTES * u64::from(depth / 8 + 1)) {
++            break;
++        }
++
+         match dict.get::<Name<'_>>(TYPE).as_deref() {
+             Some(PAGES) => {
+-                resolve_pages(&dict, entries, ctx.clone(), resources.clone());
++                resolve_pages(&dict, entries, ctx.clone(), resources.clone(), depth + 1);
+             }
+             // Let's be lenient and assume it's a `Page` in case it's `None` or something else
+             // (see corpus test case 0083781).
+@@ -243,6 +264,13 @@
+                     let mut collected = vec![];
+ 
+                     for stream in streams {
++                        // Folio: the streams together are no longer than one
++                        // may be.
++                        let limits = self.ctx.xref().limits();
++                        if collected.len().saturating_add(stream.len()) > limits.filter_bytes() {
++                            limits.reach(crate::Limit::Stream);
++                            return None;
++                        }
+                         collected.extend(stream);
+                         // Streams must have at least one whitespace in-between.
+                         collected.push(b' ');
+diff -ruN a/src/pdf.rs b/src/pdf.rs
+--- a/src/pdf.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/pdf.rs	2026-12-22 20:40:01.855157551 +0000
+@@ -1,6 +1,7 @@
+ //! The starting point for reading PDF files.
+ 
+ use crate::PdfData;
++use crate::limits::{Limit, Limits};
+ use crate::object::Object;
+ use crate::page::Pages;
+ use crate::page::cached::CachedPages;
+@@ -44,14 +45,36 @@
+         data: impl Into<PdfData>,
+         password: &str,
+     ) -> Result<Self, LoadPdfError> {
++        Self::load(data, password, Limits::NONE)
++    }
++
++    /// Try to read a PDF file that is not trusted: what it decompresses and
++    /// builds is limited to [`crate::MAX_STREAM_BYTES`] and
++    /// [`crate::MAX_READ_BYTES`], past which its streams read as broken and
++    /// [`Self::limit_reached`] says so (Folio).
++    pub fn new_limited(data: impl Into<PdfData>) -> Result<Self, LoadPdfError> {
++        Self::load(data, "", Limits::new())
++    }
++
++    /// The first limit that reading the file has reached, if it was read
++    /// with limits (Folio).
++    pub fn limit_reached(&self) -> Option<Limit> {
++        self.xref.limits().reached()
++    }
++
++    fn load(
++        data: impl Into<PdfData>,
++        password: &str,
++        limits: Limits,
++    ) -> Result<Self, LoadPdfError> {
+         let data = data.into();
+         let password = password.as_bytes();
+         let version = find_version(data.as_ref()).unwrap_or(PdfVersion::Pdf10);
+-        let xref = match root_xref(data.clone(), password) {
++        let xref = match root_xref(data.clone(), password, &limits) {
+             Ok(x) => x,
+             Err(e) => match e {
+                 XRefError::Unknown => {
+-                    fallback(data.clone(), password).ok_or(LoadPdfError::Invalid)?
++                    fallback(data.clone(), password, &limits).ok_or(LoadPdfError::Invalid)?
+                 }
+                 XRefError::Encryption(e) => return Err(LoadPdfError::Decryption(e)),
+             },
+diff -ruN a/src/xref.rs b/src/xref.rs
+--- a/src/xref.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/xref.rs	2026-12-22 20:40:01.855232988 +0000
+@@ -1,14 +1,15 @@
+ //! Reading and querying the xref table of a PDF file.
+ 
+ use crate::crypto::{DecryptionError, DecryptionTarget, Decryptor, get};
+-use crate::data::Data;
++use crate::data::{Data, object_offsets};
++use crate::limits::{Limits, MAX_OBJECTS};
+ use crate::metadata::Metadata;
+ use crate::object::Name;
+ use crate::object::ObjectIdentifier;
+ use crate::object::Stream;
+ use crate::object::dict::keys::{
+-    AUTHOR, CREATION_DATE, CREATOR, ENCRYPT, FIRST, ID, INDEX, INFO, KEYWORDS, MOD_DATE, N,
+-    OCPROPERTIES, PAGES, PREV, PRODUCER, ROOT, SIZE, SUBJECT, TITLE, TYPE, VERSION, W, XREF_STM,
++    AUTHOR, CREATION_DATE, CREATOR, ENCRYPT, ID, INDEX, INFO, KEYWORDS, MOD_DATE, OCPROPERTIES,
++    PAGES, PREV, PRODUCER, ROOT, SIZE, SUBJECT, TITLE, TYPE, VERSION, W, XREF_STM,
+ };
+ use crate::object::dict::probe_dict;
+ use crate::object::indirect::IndirectObject;
+@@ -38,11 +39,17 @@
+ }
+ 
+ /// Parse the "root" xref from the PDF.
+-pub(crate) fn root_xref(data: PdfData, password: &[u8]) -> Result<XRef, XRefError> {
++// Folio: here and below, `limits` are what reading the file may take, passed
++// along until there is an `XRef` to carry them.
++pub(crate) fn root_xref(
++    data: PdfData,
++    password: &[u8],
++    limits: &Limits,
++) -> Result<XRef, XRefError> {
+     let mut xref_map = FxHashMap::default();
+     let xref_pos = find_last_xref_pos(data.as_ref()).ok_or(XRefError::Unknown)?;
+-    let trailer =
+-        populate_xref_impl(data.as_ref(), xref_pos, &mut xref_map).ok_or(XRefError::Unknown)?;
++    let trailer = populate_xref_impl(data.as_ref(), xref_pos, &mut xref_map, limits)
++        .ok_or(XRefError::Unknown)?;
+ 
+     XRef::new(
+         data.clone(),
+@@ -50,18 +57,27 @@
+         XRefInput::TrailerDictData(trailer),
+         false,
+         password,
++        limits.clone(),
+     )
+ }
+ 
+ /// Try to manually parse the PDF to build an xref table and trailer dictionary.
+-pub(crate) fn fallback(data: PdfData, password: &[u8]) -> Option<XRef> {
++pub(crate) fn fallback(data: PdfData, password: &[u8], limits: &Limits) -> Option<XRef> {
+     warn!("xref table was invalid, trying to manually build xref table");
+-    let (xref_map, xref_input) = fallback_xref_map(&data, password);
++    let (xref_map, xref_input) = fallback_xref_map(&data, password, limits);
+ 
+     if let Some(xref_input) = xref_input {
+         warn!("rebuild xref table with {} entries", xref_map.len());
+ 
+-        XRef::new(data.clone(), xref_map, xref_input, true, password).ok()
++        XRef::new(
++            data.clone(),
++            xref_map,
++            xref_input,
++            true,
++            password,
++            limits.clone(),
++        )
++        .ok()
+     } else {
+         warn!("couldn't find trailer dictionary, failed to rebuild xref table");
+ 
+@@ -69,8 +85,12 @@
+     }
+ }
+ 
+-fn fallback_xref_map<'a>(data: &'a PdfData, password: &[u8]) -> (XrefMap, Option<XRefInput<'a>>) {
+-    fallback_xref_map_inner(data, ReaderContext::dummy(), true, password)
++fn fallback_xref_map<'a>(
++    data: &'a PdfData,
++    password: &[u8],
++    limits: &Limits,
++) -> (XrefMap, Option<XRefInput<'a>>) {
++    fallback_xref_map_inner(data, ReaderContext::dummy(), true, password, limits)
+ }
+ 
+ fn fallback_xref_map_inner<'a>(
+@@ -78,6 +98,7 @@
+     mut dummy_ctx: ReaderContext<'a>,
+     recurse: bool,
+     password: &[u8],
++    limits: &Limits,
+ ) -> (XrefMap, Option<XRefInput<'a>>) {
+     let mut xref_map = FxHashMap::default();
+     let mut trailer_dicts = vec![];
+@@ -132,11 +153,15 @@
+ 
+                         if let Some(stream) = old_r.read::<Stream<'_>>(&dummy_ctx)
+                             && dict.get::<Name<'_>>(TYPE).as_deref() == Some(b"ObjStm")
+-                            && let Some(data) = stream.decoded().ok()
++                            && let Some(data) = stream.decoded_with(limits).ok()
+                             && let Some(last_obj_num) = last_obj_num
+-                            && let Some(obj_stream) = ObjectStream::new(stream, &data, &dummy_ctx)
++                            && let Some(offsets) = object_offsets(&stream, &data)
+                         {
+-                            for (idx, (obj_num, _)) in obj_stream.offsets.iter().enumerate() {
++                            for (idx, (obj_num, _)) in offsets.iter().enumerate() {
++                                if xref_map.len() >= MAX_OBJECTS {
++                                    break;
++                                }
++
+                                 let id = ObjectIdentifier::new(*obj_num as i32, 0);
+                                 // If we already found an entry for that object number that was not
+                                 // inside an object stream. Somewhat arbitrary and maybe
+@@ -207,9 +232,10 @@
+                                 reader.read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx)
+                                 && {
+                                     let stream = stream.get();
+-                                    if let Some(data) = stream.decoded().ok()
+-                                        && let Some(object_stream) =
+-                                            ObjectStream::new(stream, &data, &dummy_ctx)
++                                    if let Some(data) = stream.decoded_with(limits).ok()
++                                        && let Some(offsets) = object_offsets(&stream, &data)
++                                        && let object_stream =
++                                            ObjectStream::new(&data, &offsets, &dummy_ctx)
+                                         && let Some(obj) = object_stream.get::<Dict<'_>>(*idx)
+                                     {
+                                         check(&obj)
+@@ -248,9 +274,10 @@
+             XRefInput::TrailerDictData(trailer_dict.as_ref().map(|d| d.data()).unwrap()),
+             true,
+             password,
++            limits.clone(),
+         ) {
+             let ctx = ReaderContext::new(&xref, false);
+-            let (patched_map, _) = fallback_xref_map_inner(data, ctx, false, password);
++            let (patched_map, _) = fallback_xref_map_inner(data, ctx, false, password, limits);
+             xref_map = patched_map;
+         }
+     }
+@@ -280,6 +307,7 @@
+         input: XRefInput<'_>,
+         repaired: bool,
+         password: &[u8],
++        limits: Limits,
+     ) -> Result<Self, XRefError> {
+         // This is a bit hacky, but the problem is we can't read the resolved trailer dictionary
+         // before we actually created the xref struct. So we first create it using dummy data
+@@ -294,6 +322,7 @@
+             metadata: Arc::new(Metadata::default()),
+             trailer_data,
+             password: password.to_vec(),
++            limits,
+         })));
+ 
+         // We read the trailer twice, once to determine the encryption used and then a second
+@@ -381,6 +410,14 @@
+         Ok(xref)
+     }
+ 
++    /// What reading the file may take (Folio).
++    pub(crate) fn limits(&self) -> Limits {
++        match &self.0 {
++            Inner::Dummy => Limits::NONE,
++            Inner::Some(r) => r.limits.clone(),
++        }
++    }
++
+     fn is_repaired(&self) -> bool {
+         match &self.0 {
+             Inner::Dummy => false,
+@@ -485,7 +522,7 @@
+         let mut locked = r.map.try_put().unwrap();
+         assert!(!locked.repaired);
+ 
+-        let (xref_map, _) = fallback_xref_map(r.data.get(), &r.password);
++        let (xref_map, _) = fallback_xref_map(r.data.get(), &r.password, &r.limits);
+         locked.xref_map = xref_map;
+         locked.repaired = true;
+     }
+@@ -599,9 +636,11 @@
+                     return None;
+                 }
+ 
+-                let stream = self.get_with::<Stream<'_>>(obj_stream_id, &ctx)?;
+-                let data = repr.data.get_with(obj_stream_id, &ctx)?;
+-                let object_stream = ObjectStream::new(stream, data, &ctx)?;
++                // The stream itself is read first: that repairs a broken
++                // table before `data` keeps what it finds.
++                self.get_with::<Stream<'_>>(obj_stream_id, &ctx)?;
++                let (data, offsets) = repr.data.get_with(obj_stream_id, &ctx)?;
++                let object_stream = ObjectStream::new(data, offsets, &ctx);
+                 object_stream.get(index)
+             }
+         }
+@@ -680,6 +719,7 @@
+     decryptor: Arc<Decryptor>,
+     has_ocgs: bool,
+     password: Vec<u8>,
++    limits: Limits,
+     trailer_data: TrailerData,
+ }
+ 
+@@ -729,9 +769,14 @@
+     }
+ }
+ 
+-fn populate_xref_impl<'a>(data: &'a [u8], pos: usize, xref_map: &mut XrefMap) -> Option<&'a [u8]> {
++fn populate_xref_impl<'a>(
++    data: &'a [u8],
++    pos: usize,
++    xref_map: &mut XrefMap,
++    limits: &Limits,
++) -> Option<&'a [u8]> {
+     let mut visited = BTreeSet::new();
+-    populate_xref_impl_inner(data, pos, xref_map, &mut visited)
++    populate_xref_impl_inner(data, pos, xref_map, &mut visited, limits)
+ }
+ 
+ /// Maximum number of allowed xref `Prev` pointers before we abort.
+@@ -742,6 +787,7 @@
+     pos: usize,
+     xref_map: &mut XrefMap,
+     visited: &mut BTreeSet<usize>,
++    limits: &Limits,
+ ) -> Option<&'a [u8]> {
+     if !visited.insert(pos) {
+         warn!("circular xref PREV chain detected at offset {}", pos);
+@@ -769,9 +815,9 @@
+         .read_without_context::<ObjectIdentifier>()
+         .is_some()
+     {
+-        populate_from_xref_stream(data, &mut r2, xref_map, visited)
++        populate_from_xref_stream(data, &mut r2, xref_map, visited, limits)
+     } else {
+-        populate_from_xref_table(data, &mut r2, xref_map, visited)
++        populate_from_xref_table(data, &mut r2, xref_map, visited, limits)
+     }
+ }
+ 
+@@ -798,6 +844,7 @@
+     reader: &mut Reader<'a>,
+     insert_map: &mut XrefMap,
+     visited: &mut BTreeSet<usize>,
++    limits: &Limits,
+ ) -> Option<&'a [u8]> {
+     let trailer = {
+         let mut reader = reader.clone();
+@@ -812,13 +859,13 @@
+ 
+     if let Some(prev) = trailer.get::<i32>(PREV) {
+         // First insert the entries from any previous xref tables.
+-        populate_xref_impl_inner(data, prev as usize, insert_map, visited)?;
++        populate_xref_impl_inner(data, prev as usize, insert_map, visited, limits)?;
+     }
+ 
+     // In hybrid files, entries in `XRefStm` should have higher priority, therefore we insert them
+     // after looking at `PREV`.
+     if let Some(xref_stm) = trailer.get::<i32>(XREF_STM) {
+-        populate_xref_impl_inner(data, xref_stm as usize, insert_map, visited)?;
++        populate_xref_impl_inner(data, xref_stm as usize, insert_map, visited, limits)?;
+     }
+ 
+     while let Some(header) = reader.read_without_context::<SubsectionHeader>() {
+@@ -851,6 +898,7 @@
+     reader: &mut Reader<'a>,
+     insert_map: &mut XrefMap,
+     visited: &mut BTreeSet<usize>,
++    limits: &Limits,
+ ) -> Option<&'a [u8]> {
+     let stream = reader
+         .read_with_context::<IndirectObject<Stream<'_>>>(&ReaderContext::dummy())?
+@@ -858,7 +906,7 @@
+ 
+     if let Some(prev) = stream.dict().get::<i32>(PREV) {
+         // First insert the entries from any previous xref tables.
+-        let _ = populate_xref_impl_inner(data, prev as usize, insert_map, visited)?;
++        let _ = populate_xref_impl_inner(data, prev as usize, insert_map, visited, limits)?;
+     }
+ 
+     let size = stream.dict().get::<u32>(SIZE)?;
+@@ -876,7 +924,13 @@
+         warn!("first field in xref stream was longer than 1");
+     }
+ 
+-    let xref_data = stream.decoded().ok()?;
++    let xref_data = stream.decoded_with(limits).ok()?;
++    // Folio: the entries it can hold are charged for, as the table takes
++    // more memory than they do; entries of no bytes would have no end.
++    let entry_len = u64::from(f1_len) + u64::from(f2_len) + u64::from(f3_len);
++    if entry_len == 0 || !limits.charge(xref_data.len() as u64 / entry_len * 32) {
++        return None;
++    }
+     let mut xref_reader = Reader::new(xref_data.as_ref());
+ 
+     if let Some(arr) = stream.dict().get::<Array<'_>>(INDEX) {
+@@ -949,7 +1003,12 @@
+             xref_reader.read_bytes(1)?[0]
+         };
+ 
+-        let obj_number = start + i;
++        let obj_number = start.checked_add(i)?;
++
++        // Folio: no more objects than a file may have.
++        if insert_map.len() >= MAX_OBJECTS {
++            return None;
++        }
+ 
+         match f_type {
+             // We don't care about free objects.
+@@ -1046,31 +1105,15 @@
+ struct ObjectStream<'a> {
+     data: &'a [u8],
+     ctx: ReaderContext<'a>,
+-    offsets: Vec<(u32, usize)>,
++    offsets: &'a [(u32, usize)],
+ }
+ 
+ impl<'a> ObjectStream<'a> {
+-    fn new(inner: Stream<'_>, data: &'a [u8], ctx: &ReaderContext<'a>) -> Option<Self> {
+-        let num_objects = inner.dict().get::<usize>(N)?;
+-        let first_offset = inner.dict().get::<usize>(FIRST)?;
+-
+-        let mut r = Reader::new(data);
+-
+-        let mut offsets = vec![];
+-
+-        for _ in 0..num_objects {
+-            r.skip_white_spaces_and_comments();
+-            // Skip object number
+-            let obj_num = r.read_without_context::<u32>()?;
+-            r.skip_white_spaces_and_comments();
+-            let relative_offset = r.read_without_context::<usize>()?;
+-            offsets.push((obj_num, first_offset + relative_offset));
+-        }
+-
++    fn new(data: &'a [u8], offsets: &'a [(u32, usize)], ctx: &ReaderContext<'a>) -> Self {
+         let mut ctx = ctx.clone();
+         ctx.set_in_object_stream(true);
+ 
+-        Some(Self { data, ctx, offsets })
++        Self { data, ctx, offsets }
+     }
+ 
+     fn get<T>(&self, index: u32) -> Option<T>
+@@ -1136,7 +1179,7 @@
+ 
+         let mut xref_map = FxHashMap::default();
+         let xref_pos = find_last_xref_pos(pdf.as_ref()).unwrap();
+-        let _result = populate_xref_impl(pdf.as_ref(), xref_pos, &mut xref_map);
++        let _result = populate_xref_impl(pdf.as_ref(), xref_pos, &mut xref_map, &Limits::NONE);
+     }
+ 
+     #[test]

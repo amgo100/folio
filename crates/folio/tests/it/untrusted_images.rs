@@ -536,7 +536,7 @@ fn streams_count_together() {
     cannot_be_read(&message, "PDF");
     assert!(message.contains("more work"), "{message}");
     // A page's content streams are joined.
-    let page = format!("/Contents [{}] /Parts", "5 0 R ".repeat(100));
+    let page = format!("/Contents [{}]", "5 0 R ".repeat(100));
     bursts(
         pdf(&page, b"", &forms).replace_first(b"/Contents 4 0 R", b""),
         "parts.pdf",

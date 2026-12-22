@@ -193,6 +193,11 @@ impl<'a> Stream<'a> {
         image_params: &ImageDecodeParams,
         limits: &Limits,
     ) -> Result<FilterResult<'a>, DecodeFailure> {
+        // A file past a limit is refused, so nothing more is decompressed.
+        if limits.reached().is_some() {
+            return Err(DecodeFailure::StreamTooLarge);
+        }
+
         // A byte a row more, for the predictors of an image as large as an
         // image may be.
         let filter_bytes = limits

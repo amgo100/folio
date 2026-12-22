@@ -18,6 +18,11 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Deref;
 
+/// Folio: what a page or a node of the page tree is charged, in bytes: more
+/// than its memory, for the time that reading it takes. One deep in the tree
+/// keeps the resources of all the nodes above it, and is charged for them.
+const PAGE_BYTES: u64 = 8 << 10;
+
 /// Attributes that can be inherited.
 #[derive(Debug, Clone)]
 struct PagesContext {
@@ -79,7 +84,7 @@ impl<'a> Pages<'a> {
                 )
             {
                 // Folio: each page is charged for.
-                if !dict.charge(512) {
+                if !dict.charge(PAGE_BYTES) {
                     break;
                 }
                 pages.push(page);
@@ -140,7 +145,7 @@ fn resolve_pages<'a>(
     let kids = pages_dict.get::<Array<'a>>(KIDS)?;
 
     for dict in kids.iter::<Dict<'_>>() {
-        if !pages_dict.charge(512) {
+        if !pages_dict.charge(PAGE_BYTES * u64::from(depth / 8 + 1)) {
             break;
         }
 

@@ -81,6 +81,9 @@ impl Limits {
             return true;
         };
         let mut meter = meter.get();
+        if meter.reached.is_some() {
+            return false;
+        }
         meter.read = meter.read.saturating_add(bytes);
         if meter.read > MAX_READ_BYTES {
             meter.reached.get_or_insert(Limit::Read);

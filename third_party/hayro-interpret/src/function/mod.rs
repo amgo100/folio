@@ -58,7 +58,7 @@ impl Function {
             return None;
         }
 
-        if !dict.charge(256) {
+        if !dict.charge(2048) {
             return None;
         }
 

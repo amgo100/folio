@@ -48,6 +48,32 @@ Folio also reads PDF figures from untrusted files (Folio's SPEC §14.3,
 - `src/object/dict.rs`: `Dict::entries` leaves out an entry that cannot be
   read instead of panicking, as the array iterator does.
 
+What a file may take decompressed is limited where the caller asks for it
+(#376), with `Pdf::new_limited`; `Pdf::new` reads as before, for files that
+are trusted:
+
+- `src/limits.rs` (new), `src/lib.rs`: `MAX_STREAM_BYTES` (256 MiB), the
+  most the streams other than images take decompressed, together and each
+  counted once, and the most any filter writes; `MAX_READ_BYTES` (2 GiB),
+  the most that reading decompresses and builds, counted every time; and
+  `Limits`, the meter that the file's cross-reference table carries. Once
+  a limit is reached, nothing more is decompressed.
+- `src/pdf.rs`: `Pdf::new_limited`, and `Pdf::limit_reached`, which says
+  which `Limit` a file reached, so that Folio can refuse the figure.
+- `src/xref.rs`: the limits passed to the reading and repair of the
+  cross-reference table; its streams' entries are charged for, and are at
+  most `MAX_OBJECTS`; entries of no bytes are refused.
+- `src/object/stream.rs`, `src/filter/mod.rs`, `src/filter/lzw_flate.rs`,
+  `src/filter/run_length.rs`: Flate, LZW and run-length decoding stop past
+  the limit, with a new `DecodeFailure::StreamTooLarge`; the arithmetic of
+  the predictors no longer overflows.
+- `src/data.rs`: an object stream is kept with its offsets, read once.
+- `src/object/dict.rs`: `Dict::charge`, with which `hayro-interpret`
+  counts what it builds.
+- `src/page.rs`: page trees nest at most `MAX_NESTING` deep, each node and
+  page is charged for, and a page's content streams, joined, are no longer
+  than one may be.
+
 The whole change is `third_party/patches/hayro-syntax.patch` in Folio's repository;
 `scripts/patch-third-party.sh` rebuilds this directory from the release and
 the patch, and `third_party/README.md` says how to move to a new release.
