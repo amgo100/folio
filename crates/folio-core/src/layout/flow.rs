@@ -556,8 +556,9 @@ impl Level {
         let line = &layout.lines[line];
         let baseline = y + line.ascent;
         let range = line.range.start..line.content_end;
-        let segments = &info.shaped.paragraph.segments;
-        let heights = text_heights(segments, &info.metrics, &range);
+        let paragraph = &info.shaped.paragraph;
+        let segments = &paragraph.segments;
+        let heights = text_heights(&paragraph.text, segments, &info.metrics, &range);
         // A picture's line: its baseline is the picture's foot.
         if heights.is_none() && info.has_picture(&range) {
             return Self::boxed(y, line.ascent, None);

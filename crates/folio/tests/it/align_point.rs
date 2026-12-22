@@ -256,6 +256,32 @@ fn beside_a_picture_or_a_table_a_note_takes_its_edges() {
 }
 
 #[test]
+fn space_beside_an_image_does_not_make_its_line_one_of_text() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"40\">\
+               <rect width=\"60\" height=\"40\"/></svg>";
+    let image = "#image(\"a.svg\", alt: \"A box.\")";
+    for space in ["", "#h(18pt)", "~"] {
+        let text = format!(
+            "{BEFORE}First. \\ {space}{image}{space}#marginfigure[Words.][Caption] \\ Last.\n"
+        );
+        let at = |value: &str| {
+            let mut world = world(
+                &format!("marginfigure {{ align-point: {value}; }}\n"),
+                &text,
+            );
+            world.set_file("a.svg", svg.as_bytes()).unwrap();
+            note(&pages(&world))
+        };
+        let (top, _) = at("top");
+        let (_, foot) = at("bottom");
+        // SVG lengths are CSS pixels.
+        close(foot - top, 30.0);
+        let (from, to) = at("center");
+        close((from + to) / 2.0, (top + foot) / 2.0);
+    }
+}
+
+#[test]
 fn a_note_beside_a_row_before_a_wide_block_stays_there() {
     let style = "wide { extend: outer; space-before: 6pt; }\n";
     let text = format!(
