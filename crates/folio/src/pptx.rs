@@ -4680,6 +4680,18 @@ impl<'a> Cx<'a> {
             let TextFlow::Block(b) = child else {
                 continue;
             };
+            // Not what the step or variant leaves out, nor what is written
+            // as a picture, which shows its own box.
+            let away = (b.part.is_none() && !matches!(self.shown(b.location), Shown::Visible(_)))
+                || (b.part.is_none() && self.skip.contains(&b.location))
+                || self
+                    .collected
+                    .spaces
+                    .iter()
+                    .any(|s| s.location == b.location && s.part == b.part);
+            if away {
+                continue;
+            }
             let look = Look::of(self.props, b, under);
             path.push(b.location);
             if look.fill.is_some() || look.borders.iter().any(Option::is_some) {
@@ -6289,18 +6301,20 @@ fn place(
                     if !head.paragraphs.is_empty() {
                         panels.push(bare(&head_look).panel(header_frame, None, head, &mut lines));
                     }
-                    // Each cell's text in the innermost box it draws, inside
-                    // that box's padding, else in the cell.
+                    // Each cell's text in the one box it draws, inside that
+                    // box's padding, else in the cell; where layout has no
+                    // box for the cell, in the header's.
                     for (path, text) in cells {
-                        let innermost = boxed
-                            .iter()
-                            .filter(|(p, ..)| p.starts_with(&path))
-                            .max_by_key(|(p, ..)| p.len());
-                        let (at, look) = match innermost {
+                        let mut within = boxed.iter().filter(|(p, ..)| p.starts_with(&path));
+                        let one = match (within.next(), within.next()) {
+                            (Some(only), None) => Some(only),
+                            _ => None,
+                        };
+                        let (at, look) = match one {
                             Some((_, at, look)) => (*at, bare(look)),
                             None => match found(&path) {
                                 Some(at) => (at, Look::default()),
-                                None => continue,
+                                None => (header_frame, bare(&head_look)),
                             },
                         };
                         panels.push(look.panel(at, None, text, &mut lines));

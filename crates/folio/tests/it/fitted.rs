@@ -391,6 +391,21 @@ fn office_files_draw_a_template_rows_box() {
         word.contains(r#"w:fill="1F5FA8""#) || styles.contains(r#"w:fill="1F5FA8""#),
         "{word}\n{styles}"
     );
+    // A rounded card too, whose box Word draws behind it or as a text box.
+    let rounded = format!("{style}card {{ border: 1pt solid #1f5fa8; border-radius: 2mm; }}\n");
+    let docx = folio::compile(
+        &world(&rounded, "#card[Momentum is conserved.]\n"),
+        Target::Docx,
+        None,
+    )
+    .unwrap();
+    let bytes = docx.output.expect("a DOCX file");
+    let body = zip_part(&bytes, "word/document.xml");
+    let styles = zip_part(&bytes, "word/styles.xml");
+    assert!(
+        body.contains(r#"w:fill="1F5FA8""#) || styles.contains(r#"w:fill="1F5FA8""#),
+        "{body}\n{styles}"
+    );
     let pptx = folio::compile(
         &world(style, "#card[Momentum is conserved.]\n"),
         Target::Pptx,
