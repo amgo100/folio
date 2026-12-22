@@ -236,10 +236,10 @@ fn beside_a_picture_or_a_table_a_note_takes_its_edges() {
     close((from + to) / 2.0, (top + foot) / 2.0);
     // A row of a table, broken into the parts of its six lines or whole.
     for breaks in ["true", "false"] {
-        let lines = "One \\ two \\ three \\ four \\ five \\ six";
+        let lines = "One\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix";
         let table = format!(
             "{BEFORE}#marginfigure[Words.][Caption]\n\n\
-             #grid(columns: 1)[#cell[{lines}]]\n\nAfter.\n"
+             #grid(column-tracks: (1fr,))[#cell[{lines}]]\n\nAfter.\n"
         );
         let at = |value: &str| {
             at(
@@ -260,7 +260,7 @@ fn a_note_beside_a_row_before_a_wide_block_stays_there() {
     let style = "wide { extend: outer; space-before: 6pt; }\n";
     let text = format!(
         "#element wide() {{ kind: block\n body: blocks }}\n\n{BEFORE}\
-         #marginfigure[Words.][C]\n\n#grid(columns: 1)[#cell[One \\ two \\ three \\ four]]\n\n\
+         #marginfigure[Words.][C]\n\n#grid(column-tracks: (1fr,))[#cell[One\n\ntwo\n\nthree\n\nfour]]\n\n\
          #wide[Inside.]\n\nAfter.\n"
     );
     let pages = pages(&world(style, &text));

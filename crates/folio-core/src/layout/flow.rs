@@ -558,10 +558,7 @@ impl Level {
                 text: true,
             },
             // A picture's line: its baseline is the picture's foot.
-            None => Self {
-                baseline,
-                ..Self::boxed(y, line.ascent + line.descent, None)
-            },
+            None => Self::boxed(y, line.ascent, None),
         }
     }
 
