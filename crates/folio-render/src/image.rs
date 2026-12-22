@@ -687,6 +687,10 @@ mod tests {
                 true,
             ),
             ("<feOffset dx=\"200\"/>", false),
+            (
+                "<feFlood x=\"-49950\" y=\"-49950\" width=\"20\" height=\"20\"/>",
+                false,
+            ),
         ] {
             let svg = format!(
                 r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" filterUnits="userSpaceOnUse" x="-49950" y="-49950" width="100000" height="100000">{primitive}</filter><path d="M0 0h50v50H0z" fill="#f00" filter="url(#f)"/></svg>"##

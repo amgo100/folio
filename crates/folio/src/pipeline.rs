@@ -417,10 +417,24 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     let key = SvgFontsKey::new(db, build.project(db), families);
     // Text that is not drawn: a warning at each image that has some.
     for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
-        let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
+        let Some(image) = object.image.as_ref() else {
             continue;
         };
+        if image.loaded.image.format() != folio_component::ImageFormat::Svg {
+            continue;
+        }
         let at = DiagSpan::from(span(source_ref(object.span)));
+        // Also in a drawing without text of its own, as a drawing inside it
+        // may have some.
+        let drawing = SvgImageText::new(db, image.loaded.image.clone(), key);
+        if let Some(why) = svg_refused(db, drawing) {
+            let message = eco_format!("this SVG file cannot be read: {why}");
+            diag::report(db, Diagnostic::error(at, message));
+            continue;
+        }
+        if !image.loaded.text {
+            continue;
+        }
         if svg_fonts(db, key).is_empty() {
             diag::report(
                 db,
@@ -429,12 +443,6 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
                      glyphs are left out, and so are fonts that cannot be read",
                 ),
             );
-            continue;
-        }
-        let drawing = SvgImageText::new(db, image.loaded.image.clone(), key);
-        if let Some(why) = svg_refused(db, drawing) {
-            let message = eco_format!("this SVG file cannot be read: {why}");
-            diag::report(db, Diagnostic::error(at, message));
             continue;
         }
         let missing = svg_missing(db, drawing);

@@ -958,6 +958,29 @@ fn filters_of_much_work_on_text() {
         r##"<text y="50" font-size="50" font-family="Source Sans 3" filter="url(#f)">x</text>"##,
     );
     overworks(drawing.clone());
+    // In a drawing that has no text but in the drawing it holds, beside one
+    // that has.
+    let nested = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><image width="100" height="100" href="data:image/svg+xml;base64,{}"/></svg>"#,
+        base64(&drawing)
+    );
+    let mut both = world(nested.into_bytes(), "nested.svg");
+    let text = r#"<text y="50" font-family="Source Sans 3">x</text>"#;
+    both.set_file("text.svg", svg("", text)).unwrap();
+    both.set_source(
+        "main.fol",
+        "#image(\"nested.svg\", alt: \"x\")\n\n#image(\"text.svg\", alt: \"x\")\n",
+    )
+    .unwrap();
+    let checked = folio::check(&both, Target::Pdf, None).unwrap();
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("more work to draw")),
+        "{:#?}",
+        checked.diagnostics
+    );
     for target in [Target::Live, Target::Docx, Target::Pptx] {
         let world = world(drawing.clone(), "filters.svg");
         let checked = folio::check(&world, target, None).unwrap();

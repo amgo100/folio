@@ -483,6 +483,10 @@ fn apply_inner(
                 let mut pixmap = result.take()?;
                 let w = pixmap.width() as f32;
                 let h = pixmap.height() as f32;
+                // Folio: a subregion that ends before the image leaves
+                // nothing of it (#377).
+                let right = subregion2.right().max(0) as f32;
+                let bottom = subregion2.bottom().max(0) as f32;
 
                 if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, 0.0, w, subregion2.y() as f32) {
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
@@ -492,14 +496,11 @@ fn apply_inner(
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
                 }
 
-                if let Some(rect) = tiny_skia::Rect::from_xywh(subregion2.right() as f32, 0.0, w, h)
-                {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(right, 0.0, w, h) {
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
                 }
 
-                if let Some(rect) =
-                    tiny_skia::Rect::from_xywh(0.0, subregion2.bottom() as f32, w, h)
-                {
+                if let Some(rect) = tiny_skia::Rect::from_xywh(0.0, bottom, w, h) {
                     pixmap.fill_rect(rect, &paint, tiny_skia::Transform::identity(), None);
                 }
 
