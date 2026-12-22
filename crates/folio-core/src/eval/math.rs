@@ -250,9 +250,16 @@ impl Vm<'_> {
 
     /// A row of nodes, which may nest at most [`MAX_NESTING`] deep and hold
     /// at most [`MAX_FORMULA_NODES`] nodes.
+    ///
+    /// The row's text counts against the memory limit too, that of the rows
+    /// inside it as often as it occurs: nodes share their text, but the
+    /// stages after evaluation set it for each (D-374-1). The text of its
+    /// own nodes is counted before the row is made, which hashes it.
     fn row_of(&mut self, nodes: Vec<math::Node>, span: Span) -> EvalResult<Row> {
-        self.alloc(nodes.len() as u64 * NODE, span)?;
+        let own: u64 = nodes.iter().map(|node| node.own_text().len() as u64).sum();
+        self.alloc((nodes.len() as u64 * NODE).saturating_add(own), span)?;
         let row = Row::new(nodes);
+        self.alloc(row.text_len().saturating_sub(own), span)?;
         if row.depth() > MAX_NESTING {
             return Err(nesting_exceeded(span, "math is").into());
         }

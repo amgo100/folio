@@ -109,6 +109,17 @@ const SCRIPTS: &[&str] = &[
     // A formula whose nodes share one long text.
     "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
      #while i < 16 { f = $(#f) (#f)$; i += 1 }\n#repr(f).len()\n",
+    // The same formula placed flat, so that each row hashes the text of
+    // all its nodes, and never written: only setting it would take the
+    // text (#374).
+    "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
+     #while i < 16 { f = $#f #f$; i += 1 }\n$#f$\n",
+    "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
+     #while i < 15 { f = $sqrt(#f) / #f$; i += 1 }\n$#f$\n",
+    // Formulas that each place one long string.
+    "#let s = \"x\" * 1000000\n#let i = 0\n#while i < 100000 { let f = $#s$; i += 1 }\n",
+    "#let s = \"x\" * 1000000\n#let i = 0\n\
+     #while i < 100000 { let f = $op(#s)$; i += 1 }\n",
     // A formula whose quantities write long digits.
     "#let d = \"1\" * 1000\n#let f = $#num(d, pm: d)$\n#let i = 0\n\
      #while i < 16 { f = $(#f) (#f)$; i += 1 }\n#repr(f).len()\n",
