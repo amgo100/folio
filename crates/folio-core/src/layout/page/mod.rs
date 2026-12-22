@@ -408,6 +408,18 @@ pub struct Page {
     /// into the build's text: the typing fast path leaves them to the full
     /// path.
     pub rebroken: EcoVec<usize>,
+    /// The boxes its master's backdrop reserves by name (`region:`, SPEC
+    /// §7.1). Not part of the page's content hash.
+    pub regions: EcoVec<super::ReservedRegion>,
+    /// Its furniture, part by part, as it is drawn in [`Page::fragment`]
+    /// (#1638): what PowerPoint writes as text boxes of each slide. Not
+    /// part of the page's content hash, which its fragment gives.
+    pub furniture: EcoVec<super::FurniturePart>,
+    /// The backdrop its master draws (SPEC §7.1), as the style stage computed
+    /// it for the page's master: what PowerPoint writes on a slide whose
+    /// backdrop is not its PowerPoint master's (#1638). Not part of the
+    /// page's content hash, which its fragment gives.
+    pub backdrop: Option<Arc<crate::style::PageBackdrop>>,
 }
 
 /// A line of a build's text.
@@ -788,8 +800,16 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         );
         furniture_text(db, key).as_ref()
     };
+    let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
+        crate::text::text_page_backdrop(
+            db,
+            crate::text::PageBackdropKey::new(db, build, backdrop.clone()),
+        )
+        .as_ref()
+    };
     let host = component_host(db, project);
     let doc = doc_fields(db, build);
+    let deck = deck_sections(db, build);
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
@@ -806,12 +826,14 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         master,
         styled,
         furnish: Some(&furnish),
+        backdrop: Some(&backdrop),
         containers: &containers,
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", project.manifest(db).project.lang.v),
         slides: slides.as_ref(),
         doc: &doc,
+        deck: deck.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -1194,6 +1216,47 @@ pub fn slide_step_pages(
     )
 }
 
+/// The primitives of a page master's backdrop, each placed alone on the pages
+/// of `master` (SPEC §7.1): what Word's headers and PowerPoint's masters
+/// repeat (§11.2, §11.3). Empty where the backdrop draws nothing.
+pub fn page_backdrop_pieces(
+    db: &dyn Db,
+    build: Build<'_>,
+    backdrop: &Arc<crate::style::PageBackdrop>,
+    master: &PageMaster,
+) -> Vec<super::PageBackdropPiece> {
+    let Some(styled) = step_styled(db, build) else {
+        return Vec::new();
+    };
+    let key = crate::text::PageBackdropKey::new(db, build, backdrop.clone());
+    let Some(text) = crate::text::text_page_backdrop(db, key) else {
+        return Vec::new();
+    };
+    let project = build.project(db);
+    let host = component_host(db, project);
+    let props = &styled.properties;
+    let cache = db.page_cache();
+    // Its labels are set already: it asks for no other furniture.
+    let furnish = |_: &ComputedStyle, _: Option<&Name>, _: &str| None;
+    Furnisher {
+        furnish: &furnish,
+        props,
+        fonts: fonts(db, project),
+        caches: Caches {
+            cache: db.layout_cache(),
+            shared: &cache.shared,
+            now: cache.now(),
+            containers: &Containers::new(host.as_ref(), props),
+        },
+        host: host.as_ref(),
+        call: None,
+        // A backdrop prints no fields nor a deck's sections.
+        doc: &[],
+        deck: None,
+    }
+    .page_backdrop_pieces(text, master)
+}
+
 /// The pictures of the slides of a handout (SPEC §10.4), by the location
 /// of each `#slide` element: the first page of the slide in the deck of
 /// the handout ([`Build::deck_of_handout`]) at the step a handout shows
@@ -1217,7 +1280,7 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
     let ranges = slide_ranges(pages, slides);
     let mut pause_index = None;
     let mut out = HashMap::new();
-    for (slide, range) in slides.slides.iter().zip(&ranges) {
+    for (index, (slide, range)) in slides.slides.iter().zip(&ranges).enumerate() {
         let fragment = match pages.pages.get(range.start).filter(|_| !range.is_empty()) {
             Some(page) => {
                 let at = slide.steps;
@@ -1236,7 +1299,17 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
                     hide(&page.fragment, &hidden, &after_pause)
                 }
             }
-            None => Fragment::new(slides.size),
+            // A blank page of the slide's master, as the deck places it.
+            None => self::pages(db, deck)
+                .as_ref()
+                .and_then(|plain| {
+                    let range = slide_ranges(plain, slides).get(index)?.clone();
+                    plain.pages.get(range.start)
+                })
+                .map_or_else(
+                    || Fragment::new(slides.size),
+                    |page| page.emptied().fragment,
+                ),
         };
         out.insert(slide.start, fragment);
     }
@@ -1559,29 +1632,19 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
             // A slide of which the step lays nothing out is a blank page of
             // its master, as the plain build places it.
             if range.is_empty() {
-                let master = slide_ranges(plain, &slides)
+                let mut page = slide_ranges(plain, &slides)
                     .get(s)
                     .and_then(|range| plain.pages.get(range.start))
-                    .map_or(plain.master, |page| page.master);
-                let mut fragment = Fragment::new(master.size);
-                fill(&mut fragment, &master);
-                fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+                    .map_or_else(|| Page::empty(plain.master), Page::emptied);
                 if copy {
-                    for (_, item) in fragment.items.make_mut() {
+                    for (_, item) in page.fragment.items.make_mut() {
                         if let FragmentItem::Group(group) = item {
                             group.artifact = true;
                         }
                     }
                 }
-                hashes.push(page_hash(content_hash(&fragment), &master));
-                out.push(Page {
-                    fragment,
-                    lines: EcoVec::new(),
-                    contained: EcoVec::new(),
-                    master,
-                    baselines: EcoVec::new(),
-                    rebroken: EcoVec::new(),
-                });
+                hashes.push(page_hash(content_hash(&page.fragment), &page.master));
+                out.push(page);
                 labels.push(label(at, None));
                 places.push(place);
                 continue;
@@ -2571,9 +2634,17 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         );
         furniture_text(db, key).as_ref()
     };
+    let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
+        crate::text::text_page_backdrop(
+            db,
+            crate::text::PageBackdropKey::new(db, build, backdrop.clone()),
+        )
+        .as_ref()
+    };
     let host = component_host(db, build.project(db));
     let project = build.project(db);
     let doc = doc_fields(db, build);
+    let deck = deck_sections(db, build);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
@@ -2586,12 +2657,14 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
+        backdrop: Some(&backdrop),
         containers: &Containers::new(host.as_ref(), props),
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
         slides: slides.as_ref(),
         doc: &doc,
+        deck: deck.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -2634,12 +2707,14 @@ pub fn paginate(
         styled,
         // Test hooks lay out the flow; furniture is drawn by the queries.
         furnish: None,
+        backdrop: None,
         containers: &Containers::default(),
         host: None,
         call_furniture: None,
         lang: EcoString::new(),
         slides: None,
         doc: &[],
+        deck: None,
     };
     build_pages(
         &input,
@@ -2672,6 +2747,25 @@ impl Drop for Sweep<'_> {
     }
 }
 
+/// The backdrop of a page master placed on its pages: the backdrop, the master,
+/// what it draws with its content hash, and the boxes it reserves.
+type PlacedOnce = (
+    Arc<crate::style::PageBackdrop>,
+    PageMaster,
+    Option<(u64, Fragment)>,
+    EcoVec<super::ReservedRegion>,
+);
+
+/// Gives the text of the backdrop of a page master (SPEC §7.1).
+type PageBackdropText<'a> =
+    dyn Fn(&Arc<crate::style::PageBackdrop>) -> Option<&'a crate::text::TextPageBackdrop> + 'a;
+
+/// Draws a block's background and borders into a fragment the size of its
+/// border box, whole.
+pub(super) fn decorate(fragment: &mut Fragment, block: &super::BlockBox) {
+    assemble::decorate(fragment, block, true, true, false);
+}
+
 /// What the page builder reads of the stages before it.
 struct Input<'a> {
     text: &'a Text,
@@ -2683,6 +2777,8 @@ struct Input<'a> {
     styled: &'a Styled,
     /// The text of the furniture of pages, where they print any.
     furnish: Option<&'a Furnish<'a>>,
+    /// The backdrops of the masters, where the pages draw any.
+    backdrop: Option<&'a PageBackdropText<'a>>,
     /// The layout containers of the components in use (SPEC §3.3).
     containers: &'a Containers,
     /// The components in use, whose furniture functions headers and
@@ -2698,6 +2794,9 @@ struct Input<'a> {
     /// The fields of the document's `#doc` call as plain text, which
     /// `field(doc.<name>)` prints (D-1331-1).
     doc: &'a [(EcoString, EcoString)],
+    /// The deck sections of a deck, which `section-number()` and
+    /// `section-count()` print (#1638).
+    deck: Option<&'a super::furniture::DeckSections>,
 }
 
 /// The fields of the document's `#doc` call as the variant shows them, as
@@ -2723,6 +2822,124 @@ fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
             Some((name.clone(), EcoString::from(words.join(" "))))
         })
         .collect()
+}
+
+/// The deck sections of a build of slides as its furniture reads them
+/// (#1638): `None` for a document.
+/// What the furniture of each slide of a deck reads (D-1638-1, D-1638-2),
+/// by the slide's index in its [`crate::pipeline::slides::Slides`]: the
+/// number, from 1, of its outermost deck section and its own fields, as
+/// text where they print; and the titles of the deck's outermost
+/// sections. `None` for a document.
+pub fn slide_furniture(db: &dyn Db, build: Build<'_>) -> Option<SlideFurniture> {
+    let deck = deck_sections(db, build)?;
+    Some(SlideFurniture {
+        slides: deck
+            .slides
+            .iter()
+            .map(|slide| {
+                let fields = slide
+                    .fields
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        Some((name.clone(), super::furniture::slide_text(value)?))
+                    })
+                    .collect();
+                (slide.section, fields)
+            })
+            .collect(),
+        sections: deck.titles.clone(),
+    })
+}
+
+/// A slide's fields as text, by name.
+pub type SlideFields = Vec<(EcoString, EcoString)>;
+
+/// What the furniture of a deck's slides reads ([`slide_furniture`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SlideFurniture {
+    /// Each slide's outermost deck section, from 1, and its fields as
+    /// text, by name.
+    pub slides: Vec<(Option<usize>, SlideFields)>,
+    /// The titles of the deck's outermost sections.
+    pub sections: EcoVec<EcoString>,
+}
+
+fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::DeckSections> {
+    let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    let root = crate::pipeline::selected_root(db, build)?;
+    let wanted: HashSet<Location> = slides.sections.iter().map(|s| s.heading).collect();
+    let headings: HashMap<Location, &crate::eval::Element> =
+        crate::mapping::elements_at(root, &wanted)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    // Each heading's text on one line, as `field(doc.title)` reads.
+    let titles: Vec<EcoString> = slides
+        .sections
+        .iter()
+        .map(|section| {
+            let text = match headings.get(&section.heading).and_then(|h| h.field("body")) {
+                Some(crate::eval::Value::Content(body)) => crate::model::reading(db, build, body),
+                _ => EcoString::new(),
+            };
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            EcoString::from(words.join(" "))
+        })
+        .collect();
+    // Each slide's named fields (D-1638-1), content as its text.
+    let starts: HashSet<Location> = slides.slides.iter().map(|s| s.start).collect();
+    let elements: HashMap<Location, &crate::eval::Element> =
+        crate::mapping::elements_at(root, &starts)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    let fields = |start: Location| -> EcoVec<(EcoString, Value)> {
+        let Some(element) = elements.get(&start) else {
+            return EcoVec::new();
+        };
+        let schema = crate::model::schema(db, build.project(db), &element.name);
+        element
+            .fields
+            .iter()
+            .filter(|(name, _)| crate::pipeline::slides::is_own_field(schema, name))
+            .filter_map(|(name, value)| Some((name.clone(), slide_value(db, build, value)?)))
+            .collect()
+    };
+    Some(super::furniture::DeckSections::new(
+        slides, &titles, &fields,
+    ))
+}
+
+/// A slide's field as furniture and packages read it (D-1638-1): content
+/// as its text on one line.
+fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Option<Value> {
+    use crate::eval::Value as V;
+    Some(match value {
+        V::Content(content) => {
+            let text = crate::model::reading(db, build, content);
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            Value::Str(EcoString::from(words.join(" ")))
+        }
+        V::Str(text) => Value::Str(text.clone()),
+        V::Int(n) => Value::Int(*n),
+        V::Float(n) => Value::Number(*n),
+        V::Bool(b) => Value::Bool(*b),
+        V::Array(items) => Value::Array(
+            items
+                .iter()
+                .filter_map(|item| slide_value(db, build, item))
+                .collect(),
+        ),
+        _ => return None,
+    })
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -2756,6 +2973,7 @@ fn build_pages(
         host,
         call_furniture,
         doc,
+        deck,
         ..
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
@@ -2796,7 +3014,43 @@ fn build_pages(
         host,
         call: call_furniture,
         doc,
+        deck,
     });
+    // The backdrops of the masters placed, each once for its pages (SPEC
+    // §7.1): what it draws with its hash, and the boxes it reserves.
+    let mut backdrops: Vec<PlacedOnce> = Vec::new();
+    // Draws the backdrop of a page's master on it, behind its body; the hash
+    // of what the page then shows, and the boxes the backdrop reserves.
+    let mut backed = |page: &mut Fragment, hash: u64, master: &PageMaster, style: &MasterStyle| {
+        let (Some(backdrop), Some(furnisher), Some(text_of)) =
+            (&style.backdrop, furnisher.as_ref(), input.backdrop)
+        else {
+            return (hash, EcoVec::new());
+        };
+        let at = backdrops
+            .iter()
+            .position(|(f, m, ..)| Arc::ptr_eq(f, backdrop) && m == master)
+            .unwrap_or_else(|| {
+                let placed =
+                    text_of(backdrop).map(|text| furnisher.place_page_backdrop(text, master));
+                let group = placed
+                    .as_ref()
+                    .and_then(|placed| placed.fragment(master.size, fonts));
+                let drawn = group.map(|group| (content_hash(&group), group));
+                let regions = placed.map(|placed| placed.regions).unwrap_or_default();
+                backdrops.push((backdrop.clone(), *master, drawn, regions));
+                backdrops.len() - 1
+            });
+        let (_, _, drawn, regions) = &backdrops[at];
+        let Some((drawn_hash, group)) = drawn else {
+            return (hash, regions.clone());
+        };
+        assemble::insert_backdrop(page, master, group.clone());
+        let mut mixed = Fx::default();
+        mixed.write_u64(hash);
+        mixed.write_u64(*drawn_hash);
+        (mixed.finish(), regions.clone())
+    };
     // Furniture that prints how many pages the build has is set once they
     // are all laid out (D-1330-1): each page's waits, by its index, with
     // what it is set from.
@@ -2814,19 +3068,19 @@ fn build_pages(
                      at: usize| {
         if counts {
             unfurnished.push((at, view.clone(), *master, style.clone(), blank));
-            return (fragment, hash);
+            return (fragment, hash, EcoVec::new());
         }
-        let Some(group) = furnisher
+        let Some((group, parts)) = furnisher
             .as_ref()
             .and_then(|f| f.furniture(view, None, master, style, blank))
         else {
-            return (fragment, hash);
+            return (fragment, hash, EcoVec::new());
         };
         let mut mixed = Fx::default();
         mixed.write_u64(hash);
         mixed.write_u64(content_hash(&group));
         fragment.push_fragment(Point::default(), group);
-        (fragment, mixed.finish())
+        (fragment, mixed.finish(), parts)
     };
     let sizes = Sizes {
         inline: regions.object,
@@ -3101,8 +3355,10 @@ fn build_pages(
             let body = Fragment::new(page_master.body.size);
             let style = master_style(&blank);
             let hash = page_hash(content_hash(&body), &page_master);
-            let (fragment, hash) = furnished(
-                dress(&body, root, &page_master),
+            let mut page = dress(&body, root, &page_master);
+            let (hash, reserved) = backed(&mut page, hash, &page_master, style);
+            let (fragment, hash, furniture) = furnished(
+                page,
                 hash,
                 &view_of(pages.len() + 1, &carried, &[]).with_lang(lang.clone()),
                 &page_master,
@@ -3119,6 +3375,9 @@ fn build_pages(
                 master: page_master,
                 baselines: EcoVec::new(),
                 rebroken: EcoVec::new(),
+                regions: reserved,
+                furniture,
+                backdrop: style.backdrop.clone(),
             });
             // The page after it may have another master, and so another
             // flow.
@@ -3392,9 +3651,15 @@ fn build_pages(
             .with_last(last)
             .with_lang(lang.clone())
             .with_open(open);
-        let (fragment, hash) = furnished(
-            fragment,
+        let (hash, reserved) = backed(
+            &mut fragment,
             page_hash(body_hash, &page_master),
+            &page_master,
+            style,
+        );
+        let (fragment, hash, furniture) = furnished(
+            fragment,
+            hash,
             &view,
             &page_master,
             style,
@@ -3469,7 +3734,10 @@ fn build_pages(
                 .map(|&b| page_master.body.origin.y + b)
                 .collect(),
             rebroken: rebroken_paragraphs,
+            regions: reserved,
             master: page_master,
+            furniture,
+            backdrop: style.backdrop.clone(),
         });
         if !out.slices.is_empty() {
             sliced.push((pages.len() - 1, out.slices.clone()));
@@ -3557,8 +3825,10 @@ fn build_pages(
         let body = Fragment::new(page_master.body.size);
         let style = master_style(&blank);
         let hash = page_hash(content_hash(&body), &page_master);
-        let (fragment, hash) = furnished(
-            dress(&body, root, &page_master),
+        let mut page = dress(&body, root, &page_master);
+        let (hash, reserved) = backed(&mut page, hash, &page_master, style);
+        let (fragment, hash, furniture) = furnished(
+            page,
             hash,
             &view_of(pages.len() + 1, &carried, &[])
                 .with_last(true)
@@ -3577,13 +3847,17 @@ fn build_pages(
             master: page_master,
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
+            regions: reserved,
+            furniture,
+            backdrop: style.backdrop.clone(),
         });
     }
     // The furniture that waited for the count, mixed into its page's hash.
     if let Some(furnisher) = furnisher.as_ref() {
         let count = Some(pages.len());
         for (at, view, master, style, blank) in unfurnished {
-            let Some(group) = furnisher.furniture(&view, count, &master, &style, blank) else {
+            let Some((group, parts)) = furnisher.furniture(&view, count, &master, &style, blank)
+            else {
                 continue;
             };
             let (Some(page), Some(hash)) =
@@ -3596,6 +3870,7 @@ fn build_pages(
             mixed.write_u64(content_hash(&group));
             *hash = mixed.finish();
             page.fragment.push_fragment(Point::default(), group);
+            page.furniture = parts;
         }
     }
     // The backdrops of blocks broken across pages, cut at their breaks.
@@ -4209,7 +4484,7 @@ fn call_furniture(
     component: &folio_component::Registered,
     function: &str,
     page: &PageView,
-) -> Option<EcoString> {
+) -> Option<crate::package::FurnitureRuns> {
     if crate::package::is_package(db, project, component) {
         return crate::package::furniture(
             db,
@@ -4219,7 +4494,9 @@ fn call_furniture(
             page,
         );
     }
-    component.furniture(function, page)
+    component
+        .furniture(function, page)
+        .map(|text| vec![(text, None)])
 }
 
 fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Span) {

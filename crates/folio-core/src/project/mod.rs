@@ -16,6 +16,7 @@ mod de;
 mod lock;
 mod manifest;
 mod package;
+mod package_backdrops;
 mod package_computed;
 mod package_editor;
 mod package_furniture;
@@ -39,6 +40,7 @@ pub use self::package::{
     DEFAULT_ENTRY, PACKAGE_MANIFEST, PackageAggregate, PackageLint, PackageManifest,
     PackageProperty, PackageWords,
 };
+pub use self::package_backdrops::PackageBackdrop;
 pub use self::package_computed::PackageComputed;
 pub use self::package_editor::PackageInsert;
 pub use self::package_furniture::PackageFurniture;

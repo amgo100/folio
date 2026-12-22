@@ -1168,6 +1168,103 @@ fn a_package_s_furniture_prints_in_footers() {
     assert_eq!(furniture_of(&pages.pages[0]), "");
 }
 
+/// A piece a package's function prints takes the style of its classes in
+/// any order, and of each rule its classes meet, though no rule names them
+/// together (#1638).
+#[test]
+fn a_package_s_piece_of_several_classes_takes_their_rules() {
+    let package = format!("{PACKAGE}\n[furniture.page-label]\nfunction = \"page-label\"\n");
+    let lib =
+        format!("{LIB}\n#let page-label(page) = ((text: str(page.number), class: \"num big\"),)\n");
+    let fills = |style: &str| -> usize {
+        let style = format!("{STYLE}page footer {{ content: page-label(); }}\n{style}");
+        let world = world_with(
+            "",
+            &[
+                ("house/folio-package.toml", &package),
+                ("house/lib.fol", &lib),
+                ("styles/main.fsty", &style),
+            ],
+        );
+        assert_eq!(diagnostics(&world), Vec::<String>::new());
+        let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        fn count(fragment: &folio::Fragment) -> usize {
+            fragment
+                .items
+                .iter()
+                .map(|(_, item)| match item {
+                    folio::FragmentItem::Group(group) => count(group),
+                    folio::FragmentItem::Shape { .. } => 1,
+                    _ => 0,
+                })
+                .sum()
+        }
+        count(&pages.pages[0].fragment)
+    };
+    // Named the other way round by the rule.
+    assert_eq!(
+        fills("page footer piece.big.num { background: #eeeeee; }\n"),
+        1
+    );
+    // Each class by a rule of its own: the background and the border meet.
+    let both = fills(
+        "page footer piece.num { background: #eeeeee; }\n\
+         page footer piece.big { border: 0.5pt solid #000000; }\n",
+    );
+    let one = fills("page footer piece.num { background: #eeeeee; }\n");
+    assert!(both > one, "{both} {one}");
+    // A rule of no class styles it too, where none names its classes.
+    assert_eq!(fills("page footer piece { background: #eeeeee; }\n"), 1);
+}
+
+#[test]
+fn a_package_s_furniture_prints_runs_and_pieces() {
+    // An array of strings and pieces (D-1638-1): each piece styled by the
+    // rules on `page footer piece.<class>`, though `content` names none.
+    let package = format!("{PACKAGE}\n[furniture.page-label]\nfunction = \"page-label\"\n");
+    let lib = format!(
+        "{LIB}\n#let page-label(page) = (\"Page\", (text: str(page.number), class: \"num\"), none)\n"
+    );
+    let style = format!(
+        "{STYLE}page footer {{ content: page-label(); }}\n\
+         page footer piece.num {{ background: #eeeeee; }}\n"
+    );
+    let world = world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("styles/main.fsty", &style),
+        ],
+    );
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    // The text before a piece keeps its space as a no-break one.
+    assert_eq!(furniture_of(&pages.pages[0]), "Page\u{a0} 1");
+    // The piece is a box of its own with its background.
+    fn has_fill(fragment: &folio::Fragment) -> bool {
+        fragment.items.iter().any(|(_, item)| match item {
+            folio::FragmentItem::Group(group) => has_fill(group),
+            folio::FragmentItem::Shape { .. } => true,
+            _ => false,
+        })
+    }
+    assert!(has_fill(&pages.pages[0].fragment));
+    // Strings are parted by spaces, as text.
+    let world = with_furniture("(\"a\", \"b\")");
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(furniture_of(&pages.pages[0]), "a b");
+    // Anything else in the array is an error.
+    let world = with_furniture("(\"a\", 1)");
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.contains("furniture function `house.page-label`: a ")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
 #[test]
 fn a_furniture_function_that_fails_is_an_error_in_the_package() {
     let world = with_furniture("page.missing");

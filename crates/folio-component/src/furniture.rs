@@ -29,13 +29,19 @@ pub const PAGE_COUNT_FURNITURE: &str = "page-count";
 /// function may not take either.
 pub const FIELD_FURNITURE: [&str; 2] = ["field", "piece"];
 
+/// The names of the core's `content` functions that print the number of
+/// the deck section a slide is in and how many a deck has (#1638), which
+/// a component's furniture function may not take either.
+pub const SECTION_FURNITURE: [&str; 2] = ["section-number", "section-count"];
+
 /// Whether `name` is the name of one of the core's own `content`
-/// functions ([`RESERVED_FURNITURE`], [`PAGE_COUNT_FURNITURE`] and
-/// [`FIELD_FURNITURE`]).
+/// functions ([`RESERVED_FURNITURE`], [`PAGE_COUNT_FURNITURE`],
+/// [`FIELD_FURNITURE`] and [`SECTION_FURNITURE`]).
 pub fn is_reserved_furniture(name: &str) -> bool {
     RESERVED_FURNITURE.contains(&name)
         || name == PAGE_COUNT_FURNITURE
         || FIELD_FURNITURE.contains(&name)
+        || SECTION_FURNITURE.contains(&name)
 }
 
 /// A declaration of a page-furniture function (SPEC §3.2): the name a
@@ -129,6 +135,20 @@ pub struct PageView {
     /// The element instances that the page breaks: they start on it or
     /// before it and continue on the next page.
     pub open: EcoVec<Location>,
+    /// In a deck, the number, counted from 1, of the deck section the
+    /// page's slide is in, among the deck's outermost sections
+    /// ([`Self::sections`]); `None` for a page of no section (#1638).
+    pub section: Option<usize>,
+    /// In a deck, the titles of its outermost sections, in order; empty
+    /// for a document that is not a deck or a deck without sections.
+    pub sections: EcoVec<EcoString>,
+    /// In a deck, the named fields of the `#slide` the page shows
+    /// (D-1638-1), by name: content as its plain text, text, numbers,
+    /// booleans and arrays of them.
+    pub slide: EcoVec<(EcoString, crate::Value)>,
+    /// Whether the page is a slide's, in a deck: furniture that belongs on
+    /// paper, such as a note to turn the page, prints nothing there.
+    pub deck: bool,
 }
 
 impl PageView {
@@ -141,6 +161,10 @@ impl PageView {
             last: false,
             lang: EcoString::new(),
             open: EcoVec::new(),
+            section: None,
+            sections: EcoVec::new(),
+            slide: EcoVec::new(),
+            deck: false,
         }
     }
 
@@ -160,6 +184,33 @@ impl PageView {
     pub fn with_open(mut self, open: EcoVec<Location>) -> Self {
         self.open = open;
         self
+    }
+
+    /// The same view, of a page in the deck section numbered `section`
+    /// (from 1) of a deck whose outermost sections have the titles
+    /// `sections` (#1638).
+    pub fn with_sections(mut self, section: Option<usize>, sections: EcoVec<EcoString>) -> Self {
+        self.section = section;
+        self.sections = sections;
+        self
+    }
+
+    /// The same view, of a page of a slide whose named fields are `slide`
+    /// (D-1638-1).
+    pub fn with_slide(mut self, slide: EcoVec<(EcoString, crate::Value)>) -> Self {
+        self.slide = slide;
+        self
+    }
+
+    /// The same view, of a slide's page in a deck or of a document's page.
+    pub fn with_deck(mut self, deck: bool) -> Self {
+        self.deck = deck;
+        self
+    }
+
+    /// The named field `name` of the slide the page shows (D-1638-1).
+    pub fn slide_field(&self, name: &str) -> Option<&crate::Value> {
+        self.slide.iter().find(|(n, _)| n == name).map(|(_, v)| v)
     }
 
     /// Whether the page breaks the element instance of `mark`: it

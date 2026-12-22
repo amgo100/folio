@@ -255,6 +255,7 @@ fn deck() -> Deck {
             first: 1,
         }],
         others: Vec::new(),
+        backdrops: Vec::new(),
     }
 }
 
