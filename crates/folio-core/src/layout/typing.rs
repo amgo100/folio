@@ -220,6 +220,11 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
     }
     let mut out = vec![false; text.paragraphs.len()];
     walk(&text.root, props, listed, false, &mut out);
+    // A paragraph that a run-in heading starts holds the heading's text
+    // (SPEC §7.2), which outlines and running marks read.
+    for (slot, paragraph) in out.iter_mut().zip(&text.paragraphs) {
+        *slot &= paragraph.run_ins.is_empty();
+    }
     out
 }
 
@@ -401,6 +406,7 @@ pub fn splice(
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
         boxes,
+        run_ins: EcoVec::new(),
         // The markers come before any text typed: an edit leaves them.
         hang: paragraph.hang,
     })
@@ -594,6 +600,7 @@ fn info(
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
         boxes: super::inline::boxes(paragraph, props),
+        run_ins: EcoVec::new(),
     }
 }
 

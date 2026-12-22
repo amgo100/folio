@@ -33,7 +33,8 @@ const MAIN: &str = "#import \"lib.fol\": shout, note, tag\n\
                     #tag[first] and #tag[second]\n\n\
                     #note\n\n\
                     #include \"part.fol\"\n\n\
-                    #heading[Called]\n";
+                    #heading[Called]\n\n\
+                    #list-of(heading)[Entry of #field(\"body\")]\n";
 
 fn world() -> World {
     let mut world = World::new(MANIFEST).unwrap();
@@ -186,6 +187,12 @@ fn loops_imports_and_values_are_generated_with_a_jump_target() {
         ("Kept", "main.fol", words_loop),
         // Rows of a data file shown by a loop: the loop.
         ("Alpha", "main.fol", rows_loop),
+        // The body of a list, set for each element it lists: the list.
+        (
+            "Entry",
+            "main.fol",
+            at(MAIN, "list-of(heading)[Entry of #field(\"body\")]"),
+        ),
         // A variable and a field of a data file: the expression.
         (
             "Strung",

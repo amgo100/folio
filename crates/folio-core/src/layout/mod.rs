@@ -116,7 +116,7 @@ pub use self::master::{
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;
-pub use self::math::{Display, LaidMath, Maths, Number};
+pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,

@@ -48,15 +48,9 @@ impl Transaction<'_> {
         let mut line_item = None;
         let mut node = root.leaf_at(range.start + 1, Side::Before);
         while let Some(n) = node {
-            if matches!(
-                n.kind(),
-                SyntaxKind::ForLoop
-                    | SyntaxKind::WhileLoop
-                    | SyntaxKind::Closure
-                    | SyntaxKind::LetBinding
-            ) {
+            if crate::repeats(&n) {
                 return Err(invalid(
-                    "a loop, function or binding writes this element, so each element it \
+                    "a loop, function, binding or list writes this element, so each element it \
                      writes would take the label: edit its source"
                         .into(),
                 ));

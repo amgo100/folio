@@ -1,0 +1,23 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/test.fsty"]
+
+[components]
+exam = {}
+units = {}
+
+# SPEC §4.5, D-1328-1: a class test whose cover lists its questions with
+# their marks, and its mark scheme. The bonus question is in the mark
+# scheme only, so the paper's grid leaves out its row.
+[variants.test]
+targets = ["pdf", "docx"]
+
+[variants.markscheme]
+targets = ["pdf"]
+
+[numbering-groups.test]
+variants = ["test", "markscheme"]
+shared-counters = ["question", "part"]

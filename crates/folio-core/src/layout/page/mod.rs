@@ -1199,7 +1199,8 @@ fn slide_page_numbers(
             crate::resolve::query::QueryResult::List(entries) => {
                 entries.iter().map(|e| e.target).collect()
             }
-            crate::resolve::query::QueryResult::Total(_) => Vec::new(),
+            crate::resolve::query::QueryResult::Total(_)
+            | crate::resolve::query::QueryResult::Value(_) => Vec::new(),
         });
     let footnotes = resolution
         .footnotes

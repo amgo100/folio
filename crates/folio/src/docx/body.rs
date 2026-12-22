@@ -997,7 +997,20 @@ impl<'a> Cx<'a> {
                                 styles::points(format.indent_start.unwrap_or(0).max(0) as u32);
                             let line = (self.width - indent).max(Abs::zero());
                             match self.render.picture(image, line, provenance) {
-                                Some(picture) => items.push(Item::Inline(Inline::Picture(picture))),
+                                Some(picture) => {
+                                    // A picture `contain` makes smaller than its
+                                    // box: Word keeps no room around it (#1633).
+                                    let fitted = crate::office_shapes::picture_clip(
+                                        image,
+                                        folio_core::layout::image_size(image, line, Abs::zero()),
+                                    )
+                                    .offset
+                                    .is_some();
+                                    if fitted {
+                                        self.report_fitted(provenance);
+                                    }
+                                    items.push(Item::Inline(Inline::Picture(picture)));
+                                }
                                 None => self.warn_once(
                                     "image-format",
                                     object.span,

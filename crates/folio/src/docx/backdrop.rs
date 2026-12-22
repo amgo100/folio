@@ -703,6 +703,7 @@ pub(super) fn anchor(
                     height: emu(size.height),
                     alt: String::new(),
                     provenance: id,
+                    clip: None,
                 })
             };
             let at_place = place(in_cell, inset_left, inset_top, below, at, k);
