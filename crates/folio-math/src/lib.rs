@@ -212,8 +212,8 @@ pub struct Label {
 /// A sequence of nodes, set one after another: the body of a formula, a
 /// fraction's numerator, an attachment, an argument.
 ///
-/// A row caches its hash, its depth and the number of nodes it holds,
-/// counting those of the rows inside, so that hashing a row takes time in
+/// A row caches its hash, its depth, and the number of nodes and the length
+/// of the text it holds, counting those of the rows inside, so that hashing a row takes time in
 /// its own length only. It shares its nodes, and nodes share their parts,
 /// so cloning is cheap.
 #[derive(Clone)]
@@ -221,6 +221,7 @@ pub struct Row {
     nodes: EcoVec<Node>,
     depth: u32,
     size: u64,
+    text_len: u64,
     hash: u64,
     has_vector: bool,
     has_script: bool,
@@ -244,15 +245,15 @@ impl Row {
         let size = nodes.iter().fold(nodes.len() as u64, |size, node| {
             size.saturating_add(node.size())
         });
+        let mut text_len = 0u64;
         let (mut has_vector, mut has_script, mut has_forms) = (false, false, false);
         for node in nodes.iter() {
+            text_len = text_len.saturating_add(node.own_text().len() as u64);
             has_vector |= matches!(node, Node::Vector(_));
             has_script |= matches!(node, Node::Script(_));
             has_forms |= matches!(node, Node::Call(call) if !call.forms.is_empty());
-            if has_vector && has_script && has_forms {
-                break;
-            }
             for row in node.rows() {
+                text_len = text_len.saturating_add(row.text_len);
                 has_vector |= row.has_vector;
                 has_script |= row.has_script;
                 has_forms |= row.has_forms;
@@ -264,6 +265,7 @@ impl Row {
             nodes,
             depth,
             size,
+            text_len,
             hash: hasher.finish(),
             has_vector,
             has_script,
@@ -292,6 +294,15 @@ impl Row {
     /// walking the whole tree costs.
     pub fn size(&self) -> u64 {
         self.size
+    }
+
+    /// The bytes of text in the row's nodes ([`Node::own_text`]) and in the
+    /// rows inside it, counting shared rows as often as they occur
+    /// (saturating). Nodes share their text, so a row can hold far more than
+    /// the memory it takes; this measures what setting it costs. Cached, so
+    /// this takes constant time.
+    pub fn text_len(&self) -> u64 {
+        self.text_len
     }
 
     /// Whether the row or a row inside it holds a [`Node::Vector`]. Cached,
@@ -657,6 +668,20 @@ impl Node {
             Self::Script(script) => script.span,
             Self::Call(call) => call.span,
             Self::CallArg(arg) => arg.span,
+        }
+    }
+
+    /// The text the node itself holds, without that of its rows: an atom's
+    /// text or a named operator's name, and nothing for any other node.
+    pub fn own_text(&self) -> &str {
+        match self {
+            Self::Ident(atom)
+            | Self::Number(atom)
+            | Self::Symbol(atom)
+            | Self::Text(atom)
+            | Self::Middle(atom) => &atom.text,
+            Self::Operator(op) => &op.name,
+            _ => "",
         }
     }
 
@@ -1878,6 +1903,27 @@ mod tests {
             state.finish()
         };
         assert_eq!(hash(&a), hash(&b));
+    }
+
+    #[test]
+    fn rows_count_shared_text_as_often_as_it_occurs() {
+        let operator = Node::Operator(Operator {
+            name: "lim".into(),
+            limits: true,
+            span: Span::detached(),
+        });
+        let text = Node::text("ab".repeat(50).into(), Span::detached());
+        let row = Row::new([ident("α"), operator, text]);
+        assert_eq!(row.text_len(), 2 + 3 + 100);
+        // Side by side, and in the rows of a node.
+        let flat = Row::new(row.nodes().iter().chain(row.nodes()).cloned());
+        assert_eq!(flat.text_len(), 210);
+        let mut nested = Row::new([ident("x"), frac(row.clone(), flat)]);
+        assert_eq!(nested.text_len(), 1 + 105 + 210);
+        for _ in 0..64 {
+            nested = Row::new([frac(nested.clone(), nested)]);
+        }
+        assert_eq!(nested.text_len(), u64::MAX);
     }
 
     #[test]
