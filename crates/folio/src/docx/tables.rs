@@ -974,6 +974,26 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
     }
 }
 
+/// Keeps the tables among the drafts at `body` with what follows them,
+/// the last of the drafts only where a `rest` does.
+pub(super) fn keep_with_next(cx: &mut Cx<'_>, body: &[usize], rest: bool) {
+    for &i in body {
+        if !rest && Some(&i) == body.last() {
+            break;
+        }
+        for item in &cx.drafts[i].items {
+            if let Item::Table(index) = item
+                && let Some(Some(table)) = cx.tables.drafts.get_mut(*index)
+            {
+                table.keep_next = true;
+                for row in &mut table.rows {
+                    row.cant_split = true;
+                }
+            }
+        }
+    }
+}
+
 /// Writes an element shown with a render template of a header and a body
 /// as a one-cell table (SPEC §5.3, #983): its header the first row, the
 /// rest of what it holds the second ([`super::templates::body`]), unless
@@ -1144,7 +1164,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     let breakable = !matches!(
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
-    );
+    ) && (!cx.framing.contains(&block.location) || cx.space_breakable(block));
     // A header that `width` makes narrower than its element is a tab: its
     // row is cut to its width once layout has set it ([`fit_tabs`]).
     if let Some(header) = header
@@ -1190,7 +1210,13 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
                 header_cell = cx.cell.1;
                 cx.block(header);
             }
-            _ => super::templates::body(cx, block),
+            _ => {
+                super::templates::body(cx, block);
+                // What content laid over a space leaves of it.
+                if boxed.overlay && cx.drafts.len() > start {
+                    cx.sized(block, start);
+                }
+            }
         }
         cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);

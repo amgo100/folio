@@ -121,6 +121,8 @@ pub(super) struct Overlay {
     grid: BaselineGrid,
     /// How far below the top of its content each leaf in it ends, in order.
     pub ends: EcoVec<Abs>,
+    /// How far below it each starts.
+    pub tops: EcoVec<Abs>,
     /// How far below it the last leaf itself ends, which draws the lines of
     /// the space down to there.
     drawn: Abs,
@@ -137,6 +139,7 @@ impl Overlay {
             block: block.clone(),
             grid: block.lines()?,
             ends: EcoVec::new(),
+            tops: EcoVec::new(),
             drawn: Abs::zero(),
             height: Abs::zero(),
         })
@@ -209,6 +212,7 @@ impl Overlay {
         let from = std::mem::replace(&mut self.drawn, end);
         self.height = end;
         self.ends.push(end);
+        self.tops.push(top);
         Over {
             from,
             top,
@@ -223,8 +227,10 @@ impl Overlay {
         if own {
             self.drawn += by;
         }
-        for end in self.ends.make_mut().iter_mut().rev().take(leaves) {
-            *end += by;
+        for at in [&mut self.ends, &mut self.tops] {
+            for at in at.make_mut().iter_mut().rev().take(leaves) {
+                *at += by;
+            }
         }
     }
 
@@ -247,6 +253,7 @@ impl Overlay {
     pub(super) fn take(&mut self, inner: &Self) {
         let top = self.height;
         self.ends.extend(inner.ends.iter().map(|end| top + *end));
+        self.tops.extend(inner.tops.iter().map(|at| top + *at));
         self.height += inner.height;
     }
 }

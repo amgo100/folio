@@ -184,6 +184,16 @@ pub(super) fn end_parts(cx: &mut Cx<'_>, last: usize) {
     }
 }
 
+/// Has the draft `last`, where it ends a block that is padded as a whole,
+/// be `by` taller: by the frame that Word draws around the block.
+pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
+    if let Some(snap) = cx.grid.snaps.get_mut(&last)
+        && matches!(snap.kind, SnapKind::Block(_))
+    {
+        snap.content += by;
+    }
+}
+
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).

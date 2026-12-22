@@ -4902,13 +4902,16 @@ impl Builder<'_> {
         };
         // Content that is not on the grid, or padding, may end between two
         // rules: the rest of its last line.
-        let lying = self.items[first..].iter().zip(&over.ends);
-        let lying = lying.filter_map(|(item, end)| match &item.leaf {
+        let lying = self.items[first..]
+            .iter()
+            .zip(over.tops.iter().zip(&over.ends));
+        let lying = lying.filter_map(|(item, (top, end))| match &item.leaf {
             Leaf::Paragraph(info) => Some(Overlaid {
                 span: info.span,
                 location: Location::DETACHED,
                 lines: Some(info.layout.clone()),
                 width: info.slot.width,
+                top: *top,
                 end: *end,
             }),
             Leaf::Box(object) if object.display.is_some() => Some(Overlaid {
@@ -4916,6 +4919,7 @@ impl Builder<'_> {
                 location: object.location,
                 lines: None,
                 width: object.size.width,
+                top: *top,
                 end: *end,
             }),
             Leaf::Empty => None,
@@ -4924,6 +4928,7 @@ impl Builder<'_> {
                 location: Location::DETACHED,
                 lines: None,
                 width: boxed.content().1,
+                top: *top,
                 end: *end,
             }),
         });

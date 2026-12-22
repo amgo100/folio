@@ -377,6 +377,10 @@ impl<'a> Cx<'a> {
                 self.render.floats.open -= 1;
                 return;
             }
+            if self.frames_apart(block) && self.framing.insert(block.location) {
+                super::tables::framed(self, block, None);
+                return;
+            }
         }
         let start = self.drafts.len();
         if float.is_some() {
@@ -440,6 +444,7 @@ impl<'a> Cx<'a> {
                 .iter()
                 .find(|m| m.display && m.location == block.location)
         {
+            self.display_gap(math.location);
             let first = self.drafts.len();
             self.display_math(math, block);
             self.display_over(math.location, first);
@@ -640,7 +645,7 @@ impl<'a> Cx<'a> {
     /// What a sized block (SPEC §6.3) adds after the drafts it wrote from
     /// `start`: its ruled lines; or, where it wrote nothing, an empty box
     /// of its `min-height`, framed as its box is.
-    fn sized(&mut self, block: &TextBlock, start: usize) {
+    pub(super) fn sized(&mut self, block: &TextBlock, start: usize) {
         let props = self.props;
         let boxed = block_box(props, block);
         let content = self.drafts.len() > start;
@@ -666,20 +671,25 @@ impl<'a> Cx<'a> {
         if self.ruled_lines(block, boxed.overlay) || content && space.is_none() {
             return;
         }
+        // A rounded box, and one written as a table, is drawn around its
+        // content.
+        let drawn = self.framing.contains(&block.location) || self.behind.contains(&block.location);
         let height = match space {
-            Some(left) if content => left + super::overlay::edge_spaces(props, block),
+            Some(left) if content => left + super::overlay::edge_spaces(props, block, drawn),
             Some(space) => space,
             None => boxed.min_height,
         };
-        let rest = height.to_pt() >= 1.0;
+        // What rounding leaves below content is no space.
+        let rest = match content {
+            true => height.to_pt() >= 1.0,
+            false => height > Abs::zero(),
+        };
         if !rest && !content {
             return;
         }
         if boxed.overlay && !content {
             self.answer(block);
         }
-        // A rounded box is drawn around its content ([`super::rounded`]).
-        let drawn = self.framing.contains(&block.location) || self.behind.contains(&block.location);
         let (mut borders, mut shading, frame) = match drawn && content {
             true => (None, None, 0),
             false => self.frame(block),
@@ -703,6 +713,9 @@ impl<'a> Cx<'a> {
             let body = self.body_drafts(start);
             let framed =
                 super::overlay::join(&mut self.drafts, &body, !breakable, rest, borders, shading);
+            if !breakable {
+                super::tables::keep_with_next(self, &body, rest);
+            }
             if !framed {
                 // The rest of the space is no box of its own.
                 let missing = [
@@ -718,9 +731,19 @@ impl<'a> Cx<'a> {
                 }
             }
             if !rest {
+                if framed && let Some(&last) = body.last() {
+                    super::grid::grow(self, last, frame);
+                }
                 return;
             }
         }
+        // What stands above an empty box that a table keeps apart from it
+        // has no frame.
+        let frame = if borders.is_some() || !content {
+            frame
+        } else {
+            0
+        };
         loop {
             let line = left.min(slice);
             left -= line;
@@ -735,7 +758,7 @@ impl<'a> Cx<'a> {
                         false => super::grid::SnapKind::Part,
                     },
                     // Word draws one frame around them all.
-                    if last && !content { line + frame } else { line },
+                    if last { line + frame } else { line },
                 ),
             );
             self.drafts.push(Draft {

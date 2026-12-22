@@ -242,7 +242,10 @@ pub struct Overlaid {
     pub lines: Option<Arc<ParagraphLayout>>,
     /// The width a paragraph's lines are set in.
     pub width: Abs,
-    /// How far below the top of the block's content it ends.
+    /// How far below the top of the block's content it starts.
+    pub top: Abs,
+    /// How far below it it ends, with what a block that it ends leaves
+    /// empty of its `min-height`.
     pub end: Abs,
 }
 

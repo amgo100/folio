@@ -696,7 +696,7 @@ fn a_drawing_over_ruled_lines_is_not_cut_off() {
 }
 
 #[test]
-fn a_table_in_a_boxed_answer_leaves_no_box_below_it() {
+fn a_table_in_a_boxed_answer_is_in_its_box() {
     let table = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]";
     let text = format!("Find it.\n\n#figure(class: \"answer\")[{table}]\n");
     let (_, key) = paper_and_key("space-height: 60mm; border: 1pt solid #000000;", &text);
@@ -704,8 +704,9 @@ fn a_table_in_a_boxed_answer_leaves_no_box_below_it() {
     let paragraphs = paragraphs(&document);
     assert_eq!(heights(&paragraphs).len(), 1, "{document}");
     assert!(!paragraphs.iter().any(|p| p.contains("<w:pBdr>")));
+    assert_eq!(document.matches("<w:tbl>").count(), 2, "{document}");
     let (omitted, _) = reported(&key);
-    assert!(omitted.contains(&"border".to_owned()), "{omitted:?}");
+    assert!(!omitted.contains(&"border".to_owned()), "{omitted:?}");
 }
 
 #[test]
@@ -882,4 +883,103 @@ fn an_answer_with_text_is_not_kept_with_what_follows_it() {
     let rest = exact_empty(&paragraphs);
     assert_eq!(rest.len(), 1, "{document}");
     assert!(!rest[0].contains("<w:keepNext/>"), "{document}");
+}
+
+#[test]
+fn what_a_block_leaves_empty_in_an_answer_keeps_its_lines() {
+    let inner = "#section(class: \"in\")[Nine.]";
+    let bodies = [
+        format!("{inner}\n\nLast."),
+        format!("First.\n\n{inner}"),
+        format!("First.\n\n{inner}\n\nLast."),
+        "First.\n\n#section(class: \"in\")[$ a = F / m $]\n\nLast.".to_owned(),
+    ];
+    for inner in [
+        "min-height: 30mm;",
+        "padding: 20mm 0pt 0pt 0pt;",
+        "padding: 0pt 0pt 20mm 0pt;",
+    ] {
+        for body in &bodies {
+            let text = format!("Find it.\n\n#section(class: \"answer\")[{body}]\n\nAfter.\n");
+            let style = format!("rule-lines: 12; }} section.in {{ {inner}");
+            let key = world(&format!(".answer {{ display: overlay; {style} }}"), &text);
+            let paper = world(&format!(".answer {{ display: space; {style} }}"), &text);
+            let total = |w: &World| ruled(w).iter().map(|l| l.0).sum::<u32>();
+            assert_eq!(total(&paper), total(&key), "{inner} {body:?}");
+        }
+    }
+}
+
+#[test]
+fn a_thin_empty_block_is_written() {
+    let world = world(
+        "figure.rule { min-height: 0.5pt; background: #000000; }",
+        "Before.\n\n#figure(class: \"rule\")[]\n\nAfter.\n",
+    );
+    let (document, _) = compile(&world);
+    assert_eq!(exact_empty(&paragraphs(&document)).len(), 1, "{document}");
+}
+
+#[test]
+fn text_in_a_table_over_ruled_lines_leaves_them_to_the_same_text_below_it() {
+    let text = "#let v = [It is 4.]\n\nFind it.\n\n#figure(class: \"answer\")[\
+                #grid(column-tracks: (1fr, 1fr))[\n| #v | b |\n]\n\n#v]\n";
+    let (_, key) = paper_and_key("rule-lines: 8;", text);
+    let (document, _) = compile(&key);
+    let table = document.find("</w:tbl>").unwrap();
+    let ruled = |xml: &str| {
+        let text = xml.split("<w:p>").find(|p| p.contains("It is 4.")).unwrap();
+        text.contains("w:lineRule=\"exact\"")
+    };
+    assert!(!ruled(&document[..table]), "{document}");
+    assert!(ruled(&document[table..]), "{document}");
+}
+
+#[test]
+fn a_table_in_an_unbreakable_answer_keeps_with_its_space() {
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[See this.\n\n{table}]\n");
+    for breakable in [true, false] {
+        let style = format!("space-height: 60mm; space-breakable: {breakable};");
+        let (document, _) = compile(&paper_and_key(&style, &text).1);
+        for text in ["See this.", ">a<"] {
+            let kept = paragraph_with(&document, text).contains("<w:keepNext/>");
+            assert_eq!(kept, !breakable, "{text} {document}");
+        }
+    }
+}
+
+#[test]
+fn a_framed_answer_with_a_list_or_a_table_has_one_frame() {
+    let list = "See.\n\n- One.\n- Two.";
+    let table = "See.\n\n#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]";
+    for (body, tables) in [(list, 1), (table, 2)] {
+        let text = format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n\nAfter.\n");
+        let style = "space-height: 60mm; padding: 4pt; border: 1pt solid #000000;";
+        let (_, key) = paper_and_key(style, &text);
+        let (document, _) = compile(&key);
+        assert_eq!(document.matches("<w:tbl>").count(), tables, "{document}");
+        assert!(!document.contains("<w:pBdr>"), "{document}");
+        // The space left is in the frame, which no page divides.
+        let lines = heights(&paragraphs(&document));
+        assert_eq!(lines.len(), 1, "{document}");
+        assert!((1_500..3_402).contains(&lines[0]), "{lines:?}");
+        assert!(document.contains("<w:cantSplit/>"), "{document}");
+        assert!(!reported(&key).0.contains(&"border".to_owned()));
+    }
+}
+
+#[test]
+fn a_rounded_answer_keeps_the_space_it_leaves() {
+    let text = "Find it.\n\n#figure(class: \"answer\")[See.]\n\nAfter.\n";
+    for breakable in ["false", "true"] {
+        let style = format!(
+            "space-height: 60mm; space-breakable: {breakable}; breakable: {breakable}; \
+             padding: 4pt; border: 1pt solid #000000; border-radius: 4pt;"
+        );
+        let (_, key) = paper_and_key(&style, text);
+        let (document, _) = compile(&key);
+        let left: u32 = heights(&paragraphs(&document)).iter().sum();
+        assert!((2_000..3_402).contains(&left), "{left}: {document}");
+    }
 }
