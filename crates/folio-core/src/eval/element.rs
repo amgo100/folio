@@ -1090,6 +1090,29 @@ fn slide_field(
         Value::Array(items) => items.iter().all(plain),
         other => plain(other),
     };
+    // Content is text alone, with emphasis and strong emphasis: furniture
+    // prints it as text in every variant, so nothing in it may be shown in
+    // one variant and hidden in another, as an answer or a variant's
+    // content would be (SPEC §6.4).
+    let contents = match &value {
+        Value::Array(items) => items.iter().collect::<Vec<_>>(),
+        other => vec![other],
+    };
+    for item in contents {
+        if let Value::Content(content) = item
+            && let Some(name) = not_text(content)
+        {
+            return Err(field_error(
+                element,
+                field,
+                eco_format!(
+                    "a slide's field holds text, not {name}: furniture prints it in every \
+                     variant, so it cannot hide a part of it"
+                ),
+                span,
+            ));
+        }
+    }
     if fits {
         Ok(value)
     } else {
@@ -1104,6 +1127,34 @@ fn slide_field(
             span,
         ))
     }
+}
+
+/// The first element in `content` that is not text, emphasis or strong
+/// emphasis without a class, or a number or date a script shows; a
+/// paragraph break, a slot or a scoped rule is named as such.
+fn not_text(content: &Content) -> Option<EcoString> {
+    for node in content.nodes() {
+        match node {
+            Node::Text { .. } | Node::Space(_) | Node::Linebreak(_) | Node::Quote { .. } => {}
+            Node::Element(element) if super::content::is_script_value(element) => {}
+            Node::Element(element)
+                if (is_builtin(&element.name, "emph") || is_builtin(&element.name, "strong"))
+                    && element.field("class").is_none()
+                    && element.label.is_none() =>
+            {
+                if let Some(Value::Content(body)) = element.field("body")
+                    && let Some(name) = not_text(body)
+                {
+                    return Some(name);
+                }
+            }
+            Node::Element(element) => return Some(eco_format!("`{}`", element.name)),
+            Node::Parbreak(_) => return Some("a paragraph break".into()),
+            Node::Slot(slot) => return Some(eco_format!("the slot `{}`", slot.name)),
+            Node::Rule(_) => return Some("a scoped rule".into()),
+        }
+    }
+    None
 }
 
 fn field_error(element: &QualifiedName, field: &str, message: EcoString, span: Span) -> EvalError {
