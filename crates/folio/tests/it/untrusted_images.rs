@@ -1025,7 +1025,7 @@ fn layers_inside_a_filter_count() {
     }
 }
 
-/// Masks and patterns that each draw the next twice: 21 deep, millions of
+/// Masks, patterns and clip paths that each draw the next twice: 21 deep, millions of
 /// shapes from a few kilobytes, refused, and 18 deep, drawn (#377). Much
 /// deeper ones still take `usvg` long to read (#1814).
 #[test]
@@ -1050,7 +1050,11 @@ fn masks_and_patterns_that_double() {
             &format!(r##"<path d="M0 0h50v50H0z" {by}="url(#p0)"/>"##),
         )
     };
-    for (part, by) in [("mask", "mask"), ("pattern", "fill")] {
+    for (part, by) in [
+        ("mask", "mask"),
+        ("pattern", "fill"),
+        ("clipPath", "clip-path"),
+    ] {
         overworks(doubled(part, by, 21));
         read(doubled(part, by, 18), "doubled.svg");
     }

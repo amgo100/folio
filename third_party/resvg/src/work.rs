@@ -41,11 +41,11 @@ const NODE: f64 = 16.0;
 
 /// The most a drawing may draw, counted as often as its masks, patterns and
 /// filters draw it: one for each shape or group and for 16 segments of a
-/// path, and [`REUSE`] for each use of a pattern or mask. So a drawing whose
+/// path, and [`REUSE`] for each use of a pattern, mask or clip path. So a drawing whose
 /// parts draw each other again and again ends the walk.
 const MAX_DRAWN: u32 = 1 << 25;
 
-/// What each use of a pattern or a mask counts for, as each writes a stream
+/// What each use of a pattern, mask or clip path counts for, as it can write a stream
 /// of its own or makes a pixmap.
 const REUSE: u32 = 32;
 
@@ -389,6 +389,7 @@ impl Walk {
             if let Some(layer) = layer {
                 self.passes(layer, 2.0);
             }
+            self.drawn = self.drawn.saturating_add(REUSE);
             self.clip_children(this.root(), ts.pre_concat(this.transform()), layer);
             clip = this.clip_path();
         }
