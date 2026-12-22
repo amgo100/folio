@@ -25,6 +25,7 @@ fn options(font: MathFont) -> MathOptions {
         leading: Abs::pt(5.0),
         vector: folio_math::layout::VectorStyle::default(),
         number: folio_math::NumberFormat::POINT,
+        display_style: false,
     }
 }
 
@@ -47,6 +48,35 @@ fn inline_formulas_break_after_relations_and_operators() {
         );
         assert!(chunk.width > Abs::zero());
     }
+}
+
+#[test]
+fn inline_formulas_in_display_style_are_set_as_displays_and_break_alike() {
+    let text = options(font("NewCMMath-Regular.otf"));
+    let display = MathOptions {
+        display_style: true,
+        ..text.clone()
+    };
+    let f = formula(r"x = \frac{a}{b} + \sum_{i=1}^n x_i");
+    let source = |_| folio_component::SourceRef::DETACHED;
+    let small = layout_inline(&f, &text, &source);
+    let large = layout_inline(&f, &display, &source);
+    assert_eq!(large.chunks.len(), inline_chunks(&f));
+    let breaks = |m: &folio_math::layout::InlineMath| -> Vec<_> {
+        m.chunks.iter().map(|c| c.after).collect()
+    };
+    assert_eq!(breaks(&small), breaks(&large));
+    // The fraction and the sum with its limits are taller.
+    let height =
+        |m: &folio_math::layout::InlineMath, i: usize| m.chunks[i].ascent + m.chunks[i].descent;
+    assert_eq!(height(&small, 0), height(&large, 0));
+    assert!(height(&large, 1) > height(&small, 1));
+    assert!(height(&large, 2) > height(&small, 2));
+    // As tall as the same formula as a display.
+    let whole = layout_display(&f, &text, &source);
+    let ascent = large.chunks.iter().map(|c| c.ascent).max().unwrap();
+    let descent = large.chunks.iter().map(|c| c.descent).max().unwrap();
+    assert!((ascent + descent - whole.height).to_pt().abs() < 1e-6);
 }
 
 #[test]
