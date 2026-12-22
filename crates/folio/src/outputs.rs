@@ -280,6 +280,31 @@ fn build_value(
             p.insert("number".into(), Value::Int(page.index as i64 + 1));
             p.insert("width".into(), points(page.size.width.to_pt()));
             p.insert("height".into(), points(page.size.height.to_pt()));
+            // The master's name and the boxes its backdrop reserves by
+            // name (SPEC §7.1, #1637). The masters Folio makes for slides
+            // have names no project writes, starting with `_`.
+            let laid = pages.and_then(|pages| pages.pages.get(page.index));
+            let master = laid
+                .and_then(|laid| laid.master_name.as_deref())
+                .filter(|name| !name.starts_with('_'));
+            p.insert("master".into(), text(master));
+            let reserved: Array = laid
+                .map(|laid| {
+                    laid.regions
+                        .iter()
+                        .map(|region| {
+                            let mut r = Dict::new();
+                            r.insert("name".into(), Value::Str(region.name.as_str().into()));
+                            r.insert("x".into(), points(region.rect.origin.x.to_pt()));
+                            r.insert("y".into(), points(region.rect.origin.y.to_pt()));
+                            r.insert("width".into(), points(region.rect.size.width.to_pt()));
+                            r.insert("height".into(), points(region.rect.size.height.to_pt()));
+                            Value::Dict(r)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            p.insert("regions".into(), Value::Array(reserved));
             let instances: Array = page
                 .regions
                 .iter()
