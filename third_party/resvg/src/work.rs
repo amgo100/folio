@@ -36,9 +36,13 @@ const LEAST_SIDE: f64 = 256.0;
 /// than a hundredth of a step.
 pub(crate) const MAX_OCTAVES: u32 = 16;
 
-/// What visiting a node counts for, so that a drawing whose masks, patterns
-/// or filters draw each other again and again ends the walk.
+/// What a node drawn inside a filter counts for.
 const NODE: f64 = 16.0;
+
+/// The most nodes a drawing may draw, each counted as often as its masks,
+/// patterns and filters draw it, so that a drawing whose parts draw each
+/// other again and again ends the walk.
+const MAX_DRAWN: u32 = 1 << 25;
 
 /// The work of filters as a function of the scale they are drawn at, in
 /// pixels per user unit.
@@ -88,6 +92,7 @@ impl FilterWork {
 pub struct TreeFilterWork {
     total: FilterWork,
     groups: HashMap<*const Group, FilterWork>,
+    drawn: u32,
 }
 
 impl TreeFilterWork {
@@ -117,12 +122,14 @@ impl TreeFilterWork {
         let mut walk = Walk {
             work: FilterWork::default(),
             groups: HashMap::new(),
+            drawn: 0,
             canvas,
         };
         walk.group(group, Transform::identity(), None);
         TreeFilterWork {
             total: walk.work,
             groups: walk.groups,
+            drawn: walk.drawn,
         }
     }
 
@@ -132,7 +139,8 @@ impl TreeFilterWork {
     /// again.
     pub fn fits(tree: &usvg::Tree) -> bool {
         let side = f64::from(tree.size().width().max(tree.size().height()));
-        Self::of(tree).total.at(LEAST_SIDE / side) <= MAX_FILTER_WORK
+        let work = Self::of(tree);
+        work.drawn <= MAX_DRAWN && work.total.at(LEAST_SIDE / side) <= MAX_FILTER_WORK
     }
 
     /// The work of them all, at scales of the tree's own units. Past
@@ -161,6 +169,7 @@ impl TreeFilterWork {
 struct Walk {
     work: FilterWork,
     groups: HashMap<*const Group, FilterWork>,
+    drawn: u32,
     canvas: Canvas,
 }
 
@@ -207,7 +216,15 @@ impl Layer {
 impl Walk {
     fn over(&self) -> bool {
         // Not `>`, so that a sum that is no number ends the walk too.
-        !(self.work.fixed <= MAX_FILTER_WORK)
+        self.drawn > MAX_DRAWN || !(self.work.fixed <= MAX_FILTER_WORK)
+    }
+
+    /// Counts a node drawn, inside a filter as work too.
+    fn node(&mut self, inside: bool, more: usize) {
+        self.drawn = self.drawn.saturating_add(1);
+        if inside {
+            self.work.fixed += NODE + more as f64;
+        }
     }
 
     /// Counts passes over a layer.
@@ -223,7 +240,7 @@ impl Walk {
     /// A group drawn into `layer`, or outside any filter, where only the
     /// groups with filters are looked for.
     fn group(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
-        self.work.fixed += NODE;
+        self.node(layer.is_some(), 0);
         if self.over() {
             return;
         }
@@ -311,7 +328,7 @@ impl Walk {
     }
 
     fn path(&mut self, path: &usvg::Path, ts: Transform, layer: Option<Layer>) {
-        self.work.fixed += NODE + path.data().len() as f64;
+        self.node(layer.is_some(), path.data().len());
         if let Some(layer) = layer {
             // Painting a shape is much faster than a pass of a filter.
             const PAINT: f64 = 1.0 / 16.0;
@@ -372,7 +389,7 @@ impl Walk {
     /// What a clip path draws: paths alone, a group with a clip path of its
     /// own in a layer as large as the one it clips.
     fn clip_children(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
-        self.work.fixed += NODE;
+        self.node(layer.is_some(), 0);
         for node in group.children() {
             if self.over() {
                 return;

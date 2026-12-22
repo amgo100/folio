@@ -35,12 +35,14 @@ carries a comment that starts with `Folio:`.
   cut to the canvas, so that no primitive makes a larger image, unless it
   repeats a tile; the primitives that need images of one size get them
   (#377).
-- `src/filter/turbulence.rs`, `src/filter/convolve_matrix.rs`,
-  `src/filter/mod.rs`: `feTurbulence` adds up at most 16 octaves, as the
-  rest are too weak to show, and its integers wrap at frequencies past
-  their range rather than panic in a debug build, as do its seed and the
-  radius of `feMorphology`; a kernel that wraps
-  around the image finds its pixel in one step (#377).
+- `src/filter/turbulence.rs`: `feTurbulence` adds up at most 16 octaves, as
+  the rest are too weak to show; its integers wrap at frequencies past
+  their range, and any seed is taken (#377).
+- `src/filter/convolve_matrix.rs`: a kernel that wraps around the image
+  finds its pixel in one step (#377).
+- `src/filter/mod.rs`, `src/filter/morphology.rs`,
+  `src/filter/box_blur.rs`: values that are no number, and radii past the
+  range of an integer, no longer panic in a debug build (#377).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/resvg.patch` in Folio's repository;

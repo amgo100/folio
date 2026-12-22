@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 23:09:27.897225449 +0000
++++ b/Cargo.toml	2026-12-22 23:19:03.611386365 +0000
 @@ -73,6 +73,11 @@
  name = "minimal"
  path = "examples/minimal.rs"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 23:09:27.897464565 +0000
-@@ -0,0 +1,48 @@
++++ b/FOLIO.md	2026-12-22 23:19:03.611866769 +0000
+@@ -0,0 +1,50 @@
 +# resvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `resvg` 0.47.0
@@ -54,20 +54,39 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  cut to the canvas, so that no primitive makes a larger image, unless it
 +  repeats a tile; the primitives that need images of one size get them
 +  (#377).
-+- `src/filter/turbulence.rs`, `src/filter/convolve_matrix.rs`,
-+  `src/filter/mod.rs`: `feTurbulence` adds up at most 16 octaves, as the
-+  rest are too weak to show, and its integers wrap at frequencies past
-+  their range rather than panic in a debug build, as do its seed and the
-+  radius of `feMorphology`; a kernel that wraps
-+  around the image finds its pixel in one step (#377).
++- `src/filter/turbulence.rs`: `feTurbulence` adds up at most 16 octaves, as
++  the rest are too weak to show; its integers wrap at frequencies past
++  their range, and any seed is taken (#377).
++- `src/filter/convolve_matrix.rs`: a kernel that wraps around the image
++  finds its pixel in one step (#377).
++- `src/filter/mod.rs`, `src/filter/morphology.rs`,
++  `src/filter/box_blur.rs`: values that are no number, and radii past the
++  range of an integer, no longer panic in a debug build (#377).
 +- `Cargo.toml`: depends on `libm`.
 +
 +The whole change is `third_party/patches/resvg.patch` in Folio's repository;
 +`scripts/patch-third-party.sh` rebuilds this directory from the release and
 +the patch, and `third_party/README.md` says how to move to a new release.
+diff -ruN a/src/filter/box_blur.rs b/src/filter/box_blur.rs
+--- a/src/filter/box_blur.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/filter/box_blur.rs	2026-12-22 23:19:03.611577870 +0000
+@@ -21,8 +21,11 @@
+ ///
+ /// This method will allocate a copy of the `src` image as a back buffer.
+ pub fn apply(sigma_x: f64, sigma_y: f64, mut src: ImageRefMut) {
+-    let boxes_horz = create_box_gauss(sigma_x as f32);
+-    let boxes_vert = create_box_gauss(sigma_y as f32);
++    // Folio: at most a million pixels, wider than any image, so that the
++    // size of the box stays an integer (#377).
++    const MAX_SIGMA: f64 = 1e6;
++    let boxes_horz = create_box_gauss(sigma_x.min(MAX_SIGMA) as f32);
++    let boxes_vert = create_box_gauss(sigma_y.min(MAX_SIGMA) as f32);
+     let mut backbuf = src.data.to_vec();
+     let mut backbuf = ImageRefMut::new(src.width, src.height, &mut backbuf);
+ 
 diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
 --- a/src/filter/color_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/color_matrix.rs	2026-12-22 23:09:27.899021685 +0000
++++ b/src/filter/color_matrix.rs	2026-12-22 23:19:03.611592205 +0000
 @@ -53,8 +53,9 @@
          }
          ColorMatrix::HueRotate(angle) => {
@@ -82,7 +101,7 @@ diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
                  0.715 - 0.715 * a1 - 0.715 * a2,
 diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
 --- a/src/filter/component_transfer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/component_transfer.rs	2026-12-22 23:09:27.899033247 +0000
++++ b/src/filter/component_transfer.rs	2026-12-22 23:19:03.611603066 +0000
 @@ -65,7 +65,7 @@
              amplitude,
              exponent,
@@ -94,7 +113,7 @@ diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
      (f32_bound(0.0, c, 1.0) * 255.0) as u8
 diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
 --- a/src/filter/convolve_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/convolve_matrix.rs	2026-12-22 23:09:27.899058002 +0000
++++ b/src/filter/convolve_matrix.rs	2026-12-22 23:19:03.611620200 +0000
 @@ -45,15 +45,10 @@
                          ty = bound(0, ty, height_max);
                      }
@@ -117,7 +136,7 @@ diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
  
 diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
 --- a/src/filter/iir_blur.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/iir_blur.rs	2026-12-22 23:09:27.899080407 +0000
++++ b/src/filter/iir_blur.rs	2026-12-22 23:19:03.611637081 +0000
 @@ -135,8 +135,11 @@
          (1.0, 1.0)
      };
@@ -134,7 +153,7 @@ diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
  
 diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
 --- a/src/filter/lighting.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lighting.rs	2026-12-22 23:09:27.899093791 +0000
++++ b/src/filter/lighting.rs	2026-12-22 23:19:03.611657862 +0000
 @@ -197,7 +197,7 @@
              if fe.specular_exponent().approx_eq_ulps(&1.0, 4) {
                  n_dot_h
@@ -187,7 +206,7 @@ diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
              Color::new_rgb(
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-12-22 23:09:27.899111484 +0000
++++ b/src/filter/mod.rs	2026-12-22 23:19:03.611721635 +0000
 @@ -241,15 +241,16 @@
  #[inline]
  fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
@@ -311,7 +330,7 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
  
 diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
 --- a/src/filter/morphology.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/morphology.rs	2026-12-22 23:09:27.899439035 +0000
++++ b/src/filter/morphology.rs	2026-12-22 23:19:03.611745569 +0000
 @@ -1,6 +1,8 @@
  // Copyright 2020 the Resvg Authors
  // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -509,7 +528,7 @@ diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
  }
 diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
 --- a/src/filter/turbulence.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/turbulence.rs	2026-12-22 23:09:27.899454970 +0000
++++ b/src/filter/turbulence.rs	2026-12-22 23:19:03.611760188 +0000
 @@ -95,7 +95,8 @@
      let mut gradient = vec![vec![vec![0.0; 2]; B_LEN]; 4];
  
@@ -588,7 +607,7 @@ diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
  
 diff -ruN a/src/image.rs b/src/image.rs
 --- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/image.rs	2026-12-22 23:09:27.899484337 +0000
++++ b/src/image.rs	2026-12-22 23:19:03.611784487 +0000
 @@ -59,6 +59,27 @@
      use std::io::Cursor;
      use usvg::ImageRendering;
@@ -712,7 +731,7 @@ diff -ruN a/src/image.rs b/src/image.rs
  
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 23:09:27.899500913 +0000
++++ b/src/lib.rs	2026-12-22 23:19:03.611796263 +0000
 @@ -24,6 +24,10 @@
  mod mask;
  mod path;
@@ -726,8 +745,8 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  ///
 diff -ruN a/src/work.rs b/src/work.rs
 --- a/src/work.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/work.rs	2026-12-22 23:09:27.899722155 +0000
-@@ -0,0 +1,431 @@
++++ b/src/work.rs	2026-12-22 23:19:03.611852136 +0000
+@@ -0,0 +1,448 @@
 +// Folio: this file is Folio's own (Folio's SPEC §14.3, #377).
 +
 +//! How much work the filters of a drawing take to rasterise, from the tree
@@ -766,9 +785,13 @@ diff -ruN a/src/work.rs b/src/work.rs
 +/// than a hundredth of a step.
 +pub(crate) const MAX_OCTAVES: u32 = 16;
 +
-+/// What visiting a node counts for, so that a drawing whose masks, patterns
-+/// or filters draw each other again and again ends the walk.
++/// What a node drawn inside a filter counts for.
 +const NODE: f64 = 16.0;
++
++/// The most nodes a drawing may draw, each counted as often as its masks,
++/// patterns and filters draw it, so that a drawing whose parts draw each
++/// other again and again ends the walk.
++const MAX_DRAWN: u32 = 1 << 25;
 +
 +/// The work of filters as a function of the scale they are drawn at, in
 +/// pixels per user unit.
@@ -818,6 +841,7 @@ diff -ruN a/src/work.rs b/src/work.rs
 +pub struct TreeFilterWork {
 +    total: FilterWork,
 +    groups: HashMap<*const Group, FilterWork>,
++    drawn: u32,
 +}
 +
 +impl TreeFilterWork {
@@ -847,12 +871,14 @@ diff -ruN a/src/work.rs b/src/work.rs
 +        let mut walk = Walk {
 +            work: FilterWork::default(),
 +            groups: HashMap::new(),
++            drawn: 0,
 +            canvas,
 +        };
 +        walk.group(group, Transform::identity(), None);
 +        TreeFilterWork {
 +            total: walk.work,
 +            groups: walk.groups,
++            drawn: walk.drawn,
 +        }
 +    }
 +
@@ -862,7 +888,8 @@ diff -ruN a/src/work.rs b/src/work.rs
 +    /// again.
 +    pub fn fits(tree: &usvg::Tree) -> bool {
 +        let side = f64::from(tree.size().width().max(tree.size().height()));
-+        Self::of(tree).total.at(LEAST_SIDE / side) <= MAX_FILTER_WORK
++        let work = Self::of(tree);
++        work.drawn <= MAX_DRAWN && work.total.at(LEAST_SIDE / side) <= MAX_FILTER_WORK
 +    }
 +
 +    /// The work of them all, at scales of the tree's own units. Past
@@ -891,6 +918,7 @@ diff -ruN a/src/work.rs b/src/work.rs
 +struct Walk {
 +    work: FilterWork,
 +    groups: HashMap<*const Group, FilterWork>,
++    drawn: u32,
 +    canvas: Canvas,
 +}
 +
@@ -937,7 +965,15 @@ diff -ruN a/src/work.rs b/src/work.rs
 +impl Walk {
 +    fn over(&self) -> bool {
 +        // Not `>`, so that a sum that is no number ends the walk too.
-+        !(self.work.fixed <= MAX_FILTER_WORK)
++        self.drawn > MAX_DRAWN || !(self.work.fixed <= MAX_FILTER_WORK)
++    }
++
++    /// Counts a node drawn, inside a filter as work too.
++    fn node(&mut self, inside: bool, more: usize) {
++        self.drawn = self.drawn.saturating_add(1);
++        if inside {
++            self.work.fixed += NODE + more as f64;
++        }
 +    }
 +
 +    /// Counts passes over a layer.
@@ -953,7 +989,7 @@ diff -ruN a/src/work.rs b/src/work.rs
 +    /// A group drawn into `layer`, or outside any filter, where only the
 +    /// groups with filters are looked for.
 +    fn group(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
-+        self.work.fixed += NODE;
++        self.node(layer.is_some(), 0);
 +        if self.over() {
 +            return;
 +        }
@@ -1041,7 +1077,7 @@ diff -ruN a/src/work.rs b/src/work.rs
 +    }
 +
 +    fn path(&mut self, path: &usvg::Path, ts: Transform, layer: Option<Layer>) {
-+        self.work.fixed += NODE + path.data().len() as f64;
++        self.node(layer.is_some(), path.data().len());
 +        if let Some(layer) = layer {
 +            // Painting a shape is much faster than a pass of a filter.
 +            const PAINT: f64 = 1.0 / 16.0;
@@ -1102,7 +1138,7 @@ diff -ruN a/src/work.rs b/src/work.rs
 +    /// What a clip path draws: paths alone, a group with a clip path of its
 +    /// own in a layer as large as the one it clips.
 +    fn clip_children(&mut self, group: &Group, ts: Transform, layer: Option<Layer>) {
-+        self.work.fixed += NODE;
++        self.node(layer.is_some(), 0);
 +        for node in group.children() {
 +            if self.over() {
 +                return;

@@ -988,6 +988,7 @@ fn filters_that_took_long_for_each_pixel() {
     for odd in [
         r#"<feTurbulence baseFrequency="0.1" seed="-1e10"/>"#,
         r#"<feMorphology radius="3e9"/>"#,
+        r#"<feGaussianBlur stdDeviation="3e9"/>"#,
     ] {
         read(filtered(odd), "odd.svg");
     }
@@ -1024,12 +1025,12 @@ fn layers_inside_a_filter_count() {
     }
 }
 
-/// Masks and patterns that each draw the next twice, 21 deep: millions of
+/// Masks and patterns that each draw the next twice, 24 deep: millions of
 /// shapes from a few kilobytes, with a filter or without (#377). Deeper ones
 /// still take `usvg` long to read.
 #[test]
 fn masks_and_patterns_that_double() {
-    const DEPTH: usize = 21;
+    const DEPTH: usize = 24;
     let doubled = |part: &str, by: &str| {
         let mut defs = String::new();
         for i in 0..DEPTH {
@@ -1054,7 +1055,15 @@ fn masks_and_patterns_that_double() {
     overworks(doubled("pattern", "fill"));
 }
 
-/// Drawings that people make: 200 boxes with shadows, and a figure whose
+/// Reads a drawing as the core does, without writing it.
+fn read_quickly(bytes: Vec<u8>) {
+    let start = Instant::now();
+    folio_core::image::read_image(bytes.into()).unwrap();
+    assert!(start.elapsed() < BOUND, "it took {:?}", start.elapsed());
+}
+
+/// Drawings that people make: 200 boxes with shadows, a map of hatched
+/// shapes, and a figure whose
 /// every shape goes through one filter of ten primitives.
 #[test]
 fn filters_of_ordinary_drawings_are_drawn() {
@@ -1066,6 +1075,13 @@ fn filters_of_ordinary_drawings_are_drawn() {
         .collect();
     let shadow = r##"<filter id="s"><feGaussianBlur in="SourceAlpha" stdDeviation="0.5"/><feOffset dx="0.5" dy="0.5"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>"##;
     read(svg(shadow, &boxes), "boxes.svg");
+    // Many shapes filled by one pattern of many, without a filter.
+    let hatch = format!(
+        r#"<pattern id="h" patternUnits="userSpaceOnUse" width="9" height="9">{}</pattern>"#,
+        r#"<path d="M0 0l9 9l1 0z"/>"#.repeat(1000)
+    );
+    let hatched = r##"<path d="M0 0h9v9H0z" fill="url(#h)"/>"##.repeat(9000);
+    read_quickly(svg(&hatch, &hatched));
     read(
         filtered(&r#"<feGaussianBlur stdDeviation="1"/><feOffset dx="0"/>"#.repeat(5)),
         "ten.svg",
