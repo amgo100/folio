@@ -29,6 +29,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{
@@ -58,6 +59,8 @@ use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::SplitReason;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
+
+use crate::dynamic::{self, Drawn, Dynamic};
 
 /// EMU per point.
 const EMU_PER_PT: f64 = 12_700.0;
@@ -114,6 +117,9 @@ pub(crate) struct Made {
     /// What the step planner made of each slide's steps, by the slide's
     /// index, for the animation coverage ([`coverage`], #127).
     pub plannings: Vec<coverage::Recorded>,
+    /// What PowerPoint does not play of each element (SPEC §10.5), by the
+    /// element's location.
+    pub dynamics: clock::Stills,
     /// The boxes of Folio's layout drawn as pictures on the slides, in
     /// order: drawings, formulas and fallbacks (D-92-2), which the leak
     /// check reads as it reads a PDF's pages (SPEC §6.4).
@@ -223,6 +229,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         number,
         faces: folio_core::fonts::fonts(db, build.project(db)),
         inline_math: Vec::new(),
+        shaped: folio_core::runtime::drawn(db, build),
+        dynamics: HashMap::new(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -1082,8 +1090,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let natives: Vec<Location> = deck_slides
         .iter()
         .flat_map(|made| made.free.iter())
-        .filter(|f| matches!(f.kind, FreeKind::Native(_)))
-        .map(|f| f.location)
+        .flat_map(|f| match &f.kind {
+            FreeKind::Native(_) => vec![f.location],
+            FreeKind::Dynamic(dynamic) => dynamic.drawings.iter().copied().collect(),
+            _ => Vec::new(),
+        })
         .collect();
     let mut drawings: Drawings = match natives.is_empty() {
         true => Drawings::new(),
@@ -1165,17 +1176,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 folio_core::layout::lines(db, stepped).as_ref(),
                 collect_text(db, stepped).as_ref(),
             ) {
-                for free in made
-                    .free
-                    .iter()
-                    .filter(|f| matches!(f.kind, FreeKind::Native(_)))
-                {
-                    if let (Some(drawing), Some(plain)) = (
-                        lines.maths.drawing(free.location),
-                        drawings.get(&(free.location, 0)),
-                    ) {
+                let natives = made.free.iter().flat_map(|f| match &f.kind {
+                    FreeKind::Native(_) => vec![f.location],
+                    FreeKind::Dynamic(dynamic) => dynamic.drawings.iter().copied().collect(),
+                    _ => Vec::new(),
+                });
+                for location in natives {
+                    if let (Some(drawing), Some(plain)) =
+                        (lines.maths.drawing(location), drawings.get(&(location, 0)))
+                    {
                         let drawing = with_paragraphs_of(drawing, step_text, plain, collected);
-                        drawings.insert((free.location, made.step), std::sync::Arc::new(drawing));
+                        drawings.insert((location, made.step), std::sync::Arc::new(drawing));
                     }
                 }
             }
@@ -1608,6 +1619,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             render: &mut cx.render,
         },
     );
+    // The dynamic elements (SPEC §10.5).
+    let drawn: Drawn = drawings
+        .iter()
+        .filter(|((_, step), _)| *step == 0)
+        .map(|((location, _), drawing)| (*location, drawing.clone()))
+        .collect();
+    let dynamics = clock::apply(
+        db,
+        build,
+        &mut fitted,
+        &groups,
+        &shown,
+        &clock::Cx {
+            provenance: &cx.provenance,
+            dynamics: &cx.dynamics,
+            boxes: &boxes,
+            drawn: &drawn,
+        },
+    );
     // And the flipbooks of their sampled frames (SPEC §10.3).
     let fitted = flipbook::apply(
         db,
@@ -1808,6 +1838,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         provenance: cx.provenance,
         groups,
         plannings,
+        dynamics,
         exported: cx.render.exported,
         pieces: cx.pieces,
         stepped: cx.stepped,
@@ -3190,6 +3221,7 @@ fn split(
             transition,
             motions: _,
             flipbooks: _,
+            timelines: _,
             advance: _,
             footer,
             furniture,
@@ -3877,6 +3909,10 @@ struct Cx<'a> {
     /// The formulas of the paragraph [`Cx::runs`] writes now, which go
     /// with its runs into its [`Paragraph`] (SPEC §8.3).
     inline_math: Vec<InlineMath>,
+    /// The block elements whose states follow a clock (SPEC §10.5), and
+    /// the dynamic elements made of them, as the last step that shows each does.
+    shaped: HashSet<Location>,
+    dynamics: clock::Dynamics,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -4004,6 +4040,9 @@ enum FreeKind {
     /// A drawing with `export-as: native` (SPEC §9.4): a group of shapes
     /// at its laid-out box, or its picture where they cannot express it.
     Native(Box<Native>),
+    /// A dynamic element (SPEC §10.5): a group of shapes of its start state at its
+    /// laid-out box, or its picture where shapes cannot show it.
+    Dynamic(Rc<Dynamic>),
 }
 
 impl Free {
@@ -4623,6 +4662,36 @@ impl Look {
             body,
             master_text: false,
         }
+    }
+}
+
+/// What makes a deck's dynamic elements of its blocks.
+struct DynamicHost<'c, 'a, 'f> {
+    cx: &'c mut Cx<'a>,
+    fonts: &'f ThemeFonts,
+}
+
+impl dynamic::Host for DynamicHost<'_, '_, '_> {
+    fn id(&mut self, span: Span, location: Location) -> ProvenanceId {
+        self.cx.id(span, location)
+    }
+
+    fn drawing(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        drawing: &folio_core::text::TextDrawing,
+    ) -> dynamic::DrawingParts {
+        let id = self.cx.id(object.span, object.location);
+        // A step that changes it lays its slide out anew, as any drawing.
+        self.cx.changes |= self.cx.step_changes(drawing);
+        let native = self
+            .cx
+            .native(object, drawing, id, String::new(), self.fonts);
+        (native.ids, native.labels)
+    }
+
+    fn pieces(&mut self, paragraph: usize) -> Option<Vec<folio_ooxml::shapes::Piece>> {
+        self.cx.label_pieces(paragraph, self.fonts)
     }
 }
 
@@ -5248,6 +5317,31 @@ impl<'a> Cx<'a> {
             self.beside.extend(free[at..].iter().map(|f| f.location));
             return;
         }
+        // An element its package draws: shapes of its first state, which its
+        // other states play over (SPEC §10.5). Only on the slide, as a group
+        // is.
+        if block.part.is_none()
+            && self.owners.is_some()
+            && !self.grouping
+            && self.shaped.contains(&block.location)
+        {
+            if self.hiding > 0 {
+                self.away.push(block.location);
+                return;
+            }
+            self.changes |= self.step_changes_block(block);
+            let (props, collected) = (self.props, self.collected);
+            let mut host = DynamicHost { cx: self, fonts };
+            let dynamic = Rc::new(Dynamic::of(props, collected, block, &mut host));
+            self.dynamics.insert(block.location, dynamic.clone());
+            free.push(Free {
+                location: block.location,
+                kind: FreeKind::Dynamic(dynamic),
+            });
+            // What stands in the margin beside it is no part of it.
+            self.beside_picture(block, base, fonts, body, free);
+            return;
+        }
         // An element shown with a template of a header and a body: grouped
         // shapes (SPEC §5.3).
         if block.part.is_none()
@@ -5573,6 +5667,35 @@ impl<'a> Cx<'a> {
             .collect()
     }
 
+    /// Whether the step being written changes a drawing.
+    fn step_changes(&self, drawing: &folio_core::text::TextDrawing) -> bool {
+        self.step.is_some()
+            && (!self.unshown(drawing).is_empty()
+                || !self.restyled_items(drawing).is_empty()
+                || self.label_changes(drawing))
+    }
+
+    /// Whether the step being written restyles, emphasises, leaves out or
+    /// hides a block, or one inside it, or text in them.
+    fn step_changes_block(&self, block: &TextBlock) -> bool {
+        let Some(step) = &self.step else {
+            return false;
+        };
+        let changed = |location: Location| {
+            step.restyled.contains_key(&location)
+                || !matches!(self.shown(location), Shown::Visible(None))
+        };
+        changed(block.location)
+            || block.children.iter().any(|child| match child {
+                TextFlow::Block(child) => self.step_changes_block(child),
+                TextFlow::Paragraph(index) => self
+                    .collected
+                    .paragraphs
+                    .get(*index)
+                    .is_some_and(|p| p.sources.iter().any(|s| changed(s.location))),
+            })
+    }
+
     /// Whether the step being written leaves out or hides some of a
     /// drawing's labels' text, a formula or image in it included.
     fn label_changes(&self, drawing: &folio_core::text::TextDrawing) -> bool {
@@ -5656,6 +5779,7 @@ impl<'a> Cx<'a> {
                 bold: style.bold.or(full.bold).unwrap_or(false),
                 italic: style.italic.or(full.italic).unwrap_or(false),
                 caps: style.caps.or(full.caps).unwrap_or(false),
+                baseline: style.baseline.or(full.baseline).unwrap_or(0),
                 hidden: style.hidden,
             }
         };
@@ -6650,13 +6774,7 @@ impl<'a> Cx<'a> {
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
                             // A step that changes it lays its slide out
                             // anew (#1269).
-                            if self.step.is_some()
-                                && (!self.unshown(drawing).is_empty()
-                                    || !self.restyled_items(drawing).is_empty()
-                                    || self.label_changes(drawing))
-                            {
-                                self.changes = true;
-                            }
+                            self.changes |= self.step_changes(drawing);
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
                                     self.native(object, drawing, provenance, alt, fonts),
@@ -7631,6 +7749,50 @@ fn place(
         // A native drawing as its shapes where layout resolved it and they
         // express it; else, reported, as its picture.
         let kind = match item.kind {
+            FreeKind::Dynamic(dynamic) => {
+                let drawn: Drawn = dynamic
+                    .drawings
+                    .iter()
+                    .filter_map(|at| {
+                        let drawing = drawings
+                            .get(&(*at, step))
+                            .or_else(|| drawings.get(&(*at, 0)))?;
+                        Some((*at, drawing.clone()))
+                    })
+                    .collect();
+                let made = boxes.get(&location).map(|(origin, size, fragment)| {
+                    (frame_of(*origin, *size), dynamic.drawing(fragment, &drawn))
+                });
+                match made {
+                    Some((frame, Ok(drawing))) => {
+                        // Trimmed to what it draws: its own box is as wide
+                        // as its column.
+                        if let Some(((x, y), drawing)) = drawing.trimmed() {
+                            let scaled = |v: i64, by: f64| (v as f64 * by).round() as i64;
+                            slide.shapes.push(Shape::Drawing {
+                                frame: Frame {
+                                    x: frame.x + scaled(x, scale.0),
+                                    y: frame.y + scaled(y, scale.1),
+                                    width: scaled(drawing.width, scale.0).max(1),
+                                    height: scaled(drawing.height, scale.1).max(1),
+                                },
+                                drawing: Box::new(drawing),
+                            });
+                        }
+                        continue;
+                    }
+                    outcome => {
+                        if let Some((_, Err(fallback))) = outcome {
+                            render.pictures.push(fallback);
+                        }
+                        FreeKind::Laid {
+                            alt: dynamic.alt.clone(),
+                            provenance: dynamic.id,
+                            math: None,
+                        }
+                    }
+                }
+            }
             FreeKind::Native(native) => {
                 // The drawing's own box: the innermost of its location, as
                 // its block may share it, measured in the whole box, scaled
@@ -7680,7 +7842,7 @@ fn place(
             | FreeKind::Cells(_)
             | FreeKind::Inline(_) => {}
             // Made a picture above where not shapes.
-            FreeKind::Native(_) => {}
+            FreeKind::Native(_) | FreeKind::Dynamic(_) => {}
             FreeKind::Picture(mut picture, image) => {
                 // Fitted to the box layout gives it, where `contain` makes it
                 // smaller, at the place `object-position` gives it there.
@@ -8274,6 +8436,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 }
 
 mod backdrops;
+mod clock;
 pub(crate) mod coverage;
 mod flipbook;
 mod furniture;

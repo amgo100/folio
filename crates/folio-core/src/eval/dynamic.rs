@@ -420,6 +420,61 @@ pub(crate) fn views(db: &dyn Db, project: Project, element: &Element) -> Vec<Vie
     out
 }
 
+/// Whether a package of the project draws a dynamic element.
+pub(crate) fn any_drawn(db: &dyn Db, project: Project) -> bool {
+    packages(db, project)
+        .iter()
+        .any(|p| p.manifest.dynamic.iter().any(|d| d.draw.is_some()))
+}
+
+/// Whether an element is a dynamic element that its package draws.
+pub(crate) fn is_drawn(db: &dyn Db, project: Project, element: &Element) -> bool {
+    element.field(SUBJECT).is_some()
+        && element.name.namespace.as_ref().is_some_and(|namespace| {
+            Functions::of(db, project, namespace, element.name.name.as_str())
+                .is_some_and(|functions| functions.decl.draw.is_some())
+        })
+}
+
+/// The states the clock of a dynamic element of a package brings it to from
+/// its start, each with how long after it, its view and that half way
+/// through the state, and its view half way to the last. `None` where no clock brings it to an end.
+#[allow(clippy::type_complexity)]
+pub(crate) fn schedule(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+) -> Option<(Vec<(Duration, View, Option<View>)>, View)> {
+    let subject = subject_of(element)?;
+    let found = found(db, project, element)?;
+    let timed: Vec<(Duration, &Kept)> = found
+        .moments
+        .iter()
+        .filter(|m| m.kept.started)
+        .filter_map(|m| Some((m.at?, &m.kept)))
+        .collect();
+    let (end, last) = timed.last()?;
+    if end.is_zero() || is_timed(&last.now) {
+        return None;
+    }
+    let (from, kept) = timed.iter().rfind(|(at, _)| *at <= *end / 2)?;
+    let mut half = (*kept).clone();
+    half.spent = *end / 2 - *from;
+    let half = half.view(&subject);
+    let moments = timed
+        .iter()
+        .map(|(at, kept)| {
+            let later = next_of(&kept.now).map(|next| {
+                let mut later = (*kept).clone();
+                later.spent = next / 2;
+                later.view(&subject)
+            });
+            (*at, kept.view(&subject), later)
+        })
+        .collect();
+    Some((moments, half))
+}
+
 fn subject_of(element: &Element) -> Option<Subject> {
     match element.field(SUBJECT) {
         Some(Value::Str(text)) => Subject::decode(text),

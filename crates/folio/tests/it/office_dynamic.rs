@@ -1,0 +1,451 @@
+//! Elements a package draws in PowerPoint and Word (SPEC §10.5, §11.2,
+//! §11.3, #1641): the first state as shapes, which PowerPoint plays through
+//! the states a clock brings, for the package of `tests/corpus/timers`.
+
+use std::io::{Cursor, Read};
+
+use folio::{BuildKey, Name, Severity, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"deck.fsty\"]\n\n\
+                        [components]\n\"@school/theme\" = { path = \"school\" }\n\n\
+                        [variants.slides]\ntargets = [\"pptx\", \"docx\"]\n";
+const PACKAGE: &str = include_str!("../../../../tests/corpus/timers/school/folio-package.toml");
+const LIB: &str = include_str!("../../../../tests/corpus/timers/school/lib.fol");
+const THEME: &str = include_str!("../../../../tests/corpus/timers/school/theme.fsty");
+const DECK: &str = include_str!("../../../../tests/corpus/timers/styles/deck.fsty");
+
+fn variant() -> Name {
+    Name::new("slides").unwrap()
+}
+
+/// A deck with the example package, whose slides are `text`.
+fn world(text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    let package = PACKAGE.as_bytes().to_vec();
+    world
+        .set_file("school/folio-package.toml", package)
+        .unwrap();
+    world.set_source("school/lib.fol", LIB).unwrap();
+    world.set_source("school/theme.fsty", THEME).unwrap();
+    world.set_source("deck.fsty", DECK).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The parts of a build whose names start with `part`, in order.
+fn parts(world: &World, target: Target, part: &str) -> Vec<String> {
+    let compiled = folio::compile(world, target, Some(&variant())).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let bytes = compiled.output.expect("a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut out = Vec::new();
+    for n in 1.. {
+        let name = part.replace('#', &n.to_string());
+        let Ok(mut file) = archive.by_name(&name) else {
+            break;
+        };
+        let mut xml = String::new();
+        file.read_to_string(&mut xml).unwrap();
+        out.push(xml);
+        if name == part {
+            break;
+        }
+    }
+    out
+}
+
+fn slides(world: &World) -> Vec<String> {
+    parts(world, Target::Pptx, "ppt/slides/slide#.xml")
+}
+
+fn document(world: &World) -> String {
+    parts(world, Target::Docx, "word/document.xml").remove(0)
+}
+
+fn slide(body: &str) -> String {
+    format!("#slide[\n  = Task\n\n{body}\n]\n")
+}
+
+/// What a slide plays: each effect's class, preset and delay, in order.
+fn effects(slide: &str) -> Vec<(String, String, u64)> {
+    let attr = |s: &str, name: &str| -> String {
+        let at = s.find(&format!("{name}=\"")).unwrap() + name.len() + 2;
+        s[at..].split('"').next().unwrap().to_owned()
+    };
+    slide
+        .split("presetID=\"")
+        .skip(1)
+        .map(|s| {
+            (
+                attr(s, "presetClass"),
+                s.split('"').next().unwrap().to_owned(),
+                attr(&s[s.find("<p:cond ").unwrap()..], "delay")
+                    .parse()
+                    .unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// Which of the effects at `at` are of `class`, how many.
+fn count(effects: &[(String, String, u64)], class: &str, at: u64) -> usize {
+    effects
+        .iter()
+        .filter(|(c, _, delay)| c == class && *delay == at)
+        .count()
+}
+
+/// The export report of a build, in full.
+fn report(world: &World, target: Target) -> String {
+    let key = BuildKey {
+        variant: Some(variant()),
+        version: None,
+        target,
+    };
+    format!("{:?}", folio::export_report(world, [key]).unwrap())
+}
+
+#[test]
+fn a_ring_empties_over_the_timers_time() {
+    let text =
+        slide("  #timer(6min, warn-at: 1min, start: on-step(1), after: [Next: *question 3*])");
+    let world = world(&text);
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    let effects = effects(slide);
+    // With the slide, by one wheel exit over the whole time.
+    assert!(slide.contains("evt=\"onBegin\""), "{slide}");
+    assert_eq!(slide.matches("filter=\"wheel(1)\"").count(), 1);
+    assert!(slide.contains("dur=\"360000\""), "{slide}");
+    assert_eq!(count(&effects, "exit", 0), 1, "{effects:?}");
+    // At the end, the figures leave and the words come in.
+    assert!(count(&effects, "exit", 360_000) >= 1, "{effects:?}");
+    assert!(count(&effects, "entr", 360_000) >= 1, "{effects:?}");
+    assert!(slide.contains(">6:00<"), "{slide}");
+    assert!(slide.contains("question 3"), "{slide}");
+    // The figures' counting is what it does not play.
+    assert!(
+        report(&world, Target::Pptx).contains("Figures"),
+        "{}",
+        report(&world, Target::Pptx)
+    );
+}
+
+#[test]
+fn a_packages_states_play_at_their_times() {
+    let world = world(&slide("  #timer(45s, warn-at: 10s, start: on-step(1))"));
+    let slides = slides(&world);
+    let effects = effects(&slides[0]);
+    // At ten seconds left, the ring turns ink and its words come in.
+    assert_eq!(count(&effects, "emph", 35_000), 1, "{effects:?}");
+    assert_eq!(count(&effects, "entr", 35_000), 1, "{effects:?}");
+    assert!(slides[0].contains("<p:attrName>stroke.color</p:attrName>"));
+    assert_eq!(count(&effects, "exit", 45_000), 2, "{effects:?}");
+}
+
+#[test]
+fn a_click_starts_a_timer_after_the_slides_steps() {
+    let world = world(&slide("  First.\n\n  #pause\n\n  Then.\n\n  #timer(1min)"));
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1);
+    // One click for the pause, one for the timer.
+    assert_eq!(
+        slides[0].matches("nodeType=\"clickEffect\"").count(),
+        2,
+        "{}",
+        slides[0]
+    );
+    let wheel = slides[0].find("wheel(1)").unwrap();
+    let clicks: Vec<usize> = slides[0]
+        .match_indices("clickEffect")
+        .map(|(at, _)| at)
+        .collect();
+    assert!(clicks[1] < wheel);
+}
+
+#[test]
+fn a_timer_powerpoint_cannot_play_stands_still_and_is_reported() {
+    for (body, reason) in [
+        // The next click would end it.
+        (
+            "  #timer(1min, start: on-step(1))\n\n  #pause\n\n  Later.",
+            "Clicks",
+        ),
+        ("  #timer(1min, start: manual)", "Start"),
+    ] {
+        let world = world(&slide(body));
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 1, "{body}");
+        assert!(!slides[0].contains("wheel(1)"), "{body}: {}", slides[0]);
+        // As it starts, without a later state's words.
+        assert!(slides[0].contains(">1:00<"), "{body}: {}", slides[0]);
+        assert!(!slides[0].contains("Pens down"), "{body}: {}", slides[0]);
+        assert!(
+            report(&world, Target::Pptx).contains(reason),
+            "{}",
+            report(&world, Target::Pptx)
+        );
+    }
+}
+
+#[test]
+fn word_shows_a_timer_as_it_starts_in_shapes() {
+    let text = slide("  #timer(6min, after: [Next: *question 3*])");
+    let document = document(&world(&text));
+    assert_eq!(document.matches("<wpg:wgp>").count(), 1, "{document}");
+    assert!(document.contains("name=\"Folio: timer\""), "{document}");
+    // Its picture for applications without the shapes.
+    assert!(document.contains("<mc:Fallback>"), "{document}");
+    assert!(document.contains(">6:00<"), "{document}");
+    assert!(document.contains("question 3"), "{document}");
+    for later in ["Pens down", "Time’s up", "Last minute"] {
+        assert!(!document.contains(later), "{later}: {document}");
+    }
+}
+
+#[test]
+fn a_timer_shapes_cannot_show_is_its_picture() {
+    // The box of an inline element, which no text of a shape has.
+    let text = slide("  #timer(6min, after: [see *the board*])");
+    let mut world = world(&text);
+    world
+        .set_source("deck.fsty", "strong { background: #ffdd00; }\n")
+        .unwrap();
+    let document = document(&world);
+    assert!(!document.contains("<wpg:wgp>"), "{document}");
+    assert!(document.contains("<pic:pic"), "{document}");
+    let slides = slides(&world);
+    assert!(!slides[0].contains("Folio: timer"), "{}", slides[0]);
+    assert!(slides[0].contains("<p:pic>"), "{}", slides[0]);
+    assert!(!slides[0].contains("wheel(1)"), "{}", slides[0]);
+    for target in [Target::Pptx, Target::Docx] {
+        let report = report(&world, target);
+        assert!(report.contains("the box of an inline element"), "{report}");
+    }
+}
+
+#[test]
+fn a_ring_in_its_warning_half_way_empties_all_the_same() {
+    // Its warning begins half way, where the package draws another arc.
+    let text = slide("  #timer(2min, start: on-step(1))");
+    let deck = world(&text);
+    let slides = slides(&deck);
+    let effects = effects(&slides[0]);
+    assert_eq!(slides[0].matches("filter=\"wheel(1)\"").count(), 1);
+    assert_eq!(count(&effects, "exit", 0), 1, "{effects:?}");
+    assert_eq!(count(&effects, "emph", 60_000), 1, "{effects:?}");
+    // Without a warning, its figures still count down in no effect.
+    let short = world(&slide_of_a_minute());
+    assert!(report(&short, Target::Pptx).contains("Figures"));
+}
+
+fn slide_of_a_minute() -> String {
+    slide("  #timer(1min, start: on-step(1))")
+}
+
+#[test]
+fn a_ring_the_last_state_draws_comes_in_at_the_end() {
+    let mut world = world(&slide_of_a_minute());
+    let ring = "#let timer-draw(it, now) = path(..arc(if now.state == \"over\" { 1 } \
+                else { calc.max(0.001, remaining(it, now) / it.duration) }), smooth: true)\n\n\
+                #let other(it, now) = {";
+    let lib = LIB.replace("#let timer-draw(it, now) = {", ring);
+    world.set_source("school/lib.fol", &lib).unwrap();
+    let slides = slides(&world);
+    let effects = effects(&slides[0]);
+    assert_eq!(slides[0].matches("filter=\"wheel(1)\"").count(), 1);
+    assert_eq!(count(&effects, "entr", 60_000), 1, "{effects:?}");
+}
+
+/// The example's traffic light with `next` its states.
+fn light(next: &str) -> World {
+    let mut world = world(&slide("  #traffic-light()"));
+    let start = LIB.find("#let light-next = (").unwrap();
+    let end = start + LIB[start..].find("\n)\n").unwrap() + 3;
+    let lib = format!(
+        "{}#let light-next = ({next})\n{}",
+        &LIB[..start],
+        &LIB[end..]
+    );
+    world.set_source("school/lib.fol", &lib).unwrap();
+    world
+}
+
+#[test]
+fn an_element_without_a_start_plays_with_its_slide() {
+    let world =
+        light("\"red\": (state: \"red-amber\", next: 1s), \"red-amber\": (state: \"green\")");
+    let slides = slides(&world);
+    assert!(slides[0].contains("evt=\"onBegin\""), "{}", slides[0]);
+    let effects = effects(&slides[0]);
+    for at in [5000, 6000] {
+        assert!(count(&effects, "entr", at) >= 1, "{at}: {effects:?}");
+    }
+}
+
+#[test]
+fn an_element_that_goes_round_or_waits_for_clicks_stands_still() {
+    let light = "\"red\": (state: \"amber\", next: 1s), \"amber\": (state: \"red\", next: 5s)";
+    for world in [self::light(light), world(&slide("  #score([Team A])"))] {
+        let slides = slides(&world);
+        assert_eq!(slides.len(), 1);
+        // Its first state in shapes, and nothing that plays.
+        assert!(slides[0].contains("Folio: "), "{}", slides[0]);
+        assert!(!slides[0].contains("<p:timing"), "{}", slides[0]);
+        let report = report(&world, Target::Pptx);
+        assert!(report.contains("Fallback"), "{report}");
+    }
+}
+
+#[test]
+fn a_step_that_repaints_a_timer_leaves_it_still() {
+    let mut world = world(&slide(
+        "  First.\n\n  #pause\n\n  Then.\n\n  #timer(6min, start: on-step(2))",
+    ));
+    world
+        .set_source("deck.fsty", "timer:step(2) { background: #123456; }\n")
+        .unwrap();
+    let slides = slides(&world);
+    let last = slides.last().unwrap();
+    assert!(last.contains("123456"), "{last}");
+    assert!(!last.contains("wheel(1)"), "{last}");
+    let report = report(&world, Target::Pptx);
+    assert!(report.contains("FinalState"), "{report}");
+}
+
+#[test]
+fn a_footnote_of_a_timer_reaches_word() {
+    let world = world(&slide(
+        "  #timer(6min, after: [Next: question 3#footnote[Page 12 of the book.]])",
+    ));
+    // After the timer's picture, as no text of a shape anchors a note.
+    let document = document(&world);
+    let picture = document.find("<pic:pic").unwrap();
+    let note = document.find("Page 12 of the book.").unwrap();
+    assert!(picture < note, "{document}");
+}
+
+#[test]
+fn a_state_s_changes_play_when_half_the_time_is_in_a_later_state() {
+    // Red for five seconds, red and amber for seven, then green.
+    let light = "\"red\": (state: \"red-amber\", next: 7s), \"red-amber\": (state: \"green\")";
+    let slides = slides(&self::light(light));
+    let effects = effects(&slides[0]);
+    for at in [5000, 12000] {
+        assert!(count(&effects, "entr", at) >= 1, "{at}: {effects:?}");
+        assert!(count(&effects, "exit", at) >= 1, "{at}: {effects:?}");
+    }
+}
+
+#[test]
+fn a_note_in_the_margin_beside_an_element_reaches_powerpoint() {
+    let text = "  #timer(6min, after: [Next: question 3#sidenote[Bring calculators.]])";
+    let mut world = world(&slide(text));
+    let style = format!("{DECK}sidenote {{ slide-role: notes; }}\n");
+    world.set_source("deck.fsty", &style).unwrap();
+    let notes = parts(&world, Target::Pptx, "ppt/notesSlides/notesSlide#.xml");
+    assert!(notes[0].contains("Bring calculators."), "{notes:?}");
+}
+
+#[test]
+fn an_emphasised_element_stands_still_as_one_group() {
+    let text = slide("  First.\n\n  #alert(\"2-\")[#timer(6min, start: on-step(2))]");
+    let mut world = world(&text);
+    let style = format!("{DECK}alert {{ emphasis-effect: grow; }}\n");
+    world.set_source("deck.fsty", &style).unwrap();
+    let slides = slides(&world);
+    let last = slides.last().unwrap();
+    assert!(!last.contains("wheel(1)"), "{last}");
+    assert_eq!(last.matches("name=\"Folio: timer\"").count(), 1, "{last}");
+}
+
+#[test]
+fn a_quantity_s_power_stays_raised() {
+    let manifest = MANIFEST.replace("[components]\n", "[components]\nunits = {}\n");
+    let mut world = World::new(&manifest).unwrap();
+    for (path, text) in [
+        ("school/lib.fol", LIB),
+        ("school/theme.fsty", THEME),
+        ("deck.fsty", DECK),
+        (
+            "main.fol",
+            "#slide[\n  = Task\n\n  #timer(6min, after: [Use #qty(9.81, \"m s^-2\")])\n]\n",
+        ),
+    ] {
+        world.set_source(path, text).unwrap();
+    }
+    let package = PACKAGE.as_bytes().to_vec();
+    world
+        .set_file("school/folio-package.toml", package)
+        .unwrap();
+    let slides = slides(&world);
+    assert!(slides[0].contains("baseline=\"30000\""), "{}", slides[0]);
+    let document = document(&world);
+    assert!(document.contains("w:val=\"superscript\""), "{document}");
+}
+
+#[test]
+fn text_that_goes_on_to_the_next_page_is_written_once_in_word() {
+    let line = "Work through the questions on the sheet in order. ".repeat(250);
+    let world = world(&format!("#timer(6min, after: [{line}])\n"));
+    let document = document(&world);
+    // Its picture, whose description holds the text.
+    assert!(!document.contains("preserve\">Work"), "written as text");
+    assert!(document.contains("<pic:pic"), "no picture");
+    let report = report(&world, Target::Docx);
+    assert!(report.contains("goes on to the next page"), "{report}");
+}
+
+#[test]
+fn a_ring_that_empties_the_other_way_round_stays_whole() {
+    // PowerPoint's wheel takes it away clockwise alone.
+    let clockwise = "(360 - sweep * (pieces - i) / pieces)";
+    assert!(LIB.contains(clockwise));
+    let mut world = world(&slide("  #timer(6min, start: on-step(1))"));
+    let lib = LIB.replace(clockwise, "(sweep * i / pieces)");
+    world.set_source("school/lib.fol", &lib).unwrap();
+    assert!(!slides(&world)[0].contains("wheel(1)"));
+    assert!(report(&world, Target::Pptx).contains("Figures"));
+}
+
+#[test]
+fn a_text_of_several_lines_keeps_its_alignment() {
+    let line = "Work through the questions on the sheet. ".repeat(8);
+    let mut world = world(&slide(&format!("  #timer(6min, after: [{line}])")));
+    let style = format!("{DECK}timer-after {{ align: end; }}\n");
+    world.set_source("deck.fsty", &style).unwrap();
+    let slides = slides(&world);
+    let text = slides[0].find(">Work through").unwrap();
+    let paragraph = slides[0][..text].rfind("<a:pPr").unwrap();
+    assert!(
+        slides[0][paragraph..text].contains("algn=\"r\""),
+        "{}",
+        &slides[0][paragraph..text]
+    );
+}
+
+#[test]
+fn a_click_that_would_cut_a_moving_ball_short_starts_no_timer() {
+    let ball = "  #animate(from: 0s, to: 20s, start: on-step(1), t => draw[\n    \
+                #shape(circle((t / 1s, 0), 2))\n    #shape(rect((-5, -5), (30, 5)))\n  ])\n\n";
+    let timer = "  #timer(1min, start: on-click)";
+    let world = world(&slide(&format!("{ball}{timer}")));
+    assert!(!slides(&world)[0].contains("wheel(1)"));
+    assert!(report(&world, Target::Pptx).contains("Clicks"));
+}
+
+#[test]
+fn a_fraction_s_bar_is_the_formula_s_alone() {
+    let bars = |after: &str| {
+        let world = world(&slide(&format!("  #timer(6min, after: [{after}])")));
+        slides(&world)[0].matches("<p:sp>").count()
+    };
+    assert_eq!(bars("Find $x/2$"), bars("Find $x$"));
+}

@@ -251,6 +251,9 @@ pub struct Coverage {
     /// The flipbooks of sampled frames played on one slide, a picture per
     /// frame.
     pub flipbooks: u32,
+    /// The dynamic elements played on one slide (SPEC §10.5), whose timed effects are
+    /// among [`Self::effects`].
+    pub timed: u32,
     /// The slides of flipbooks of drawings written as shapes, a slide per
     /// frame that PowerPoint moves on from by itself (`advTm`).
     pub frame_slides: u32,
@@ -402,6 +405,12 @@ pub enum StillReason {
     Fallback,
     /// A live region (SPEC §10.6), shown as its static rendering.
     Live,
+    /// A dynamic element (SPEC §10.5) that a click would follow on its slide, which
+    /// ends what PowerPoint is playing: its start state.
+    Clicks,
+    /// What of a dynamic element that plays follows its clock in no native effect,
+    /// such as its figures: as it starts, until its time is up.
+    Figures,
 }
 
 /// The report of one written file.

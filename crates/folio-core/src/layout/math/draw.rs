@@ -917,6 +917,22 @@ pub(crate) fn redraw(
     change: &mut dyn FnMut(&mut DrawItem),
     labels: &HashMap<usize, ChangedLabel>,
 ) -> EcoVec<(Point, FragmentItem)> {
+    let (moved, shift) = resolve_again(drawing, resolved, change, labels);
+    lower_drawing(moved)
+        .items
+        .into_iter()
+        .map(|(at, item)| (at + shift, item))
+        .collect()
+}
+
+/// [`redraw`]'s drawing before it is lowered, with where its origin, the
+/// start of its baseline, stands from the one `resolved` has.
+pub(crate) fn resolve_again(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    change: &mut dyn FnMut(&mut DrawItem),
+    labels: &HashMap<usize, ChangedLabel>,
+) -> (ResolvedDrawing, Point) {
     let (ux, uy) = (resolved.unit[0].get(), resolved.unit[1].get());
     let mut frame = TextDrawing {
         states: EcoVec::new(),
@@ -963,11 +979,7 @@ pub(crate) fn redraw(
         resolved.offset.x - moved.offset.x,
         resolved.offset.y - moved.offset.y,
     );
-    lower_drawing(moved)
-        .items
-        .into_iter()
-        .map(|(at, item)| (at + shift, item))
-        .collect()
+    (moved, shift)
 }
 
 /// The shown state of an animation, `drawing`, then its other states,

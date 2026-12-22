@@ -30,7 +30,7 @@ pub(super) use self::draw::{
 
 pub(super) use self::draw::label_paragraphs;
 pub use self::draw::resolved;
-pub(crate) use self::draw::{ChangedLabel, redraw};
+pub(crate) use self::draw::{ChangedLabel, redraw, resolve_again};
 pub use self::draw::{
     MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
 };

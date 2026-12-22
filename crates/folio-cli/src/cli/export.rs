@@ -293,6 +293,9 @@ fn coverage_line(c: &Coverage) -> String {
     if c.flipbooks > 0 {
         parts.push(count(c.flipbooks, "flipbook", "flipbooks"));
     }
+    if c.timed > 0 {
+        parts.push(count(c.timed, "timed animation", "timed animations"));
+    }
     if c.frame_slides > 0 {
         // PowerPoint takes 10–33 ms longer than each frame's time over each
         // slide change, so a long run plays late (SPEC §16.2, #1325).
@@ -313,6 +316,8 @@ fn coverage_line(c: &Coverage) -> String {
             Some("final-state") => "not played: its final state",
             Some("fallback") => "not played: its static fallback",
             Some("live") => "not played: its static rendering",
+            Some("clicks") => "not played: a click after its start would end it",
+            Some("figures") => "played, its figures as they start until its time is up",
             _ => continue,
         };
         parts.push(format!("{} {why}", still.element));
@@ -337,6 +342,7 @@ fn summary_line(s: &CoverageSummary) -> String {
         (s.splits, "split", "splits"),
         (s.motions, "motion path", "motion paths"),
         (s.flipbooks, "flipbook", "flipbooks"),
+        (s.timed, "timed animation", "timed animations"),
         (s.frame_slides, "frame slide", "frame slides"),
         (s.samples, "sample slide", "sample slides"),
         (s.transitions, "transition", "transitions"),

@@ -18,6 +18,9 @@ use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
+use folio_syntax::Span;
+
+use crate::dynamic::{self, Dynamic};
 
 use super::styles::{self, Mask, Signature, StyleSource, twips};
 use super::{Cx, drawing};
@@ -58,6 +61,10 @@ pub(super) enum Item {
     /// A drawing with `export-as: native` (SPEC §9.4): its shapes as
     /// layout resolves it, its picture where they cannot express it.
     Native(Box<NativeDrawing>),
+    /// An element whose states follow a clock, such as a timer (SPEC
+    /// §10.5): its start state as shapes, its picture where they cannot
+    /// show it.
+    Dynamic(Location, Box<Dynamic>),
     /// A slide of a handout (SPEC §10.4, §11.2): the picture layout sets
     /// in its line, with its description; its description in italics
     /// where layout has none.
@@ -90,7 +97,7 @@ pub(super) struct NativeDrawing {
     pub(super) alt: String,
     pub(super) provenance: ProvenanceId,
     /// The provenance of each primitive, by its node and instance.
-    pub(super) ids: HashMap<(folio_syntax::Span, Location), ProvenanceId>,
+    pub(super) ids: HashMap<(Span, Location), ProvenanceId>,
     /// Its labels' text as runs and formulas, by paragraph; `None` for one
     /// the shapes writer cannot write.
     pub(super) labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
@@ -159,7 +166,12 @@ impl<'a> Cx<'a> {
         let tables = self.tables.count();
         // A block with rounded corners, which Word's frames cannot draw
         // ([`super::rounded`]): drawn behind its text as a backdrop is.
-        match super::rounded::rounding(self, block) {
+        // A dynamic element's shapes draw its own.
+        let rounding = match self.shaped.contains(&block.location) {
+            true => None,
+            false => super::rounded::rounding(self, block),
+        };
+        match rounding {
             Some(super::rounded::Rounding::TextBox(boxed)) => {
                 self.boxes.insert(block.location, boxed);
             }
@@ -481,8 +493,13 @@ impl<'a> Cx<'a> {
         }
         // The generic export of a render template (SPEC §5.3), where it is
         // not the element's text, in place of what the block holds; a
-        // float so written is anchored as any other.
+        // float so written is anchored as any other. A dynamic element is its start
+        // state, which shows all it holds.
         let exported = match own {
+            true if self.shaped.contains(&block.location) => {
+                self.dynamic(block);
+                Some(super::templates::Exported::Picture)
+            }
             true => super::templates::export(self, block),
             false => None,
         };
@@ -1343,6 +1360,20 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Writes an element whose states follow a clock as it starts (SPEC
+    /// §10.5), in a paragraph of its own.
+    fn dynamic(&mut self, block: &'a TextBlock) {
+        let (props, collected) = (self.props, self.collected);
+        let dynamic = Dynamic::of(props, collected, block, self);
+        let style = self.paragraph_style(&block.style);
+        self.drafts.push(Draft {
+            style,
+            format: ParagraphFormat::default(),
+            items: vec![Item::Dynamic(block.location, Box::new(dynamic))],
+        });
+        super::templates::notes(self, block);
+    }
+
     /// A drawing with `export-as: native`: the provenance of its
     /// primitives and its labels' text, which layout places.
     fn native(
@@ -1407,15 +1438,20 @@ impl<'a> Cx<'a> {
         let items = self.runs(&context, &mut format);
         self.comments.suspended = suspended;
         let defaults = self.defaults.run.clone();
-        let fallback_font = match &self.defaults.run.font {
-            Some(FontRef::Family(family)) => family.clone(),
-            _ => "Calibri".to_owned(),
+        // The theme's fonts by name, which a text box does not take from
+        // the theme.
+        let (major, minor) = (self.refs.major.clone(), self.refs.minor.clone());
+        let family = |font: &FontRef| match font {
+            FontRef::Major => major.clone(),
+            FontRef::Minor => minor.clone(),
+            FontRef::Family(family) => family.clone(),
         };
+        let fallback_font = defaults.font.as_ref().map_or_else(|| minor.clone(), family);
         let look = |run: &RunFormat| Look {
-            font: match &run.font {
-                Some(FontRef::Family(family)) => family.clone(),
-                _ => fallback_font.clone(),
-            },
+            font: run
+                .font
+                .as_ref()
+                .map_or_else(|| fallback_font.clone(), family),
             // From half-points, the document's default where the run says
             // nothing, as its colour.
             size: run.size.or(defaults.size).map_or(1100, |s| s * 50),
@@ -1426,6 +1462,11 @@ impl<'a> Cx<'a> {
             bold: run.bold.unwrap_or(false),
             italic: run.italic.unwrap_or(false),
             caps: run.caps.unwrap_or(false),
+            baseline: match run.vert {
+                Some(VertAlign::Superscript) => 30_000,
+                Some(VertAlign::Subscript) => -25_000,
+                _ => 0,
+            },
             hidden: false,
         };
         let mut pieces = Vec::new();
@@ -2482,6 +2523,26 @@ fn frame_of(
     (borders, fill.map(Some), added, dashed)
 }
 
+impl dynamic::Host for Cx<'_> {
+    fn id(&mut self, span: Span, location: Location) -> ProvenanceId {
+        Cx::id(self, span, location)
+    }
+
+    fn drawing(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        drawing: &folio_core::text::TextDrawing,
+    ) -> dynamic::DrawingParts {
+        let id = self.id(object.span, object.location);
+        let native = self.native(object, drawing, id, String::new());
+        (native.ids, native.labels)
+    }
+
+    fn pieces(&mut self, paragraph: usize) -> Option<Vec<folio_ooxml::shapes::Piece>> {
+        self.label_pieces(paragraph)
+    }
+}
+
 /// A block's box as layout reads it from its computed style.
 pub(super) fn block_box(
     props: &folio_core::style::Properties,
@@ -2524,6 +2585,57 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::MathCall>
     formula.lone_text_call()
 }
 
+/// Why shapes in a text box (a float out of the flow or a note in the
+/// margin) are their picture.
+fn in_text_box(element: String, provenance: ProvenanceId) -> folio_ooxml::shapes::Fallback {
+    folio_ooxml::shapes::Fallback {
+        element,
+        uncovered: folio_ooxml::shapes::Uncovered {
+            reason: "it stands in a text box (a float out of the flow or a note in the margin), \
+                     and Word nests no text box in another"
+                .into(),
+            provenance,
+        },
+    }
+}
+
+/// Shapes in the line with their picture as fallback; their picture alone,
+/// reported, where shapes cannot show it; their description in italics
+/// where there is no picture, or nothing.
+fn shapes_or_picture(
+    cx: &mut Cx<'_>,
+    shapes: Option<Result<folio_ooxml::shapes::Drawing, folio_ooxml::shapes::Fallback>>,
+    picture: Option<folio_ooxml::content::Picture>,
+    alt: String,
+    provenance: ProvenanceId,
+) -> Option<Inline> {
+    match (shapes, picture) {
+        (Some(Ok(shapes)), Some(picture)) => Some(Inline::Drawing(Box::new(
+            folio_ooxml::docx::drawing::InlineDrawing {
+                drawing: shapes,
+                fallback: picture,
+            },
+        ))),
+        (shapes, picture) => {
+            if let Some(Err(fallback)) = shapes {
+                cx.pictures.push(fallback);
+            }
+            match picture {
+                Some(picture) => Some(Inline::Picture(picture)),
+                None if !alt.is_empty() => Some(Inline::Run(Run {
+                    text: alt,
+                    format: RunFormat {
+                        italic: Some(true),
+                        ..RunFormat::default()
+                    },
+                    provenance,
+                })),
+                None => None,
+            }
+        }
+    }
+}
+
 /// Makes the body from the drafts: the boxes of layout the drafts name,
 /// laid out once, as pictures, and the spaces as tall as layout makes
 /// them, and tables of their cells' drafts; the floats anchored where
@@ -2555,6 +2667,10 @@ pub(super) fn finish(
             Item::Native(native) => {
                 wanted.insert(native.location);
                 natives.push(native.location);
+            }
+            Item::Dynamic(location, dynamic) => {
+                wanted.insert(*location);
+                natives.extend(&dynamic.drawings);
             }
             Item::Space { .. } => spaces = true,
             Item::Slide { .. } => slides = true,
@@ -2653,6 +2769,11 @@ pub(super) fn finish(
     let off_flow = |index: usize| {
         floats.body.is_some_and(|body| index >= body)
             || floated.iter().any(|drafts| drafts.contains(&index))
+    };
+    // Whether a draft is written in a text box.
+    let in_box = |index: usize| {
+        floated.iter().any(|drafts| drafts.contains(&index))
+            || boxed_notes.iter().any(|drafts| drafts.contains(&index))
     };
     // The drafts of the cells of tables kept with what follows them, and
     // whether each is kept whole: where layout sets it on one page. One
@@ -2850,50 +2971,26 @@ pub(super) fn finish(
                     // flow, or a note's in the margin) it is its picture,
                     // as Word nests no text box in another, and the export
                     // report says so (#1242).
-                    let boxed = floated.iter().any(|drafts| drafts.contains(&index))
-                        || boxed_notes.iter().any(|drafts| drafts.contains(&index));
+                    let boxed = in_box(index);
                     let shapes = match boxed {
-                        true => Some(Err(folio_ooxml::shapes::Fallback {
-                            element: name.clone(),
-                            uncovered: folio_ooxml::shapes::Uncovered {
-                                reason: "it stands in a text box (a float out of the flow or \
-                                         a note in the margin), and Word nests no text box in \
-                                         another"
-                                    .into(),
-                                provenance,
-                            },
-                        })),
+                        true => Some(Err(in_text_box(name, provenance))),
                         false => resolved.get(&location).map(|r| {
                             crate::office_shapes::native(r, &name, provenance, &ids, &labels)
                         }),
                     };
-                    match (shapes, picture) {
-                        (Some(Ok(shapes)), Some(picture)) => paragraph.content.push(
-                            Inline::Drawing(Box::new(folio_ooxml::docx::drawing::InlineDrawing {
-                                drawing: shapes,
-                                fallback: picture,
-                            })),
-                        ),
-                        (shapes, picture) => {
-                            if let Some(Err(fallback)) = shapes {
-                                cx.pictures.push(fallback);
-                            }
-                            match picture {
-                                Some(picture) => paragraph.content.push(Inline::Picture(picture)),
-                                None if !alt.is_empty() => {
-                                    paragraph.content.push(Inline::Run(Run {
-                                        text: alt,
-                                        format: RunFormat {
-                                            italic: Some(true),
-                                            ..RunFormat::default()
-                                        },
-                                        provenance,
-                                    }))
-                                }
-                                None => {}
-                            }
-                        }
-                    }
+                    let inline = shapes_or_picture(cx, shapes, picture, alt, provenance);
+                    paragraph.content.extend(inline);
+                }
+                Item::Dynamic(location, dynamic) => {
+                    let fragment = boxes.get(&location).filter(|f| drawing::shown(f.size));
+                    let picture =
+                        fragment.and_then(|f| cx.render.export(f, &dynamic.alt, dynamic.id));
+                    let shapes = match in_box(index) {
+                        true => Some(Err(in_text_box(dynamic.name.clone(), dynamic.id))),
+                        false => fragment.map(|f| dynamic.framed(f, &resolved)),
+                    };
+                    let inline = shapes_or_picture(cx, shapes, picture, dynamic.alt, dynamic.id);
+                    paragraph.content.extend(inline);
                 }
                 Item::Space { location, part } => {
                     let height = pages
