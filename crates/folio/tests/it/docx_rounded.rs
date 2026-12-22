@@ -18,10 +18,11 @@ const DECLS: &str = "#element field() {\n  kind: block\n  body: blocks\n}\n\n\
 const FIELD: &str = "field { background: #e8eef7; border-radius: 6pt; padding: 8pt; \
                      space-before: 6pt; space-after: 6pt; breakable: true; }\n";
 
-fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
+
+fn world(style: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
         .unwrap();
@@ -29,6 +30,14 @@ fn world(style: &str, text: &str) -> World {
         .set_source("main.fol", &format!("{DECLS}{text}"))
         .unwrap();
     world
+}
+
+/// [`world`] with the multicol component.
+fn with_multicol(style: &str, text: &str) -> World {
+    let mut w = world(style, text);
+    let manifest = format!("{MANIFEST}[components]\nmulticol = {{}}\n");
+    w.set_manifest(&manifest).unwrap();
+    w
 }
 
 /// Word's document part of a build, and its diagnostics.
@@ -520,4 +529,85 @@ fn a_corner_word_cannot_draw_in_a_row() {
     assert_eq!(deep, (false, heights(["160", "160"])));
     let clear = slices("field { background: #1f5fa840; }\n");
     assert_eq!(clear, (false, heights(["160", "160"])));
+}
+
+/// Blocks whose box Word's cells cannot take over keep the shapes drawn from
+/// Folio's layout: one whose template's header is written among its
+/// paragraphs, one that opens a column set, and one whose own ruled lines or
+/// `min-height`, not its text, make it long.
+#[test]
+fn a_long_block_no_table_holds_keeps_its_shapes() {
+    let list = "list { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
+                 render list { header: strong(\"Steps\"); body: slot(); }\n";
+    let one = "#field[One line of text.]\n".to_owned();
+    for (style, text) in [
+        (list.to_owned(), "- One step.\n".repeat(90)),
+        (format!("{FIELD}field {{ columns: 2; }}\n"), long("#field")),
+        (
+            format!(
+                "{FIELD}field {{ rule-lines: 60; rule-spacing: 8mm; rule-breakable: true; }}\n"
+            ),
+            one,
+        ),
+        (
+            format!("{FIELD}field {{ min-height: 170mm; }}\n"),
+            format!(
+                "{}#field[\n{}]\n",
+                "Above it.\n\n".repeat(14),
+                "  Inside it.\n\n".repeat(16)
+            ),
+        ),
+    ] {
+        let mut w = world(&style, &text);
+        if style.contains("columns") {
+            w = with_multicol(&style, &text);
+        }
+        let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+        assert!(pages.pages.len() > 1, "{style}");
+        let (xml, messages) = document(&w);
+        assert!(!xml.contains("<w:shd"), "{style}{messages:?}");
+        assert!(xml.contains("backdrop\""), "{style}{messages:?}");
+    }
+}
+
+/// A block in from its column's side stands there in Word too.
+#[test]
+fn a_long_block_in_a_column_keeps_its_place() {
+    let style = format!(
+        "{FIELD}card {{ columns: 2; column-gap: 10pt; }}\nlist {{ padding-start: 12pt; }}\n"
+    );
+    let text = format!(
+        "#card[\n  - Item\n\n    {}\n]\n",
+        long("#field").replace('\n', "\n    ")
+    );
+    let w = with_multicol(&style, &text);
+    let (xml, messages) = document(&w);
+    assert!(xml.contains("<w:shd"), "{messages:?}");
+    let number = |from: &str| between(&xml, from, "\"").parse::<f64>().unwrap() / 20.0;
+    let (indent, wide) = (number("<w:tblInd w:w=\""), number("<w:tblW w:w=\""));
+    assert!(indent >= 12.0, "{indent}");
+    let column = (118.0 * 72.0 / 25.4 - 10.0) / 2.0;
+    assert!(
+        (indent + wide - column).abs() < 0.2,
+        "{indent} {wide} {column}"
+    );
+}
+
+/// The space between a header and its body is the header's row's alone.
+#[test]
+fn a_long_block_sets_the_space_below_its_header_once() {
+    let w = world(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
+         card > paragraph { space-before: 12pt; }\n",
+        &long("#card()"),
+    );
+    let (xml, _) = document(&w);
+    let rows = rows(&xml);
+    assert_eq!(rows.len(), 4);
+    assert!(
+        rows[2].contains("<w:spacing w:before=\"0\""),
+        "{}",
+        &rows[2][..900]
+    );
 }

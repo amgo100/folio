@@ -1599,6 +1599,9 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         }
         if !first && body_height.is_some() {
             cx.drop_edges(start, true, true);
+        } else if !first && flowing.as_ref().is_some_and(|f| f.header.is_some()) {
+            // The header's row, as tall as layout sets it, holds that space.
+            cx.drop_edges(start, true, false);
         }
         cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);

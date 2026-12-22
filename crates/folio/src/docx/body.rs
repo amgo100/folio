@@ -245,15 +245,7 @@ impl<'a> Cx<'a> {
                     let align = styles::paragraph_format(self.props, &block.style).align;
                     (inset.left + inset.right, super::tables::room_sides(align))
                 },
-                column: super::sections::current_columns(self).map(|c| InColumn {
-                    width: self.width,
-                    gap: styles::points(c.space),
-                    count: c.count,
-                    set: super::sections::set_block(self).map(|b| {
-                        let inset = block_box(self.props, b).inset();
-                        (b.location, [inset.left, inset.right])
-                    }),
-                }),
+                column: self.in_column(),
                 outer,
                 aside: self.in_body[aside..].to_vec(),
             });
@@ -304,6 +296,19 @@ impl<'a> Cx<'a> {
         self.run_ins.continues = from > 0;
         self.paragraph(&self.collected.paragraphs[index]);
         self.run_ins.continues = false;
+    }
+
+    /// The columns the blocks written now stand in, if any.
+    pub(super) fn in_column(&self) -> Option<InColumn> {
+        super::sections::current_columns(self).map(|c| InColumn {
+            width: self.width,
+            gap: styles::points(c.space),
+            count: c.count,
+            set: super::sections::set_block(self).map(|b| {
+                let inset = block_box(self.props, b).inset();
+                (b.location, [inset.left, inset.right])
+            }),
+        })
     }
 
     /// Whether `width` sizes a block's box (D-1632-1) in the body's flow,
@@ -3973,21 +3978,21 @@ pub(super) struct Fitted {
 /// The columns a fitted block stands in, as Word sets them: across the
 /// margins, whatever holds them.
 #[derive(Debug)]
-struct InColumn {
+pub(super) struct InColumn {
     width: Abs,
     gap: Abs,
     count: u32,
     /// The block that opened the set, with its border and padding at each
     /// side; none
     /// for a page's columns.
-    set: Option<(Location, [Abs; 2])>,
+    pub(super) set: Option<(Location, [Abs; 2])>,
 }
 
 impl InColumn {
     /// How far `x`, from the body's side, is from the side of the column it
     /// is in; none where layout's columns are not Word's, as in a set with
     /// padding.
-    fn offset(&self, x: Abs, places: &HashMap<Location, drawing::Place>) -> Option<Abs> {
+    pub(super) fn offset(&self, x: Abs, places: &HashMap<Location, drawing::Place>) -> Option<Abs> {
         if let Some((set, inset)) = &self.set {
             let set = places.get(set)?;
             let across = self.width * f64::from(self.count)

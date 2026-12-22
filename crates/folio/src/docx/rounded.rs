@@ -114,6 +114,9 @@ const LOWEST: Abs = Abs::pt(1.0);
 /// it, so that no seam shows between them.
 const LAP: Abs = Abs::pt(1.0);
 
+/// The most a cap that holds a header reaches behind that row.
+const HEADER_LAP: Abs = Abs::pt(20.0);
+
 /// The thickest border Word draws.
 const THICKEST: Abs = Abs::pt(12.0);
 
@@ -226,21 +229,23 @@ fn holds_unboxable(block: &TextBlock) -> bool {
     })
 }
 
+/// The first box of an instance inside a fragment.
+fn find(fragment: &Fragment, location: Location) -> Option<&Fragment> {
+    fragment.items.iter().find_map(|(_, item)| match item {
+        FragmentItem::Group(group) if !group.artifact => match group.location() == location {
+            true => Some(group),
+            false => find(group, location),
+        },
+        _ => None,
+    })
+}
+
 /// The box layout gives an instance on the pages, the first, with how
 /// many pages hold one of its boxes.
 pub(super) fn laid(
     pages: &folio_core::layout::Pages,
     location: Location,
 ) -> Option<(&Fragment, usize)> {
-    fn find(fragment: &Fragment, location: Location) -> Option<&Fragment> {
-        fragment.items.iter().find_map(|(_, item)| match item {
-            FragmentItem::Group(group) if !group.artifact => match group.location() == location {
-                true => Some(group),
-                false => find(group, location),
-            },
-            _ => None,
-        })
-    }
     let first = pages
         .pages
         .iter()
@@ -279,11 +284,27 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
 /// How Word breaks `block`, a rounded block no text box holds, across pages
 /// itself: where Folio breaks it too, and Word's cells can draw its sides.
 fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
-    // A backdrop and a grid are drawn behind the text, below the shading.
-    if block.backdrop.is_some() {
+    // A backdrop and a grid are drawn behind the text, below the shading; a
+    // block that opens columns is a section, which no table holds.
+    if block.backdrop.is_some() || super::sections::column_set(cx.props, &block.style).is_some() {
         return None;
     }
     let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
+    // Its own ruled lines are not written in a table's cell.
+    if boxed.rules.is_some() && !boxed.overlay {
+        return None;
+    }
+    let header = super::templates::template_header(block).filter(|h| !h.children.is_empty());
+    // A header that Word sets in no table is among its paragraphs.
+    let tabled = matches!(
+        cx.mapping(&block.location),
+        Some(folio_component::Mapping::Template(
+            folio_component::ExportClass::HeaderBody
+        ))
+    );
+    if header.is_some() && !tabled {
+        return None;
+    }
     let border = &boxed.border;
     // A cell's shading and borders are opaque.
     let opaque = |paint: &folio_component::Paint| crate::office_shapes::rgba(paint).alpha == 255;
@@ -305,18 +326,27 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     if count < 2 {
         return None;
     }
-    let width = laid.size.width;
-    // In a column Word measures from its side, which layout's box does not
-    // tell.
-    let indent = match super::sections::current_columns(cx) {
-        Some(_) => Abs::zero(),
-        None => {
-            let wanted = std::iter::once(block.location).collect();
-            super::drawing::places(pages, &wanted)
-                .get(&block.location)?
-                .at
-                .x
+    // One as tall as its `min-height`, which is more than its text: Word
+    // would draw it around the text alone.
+    if !boxed.overlay && boxed.min_height > Abs::zero() {
+        let tall: Abs = (pages.pages.iter())
+            .filter_map(|page| find(&page.fragment, block.location))
+            .fold(Abs::zero(), |sum, slice| sum + slice.size.height);
+        if tall <= boxed.min_height + Abs::pt(0.5) {
+            return None;
         }
+    }
+    let width = laid.size.width;
+    // In a column Word measures from its side.
+    let column = cx.in_column();
+    let wanted = std::iter::once(block.location)
+        .chain(column.iter().filter_map(|c| Some(c.set.as_ref()?.0)))
+        .collect();
+    let places = super::drawing::places(pages, &wanted);
+    let x = places.get(&block.location)?.at.x;
+    let indent = match &column {
+        Some(column) => column.offset(x, &places)?,
+        None => x,
     };
     if indent < Abs::pt(-0.05) {
         return None;
@@ -334,11 +364,11 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
         let row = (room + grown).max(LOWEST);
         (grown <= DEEPER).then_some((row, row - room))
     };
-    let cap = |starts: bool, row: Abs, height: Abs| {
-        let size = Size::new(width, height + LAP);
+    let cap = |starts: bool, row: Abs, height: Abs, lap: Abs| {
+        let size = Size::new(width, height + lap);
         Cap {
             row,
-            above: if starts { Abs::zero() } else { LAP },
+            above: if starts { Abs::zero() } else { lap },
             size,
             shapes: folio_core::layout::rounded_shapes(
                 &boxed,
@@ -352,20 +382,18 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
             .collect(),
         }
     };
-    let header = match cx.mapping(&block.location) {
-        Some(folio_component::Mapping::Template(folio_component::ExportClass::HeaderBody)) => {
-            super::templates::template_header(block).filter(|h| !h.children.is_empty())
-        }
-        _ => None,
-    };
     let deep = radii(true)[0].max(radii(true)[1]);
     let (top, header) = match header {
         Some(header) => {
             let (at, part, below) = part_box(laid, block.location)?;
             let below = below.max(inset.top);
             let (row, lower) = row(inset.top, below - inset.top, deep)?;
-            let mut cap = cap(true, row, below + lower);
             let head = BlockBox::for_office(&header.style, cx.props, header.span);
+            // Behind the text by a line of the header, which can take one
+            // more in Word without a gap below it.
+            let inset = head.inset();
+            let line = (part.size.height - inset.top - inset.bottom).clamp(LAP, HEADER_LAP);
+            let mut cap = cap(true, row, below + lower, line);
             let radii = head.radii(part.size, true, true);
             cap.shapes.extend(
                 folio_core::layout::rounded_shapes(&head, part.size, radii, true, true)
@@ -377,7 +405,7 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
         None if inset.top <= Abs::zero() && deep <= 0.0 => (None, None),
         None => {
             let (row, _) = row(inset.top, Abs::zero(), deep)?;
-            (Some(cap(true, row, row)), None)
+            (Some(cap(true, row, row, LAP)), None)
         }
     };
     let deep = radii(false)[2].max(radii(false)[3]);
@@ -385,7 +413,7 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
         true => None,
         false => {
             let (row, _) = row(inset.bottom, Abs::zero(), deep)?;
-            Some(cap(false, row, row))
+            Some(cap(false, row, row, LAP))
         }
     };
     Some(Flowing {
