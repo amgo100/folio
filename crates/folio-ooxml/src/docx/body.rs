@@ -401,6 +401,9 @@ pub struct Paragraph {
     /// `w:specVanish`), so that a run-in heading keeps its style and its
     /// place in the outline (SPEC §11.2, D-1643-2).
     pub run_in: bool,
+    /// Whether Enter at its end gives another paragraph of its style, not of
+    /// `Normal`, as in a template's header, whose text has its own colour.
+    pub stays: bool,
 }
 
 impl Default for Paragraph {
@@ -417,6 +420,7 @@ impl Paragraph {
             format: ParagraphFormat::default(),
             content: Vec::new(),
             run_in: false,
+            stays: false,
         }
     }
 }

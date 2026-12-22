@@ -16,8 +16,8 @@
 //! - Broken across pages, which no text box is, as a one-cell table whose
 //!   background and side borders Word draws itself, in the row of its
 //!   text, so that they follow Word's own page breaks and later edits, with
-//!   its rounded top and bottom a shape each in a low row above and below
-//!   that one ([`Rounding::Flowing`], #1755).
+//!   its rounded top and bottom a shape each behind low rows above and
+//!   below that one ([`Rounding::Flowing`], #1755).
 //! - Where Word could not keep it in a text box otherwise, as shapes behind
 //!   its text from Folio's layout, as a backdrop is drawn
 //!   ([`Rounding::Behind`]; [`super::backdrop`]): a block holding a
@@ -85,17 +85,33 @@ pub(super) struct Flowing {
     /// corner there.
     pub(super) top: Option<Cap>,
     pub(super) bottom: Option<Cap>,
-    /// How tall its template's header is, with the space below it.
-    pub(super) header: Option<Abs>,
+    /// Its template's header, a row Word draws and grows too.
+    pub(super) header: Option<Head>,
 }
 
-/// The top or the bottom of a [`Flowing`] block: what Word's cells cannot
-/// draw, as shapes behind the low row it stands in, and the header's row.
+/// The header of a [`Flowing`] block: a cell of its own background and side
+/// borders, with the block's at its sides, between the top [`Cap`], which
+/// has the header's top corners, and the one below it.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Head {
+    /// Where its box stands from the side of the block's, and how wide it is.
+    pub(super) left: Abs,
+    pub(super) width: Abs,
+    /// The room between its text and the caps above and below it.
+    pub(super) margins: (Abs, Abs),
+    /// Its bottom and the space between it and the body.
+    pub(super) lower: Option<Cap>,
+    /// How far below the block's top the body starts.
+    pub(super) below: Abs,
+}
+
+/// An end of a [`Flowing`] block, or of its header: what Word's cells cannot
+/// draw, as shapes behind a low row.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Cap {
     /// The height of its low row.
     pub(super) row: Abs,
-    /// How far above its row it starts.
+    /// How far above the paragraph it is anchored in it starts.
     above: Abs,
     size: Size,
     /// What it draws, back to front, each from its top-left corner.
@@ -113,9 +129,6 @@ const LOWEST: Abs = Abs::pt(1.0);
 /// How far a cap reaches behind the row of the text, whose shading covers
 /// it, so that no seam shows between them.
 const LAP: Abs = Abs::pt(1.0);
-
-/// The most a cap that holds a header reaches behind that row.
-const HEADER_LAP: Abs = Abs::pt(20.0);
 
 /// The thickest border Word draws.
 const THICKEST: Abs = Abs::pt(12.0);
@@ -305,18 +318,8 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     if header.is_some() && !tabled {
         return None;
     }
-    let border = &boxed.border;
     // A cell's shading and borders are opaque.
-    let opaque = |paint: &folio_component::Paint| crate::office_shapes::rgba(paint).alpha == 255;
-    let drawn = |side: &Option<Stroke>| {
-        side.as_ref()
-            .is_none_or(|s| s.thickness <= THICKEST && opaque(&s.paint))
-    };
-    if !boxed.background.as_ref().is_none_or(opaque)
-        || ![&border.top, &border.left, &border.bottom, &border.right]
-            .into_iter()
-            .all(drawn)
-    {
+    if !cell_draws(&boxed) {
         return None;
     }
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
@@ -366,64 +369,123 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     // breaks it where it will, so no slice's height narrows a corner.
     let tall = Size::new(width, width.max(Abs::pt(1000.0)));
     let radii = |starts| boxed.radii(tall, starts, !starts);
-    // The low row of `room` (a border and padding), taller by what a corner
-    // `deep` needs beyond what the cap covers, `room` and `more`; with how
-    // much taller it is.
-    let row = |room: Abs, more: Abs, deep: f64| {
-        let grown = (Abs::pt(deep) - room - more).max(Abs::zero());
-        let row = (room + grown).max(LOWEST);
-        (grown <= DEEPER).then_some((row, row - room))
-    };
-    let cap = |starts: bool, row: Abs, height: Abs, lap: Abs| {
-        let size = Size::new(width, height + lap);
-        Cap {
-            row,
-            above: if starts { Abs::zero() } else { lap },
-            size,
-            shapes: folio_core::layout::rounded_shapes(
-                &boxed,
-                size,
-                radii(starts),
-                starts,
-                !starts,
-            )
+    // The slice of `boxed` that a cap this tall shows, from its top.
+    let slice = |boxed: &BlockBox, size: Size, radii, (starts, ends): (bool, bool), at: Point| {
+        folio_core::layout::rounded_shapes(boxed, size, radii, starts, ends)
             .into_iter()
-            .map(|shape| (Point::zero(), shape))
-            .collect(),
-        }
+            .map(move |shape| (at, shape))
     };
     let deep = radii(true)[0].max(radii(true)[1]);
     let (top, header) = match header {
         Some(header) => {
             let (at, part, below) = part_box(laid, block.location)?;
-            let below = below.max(inset.top);
-            let (row, lower) = row(inset.top, below - inset.top, deep)?;
             let head = BlockBox::for_office(&header.style, cx.props, header.span);
-            // Behind the text by a line of the header, which can take one
-            // more in Word without a gap below it.
+            if !cell_draws(&head) {
+                return None;
+            }
+            // Its side border and the block's would be one cell edge's.
+            let right = width - at.x - part.size.width;
+            let flush = |side: &Option<Stroke>, own: &Option<Stroke>, room: Abs| {
+                let around = side.as_ref().map_or(Abs::zero(), |s| s.thickness);
+                own.is_some() && room - around < Abs::pt(0.25)
+            };
+            if flush(&boxed.border.left, &head.border.left, at.x)
+                || flush(&boxed.border.right, &head.border.right, right)
+            {
+                return None;
+            }
             let inset = head.inset();
-            let line = (part.size.height - inset.top - inset.bottom).clamp(LAP, HEADER_LAP);
-            let mut cap = cap(true, row, below + lower, line);
-            let radii = head.radii(part.size, true, true);
-            cap.shapes.extend(
-                folio_core::layout::rounded_shapes(&head, part.size, radii, true, true)
-                    .into_iter()
-                    .map(|shape| (Point::new(at.x, at.y + lower), shape)),
-            );
-            (Some(cap), Some(below - inset.top))
+            let thick = |side: &Option<Stroke>| side.as_ref().map_or(Abs::zero(), |s| s.thickness);
+            // How much of the header its top and its bottom cap hold: its
+            // border and corners there, and the block's corners.
+            let round = head.radii(part.size, true, true);
+            let upper = thick(&head.border.top)
+                .max(Abs::pt(round[0].max(round[1])))
+                .max(Abs::pt(deep) - at.y)
+                .max(LOWEST - at.y);
+            let lower = thick(&head.border.bottom).max(Abs::pt(round[2].max(round[3])));
+            let margins = (inset.top - upper, inset.bottom - lower);
+            if margins.0 < -DEEPER || margins.1 < -DEEPER {
+                return None;
+            }
+            let row = at.y + upper;
+            let size = Size::new(width, row + LAP);
+            let head_size = Size::new(part.size.width, upper + LAP);
+            let starts = (true, false);
+            let top = Cap {
+                row,
+                above: Abs::zero(),
+                size,
+                shapes: slice(&boxed, size, radii(true), starts, Point::zero())
+                    .chain(slice(
+                        &head,
+                        head_size,
+                        head.radii(part.size, true, false),
+                        starts,
+                        at,
+                    ))
+                    .collect(),
+            };
+            let space = (below - at.y - part.size.height).max(Abs::zero());
+            let row = lower + space;
+            let lower = (row > Abs::pt(0.25)).then(|| {
+                let row = row.max(LOWEST);
+                let size = Size::new(width, LAP + row + LAP);
+                let head_size = Size::new(part.size.width, LAP + lower);
+                let square = boxed.radii(tall, false, false);
+                Cap {
+                    row,
+                    above: LAP,
+                    size,
+                    shapes: slice(&boxed, size, square, (false, false), Point::zero())
+                        .chain(slice(
+                            &head,
+                            head_size,
+                            head.radii(part.size, false, true),
+                            (false, true),
+                            Point::new(at.x, Abs::zero()),
+                        ))
+                        .collect(),
+                }
+            });
+            let head = Head {
+                left: at.x,
+                width: part.size.width,
+                margins: (margins.0.max(Abs::zero()), margins.1.max(Abs::zero())),
+                lower,
+                below: below.max(at.y + part.size.height),
+            };
+            (Some(top), Some(head))
         }
         None if inset.top <= Abs::zero() && deep <= 0.0 => (None, None),
         None => {
-            let (row, _) = row(inset.top, Abs::zero(), deep)?;
-            (Some(cap(true, row, row, LAP)), None)
+            let row = low_row(inset.top, deep)?;
+            let size = Size::new(width, row + LAP);
+            let shapes = slice(&boxed, size, radii(true), (true, false), Point::zero()).collect();
+            let top = Cap {
+                row,
+                above: Abs::zero(),
+                size,
+                shapes,
+            };
+            (Some(top), None)
         }
     };
     let deep = radii(false)[2].max(radii(false)[3]);
     let bottom = match inset.bottom <= Abs::zero() && deep <= 0.0 {
         true => None,
         false => {
-            let (row, _) = row(inset.bottom, Abs::zero(), deep)?;
-            Some(cap(false, row, row, LAP))
+            // Anchored in a lowest row between the text and its own, so that
+            // it stays with the text where its own does not fit on the page;
+            // that row is part of the padding.
+            let row = low_row(inset.bottom - LOWEST, deep)?;
+            let size = Size::new(width, LAP + LOWEST + row);
+            Some(Cap {
+                row,
+                above: LAP,
+                size,
+                shapes: slice(&boxed, size, radii(false), (false, true), Point::zero()).collect(),
+            })
         }
     };
     Some(Flowing {
@@ -435,7 +497,25 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
     })
 }
 
-/// A cap's shapes anchored in its row, whose text stands `inset` EMU from
+/// Whether a cell can draw a box's background and sides, which are opaque
+/// there and at most as thick as Word's borders.
+fn cell_draws(boxed: &BlockBox) -> bool {
+    let opaque = |paint: &folio_component::Paint| crate::office_shapes::rgba(paint).alpha == 255;
+    let border = &boxed.border;
+    boxed.background.as_ref().is_none_or(opaque)
+        && [&border.top, &border.left, &border.bottom, &border.right]
+            .into_iter()
+            .flatten()
+            .all(|s| s.thickness <= THICKEST && opaque(&s.paint))
+}
+
+/// The height of the low row that holds `room`, a border and padding, or a
+/// corner `deep` where that is more; none where the corner is too deep.
+fn low_row(room: Abs, deep: f64) -> Option<Abs> {
+    (Abs::pt(deep) - room <= DEEPER).then(|| room.max(Abs::pt(deep)).max(LOWEST))
+}
+
+/// A cap's shapes anchored in a low paragraph, whose text stands `inset` EMU from
 /// the start of the block's box; `None` where their picture, which
 /// applications that do not read Word's groups show, cannot be made.
 pub(super) fn cap(

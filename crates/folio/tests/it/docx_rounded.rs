@@ -414,8 +414,10 @@ fn long(call: &str) -> String {
 
 /// Word draws the background and the side borders of a rounded block broken
 /// across pages, in the row of its text, which it breaks where it breaks the
-/// text; its rounded top and bottom are a shape each in a low row, whose
-/// lines meet the row's borders (#1755).
+/// text; its rounded top and bottom are a shape each behind a low row, whose
+/// lines meet the row's borders (#1755). The bottom is anchored in a lowest
+/// row that goes on with the text's, so that it is on the page of the text's
+/// end where the room kept for it is not.
 #[test]
 fn word_draws_the_background_of_a_long_block() {
     let w = world(
@@ -424,7 +426,7 @@ fn word_draws_the_background_of_a_long_block() {
     );
     let (document, _) = document(&w);
     let rows = rows(&document);
-    assert_eq!(rows.len(), 3, "{document}");
+    assert_eq!(rows.len(), 4);
     let shading = "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"E8EEF7\"/>";
     assert!(rows[1].contains(shading) && !rows[1].contains("<w:drawing>"));
     let borders = between(rows[1], "<w:tcBorders>", "</w:tcBorders>");
@@ -435,11 +437,15 @@ fn word_draws_the_background_of_a_long_block() {
     assert!(!rows[1].contains("cantSplit"));
     let margins = between(rows[1], "<w:tcMar>", "</w:tcMar>");
     assert!(margins.contains("<w:top w:w=\"0\"") && margins.contains("<w:bottom w:w=\"0\""));
-    // Its border and padding: 10pt above and below.
-    for row in [rows[0], rows[2]] {
-        assert!(row.contains("<w:trHeight w:val=\"200\""), "{row}");
-        assert!(!row.contains("<w:shd"), "{row}");
+    // Its border and padding: 10pt above and below, there with the 1pt of
+    // the row its bottom is anchored in.
+    for (row, tall) in [(rows[0], 200), (rows[3], 180)] {
+        let height = format!("<w:trHeight w:val=\"{tall}\"");
+        assert!(row.contains(&height) && !row.contains("<w:shd"), "{row}");
     }
+    assert!(rows[2].contains(shading) && rows[2].contains(borders));
+    assert!(rows[2].contains("w:line=\"20\" w:lineRule=\"exact\""));
+    assert!(rows[2].contains("<wp:anchor ") && !rows[3].contains("<wp:anchor "));
     assert!(rows[0].contains("<w:keepNext/>"));
     // One shape each, none of them placed from a page.
     let caps = placed(&document);
@@ -463,7 +469,9 @@ fn word_draws_the_background_of_a_long_block() {
 }
 
 /// So does one that holds a heading and a footnote, or whose border is on
-/// one side; the export report says nothing of Folio's pages.
+/// one side; the export report says nothing of Folio's pages. The heading,
+/// kept with the text after it, is a row of its own: Word would keep the
+/// whole row of a text that starts with it on the page of the row below.
 #[test]
 fn a_long_block_with_a_heading_follows_words_pages() {
     let w = world(
@@ -471,10 +479,16 @@ fn a_long_block_with_a_heading_follows_words_pages() {
         &long("#field").replacen("[\n", "[\n  == Inside\n\n  Noted.#footnote[A note.]\n\n", 1),
     );
     let (xml, _) = document(&w);
-    assert_eq!(rows(&xml).len(), 3);
-    let borders = between(rows(&xml)[1], "<w:tcBorders>", "</w:tcBorders>");
-    assert!(borders.contains("<w:left ") && !borders.contains("<w:right "));
-    assert!(rows(&xml)[1].contains("<w:footnoteReference"));
+    let rows = rows(&xml);
+    assert_eq!(rows.len(), 5);
+    for row in &rows[1..4] {
+        let borders = between(row, "<w:tcBorders>", "</w:tcBorders>");
+        assert!(borders.contains("<w:left ") && !borders.contains("<w:right "));
+        assert!(row.contains("<w:shd "));
+    }
+    assert!(rows[1].contains("Inside") && rows[1].contains("Heading"));
+    assert!(rows[2].contains("<w:footnoteReference") && !rows[2].contains("<w:keepNext/>"));
+    assert!(rows[2].contains("<w:spacing w:before=\"0\""));
     let report = folio::export_report(
         &w,
         [folio::BuildKey {
@@ -487,10 +501,11 @@ fn a_long_block_with_a_heading_follows_words_pages() {
     assert!(!format!("{report:?}").contains("FromPages"), "{report:?}");
 }
 
-/// A template's header has a row of its own above the text's, unshaded, as
-/// tall as Folio sets it, with the header's box drawn in the top shape.
+/// A template's header is a row Word grows: a cell with the header's
+/// background between two with the block's, no height set, its corners in the
+/// shapes above and below it; Enter in it gives another of its lines.
 #[test]
-fn a_long_block_with_a_header_keeps_it_in_the_top_shape() {
+fn a_long_block_s_header_grows_with_its_text() {
     let w = world(
         "render card { header: strong(field(label)); body: slot(); }\n\
          card { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
@@ -499,12 +514,42 @@ fn a_long_block_with_a_header_keeps_it_in_the_top_shape() {
     );
     let (document, messages) = document(&w);
     let rows = rows(&document);
-    assert_eq!(rows.len(), 4, "{messages:?}");
+    assert_eq!(rows.len(), 6, "{messages:?}");
     assert!(rows[0].contains("1F5FA8") && rows[0].contains("E8EEF7"));
-    assert!(rows[1].contains("Key idea") && rows[1].contains("<w:trHeight "));
-    assert!(!rows[1].contains("<w:shd"), "{}", rows[1]);
-    assert!(rows[2].contains("<w:shd"));
-    assert_eq!(placed(&document).len(), 2);
+    assert!(rows[1].contains("Key idea") && !rows[1].contains("<w:trHeight "));
+    let fills: Vec<&str> = rows[1]
+        .split("w:fill=\"")
+        .skip(1)
+        .map(|rest| &rest[..6])
+        .collect();
+    assert_eq!(fills, ["E8EEF7", "1F5FA8", "E8EEF7"]);
+    // As wide as the padding beside it.
+    assert!(rows[1].contains("<w:tcW w:w=\"160\""), "{}", rows[1]);
+    assert!(rows[2].contains("1F5FA8") && rows[2].contains("<w:keepNext/>"));
+    assert!(rows[2].contains("<w:gridSpan w:val=\"3\"/>"));
+    assert!(rows[3].contains("<w:shd"));
+    assert_eq!(placed(&document).len(), 3);
+}
+
+/// Where a header's side border stands on the block's, one edge of a cell
+/// would be both: the block keeps the shapes drawn from Folio's layout.
+#[test]
+fn a_header_s_border_on_the_block_s_keeps_its_shapes() {
+    let rounded = |header: &str| {
+        let w = world(
+            &format!(
+                "render card {{ header: strong(field(label)); body: slot(); }}\n\
+                 card {{ background: #e8eef7; border: 1pt solid #1f5fa8; border-radius: 6pt; \
+                 breakable: true; }}\n\
+                 card > header {{ background: #1f5fa8; padding: 2pt 6pt; {header} }}\n"
+            ),
+            &long("#card()"),
+        );
+        let (xml, _) = document(&w);
+        xml.contains("name=\"card edge\"")
+    };
+    assert!(rounded(""));
+    assert!(!rounded("border: 1pt solid #a03020;"));
 }
 
 /// A corner deeper than the padding makes its low row as tall as it, as the
@@ -524,7 +569,7 @@ fn a_corner_word_cannot_draw_in_a_row() {
     };
     let heights = |of: [&str; 2]| of.map(str::to_owned).to_vec();
     let grown = slices("field { border-radius: 14pt 14pt 4pt 4pt; }\n");
-    assert_eq!(grown, (true, heights(["280", "160"])));
+    assert_eq!(grown, (true, heights(["280", "140"])));
     let deep = slices("field { border-radius: 40pt; }\n");
     assert_eq!(deep, (false, heights(["160", "160"])));
     let clear = slices("field { background: #1f5fa840; }\n");
@@ -606,7 +651,7 @@ fn a_long_block_in_a_column_keeps_its_place() {
     );
 }
 
-/// The space between a header and its body is the header's row's alone.
+/// The space between a header and its body is the row's between them alone.
 #[test]
 fn a_long_block_sets_the_space_below_its_header_once() {
     let w = world(
@@ -617,10 +662,12 @@ fn a_long_block_sets_the_space_below_its_header_once() {
     );
     let (xml, _) = document(&w);
     let rows = rows(&xml);
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 6);
+    assert!(rows[2].contains("<w:trHeight w:val=\"240\""), "{}", rows[2]);
+    assert!(rows[1].contains("w:after=\"0\""), "{}", rows[1]);
     assert!(
-        rows[2].contains("<w:spacing w:before=\"0\""),
+        rows[3].contains("<w:spacing w:before=\"0\""),
         "{}",
-        &rows[2][..900]
+        &rows[3][..900]
     );
 }

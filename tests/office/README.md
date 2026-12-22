@@ -298,6 +298,16 @@ The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (wh
 - **A drawing anchored in the middle of a paragraph** is drawn on the page of the text it is anchored in. An offset of 0 from the margin is the top of the page's body; in a table's cell, the top of the cell's text on that page. Word repeats a cell's top and bottom margins on every page the cell goes on to.
 - **Limits.** Word sets a line a few points lower than Folio and may fit a line or two fewer on a page, so the last slice of a long block can end above its last lines, and an edit that moves lines to another page leaves the slices as they were (§16.2). LibreOffice draws no shape anchored in the part of a paragraph that goes on to a new page.
 
+### Rounded blocks Word breaks across pages (§7.2, #1755): two checks
+
+Folio's own output, in Word 16.0 build 20527, 22 December 2026, exported to PDF. The first version, a one-cell table of a low row, the text's row and a low row, each low row anchoring its rounded end:
+
+- **The text's row takes the cell's shading and side borders on every page**, also after ten more lines are typed. With the table half a border inside the shapes, the lines meet: no step on the left, 0.07pt on the right (0.18pt in the shading of a block with a left border only). LibreOffice shows a step of about 1.4pt on the right of an indented block; Word does not.
+- **A row whose first paragraph is kept with the next is kept whole** with the row after it. A text of several pages that started with a heading left its rounded top alone on a page.
+- **A low row after the text goes to the next page alone** where the text's last line fits and it does not (the last paragraph moved down by 52pt to 60pt), with the shape anchored in it.
+- **`w:trHeight` with `atLeast` does not count the cell's top and bottom margins**: a header's row of 34.7pt with margins of 2.85pt each was about 5.5pt taller.
+- **LibreOffice** drops some shapes anchored in the part of a cell that goes on to a new page, so the bottom is anchored in a lowest row of its own, not at the end of the text's cell.
+
 ### Line spacing and list indents (§7.2, §11.3, #1728): confirmed
 
 `line-spacing.pptx` exported as PDF by PowerPoint on Windows, December 2026. The baseline of the first line below its box's top, in points:

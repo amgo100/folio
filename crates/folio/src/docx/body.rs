@@ -3824,7 +3824,7 @@ fn space_after(paragraph: &Paragraph, styles: &[folio_ooxml::docx::ParagraphStyl
 
 /// What `of` reads of a paragraph's own format, or its style's and the
 /// styles that style is based on.
-fn inherited<T>(
+pub(super) fn inherited<T>(
     paragraph: &Paragraph,
     styles: &[folio_ooxml::docx::ParagraphStyle],
     of: impl Fn(&ParagraphFormat) -> Option<T>,
