@@ -145,8 +145,16 @@ pub(super) fn slots_with(
         width: Abs,
         containers: &'a Containers,
     }
-    // `body` is the box `align-box: body` stands for ([`frames`]).
-    fn walk(block: &TextBlock, boxed: &BlockBox, body: (Abs, Abs), w: &mut Walk<'_, '_, '_>) {
+    // `body` is the box `align-box: body` stands for ([`frames`]), and `paged`
+    // whether a block here that names a page master starts its pages, as one
+    // in a cell, a float, a note or a container does not.
+    fn walk(
+        block: &TextBlock,
+        boxed: &BlockBox,
+        body: (Abs, Abs),
+        paged: bool,
+        w: &mut Walk<'_, '_, '_>,
+    ) {
         let (offset, width) = boxed.content();
         if block.part.is_none()
             && let Some(&i) = w.displays.get(&block.location)
@@ -168,16 +176,20 @@ pub(super) fn slots_with(
                     }
                     TextFlow::Block(b) => {
                         let cell = BlockBox::of(&b.style, w.props, b.span, x, width);
-                        walk(b, &cell, cell.content(), w);
+                        walk(b, &cell, cell.content(), false, w);
                     }
                 }
             }
             w.grids.push(layout);
             return;
         }
-        let body = match frames(block, w.props, w.containers) {
-            true => (offset, width),
-            false => body,
+        // The box of a block whose own master's page opens a container is
+        // that container's (#1120).
+        let framed = frames(block, w.props, w.containers)
+            || (paged && w.containers.opens_on(&boxed.break_before));
+        let (body, paged) = match framed {
+            true => ((offset, width), false),
+            false => (body, paged),
         };
         for child in &block.children {
             match child {
@@ -190,7 +202,7 @@ pub(super) fn slots_with(
                 // body until its column's width is known (SPEC §7.6).
                 TextFlow::Block(b) if b.margin => {
                     let note = BlockBox::of(&b.style, w.props, b.span, Abs::zero(), w.width);
-                    walk(b, &note, note.content(), w);
+                    walk(b, &note, note.content(), false, w);
                 }
                 TextFlow::Block(b) => {
                     let child = child_box(
@@ -205,7 +217,7 @@ pub(super) fn slots_with(
                                 .map_or(available, |m| m.block_measures(b, available).max)
                         },
                     );
-                    walk(b, &child, body, w);
+                    walk(b, &child, body, paged, w);
                 }
             }
         }
@@ -233,11 +245,11 @@ pub(super) fn slots_with(
         widths: Vec::new(),
     };
     let root_box = BlockBox::of(&root.style, props, root.span, Abs::zero(), width);
-    walk(root, &root_box, root_box.content(), &mut w);
+    walk(root, &root_box, root_box.content(), true, &mut w);
     // A footnote's block is as wide as the body (SPEC §7.8).
     for note in notes {
         let note_box = BlockBox::of(&note.style, props, note.span, Abs::zero(), width);
-        walk(note, &note_box, note_box.content(), &mut w);
+        walk(note, &note_box, note_box.content(), false, &mut w);
     }
     (w.slots, w.widths, w.grids)
 }

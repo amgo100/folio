@@ -265,14 +265,37 @@ fn a_tables_columns_are_of_its_set_in_a_column_set() {
     // A set 98mm wide in a body of 118mm. Its table in a part has the
     // columns the same table has right in the set.
     let table = "#grid(column-tracks: (1fr, 1fr))[\n  #cell[#chip[a]]\n  #cell[#chip[b]]\n]";
-    let columns = |inside: &str| {
+    let columns = |of: &str, inside: &str| {
         boxes(
-            ".cols { columns: 2; column-gap: 0pt; padding: 0pt 0pt 0pt 20mm; }\n\
-             grid { align-box: body; column-gap: 0pt; } cell { padding: 0pt; border: none; }",
+            &format!(
+                ".cols {{ columns: 2; column-gap: 0pt; padding: 0pt 0pt 0pt 20mm; }}\n\
+             grid {{ align-box: {of}; column-gap: 0pt; }} cell {{ padding: 0pt; border: none; }}"
+            ),
             &format!("#section(class: \"cols\")[\n{inside}\n]\n"),
         )
     };
-    near(&columns(&format!("#part[\n{table}\n]")), &columns(table));
+    let right = columns("parent", table);
+    near(&columns("body", table), &right);
+    near(&columns("body", &format!("#part[\n{table}\n]")), &right);
+}
+
+#[test]
+fn a_tables_columns_are_of_the_set_of_its_master() {
+    // As above, the set opened by the page of the section's own master.
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n  #cell[#chip[a]]\n  #cell[#chip[b]]\n]";
+    let columns = |of: &str, inside: &str| {
+        boxes(
+            &format!(
+                "page.wide {{ columns: 2; column-gap: 0pt; }}\n\
+             .cols {{ break-before: page(wide); padding: 0pt 0pt 0pt 20mm; }}\n\
+             grid {{ align-box: {of}; column-gap: 0pt; }} cell {{ padding: 0pt; border: none; }}"
+            ),
+            &format!("#section(class: \"cols\")[\n{inside}\n]\n"),
+        )
+    };
+    let right = columns("parent", table);
+    near(&columns("body", table), &right);
+    near(&columns("body", &format!("#part[\n{table}\n]")), &right);
 }
 
 #[test]

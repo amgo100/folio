@@ -87,7 +87,7 @@ pub(super) fn drawings(
             collected.paragraphs.len(),
             &collected.maths,
             &collected.pictures,
-            &super::super::Containers::new(host.as_ref(), props),
+            &super::super::Containers::new(host.as_ref(), styled),
         )
         .0
     });

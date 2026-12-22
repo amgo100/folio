@@ -741,7 +741,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
-    let containers = Containers::new(host.as_ref(), props);
+    let containers = Containers::new(host.as_ref(), styled);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
@@ -2492,7 +2492,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
-        containers: &Containers::new(host.as_ref(), props),
+        containers: &Containers::new(host.as_ref(), styled),
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
