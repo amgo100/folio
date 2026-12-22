@@ -1287,10 +1287,19 @@ impl Collector<'_> {
             .any(|b| matches!(b.table, Some(TableRole::Cell(_))))
     }
 
-    /// Whether a block open is a float that may leave the flow.
+    /// Whether a block open is a float that may leave the flow. One set over
+    /// its space (`display: overlay`), or inside such a block, stands where
+    /// it is written (SPEC §6.3).
     fn in_float(&self) -> bool {
-        let placement = builtin_id!("placement");
-        self.blocks.iter().any(|b| {
+        let (placement, display) = (builtin_id!("placement"), builtin_id!("display"));
+        let overlaid = |b: &TextBlock| {
+            matches!(
+                b.style.value(self.props, display),
+                Some(Value::Keyword(k)) if k.as_str() == "overlay"
+            )
+        };
+        let mut outside = self.blocks.iter().take_while(|b| !overlaid(b));
+        outside.any(|b| {
             b.float
                 && !matches!(
                     b.style.value(self.props, placement),

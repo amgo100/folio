@@ -184,7 +184,8 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
         } || !matches!(
             value("rule-lines"),
             None | Some(folio_component::Value::None)
-        )
+        ) || matches!(value("display"),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "overlay")
         // A line more or less moves aligned content, above it too, and a
         // whole slide's (SPEC §7.2).
         || super::master::AlignContent::of(&block.style, props).unwrap_or_default()
@@ -609,6 +610,8 @@ fn info(
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
         boxes: super::inline::boxes(paragraph, props),
+        // No paragraph over the lines of a space is set again ([`editable`]).
+        on_grid: None,
         run_ins: EcoVec::new(),
     }
 }
