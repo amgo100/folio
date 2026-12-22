@@ -11,3 +11,16 @@ slide-master "Lesson" {
 heading {
   slide-role: title;
 }
+
+// What the timer of a group's task changes on its slide.
+.task {
+  visibility: visible;
+}
+
+section:has(timer:warning) .task {
+  color: #b3261e;
+}
+
+section:has(timer:over) .next {
+  visibility: visible;
+}

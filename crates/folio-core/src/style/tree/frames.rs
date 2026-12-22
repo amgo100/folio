@@ -109,7 +109,7 @@ pub(super) fn states(
             affected.extend(site.path.iter().copied());
             affected.insert(site.element.location);
             generate::locations_in(state, &mut affected);
-            bodies.insert(site.element.location, (state.clone(), None));
+            bodies.insert(site.element.location, (state.clone(), EcoVec::new()));
         }
         let root = generate::join(&doc.root, &bodies, &affected);
         let (restyled, _) = generate::restyle(

@@ -51,7 +51,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Registry, Target};
+use folio_component::{Location, Registry, Target};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{DiagSpan, FileId, Source, Span, SyntaxKind, SyntaxNode};
 pub use salsa::Durability;
@@ -395,6 +395,24 @@ pub struct Build<'db> {
     /// and the leak check never reads one. `false` for every other build.
     #[returns(copy)]
     pub ghosts: bool,
+    /// For the deck of a PPTX build, the dynamic elements PowerPoint plays
+    /// by time ([`Played`], SPEC §10.5): each starts in its first state, and
+    /// its slide has a step for each moment its states restyle others.
+    /// `None` for every other build, whose dynamic elements are all in their
+    /// static states.
+    #[returns(ref)]
+    pub played: Option<Played>,
+}
+
+/// What of a deck's dynamic elements PowerPoint plays by time (SPEC §10.5,
+/// §11.3, D-1712-2).
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct Played {
+    /// The dynamic elements it plays, in document order.
+    pub plays: EcoVec<Location>,
+    /// The elements that their states restyle in a way it does not play,
+    /// which are as the elements' static states have them.
+    pub still: EcoVec<Location>,
 }
 
 /// The [`Build::step`] of a deck as a handout shows it: every slide at its
@@ -419,7 +437,7 @@ impl<'db> Build<'db> {
         pass: Option<crate::resolve::PageNumbers>,
     ) -> Self {
         Self::with_all(
-            db, project, target, variant, version, pass, None, None, false, false, false,
+            db, project, target, variant, version, pass, None, None, false, false, false, None,
         )
     }
 
@@ -438,6 +456,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -456,6 +475,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -474,6 +494,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -495,6 +516,29 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
+        )
+    }
+
+    /// The build of a deck that plays some of its dynamic elements by time
+    /// ([`Build::played`]), or, with `None`, none of them.
+    pub fn with_played(self, db: &'db dyn Db, played: Option<Played>) -> Self {
+        if *self.played(db) == played {
+            return self;
+        }
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            self.pass(db).clone(),
+            self.step(db),
+            self.sample(db),
+            self.untargeted(db),
+            self.deck(db),
+            self.ghosts(db),
+            played,
         )
     }
 
@@ -528,6 +572,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -558,6 +603,7 @@ impl<'db> Build<'db> {
             true,
             base.deck(db),
             false,
+            None,
         )
     }
 
@@ -577,6 +623,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             true,
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -602,6 +649,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             true,
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -623,6 +671,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             false,
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -654,6 +703,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             ghosts,
+            self.played(db).clone(),
         )
     }
 

@@ -512,6 +512,10 @@ fn out_of_range(
             Value::Str(name) if Name::new(name).is_some() => None,
             _ => Some("`slide-area` takes `auto` or the name of an area of the layout".into()),
         },
+        "static-state" => match computed {
+            Value::Auto | Value::Keyword(_) => None,
+            _ => Some("`static-state` takes `auto` or the name of a state of the element".into()),
+        },
         // SPEC §10.3: an animation samples 2 to 60 frames.
         "animation-frames" => match computed {
             Value::Int(n) if !(2..=60).contains(n) => Some(eco_format!(

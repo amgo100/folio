@@ -385,6 +385,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "reserve"
                 | "overflow"
                 | "live-static"
+                | "static-state"
         )
     {
         return None;
@@ -1396,6 +1397,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
+    // SPEC §10.5 (D-1712-2): the state a dynamic element shows on a static
+    // target: the one it starts in (`auto`), or another it declares.
+    prop("static-state", Any, Value::Auto, Layout);
     // SPEC §11.3: what an element is on its slide, and the layout of the
     // slide it is on.
     prop(

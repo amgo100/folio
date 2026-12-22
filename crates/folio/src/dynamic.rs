@@ -64,6 +64,9 @@ pub(crate) struct Dynamic {
     pub drawings: HashSet<Location>,
     /// The inline formulas in its text, which their labels write.
     formulas: HashSet<Location>,
+    /// The elements in it that it hides as it starts, by location
+    /// ([`folio_core::runtime::hidden_at_start`]).
+    hidden: HashSet<Location>,
     /// What it holds that shapes cannot show, which makes it its picture.
     uncovered: Option<Uncovered>,
 }
@@ -104,11 +107,13 @@ pub(crate) struct Part {
 
 impl Dynamic {
     /// The element of a block element, from the blocks and paragraphs the
-    /// text stage collected in it.
+    /// text stage collected in it, with those of `hidden` out of view as it
+    /// starts.
     pub(crate) fn of(
         props: &Properties,
         collected: &Collected,
         block: &TextBlock,
+        hidden: &HashSet<Location>,
         host: &mut dyn Host,
     ) -> Self {
         let id = host.id(block.span, block.location);
@@ -122,6 +127,7 @@ impl Dynamic {
             texts: HashMap::new(),
             drawings: HashSet::new(),
             formulas: HashSet::new(),
+            hidden: hidden.clone(),
             uncovered: None,
         };
         dynamic.block(props, collected, block, host);
@@ -186,13 +192,17 @@ impl Dynamic {
             self.ids.extend(ids);
             self.labels.extend(labels);
             self.drawings.insert(object.location);
-            self.say(drawing.alt.as_deref().unwrap_or(""));
+            if !self.hidden.contains(&object.location) && !self.hidden.contains(&block.location) {
+                self.say(drawing.alt.as_deref().unwrap_or(""));
+            }
             return;
         }
         if paragraph.objects.is_empty() && paragraph.paragraph.text.chars().all(blank) {
             return;
         }
-        self.say(&paragraph.paragraph.text);
+        if !self.hidden.contains(&block.location) {
+            self.say(&paragraph.paragraph.text);
+        }
         let formulas = paragraph.objects.iter().filter(|o| o.math.is_some());
         self.formulas.extend(formulas.map(|o| o.location));
         if !paragraph.boxes.is_empty() {
@@ -312,12 +322,22 @@ impl Dynamic {
         let mut drawing = self.drawing(fragment, drawn)?;
         // Room at both sides of a line of its own, which not every
         // application keeps whole where the reader's font is wider.
+        let width = drawing.width;
         for item in &mut drawing.items {
             if let Item::Label(label) = item
                 && label.align != TextAlign::Start
                 && !label.wraps
             {
-                let room = label.width / 2;
+                // Within the frame, with the room the writer gives it too
+                // (half its line's height), or an application that takes
+                // the group's size from its shapes would squeeze them.
+                let left = label.at.0 - label.height / 2;
+                let right = width - label.at.0 - label.width - label.height / 2;
+                let free = match label.align {
+                    TextAlign::End => left / 2,
+                    _ => left.min(right),
+                };
+                let room = (label.width / 2).min(free).max(0);
                 label.at.0 -= match label.align {
                     TextAlign::End => 2 * room,
                     _ => room,
@@ -368,11 +388,12 @@ struct Walk<'a> {
 }
 
 /// The lines of a block's text on its box, in points: how far it reaches
-/// along them, and their baselines.
+/// along them, and their baselines, each with the reach of the largest run
+/// on it, whose baseline it is.
 #[derive(Default)]
 struct Lines {
     x: Option<(f64, f64)>,
-    baselines: Vec<f64>,
+    baselines: Vec<(f64, f64)>,
 }
 
 impl Lines {
@@ -383,13 +404,25 @@ impl Lines {
         let (a, b) = self.x.unwrap_or((x0, x1));
         self.x = Some((a.min(x0), b.max(x1)));
         let y = y.to_pt();
-        if !self.baselines.iter().any(|b| (b - y).abs() < reach) {
-            self.baselines.push(y);
+        // A raised run at the line's start comes before the line's own.
+        let on = |(b, r): &&mut (f64, f64)| (*b - y).abs() < reach.max(*r);
+        match self.baselines.iter_mut().find(on) {
+            Some(line) if reach > line.1 => *line = (y, reach),
+            Some(_) => {}
+            None => self.baselines.push((y, reach)),
         }
     }
 }
 
 impl Walk<'_> {
+    /// Whether the state hides an element, by its instance.
+    fn hidden(&self, location: Location) -> bool {
+        match self.scene {
+            Some(scene) => scene.hidden.contains(&location),
+            None => self.dynamic.hidden.contains(&location),
+        }
+    }
+
     /// Walks a group at `at`, of the instance `around` where it names none.
     /// `lines` are those of the text whose block holds it.
     fn group(
@@ -403,6 +436,9 @@ impl Walk<'_> {
             Location::DETACHED => around,
             own => own,
         };
+        if self.hidden(own) {
+            return;
+        }
         // The box of a drawing is the innermost of its instance, as the block
         // around it may share it.
         if self.dynamic.drawings.contains(&own) && !holds(fragment, own) {
@@ -489,6 +525,10 @@ impl Walk<'_> {
                     wraps,
                     align: text.align,
                     turns: 0,
+                    baseline: match lines.baselines.as_slice() {
+                        [(line, _)] => emu(Abs::pt(*line)) - y - top,
+                        _ => 0,
+                    },
                     provenance: *id,
                 })],
             });
@@ -558,6 +598,9 @@ impl Walk<'_> {
         let place = |p: Point| (emu(p.x + origin.x), emu(p.y + origin.y));
         let mut seen: HashMap<EcoString, usize> = HashMap::new();
         for (index, item) in drawing.items.iter().enumerate() {
+            if self.hidden(item.provenance.location) {
+                continue;
+            }
             let mut items = item_shapes(drawing, index, &place, &mut names);
             if items.is_empty() {
                 continue;
