@@ -261,7 +261,7 @@
                   <w:pPr>
                     <w:pStyle w:val="Normal3"/>
                     <w:keepNext/>
-                    <w:ind w:left="0" w:right="4313"/>
+                    <w:ind w:left="165" w:right="4478"/>
                   </w:pPr>
                   <w:r>
                     <w:rPr>
@@ -476,7 +476,7 @@
                   <w:pPr>
                     <w:pStyle w:val="Normal3"/>
                     <w:keepNext/>
-                    <w:ind w:left="0" w:right="4713"/>
+                    <w:ind w:left="165" w:right="4878"/>
                   </w:pPr>
                   <w:r>
                     <w:rPr>
@@ -784,7 +784,15 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:color="1F5FA8" w:space="3" w:sz="2" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="8" w:sz="2" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="3" w:sz="2" w:val="single"/>
+        <w:right w:color="1F5FA8" w:space="8" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="1F5FA8" w:val="clear"/>
       <w:spacing w:after="0"/>
+      <w:ind w:left="165" w:right="165"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>

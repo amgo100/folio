@@ -185,6 +185,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                         }
                         TextFlow::Paragraph(index) if own => {
                             let paragraph = &cx.collected.paragraphs[*index];
+                            cx.paragraph_at = Some(*index);
                             cx.paragraph(paragraph);
                         }
                         _ => {}
@@ -380,7 +381,12 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if cx.framing.contains(&element.location) || cx.behind.contains(&element.location) {
             break;
         }
-        if !framed_as_block(cx, element) {
+        // A `box` beside the grids and slots of a template that is more
+        // than one block frames its own paragraphs, as an exam question's
+        // total stands over a rule (D-1343-1).
+        let own_box = matches!(cx.mapping(&element.location), Some(Mapping::Template(_)))
+            && block.part.as_ref().is_some_and(|p| p.as_str() == "box");
+        if !framed_as_block(cx, element) && !own_box {
             continue;
         }
         let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
@@ -615,6 +621,7 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Paragraph(index) => {
                 let paragraph = &cx.collected.paragraphs[*index];
                 cx.render.floats.next = Some(*index);
+                cx.paragraph_at = Some(*index);
                 cx.paragraph(paragraph);
                 cx.render.floats.next = None;
             }

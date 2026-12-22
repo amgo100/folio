@@ -214,6 +214,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         depth: 0,
         cell: (0, 0, styles::CellEdges::Kept),
         cells: 0,
+        hang: body::Hang::Page,
         note_style: false,
         tables: tables::Tables::default(),
         templates: templates::State::default(),
@@ -596,6 +597,8 @@ struct Cx<'a> {
     cell: (usize, usize, styles::CellEdges),
     /// The Word table cells written so far.
     cells: usize,
+    /// Where a trailer may hang past the end of what is written now.
+    hang: body::Hang,
     /// Whether the blocks being written are a footnote's.
     note_style: bool,
     /// The tables written so far.
