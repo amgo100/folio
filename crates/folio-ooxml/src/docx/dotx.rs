@@ -43,7 +43,7 @@ use quick_xml::events::{BytesStart, Event};
 use super::numbering::Numbering;
 use super::sections::{PageSetup, Section};
 use super::styles::{
-    Align, BuiltinStyle, FontRef, ParagraphFormat, ParagraphStyle, RunFormat, StyleKind,
+    Align, BuiltinStyle, FontRef, LineHeight, ParagraphFormat, ParagraphStyle, RunFormat, StyleKind,
 };
 use super::tables::TableStyle;
 use super::{Block, Docx, Inline, Paragraph};
@@ -522,7 +522,13 @@ fn read_paragraph_property(paragraph: &mut ParagraphFormat, name: &str, start: &
             }
             match attr(start, "lineRule").as_deref() {
                 Some("exact") => paragraph.line_exact = twips("line"),
-                Some("atLeast") => paragraph.line_at_least = twips("line"),
+                Some("atLeast") => paragraph.line = twips("line").map(LineHeight::AtLeast),
+                // Without a rule it is a multiple too (ECMA-376 §17.3.1.33).
+                Some("auto") | None => {
+                    if let Some(v) = twips("line") {
+                        paragraph.line = Some(LineHeight::Multiple(v));
+                    }
+                }
                 _ => {}
             }
         }
@@ -1067,9 +1073,9 @@ fn merge_paragraph(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphF
     out.space_before = out.space_before.or(base.space_before);
     out.space_after = out.space_after.or(base.space_after);
     // A style that says its line spacing says it whole.
-    if out.line_exact.is_none() && out.line_at_least.is_none() {
+    if out.line_exact.is_none() && out.line.is_none() {
         out.line_exact = base.line_exact;
-        out.line_at_least = base.line_at_least;
+        out.line = base.line;
     }
     out.indent_start = out.indent_start.or(base.indent_start);
     out.indent_end = out.indent_end.or(base.indent_end);
@@ -1274,8 +1280,7 @@ fn differences(
         "space-after",
     );
     check(
-        paragraph.line_exact != t_paragraph.line_exact
-            || paragraph.line_at_least != t_paragraph.line_at_least,
+        paragraph.line_exact != t_paragraph.line_exact || paragraph.line != t_paragraph.line,
         "leading",
     );
     check(

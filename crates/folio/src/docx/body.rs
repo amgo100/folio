@@ -449,7 +449,7 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if own => {
                 let provenance = self.id(block.span, block.location);
-                let style = self.paragraph_style(&block.style);
+                let style = self.text_style(&block.style);
                 self.drafts.push(Draft {
                     style,
                     format: ParagraphFormat::default(),
@@ -1099,25 +1099,27 @@ impl<'a> Cx<'a> {
     /// around that one and, in the body, the blocks around it; and the
     /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
-        self.style_for(&paragraph.style)
+        self.style_for(&paragraph.style, true)
     }
 
-    /// The style of a paragraph of text in the computed style `style`,
-    /// written now, as [`Self::style_of`] gives a paragraph's.
-    fn style_for(&mut self, style: &ComputedStyle) -> (Option<Noted>, Mask) {
+    /// The style of a paragraph in the computed style `style`, written now,
+    /// as [`Self::style_of`] gives a paragraph's; `text` says whether it
+    /// holds lines of text, not a formula or a picture alone.
+    fn style_for(&mut self, style: &ComputedStyle, text: bool) -> (Option<Noted>, Mask) {
         let around = super::run_in::around(&self.enclosing);
-        let mask = around
+        let mut mask = around
             .iter()
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
         let (props, refs) = (self.props, &self.refs);
         let run = styles::run_format(props, style, refs);
         // Its lines at least as high as Folio sets them.
-        let line_at_least = Some(styles::line_height(props, style, self.faces));
+        let height = styles::line_height(props, style, self.faces);
+        let line = Some(height.at_least());
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
             let format = ParagraphFormat {
-                line_at_least,
+                line,
                 ..ParagraphFormat::default()
             };
             let signature = Signature::new(&run, &format, &self.defaults);
@@ -1132,14 +1134,27 @@ impl<'a> Cx<'a> {
                 .enclosing
                 .last()
                 .and_then(|b| styles::paragraph_format(props, &b.style).align),
-            line_at_least,
+            line,
             ..ParagraphFormat::default()
         };
         // The frame and fill of a template of block properties only
         // (SPEC §5.3).
         let frame = super::templates::frame(self, &mut format);
+        // Word leaves what a frame's first line has beyond its text out of
+        // the frame, unless the lines are a multiple of the font's single
+        // spacing (D-1763-1). Lines over ruled ones and on a baseline grid
+        // are exact.
+        let extra = match text && self.over.is_empty() && !super::grid::gridded(self) {
+            true => height.extra(),
+            false => 0,
+        };
+        if extra > 0 && frame.is_some() {
+            format.line = height.multiple();
+            // Of a frame an override makes, the lines are direct too.
+            mask = styles::with_frame_lines(mask);
+        }
         let Some((source, block, above)) = found else {
-            let flow = self.flow(None, frame);
+            let flow = self.flow(None, frame).with_extra(extra);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -1166,7 +1181,7 @@ impl<'a> Cx<'a> {
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
-        let flow = self.flow(at, frame);
+        let flow = self.flow(at, frame).with_extra(extra);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
@@ -1241,10 +1256,17 @@ impl<'a> Cx<'a> {
 
     /// The id of the style a paragraph written now in text of the computed
     /// style `style` takes, as a paragraph of the text stage would: for
-    /// content that is not the text stage's, such as a component's output
-    /// or a picture of an element (#983).
+    /// content that is not the text stage's, such as a picture of an
+    /// element (#983).
     pub(super) fn paragraph_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style);
+        let (noted, mask) = self.style_for(style, false);
+        self.note_paragraph(noted, mask)
+    }
+
+    /// The same for a paragraph with lines of text, such as those of a
+    /// component's output.
+    pub(super) fn text_style(&mut self, style: &ComputedStyle) -> String {
+        let (noted, mask) = self.style_for(style, true);
         self.note_paragraph(noted, mask)
     }
 
@@ -4265,5 +4287,5 @@ fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
     }
     format.indent_end = format.indent_end.or(direct.indent_end);
     format.shading = format.shading.or(direct.shading);
-    format.line_at_least = format.line_at_least.or(direct.line_at_least);
+    format.line = format.line.or(direct.line);
 }

@@ -364,6 +364,24 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 - **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
 - **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
 
+### Line spacing in frames (§11.2, #1763): confirmed
+
+Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of boxes and rules around 9.5pt Arial in lines of 18pt, exported as PDF and measured. In points, beside Folio's PDF:
+
+| | Folio | `atLeast` | Multiple, half the leading moved up |
+|---|---|---|---|
+| Box's top edge to the first baseline | 18.3 | 14.9 | 18.8 |
+| Last baseline to the box's foot | 11.7 | 8.0 | 11.0 |
+| Between two boxes 8pt apart | 8.0 | 15.1 | 8.3 |
+| Height of a one-line rule | 18.0 | 10.9 | 18.0 |
+
+- **Single spacing.** A multiple counts from the face's typographic ascent, descent and line gap where OS/2's `USE_TYPO_METRICS` is set, else from its Windows ascent and descent and what the `hhea` line gap has beyond them. Four faces at 20pt: Arial 23.0, STIX Two Text (flag set) 25.0 and not the 29.8 of its Windows metrics, and two made for the probe, one with the flag, 27.0, and one without, 32.0.
+- **A multiple sets the extra height below the text**, inside the frame. A line with a formula or a picture gets the text font's extra added, not its own height multiplied, so a line with a fraction is 4 to 5pt taller than Folio's; larger text in a line is multiplied by itself.
+- **Exact lines** let a tall word cross the frame, and a fraction typed later ran into the next line. A zero-width character of a larger size and a list label add no height.
+- **Around frames:** with half the leading added above the first frame and taken off below the last, text and boxes stand 13.7 and 20.5 apart (Folio 13.7 and 20.3), and frames one after the other 8.3 and 5.0 (8 and 5).
+- **Folio's own files**, nine of them, among them the corpora `answers`, `practical`, `fitted`, `bodybox`, `callouts` and `acceptance`, open without a repair and cut nothing off. Down a page, the baselines of boxes, fills and text keep the PDF's distances to within 1pt; text beside a rule at the left stands 3.5pt higher in its frame, and in a box with 2pt of padding 2pt higher. Only exported PDFs were measured, not Word's screen. A formula on a line of its own takes no notice of its paragraph's indents, so its piece of a box is wider by the padding (known since #1730).
+- **LibreOffice differs:** it leaves the first line's extra of a multiple out of the frame. Judge frames in Word.
+
 ## Notes for the writers
 
 What a writer must do that the specification does not spell out:

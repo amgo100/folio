@@ -477,9 +477,10 @@ fn a_framed_block_s_spaces_keep_one_frame() {
         .collect();
     assert!(!frame(ids[0]).is_empty(), "{styles}");
     assert!(ids.iter().all(|id| frame(id) == frame(ids[0])), "{styles}");
-    assert_eq!(spaces(&styles, ids[0]).0, 160, "{styles}");
+    // With half the leading beside them, 65 twips, as Folio has it (D-1763-1).
+    assert_eq!(spaces(&styles, ids[0]).0, 160 + 65, "{styles}");
     assert_eq!(spaces(&styles, ids[1]), (0, 60), "{styles}");
-    assert_eq!(spaces(&styles, ids[2]).1, 160, "{styles}");
+    assert_eq!(spaces(&styles, ids[2]).1, 160 - 65, "{styles}");
     assert!(!document.contains("<w:pBdr>"), "{document}");
 }
 

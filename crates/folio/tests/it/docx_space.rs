@@ -878,11 +878,12 @@ fn backdrops(document: &str) -> Vec<i64> {
 #[test]
 fn a_grid_stands_at_the_frame_of_its_space() {
     // Word measures from above a paragraph's frame and the space before it,
-    // less the space after the paragraph above (#1730).
+    // less the space after the paragraph above (#1730). Half the leading of
+    // that paragraph, 71 twips, stands between them too (D-1763-1).
     let style = "space-height: 25mm; background-grid: 5mm; border: 0.5pt solid #808080; \
                  padding: 4pt; space-before: 9pt; } paragraph { space-after: ";
     let text = "Draw it.\n\n#section(class: \"answer\")[A line.]\n";
-    for (after, top) in [("0pt", 180), ("3pt", 120), ("12pt", 0)] {
+    for (after, top) in [("0pt", 251), ("3pt", 191), ("12pt", 71)] {
         let paper = format!(".answer {{ display: space; {style}{after}; }}");
         let (document, _) = compile(&world(&paper, text));
         assert_eq!(backdrops(&document), [top], "{after}: {document}");
@@ -927,7 +928,7 @@ fn a_grid_stands_at_the_frame_of_its_space() {
     let centred = format!(".answer {{ display: overlay; align-content: center; {style}0pt; }}");
     let (document, _) = compile(&world(&centred, text));
     assert!(!document.contains("<w:tbl>"), "{document}");
-    assert_eq!(backdrops(&document), [180], "{document}");
+    assert_eq!(backdrops(&document), [251], "{document}");
     let list = "Draw it.\n\n#section(class: \"answer\")[- A line.]\n";
     let (document, _) = compile(&world(&centred, list));
     assert!(document.contains("<w:tbl>"), "{document}");
