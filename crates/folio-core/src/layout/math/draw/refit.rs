@@ -138,7 +138,7 @@ impl Refit {
         let fit = Refit::within(steps, db, share)?;
         let covers = |step: &Refit| {
             let laid = step.at(db, fit).0.drawing;
-            let clear = step.under_legends * fit + COVERED;
+            let clear = step.under_legends + COVERED;
             laid.is_some_and(|d| d.under_legends.get() > clear)
         };
         (!steps.iter().any(covers)).then_some(fit)

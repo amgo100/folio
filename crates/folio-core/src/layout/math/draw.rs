@@ -1336,13 +1336,29 @@ fn resolve_in(
         marks: marks_area,
     };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
-    let covered = legends
-        .iter()
-        .map(|l| folio_draw::crossings(l.rect, &obstacles));
-    let under_legends = folio_component::Scalar::new(covered.sum());
+    // What the shown legends stand over: lines, the edges of filled marks,
+    // such as a series' symbols, and other legends.
+    let mut coverable = obstacles.clone();
+    for (mark, _, role) in marks_of(&worked, false) {
+        let filled =
+            role == MarkRole::Fill || role == MarkRole::Symbol && mark.obstacles().is_empty();
+        if filled && let Some(b) = mark.bounds() {
+            let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)]
+                .map(|(x, y)| folio_draw::Point::new(x, y));
+            for k in 0..4 {
+                coverable.push((corners[k], corners[(k + 1) % 4], 0.0));
+            }
+        }
+    }
+    let mut under_legends: f64 = 0.0;
     let mut around_legends: Vec<(folio_draw::Point, folio_draw::Point, f64)> = Vec::new();
     for legend in &legends {
         let r = legend.rect;
+        let shown = !legend.legend.hidden;
+        if shown {
+            under_legends += folio_draw::crossings(r, &coverable);
+        }
+        let first = around_legends.len();
         let corners = [
             folio_draw::Point::new(r.x0, r.y0),
             folio_draw::Point::new(r.x1, r.y0),
@@ -1354,7 +1370,11 @@ fn resolve_in(
         }
         around_legends.push((corners[0], corners[2], 0.0));
         around_legends.push((corners[1], corners[3], 0.0));
+        if shown {
+            coverable.extend_from_slice(&around_legends[first..]);
+        }
     }
+    let under_legends = folio_component::Scalar::new(under_legends);
     obstacles.extend_from_slice(&around_legends);
     let worked: Vec<Worked> = worked
         .into_iter()

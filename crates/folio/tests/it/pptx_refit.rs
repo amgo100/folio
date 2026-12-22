@@ -29,9 +29,25 @@ fn world(styles: &str, text: &str) -> World {
     world
 }
 
-/// The SVG pictures of the compiled deck, in order, and the code and
+/// A picture as a slide shows it.
+#[derive(Debug)]
+struct Picture {
+    svg: String,
+    /// How large its frame shows it: its width on the slide over its own.
+    scale: f64,
+}
+
+/// What follows `before` in `text`, up to the next quotation mark.
+fn after<'a>(text: &'a str, before: &str) -> &'a str {
+    let (_, rest) = text
+        .split_once(before)
+        .unwrap_or_else(|| panic!("no {before}: {text}"));
+    rest.split('"').next().unwrap()
+}
+
+/// The pictures of the compiled deck, in order, each once, and the code and
 /// message of each warning.
-fn compiled(world: &World) -> (Vec<String>, Vec<(String, String)>) {
+fn compiled(world: &World) -> (Vec<Picture>, Vec<(String, String)>) {
     let compiled = folio::compile(world, Target::Pptx, Name::new("a").as_ref()).unwrap();
     let found = &compiled.diagnostics;
     assert!(
@@ -47,18 +63,45 @@ fn compiled(world: &World) -> (Vec<String>, Vec<(String, String)>) {
     });
     let bytes = compiled.output.as_ref().expect("a deck");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let pictures = (1..).map_while(|n| {
+    let mut part = |name: &str| {
         let mut out = String::new();
-        let mut file = archive.by_name(&format!("ppt/media/image{n}.svg")).ok()?;
+        let mut file = archive.by_name(name).ok()?;
         file.read_to_string(&mut out).unwrap();
         Some(out)
-    });
-    (pictures.collect(), warnings.collect())
+    };
+    let mut pictures = Vec::new();
+    let mut seen = Vec::new();
+    for n in 1.. {
+        let Some(slide) = part(&format!("ppt/slides/slide{n}.xml")) else {
+            break;
+        };
+        let rels = part(&format!("ppt/slides/_rels/slide{n}.xml.rels")).unwrap();
+        for pic in slide.split("<p:pic>").skip(1) {
+            let id = format!("Id=\"{}\"", after(after_tag(pic, "svgBlip"), "r:embed=\""));
+            let rel = rels.split("<Relationship ").find(|r| r.contains(&id));
+            let name = after(rel.unwrap(), "Target=\"../").to_owned();
+            if seen.contains(&name) {
+                continue;
+            }
+            let svg = part(&format!("ppt/{name}")).unwrap();
+            let frame: f64 = after(pic, "<a:ext cx=\"").parse().unwrap();
+            let own = after(&svg, " width=\"").trim_end_matches("pt");
+            let scale = frame / 12700.0 / own.parse::<f64>().unwrap();
+            seen.push(name);
+            pictures.push(Picture { svg, scale });
+        }
+    }
+    (pictures, warnings.collect())
 }
 
-/// How wide the first path of a picture is, in points.
-fn first_width(svg: &str) -> f64 {
-    let path = svg.split(" d=\"").nth(1).expect("a path");
+/// What follows the first tag named `tag`.
+fn after_tag<'a>(text: &'a str, tag: &str) -> &'a str {
+    text.split_once(tag).expect("the tag").1
+}
+
+/// How wide the first path of a picture is on its slide, in points.
+fn first_width(picture: &Picture) -> f64 {
+    let path = picture.svg.split(" d=\"").nth(1).expect("a path");
     let path = path.split('"').next().unwrap();
     let across: Vec<f64> = path
         .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
@@ -67,17 +110,18 @@ fn first_width(svg: &str) -> f64 {
         .step_by(2)
         .collect();
     let to = across.iter().copied().fold(f64::MIN, f64::max);
-    to - across.iter().copied().fold(f64::MAX, f64::min)
+    (to - across.iter().copied().fold(f64::MAX, f64::min)) * picture.scale
 }
 
-/// How many letters a picture shows, and how many of them at 10pt, the size
-/// their stylesheet gives them.
-fn letters(svg: &str) -> (usize, usize) {
-    let count = |of: &str| svg.matches(of).count();
-    (
-        count("transform=\"matrix("),
-        count("transform=\"matrix(0.01 "),
-    )
+/// How many letters a picture shows, and how many of them at `size` points
+/// on its slide.
+fn letters(picture: &Picture, size: f64) -> (usize, usize) {
+    let sizes = picture.svg.split("transform=\"matrix(").skip(1);
+    let sizes: Vec<f64> = sizes
+        .map(|m| m.split(' ').next().unwrap().parse::<f64>().unwrap() * 1000.0 * picture.scale)
+        .collect();
+    let at = sizes.iter().filter(|s| (**s - size).abs() < 0.02);
+    (sizes.len(), at.count())
 }
 
 /// A drawing of a box of `height` by 30 units, 300pt wide, with a label.
@@ -93,9 +137,9 @@ fn a_drawing_made_smaller_keeps_the_size_of_its_text() {
     for export in ["", "draw { export-as: native; }\n"] {
         let (pictures, warnings) = compiled(&world(export, &labelled(30)));
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(letters(&pictures[0]), (1, 1), "{}", pictures[0]);
+        assert_eq!(letters(&pictures[0], 10.0), (1, 1), "{:?}", pictures[0]);
         // Its geometry is smaller.
-        assert!(first_width(&pictures[0]) < 200.0, "{}", pictures[0]);
+        assert!(first_width(&pictures[0]) < 200.0, "{:?}", pictures[0]);
     }
 }
 
@@ -142,13 +186,8 @@ fn an_animated_drawing_is_scaled_with_a_warning() {
                 #draw(width: 300pt)[\n      #shape(rect((0, 0), (30, 30)))\n      \
                 #shape(circle((t / 1s, 5), 1))\n    ]\n  ])\n\n  Below\n";
     let (pictures, warnings) = compiled(&world("", text));
-    // Its box is as wide as before, and its frame on the slide smaller: the
-    // pictures of what moves are made in it.
-    assert!(
-        (first_width(&pictures[0]) - 300.0).abs() < 1.0,
-        "{}",
-        pictures[0]
-    );
+    // Its text is smaller with the rest.
+    assert_eq!(letters(&pictures[0], 10.0).1, 0, "{:?}", pictures[0]);
     assert!(
         warnings
             .iter()
@@ -164,7 +203,7 @@ fn a_drawing_is_one_size_on_every_step_and_leaves_out_what_a_step_does() {
     let (pictures, warnings) = compiled(&world("", text));
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(pictures.len(), 2);
-    let shown: Vec<_> = pictures.iter().map(|svg| letters(svg)).collect();
+    let shown: Vec<_> = pictures.iter().map(|p| letters(p, 10.0)).collect();
     assert_eq!(shown, [(1, 1), (2, 2)]);
     let widths = [first_width(&pictures[0]), first_width(&pictures[1])];
     assert!((widths[0] - widths[1]).abs() < 0.01, "{widths:?}");
@@ -189,10 +228,10 @@ fn graph_paper_is_made_smaller_with_its_drawing() {
     let (pictures, warnings) = compiled(&world("grid-paper { grid-levels: 5mm; }\n", text));
     assert!(warnings.is_empty(), "{warnings:?}");
     // 16 squares each way, as at its own size.
-    let paper = pictures[0].split(" d=\"").nth(1).unwrap();
+    let paper = pictures[0].svg.split(" d=\"").nth(1).unwrap();
     let lines = paper.split('"').next().unwrap().matches('M').count();
-    assert_eq!(lines, 34, "{}", pictures[0]);
-    assert!(first_width(&pictures[0]) < 195.0, "{}", pictures[0]);
+    assert_eq!(lines, 34, "{:?}", pictures[0]);
+    assert!(first_width(&pictures[0]) < 195.0, "{:?}", pictures[0]);
 }
 
 #[test]
@@ -221,5 +260,32 @@ fn a_small_drawing_keeps_its_label_inside_its_shape() {
                 #draw(width: 100pt)[#shape(rect((0, 0), (30, 25)), label: [area])]\n\n  Below\n";
     let (pictures, warnings) = compiled(&world("draw { font-size: 12pt; }\n", text));
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert!(pictures[1].contains("matrix(0.012 "), "{}", pictures[1]);
+    assert_eq!(letters(&pictures[1], 12.0), (4, 4), "{:?}", pictures[1]);
+}
+
+#[test]
+fn a_legend_is_drawn_again_unless_it_covers_more_than_in_layout() {
+    let deck = |marks: &str, position: &str, classes: &str| {
+        let styles = format!("group {{ legend-position: {position}; }}\n{classes}");
+        let entry = "      #path((1, 1), (2, 2), label: [Series])\n".repeat(3);
+        let text = format!(
+            "  = Title\n\n  Above\n\n  #draw(width: 300pt)[\n    #axis((0, 0), (10, 0))\n    \
+             #axis((0, 0), (0, 8))\n{marks}    #group(legend: true)[\n{entry}    ]\n  ]\n\n  Below\n"
+        );
+        let (_, warnings) = compiled(&world(&styles, &text));
+        warnings
+            .into_iter()
+            .map(|(code, _)| code)
+            .collect::<Vec<_>>()
+    };
+    // It stands over a curve in layout already.
+    let through = "    #path((0, 6.5), (10, 6.5))\n";
+    assert!(deck(through, "top-left", "").is_empty());
+    // Filled marks without a line that it comes to cover.
+    let dot = "    #shape(rect((2.5, 5.5), (2.9, 5.9)), class: \"dot\")\n";
+    let filled = "shape.dot { stroke: none; fill: #000000; }\n";
+    assert_eq!(deck(dot, "top-left", filled), ["pptx-drawing-scaled"]);
+    // One that is hidden covers nothing.
+    let hidden = format!("{filled}group {{ display: hidden; }}\n");
+    assert!(deck(dot, "top-left", &hidden).is_empty());
 }

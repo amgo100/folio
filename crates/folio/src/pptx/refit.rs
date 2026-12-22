@@ -58,30 +58,16 @@ pub(super) fn redraw(
         if drawings.is_empty() {
             continue;
         }
-        // A picture with a drawing whose frames play is as it is, scaled by
-        // its smaller frame: they are made from its box as layout has it.
-        let plays = |drawing: &Location| {
-            let own = |step: &Option<(usize, u32)>| refitted(db, pass, *step, *drawing).is_none();
-            moving.contains(drawing)
-                || shown
-                    .iter()
-                    .any(|(step, fragment)| holds(fragment, *drawing) && own(step))
-        };
-        let playing = drawings.iter().any(plays);
-        if !playing {
-            for (_, fragment) in &mut shown {
-                **fragment = folio_core::layout::scaled(fragment, share);
-            }
-        }
         for drawing in drawings {
             // Not on a step that leaves it out.
             let mut on: Vec<_> = shown
                 .iter_mut()
                 .filter(|(_, fragment)| holds(fragment, drawing))
                 .collect();
+            let plays = moving.contains(&drawing);
             let made: Option<Vec<Refit>> = on
                 .iter()
-                .map(|(step, _)| refitted(db, pass, *step, drawing).filter(|_| !playing))
+                .map(|(step, _)| refitted(db, pass, *step, drawing).filter(|_| !plays))
                 .collect();
             // Its geometry is one size on every step.
             let fit = made.as_ref().and_then(|made| Refit::fit(made, db, share));
@@ -113,7 +99,13 @@ pub(super) fn redraw(
             };
             for (refit, (_, fragment)) in made.iter().zip(&mut on) {
                 let (size, items, problems) = refit.drawn(db, fit);
-                put(fragment, drawing, size, &items, before(picture));
+                let mut own = Fragment::clone(fragment);
+                own.size = size;
+                own.items = items;
+                // The picture stays the size it has in layout, for what
+                // else is drawn by it, and its smaller frame scales it.
+                let own = folio_core::layout::scaled(&own, 1.0 / share);
+                put(fragment, drawing, &own, before(picture));
                 for problem in problems {
                     let message = eco_format!(
                         "on its PowerPoint slide, where this drawing is made smaller to fit, {}",
@@ -149,31 +141,24 @@ fn holds(fragment: &Fragment, location: Location) -> bool {
     holds
 }
 
-/// Puts what a drawing of `size` draws, `items`, in the innermost boxes of
-/// its instance `drawing` in a fragment: on the box's foot, where its
-/// baseline is, `beside` of the width it leaves before it. Whether there
-/// are any.
-fn put(
-    fragment: &mut Fragment,
-    drawing: Location,
-    size: folio_component::Size,
-    items: &[(folio_component::Point, FragmentItem)],
-    beside: f64,
-) -> bool {
+/// Puts what a fragment, `drawn`, draws in the innermost boxes of the
+/// instance `drawing` in another: on the box's foot, where its baseline is,
+/// `beside` of the width it leaves before it. Whether there are any.
+fn put(fragment: &mut Fragment, drawing: Location, drawn: &Fragment, beside: f64) -> bool {
     let mut inner = false;
     for (_, item) in fragment.items.make_mut() {
         if let FragmentItem::Group(group) = item {
-            inner |= put(group, drawing, size, items, beside);
+            inner |= put(group, drawing, drawn, beside);
         }
     }
     if inner || fragment.location() != drawing {
         return inner;
     }
     let at = folio_component::Point::new(
-        (fragment.size.width - size.width).max(Abs::zero()) * beside,
-        (fragment.size.height - size.height).max(Abs::zero()),
+        (fragment.size.width - drawn.size.width).max(Abs::zero()) * beside,
+        (fragment.size.height - drawn.size.height).max(Abs::zero()),
     );
-    let items = items.iter().map(|(p, item)| (*p + at, item.clone()));
+    let items = drawn.items.iter().map(|(p, item)| (*p + at, item.clone()));
     fragment.items = items.collect();
     true
 }
