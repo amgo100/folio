@@ -131,6 +131,9 @@ pub struct DotxStyle {
     pub default: bool,
     /// The id of the style it is based on.
     pub based_on: Option<String>,
+    /// The id of the style it is linked to: a paragraph style's character
+    /// style, or the other way round.
+    pub link: Option<String>,
     /// Its own text formatting, as far as Folio models it.
     pub run: RunFormat,
     /// Its own paragraph formatting, as far as Folio models it.
@@ -429,6 +432,7 @@ fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxErr
                 default: attr(start, "default")
                     .is_some_and(|v| matches!(v.as_str(), "1" | "true" | "on")),
                 based_on: None,
+                link: None,
                 run: RunFormat::default(),
                 paragraph: ParagraphFormat::default(),
             });
@@ -444,6 +448,7 @@ fn read_styles(part: TemplatePart, limits: Limits) -> Result<DotxStyles, DotxErr
                         match name {
                             "name" => style.name = attr(start, "val").unwrap_or_default(),
                             "basedOn" => style.based_on = attr(start, "val"),
+                            "link" => style.link = attr(start, "val"),
                             _ => {}
                         }
                         return;
@@ -618,6 +623,10 @@ pub(crate) struct Placed {
     /// The styles the document defines, under their final ids, names and
     /// bases.
     styles: Vec<ParagraphStyle>,
+    /// The character styles it defines that are linked to a style of the
+    /// template's, by the id of that style, which is written with the link
+    /// back.
+    links: HashMap<String, String>,
     /// The table styles it defines.
     table_styles: Vec<TableStyle>,
     /// Whether the default character style must be written, which the
@@ -803,7 +812,19 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             StyleKind::Paragraph => DotxStyleKind::Paragraph,
             StyleKind::Character => DotxStyleKind::Character,
         };
-        if let Some(found) = sheet.named(kind, &style.name) {
+        // A linked character style goes with its paragraph style, whatever
+        // its name: where that is the template's, the one it links to, if
+        // any (D-1738-1).
+        let found = match (&style.link, style.kind) {
+            (Some(paragraph), StyleKind::Character) => placed
+                .ids
+                .get(paragraph)
+                .and_then(|id| sheet.by_id(id))
+                .and_then(|s| sheet.by_id(s.link.as_deref()?))
+                .filter(|s| s.kind == kind),
+            _ => sheet.named(kind, &style.name),
+        };
+        if let Some(found) = found {
             placed.ids.insert(style.id.clone(), found.id.clone());
             let (run, paragraph) = &folio_looks[&style.id];
             let (t_run, t_paragraph) = resolve_template(sheet, &found.id);
@@ -853,6 +874,14 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             (None, StyleKind::Paragraph) if style.id == normal => None,
             (None, StyleKind::Paragraph) => Some(normal.clone()),
         };
+        if let Some(link) = &mut style.link {
+            if let Some(id) = placed.ids.get(link.as_str()) {
+                link.clone_from(id);
+            }
+            if style.kind == StyleKind::Character && sheet.by_id(link).is_some() {
+                placed.links.insert(link.clone(), style.id.clone());
+            }
+        }
     }
     placed.normal = normal.clone();
     placed.normal_default = sheet.default_of(DotxStyleKind::Paragraph).is_none()
@@ -1296,7 +1325,31 @@ pub(crate) fn styles_xml(
     }
     // Whether the defaults' text formatting names a language.
     let mut named = false;
+    // The link that the template's style being copied still needs, if any.
+    let mut link: Option<&String> = None;
     Some(rewrite(&sheet.bytes, |w, event, path| {
+        // It goes before the first child that the schema puts after it.
+        let after = match event {
+            Event::Start(start) | Event::Empty(start) if path.len() == 2 => {
+                (!matches!(local(start), "name" | "aliases" | "basedOn" | "next"))
+                    .then(|| prefix_of(start.name().as_ref()))
+            }
+            Event::End(end) if path.len() == 1 => Some(prefix_of(end.name().as_ref())),
+            _ => None,
+        };
+        if let Some(prefix) = after
+            && let Some(id) = link.take()
+        {
+            let mut element = BytesStart::new(format!("{prefix}link"));
+            element.push_attribute((format!("{prefix}val").as_str(), id.as_str()));
+            let _ = w.write_event(Event::Empty(element));
+        }
+        if let Event::Start(start) = event
+            && path.len() == 1
+            && local(start) == "style"
+        {
+            link = attr(start, "styleId").and_then(|id| placed.links.get(&id));
+        }
         match &event {
             // The document's styles go last.
             Event::End(_) if path.is_empty() => write_raw(w, &extra),
@@ -2062,6 +2115,7 @@ mod tests {
                 kind: DotxStyleKind::Paragraph,
                 default: false,
                 based_on: None,
+                link: None,
                 run: RunFormat::default(),
                 paragraph: heading,
             }],
