@@ -278,6 +278,13 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
     // Where each LaTeX formula's texts were written, read once a formula.
     let mut locators: HashMap<Span, Option<Locator>> = HashMap::new();
     let mut unset_numbers: HashSet<EcoString> = HashSet::new();
+    // Word and PowerPoint set inline equations in text style, so the
+    // layout their files are measured by does too (D-1333-3); the text stage
+    // warns of it.
+    let office = matches!(
+        build.target(db),
+        folio_component::Target::Docx | folio_component::Target::Pptx
+    );
     let formulas = collected
         .maths
         .iter()
@@ -294,6 +301,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
                 leading: m.settings.leading,
                 vector: m.settings.vector,
                 number: m.settings.number,
+                display_style: m.display_style() && !office,
             };
             let (laid, unset) = lay_out(db.layout_cache(), m, &options, resolution);
             // Each number once a build, however many formulas it numbers.

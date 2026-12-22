@@ -312,6 +312,21 @@ pub fn splice(
         segments,
     };
 
+    // A space beside a horizontal space is part of it, and the full
+    // compile drops it (SPEC §4.2, D-1345-2).
+    let beside_gap = edited
+        .segments
+        .iter()
+        .zip(&paragraph.segments)
+        .filter(|(_, style)| style.gap.is_some())
+        .any(|(s, _)| {
+            edited.text[..s.range.start].ends_with(' ')
+                || edited.text[s.range.end..].starts_with(' ')
+        });
+    if beside_gap {
+        return None;
+    }
+
     // The sources: those before the range, the pieces, those after it.
     // The range is the text of whole sources, which run on without a gap.
     let first = paragraph
@@ -590,6 +605,7 @@ fn info(
             tracking: m.tracking,
             fill: fill(&seg.style, props),
             shift: m.shift,
+            gap: m.gap,
             hyphens: EcoVec::new(),
         })
         .collect();
