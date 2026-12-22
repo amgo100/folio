@@ -18,6 +18,7 @@ use folio_component::{Color, Fragment, FragmentItem, GlyphRun, Location, Paint, 
 use folio_core::db::Build;
 use folio_core::layout::Pages;
 use folio_core::style::StyledNode;
+use folio_core::text::Text;
 
 use crate::{Failed, Name, Target, World, stage};
 
@@ -33,6 +34,8 @@ pub struct GhostPages {
     /// The elements kept that the variant hides, outer ones before inner
     /// ones ([`folio_core::pipeline::Selected::ghosts`]).
     pub ghosts: Vec<Location>,
+    /// The text they set, with what the variant hides.
+    pub text: Text,
 }
 
 /// The pages of a version of a variant for a target with what the variant
@@ -71,7 +74,12 @@ pub fn ghost_pages(
                 fade_fragment(&mut page.fragment, &kept, false);
             }
         }
-        Some(GhostPages { pages, ghosts })
+        let text = folio_core::text::text(db, build).clone()?;
+        Some(GhostPages {
+            pages,
+            ghosts,
+            text,
+        })
     })
 }
 

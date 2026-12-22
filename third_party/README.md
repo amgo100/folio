@@ -5,12 +5,28 @@ This directory holds what Folio takes from other projects.
 - `typst/`: the licence and notice of Typst, from which `folio-syntax` and
   `folio-math` derive (see `NOTICE` at the repository root).
 - `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `krilla/`, `krilla-svg/`, `kurbo/`,
-  `moxcms/`, `resvg/`, `svgtypes/`, `tiny-skia/`, `tiny-skia-path/`,
+  `moxcms/`, `resvg/`, `salsa/`, `svgtypes/`, `tiny-skia/`, `tiny-skia-path/`,
   `ttf-parser/`, `usvg/`: patched copies of crates.io
   releases, which the workspace uses in place of the releases through
-  `[patch.crates-io]` in the root `Cargo.toml` (and in `fuzz/Cargo.toml`).
+  `[patch.crates-io]` in the root `Cargo.toml` (and in `fuzz/Cargo.toml`
+  and `crates/folio-wasm/Cargo.toml`).
 
 ## The patched crates
+
+`salsa` is patched for another reason than the rest (#486, D-486-1). A
+query that a cancellation unwinds, `PendingWrite` included, released the
+queries waiting for it on other threads as a panicking query does, so a
+build that waited saw `Cancelled::PropagatedPanic` for an edit, and Folio
+could not tell a panic on another thread from an edit's cancellation. The
+copy records, per thread, that the thread is unwinding from a cancellation
+it threw itself (`Cancelled::throw`, cleared when the thread next claims a
+query), and a claim that unwinds then releases its waiters with
+`WaitResult::Cancelled`, as salsa already did for a local cancellation:
+they retry and meet the cancellation themselves. `PropagatedPanic` then
+always means a panic. The patch can go once salsa releases such claims as
+cancelled upstream.
+
+The crates below are patched for platform-independent output.
 
 SVG figures reach PDF through `usvg` (which parses them with `svgtypes`
 and draws arcs with `kurbo`), `tiny-skia-path`, and, for filters, `resvg`
