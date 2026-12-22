@@ -2700,33 +2700,12 @@ pub(super) fn finish(
     let floats = std::mem::take(&mut cx.render.floats);
     let made = cx.styles.make(&cx.defaults);
     // The space inside a frame that Word cannot set there.
-    for styles::Unheld { top, frame } in &made.unheld {
+    for styles::Unheld { top, frame } in &made.frames.unheld {
         let at = cx.id(frame.span, frame.location);
         cx.omitted.push(folio_ooxml::docx::Omitted {
             property: match top {
                 true => "padding-top".into(),
                 false => "padding-bottom".into(),
-            },
-            element: frame.element.clone(),
-            at: Some(at),
-        });
-    }
-    // The frames that a paragraph set further in, such as the second of a
-    // list item, breaks up.
-    let sides = (drafts.iter())
-        .map(|draft| {
-            let format = &draft.format;
-            let start = format.indent_start.unwrap_or(0) - format.hanging.unwrap_or(0);
-            let end = format.indent_end.unwrap_or(0);
-            (draft.style.as_str(), (start, end))
-        })
-        .collect();
-    for frame in made.in_pieces(&sides) {
-        let at = cx.id(frame.span, frame.location);
-        cx.omitted.push(folio_ooxml::docx::Omitted {
-            property: match frame.borders == ParagraphBorders::default() {
-                true => "background".into(),
-                false => "border".into(),
             },
             element: frame.element.clone(),
             at: Some(at),
@@ -2810,6 +2789,27 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         fit(cx, &mut drafts, pages);
         super::tables::fit_tabs(cx, pages);
+    }
+    // The frames that a paragraph set further in, such as the second of a
+    // list item, breaks up.
+    let sides = (drafts.iter())
+        .map(|draft| {
+            let format = &draft.format;
+            let start = format.indent_start.unwrap_or(0) - format.hanging.unwrap_or(0);
+            let end = format.indent_end.unwrap_or(0);
+            (draft.style.as_str(), (start, end))
+        })
+        .collect();
+    for frame in made.in_pieces(&sides) {
+        let at = cx.id(frame.span, frame.location);
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: match frame.borders == ParagraphBorders::default() {
+                true => "background".into(),
+                false => "border".into(),
+            },
+            element: frame.element.clone(),
+            at: Some(at),
+        });
     }
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {
@@ -2900,8 +2900,15 @@ pub(super) fn finish(
         let draft_style = draft.style.clone();
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;
-        let edges = made.frame(&draft_style);
+        let (edges, held) = made.frame(&draft_style);
         edges.direct(&mut format);
+        // A narrowed paragraph whose frame is formatted directly has an
+        // indent of its own already.
+        if direct.borders.is_some()
+            && let Some(end) = &mut format.indent_end
+        {
+            edges.shift(end);
+        }
         merge_paragraph(&mut format, &direct);
         if let Some((element, at)) = draft.items.iter().find_map(|item| match item {
             Item::Styled { element, run, .. } => Some((element.clone(), run.provenance)),
@@ -3154,10 +3161,12 @@ pub(super) fn finish(
                 super::run_in::above(&mut first, own, &heads, &mut blocks);
             }
             if gridded && running.is_none() {
-                let inside = edges.spaces();
+                let inside = (held.above, held.below);
                 padder.pad(&grid, index, &mut first, own, space_height, inside);
             }
-            if let Some(head) = running {
+            if let Some(mut head) = running {
+                // The frame it starts holds the spaces inside it.
+                head.above = head.above.filter(|_| !held.top);
                 heads.push((index, head, own.cloned().unwrap_or_default()));
             } else if !heads.is_empty() {
                 super::run_in::join(cx, &mut blocks, &heads, &mut first.format, own);

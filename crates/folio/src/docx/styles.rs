@@ -621,7 +621,10 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
             .flatten()
             .filter(|b| *b != ParagraphBorders::default())
             .map(Box::new),
-        indent_end: (mine.indent_end != base.indent_end).then(|| mine.indent_end.unwrap_or(0)),
+        // Written with its borders, whose sides indent the paragraph.
+        indent_end: (mine.indent_end != base.indent_end
+            || mine.borders != base.borders && mine.indent_end.is_some())
+        .then(|| mine.indent_end.unwrap_or(0)),
         shading: differs(&mine.shading, &base.shading),
         ..ParagraphFormat::default()
     }
@@ -833,6 +836,10 @@ pub(super) struct FrameEdges {
 /// two apart, too little to see (#1740).
 const SHIFT: i32 = 1;
 
+/// How much the spaces inside two frames of one element may differ to be
+/// written as the same, in twentieths of a point.
+const NEARLY: u32 = 20;
+
 /// The greatest distance between a paragraph's border and its text that
 /// Word sets, in points.
 const MAX_SPACE: u32 = 31;
@@ -887,9 +894,11 @@ impl FrameEdges {
         }
     }
 
-    /// The space above and below, in twentieths of a point.
-    pub(super) fn spaces(&self) -> (u32, u32) {
-        (self.above, self.below)
+    /// Adds the shift to `end`, an indent of a paragraph's own.
+    pub(super) fn shift(&self, end: &mut i32) {
+        if self.shifted {
+            *end += SHIFT;
+        }
     }
 }
 
@@ -899,6 +908,29 @@ impl FrameEdges {
 pub(super) struct Unheld {
     pub(super) top: bool,
     pub(super) frame: Framed,
+}
+
+/// The frames around the noted paragraphs.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Frames {
+    /// The edges of each paragraph's.
+    edges: Vec<FrameEdges>,
+    /// What each paragraph's holds of the spaces around it.
+    held: Vec<Held>,
+    /// Those whose inner space stays outside them.
+    pub(super) unheld: Vec<Unheld>,
+    whole: Vec<Whole>,
+}
+
+/// The space inside its frame that stands around one paragraph: above a
+/// frame's first and below its last, in twentieths of a point.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Held {
+    pub(super) above: u32,
+    pub(super) below: u32,
+    /// Whether it is the first of a frame that keeps the spaces of what it
+    /// holds inside.
+    pub(super) top: bool,
 }
 
 /// A frame with the noted paragraphs in it, by their numbers.
@@ -1004,11 +1036,9 @@ impl Flow {
 /// are the frame's ([`FrameEdges`]), which this returns for each paragraph,
 /// with the frames that do not hold theirs and the paragraphs of each frame;
 /// only the spaces outside it are the paragraph's.
-fn flow_into(
-    paragraphs: &[ParagraphUse],
-    signatures: &mut [Signature],
-) -> (Vec<FrameEdges>, Vec<Unheld>, Vec<Whole>) {
+fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frames {
     let mut unheld = Vec::new();
+    let mut held = vec![Held::default(); paragraphs.len()];
     // The first and last paragraph of each block.
     let mut ends: Ends<'_> = HashMap::new();
     for (i, used) in paragraphs.iter().enumerate() {
@@ -1093,10 +1123,12 @@ fn flow_into(
         // At a frame's edge, the spaces inside it are the frame's.
         if let Some(frame) = &flow.frame {
             let (above, below) = inside_frame(flow, frame, i, &ends);
+            held[i].top = frame.holds.0 && flow.blocks.get(frame.block).is_some_and(first);
             // The blocks from the innermost cell's first to the framed one.
             let around = flow.blocks.iter().take(frame.block + 1).skip(flow.from);
             if above > 0 {
                 let (_, rest) = widened(frame.borders.top, frame.fill, above);
+                held[i].above = above - rest;
                 let outside = around.clone().filter(|b| first(b)).map(|b| b.space_before);
                 paragraph.space_before = Some(outside.max().unwrap_or(0).max(rest));
                 if rest > 0 {
@@ -1106,6 +1138,7 @@ fn flow_into(
             }
             if below > 0 {
                 let (_, rest) = widened(frame.borders.bottom, frame.fill, below);
+                held[i].below = below - rest;
                 let outside = around.filter(|b| last(b)).map(|b| b.space_after);
                 paragraph.space_after = Some(outside.max().unwrap_or(0).max(rest));
                 if rest > 0 {
@@ -1177,7 +1210,12 @@ fn flow_into(
         paragraph.borders = Some(edges.around(borders, frame.fill));
         paragraph.indent_end = edges.shifted.then_some(SHIFT);
     }
-    (edges, unheld, runs)
+    Frames {
+        edges,
+        held,
+        unheld,
+        whole: runs,
+    }
 }
 
 /// The first and last paragraph of each block, by its instance and part.
@@ -1260,11 +1298,40 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
         run.edges.above = run.edges.above.max(above);
         run.edges.below = run.edges.below.max(below);
     }
+    // Frames of the same elements that hold nearly the same take the space
+    // most of them hold: a style that says a side for a point's difference
+    // says its colour too, which restyling the main one no longer reaches.
+    let mut alike: Vec<Vec<usize>> = Vec::new();
+    for (i, run) in runs.iter().enumerate() {
+        let same = |at: &Framed| at.element == run.frame.element && at.borders == run.frame.borders;
+        match alike.iter_mut().find(|of| same(runs[of[0]].frame)) {
+            Some(of) => of.push(i),
+            None => alike.push(vec![i]),
+        }
+    }
+    for of in alike {
+        let usual = |space: fn(&FrameEdges) -> &u32| {
+            most_common(of.iter().map(|&i| space(&runs[i].edges))).map_or(0, |v| *v)
+        };
+        let (above, below) = (usual(|e| &e.above), usual(|e| &e.below));
+        for i in of {
+            let edges = &mut runs[i].edges;
+            if edges.above.abs_diff(above) <= NEARLY {
+                edges.above = above;
+            }
+            if edges.below.abs_diff(below) <= NEARLY {
+                edges.below = below;
+            }
+        }
+    }
     let mut out = vec![FrameEdges::default(); paragraphs.len()];
     for at in 0..runs.len() {
+        // Word joins two with the same borders whatever their fills; one
+        // with none is its fill alone.
         let look = |run: &Run<'_>| {
-            let (borders, fill) = (run.frame.borders, run.frame.fill);
-            (run.edges.around(borders, fill), fill)
+            let borders = run.edges.around(run.frame.borders, run.frame.fill);
+            let bare = borders == ParagraphBorders::default();
+            (borders, run.frame.fill.filter(|_| bare))
         };
         let run = &runs[at];
         let shifted = run
@@ -1566,7 +1633,7 @@ impl Styles {
             .iter()
             .map(|p| p.signature.clone())
             .collect();
-        let (frames, unheld, framed) = flow_into(&self.paragraphs, &mut signatures);
+        let frames = flow_into(&self.paragraphs, &mut signatures);
         let hyphenate = hyphenation(&self.paragraphs, &mut signatures);
         self.hyphenate.set(hyphenate);
 
@@ -1894,8 +1961,6 @@ impl Styles {
             paragraph_signature: signatures,
             paragraph_mask: self.paragraphs.iter().map(|p| p.mask).collect(),
             frames,
-            unheld,
-            framed,
             character_style: character_group
                 .iter()
                 .map(|&g| {
@@ -2061,12 +2126,7 @@ pub(super) struct Made {
     /// Each noted paragraph's own signature.
     paragraph_signature: Vec<Signature>,
     paragraph_mask: Vec<Mask>,
-    /// The edges of each noted paragraph's frame.
-    frames: Vec<FrameEdges>,
-    /// The frames whose inner space stays outside them.
-    pub(super) unheld: Vec<Unheld>,
-    /// Each frame with the noted paragraphs in it.
-    framed: Vec<Whole>,
+    pub(super) frames: Frames,
     /// Each noted inline element's character style id, and the text
     /// formatting the style gives over its paragraph's.
     character_style: Vec<(String, RunFormat)>,
@@ -2126,7 +2186,7 @@ impl Made {
     /// start and the end at which the paragraph of each provisional id's
     /// frame would stand: it joins paragraphs only where theirs agree.
     pub(super) fn in_pieces(&self, sides: &HashMap<&str, (i32, i32)>) -> Vec<&Framed> {
-        (self.framed.iter())
+        (self.frames.whole.iter())
             .filter(|whole| {
                 let mut at = (whole.paragraphs.iter())
                     .filter_map(|i| sides.get(format!("{PROVISIONAL}{i}").as_str()));
@@ -2138,12 +2198,11 @@ impl Made {
     }
 
     /// The edges of the frame of the paragraph whose draft has the style id
-    /// `id`.
-    pub(super) fn frame(&self, id: &str) -> FrameEdges {
+    /// `id`, and what of them stands around it.
+    pub(super) fn frame(&self, id: &str) -> (FrameEdges, Held) {
         id.strip_prefix(PROVISIONAL)
             .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|index| self.frames.get(index))
-            .copied()
+            .and_then(|i| Some((*self.frames.edges.get(i)?, *self.frames.held.get(i)?)))
             .unwrap_or_default()
     }
 

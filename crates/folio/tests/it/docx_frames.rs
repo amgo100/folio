@@ -445,3 +445,119 @@ fn a_frame_a_deeper_paragraph_breaks_up_is_reported() {
     let whole = "#outer[Text.\n\n- One\n- Two\n]\n";
     assert_eq!(lost(&world(BOX, whole), "border"), Vec::<String>::new());
 }
+
+#[test]
+fn neighbours_that_differ_in_their_fill_alone_stand_apart() {
+    let world = world(
+        &format!(
+            "{BOX}outer {{ background: #eeeeff; }}\n\
+                  inner {{ border: 0.5pt solid #112233; padding: 5pt; background: #ffeeee; }}\n"
+        ),
+        "#outer[One.]\n\n#inner[Two.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let end = |text| end_indent(paragraph(&document, &styles, text).1).unwrap();
+    assert_eq!(end("Two."), end("One.") + 1);
+}
+
+#[test]
+fn a_variant_with_borders_of_its_own_keeps_the_shift() {
+    // `inner` always follows `outer`, so its main style is the shifted one.
+    let world = world(
+        &format!(
+            "{BOX}outer {{ export-name: \"First\"; }}\n\
+                  inner {{ border: 0.5pt solid #112233; padding: 5pt; export-name: \"Second\"; }}\n\
+                  .far > paragraph {{ space-before: 15pt; }}\n"
+        ),
+        "#outer[A.]\n\n#inner[B.]\n\nText.\n\n#outer[C.]\n\n#inner[D.]\n\nText.\n\n\
+         #outer(class: \"far\")[E.]\n\n#inner(class: \"far\")[F.]\n",
+    );
+    let (document, styles) = compile(&world);
+    for (first, second) in [("A.", "B."), ("C.", "D."), ("E.", "F.")] {
+        let end = |text| end_indent(paragraph(&document, &styles, text).1).unwrap();
+        assert_eq!(end(second), end(first) + 1, "{second}");
+    }
+}
+
+#[test]
+fn a_shifted_narrow_frame_of_an_override_stands_apart() {
+    let world = world(
+        &format!("$blue: #0000ff;\n{BOX}outer {{ width: 50%; }}\n"),
+        "#outer(override: (border-color: tok.blue))[One.]\n\n\
+         #outer(override: (border-color: tok.blue))[Two.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let end = |text| end_indent(paragraph(&document, &styles, text).0).unwrap();
+    assert_eq!(end("Two."), end("One.") + 1);
+}
+
+#[test]
+fn a_narrower_block_that_breaks_a_frame_up_is_reported() {
+    let styles = format!("{BOX}inner {{ width: 50%; }}\n");
+    let world = world(&styles, "#outer[Text.\n\n#inner[More.]]\n");
+    assert_eq!(lost(&world, "border"), ["border project.outer"]);
+}
+
+#[test]
+fn frames_that_hold_nearly_the_same_space_say_the_same() {
+    // A list's space after is a little larger than a paragraph's.
+    let world = world(
+        &format!(
+            "{BOX}paragraph {{ space-before: 5pt; space-after: 5pt; }}\n\
+                  list {{ space-after: 5.5pt; }}\nouter {{ export-name: \"Note\"; }}\n"
+        ),
+        "#outer[One.]\n\nText.\n\n#outer[Two.]\n\nText.\n\n#outer[Three.\n\n- Item.\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, item) = paragraph(&document, &styles, "Item.");
+    assert!(!item.contains("w:pBdr"), "{item}");
+}
+
+#[test]
+fn a_framed_box_on_a_grid_counts_its_space_once() {
+    let sheet = |rest: &str| {
+        format!(
+            "page {{ baseline-grid: 14pt; }}\nparagraph {{ leading: 14pt; space-before: 4pt; \
+                 space-after: 4pt; }}\n{rest}"
+        )
+    };
+    let before = |sheet: &str, text: &str| -> u32 {
+        let world = world(sheet, "Before.\n\n#outer[One.\n\nTwo.\n\nThree.]\n");
+        let (document, styles) = compile(&world);
+        let (own, style) = paragraph(&document, &styles, text);
+        let of = |xml: &str| {
+            Some(
+                xml.split("w:before=\"")
+                    .nth(1)?
+                    .split('"')
+                    .next()?
+                    .parse()
+                    .unwrap(),
+            )
+        };
+        of(own).or_else(|| of(style)).unwrap_or(0)
+    };
+    // Between two of its paragraphs nothing of the frame stands, so they are
+    // a grid line apart: 14pt with the 4pt space there.
+    for text in ["Two.", "Three."] {
+        assert_eq!(before(&sheet(BOX), text), 280, "{text}");
+    }
+    // A side that holds no space leaves it to the paragraph alone.
+    let open = sheet("outer { border-left: 1pt solid #112233; padding: 5pt; }\n");
+    assert_eq!(before(&open, "One."), 280);
+}
+
+#[test]
+fn a_frame_that_starts_with_a_run_in_holds_its_space_once() {
+    let world = world(
+        &format!(
+            "{BOX}paragraph {{ space-before: 6pt; space-after: 6pt; }}\n\
+                  heading {{ display: run-in; space-before: 0pt; space-after: 0pt; }}\n"
+        ),
+        "#outer[\n= Head\n\nText.\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (own, style) = paragraph(&document, &styles, "Text.");
+    let said = if own.contains("w:before") { own } else { style };
+    assert!(!said.contains(r#"w:before="120""#), "{own} {style}");
+}
