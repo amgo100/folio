@@ -10,6 +10,10 @@ direction of its velocity changes. This is the *key idea* of the topic.
 A blank line starts a new paragraph. Line breaks inside a paragraph are
 spaces.
 
+Radius: 0.40 m #h(18pt) Mass: 0.15 kg #h(18pt) Period: 1.2 s
+
+Name #h(6em, breakable: false) Class
+
 == What to remember
 
 - The speed is constant.

@@ -654,6 +654,11 @@ fn read_paragraph_property(paragraph: &mut ParagraphFormat, name: &str, start: &
             if let Some(v) = twips_attr(start, "right").or_else(|| twips_attr(start, "end")) {
                 paragraph.indent_end = Some(v.clamp(-31_680, 31_680) as i32);
             }
+            // The one that hangs wins (ECMA-376 §17.3.1.12).
+            let hanging = twips_attr(start, "hanging").map(|v| -v);
+            if let Some(v) = hanging.or_else(|| twips_attr(start, "firstLine")) {
+                paragraph.first_line = Some(v.clamp(-31_680, 31_680) as i32);
+            }
         }
         "jc" => {
             paragraph.align = match attr(start, "val").as_deref() {
@@ -1242,6 +1247,7 @@ fn merge_paragraph(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphF
     }
     out.indent_start = out.indent_start.or(base.indent_start);
     out.indent_end = out.indent_end.or(base.indent_end);
+    out.first_line = out.first_line.or(base.first_line);
     out.align = out.align.or(base.align);
     out.outline_level = out.outline_level.or(base.outline_level);
     out.hyphenate = out.hyphenate.or(base.hyphenate);
@@ -1571,6 +1577,10 @@ fn differences(
     check(
         paragraph.indent_start.unwrap_or(0) != t_paragraph.indent_start.unwrap_or(0),
         "padding-start",
+    );
+    check(
+        paragraph.first_line.unwrap_or(0) != t_paragraph.first_line.unwrap_or(0),
+        "indent",
     );
     check(
         paragraph.align.unwrap_or(Align::Start) != t_paragraph.align.unwrap_or(Align::Start),

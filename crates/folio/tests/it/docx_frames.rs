@@ -441,14 +441,72 @@ fn a_variant_says_only_the_sides_of_its_frame_that_differ() {
     }
 }
 
+/// The number an attribute of a paragraph gives, 0 where it says none.
+fn number(paragraph: &str, name: &str) -> i32 {
+    let Some((_, rest)) = paragraph.split_once(&format!("{name}=\"")) else {
+        return 0;
+    };
+    rest[..rest.find('"').unwrap()].parse().unwrap()
+}
+
+/// How many tabs a paragraph's text starts with.
+fn leading_tabs(paragraph: &str) -> usize {
+    let text = paragraph.find("<w:t").map_or(paragraph.len(), |at| {
+        match paragraph[at..].starts_with("<w:tab") {
+            true => paragraph.find("<w:t>").unwrap_or(paragraph.len()),
+            false => at,
+        }
+    });
+    paragraph[..text].matches("<w:tab/>").count()
+}
+
 #[test]
-fn a_frame_a_deeper_paragraph_breaks_up_is_reported() {
-    // Word starts a frame at its paragraph's own indent, so the second
-    // paragraph of an item, below its text, has one of its own.
-    let list = "#outer[Text.\n\n- One\n\n  More of one.\n\n- Two\n]\n";
-    assert_eq!(lost(&world(BOX, list), "border"), ["border project.outer"]);
-    let whole = "#outer[Text.\n\n- One\n- Two\n]\n";
-    assert_eq!(lost(&world(BOX, whole), "border"), Vec::<String>::new());
+fn deeper_paragraphs_start_at_their_frames_edge() {
+    // Word starts a frame at its paragraph's first line, so the second
+    // paragraph of an item, below its text, hangs from the frame's edge
+    // with a tab to its place (D-1759-1).
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n\n  - Deep\n\n    \
+                More of deep.\n\n    $ x = 1 $\n]\n\n- Three\n\n  More of three.\n";
+    let world = world(&format!("list {{ padding-start: 20pt; }}\n{BOX}"), text);
+    assert_eq!(lost(&world, "border"), Vec::<String>::new());
+    let (document, styles) = compile(&world);
+    let edge = number(paragraph(&document, &styles, "Text.").1, "w:left");
+    for (text, deep) in [("More of one.", 400), ("More of deep.", 800)] {
+        let (p, _) = paragraph(&document, &styles, text);
+        assert_eq!(number(p, "w:hanging"), deep, "{p}");
+        assert_eq!(number(p, "w:left"), edge + deep, "{p}");
+        assert_eq!(leading_tabs(p), 1, "{p}");
+    }
+    // A formula hangs too, but a tab would make it inline.
+    let (p, _) = paragraph(&document, &styles, "<m:oMathPara");
+    assert_eq!(number(p, "w:hanging"), 800, "{p}");
+    assert_eq!(leading_tabs(p), 0, "{p}");
+    // Without a frame there is nothing to join.
+    let (p, _) = paragraph(&document, &styles, "More of three.");
+    assert_eq!(
+        (number(p, "w:left"), number(p, "w:hanging")),
+        (400, 0),
+        "{p}"
+    );
+    assert_eq!(leading_tabs(p), 0, "{p}");
+}
+
+#[test]
+fn a_deeper_paragraph_in_a_fill_starts_at_its_edge() {
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n]\n";
+    let world = world(
+        "list { padding-start: 20pt; }\nouter { background: #eeeeee; }\n",
+        text,
+    );
+    assert_eq!(lost(&world, "background"), Vec::<String>::new());
+    let (document, styles) = compile(&world);
+    let (p, _) = paragraph(&document, &styles, "More of one.");
+    assert_eq!(
+        (number(p, "w:left"), number(p, "w:hanging")),
+        (400, 400),
+        "{p}"
+    );
+    assert_eq!(leading_tabs(p), 1, "{p}");
 }
 
 #[test]
@@ -654,10 +712,21 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
     let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
     assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
-    // One frame around both: the same borders, and those of a frame of text.
+    // One frame around both: the same borders, half the leading of the text
+    // above it, and the whole padding below the formula, which has none.
     assert_eq!(inner(style), inner(formula));
     let above = |space: (&str, &str)| space.0.parse::<u32>().unwrap();
     assert_eq!(above(inner(style)), above(plain) + 3);
+    assert_eq!(inner(style).1, plain.1);
+    // And the other way round.
+    let text = "Before.\n\n#outer[$ a = b $\n\nOne.]\n\nAfter.\n";
+    let (document, styles) = compile(&world(BOX, text));
+    let (_, style) = paragraph(&document, &styles, "One.");
+    let (document, styles) = compile(&world(&format!("doc {{ leading: 0pt; }}\n{BOX}"), text));
+    let (_, flat) = paragraph(&document, &styles, "One.");
+    assert_eq!(inner(style).0, inner(flat).0);
+    let below = |space: (&str, &str)| space.1.parse::<u32>().unwrap();
+    assert_eq!(below(inner(style)) + 3, below(inner(flat)));
 }
 
 #[test]
@@ -696,4 +765,144 @@ fn a_rounded_box_between_text_and_a_frame_keeps_their_spaces() {
     let (document, styles) = compile(&world(&format!("{rules}{round}"), text));
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_eq!(spacing(style, "before"), Some("160"), "{document}");
+}
+
+#[test]
+fn dashed_and_dotted_borders_are_words_own() {
+    let world = world(
+        "outer { border: 1pt dashed #c0392b; padding: 4pt; }\n\
+         inner { border-bottom: 2pt dotted; }\n\
+         strong { border: 1pt dashed; }\n\
+         outer.lines { rule-lines: 2; rule-stroke: 0.4pt dashed; border: none; }\n",
+        "#outer[Boxed.]\n\n#inner[Ruled.]\n\n#outer(class: \"lines\")[Lines.]\n\nA *pill*.\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, boxed) = paragraph(&document, &styles, "Boxed.");
+    for side in ["top", "left", "bottom", "right"] {
+        let border = border(boxed, side).unwrap();
+        assert!(border.contains("w:val=\"dashed\" w:sz=\"8\""), "{border}");
+    }
+    let (_, ruled) = paragraph(&document, &styles, "Ruled.");
+    let bottom = border(ruled, "bottom").unwrap();
+    assert!(bottom.contains("w:val=\"dotted\" w:sz=\"16\""), "{bottom}");
+    // Ruled lines, and the line between two of them.
+    assert!(
+        document.contains("<w:between w:val=\"dashed\""),
+        "{document}"
+    );
+    // A run's border is solid, and only it is reported.
+    assert_eq!(left_out(&world), ["border strong"]);
+    for property in ["border-style", "rule-stroke"] {
+        assert!(lost(&world, property).is_empty(), "{property}");
+    }
+}
+
+#[test]
+fn a_first_line_further_in_is_its_styles() {
+    // D-1773-1: in the style where a rule sets it, on the paragraph where
+    // content does; `Normal` itself, which pictures and rules take, has
+    // none.
+    let text = "= Title\n\nFirst.\n\nSecond.\n\n#outer[Boxed.\n\nMore boxed.]\n\n\
+                #inner[Named.]\n\n#inner[Named too.]\n\n#inner(override: (indent: 0pt))[Flush.]\n";
+    let world = world(
+        &format!(
+            "doc {{ indent: 12pt; }}\nheading, heading + paragraph {{ indent: 0pt; }}\n\
+             inner {{ export-name: \"Note\"; }}\n{BOX}"
+        ),
+        text,
+    );
+    let (document, styles) = compile(&world);
+    let normal = styles.find("w:styleId=\"Normal\"").unwrap();
+    let normal = &styles[normal..normal + styles[normal..].find("</w:style>").unwrap()];
+    assert_eq!(number(normal, "w:firstLine"), 0, "{normal}");
+    for (text, want) in [
+        ("First.", 0),
+        ("Second.", 240),
+        ("Boxed.", 240),
+        ("More boxed.", 240),
+        ("Named.", 240),
+        ("Named too.", 240),
+    ] {
+        let (p, style) = paragraph(&document, &styles, text);
+        assert!(!p.contains("w:firstLine"), "{p}");
+        assert_eq!(number(style, "w:firstLine"), want, "{style}");
+    }
+    let (p, style) = paragraph(&document, &styles, "Flush.");
+    assert!(style.contains("w:firstLine=\"240\""), "{style}");
+    assert!(p.contains("w:firstLine=\"0\""), "{p}");
+}
+
+#[test]
+fn a_deeper_paragraphs_first_line_keeps_its_indent_in_a_frame() {
+    // Word stops the first tab at the indent of the lines below, and the
+    // second at the first line's own place.
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n]\n";
+    let world = world(
+        &format!("list {{ padding-start: 20pt; }}\nparagraph {{ indent: 12pt; }}\n{BOX}"),
+        text,
+    );
+    assert_eq!(lost(&world, "border"), Vec::<String>::new());
+    let (document, styles) = compile(&world);
+    let (p, _) = paragraph(&document, &styles, "More of one.");
+    let left = number(p, "w:left");
+    assert_eq!(number(p, "w:hanging"), 400, "{p}");
+    assert_eq!(leading_tabs(p), 2, "{p}");
+    let stop = format!("<w:tab w:val=\"left\" w:pos=\"{}\"/>", left + 240);
+    assert!(p.contains(&stop), "{p}");
+}
+
+#[test]
+fn a_narrow_frames_deeper_first_line_moves_with_it() {
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n]\n";
+    let world = world(
+        &format!(
+            "list {{ padding-start: 20pt; }}\nparagraph {{ indent: 12pt; }}\n{BOX}\
+             outer {{ width: 200pt; align: end; }}\n"
+        ),
+        text,
+    );
+    let (document, styles) = compile(&world);
+    let (p, _) = paragraph(&document, &styles, "More of one.");
+    let left = number(p, "w:left");
+    assert!(left > 1000, "{p}");
+    let stop = format!("<w:tab w:val=\"left\" w:pos=\"{}\"/>", left + 240);
+    assert!(p.contains(&stop), "{p}");
+}
+
+#[test]
+fn a_wide_picture_leaves_room_for_the_first_lines_indent() {
+    let width = |indent: &str| {
+        let mut world = world(
+            &format!("doc {{ indent: {indent}; }}\n"),
+            "#image(\"wide.svg\", alt: \"Wide\")\n",
+        );
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000"><rect width="4000" height="1000"/></svg>"#;
+        world.set_file("wide.svg", svg.to_vec()).unwrap();
+        number(&compile(&world).0, " cx")
+    };
+    assert_eq!(width("0pt") - width("12pt"), 12 * 12_700);
+}
+
+#[test]
+fn only_the_first_line_over_ruled_ones_is_moved() {
+    let words = "alpha beta gamma delta epsilon zeta eta theta ".repeat(8);
+    let answer = "outer { display: overlay; rule-lines: 8; rule-spacing: 8mm; }\n";
+    for (indent, first) in [
+        ("12pt", "w:firstLine=\"240\""),
+        ("-12pt", "w:hanging=\"240\""),
+    ] {
+        let world = world(
+            &format!("{answer}outer {{ indent: {indent}; }}\n"),
+            &format!("#outer[Start {words}]\n"),
+        );
+        let (document, _) = compile(&world);
+        let lines: Vec<&str> = (document.split("<w:p>"))
+            .filter(|p| p.contains("alpha") || p.contains("eta"))
+            .collect();
+        assert!(lines.len() > 2, "{document}");
+        assert!(lines[0].contains(first), "{}", lines[0]);
+        for line in &lines[1..] {
+            assert!(line.contains("w:firstLine=\"0\""), "{line}");
+        }
+    }
 }

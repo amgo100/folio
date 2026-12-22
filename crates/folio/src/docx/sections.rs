@@ -34,6 +34,7 @@ use folio_core::layout::PageMaster;
 use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
 use folio_core::text::TextBlock;
 use folio_ooxml::docx::drawing::Anchored;
+use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
     Block, Border, BuiltinStyle, Columns, Field, FrameSide, Inline, PageSetup, Paragraph,
     ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
@@ -1370,6 +1371,7 @@ fn piece_item(
             border: Border {
                 width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
                 color: Rgb(color.r, color.g, color.b),
+                style: LineStyle::Single,
             },
             space: boxed.padding.left.to_pt().round().clamp(0.0, 31.0) as u32,
         }
@@ -1391,7 +1393,7 @@ fn piece_item(
         &boxed.border.bottom,
         &boxed.border.left,
     ];
-    if sides.iter().any(|s| s.as_ref() != stroke) {
+    if sides.iter().any(|s| s.as_ref() != stroke) || stroke.is_some_and(|s| s.dash.is_some()) {
         omit(cx, "border", &element);
     }
     // The border is the character style's, as the rest of its look.

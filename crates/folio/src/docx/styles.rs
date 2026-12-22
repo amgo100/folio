@@ -36,8 +36,9 @@ use folio_core::fonts::Fonts;
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
 use folio_fonts::{FontStyle, FontVariant};
+use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
-    Align, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
+    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
     ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
 };
 use folio_ooxml::report::DirectReason;
@@ -179,7 +180,11 @@ pub(super) fn box_format(
     .flatten()
     .next()
     .map(|stroke| FrameSide {
-        border: super::body::stroke_border(stroke),
+        // A run's border stays solid (D-1631-2).
+        border: Border {
+            style: LineStyle::Single,
+            ..super::body::stroke_border(stroke)
+        },
         space: 0,
     });
     (shading, border)
@@ -217,6 +222,19 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
         align,
         hyphenate: Some(hyphenates(props, style)),
         ..ParagraphFormat::default()
+    }
+}
+
+/// How much further in than the others the first line of a paragraph in a
+/// computed style starts (`indent`), in twentieths of a point (D-1773-1).
+/// None where it starts with them.
+pub(super) fn first_line(props: &Properties, style: &ComputedStyle) -> Option<i32> {
+    match style.value(props, props.builtin("indent")) {
+        Some(Value::Length(indent)) => {
+            let twips = (indent.to_pt() * 20.0).round().clamp(-31_680.0, 31_680.0) as i32;
+            Some(twips).filter(|t| *t != 0)
+        }
+        _ => None,
     }
 }
 
@@ -419,6 +437,7 @@ const SHADING: Mask = 1 << 13;
 const HYPHENATE: Mask = 1 << 14;
 const LEADING: Mask = 1 << 15;
 const CAPS: Mask = 1 << 16;
+const FIRST_LINE: Mask = 1 << 17;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -433,6 +452,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "space-before" => SPACE_BEFORE,
         "space-after" => SPACE_AFTER,
         "align" => ALIGN,
+        "indent" => FIRST_LINE,
         "justify" => ALIGN | HYPHENATE,
         "hyphenate" => HYPHENATE,
         "keep-with-next" => KEEP_NEXT,
@@ -493,6 +513,9 @@ impl Signature {
         }
         if mask & ALIGN != 0 {
             p.align = f.align;
+        }
+        if mask & FIRST_LINE != 0 {
+            p.first_line = f.first_line;
         }
         if mask & KEEP_NEXT != 0 {
             p.keep_next = f.keep_next;
@@ -582,6 +605,7 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
                 .or(defaults.paragraph.align)
                 .unwrap_or(Align::Start),
         ),
+        first_line: Some(paragraph.first_line.unwrap_or(0)),
         outline_level: paragraph.outline_level,
         hyphenate: paragraph.hyphenate,
         line: paragraph.line.or(defaults.paragraph.line),
@@ -661,6 +685,7 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         space_before: differs(&mine.space_before, &base.space_before),
         space_after: differs(&mine.space_after, &base.space_after),
         align: differs(&mine.align, &base.align),
+        first_line: differs(&mine.first_line, &base.first_line),
         outline_level: (level(mine) != level(base)).then_some(level(mine)),
         hyphenate: differs(&mine.hyphenate, &base.hyphenate),
         line: differs(&mine.line, &base.line),
@@ -740,6 +765,7 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         ),
         (paragraph.space_after.is_some(), "space-after", SPACE_AFTER),
         (paragraph.align.is_some(), "align", ALIGN),
+        (paragraph.first_line.is_some(), "indent", FIRST_LINE),
         (paragraph.keep_next.is_some(), "keep-with-next", KEEP_NEXT),
         (paragraph.keep_lines.is_some(), "keep-together", KEEP_LINES),
         (paragraph.page_break_before.is_some(), "break-before", BREAK),
@@ -882,11 +908,11 @@ pub(super) struct FrameEdges {
     /// as Word draws one frame only around paragraphs with the same.
     above: u32,
     below: u32,
-    /// How much of the space at its foot, its padding's included, stands at
-    /// its top instead, in twentieths of a point and whole points: Word sets
-    /// what a line has beyond its text below it, Folio half of it above
-    /// (D-1763-1).
+    /// How much more stands at its top and how much less at its foot, in
+    /// twentieths of a point and whole points: Word sets what a line has
+    /// beyond its text below it, Folio half of it above (D-1763-1).
     raised: u32,
+    lowered: u32,
     /// Whether it stands [`SHIFT`] further in from the end than the frame
     /// before it, which looks the same: Word would join the two.
     shifted: bool,
@@ -936,27 +962,40 @@ impl FrameEdges {
         ParagraphBorders {
             top: widened(borders.top, fill, self.above + self.raised).0,
             bottom: bottom.map(|side| FrameSide {
-                space: side.space.saturating_sub(self.raised / 20),
+                space: side.space.saturating_sub(self.lowered / 20),
                 ..side
             }),
             ..borders
         }
     }
 
-    /// With `half` of what its lines have beyond their text moved from its
-    /// foot to its top, as far as both sides of `frame` take it.
-    fn raise(&mut self, frame: &Framed, half: u32) {
-        let around = Self { raised: 0, ..*self }.around(frame.borders, frame.fill);
+    /// With `half` of what the lines of its first and of its last text have
+    /// beyond the text moved from its foot to its top, as far as both sides
+    /// of `frame` take it. Where a formula or a picture, which has none,
+    /// stands at one of them, that side stays as it is.
+    fn raise(&mut self, frame: &Framed, half: (u32, u32)) {
+        let plain = Self {
+            raised: 0,
+            lowered: 0,
+            ..*self
+        };
+        let around = plain.around(frame.borders, frame.fill);
         let Some(bottom) = around.bottom else {
             return;
         };
-        let points = ((half + 10) / 20).min(bottom.space);
-        // A side that a fill alone makes stands as far as its padding.
-        let top = around.top.map_or(0, |side| side.space);
-        let points = points.min(MAX_SPACE.saturating_sub(top));
-        if around.top.is_some() || frame.fill.is_some() {
-            self.raised = points * 20;
+        if around.top.is_none() && frame.fill.is_none() {
+            return;
         }
+        let points = |half: u32| (half + 10) / 20;
+        // A side that a fill alone makes stands as far as its padding.
+        let room = MAX_SPACE.saturating_sub(around.top.map_or(0, |side| side.space));
+        let top = points(half.0).min(room);
+        let foot = points(half.1).min(bottom.space);
+        (self.raised, self.lowered) = match (half.0, half.1) {
+            (0, _) => (0, foot * 20),
+            (_, 0) => (top * 20, 0),
+            _ => (top.min(foot) * 20, top.min(foot) * 20),
+        };
     }
 
     /// Gives a paragraph whose frame is formatted directly, as an exactly
@@ -1419,14 +1458,16 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
         }
     }
     for run in &mut runs {
-        let extra = |at: Option<&usize>| {
-            let flow = at.and_then(|&i| paragraphs[i].flow.as_ref());
-            flow.map_or(0, |f| f.extra)
+        // Past kept space and ruled lines, which hold no text: what the
+        // line before or after them has beyond its text is at the edge.
+        let half = |at: Option<usize>| {
+            let flow = at.and_then(|i| paragraphs[i].flow.as_ref());
+            flow.map_or(0, |f| f.extra / 2)
         };
-        // The greater of the two, so that a frame that starts or ends with a
-        // formula or a picture, which has none, looks as the others do.
-        let extra = extra(run.paragraphs.first()).max(extra(run.paragraphs.last()));
-        run.edges.raise(run.frame, extra / 2);
+        let mut lines = (run.paragraphs.iter().copied()).filter(|&i| !paragraphs[i].exact);
+        let first = lines.next();
+        let last = lines.next_back().or(first);
+        run.edges.raise(run.frame, (half(first), half(last)));
     }
     let mut out = vec![FrameEdges::default(); paragraphs.len()];
     for at in 0..runs.len() {
@@ -1906,12 +1947,14 @@ impl Styles {
                 });
             // `Normal` is never framed: what is written in it as such
             // (pictures, rules, the paragraph after a table) would take
-            // the frame, so framed paragraphs are its variants.
+            // the frame, so framed paragraphs are its variants, and so are
+            // those whose first line starts further in (D-1773-1).
             let (mut main, main_item) = main;
             if *source == StyleSource::Builtin(BuiltinStyle::Normal) {
                 main.paragraph.borders = Some(ParagraphBorders::default());
                 main.paragraph.shading = Some(None);
                 main.paragraph.indent_end = None;
+                main.paragraph.first_line = Some(0);
                 if let Some(LineHeight::Multiple(_)) = main.paragraph.line {
                     main.paragraph.line = defaults.paragraph.line;
                 }
