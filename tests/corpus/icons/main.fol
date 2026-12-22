@@ -5,6 +5,7 @@
   body: inline
 }
 
+#except-variant("deck")[
 = #icon("assets/clock.svg", alt: "Time") Timing the pendulum
 
 Allow #icon("assets/clock.svg", alt: "Time") 10 minutes for this task and use a #icon("assets/calculator.svg", alt: "Calculator") calculator for the last part. The task is #mode[#icon("assets/calculator.svg", alt: "Calculator") Calculator] work.
@@ -14,4 +15,14 @@ Allow #icon("assets/clock.svg", alt: "Time") 10 minutes for this task and use a 
 
 #figure(caption: [The clock icon drawn large, in the figure's colour.])[
   #image("assets/clock.svg", alt: "A clock")
+]
+]
+
+#in-variant("deck")[
+#slide[
+= #icon("assets/clock.svg", alt: "Time") Timing the pendulum
+
+- #icon("assets/clock.svg", alt: "Time") Allow ten minutes.
+- #icon("assets/calculator.svg", alt: "Calculator") Use a #mode[calculator] for the last part.
+]
 ]

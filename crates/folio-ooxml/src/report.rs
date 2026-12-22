@@ -163,6 +163,19 @@ pub enum ReportItem {
         /// Where the first was met with a known source.
         first: Option<ProvenanceId>,
     },
+    /// A picture a PowerPoint file places over a slide's text where
+    /// Folio's layout sets it, as a run cannot hold it, such as an icon
+    /// beside words (SPEC §7.2, §11.3, D-1642-3), with a space of its width
+    /// kept in the text. It stays over its place until the text is edited.
+    /// One per element, with how many pictures.
+    OverText {
+        /// The element.
+        element: String,
+        /// How many pictures of it.
+        count: u32,
+        /// Where the first was met with a known source.
+        first: Option<ProvenanceId>,
+    },
     /// A font the file uses, which recipients need unless it is embedded.
     Font {
         /// The family.
@@ -493,6 +506,16 @@ impl ExportReport {
         });
     }
 
+    /// Reports a picture placed over a slide's text where Folio's layout
+    /// sets it ([`ReportItem::OverText`]), counted per element.
+    pub fn over_text(&mut self, element: &str, at: Option<ProvenanceId>) {
+        self.counted(8, element, at, |element, first| ReportItem::OverText {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
     /// Counts an item of an element under `kind`, or adds the item `new`
     /// makes.
     fn counted(
@@ -506,7 +529,8 @@ impl ExportReport {
         match self.index.get(&key) {
             Some(&i) => {
                 if let ReportItem::FromPages { count, first, .. }
-                | ReportItem::Placed { count, first, .. } = &mut self.items[i]
+                | ReportItem::Placed { count, first, .. }
+                | ReportItem::OverText { count, first, .. } = &mut self.items[i]
                 {
                     *count += 1;
                     if first.is_none() {

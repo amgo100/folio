@@ -12,6 +12,8 @@ use folio_component::{
 };
 use folio_core::db::{Build, Db};
 use folio_core::text::TextImage;
+
+use crate::pptx::vector;
 use folio_ooxml::content::{EMU_PER_PT, Picture};
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
@@ -155,7 +157,8 @@ impl<'a> Render<'a> {
                         Location::DETACHED,
                     )),
                 ));
-                self.svg_of(&fragment, None)?
+                let exported = self.svg_of(&fragment, None)?;
+                vector(exported, &loaded.image)
             }
         };
         Some(Picture {

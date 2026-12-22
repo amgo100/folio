@@ -194,3 +194,155 @@ fn an_icon_root_colour_is_replaced_not_doubled() {
     assert!(!text.contains("#00ff00"), "{text}");
     assert_eq!(root_color(&images[0].0).as_deref(), Some("#333333"));
 }
+
+const OFFICE: &str = r#"
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en"
+styles = ["styles/main.fsty"]
+
+[variants.notes]
+targets = ["docx"]
+
+[variants.deck]
+targets = ["pptx"]
+"#;
+
+/// The parts of a variant's Office file, by name, and its export report
+/// as the command line lists it.
+fn office(main: &str, sheet: &str, variant: &str, target: Target) -> Vec<(String, Vec<u8>)> {
+    use std::io::Read as _;
+    let mut world = World::builder().build(OFFICE, None).unwrap();
+    world.set_file("clock.svg", CLOCK.as_bytes()).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{PAGE}{sheet}"))
+        .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    let name = folio_component::Name::new(variant).unwrap();
+    let compiled = folio::compile(&world, target, Some(&name)).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
+    let bytes = compiled.output.expect("an Office build writes a file");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    (0..archive.len())
+        .map(|i| {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            (name, data)
+        })
+        .collect()
+}
+
+fn text_of<'a>(parts: &'a [(String, Vec<u8>)], name: &str) -> &'a str {
+    let part = parts
+        .iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no part {name}"));
+    std::str::from_utf8(&part.1).unwrap()
+}
+
+/// The SVG parts of a package's media.
+fn svgs(parts: &[(String, Vec<u8>)]) -> Vec<&str> {
+    parts
+        .iter()
+        .filter(|(n, _)| n.ends_with(".svg"))
+        .map(|(_, data)| std::str::from_utf8(data).unwrap())
+        .collect()
+}
+
+#[test]
+fn word_gets_the_icon_as_vectors_in_its_colour_and_its_tag_shading() {
+    let parts = office(
+        "#element tag() {\n  kind: inline\n  body: inline\n}\n\n\
+         A #icon(\"clock.svg\") clock and a #tag[#icon(\"clock.svg\") timed] task.\n",
+        "tag { background: #b5487a; color: #ffffff; }\n",
+        "notes",
+        Target::Docx,
+    );
+    let svgs = svgs(&parts);
+    assert_eq!(svgs.len(), 2, "{svgs:?}");
+    // The drawing itself, its colour resolved: no picture of a rendering.
+    assert!(
+        svgs.iter().all(|s| !s.contains("data:image/png")),
+        "{svgs:?}"
+    );
+    assert!(svgs.iter().any(|s| s.contains("#333333")), "{svgs:?}");
+    assert!(svgs.iter().any(|s| s.contains("#ffffff")), "{svgs:?}");
+    // The icon on the tag takes the tag's shading.
+    let document = text_of(&parts, "word/document.xml");
+    assert!(
+        document.contains(r#"<w:r><w:rPr><w:shd w:val="clear" w:color="auto" w:fill="B5487A"/></w:rPr><w:drawing>"#),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_slide_keeps_room_for_an_icon_in_its_text() {
+    let parts = office(
+        "#slide[\n= Timing\n\nAllow #icon(\"clock.svg\") ten minutes.\n]\n",
+        "",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    // A picture over the text, and a no-break space with spacing for it.
+    assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+    assert!(slide.contains("<a:t>\u{a0}</a:t>"), "{slide}");
+    assert!(svgs(&parts).iter().all(|s| s.contains("#333333")));
+}
+
+#[test]
+fn a_paused_icon_keeps_its_room_on_the_step_before() {
+    let parts = office(
+        "#slide[\n= Timing\n\nAllow #pause #icon(\"clock.svg\") ten minutes.\n]\n",
+        "",
+        "deck",
+        Target::Pptx,
+    );
+    let slides: Vec<&str> = parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+        .map(|(_, d)| std::str::from_utf8(d).unwrap())
+        .collect();
+    // Every slide the steps make keeps the space, whether or not the icon
+    // shows on it, so the words after it do not move.
+    for slide in &slides {
+        assert!(slide.contains("<a:t>\u{a0}</a:t>"), "{slide}");
+    }
+    let pictures: usize = slides.iter().map(|s| s.matches("<p:pic>").count()).sum();
+    assert!(pictures >= 1, "{slides:?}");
+}
+
+#[test]
+fn an_icon_ending_a_line_keeps_its_room() {
+    let parts = office(
+        "#slide[\n= Timing\n\nTen minutes #icon(\"clock.svg\")\n]\n",
+        "",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>\u{a0}</a:t>"), "{slide}");
+}
+
+#[test]
+fn an_icon_in_a_highlighted_tag_on_a_slide_keeps_the_highlight() {
+    let parts = office(
+        "#element tag() {\n  kind: inline\n  body: inline\n}\n\n\
+         #slide[\n= Timing\n\nA #tag[#icon(\"clock.svg\") timed] task.\n]\n",
+        "tag { background: #b5487a; color: #ffffff; }\n",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find("<a:t>\u{a0}</a:t>").expect("the icon's room");
+    let run = &slide[slide[..at].rfind("<a:r>").unwrap()..at];
+    assert!(run.contains("<a:highlight>"), "{run}");
+}

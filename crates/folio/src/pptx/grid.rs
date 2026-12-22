@@ -540,7 +540,13 @@ impl<'a> Cx<'a> {
             let away = self.away.len();
             let mut body = TextBody::default();
             let mut inside = Vec::new();
+            let spacers = self.in_text_spacers;
             self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
+            // Icons among the cell's words keep their room in its lines,
+            // which are then set where layout sets them, as the cell's own
+            // and not the slide body's (D-1642-3).
+            let in_text = self.in_text_spacers != spacers;
+            self.in_text_spacers = spacers;
             body.columns = self.body_columns();
             let owners = self.owners.take().unwrap_or_default();
             for (paragraph, owner) in body.paragraphs.iter_mut().zip(&owners) {
@@ -551,7 +557,7 @@ impl<'a> Cx<'a> {
             }
             // The backdrops of the cell and of what it holds, and the boxes
             // of inline elements, stand below its text.
-            let lined = inside.iter().any(|f| matches!(f.kind, FreeKind::Inline(_)));
+            let lined = in_text || inside.iter().any(|f| matches!(f.kind, FreeKind::Inline(_)));
             let (below, inside): (Vec<Free>, Vec<Free>) = inside
                 .into_iter()
                 .partition(|f| matches!(f.kind, FreeKind::Backdrop(_) | FreeKind::Inline(_)));
@@ -579,6 +585,7 @@ impl<'a> Cx<'a> {
                 elsewhere: inside
                     .iter()
                     .map(|f| f.location)
+                    .filter(|location| !self.in_text.contains(location))
                     .chain(self.away[away..].iter().copied())
                     .collect(),
                 owners,

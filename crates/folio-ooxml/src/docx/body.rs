@@ -150,11 +150,15 @@ fn write_paragraph(
                 );
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
-            Inline::Picture(picture) => {
+            Inline::Picture(picture) | Inline::FormattedPicture(picture, _) => {
+                let format = match inline {
+                    Inline::FormattedPicture(_, format) => Some(format),
+                    _ => None,
+                };
                 *out.drawing_id += 1;
                 let parts = out.media.add(out.pkg, &picture.image)?;
                 let ids = parts.relate(out.pkg, out.document);
-                super::drawing::write_inline_picture(w, picture, *out.drawing_id, |w| {
+                super::drawing::write_inline_picture(w, picture, format, *out.drawing_id, |w| {
                     write_blip(w, &ids)
                 });
                 out.log.record(
@@ -256,6 +260,10 @@ pub enum Inline {
     Run(Run),
     /// A picture in the line.
     Picture(Picture),
+    /// A picture in the line in a run of a format: the shading of an
+    /// inline box around it, such as an icon's on a tag (SPEC §7.2,
+    /// #1642).
+    FormattedPicture(Picture, RunFormat),
     /// A drawing in the line as editable shapes (SPEC §9.4).
     Drawing(Box<super::drawing::InlineDrawing>),
     /// A drawing anchored at the paragraph: a float (SPEC §11.2).

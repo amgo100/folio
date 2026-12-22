@@ -287,7 +287,10 @@ fn draws(paragraph: &Paragraph) -> bool {
     paragraph.content.iter().any(|inline| {
         matches!(
             inline,
-            Inline::Picture(_) | Inline::Drawing(_) | Inline::Anchored(_)
+            Inline::Picture(_)
+                | Inline::FormattedPicture(..)
+                | Inline::Drawing(_)
+                | Inline::Anchored(_)
         )
     })
 }
@@ -342,7 +345,10 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], parts: &mut Parts<'_>) -> Resul
                     write_run(&mut w, &mark.text, &mark.format);
                     parts.run_logged(mark.text.clone(), mark.provenance);
                 }
-                Inline::Picture(picture) => parts.inline_picture(&mut w, picture)?,
+                Inline::Picture(picture) => parts.inline_picture(&mut w, picture, None)?,
+                Inline::FormattedPicture(picture, format) => {
+                    parts.inline_picture(&mut w, picture, Some(format))?
+                }
                 Inline::Drawing(drawing) => parts.inline_drawing(&mut w, drawing)?,
                 Inline::Anchored(anchored) => write_anchored(&mut w, anchored, parts)?,
             }
