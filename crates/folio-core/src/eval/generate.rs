@@ -79,10 +79,6 @@ pub(crate) struct DrawInputs {
     /// language whose case mappings set them, of the instance first, then
     /// of each child, in which text is measured.
     pub cases: EcoVec<(folio_text::Case, Option<folio_text::Lang>)>,
-    /// The face a stylesheet's `face` draws the instance with, where it is
-    /// the drawing of a dynamic element (SPEC §10.5): the package's
-    /// namespace and the face's name.
-    pub face: Option<(Name, Name)>,
 }
 
 /// What [`drawing`] keys on.
@@ -158,8 +154,8 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
 /// The calls the generator samples are forgotten once it has drawn, as
 /// [`drawing`]'s are. `None` where the component draws nothing or fails,
 /// which the final state's drawing has reported where it fails there.
-/// `view` is the view it is drawn for where it shows a dynamic element
-/// (SPEC §10.5).
+/// `view` is the view it is drawn for where it shows a dynamic element of a
+/// package (SPEC §10.5).
 pub(crate) fn drawing_at_once(
     db: &dyn Db,
     project: Project,
@@ -188,14 +184,9 @@ pub(crate) fn drawing_at_once(
 /// declares and no markup writes.
 pub(crate) const DRAWN_FROM: &str = "drawn-from";
 
-/// The field the core gives an element that a dynamic element's fallback
-/// makes (`FallbackPiece::Element`, SPEC §10.5): the states the dynamic
-/// element starts in, by name. The core's own, as [`DRAWN_FROM`] is.
-pub(crate) const START_STATES: &str = "start-states";
-
-/// The field the core gives a primitive that is shown in some states of its
-/// dynamic element only (`GraphicItem::in_states`): the names of those
-/// states. The core's own, as [`DRAWN_FROM`] is.
+/// The field the core gives a primitive of a dynamic element that is shown
+/// in some of its states only (SPEC §10.5): the names of those states. The
+/// core's own, as [`DRAWN_FROM`] is.
 pub(crate) const SHOWN_IN: &str = "shown-in";
 
 /// The field that says whether a primitive with [`SHOWN_IN`] is left out of
@@ -217,16 +208,6 @@ pub(crate) fn state_names(element: &Element, field: &str) -> EcoVec<EcoString> {
     }
 }
 
-/// Names of states as a field of the core's own lists them.
-pub(crate) fn state_list(states: &[Name]) -> Value {
-    Value::Array(
-        states
-            .iter()
-            .map(|s| Value::Str(s.as_str().into()))
-            .collect(),
-    )
-}
-
 /// The field the core gives a generated instance whose drawing has a scale
 /// of its own (`Graphic::unit`): how long its units along `x` and `y` are.
 /// It is the core's own, as [`DRAWN_FROM`] is.
@@ -243,13 +224,7 @@ pub(crate) const DRAWN_FILL: &str = "drawn-fill";
 pub fn is_core_field(name: &str) -> bool {
     matches!(
         name,
-        DRAWN_FROM
-            | DRAWN_UNIT
-            | DRAWN_FILL
-            | START_STATES
-            | SHOWN_IN
-            | HELD_BACK
-            | super::face::SUBJECT
+        DRAWN_FROM | DRAWN_UNIT | DRAWN_FILL | SHOWN_IN | HELD_BACK | super::dynamic::SUBJECT
     )
 }
 
@@ -277,9 +252,9 @@ pub(crate) fn instance_children(element: &Element) -> Vec<(Element, bool)> {
 
 impl Vm<'_> {
     /// The body of `element`, an instance of an element a component draws,
-    /// with what the component draws for it, for a dynamic element's view
-    /// where one is given, and the scale it gives; `None` where it draws
-    /// nothing.
+    /// with what the component draws for it, for the view `shown` of a
+    /// dynamic element where one is given, and the scale it gives; `None`
+    /// where it draws nothing.
     fn drawing(
         &mut self,
         element: &Element,
@@ -295,8 +270,9 @@ impl Vm<'_> {
         let Some(namespace) = element.name.namespace.clone() else {
             return Ok(None);
         };
-        if let Some(face) = &inputs.face {
-            let body = self.face(element, face, shown)?;
+        // The drawing of a dynamic element of a package.
+        if element.field(super::dynamic::SUBJECT).is_some() {
+            let body = self.dynamic_drawing(element, shown)?;
             return Ok(body.map(|body| (body, None)));
         }
         let span = element.span;
@@ -314,24 +290,6 @@ impl Vm<'_> {
         let children: Vec<Element> = held.iter().map(|(_, c, _)| c.clone()).collect();
         let some: Vec<bool> = held.iter().map(|(_, _, s)| *s).collect();
         let view = view(element, &children);
-        // The states its primitives are shown in: the view's, or those the
-        // dynamic element starts in, its own or the one whose fallback made
-        // it (SPEC §10.5).
-        let states: EcoVec<EcoString> = match shown {
-            Some(shown) => shown.states.iter().map(|s| s.as_str().into()).collect(),
-            None => match component.runtime(element.name.name.as_str()) {
-                Some(behaviour) => {
-                    let fields = flat(element);
-                    behaviour
-                        .view(&fields, &behaviour.init(&fields))
-                        .states
-                        .iter()
-                        .map(|s| s.as_str().into())
-                        .collect()
-                }
-                None => state_names(element, START_STATES),
-            },
-        };
         let none = EcoVec::new();
         let properties: Vec<&EcoVec<(EcoString, Plain)>> =
             std::iter::once(inputs.properties.first().unwrap_or(&none))
@@ -364,7 +322,6 @@ impl Vm<'_> {
                 properties: &properties,
                 fonts: &fonts,
                 cases: &cases,
-                view: shown,
                 span,
                 samples: vec![0; children.len()],
                 fatal: None,
@@ -414,18 +371,7 @@ impl Vm<'_> {
                 .within
                 .and_then(|i| children.get(i))
                 .map_or(span, |c| c.span);
-            let content = self.primitive(
-                item,
-                &Around {
-                    namespace: &namespace,
-                    children: &seen,
-                    states: &states,
-                },
-                at,
-                None,
-                &item.states,
-                0,
-            )?;
+            let content = self.primitive(item, &namespace, at, &seen, None, 0)?;
             match item.within.and_then(|i| held.get(i)) {
                 Some((i, _, _)) => theirs[*i].extend(content),
                 None => own.extend(content),
@@ -464,10 +410,10 @@ impl Vm<'_> {
     fn primitive(
         &mut self,
         item: &GraphicItem,
-        around: &Around<'_>,
+        namespace: &Name,
         span: Span,
+        children: &[(Location, Span)],
         from: Option<Location>,
-        shown_in: &[Name],
         depth: usize,
     ) -> EvalResult<Content> {
         let point = |(x, y): (f64, f64)| -> Value {
@@ -606,21 +552,15 @@ impl Vm<'_> {
                     // text stage styles it as that child and leaves it out
                     // where the variant does not show the child (SPEC
                     // §3.2, #1255).
-                    let own = inner.within.and_then(|i| around.children.get(i));
+                    let own = inner.within.and_then(|i| children.get(i));
                     let inner_from = own.map(|(l, _)| *l).or(from);
                     let at = own.map_or(span, |(_, s)| *s);
-                    // Shown in its group's states where it names none.
-                    let inner_shown = if inner.states.is_empty() {
-                        shown_in
-                    } else {
-                        &inner.states
-                    };
                     body.extend(self.primitive(
                         inner,
-                        around,
+                        namespace,
                         at,
+                        children,
                         inner_from,
-                        inner_shown,
                         depth + 1,
                     )?);
                 }
@@ -692,18 +632,6 @@ impl Vm<'_> {
         {
             element.fields.insert(DRAWN_FROM.into(), drawn_from(from));
         }
-        if !shown_in.is_empty()
-            && name != "group"
-            && let Some(element) = content.last_element_mut()
-        {
-            let held_back = !shown_in
-                .iter()
-                .any(|s| around.states.iter().any(|now| now == s.as_str()));
-            element.fields.insert(SHOWN_IN.into(), state_list(shown_in));
-            element
-                .fields
-                .insert(HELD_BACK.into(), Value::Bool(held_back));
-        }
         if name == "grid-paper"
             && let Some(element) = content.last_element_mut()
         {
@@ -712,7 +640,7 @@ impl Vm<'_> {
         let Some(wrapper) = &item.element else {
             return Ok(content);
         };
-        let name = QualifiedName::qualified(around.namespace.clone(), wrapper.clone());
+        let name = QualifiedName::qualified(namespace.clone(), wrapper.clone());
         let args = Args::new(
             span,
             [Arg {
@@ -837,16 +765,6 @@ impl Vm<'_> {
         }
         Ok(content)
     }
-}
-
-/// What a drawing's primitives are made with ([`Vm::primitive`]).
-struct Around<'a> {
-    /// The component's namespace.
-    namespace: &'a Name,
-    /// Each child the generator sees: its instance and its span.
-    children: &'a [(Location, Span)],
-    /// The states of the dynamic element the drawing shows.
-    states: &'a [EcoString],
 }
 
 /// Gives the elements a drawing made their locations: each told apart from
@@ -1056,8 +974,6 @@ struct Cx<'a, 'v> {
     /// The case letters are set in and its language: the instance's, then
     /// each child's.
     cases: &'a [&'a (folio_text::Case, Option<folio_text::Lang>)],
-    /// The dynamic element's view it is drawn for, if any.
-    view: Option<&'a View>,
     span: Span,
     /// The samples taken of each child's function.
     samples: Vec<usize>,
@@ -1162,10 +1078,6 @@ impl GraphicCx for Cx<'_, '_> {
 
     fn in_some_variants(&self, child: usize) -> bool {
         self.some.get(child).copied().unwrap_or(false)
-    }
-
-    fn view(&self) -> Option<&View> {
-        self.view
     }
 }
 

@@ -17,8 +17,8 @@ mod lock;
 mod manifest;
 mod package;
 mod package_computed;
+mod package_dynamic;
 mod package_editor;
-mod package_faces;
 mod package_furniture;
 mod package_mappings;
 mod package_templates;
@@ -40,8 +40,8 @@ pub use self::package::{
     PackageProperty, PackageWords,
 };
 pub use self::package_computed::PackageComputed;
+pub use self::package_dynamic::PackageDynamic;
 pub use self::package_editor::PackageInsert;
-pub use self::package_faces::PackageFace;
 pub use self::package_furniture::PackageFurniture;
 pub use self::package_mappings::PackageMapping;
 pub use self::package_templates::PackageTemplate;

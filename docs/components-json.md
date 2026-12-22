@@ -25,8 +25,7 @@ Version 2 replaced `disabled` with `declared` when first-party components became
       "path": null,
       "locked": null,
       "elements": 6,
-      "properties": 0,
-      "faces": 0
+      "properties": 0
     },
     {
       "name": "@school/house",
@@ -44,8 +43,7 @@ Version 2 replaced `disabled` with `declared` when first-party components became
         "current": true
       },
       "elements": 2,
-      "properties": 1,
-      "faces": 0
+      "properties": 1
     }
   ]
 }
@@ -75,4 +73,3 @@ Version 2 replaced `disabled` with `declared` when first-party components became
 | `locked` | object or `null` | The `version` and `hash` (`sha256:` and 64 hex digits) `folio.lock` locks it at, and `current`: whether the package still has that version and the hash of its files, so that a build accepts it; `null` when `folio.lock` does not lock it (SPEC §4.1). |
 | `elements` | number | How many elements it declares. |
 | `properties` | number | How many stylesheet properties it declares. |
-| `faces` | number | How many faces it declares, the drawings of dynamic elements a stylesheet picks (SPEC §3.2). |

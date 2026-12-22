@@ -1343,17 +1343,6 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// A call of a component's furniture function or face, qualified with its
-/// namespace: the call of its name with the argument that records the
-/// namespace ([`crate::component::furniture_namespace`]).
-pub(super) fn qualified_call(name: Name, namespace: Name) -> Declared {
-    let marker = Declared::Call(
-        Name::new(crate::component::FURNITURE_NAMESPACE).expect("an identifier"),
-        EcoVec::from([Declared::Keyword(namespace)]),
-    );
-    Declared::Call(name, EcoVec::from([marker]))
-}
-
 /// Evaluates the values of one stylesheet.
 #[derive(Copy, Clone)]
 pub(super) struct ValuesCx<'a> {
@@ -1713,8 +1702,8 @@ impl<'a> Values<'a> {
             .map_err(|m| EvalError::new(span, m).into())
     }
 
-    /// A call of a page-furniture function or a face (D-1641-1) qualified
-    /// with its component's namespace (SPEC §3.2), as the call of its name with the argument
+    /// A call of a page-furniture function qualified with its component's
+    /// namespace (SPEC §3.2), as the call of its name with the argument
     /// that records the namespace ([`crate::component::furniture_namespace`]),
     /// or `None` when `target` is no component's namespace, or the
     /// component declares no such function but has an element of that name.
@@ -1755,9 +1744,7 @@ impl<'a> Values<'a> {
             }
             let names: Vec<String> = components
                 .iter()
-                .filter(|c| {
-                    !c.declarations.furniture.is_empty() || !c.declarations.faces.is_empty()
-                })
+                .filter(|c| !c.declarations.furniture.is_empty())
                 .map(|c| c.manifest.namespace().to_string())
                 .collect();
             let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -1778,7 +1765,6 @@ impl<'a> Values<'a> {
             .furniture
             .iter()
             .map(|f| f.name.as_str())
-            .chain(component.declarations.faces.iter().map(|f| f.name.as_str()))
             .collect();
         if !declared.contains(&function) && component.element(function).is_some() {
             return Ok(None);
@@ -1787,13 +1773,8 @@ impl<'a> Values<'a> {
             let mut error = EvalError::new(
                 field.span(),
                 eco_format!(
-                    "component `{}` declares no page-furniture function{} `{function}`",
-                    component.name(),
-                    if component.declarations.faces.is_empty() {
-                        ""
-                    } else {
-                        " or face"
-                    }
+                    "component `{}` declares no page-furniture function `{function}`",
+                    component.name()
                 ),
             );
             error = match crate::project::suggest(function, &declared) {
@@ -1819,7 +1800,11 @@ impl<'a> Values<'a> {
             );
         }
         let name = keyword(function, field.span())?;
-        Ok(Some(qualified_call(name, component.manifest.namespace())))
+        let marker = Declared::Call(
+            Name::new(crate::component::FURNITURE_NAMESPACE).expect("an identifier"),
+            EcoVec::from([Declared::Keyword(component.manifest.namespace())]),
+        );
+        Ok(Some(Declared::Call(name, EcoVec::from([marker]))))
     }
 
     /// `field(doc.<name>)`: a field of the document's `#doc` call, as its

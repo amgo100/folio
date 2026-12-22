@@ -117,7 +117,6 @@ struct Listed {
     locked: Option<Locked>,
     elements: usize,
     properties: usize,
-    faces: usize,
 }
 
 /// A component's lock in `folio.lock`.
@@ -161,7 +160,6 @@ fn list(args: &ListArgs) -> ExitCode {
             }),
             elements: c.elements,
             properties: c.properties,
-            faces: c.faces,
         })
         .collect();
     if args.json {

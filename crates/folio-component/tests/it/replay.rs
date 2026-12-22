@@ -10,10 +10,9 @@ use ecow::EcoVec;
 use folio_component::conformance::{Check, Report, check_replay};
 use folio_component::{
     Component, ComponentManifest, ComponentName, Declarations, ElementKind, ElementSchema, Event,
-    FallbackElement, FallbackPiece, FieldDecl, FieldType, GeneratorDecl, Geometry, Graphic,
-    GraphicCx, GraphicItem, Instance, Location, Name, PointerKind, Primitive, PublishedValue,
-    QualifiedName, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, StateBlob, StaticFallback,
-    Target, Value, ValueKind, View,
+    FieldDecl, FieldType, Instance, Location, Name, PointerKind, PublishedValue, QualifiedName,
+    RuntimeBehaviour, RuntimeDecl, RuntimeSignature, StateBlob, StaticFallback, Target, Value,
+    ValueKind, View,
 };
 
 fn name(text: &str) -> Name {
@@ -36,10 +35,6 @@ enum Fault {
     Presses,
     /// It panics on a key.
     Panic,
-    /// The drawing of its lamp has one item more while it runs.
-    Items,
-    /// The drawing of its lamp has an item in a state it does not declare.
-    DrawnState,
 }
 
 /// A button that counts clicks, runs after a trigger and ticks while it
@@ -70,7 +65,7 @@ impl RuntimeBehaviour for Button {
     }
 
     fn fallback(&self, _: &Instance, _: Target) -> StaticFallback {
-        StaticFallback::new([FallbackPiece::Element(FallbackElement::new(name("lamp")))])
+        StaticFallback::default()
     }
 
     fn init(&self, _: &Instance) -> StateBlob {
@@ -144,38 +139,7 @@ impl Component for Panel {
         let mut declarations = Declarations::new();
         declarations.elements = EcoVec::from([button]);
         declarations.runtime = EcoVec::from([RuntimeDecl::new(name("button"))]);
-        declarations.generators = EcoVec::from([GeneratorDecl::new(name("lamp")).to_scale()]);
         declarations
-    }
-
-    /// The button's lamp: a disc at the number of presses, and one round it
-    /// while it runs.
-    fn generate(&self, element: &str, _: &Instance, cx: &mut dyn GraphicCx) -> Option<Graphic> {
-        if element != "lamp" {
-            return None;
-        }
-        let fault = self.button.as_ref()?.fault;
-        let presses = match cx.view().and_then(|v| v.get("presses")) {
-            Some(Value::Int(n)) => *n as f64,
-            _ => 0.0,
-        };
-        let running = cx.view().is_some_and(|v| !v.states.is_empty());
-        let disc = |r: f64| {
-            GraphicItem::new(Primitive::Shape {
-                geometry: Geometry::Circle((presses, 0.0), r),
-            })
-        };
-        let state = match fault {
-            Fault::DrawnState => "glowing",
-            _ => "running",
-        };
-        let mut graphic = Graphic::new();
-        graphic.push(disc(1.0));
-        graphic.push(disc(2.0).in_states([name(state)]));
-        if running && fault == Fault::Items {
-            graphic.push(disc(3.0));
-        }
-        Some(graphic)
     }
 
     fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
@@ -250,11 +214,6 @@ fn each_fault_fails_with_its_rule() {
         (Fault::Default, "does not publish `presses` at its default"),
         (Fault::Presses, "press count `presses` goes down"),
         (Fault::Panic, "panics"),
-        (Fault::Items, "the drawing of `lamp` has other items"),
-        (
-            Fault::DrawnState,
-            "the drawing of `lamp` has an item in state `glowing`",
-        ),
     ];
     for (fault, expected) in cases {
         let report = check(fault);

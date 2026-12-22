@@ -1776,8 +1776,6 @@ pub struct ComponentInfo {
     pub elements: usize,
     /// How many stylesheet properties it declares.
     pub properties: usize,
-    /// How many faces for dynamic elements it declares.
-    pub faces: usize,
 }
 
 /// The components available to a world's project, in the order they are
@@ -1823,7 +1821,6 @@ pub fn components(world: &World) -> Vec<ComponentInfo> {
                 .map(|l| (l.version.v.to_string(), l.hash.v.to_string(), current)),
             elements: c.elements().count(),
             properties: c.declarations.properties.len(),
-            faces: c.declarations.faces.len(),
         }
     };
     let mut out = Vec::new();

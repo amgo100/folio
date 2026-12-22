@@ -183,20 +183,6 @@ impl Properties {
         {
             content.ty = content_type(&functions);
         }
-        // `face` calls the faces of the components in use (SPEC §10.5).
-        let faces: Vec<Name> = host
-            .into_iter()
-            .flat_map(ComponentHost::components)
-            .flat_map(|c| c.declarations.faces.iter().map(|f| f.name.clone()))
-            .collect();
-        if !faces.is_empty()
-            && let Some(face) = this
-                .props
-                .iter_mut()
-                .find(|p| p.name.namespace.is_none() && p.name.name.as_str() == "face")
-        {
-            face.ty = face_type(&faces);
-        }
         for component in host.into_iter().flat_map(ComponentHost::components) {
             let namespace = component.manifest.namespace();
             if component.declarations.properties.is_empty() {
@@ -395,7 +381,6 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "slide-overflow"
                 | "slide-fit-margin"
                 | "fallback"
-                | "face"
                 | "reserve"
                 | "overflow"
                 | "live-static"
@@ -560,15 +545,6 @@ fn content_type(functions: &[Name]) -> PropertyType {
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
     any_of([PropertyType::None, piece.clone(), list(piece)])
-}
-
-/// The type of `face`: `auto`, or a call of one of `faces`.
-fn face_type(faces: &[Name]) -> PropertyType {
-    let mut types = EcoVec::from([PropertyType::Auto]);
-    if !faces.is_empty() {
-        types.push(PropertyType::Call(faces.iter().cloned().collect()));
-    }
-    PropertyType::AnyOf(types)
 }
 
 fn any_of(types: impl IntoIterator<Item = PropertyType>) -> PropertyType {
@@ -1387,10 +1363,6 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
-    // SPEC §10.5, D-1641-1: who draws a dynamic element's drawing: its own
-    // component (`auto`), or a face of a package, `house.ring()`, which
-    // [`Properties::new`] adds.
-    prop("face", face_type(&[]), Value::Auto, Layout);
     // SPEC §10.5: what a dynamic element shows on a static target: its
     // component's fallback (`auto`), its caption, nothing, or text.
     prop(

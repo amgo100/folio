@@ -213,7 +213,6 @@ pub(super) fn apply_into(
             properties,
             fonts: families,
             cases,
-            face: face_of(db, props, host, site),
         };
         let file = file_of(db, build, site.element.span);
         let key = DrawKey::new(
@@ -280,43 +279,6 @@ pub(super) fn apply_into(
         explain,
     );
     (styled, fonts, generated)
-}
-
-/// The face a stylesheet gives the drawing of a dynamic element (`face`,
-/// SPEC §10.5, D-1641-1): the namespace of the package that declares it,
-/// the one a qualified call names or else the first in use that does, and
-/// its name. A drawing that is no dynamic element's keeps its component's,
-/// with a warning.
-fn face_of(
-    db: &dyn Db,
-    props: &Properties,
-    host: &crate::component::ComponentHost,
-    site: &Site<'_>,
-) -> Option<(Name, Name)> {
-    let id = crate::style::builtin(props, "face");
-    let Some(folio_component::Value::Call(face, args)) = site.node.style.value(props, id) else {
-        return None;
-    };
-    let namespace = crate::component::furniture_namespace(args);
-    let component = host
-        .components()
-        .filter(|c| namespace.is_none_or(|n| &c.manifest.namespace() == n))
-        .find(|c| c.declarations.faces.iter().any(|f| f.name == *face))?;
-    if site.element.field(crate::eval::SUBJECT).is_none() {
-        diag::report(
-            db,
-            Diagnostic::warning(
-                site.element.span,
-                eco_format!(
-                    "`face` draws a dynamic element, such as a timer, and `{}` is not one, so it \
-                     has no effect here",
-                    site.element.name
-                ),
-            ),
-        );
-        return None;
-    }
-    Some((component.manifest.namespace(), face.clone()))
 }
 
 /// The build of `styled`, whose `font` declarations are `fonts`, styled

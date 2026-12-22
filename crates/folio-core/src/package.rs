@@ -28,6 +28,7 @@
 //! aggregate calls one with all the package's instances ([`aggregate`]).
 
 mod computed;
+pub(crate) mod dynamic;
 mod furniture;
 mod insert;
 mod mappings;
@@ -41,8 +42,8 @@ use std::borrow::Cow;
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree,
-    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, Registered, Registry, Target,
-    Value as Plain,
+    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, Registered, Registry,
+    RuntimeBehaviour, Target, Value as Plain,
 };
 use folio_syntax::{DiagSpan, FileId};
 
@@ -1260,17 +1261,14 @@ fn read_package(
     if !aggregates_ok {
         return None;
     }
+    // Its dynamic elements, with the elements the core makes in them
+    // (D-1641-1).
+    let dynamic = dynamic::declare(db, name, &manifest, &mut declarations)?;
     // Its page-furniture functions (#1562).
     declarations.furniture = manifest
         .furniture
         .iter()
         .map(|f| folio_component::FurnitureDecl::new(f.name.v.clone()))
-        .collect();
-    // Its faces (D-1641-1).
-    declarations.faces = manifest
-        .faces
-        .iter()
-        .map(|f| folio_component::FaceDecl::new(f.name.v.clone()))
         .collect();
     // Its computed fields (#1562).
     declarations.computed_fields =
@@ -1298,6 +1296,7 @@ fn read_package(
             FormattingMode::Strict => Formatting::Strict,
         }),
         declarations,
+        dynamic,
     };
     let mut registry = Registry::new();
     if let Err(errors) = registry.register(component) {
@@ -1339,6 +1338,7 @@ fn prefixed(name: &ComponentName, mut diagnostic: Diagnostic) -> Diagnostic {
 struct PackageComponent {
     manifest: ComponentManifest,
     declarations: Declarations,
+    dynamic: Vec<dynamic::DynamicElement>,
 }
 
 impl Component for PackageComponent {
@@ -1348,6 +1348,13 @@ impl Component for PackageComponent {
 
     fn declarations(&self) -> Declarations {
         self.declarations.clone()
+    }
+
+    fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
+        self.dynamic
+            .iter()
+            .find(|d| d.element.as_str() == element)
+            .map(|d| d as &dyn RuntimeBehaviour)
     }
 }
 
@@ -1722,7 +1729,7 @@ fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
 }
 
 /// A component's plain value as a script's.
-pub(crate) fn from_plain(value: &Plain) -> Value {
+fn from_plain(value: &Plain) -> Value {
     use crate::eval::{Angle, Duration, Fraction, Length};
     match value {
         Plain::None => Value::None,

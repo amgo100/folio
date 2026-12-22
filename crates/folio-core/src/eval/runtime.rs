@@ -20,19 +20,16 @@
 
 use ecow::{EcoString, eco_format};
 use folio_component::{
-    BODY, FallbackElement, FallbackPiece, FallbackWord, Name, RuntimeBehaviour, StaticFallback,
-    Target,
+    BODY, FallbackPiece, FallbackWord, Name, RuntimeBehaviour, StaticFallback, Target,
 };
 use folio_syntax::Span;
 
 use super::content::{Content, Element, Node};
 use super::error::{EvalError, EvalResult};
-use super::generate::{START_STATES, flat, state_list};
 use super::library::native;
 use super::value::{Arg, Args, Dict, Value};
 use super::vm::Vm;
 use crate::db::component_host;
-use crate::package::from_plain;
 
 /// The key of a start condition that says what starts it.
 pub(crate) const TRIGGER: &str = "trigger";
@@ -147,7 +144,11 @@ impl Vm<'_> {
             .with_hint("a stylesheet changes what it shows with `fallback`")
             .into());
         }
-        let view = flat(&element);
+        if let Some(body) = self.dynamic(&mut element)? {
+            element.fields.insert(BODY.into(), Value::Content(body));
+            return Ok(element);
+        }
+        let view = super::generate::flat(&element);
         let fallback = fallback(behaviour, &view);
         let content = self.fallback_content(&fallback, &element, span)?;
         element.fields.insert(BODY.into(), Value::Content(content));
@@ -162,7 +163,25 @@ impl Vm<'_> {
         element: &Element,
         span: Span,
     ) -> EvalResult<Content> {
-        let mut pieces = self.fallback_pieces(&fallback.pieces, element, span)?;
+        let mut pieces = Content::new();
+        for piece in &fallback.pieces {
+            match piece {
+                FallbackPiece::Text(t) => pieces.extend(text(t, span)),
+                FallbackPiece::Field(field) => {
+                    if let Some(content) = field_content(element, field, span) {
+                        pieces.extend(content);
+                    }
+                }
+                FallbackPiece::Quantity { value, unit } => {
+                    pieces.extend(self.quantity_content(*value, unit.as_deref(), true, span)?);
+                }
+                FallbackPiece::Word(word) => {
+                    let lang = self.project.manifest(self.db).project.lang.v.language();
+                    pieces.extend(text(fallback_word(*word, &lang), span));
+                }
+                _ => {}
+            }
+        }
         // A caption: the label, and a colon before the pieces where there
         // are any.
         let label = fallback
@@ -178,7 +197,7 @@ impl Vm<'_> {
                 out.extend(text(": ", span));
             }
         }
-        out.extend(std::mem::take(&mut pieces));
+        out.extend(pieces);
         // An input that would show nothing shows its name.
         if out.is_empty()
             && let Some(Value::Str(name)) = element.field("name")
@@ -187,125 +206,6 @@ impl Vm<'_> {
         }
         Ok(out)
     }
-
-    /// The pieces of a static fallback as content.
-    fn fallback_pieces(
-        &mut self,
-        from: &[FallbackPiece],
-        element: &Element,
-        span: Span,
-    ) -> EvalResult<Content> {
-        let mut pieces = Content::new();
-        for piece in from {
-            match piece {
-                FallbackPiece::Text(t) => pieces.extend(text(t, span)),
-                FallbackPiece::Field(field) => {
-                    if let Some(content) = field_content(element, field, span) {
-                        pieces.extend(content);
-                    }
-                }
-                FallbackPiece::Quantity { value, unit } => {
-                    pieces.extend(self.quantity_content(*value, unit.as_deref(), true, span)?);
-                }
-                FallbackPiece::Word(word) => {
-                    let lang = self.project.manifest(self.db).project.lang.v.language();
-                    pieces.extend(text(fallback_word(*word, &lang), span));
-                }
-                FallbackPiece::Locale(key) => {
-                    let lang = self.project.manifest(self.db).project.lang.v.clone();
-                    if let Some(word) =
-                        locale_word(self.db, self.project, element, lang.as_str(), key)
-                    {
-                        pieces.extend(text(&word, span));
-                    }
-                }
-                FallbackPiece::Element(made) => {
-                    pieces.extend(self.fallback_element(made, element, span)?);
-                }
-                _ => {}
-            }
-        }
-        Ok(pieces)
-    }
-
-    /// An element of the component that the fallback of `owner` makes.
-    fn fallback_element(
-        &mut self,
-        made: &FallbackElement,
-        owner: &Element,
-        span: Span,
-    ) -> EvalResult<Content> {
-        let Some(namespace) = owner.name.namespace.clone() else {
-            return Ok(Content::new());
-        };
-        let arg = |name: EcoString, value: Value| Arg {
-            span,
-            name: Some(name),
-            scope: None,
-            value,
-            spelling: None,
-        };
-        let mut args = Vec::new();
-        for (name, value) in &made.fields {
-            args.push(arg(name.as_str().into(), from_plain(value)));
-        }
-        for (name, pieces) in &made.texts {
-            let text = self.fallback_pieces(pieces, owner, span)?.plain_text();
-            args.push(arg(name.as_str().into(), Value::Str(text)));
-        }
-        if !made.body.is_empty() {
-            let body = self.fallback_pieces(&made.body, owner, span)?;
-            // An element for content the instance does not give, such as a
-            // field left out, is left out with it.
-            if body.is_empty() {
-                return Ok(Content::new());
-            }
-            args.push(arg(BODY.into(), Value::Content(body)));
-        }
-        let name = folio_component::QualifiedName::qualified(namespace, made.element.clone());
-        let args = Args::new(span, args.into_iter().collect());
-        let mut content = self.instantiate(&name, args, span)?;
-        // It starts in the states its dynamic element starts in, and a
-        // drawing is given what a face reads (SPEC §10.5).
-        let host = component_host(self.db, self.project).as_ref();
-        let behaviour = host
-            .and_then(|host| {
-                host.components()
-                    .find(|c| Some(&c.manifest.namespace()) == owner.name.namespace.as_ref())
-            })
-            .and_then(|c| c.runtime(owner.name.name.as_str()));
-        if let (Some(behaviour), Some(element)) = (behaviour, content.last_element_mut()) {
-            let fields = flat(owner);
-            let start = behaviour.view(&fields, &behaviour.init(&fields));
-            element
-                .fields
-                .insert(START_STATES.into(), state_list(&start.states));
-            if host.is_some_and(|host| host.generates(&element.name)) {
-                element.fields.insert(
-                    super::face::SUBJECT.into(),
-                    super::face::subject(owner, &start, &behaviour.schedule(&fields)),
-                );
-            }
-        }
-        Ok(content)
-    }
-}
-
-/// A word of the component of `element` in a language, by its key.
-pub(crate) fn locale_word(
-    db: &dyn crate::db::Db,
-    project: crate::db::Project,
-    element: &Element,
-    lang: &str,
-    key: &Name,
-) -> Option<EcoString> {
-    let namespace = element.name.namespace.as_ref()?;
-    let component = component_host(db, project)
-        .as_ref()?
-        .components()
-        .find(|c| &c.manifest.namespace() == namespace)?;
-    let lang = folio_text::Lang::new(lang).unwrap_or_else(folio_text::Lang::english);
-    crate::locale::component_word(component, &lang, key.as_str()).map(|word| word.text.into())
 }
 
 /// What a dynamic element shows on a static target: its component's

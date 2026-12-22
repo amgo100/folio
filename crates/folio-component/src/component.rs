@@ -6,7 +6,6 @@ use crate::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 use crate::container::{ContainerDecl, LayoutContainer};
 use crate::element::{ElementSchema, LocaleString};
 use crate::export::ExportBlock;
-use crate::face::FaceDecl;
 use crate::furniture::{FurnitureDecl, PageView};
 use crate::graphic::{GeneratorDecl, Graphic, GraphicCx};
 use crate::instance::{Instance, InstanceTree};
@@ -407,9 +406,6 @@ pub struct Declarations {
     /// The component's page-furniture functions (SPEC §3.2, §7.8), which
     /// headers and footers call in `content`.
     pub furniture: EcoVec<FurnitureDecl>,
-    /// The component's faces (SPEC §3.2, §10.5), which a stylesheet's
-    /// `face` chooses for the drawing of a dynamic element.
-    pub faces: EcoVec<FaceDecl>,
     /// The component's graphic generators (SPEC §3.2): the elements whose
     /// instances it draws.
     pub generators: EcoVec<GeneratorDecl>,

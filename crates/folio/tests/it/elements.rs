@@ -251,6 +251,38 @@ fn fields_are_typed_and_checked() {
 }
 
 #[test]
+fn durations_and_start_conditions_are_field_types() {
+    let messages = |call: &str| {
+        messages(&world_with(&[
+            (
+                "main.fol",
+                &format!("#import \"lib/blocks.fol\": cue\n\n{call}\n"),
+            ),
+            (
+                "lib/blocks.fol",
+                "#element cue(length: duration, warn: duration = 1min, start: start = none) \
+                 {\n  kind: block\n  body: none\n}\n",
+            ),
+            ("styles/main.fsty", ""),
+        ]))
+    };
+    for start in ["on-step(2)", "on-click", "manual", "none"] {
+        let found = messages(&format!("#cue(length: 90s, start: {start})"));
+        assert_eq!(found, Vec::<String>::new(), "{start}");
+    }
+    let found = messages("#cue(length: 90)");
+    assert!(
+        found.iter().any(|m| m.contains("expected a duration")),
+        "{found:?}"
+    );
+    let found = messages("#cue(length: 90s, start: \"click\")");
+    assert!(
+        found.iter().any(|m| m.contains("a start condition")),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn declared_elements_are_imported_to_be_used() {
     // In the declaring file, the element is bound after its declaration.
     let world = world_with(&[

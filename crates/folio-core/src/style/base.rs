@@ -27,7 +27,7 @@ use folio_component::{Abs, Em, Name, QualifiedName, Scalar, Target};
 use folio_syntax::Span;
 
 use super::props::{PropId, Properties};
-use super::rules::{Block, Decl, DeclValue, Origin, Priority, Rule, SheetRules, StateRule};
+use super::rules::{Block, Decl, DeclValue, Origin, Priority, Rule, SheetRules};
 use super::selector::{AttrOp, AttrTest, Combinator, Compound, NodeName, Pseudo, Selector};
 use super::value::Declared;
 use crate::component::{ComponentHost, Reason};
@@ -57,7 +57,6 @@ pub(super) fn rules(db: &dyn Db, props: &Properties, host: Option<&ComponentHost
         target: Some(Target::Pdf),
         targeted: false,
         out: Vec::new(),
-        states: Vec::new(),
     };
     generated::rules(&mut builder);
     builder.out
@@ -134,8 +133,7 @@ pub fn base_items() -> u32 {
 /// of `variant` for `target`, their source order following `offset`: those
 /// in no block and in the blocks that apply to the build. A build styled
 /// without its target's overlays has no `target`, and no `@target` block
-/// applies to it. With its rules on component states, and whether a block
-/// for the target applied.
+/// applies to it.
 pub(super) fn component_rules(
     db: &dyn Db,
     props: &Properties,
@@ -143,7 +141,7 @@ pub(super) fn component_rules(
     offset: u32,
     variant: Option<&Name>,
     target: Option<Target>,
-) -> (Vec<Rule>, Vec<StateRule>, bool) {
+) -> (Vec<Rule>, bool) {
     let mut builder = Builder {
         db,
         props,
@@ -154,10 +152,9 @@ pub(super) fn component_rules(
         target,
         targeted: false,
         out: Vec::new(),
-        states: Vec::new(),
     };
     (sheet.rules)(&mut builder);
-    (builder.out, builder.states, builder.targeted)
+    (builder.out, builder.targeted)
 }
 
 /// What the generated code builds rules with.
@@ -177,8 +174,6 @@ pub struct Builder<'a> {
     /// Whether a rule in an `@target` block applied.
     targeted: bool,
     out: Vec<Rule>,
-    /// The rules on component states.
-    states: Vec<StateRule>,
 }
 
 impl fmt::Debug for Builder<'_> {
@@ -240,33 +235,6 @@ impl Builder<'_> {
             declarations,
             span: Span::detached(),
             selector_span: Span::detached(),
-        });
-    }
-
-    /// A rule in blocks, as [`Builder::rule_in`] makes it, that applies in
-    /// component `states` (`timer-arc:warning`).
-    pub fn state_rule_in(
-        &mut self,
-        blocks: &[(&str, &[&str])],
-        order: u32,
-        selector: Selector,
-        states: &[&str],
-        decls: Vec<(&str, Declared)>,
-    ) {
-        let before = self.out.len();
-        self.rule_in(blocks, order, selector, decls);
-        if self.out.len() == before {
-            return;
-        }
-        let Some(mut rule) = self.out.pop() else {
-            return;
-        };
-        // Each state counts as a pseudo-class does.
-        let count = u16::try_from(states.len()).unwrap_or(u16::MAX);
-        rule.priority.specificity.1 = rule.priority.specificity.1.saturating_add(count);
-        self.states.push(StateRule {
-            rule,
-            states: states.iter().map(|s| name_of(s)).collect(),
         });
     }
 
@@ -545,11 +513,7 @@ pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> St
         );
         // A sheet without rules, such as one of comments only, does not
         // use its builder.
-        let b = if sheet.rules.is_empty() && sheet.states.is_empty() {
-            "_b"
-        } else {
-            "b"
-        };
+        let b = if sheet.rules.is_empty() { "_b" } else { "b" };
         let _ = writeln!(
             out,
             "#[rustfmt::skip]\nfn sheet_{i}({b}: &mut Builder<'_>) {{"
@@ -557,53 +521,9 @@ pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> St
         for (blocks, rule) in &sheet.rules {
             let _ = writeln!(out, "    {}", rule_call(blocks, rule, props));
         }
-        for (blocks, state) in &sheet.states {
-            let _ = writeln!(out, "    {}", state_call(blocks, state, props));
-        }
         out.push_str("}\n");
     }
     out
-}
-
-/// Blocks as the code of a rule's call names them.
-fn block_code(blocks: &[Block]) -> String {
-    let blocks: Vec<String> = blocks
-        .iter()
-        .map(|(kind, names)| {
-            let names: Vec<String> = names.iter().map(|n| format!("{:?}", n.as_str())).collect();
-            format!("({:?}, &[{}])", kind.as_str(), names.join(", "))
-        })
-        .collect();
-    format!("&[{}]", blocks.join(", "))
-}
-
-/// The call that builds a rule on component states in blocks.
-fn state_call(blocks: &[Block], state: &StateRule, props: &Properties) -> String {
-    let decls: Vec<String> = state
-        .rule
-        .declarations
-        .iter()
-        .map(|d| {
-            let value = match &d.value {
-                DeclValue::Value(value) => declared(value),
-                DeclValue::Template(_) => "unsupported(\"a template\")".into(),
-            };
-            format!("({:?}, {value})", props.get(d.prop).name.to_string())
-        })
-        .collect();
-    let states: Vec<String> = state
-        .states
-        .iter()
-        .map(|s| format!("{:?}", s.as_str()))
-        .collect();
-    format!(
-        "b.state_rule_in({}, {}, {}, &[{}], vec![{}]);",
-        block_code(blocks),
-        state.rule.priority.order,
-        selector(&state.rule.selector),
-        states.join(", "),
-        decls.join(", ")
-    )
 }
 
 /// The call that builds a rule in blocks.
@@ -625,18 +545,34 @@ fn rule_call(blocks: &[Block], rule: &Rule, props: &Properties) -> String {
     let order = rule.priority.order;
     let decls = decls.join(", ");
     if !templates.is_empty() {
+        let blocks: Vec<String> = blocks
+            .iter()
+            .map(|(kind, names)| {
+                let names: Vec<String> =
+                    names.iter().map(|n| format!("{:?}", n.as_str())).collect();
+                format!("({:?}, &[{}])", kind.as_str(), names.join(", "))
+            })
+            .collect();
         return format!(
-            "b.rule_with_templates({}, {order}, {selector}, vec![{decls}], vec![{}]);",
-            block_code(blocks),
+            "b.rule_with_templates(&[{}], {order}, {selector}, vec![{decls}], vec![{}]);",
+            blocks.join(", "),
             templates.join(", ")
         );
     }
     if blocks.is_empty() {
         format!("b.rule({order}, {selector}, vec![{decls}]);")
     } else {
+        let blocks: Vec<String> = blocks
+            .iter()
+            .map(|(kind, names)| {
+                let names: Vec<String> =
+                    names.iter().map(|n| format!("{:?}", n.as_str())).collect();
+                format!("({:?}, &[{}])", kind.as_str(), names.join(", "))
+            })
+            .collect();
         format!(
-            "b.rule_in({}, {order}, {selector}, vec![{decls}]);",
-            block_code(blocks)
+            "b.rule_in(&[{}], {order}, {selector}, vec![{decls}]);",
+            blocks.join(", ")
         )
     }
 }

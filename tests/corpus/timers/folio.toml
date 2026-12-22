@@ -5,12 +5,11 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/deck.fsty"]
 
-# Timers (SPEC §13.4) as the AHS design system's slides show them: a theme
-# package styles the timer component's elements and draws their face from
-# the timer's state and time (SPEC §10.5, D-1641-1).
+# Elements that change in a live presentation, all of them a package's: a
+# slide timer, a score, a traffic light and a stopwatch (SPEC §10.5,
+# D-1641-1).
 [components]
-timer = {}
-"@ahs/theme" = { path = "ahs" }
+"@school/theme" = { path = "school" }
 
 [variants.slides]
 targets = ["pdf"]

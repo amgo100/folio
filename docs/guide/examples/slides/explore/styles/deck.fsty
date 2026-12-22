@@ -28,8 +28,3 @@ heading {
 countdown.starter {
   fallback: text("3 minutes");
 }
-
-// The ring's arc in the last minute.
-timer-arc:warning {
-  stroke-color: #b3261e;
-}

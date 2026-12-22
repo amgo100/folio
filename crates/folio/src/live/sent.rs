@@ -13,9 +13,8 @@
 //!   sampled stand for all of them;
 //! - each step's page painted for the views of its dynamic elements
 //!   ([`super::Dynamics::paint`], the `views` message's binary page), in
-//!   the state they start in and in each state of their schedule
-//!   ([`folio_component::RuntimeBehaviour::schedule`]), whose drawing a
-//!   face makes, and what the accessible mirror says of them: their
+//!   the state they start in and, for a package's, in each state the
+//!   build tried ([`folio_core::runtime::tried_views`]), and what the accessible mirror says of them: their
 //!   accessible names, the options of a choice, units and the values they
 //!   publish as text;
 //! - the presenter view's `notes` message ([`super::outline`]): each
@@ -115,7 +114,7 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
         }
     }
     // The dynamic elements, painted for the views they start with and for
-    // each state of their schedules: each step's page painted for the
+    // each state a package's were tried in: each step's page painted for the
     // elements it shows, together, as `Dynamics::paint` paints it.
     let host = folio_core::db::component_host(db, build.project(db)).as_ref();
     let mut views = Vec::new();
@@ -144,9 +143,9 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
                 .extend(value.unit.iter().map(|u| u.to_string()));
         }
         let mut shows = vec![behaviour.view(&site.fields, &behaviour.init(&site.fields))];
-        for moment in behaviour.schedule(&site.fields) {
-            if !shows.contains(&moment.view) {
-                shows.push(moment.view);
+        for view in folio_core::runtime::tried_views(db, build.project(db), &site) {
+            if !shows.contains(&view) {
+                shows.push(view);
             }
         }
         for view in &shows {

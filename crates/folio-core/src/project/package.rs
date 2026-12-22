@@ -43,8 +43,11 @@
 //! type = "int"
 //! function = "count-words"
 //!
-//! [faces.ring]                 # see `package_faces`
-//! function = "ring"
+//! [dynamic.score]              # see `package_dynamic`
+//! states = ["counting"]
+//! init = "init"
+//! on = "on"
+//! draw = "draw"
 //!
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
@@ -123,12 +126,12 @@ pub struct PackageManifest {
     /// `[computed.<element>.<field>]`: the fields it computes for its
     /// elements' instances (SPEC §3.2, #1562).
     pub computed: Vec<super::PackageComputed>,
+    /// `[dynamic.<element>]`: its elements that change in a live
+    /// presentation (SPEC §10.5, D-1641-1).
+    pub dynamic: Vec<super::PackageDynamic>,
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
-    /// `[faces.<name>]`: the drawings of dynamic elements that a
-    /// stylesheet's `face` chooses (SPEC §10.5, D-1641-1).
-    pub faces: Vec<super::PackageFace>,
     /// `[mappings.<element>]`: the Office targets it maps its elements to
     /// itself and what they fall back to elsewhere.
     pub mappings: Vec<super::PackageMapping>,
@@ -213,8 +216,8 @@ impl PackageManifest {
                 "insert",
                 "templates",
                 "computed",
+                "dynamic",
                 "furniture",
-                "faces",
                 "mappings",
                 "studio",
             ],
@@ -283,15 +286,15 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
             .map(|table| super::package_computed::read_computed(&mut cx, &table))
             .unwrap_or_default();
+        let dynamic = root
+            .get("dynamic")
+            .and_then(|v| v.table(&mut cx, "`[dynamic]`".into()))
+            .map(|table| super::package_dynamic::read_dynamic(&mut cx, &table))
+            .unwrap_or_default();
         let furniture = root
             .get("furniture")
             .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
             .map(|table| super::package_furniture::read_furniture(&mut cx, &table))
-            .unwrap_or_default();
-        let faces = root
-            .get("faces")
-            .and_then(|v| v.table(&mut cx, "`[faces]`".into()))
-            .map(|table| super::package_faces::read_faces(&mut cx, &table))
             .unwrap_or_default();
         let mappings = root
             .get("mappings")
@@ -315,8 +318,8 @@ impl PackageManifest {
             manifest.insert = insert;
             manifest.templates = templates;
             manifest.computed = computed;
+            manifest.dynamic = dynamic;
             manifest.furniture = furniture;
-            manifest.faces = faces;
             manifest.mappings = mappings;
             manifest.studio = studio;
             manifest
@@ -395,8 +398,8 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         insert: Vec::new(),
         templates: Vec::new(),
         computed: Vec::new(),
+        dynamic: Vec::new(),
         furniture: Vec::new(),
-        faces: Vec::new(),
         mappings: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })

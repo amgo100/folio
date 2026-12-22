@@ -1,15 +1,18 @@
 version = 1
 
 [[component]]
-name = "@ahs/theme"
+name = "@school/theme"
 version = "1.0.0"
-hash = "sha256:fbee3e42f0774301fb19a706690fb52592c30966745ea9155477ba82b9a7598c"
+hash = "sha256:cf41524241fb04cad6328339fdeb9715965aede02192f0a34597135e9925e25f"
 
 [bindings.elements]
-"countdown" = "timer"
-"next" = "@ahs/theme"
-"timer" = "timer"
-"timer-arc" = "timer"
-"timer-face" = "timer"
-"timer-figures" = "timer"
-"timer-track" = "timer"
+"score" = "@school/theme"
+"score-drawing" = "@school/theme"
+"score-team" = "@school/theme"
+"stopwatch" = "@school/theme"
+"stopwatch-drawing" = "@school/theme"
+"timer" = "@school/theme"
+"timer-after" = "@school/theme"
+"timer-drawing" = "@school/theme"
+"traffic-light" = "@school/theme"
+"traffic-light-drawing" = "@school/theme"

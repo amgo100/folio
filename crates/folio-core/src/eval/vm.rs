@@ -91,6 +91,10 @@ pub(crate) struct Vm<'a> {
     /// The calls those closures make are memoised as usual, so limits,
     /// reruns and reuse are what they are elsewhere.
     pub(crate) unmemoised: bool,
+    /// The limits of a call of a package's function in a live presentation
+    /// (SPEC §10.5), lower than a document's: the calls it makes itself
+    /// take what is left of them, and are made without the memo too.
+    pub(crate) bound: Option<Limits>,
     /// The calls made without the memo, by their call, arguments, depth
     /// and mode, kept while this evaluation runs (#901).
     made: Arc<std::sync::Mutex<Made>>,
@@ -353,6 +357,7 @@ impl<'a> Vm<'a> {
             depth,
             reached: depth,
             unmemoised: false,
+            bound: None,
             made: Arc::default(),
             file_level: false,
             globals: globals(db, project),
@@ -2890,6 +2895,12 @@ impl<'a> Vm<'a> {
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());
         let unmemoised = self.unmemoised.then(|| self.made.clone());
+        // What is left of the limits of a bounded call.
+        let left = self.bound.map(|bound| Limits {
+            steps: bound.steps.saturating_sub(self.cost.steps),
+            memory: bound.memory.saturating_sub(self.cost.bytes),
+            depth: bound.depth,
+        });
         // The call's memo, or where it is unmemoised the call made here,
         // once per evaluation and kept only for it (`made`): the same
         // evaluation either way, which a repeat reuses as it reuses a memo.
@@ -2915,6 +2926,7 @@ impl<'a> Vm<'a> {
                         args.clone(),
                         depth,
                         mode,
+                        left.map(|left| (left, made.clone())),
                     ));
                     lock(made).insert(key, memo.clone());
                     MemoRef::Made(memo)
@@ -4260,13 +4272,22 @@ impl<T> Deref for MemoRef<'_, T> {
 
 /// The calls made without the memo of [`super::call_closure`], by what the
 /// memo is keyed on: the closure, the arguments, the depth and the mode.
-type Made = std::collections::HashMap<(Closure, Args, u32, Mode), Arc<Memo<Value>>>;
+pub(super) type Made = std::collections::HashMap<(Closure, Args, u32, Mode), Arc<Memo<Value>>>;
 
 impl Vm<'_> {
     /// Forgets the calls made without the memo (#901), once what made them,
     /// a plot's sampling, is done.
     pub(crate) fn forget_made(&mut self) {
         lock(&self.made).clear();
+    }
+
+    /// Bounds this evaluation and the calls it makes by `limits`, all of
+    /// them made without the memo and kept in `made` meanwhile.
+    pub(super) fn bound_by(&mut self, limits: Limits, made: Arc<std::sync::Mutex<Made>>) {
+        self.limits = limits;
+        self.bound = Some(limits);
+        self.unmemoised = true;
+        self.made = made;
     }
 }
 

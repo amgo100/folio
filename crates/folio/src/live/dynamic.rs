@@ -17,10 +17,10 @@
 //! without laying anything out.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ecow::EcoString;
-use folio_component::{Location, Name, Rect, Target, View};
+use folio_component::{Component, Location, Name, Rect, Target, View};
 use folio_runtime::{
     Behaviour, Binding, ElementId, Entry, Placement, Retrigger, Session, Slide as RuntimeSlide,
     Start,
@@ -137,6 +137,9 @@ impl Dynamics {
         let components = stage(world, || {
             folio_core::db::component_host(world.db(), world.project()).clone()
         })?;
+        // The world the functions of packages are called in, where the deck
+        // has dynamic elements of packages.
+        let mut calls: Option<super::package::Calls> = None;
         let mut laid: HashMap<usize, Option<Arc<LiveSlide>>> = HashMap::new();
         let mut taken: HashSet<u64> = HashSet::new();
         let mut placed: Vec<(Dynamic, Option<EcoString>)> = Vec::new();
@@ -147,10 +150,20 @@ impl Dynamics {
             }) else {
                 continue;
             };
-            let Some(behaviour) = Behaviour::new(
-                component.component().clone(),
-                site.element.name.name.clone(),
-            ) else {
+            let packaged = stage(world, || {
+                folio_core::package::is_package(world.db(), world.project(), component)
+            })?;
+            let hosted: Arc<dyn Component> = if packaged {
+                let calls = calls.get_or_insert_with(|| Arc::new(Mutex::new(world.detached())));
+                Arc::new(super::package::LivePackage::new(
+                    component.component().clone(),
+                    site.element.name.clone(),
+                    calls.clone(),
+                ))
+            } else {
+                component.component().clone()
+            };
+            let Some(behaviour) = Behaviour::new(hosted, site.element.name.name.clone()) else {
                 continue;
             };
             let live = match laid.get(&site.slide) {

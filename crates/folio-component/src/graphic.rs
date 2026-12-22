@@ -273,22 +273,6 @@ pub trait GraphicCx {
         let _ = child;
         false
     }
-
-    /// The view the drawing is drawn for, where the live runtime draws it
-    /// again (SPEC §10.5): the instance's own, where it is a dynamic
-    /// element, or that of the dynamic element whose fallback made it
-    /// ([`crate::FallbackPiece::Element`]). `None` where the build is laid
-    /// out: the drawing is then of the element before anything happens.
-    ///
-    /// Whatever the view, a generator draws the same items in the same
-    /// order, with the same elements and classes: only where their points
-    /// stand and the text of label primitives change with it, and which are
-    /// shown is by their states ([`GraphicItem::in_states`]). The core
-    /// lays out the drawing once, and draws it as laid out for a view whose
-    /// items differ in more.
-    fn view(&self) -> Option<&crate::View> {
-        None
-    }
 }
 
 /// What a generator draws for one instance.
@@ -387,12 +371,6 @@ pub struct GraphicItem {
     /// drawing that `legend-position` names. `false` by default; any other
     /// primitive marked so is drawn as an ordinary one, with a warning.
     pub legend: bool,
-    /// The states of the dynamic element it is shown in (SPEC §10.5); empty
-    /// for all of them. A group's are also those of the items it holds that
-    /// name none. The drawing has room for every item, so that a change of
-    /// state moves nothing; the static targets draw those of the state the
-    /// element starts in.
-    pub states: EcoVec<Name>,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -409,16 +387,8 @@ impl GraphicItem {
             minor_ticks: EcoVec::new(),
             side: None,
             legend: false,
-            states: EcoVec::new(),
             primitive,
         }
-    }
-
-    /// The same, shown only while the dynamic element is in one of
-    /// `states`.
-    pub fn in_states(mut self, states: impl IntoIterator<Item = Name>) -> Self {
-        self.states.extend(states);
-        self
     }
 
     /// The same, its label preferring `side` of its anchor.

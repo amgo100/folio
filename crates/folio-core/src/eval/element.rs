@@ -675,6 +675,14 @@ pub(super) fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Valu
         // A function, which a graphic generator samples (SPEC §3.2).
         (FieldType::Function, Value::Func(_)) => value,
         (FieldType::Duration, Value::Duration(_)) => value,
+        (FieldType::Start, Value::Dict(dict)) if dict.get(super::runtime::TRIGGER).is_some() => {
+            value
+        }
+        (FieldType::Published, Value::Dict(dict))
+            if super::runtime::published_parts(dict).is_some() =>
+        {
+            value
+        }
         // Any plain value, which the element's component checks.
         (FieldType::Any, v) if super::generate::is_plain(v) => value,
         // Paths of data files, which the call resolves.
@@ -725,6 +733,10 @@ fn describe(ty: &FieldType) -> EcoString {
         FieldType::Element => "an element".into(),
         FieldType::Function => "a function".into(),
         FieldType::Duration => "a duration".into(),
+        FieldType::Start => {
+            "a start condition (`on-step(n)`, `on-click`, `on(<label>)` or `manual`)".into()
+        }
+        FieldType::Published => "a published value (`<score>.points`)".into(),
         FieldType::Any => "a value".into(),
         FieldType::Files => "a path or an array of paths".into(),
     }
@@ -745,6 +757,8 @@ fn plural(ty: &FieldType) -> EcoString {
         FieldType::Element => "elements".into(),
         FieldType::Function => "functions".into(),
         FieldType::Duration => "durations".into(),
+        FieldType::Start => "start conditions".into(),
+        FieldType::Published => "published values".into(),
         FieldType::Any => "values".into(),
         FieldType::Files => "paths".into(),
     }

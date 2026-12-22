@@ -1,5 +1,5 @@
 //! The timer component runs the component conformance suite (SPEC §3.5,
-//! §14.2): deterministic builds and calls, its countdowns and timers on every target
+//! §14.2): deterministic builds and calls, its countdowns on every target
 //! with their static fallbacks, and builds that give the same output after
 //! edits and their reverts.
 
@@ -30,7 +30,7 @@ targets = ["pdf", "docx", "pptx", "live"]
 pub(super) const STYLES: &str = "countdown.quiet { color: #7a7a7a; }\n";
 
 /// A lesson's task slide: a countdown started on a step, one started by
-/// another, and one in text, with a countdown's warning time, and timers.
+/// another, and one in text, with a countdown's warning time.
 pub(super) const LESSON: &str = r#"#doc(title: [Projectiles])
 
 #slide[
@@ -47,14 +47,6 @@ pub(super) const LESSON: &str = r#"#doc(title: [Projectiles])
   = Plenary
 
   Discuss your answers: #countdown(90s, start: manual, pausable: false).
-]
-
-#slide[
-  = Exit ticket
-
-  #timer(6min, start: on-step(1))
-
-  #timer(45s, warn-at: 10s)
 ]
 "#;
 

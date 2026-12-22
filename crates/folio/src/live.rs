@@ -33,6 +33,7 @@ use crate::{Failed, Page, Slide, Slides, World, stage};
 
 mod animate;
 mod dynamic;
+mod package;
 mod region;
 pub(crate) mod sent;
 

@@ -26,10 +26,6 @@ pub const RESERVED_STATES: &[&str] = &[
 /// of the element in stylesheets: `countdown:warning` selects a countdown
 /// while it is in its warning state.
 ///
-/// An element that a dynamic element's fallback holds, such as a timer's
-/// arc, may have the dynamic element's states too: it is in them with it
-/// (SPEC §10.5), so that `timer-arc:warning` styles the arc alone.
-///
 /// It is `#[non_exhaustive]`: build one with [`StateDecl::new`].
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 #[non_exhaustive]

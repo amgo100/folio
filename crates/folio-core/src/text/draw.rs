@@ -270,7 +270,7 @@ pub struct DrawItem {
     /// block, not at its own geometry.
     pub legend: Option<LegendSlot>,
     /// The states of its dynamic element it is shown in (SPEC §10.5), by
-    /// name, a face's those of a view as one name; empty for all of them.
+    /// name, those of a view as one name; empty for all of them.
     pub states: EcoVec<EcoString>,
     /// Whether the state the drawing shows is none of [`Self::states`]: it
     /// draws nothing, but the drawing has room for it and its label, so

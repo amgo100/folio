@@ -127,10 +127,6 @@ impl Registry {
         check_computed_fields(&mut cx, decls);
         check_containers(&mut cx, decls);
         check_furniture(&mut cx, decls);
-        let faces: Vec<&Name> = decls.faces.iter().map(|f| &f.name).collect();
-        check_unique(&mut cx, &faces, |name| {
-            eco_format!("face `{name}` is declared twice")
-        });
         check_mappings(&mut cx, decls);
         check_runtime(&mut cx, decls);
         check_importers(&mut cx, decls);
@@ -1949,16 +1945,6 @@ mod tests {
                  not one of the component's properties",
             ]
         );
-    }
-
-    #[test]
-    fn checks_faces() {
-        use crate::face::FaceDecl;
-        let mut declarations = example();
-        declarations.faces = ["ring", "ring"].map(|f| FaceDecl::new(name(f))).into();
-        let mut registry = Registry::new();
-        let errors = messages(registry.register(Test(manifest("blocks"), declarations)));
-        assert_eq!(errors, ["face `ring` is declared twice"]);
     }
 
     #[test]

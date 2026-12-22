@@ -60,12 +60,11 @@
 //!   at their defaults, is driven through a scripted event log (a step,
 //!   pointer input, keys, every kind of trigger, its published values as
 //!   bound inputs, the presenter's controls where it accepts them, and
-//!   ticks at the rate it asks for, then to the end of the longest time it
-//!   publishes) on two copies of the component and twice on one, and reaches the same states, views and tick rates each
+//!   ticks at the rate it asks for) on two copies of the component and
+//!   twice on one, and reaches the same states, views and tick rates each
 //!   time, without a panic; its view after `init` publishes each value at
 //!   its default, its views are only in the states and publish only the
 //!   values its signature declares, and a press count never goes down.
-//!   What a graphic generator draws of it is the same items in every view.
 //!   [`check_replay`] runs it alone, without a host.
 //!
 //! - **Affordances**: each insert-menu entry the component declares (SPEC

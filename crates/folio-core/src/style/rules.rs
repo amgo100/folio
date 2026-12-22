@@ -475,9 +475,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     let mut rules = super::base::rules(db, &properties, host);
     // And the components' default sheets compiled ahead of time.
     let mut targeted = gather.targeted;
-    let mut state_rules = Vec::new();
     for &(sheet, offset) in &gather.precompiled {
-        let (sheet_rules, sheet_states, sheet_targeted) = super::base::component_rules(
+        let (sheet_rules, sheet_targeted) = super::base::component_rules(
             db,
             &properties,
             sheet,
@@ -486,10 +485,10 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             gather.target,
         );
         rules.extend(sheet_rules);
-        state_rules.extend(sheet_states);
         targeted |= sheet_targeted;
     }
     let mut step_rules = Vec::new();
+    let mut state_rules = Vec::new();
     // The default stylesheet of a component, by its namespace (#386).
     let sheet_of = |namespace: &Option<Name>| ComponentText::sheet(host?, namespace.as_ref()?);
     for pending in &gather.rules {
@@ -903,8 +902,6 @@ pub struct SheetRules {
     pub items: u32,
     /// Its rules, each with the blocks it is in, outermost first.
     pub rules: Vec<(Vec<Block>, Rule)>,
-    /// Its rules on component states, each with the blocks it is in.
-    pub states: Vec<(Vec<Block>, StateRule)>,
 }
 
 /// The default stylesheets of a project's components as compiling their
@@ -973,7 +970,6 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
             text: sheet.text.clone(),
             items: 0,
             rules: Vec::new(),
-            states: Vec::new(),
         };
         sheet_items(&cx, &values, root.items(), &mut Vec::new(), &mut compiled);
         out.push(compiled);
@@ -1022,10 +1018,12 @@ fn sheet_items<'a>(
                 if !compiled.steps.is_empty() {
                     refuse(rule.to_untyped().span(), "a step rule");
                 }
+                if !compiled.states.is_empty() {
+                    refuse(rule.to_untyped().span(), "a state rule");
+                }
                 // What another component's presence could change: a
                 // qualified name outside the component's own namespace.
-                let states = compiled.states.iter().map(|state| &state.rule);
-                for compiled in compiled.rules.iter().chain(states) {
+                for compiled in &compiled.rules {
                     let foreign = |namespace: &Option<Name>| {
                         namespace.as_ref().is_some_and(|n| *n != out.namespace)
                     };
@@ -1044,11 +1042,6 @@ fn sheet_items<'a>(
                     rule.selector_span = Span::detached();
                     (blocks.clone(), rule)
                 }));
-                out.states
-                    .extend(compiled.states.into_iter().map(|mut state| {
-                        state.rule.selector_span = Span::detached();
-                        (blocks.clone(), state)
-                    }));
             }
             StyleItem::Overlay(overlay) => {
                 let depth = blocks.len();
@@ -2199,12 +2192,6 @@ impl<'a> Compiler<'a> {
                 } else {
                     values.declaration(decl)
                 };
-                let value =
-                    if property.name.namespace.is_none() && property.name.name.as_str() == "face" {
-                        value.map(|value| self.own_face(value))
-                    } else {
-                        value
-                    };
                 let Some(value) = value else {
                     continue;
                 };
@@ -2849,17 +2836,8 @@ impl<'a> Compiler<'a> {
                 Some(SimpleSelector::Class(class)) if self.is_namespace(ident.get()) => {
                     let class = class.name();
                     // SPEC §5.1: `a.b` is a qualified name when `a` is the
-                    // namespace of a component in use. `timer.timer-face`
-                    // can only mean the component's element of the name.
-                    let declared = self.host.is_some_and(|h| {
-                        h.components().any(|c| {
-                            c.manifest.namespace().as_str() == ident.get().as_str()
-                                && c.element(class.get()).is_some()
-                        })
-                    });
-                    if !declared {
-                        self.lint_namespace(ident.get(), ident.span());
-                    }
+                    // namespace of a component in use.
+                    self.lint_namespace(ident.get(), ident.span());
                     Some(QualifiedName {
                         namespace: Name::new(ident.get()),
                         name: Name::new(class.get())?,
@@ -3423,27 +3401,6 @@ impl<'a> Compiler<'a> {
             warning = warning.with_fix(fix);
         }
         self.report(warning);
-    }
-
-    /// A face that a component's own sheet calls by its name alone is that
-    /// component's, as its other unqualified names are (SPEC §3.2): the
-    /// call as a qualified one records it.
-    fn own_face(&self, value: Declared) -> Declared {
-        let own = self.own.borrow();
-        match (&value, &*own) {
-            (Declared::Call(name, args), Some(own))
-                if args.is_empty()
-                    && self.host.is_some_and(|h| {
-                        h.components().any(|c| {
-                            &c.manifest.namespace() == own
-                                && c.declarations.faces.iter().any(|f| f.name == *name)
-                        })
-                    }) =>
-            {
-                super::value::qualified_call(name.clone(), own.clone())
-            }
-            _ => value,
-        }
     }
 
     /// Where `folio.toml` takes a component's declaration, for the fix of

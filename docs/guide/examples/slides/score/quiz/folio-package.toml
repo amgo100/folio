@@ -1,0 +1,13 @@
+[package]
+name = "@school/quiz"
+version = "1.0.0"
+folio-component = "1"
+edition = "2027"
+style = "quiz.fsty"
+
+[dynamic.score]
+states = ["counting", "won"]
+init = "score-init"
+on = "score-on"
+draw = "score-draw"
+alt = "score-alt"

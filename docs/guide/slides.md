@@ -26,7 +26,7 @@ answers.
 
 The examples on this page are in [`examples/slides`](examples/slides/):
 [`lesson`](examples/slides/lesson/) (a lesson deck, its sections and notes, and its handout) and
-[`explore`](examples/slides/explore/) (countdowns, a timer, a slider and a graph
+[`explore`](examples/slides/explore/) (countdowns, a slider and a graph
 it redraws). The full rules are in [SPEC §10](../SPEC.md#10-animation-and-steps)
 and [SPEC §11.3](../SPEC.md#113-pptx).
 
@@ -483,28 +483,6 @@ A countdown starts on a step, on a button, on a click, or by hand:
 #countdown(1min, start: on(<done>), pausable: false)
 ```
 
-`#timer` shows the time left as a ring that empties, on a block of its
-own:
-
-```fol
-#timer(6min, start: on-step(1), warn-at: 1min)
-```
-
-It holds `timer-face`, a drawing with the parts `timer-track`, `timer-arc`
-and `timer-figures`. A stylesheet says how each looks, in every state or in
-one:
-
-```fsty
-timer-arc:warning {
-  stroke-color: #b3261e;
-}
-```
-
-A package can draw the ring its own way with a *face*: a function that
-gets the timer's state and the time left and returns drawing primitives,
-named in the package's manifest under `[faces.<name>]`. A stylesheet picks
-it with `face: house.ring();` on `timer.timer-face`.
-
 Sliders, steppers, toggles, choices and buttons are inputs. An input
 stands on a slide written with `#slide[...]`:
 
@@ -525,6 +503,87 @@ countdown.starter {
 
 `fallback` takes `auto` (the component's), `caption` (the label and the
 value), `none`, or text.
+
+### Elements of your own that change
+
+A package can hold elements that change during a presentation: a timer
+with a ring, a score, a traffic light. You write three functions, and Folio
+keeps the state, runs the clock and shows the drawing. This score goes up
+by one at each click.
+
+In `folio-package.toml`, name the states the element can be in and the
+functions:
+
+```toml
+[dynamic.score]
+states = ["counting", "won"]
+init = "score-init"
+on = "score-on"
+draw = "score-draw"
+alt = "score-alt"
+```
+
+In the package's `lib.fol`, declare the element and write them:
+
+```fol
+#element score(target: int = 5) { kind: block }
+
+#let score-init(it) = (state: "counting", points: 0)
+
+#let score-on(it, now, event) = if event.kind == "click" {
+  let points = now.points + 1
+  (state: if points >= it.target { "won" } else { "counting" }, points: points)
+} else {
+  now
+}
+
+#let score-draw(it, now) = {
+  shape(circle((0, 0), 18))
+  label((0, 0))[#now.points]
+}
+
+#let score-alt(it, now) = "A score, out of " + str(it.target)
+```
+
+- `score-init` gives the state at the start: a dictionary with the name of
+  the state in `state`, and any numbers, texts or times you want to keep.
+- `score-on` gets the element's fields, the state now and what happened,
+  and gives the state after it. `event.kind` is `"start"`, `"time"`,
+  `"click"` or `"input"`.
+- `score-draw` draws a state, and `score-alt`, which you may leave out, says
+  the drawing in words.
+
+For something that happens after a time, put `next` in the state: with
+`(state: "red", next: 5s)`, a `"time"` event comes five seconds later. In
+`draw`, `now.left` is the time left until then and `now.elapsed` the time
+since the state began, so a drawing can move as the clock runs. `runs: true`
+starts a clock with no end, for a stopwatch, and `paused: true` holds it.
+
+A field of type `start` lets the page say when the clock starts, as for a
+countdown. Without one, it starts when the slide is shown.
+
+The drawing is an element named after yours, `score-drawing`, and so is each
+content field. A stylesheet can paint them by state:
+
+```fsty
+score-drawing {
+  width: 1.5cm;
+}
+
+score-drawing:won {
+  background: #cfe8d5;
+}
+```
+
+When Folio builds the deck it tries the element out, with its timed events
+and some clicks, to find how each state looks and keep room for it. A
+mistake in any state is an error then, not during the lesson. If something
+still goes wrong live, the element keeps its last picture and the presenter
+view says why. PDF, PowerPoint and Word show the first state.
+
+[This project](examples/slides/score) holds the score. The one in
+[`tests/corpus/timers`](../../tests/corpus/timers) has a timer with a
+ring, a traffic light and a stopwatch made the same way.
 
 ## Live regions
 

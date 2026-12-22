@@ -637,7 +637,8 @@ impl Checker {
     /// A field's type, and whether it is marked `layout-data`.
     fn field_type(&mut self, expr: ast::Expr<'_>, top: bool) -> Option<(FieldType, bool)> {
         const TYPES: &str = "the types are `content`, `str`, `int`, `number`, `bool`, `ref`, \
-                             `choice(..)`, `array(..)`, `dict(..)`, and `length` and `color` \
+                             `duration`, `start` (a start condition), `published` \
+                             (`<label>.value`), `choice(..)`, `array(..)`, `dict(..)`, and `length` and `color` \
                              in `layout-data(..)`";
         let ty = match expr {
             ast::Expr::Ident(ident) => match ident.get().as_str() {
@@ -647,6 +648,9 @@ impl Checker {
                 "number" => FieldType::Number,
                 "bool" => FieldType::Bool,
                 "ref" => FieldType::Ref,
+                "duration" => FieldType::Duration,
+                "start" => FieldType::Start,
+                "published" => FieldType::Published,
                 "length" => FieldType::Length,
                 "color" | "colour" => FieldType::Color,
                 other => {
@@ -1172,7 +1176,7 @@ pub(crate) fn call_package_function(
     call_package_function_with(db, project, entry, function, EcoVec::from([arg]))
 }
 /// Why a package's function gave no value.
-fn stopped(stop: &super::error::Stop, what: &str) -> Diagnostic {
+pub(super) fn stopped(stop: &super::error::Stop, what: &str) -> Diagnostic {
     use super::error::Stop;
     let detached = |message: EcoString| Diagnostic::error(Span::detached(), message);
     match stop {

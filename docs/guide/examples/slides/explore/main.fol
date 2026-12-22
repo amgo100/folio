@@ -30,16 +30,6 @@ Forces and materials, lesson 2
 ]
 
 #slide[
-  == Your turn
-
-  Measure the stretch for five masses and plot your points.
-
-  #timer(6min, start: on-step(1), warn-at: 1min)
-
-  Next: the exit ticket.
-]
-
-#slide[
   == Exit ticket
 
   #choice("law", label: [The extension is proportional to], options: ("the force", "the length", "the mass of the spring"))

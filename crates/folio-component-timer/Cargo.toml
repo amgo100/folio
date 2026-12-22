@@ -1,6 +1,6 @@
 [package]
 name = "folio-component-timer"
-description = "The timer component of Folio: countdowns and timer rings for live slides, with their static fallbacks"
+description = "The timer component of Folio: a countdown for live slides, with its static fallback"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,7 +14,6 @@ publish.workspace = true
 [dependencies]
 folio-component.workspace = true
 ecow.workspace = true
-libm.workspace = true
 semver.workspace = true
 
 [dev-dependencies]

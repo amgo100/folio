@@ -140,18 +140,6 @@ pub trait RuntimeBehaviour: Send + Sync + Debug {
         let _ = state;
         View::defaults(&self.signature(fields))
     }
-
-    /// The states the element passes through, each once, with what it
-    /// shows as it enters each and when (SPEC §10.5): first those it enters
-    /// by itself once it has started, in order, then those it enters by an
-    /// event alone. A face draws each of them when the element is laid out,
-    /// so that its box holds them all, and PowerPoint plays the first by
-    /// time. The default is none, for an element whose states follow no
-    /// clock.
-    fn schedule(&self, fields: &Instance) -> EcoVec<Moment> {
-        let _ = fields;
-        EcoVec::new()
-    }
 }
 
 /// The state of a dynamic element in a live presentation (SPEC §10.5):
@@ -363,33 +351,6 @@ pub enum Control {
     Resume,
 }
 
-/// A state that a dynamic element passes through ([`RuntimeBehaviour::schedule`]).
-///
-/// It is `#[non_exhaustive]`: build one with [`Moment::new`] or
-/// [`Moment::unscheduled`].
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct Moment {
-    /// How long after it starts the element enters the state, when nothing
-    /// interrupts it; `None` for a state it enters by an event alone, such
-    /// as waiting or paused.
-    pub at: Option<Duration>,
-    /// What it shows and publishes as it enters the state.
-    pub view: View,
-}
-
-impl Moment {
-    /// A state entered `at` after the element starts.
-    pub fn new(at: Duration, view: View) -> Self {
-        Self { at: Some(at), view }
-    }
-
-    /// A state entered by an event alone.
-    pub fn unscheduled(view: View) -> Self {
-        Self { at: None, view }
-    }
-}
-
 /// What a dynamic element publishes in its current state (SPEC §10.5):
 /// the states it is in, which stylesheets address as paint-only
 /// pseudo-classes, and its published values.
@@ -403,6 +364,12 @@ pub struct View {
     pub states: EcoVec<Name>,
     /// Its published values, by name.
     pub values: EcoVec<(Name, Value)>,
+    /// The state it shows, for an element whose drawing the core makes from
+    /// its state, as a package's is (SPEC §10.5); `None` for any other.
+    pub kept: Option<StateBlob>,
+    /// Why the last event could not be answered, for the presenter: a
+    /// package's function failed, and the element shows what it did before.
+    pub problem: Option<EcoString>,
 }
 
 impl View {
@@ -421,6 +388,7 @@ impl View {
                 .iter()
                 .map(|v| (v.name.clone(), v.default.clone()))
                 .collect(),
+            ..Self::default()
         }
     }
 
@@ -725,65 +693,6 @@ pub enum FallbackPiece {
     /// A word that the core sets in the element's language: the state of
     /// a toggle.
     Word(FallbackWord),
-    /// One of the component's own words ([`crate::LocaleString`]), by its
-    /// key, in the language of the document.
-    Locale(Name),
-    /// An element of the component, made with the fallback: a drawing a
-    /// generator draws ([`crate::GeneratorDecl`]), which the live runtime
-    /// draws again for each view, or a block that states restyle.
-    Element(FallbackElement),
-}
-
-/// An element that a static fallback makes ([`FallbackPiece::Element`]): one
-/// of the component's, which stylesheet rules address by name inside the
-/// dynamic element. Where the component declares states for it that the
-/// dynamic element has too, it is in them with it (SPEC §10.5).
-///
-/// One with a body whose pieces all come out empty, such as a field the
-/// instance does not give, is left out.
-///
-/// It is `#[non_exhaustive]`: build one with [`FallbackElement::new`].
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct FallbackElement {
-    /// Its name.
-    pub element: Name,
-    /// Its fields with plain values.
-    pub fields: EcoVec<(Name, Value)>,
-    /// Its fields of text, each made of pieces.
-    pub texts: EcoVec<(Name, EcoVec<FallbackPiece>)>,
-    /// Its body; empty for none.
-    pub body: EcoVec<FallbackPiece>,
-}
-
-impl FallbackElement {
-    /// An element without fields or a body.
-    pub fn new(element: Name) -> Self {
-        Self {
-            element,
-            fields: EcoVec::new(),
-            texts: EcoVec::new(),
-            body: EcoVec::new(),
-        }
-    }
-
-    /// The same, with a field.
-    pub fn field(mut self, name: Name, value: Value) -> Self {
-        self.fields.push((name, value));
-        self
-    }
-
-    /// The same, with a field of text made of `pieces`.
-    pub fn text(mut self, name: Name, pieces: impl IntoIterator<Item = FallbackPiece>) -> Self {
-        self.texts.push((name, pieces.into_iter().collect()));
-        self
-    }
-
-    /// The same, with `pieces` added to its body.
-    pub fn body(mut self, pieces: impl IntoIterator<Item = FallbackPiece>) -> Self {
-        self.body.extend(pieces);
-        self
-    }
 }
 
 /// A word of a static fallback, which the core sets in the language of the

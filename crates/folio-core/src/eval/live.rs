@@ -223,6 +223,10 @@ impl Vm<'_> {
     /// The slide `element` with each live region in it rendered (see the
     /// module docs); any other element as it is.
     pub(super) fn live_regions(&mut self, mut element: Element) -> EvalResult<Element> {
+        if is(&element, "slide") && super::dynamic::binds(&element) {
+            let labelled = labelled_dynamic(&element);
+            self.bind_dynamic(&mut element, &labelled);
+        }
         if !is(&element, "slide") || !holds_live(&element) {
             return Ok(element);
         }
@@ -691,6 +695,39 @@ impl Vm<'_> {
             .map_or((Value::None, Vec::new()), |v| {
                 (from_plain(&v.default), checked_values(v, element))
             }))
+    }
+
+    /// The values a dynamic element is tried at for a value it binds: the
+    /// ends of a number's range, or every value of a boolean or a choice.
+    pub(super) fn ends(
+        &self,
+        reference: &Dict,
+        labelled: &HashMap<EcoString, Element>,
+    ) -> Vec<Value> {
+        let published = super::runtime::published_parts(reference).and_then(|(label, value)| {
+            let element = labelled.get(&label)?;
+            let signature = self.signature(element)?;
+            Some((signature.get(&value)?.clone(), element))
+        });
+        let Some((value, element)) = published else {
+            return Vec::new();
+        };
+        let mut values = checked_values(&value, element);
+        if value.range.is_some() && values.len() > 2 {
+            let number = |v: &Value| match v {
+                Value::Int(n) => *n as f64,
+                Value::Float(n) => n.get(),
+                Value::Duration(d) => d.seconds(),
+                _ => 0.0,
+            };
+            values.sort_by(|a, b| number(a).total_cmp(&number(b)));
+            values = [values.first(), values.last()]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+        }
+        values
     }
 
     fn signature(&self, element: &Element) -> Option<folio_component::RuntimeSignature> {

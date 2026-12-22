@@ -77,7 +77,6 @@ mod decimal;
 mod draw;
 mod element;
 mod export;
-mod face;
 mod fragment;
 mod furniture;
 mod geom;
@@ -124,7 +123,6 @@ pub use self::element::{
     LocaleString, SlotDecl, UNIVERSAL_FIELDS, Within,
 };
 pub use self::export::{ExportBlock, ExportInline};
-pub use self::face::FaceDecl;
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::furniture::{
     FIELD_FURNITURE, FurnitureDecl, Mark, PAGE_COUNT_FURNITURE, PageView, RESERVED_FURNITURE,
@@ -157,9 +155,9 @@ pub use self::reference::{
 };
 pub use self::registry::{Registered, Registry, RegistryError};
 pub use self::runtime::{
-    Control, Event, FallbackElement, FallbackPiece, FallbackWord, Key, Moment, PointerKind,
-    PublishedValue, Role, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob,
-    StaticFallback, Trigger, ValueKind, View, published_value,
+    Control, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue, Role,
+    RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StaticFallback,
+    Trigger, ValueKind, View, published_value,
 };
 pub use self::slide::SlideDecl;
 pub use self::state::{RESERVED_STATES, StateDecl};
