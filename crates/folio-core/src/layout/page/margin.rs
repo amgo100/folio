@@ -102,9 +102,9 @@ impl Laid {
 pub(super) struct MarginPage {
     /// The notes, as a group in the page's coordinates, if it sets any.
     pub group: Option<Fragment>,
-    /// The notes anchored on the page and moved on, each with its anchor
-    /// line's baseline from the top of the body, for its marker.
-    pub moved: Vec<(Arc<Note>, Abs)>,
+    /// The notes anchored on the page and moved on, each with the
+    /// heights of its anchor line, for its marker.
+    pub moved: Vec<(Arc<Note>, Level)>,
     /// The notes moved to the next page, in order.
     pub queue: Vec<Arc<Note>>,
     /// The notes that overflow the column, by their source.
@@ -209,7 +209,7 @@ pub(super) fn place(
         // Notes keep their order: after one moves on, the rest follow it.
         if !out.queue.is_empty() {
             if let Some(line) = anchor {
-                out.moved.push((laid.note.clone(), line.place()));
+                out.moved.push((laid.note.clone(), line));
             }
             out.queue.push(laid.note);
             continue;
@@ -315,7 +315,7 @@ pub(super) fn place(
             placed.push((laid, top, want, raise));
         } else {
             if let Some(line) = anchor {
-                out.moved.push((laid.note.clone(), line.place()));
+                out.moved.push((laid.note.clone(), line));
             }
             out.queue.push(laid.note);
         }
@@ -510,8 +510,12 @@ pub(super) struct Pending<'s> {
     /// The index of the page of its anchor.
     pub page: usize,
     /// Where the marker's line starts on that page: the margin column's
-    /// left edge, and the anchor line's baseline.
+    /// left edge, and the anchor line's baseline, or the top of a leaf
+    /// without text.
     pub at: Point,
+    /// Whether that is a baseline, which the marker's own is level with;
+    /// else its top is.
+    pub text: bool,
     /// The margin column's width.
     pub width: Abs,
     /// The style of that page, which the marker is set in.
@@ -544,14 +548,18 @@ pub(super) fn marker(
         group.push(*pos, item.clone());
     }
     group.artifact = true;
-    // Its baseline level with the anchor line's.
+    // Its baseline level with the anchor line's, or its top with the top of
+    // a picture or a table row.
     let first = items
         .iter()
         .find_map(|(pos, item)| matches!(item, FragmentItem::Text(_)).then_some(pos.y))
         .unwrap_or(height);
     // Beside the anchor line, or else just below the notes that stand
     // there, or just above them where that passes the column's foot.
-    let beside = pending.at.y - first;
+    let beside = match pending.text {
+        true => pending.at.y - first,
+        false => pending.at.y,
+    };
     let mut boxes = pending.occupied.clone();
     boxes.sort_by(|a, b| a.0.to_pt().total_cmp(&b.0.to_pt()));
     let clear = |top: Abs| {

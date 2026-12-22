@@ -3753,11 +3753,12 @@ fn build_pages(
                 }
             }
             margin_markers = waiting;
-            for (note, baseline) in placed.moved {
+            for (note, line) in placed.moved {
                 margin_markers.push(margin::Pending {
                     note: note.location,
                     page: pages.len(),
-                    at: Point::new(column.origin.x, page_master.body.origin.y + baseline),
+                    at: Point::new(column.origin.x, page_master.body.origin.y + line.place()),
+                    text: line.text,
                     width: column.size.width,
                     style: &style.page,
                     // The marker stands clear of the notes the page sets
