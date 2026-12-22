@@ -259,7 +259,11 @@ pub(super) fn apply_into(
             if let Some(state) = &inputs.state
                 && let Some(alt) = crate::eval::dynamic::alt_in(db, project, site.element, state)
             {
-                fields.push(("alt".into(), Value::Str(alt)));
+                let alt = alt.unwrap_or_else(|error| {
+                    diag::report(db, error.with_related(site.element.span, "it is here"));
+                    None
+                });
+                fields.push(("alt".into(), alt.map_or(Value::None, Value::Str)));
             }
             bodies.insert(site.element.location, (body, fields));
             generated.push(GeneratedDrawing {
@@ -600,7 +604,7 @@ pub(super) fn locations_in(content: &Content, out: &mut HashSet<Location>) {
 
 /// What a generated instance's drawing gives it: its body, and fields
 /// beside it, such as the scale it is drawn to where the generator gives
-/// one ([`DRAWN_UNIT`]).
+/// one ([`DRAWN_UNIT`]); `none` for one it has not.
 pub(super) type DrawnBody = (Content, EcoVec<(EcoString, Value)>);
 
 /// `element` with each generated instance's body replaced by its drawing,
@@ -616,7 +620,12 @@ pub(super) fn join(
             .fields
             .insert(BODY.into(), Value::Content(body.clone()));
         for (name, value) in fields {
-            element.fields.insert(name.clone(), value.clone());
+            match value {
+                Value::None => {
+                    element.fields.remove(name);
+                }
+                value => element.fields.insert(name.clone(), value.clone()),
+            }
         }
         return element;
     }

@@ -17,18 +17,16 @@ use crate::eval::Element;
 
 /// Whether a build shows its dynamic elements in their static states: a PDF
 /// or a Word build. A live build runs them. PowerPoint shows no element in a
-/// state until it plays what states restyle (#1712), and what every target shares, a common tree
-/// styled without target overlays, does not depend on one.
+/// state until it plays what states restyle (#1712). A numbering group's
+/// common tree is counted with them, whatever the target
+/// ([`crate::variants::common_build`]).
 pub(crate) fn shows_static(db: &dyn Db, build: Build<'_>) -> bool {
-    matches!(build.target(db), Target::Pdf | Target::Docx) && !build.untargeted(db)
+    matches!(build.target(db), Target::Pdf | Target::Docx)
 }
 
-/// Whether a build shows static states and its document holds an element that
-/// can be in one, so that others run no query for them (#967).
-fn applies(db: &dyn Db, build: Build<'_>) -> bool {
-    if !shows_static(db, build) {
-        return false;
-    }
+/// Whether a build's document holds an element that can be in a state, so that
+/// the builds of others run no query for them (#967).
+pub(crate) fn holds_dynamic(db: &dyn Db, build: Build<'_>) -> bool {
     let project = build.project(db);
     let (variant, version) = (build.variant(db).clone(), build.version(db).clone());
     let (Some(host), Some(uses)) = (
@@ -51,7 +49,7 @@ pub(crate) fn static_decls<'db>(
     db: &'db dyn Db,
     build: Build<'db>,
 ) -> Option<&'db HashMap<Location, EcoVec<StepDecl>>> {
-    applies(db, build)
+    (shows_static(db, build) && holds_dynamic(db, build))
         .then(|| matched_decls(db, build))
         .filter(|decls| !decls.is_empty())
 }

@@ -636,16 +636,9 @@ The state may stand on any part of a selector, or inside `:has(..)`, as in
 `slide:has(score:won) hint`. Nothing on the slide moves, since a state may
 change paint only. PowerPoint never shows the hint: it leaves its
 space blank, and its text is not in the file. So do PDF and Word, which show
-the score as it starts, unless a stylesheet names another state for it:
-
-```fsty
-score {
-  static-state: won;
-}
-```
-
-They then show the score won and the hint with it. A live build ignores
-`static-state`.
+the score as it starts, unless a stylesheet names another state for it. With
+`score { static-state: won; }` they show the score won and the hint with it. A
+live build ignores `static-state`.
 
 When Folio builds the deck it tries the element out, with its timed events
 and some clicks, to find how each state looks and keep room for it. A

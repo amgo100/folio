@@ -247,7 +247,7 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
 fn static_states(
     db: &dyn Db,
     build: Build<'_>,
-    host: &crate::component::ComponentHost,
+    host: &ComponentHost,
     root: &Element,
 ) -> Vec<Diagnostic> {
     let property = crate::style::builtin_id!("static-state");

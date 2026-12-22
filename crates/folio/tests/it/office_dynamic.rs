@@ -488,3 +488,34 @@ fn word_shows_the_static_state() {
     let pages = format!("{:?}", pages.unwrap().unwrap().pages);
     assert!(pages.contains("6:00") && !pages.contains("Swap papers"));
 }
+
+/// The description of an element's drawing is of the state it is drawn in.
+#[test]
+fn the_static_state_s_description_is_its_own() {
+    let described = |alt: &str| {
+        let mut world = world(&slide("  #timer(6min)"));
+        let own = "#let timer-alt(it, now) = \"A timer of \" + amount(it.duration)";
+        assert!(LIB.contains(own));
+        let lib = LIB.replace(own, &format!("#let timer-alt(it, now) = {alt}"));
+        world.set_source("school/lib.fol", &lib).unwrap();
+        let sheet = format!("{DECK}timer {{ static-state: over; }}\n");
+        world.set_source("deck.fsty", &sheet).unwrap();
+        world
+    };
+    let over = described("\"A timer that is \" + now.state");
+    assert!(document(&over).contains("A timer that is over"));
+    let none = described("if now.state == \"over\" { none } else { \"A start\" }");
+    assert!(!document(&none).contains("A start"));
+    let wrong = described("if now.state == \"over\" { 3 } else { \"A start\" }");
+    let checked = folio::check(&wrong, Target::Docx, Some(&variant())).unwrap();
+    let errors: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].message.contains("is no description"),
+        "{errors:?}"
+    );
+}

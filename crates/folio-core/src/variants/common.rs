@@ -177,7 +177,11 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
 /// hidden` hides.
 pub fn common_build<'db>(db: &'db dyn Db, own: Build<'db>) -> Build<'db> {
     let own = own.base(db);
-    if !has_target_overlays(db, own) {
+    // PowerPoint shows no element in its static state, which may show or hide
+    // what the others count (D-1712-2).
+    let unlike = own.target(db) == folio_component::Target::Pptx
+        && crate::style::static_state::holds_dynamic(db, own);
+    if !unlike && !has_target_overlays(db, own) {
         return own;
     }
     // A live build counts what it hides until a state shows it, which every
