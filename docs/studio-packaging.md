@@ -98,7 +98,8 @@ packaging changes on `main`, and on pull requests that change the
 packaging. It installs each (on macOS the Apple silicon one) and runs
 `node studio/scripts/check-package.mjs <executable>`, which opens the
 acceptance exam in the installed app and waits for its pages. The
-installers are thrown away with the runner: none is uploaded or published,
+installers, whose addon is built with little optimisation to save the
+runners' time, are thrown away with the runner: none is uploaded or published,
 and a release's are built as above. The script checks any packaged Studio,
 such as `studio/release/out/linux-unpacked/folio-studio`.
 

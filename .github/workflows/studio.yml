@@ -45,7 +45,7 @@ jobs:
       matrix:
         include:
           - { system: Windows, runner: windows-2025 }
-          - { system: macOS, runner: macos-15 }
+          - { system: macOS, runner: macos-26 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:

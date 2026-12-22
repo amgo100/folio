@@ -35,6 +35,9 @@ env:
   # As in ci.yml.
   RUST_TOOLCHAIN: "1.97.0"
   CARGO_TERM_COLOR: always
+  # What is checked is the packaging: the addon is built with little
+  # optimisation, since a release's takes over half an hour on a runner.
+  CARGO_PROFILE_RELEASE_OPT_LEVEL: "1"
 
 defaults:
   run:
@@ -54,6 +57,12 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
           npm ci --ignore-scripts --no-audit --no-fund
           node node_modules/electron/install.js
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            . -> target/addon-dist/build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Addon
         shell: pwsh
         run: scripts\addon\build.ps1 -Into target\addon-dist\package
@@ -71,7 +80,7 @@ jobs:
 
   macos:
     name: macOS disk image
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +92,12 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           npm ci --ignore-scripts --no-audit --no-fund
           node node_modules/electron/install.js
+      - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            . -> target/addon-dist/build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Addon and disk images
         run: node studio/scripts/package.mjs
       # The runner is Apple silicon; the Intel image is only built.
