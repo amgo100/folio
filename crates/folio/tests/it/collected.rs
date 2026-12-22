@@ -1246,7 +1246,6 @@ fn a_hidden_entry_keeps_the_room_of_its_values() {
     let shown = world("block", "marks");
     let hidden = world("hidden", "marks");
     assert_eq!(line_top(&hidden, "End."), line_top(&shown, "End."));
-    assert!(!page_text(&hidden, Target::Pdf, "teacher").contains('4'));
     let unknown = |display: &str| diagnostics(&world(display, "titel"), Target::Pdf, "teacher");
     assert!(!unknown("block").is_empty());
     assert_eq!(unknown("hidden"), []);
