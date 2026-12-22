@@ -198,6 +198,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         parents: HashMap::new(),
         hiding: 0,
         grouping: false,
+        row_cells: None,
         in_cell: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
         owners: None,
@@ -3821,6 +3822,10 @@ struct Cx<'a> {
     /// Whether the blocks being written are those of grouped shapes, in
     /// which a template's row is a line of text, its cells side by side.
     grouping: bool,
+    /// Where a grouped element's header row writes each cell's text as a
+    /// text box of its own, set in its cell (#1689): the cells' locations
+    /// and text.
+    row_cells: Option<Vec<(Location, TextBody)>>,
     /// Whether the text being written is a cell's of a grid written as
     /// shapes, beside which layout sets no margin note (SPEC §7.6).
     in_cell: bool,
@@ -4420,13 +4425,23 @@ impl Backdrop {
     }
 }
 
+/// The header of a [`Grouped`] element.
+struct GroupHeader {
+    /// Its text and look.
+    text: TextBody,
+    look: Look,
+    /// The boxes its blocks draw, with the path to each.
+    inner: Vec<(Vec<Location>, Look)>,
+    /// The text of each cell of its row, with the path to it.
+    cells: Vec<(Vec<Location>, TextBody)>,
+}
+
 /// What [`FreeKind::Group`] holds.
 struct Grouped {
     /// What the element is, which names the group.
     name: String,
-    /// The header's text and look; `None` for a block in the margin
-    /// without one.
-    header: Option<(TextBody, Look)>,
+    /// The header; `None` for a block in the margin without one.
+    header: Option<GroupHeader>,
     /// The body's text and the element's look.
     body: (TextBody, Look),
     /// The element's backdrop, behind its panels.
@@ -5126,6 +5141,20 @@ impl<'a> Cx<'a> {
         {
             return;
         }
+        if self.grouping && is_row(block) && self.row_cells.is_some() {
+            // A header's row: each cell's text by itself, set in its cell.
+            for child in &block.children {
+                let TextFlow::Block(cell) = child else {
+                    continue;
+                };
+                let mut cell_body = TextBody::default();
+                self.block(cell, base, fonts, depth, &mut cell_body, free, lists);
+                if let Some(cells) = &mut self.row_cells {
+                    cells.push((cell.location, cell_body));
+                }
+            }
+            return;
+        }
         if self.grouping && is_row(block) {
             // A template's row in grouped shapes: its cells' text on one
             // line, a space between them.
@@ -5365,6 +5394,12 @@ impl<'a> Cx<'a> {
         }
         self.room_left_out(block);
         let element = block.element.name.as_str();
+        // One aligned in the body's box leaves the levels of the lists
+        // around it (D-1646-1).
+        let depth = match folio_core::layout::in_body(block, self.props) {
+            true => 0,
+            false => depth,
+        };
         let item = block.part.is_none()
             && lists
             && matches!(element, "list-item" | "enum-item" | "term-item");
@@ -5934,6 +5969,25 @@ impl<'a> Cx<'a> {
         fonts: &ThemeFonts,
         free: &mut Vec<Free>,
     ) -> FreeKind {
+        // The element's box over the slide's background; its header over
+        // the element's box.
+        let body_look = Look::of(self.props, block, self.under);
+        let under = match body_look.fill {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => self.under,
+        };
+        let header_look = header.map(|header| Look::of(self.props, header, under));
+        // The boxes of the header's own blocks that show (a template's
+        // `box(..)` with its background, a badge's border), which its one
+        // text box would leave out (#1689).
+        let mut inner = Vec::new();
+        if let Some((header, look)) = header.zip(header_look.as_ref()) {
+            let header_under = match look.fill {
+                Some(Color::Rgb(rgb)) => rgb,
+                _ => under,
+            };
+            self.inner_looks(header, &mut vec![header.location], header_under, &mut inner);
+        }
         let base = TextStyle::default();
         // The group's paragraphs are not the slide body's, and a list
         // item's marker waits for a paragraph of the body.
@@ -5942,6 +5996,7 @@ impl<'a> Cx<'a> {
         let grouping = std::mem::replace(&mut self.grouping, true);
         let mut head = TextBody::default();
         let mut body = TextBody::default();
+        let mut cells = Vec::new();
         let placed = free.len();
         // Its component's own output (D-92-1), or its name where it has a
         // placeholder, in place of its content.
@@ -5958,7 +6013,12 @@ impl<'a> Cx<'a> {
         for child in block.children.iter().filter(|_| export.is_none() && !named) {
             match child {
                 TextFlow::Block(b) if header.is_some_and(|h| std::ptr::eq(b, h)) => {
+                    // A row's cells set apart where the header draws boxes
+                    // inside it, else its text on one line.
+                    let outer =
+                        std::mem::replace(&mut self.row_cells, (!inner.is_empty()).then(Vec::new));
                     self.block(b, &base, fonts, 0, &mut head, free, true);
+                    cells = std::mem::replace(&mut self.row_cells, outer).unwrap_or_default();
                 }
                 TextFlow::Block(b) => self.block(b, &base, fonts, 0, &mut body, free, true),
                 TextFlow::Paragraph(index) => {
@@ -5980,16 +6040,21 @@ impl<'a> Cx<'a> {
         self.owners = owners;
         self.pending = pending;
         self.grouping = grouping;
-        // The element's box over the slide's background; its header over
-        // the element's box.
-        let body_look = Look::of(self.props, block, self.under);
-        let under = match body_look.fill {
-            Some(Color::Rgb(rgb)) => rgb,
-            _ => self.under,
-        };
         let header = header
             .filter(|_| export.is_none() && !named)
-            .map(|header| (head, Look::of(self.props, header, under)));
+            .zip(header_look)
+            .map(|(header, look)| GroupHeader {
+                text: head,
+                look,
+                inner,
+                cells: cells
+                    .into_iter()
+                    .filter_map(|(location, text)| {
+                        let mut path = vec![header.location];
+                        path_to(header, location, &mut path).then_some((path, text))
+                    })
+                    .collect(),
+            });
         // Its text stands in a box taller than it as `align-content` says.
         let boxed = self.box_of(block);
         // Not where it holds what layout places, which would not move with
@@ -6007,6 +6072,46 @@ impl<'a> Cx<'a> {
             body: (body, body_look),
             backdrop: self.backdrop(block),
         }))
+    }
+
+    /// The looks of the blocks inside `block` that draw a box, with the
+    /// locations from the header down to each by which its box is found
+    /// in the element's ([`nested_box`]).
+    fn inner_looks(
+        &self,
+        block: &TextBlock,
+        path: &mut Vec<Location>,
+        under: Rgb,
+        out: &mut Vec<(Vec<Location>, Look)>,
+    ) {
+        for child in &block.children {
+            let TextFlow::Block(b) = child else {
+                continue;
+            };
+            // Not what the step or variant leaves out, nor what is written
+            // as a picture, which shows its own box.
+            let away = (b.part.is_none() && !matches!(self.shown(b.location), Shown::Visible(_)))
+                || (b.part.is_none() && self.skip.contains(&b.location))
+                || self
+                    .collected
+                    .spaces
+                    .iter()
+                    .any(|s| s.location == b.location && s.part == b.part);
+            if away {
+                continue;
+            }
+            let look = Look::of(self.props, b, under);
+            path.push(b.location);
+            if look.fill.is_some() || look.borders.iter().any(Option::is_some) {
+                out.push((path.clone(), look.clone()));
+            }
+            let under = match look.fill {
+                Some(Color::Rgb(rgb)) => rgb,
+                _ => under,
+            };
+            self.inner_looks(b, path, under, out);
+            path.pop();
+        }
     }
 
     /// Notes for the export report that a block's `align-content` is left
@@ -6749,11 +6854,12 @@ impl<'a> Cx<'a> {
                             .collect();
                         // A hung trailer in a paragraph of its own starts
                         // with the gap that keeps it off the text.
-                        let piece = match paragraph.hung_from {
-                            Some(0) if from == 0 => piece.trim_start_matches('\u{2003}').to_owned(),
-                            _ => piece,
+                        let gap = paragraph.hung_from == Some(0) && from == 0;
+                        let piece = match gap {
+                            true => piece.trim_start_matches('\u{2003}').to_owned(),
+                            false => piece,
                         };
-                        if piece.is_empty() {
+                        if piece.is_empty() && !gap {
                             continue;
                         }
                         let source = paragraph
@@ -6773,6 +6879,20 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        // PowerPoint has no margin beside its text: a hung
+                        // trailer stays in the placeholder (D-1343-1).
+                        if paragraph.hung_from.is_some_and(|at| from <= at && at < to) {
+                            let element = self
+                                .element_name(location)
+                                .or_else(|| self.enclosing_names.last().cloned())
+                                .unwrap_or_default();
+                            self.render
+                                .unsupported
+                                .push(("trailer-position", element, id));
+                        }
+                        if piece.is_empty() {
+                            continue;
+                        }
                         if lowered {
                             let element = self
                                 .element_name(location)
@@ -7817,27 +7937,29 @@ fn place(
                     .map(|(origin, size, fragment)| (frame_of(*origin, *size), fragment));
                 let headed = header
                     .as_ref()
-                    .is_some_and(|(head, _)| !head.paragraphs.is_empty());
+                    .is_some_and(|h| !h.text.paragraphs.is_empty() || !h.cells.is_empty());
                 let (frame, header_frame) = match whole {
-                    Some((frame, fragment)) if headed => (
-                        frame,
-                        inner_box(fragment, location, folio_component::Point::zero())
-                            // On a slide scaled to PowerPoint's sizes,
-                            // scaled as the element's box is.
-                            .map(|(at, size)| Frame {
-                                x: frame.x + emu(at.x * scale.0),
-                                y: frame.y + emu(at.y * scale.1),
-                                width: emu(size.width * scale.0),
-                                height: emu(size.height * scale.1),
-                            })
-                            .filter(|h| {
-                                h.x >= frame.x
-                                    && h.y >= frame.y
-                                    && h.height < frame.height
-                                    && h.x + h.width <= frame.x + frame.width
-                                    && h.y + h.height <= frame.y + frame.height
-                            }),
-                    ),
+                    Some((frame, fragment)) if headed => {
+                        (
+                            frame,
+                            inner_box(fragment, location, folio_component::Point::zero())
+                                // On a slide scaled to PowerPoint's sizes,
+                                // scaled as the element's box is.
+                                .map(|(at, size)| Frame {
+                                    x: frame.x + emu(at.x * scale.0),
+                                    y: frame.y + emu(at.y * scale.1),
+                                    width: emu(size.width * scale.0),
+                                    height: emu(size.height * scale.1),
+                                })
+                                .filter(|h| {
+                                    h.x >= frame.x
+                                        && h.y >= frame.y
+                                        && h.height < frame.height
+                                        && h.x + h.width <= frame.x + frame.width
+                                        && h.y + h.height <= frame.y + frame.height
+                                }),
+                        )
+                    }
                     Some((frame, _)) => (frame, None),
                     None => (cell, None),
                 };
@@ -7857,8 +7979,74 @@ fn place(
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
                 let above = header.is_some().then_some(above);
                 let mut panels = vec![body_look.panel(frame, above, body, &mut lines)];
-                if let Some((head, look)) = header {
-                    panels.push(look.panel(header_frame, None, head, &mut lines));
+                if let Some(GroupHeader {
+                    text: head,
+                    look: head_look,
+                    inner,
+                    cells,
+                }) = header
+                {
+                    // The boxes inside the header, between its own box and its
+                    // text, where layout sets them.
+                    let found = |path: &[Location]| {
+                        let (_, _, fragment) = boxes.get(&location)?;
+                        let (at, size) = nested_box(fragment, path)?;
+                        Some(Frame {
+                            x: frame.x + emu(at.x * scale.0),
+                            y: frame.y + emu(at.y * scale.1),
+                            width: emu(size.width * scale.0),
+                            height: emu(size.height * scale.1),
+                        })
+                    };
+                    let boxed: Vec<(Vec<Location>, Frame, Look)> = inner
+                        .into_iter()
+                        .filter_map(|(path, look)| Some((found(&path)?, path, look)))
+                        .map(|(at, path, look)| (path, at, look))
+                        .collect();
+                    let bare = |look: &Look| Look {
+                        fill: None,
+                        borders: [None; 4],
+                        ..look.clone()
+                    };
+                    if boxed.is_empty() && cells.is_empty() {
+                        panels.push(head_look.panel(header_frame, None, head, &mut lines));
+                    } else {
+                        panels.push(head_look.panel(
+                            header_frame,
+                            None,
+                            TextBody::default(),
+                            &mut lines,
+                        ));
+                        for (_, at, look) in &boxed {
+                            panels.push(look.panel(*at, None, TextBody::default(), &mut lines));
+                        }
+                        if !head.paragraphs.is_empty() {
+                            panels.push(bare(&head_look).panel(
+                                header_frame,
+                                None,
+                                head,
+                                &mut lines,
+                            ));
+                        }
+                        // Each cell's text in the one box it draws, inside that
+                        // box's padding, else in the cell; where layout has no
+                        // box for the cell, in the header's.
+                        for (path, text) in cells {
+                            let mut within = boxed.iter().filter(|(p, ..)| p.starts_with(&path));
+                            let one = match (within.next(), within.next()) {
+                                (Some(only), None) => Some(only),
+                                _ => None,
+                            };
+                            let (at, look) = match one {
+                                Some((_, at, look)) => (*at, bare(look)),
+                                None => match found(&path) {
+                                    Some(at) => (at, Look::default()),
+                                    None => (header_frame, bare(&head_look)),
+                                },
+                            };
+                            panels.push(look.panel(at, None, text, &mut lines));
+                        }
+                    }
                 }
                 slide.shapes.push(Shape::Group {
                     frame,
@@ -7930,6 +8118,53 @@ fn place(
 fn is_row(block: &TextBlock) -> bool {
     matches!(block.table, Some(TableRole::Grid { .. }))
         && block.part.as_ref().is_some_and(|p| p.as_str() == "row")
+}
+
+/// Whether `target` stands inside `block`, with the locations down to it
+/// pushed on `path`, its own last.
+fn path_to(block: &TextBlock, target: Location, path: &mut Vec<Location>) -> bool {
+    for child in &block.children {
+        let TextFlow::Block(b) = child else {
+            continue;
+        };
+        path.push(b.location);
+        if b.location == target || path_to(b, target, path) {
+            return true;
+        }
+        path.pop();
+    }
+    false
+}
+
+/// The box of the block that `path` ends at inside `fragment`, from its
+/// origin: each location found inside the box of the one before, so that
+/// a template part that shares its element's location is found in its
+/// cell.
+fn nested_box(
+    fragment: &Fragment,
+    path: &[Location],
+) -> Option<(folio_component::Point, folio_component::Size)> {
+    fn find(
+        fragment: &Fragment,
+        location: Location,
+        origin: folio_component::Point,
+    ) -> Option<(folio_component::Point, &Fragment)> {
+        fragment.items.iter().find_map(|(at, item)| match item {
+            FragmentItem::Group(group) if group.location() == location => {
+                Some((origin + *at, group))
+            }
+            FragmentItem::Group(group) => find(group, location, origin + *at),
+            _ => None,
+        })
+    }
+    let mut at = folio_component::Point::zero();
+    let mut here = fragment;
+    for location in path {
+        let (origin, group) = find(here, *location, at)?;
+        at = origin;
+        here = group;
+    }
+    Some((at, here.size))
 }
 
 /// The first box inside `fragment`, depth first, of the instance at

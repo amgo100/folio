@@ -219,7 +219,10 @@ pub(super) fn rounding(cx: &Cx<'_>, block: &TextBlock) -> Option<Rounding> {
         return Some(Rounding::Square);
     }
     let behind = Some(Rounding::Behind);
-    if block.backdrop.is_some() || holds_unboxable(block) {
+    if block.backdrop.is_some()
+        || holds_unboxable(block)
+        || cx.run_ins.holds_unboxable(cx.collected)
+    {
         return behind;
     }
     let Ok(line) = outline(&boxed) else {

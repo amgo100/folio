@@ -365,6 +365,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
     let styled = step_styled(db, build)?;
     let props = &styled.properties;
     let body = super::PageMaster::of(&styled.page, props).body.size.width;
+    let host = super::component_host(db, build.project(db));
     let (slots, _) = super::flow::slots(
         &collected.root,
         &collected.notes,
@@ -373,6 +374,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         collected.paragraphs.len(),
         &collected.maths,
         &collected.pictures,
+        &super::Containers::new(host.as_ref(), styled),
     );
     // The pictures of a handout's slides (SPEC §10.4), which a PDF handout
     // draws and a Word handout writes as pictures; a PowerPoint handout

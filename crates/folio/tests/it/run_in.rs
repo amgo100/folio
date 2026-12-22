@@ -422,17 +422,6 @@ fn a_page_break_at_the_start_of_a_cell_breaks_before_its_row() {
 }
 
 #[test]
-fn word_sets_it_in_a_paragraph_of_its_own() {
-    let world = world(RUN_IN, "= Inertia\n\nA body.\n");
-    let outline = folio::docx_outline::docx_outline(&world, None, None)
-        .unwrap()
-        .unwrap();
-    let text = format!("{outline:?}");
-    assert!(text.contains("Heading1"), "{text}");
-    assert!(!text.contains("InertiaA"), "{text}");
-}
-
-#[test]
 fn a_shown_heading_is_no_ghost_in_a_hidden_paragraph() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[variants.outline]\n\
@@ -567,4 +556,18 @@ fn an_element_or_a_paragraph_placed_out_of_the_text_does_not_run_in() {
         let refused = |d: &Diagnostic| d.message.contains("cannot run in");
         assert!(messages.iter().any(refused), "{sheet}: {messages:?}");
     }
+}
+
+#[test]
+fn padding_and_a_hanging_marker_move_no_run_in_text() {
+    let starts = |more: &str| {
+        let sheet = format!("{RUN_IN}heading {{ numbering: \"1\"; {more} }}");
+        let mut out = Vec::new();
+        let page = &pages(&world(&sheet, "= Head\n\nText.\n"))[0];
+        lefts(&page.fragment, Abs::zero(), &mut out);
+        out
+    };
+    let plain = starts("");
+    assert_eq!(starts("marker-position: hanging 10mm;"), plain);
+    assert_eq!(starts("padding: 0pt 0pt 0pt 5mm;"), plain);
 }

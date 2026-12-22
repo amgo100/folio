@@ -235,6 +235,9 @@ pub struct Row {
 pub struct Table {
     /// The id of its table style.
     pub style: String,
+    /// How far from the start of its column it stands, in twentieths of a
+    /// point (`w:tblInd`).
+    pub indent: u32,
     /// The width of each column, in twentieths of a point.
     pub columns: Vec<u32>,
     /// Its rows, each covering every column.
@@ -360,6 +363,10 @@ impl Table {
         // not fit, as they may not in a face it puts in place of a missing
         // one.
         w.empty("w:tblW", &[("w:w", &total), ("w:type", "dxa")]);
+        if self.indent > 0 {
+            let indent = self.indent.to_string();
+            w.empty("w:tblInd", &[("w:w", &indent), ("w:type", "dxa")]);
+        }
         let header = self.rows.first().is_some_and(|r| r.header);
         // The first row's look is the style's where it is a header row.
         let (val, first) = match header {

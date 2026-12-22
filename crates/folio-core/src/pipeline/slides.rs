@@ -693,10 +693,7 @@ pub(crate) fn split(
         holds_headers: HashSet::new(),
         asks: Vec::new(),
         nested: Vec::new(),
-        containers: Containers::new(
-            component_host(db, build.project(db)).as_ref(),
-            &styled.properties,
-        ),
+        containers: Containers::new(component_host(db, build.project(db)).as_ref(), styled),
     };
     plan.visit(&styled.root);
     // A handout is a document build (D-1014-6): its slides are blocks of
