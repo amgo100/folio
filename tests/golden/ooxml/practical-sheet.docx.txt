@@ -40,21 +40,11 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:r>
-        <w:t xml:space="preserve">You need:</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:numPr>
-          <w:ilvl w:val="0"/>
-          <w:numId w:val="2"/>
-        </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">a stand and clamp</w:t>
+        <w:t xml:space="preserve">You need:</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -64,10 +54,10 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="360" w:left="470"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">a bob on 1.5 m of thread</w:t>
+        <w:t xml:space="preserve">a stand and clamp</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -77,7 +67,20 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="360" w:left="470"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">a bob on 1.5 m of thread</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="2"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="470"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">a stopwatch</w:t>
@@ -85,7 +88,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Clamp the thread so that the bob hangs freely, and measure the length from the clamp to the centre of the bob. Pull the bob aside by a few degrees and let it go.</w:t>
@@ -93,7 +96,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal7"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The length of a pendulum ends at the centre of mass of its bob.</w:t>
@@ -101,7 +104,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">For small swings, </w:t>
@@ -181,7 +184,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048576" w:name="swing"/>
       <w:r>
@@ -231,7 +234,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The pendulum.</w:t>
@@ -251,18 +254,21 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">For the plot:</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal3"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="360" w:left="470"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">graph paper</w:t>
@@ -270,12 +276,12 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal5"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="360" w:left="470"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">a sharp pencil and a ruler</w:t>
@@ -388,10 +394,17 @@
   <w:style w:styleId="Normal2" w:type="paragraph">
     <w:name w:val="Normal 2"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal2"/>
+    <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="38"/>
+      <w:pBdr>
+        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
+      <w:ind w:left="110" w:right="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -400,7 +413,15 @@
     <w:next w:val="Normal3"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="38" w:before="38"/>
+      <w:pBdr>
+        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
+      <w:spacing w:after="38"/>
+      <w:ind w:left="110" w:right="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
@@ -409,16 +430,32 @@
     <w:next w:val="Normal4"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="38"/>
+      <w:pBdr>
+        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
+      <w:spacing w:after="38" w:before="38"/>
+      <w:ind w:left="110" w:right="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
     <w:name w:val="Normal 5"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Normal5"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0"/>
+      <w:pBdr>
+        <w:top w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:left w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:bottom w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+        <w:right w:color="000000" w:space="5" w:sz="4" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="F3F5F8" w:val="clear"/>
+      <w:spacing w:before="38"/>
+      <w:ind w:left="110" w:right="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -427,14 +464,8 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="0" w:line="358" w:lineRule="atLeast"/>
+      <w:spacing w:after="0"/>
     </w:pPr>
-    <w:rPr>
-      <w:i/>
-      <w:iCs/>
-      <w:sz w:val="17"/>
-      <w:szCs w:val="17"/>
-    </w:rPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
     <w:name w:val="Normal 7"/>
@@ -442,7 +473,14 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0" w:line="358" w:lineRule="atLeast"/>
+      <w:pBdr>
+        <w:top w:val="nil"/>
+        <w:left w:color="8090A8" w:space="8" w:sz="12" w:val="single"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:spacing w:before="0" w:line="358" w:lineRule="atLeast"/>
+      <w:ind w:left="190" w:right="0"/>
     </w:pPr>
     <w:rPr>
       <w:i/>
@@ -457,14 +495,36 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:pBdr>
+        <w:top w:val="nil"/>
+        <w:left w:color="8090A8" w:space="8" w:sz="12" w:val="single"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+      </w:pBdr>
+      <w:spacing w:after="0" w:before="0" w:line="358" w:lineRule="atLeast"/>
+      <w:ind w:left="190" w:right="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:i/>
+      <w:iCs/>
+      <w:sz w:val="17"/>
+      <w:szCs w:val="17"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
       <w:spacing w:after="0" w:before="190"/>
       <w:jc w:val="center"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Normal9" w:type="paragraph">
-    <w:name w:val="Normal 9"/>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
