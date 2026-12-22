@@ -1213,6 +1213,8 @@ fn a_package_s_piece_of_several_classes_takes_their_rules() {
     );
     let one = fills("page footer piece.num { background: #eeeeee; }\n");
     assert!(both > one, "{both} {one}");
+    // A rule of no class styles it too, where none names its classes.
+    assert_eq!(fills("page footer piece { background: #eeeeee; }\n"), 1);
 }
 
 #[test]

@@ -201,10 +201,13 @@ impl FurnitureParts {
         // A piece of classes no style was computed for, as a package's
         // function may print: that of the most of its classes there is.
         let wanted: Vec<&str> = classes.split(' ').collect();
+        let count = |p: &&PieceStyle| match p.classes.is_empty() {
+            true => 0,
+            false => p.classes.split(' ').count(),
+        };
         here()
-            .filter(|p| !p.classes.is_empty())
-            .filter(|p| p.classes.split(' ').all(|c| wanted.contains(&c)))
-            .max_by_key(|p| p.classes.split(' ').count())
+            .filter(|p| p.classes.is_empty() || p.classes.split(' ').all(|c| wanted.contains(&c)))
+            .max_by_key(count)
             .map(|p| &p.style)
     }
 }
@@ -967,6 +970,9 @@ impl<'a> Walker<'a> {
                             })
                             .collect();
                     }
+                    // And a piece of no class, or of classes no rule
+                    // names, which `page footer piece` rules style.
+                    sets.push(EcoString::new());
                     for classes in sets {
                         if !wanted.contains(&classes) {
                             wanted.push(classes);
