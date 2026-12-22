@@ -124,6 +124,9 @@ fn every_font_sets_the_corpus() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Stands for a line in the lists of what is drawn.
+const LINE: &str = "line";
+
 /// Formulas whose tokens math layout draws in another order than MathML
 /// lists them, or draws alike: the same symbol in several places.
 const ORDERED: &[&str] = &[
@@ -132,12 +135,14 @@ const ORDERED: &[&str] = &[
     r"{}^{14}_{\ 6}\mathrm{C} + {}^a_b X^c_d + \bar{\bar{x}} + \hat{\hat{y}} + \overline{\overline{z}}",
     r"\underbrace{\overbrace{a + b}^{c}}_{d} + \overset{e}{\underset{f}{g}} + \xrightarrow[p]{q}",
     r"\left| \begin{matrix} 1 \\ 2 \\ 3 \\ 4 \\ 5 \\ 6 \end{matrix} \right| + \lim'_{u \to v}",
+    r"\frac{\overline{a}}{b} + \overline{x} + \sqrt{\underline{c}} + \sqrt[\overline{n}]{\overline{d}}",
+    r"\boxed{\overline{q}} + \underline{w} + \cancel{x} + \xcancel{y} + \cancel{} + \binom{n}{k} + \overline{z}",
 ];
 
 /// `Element::drawing_order` lists the tokens of a formula's MathML as math
 /// layout draws them, so the PDF writer puts the glyphs of each in it: the
-/// text of each glyph run, but for a radical sign and the later parts of a
-/// tall delimiter, is that of the next token.
+/// text of each glyph run or a line, but for a radical sign and the later parts of a
+/// tall delimiter, is that of the next piece.
 #[test]
 fn mathml_tokens_are_in_drawing_order() {
     for &(file, name) in FONTS {
@@ -178,10 +183,9 @@ fn mathml_tokens_are_in_drawing_order() {
                 .mathml(&options.number, options.vector, true)
                 .expect("it has MathML");
             let mut listed = Vec::new();
-            for (_, token) in math.drawing_order() {
-                for piece in &token.drawn {
-                    listed.extend(piece.text.as_deref().map(|t| plain(t).to_string()));
-                }
+            for piece in math.drawing_order() {
+                let text = piece.drawn.text.as_deref();
+                listed.push(text.map_or(LINE.to_string(), |t| plain(t).to_string()));
             }
             assert_eq!(listed, drawn, "{name}: {src}");
         }
@@ -189,7 +193,8 @@ fn mathml_tokens_are_in_drawing_order() {
 }
 
 /// The glyph runs of a formula in the order they are drawn: the text of
-/// each, its place across, and whether it has no advance.
+/// each, or [`LINE`] for a line, its place across, and whether it has no
+/// advance.
 fn runs(items: &[(Point, FragmentItem)], at: Point, out: &mut Vec<(String, Abs, bool)>) {
     for (pos, item) in items {
         let at = at + *pos;
@@ -201,6 +206,7 @@ fn runs(items: &[(Point, FragmentItem)], at: Point, out: &mut Vec<(String, Abs, 
             FragmentItem::Group(group) => {
                 runs(&group.items, at, out);
             }
+            FragmentItem::Shape { .. } => out.push((LINE.to_string(), at.x, false)),
             _ => {}
         }
     }

@@ -1358,6 +1358,33 @@ fn repeated_symbols_and_tall_delimiters_keep_their_tokens() {
     assert_eq!(formulas_in_mathml(&pdf), 4);
 }
 
+/// A line over a letter is its token's, and the bar of a fraction in the
+/// same LaTeX formula, whose nodes all have one place in the source, is no
+/// token's: the overline is drawn and tagged after the letter under it.
+#[test]
+fn an_overline_beside_a_fraction_keeps_its_token() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Lines])\n\n$:tex \\frac{a}{b} + \\overline{x} $\n\n\
+         $:tex \\boxed{q} + \\sqrt{y} + \\cancel{z} + \\underline{w} $\n",
+    );
+    assert_eq!(formulas_in_mathml(&pdf), 2);
+    let text = String::from_utf8_lossy(&pdf);
+    // Everything here is drawn in reading order, so the content of the
+    // tokens is numbered in it; a bar or a rule taken for the overline
+    // would be numbered before the letter.
+    let contents: Vec<u32> = text
+        .split("endobj")
+        .filter(|o| ["/S/mi/", "/S/mo/"].iter().any(|role| o.contains(role)))
+        .map(|o| {
+            let kids = o.split_once("/K[").expect("it has content").1;
+            kids[..kids.find(']').unwrap()]
+                .parse()
+                .expect("one content")
+        })
+        .collect();
+    assert_eq!(contents, Vec::from_iter(1..=13));
+}
+
 /// The notes use every structure role that the built-in elements map to.
 #[test]
 fn notes_have_every_role() {

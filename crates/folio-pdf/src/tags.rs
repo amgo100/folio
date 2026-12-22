@@ -47,7 +47,7 @@ use std::num::{NonZeroU16, NonZeroU64};
 
 use ecow::EcoString;
 use folio_component::{Abs, Location, Point, SourceRef};
-use folio_math::mathml::{Body, Element, plain};
+use folio_math::mathml::{Body, Element, Piece, plain};
 use krilla::destination::XyzDestination;
 use krilla::embed::{AssociationKind, EmbeddedFile, MimeType};
 use krilla::outline::{Outline, OutlineNode};
@@ -130,9 +130,9 @@ struct Named<'a> {
 #[derive(Default)]
 struct Tokens {
     /// The pieces of each source not drawn yet, in the order math layout
-    /// draws them: the token, and the text its glyph run shows, or `None`
-    /// for a line.
-    waiting: HashMap<SourceRef, Vec<(usize, Option<EcoString>)>>,
+    /// draws them: the token, or `None` for a line that shows the
+    /// structure, and the text its glyph run shows, or `None` for a line.
+    waiting: HashMap<SourceRef, Vec<(Option<usize>, Option<EcoString>)>>,
     /// The content of each token.
     content: Vec<Vec<Identifier>>,
     /// Whether each is an accent, or what else grows only across.
@@ -453,12 +453,16 @@ impl<'a> Tagger<'a> {
             _ => None,
         };
         let part = part_of(true);
-        let token = part.or_else(|| {
+        let mut next = || {
             let waiting = tokens.waiting.get_mut(&source)?;
             let at = waiting.iter().position(|(_, t)| *t == text)?;
             Some(waiting.remove(at).0)
-        });
-        let Some(token) = token.or_else(|| part_of(false)) else {
+        };
+        let token = match part {
+            Some(token) => Some(token),
+            None => next().unwrap_or_else(|| part_of(false)),
+        };
+        let Some(token) = token else {
             return InMath::Structure;
         };
         tokens.last = run.map(|run| (run, token));
@@ -1462,20 +1466,20 @@ impl<'a> Tagger<'a> {
 impl Tokens {
     fn new(root: &Element) -> Self {
         let mut tokens = Self::default();
-        let drawn = root.drawing_order();
-        tokens.content.resize_with(drawn.len(), Vec::new);
-        tokens.marks.resize(drawn.len(), false);
-        for (index, token) in drawn {
-            tokens.marks[index] = token.mark;
-            for piece in &token.drawn {
-                let source = match piece.span.is_detached() {
-                    true => SourceRef::DETACHED,
-                    false => SourceRef(piece.span.into_raw().get()),
-                };
-                let text = piece.text.as_deref().map(plain);
-                let waiting = tokens.waiting.entry(source).or_default();
-                waiting.push((index, text));
+        let count = root.tokens();
+        tokens.content.resize_with(count, Vec::new);
+        tokens.marks.resize(count, false);
+        for Piece { token, drawn } in root.drawing_order() {
+            if let Some((index, token)) = token {
+                tokens.marks[index] = token.mark;
             }
+            let source = match drawn.span.is_detached() {
+                true => SourceRef::DETACHED,
+                false => SourceRef(drawn.span.into_raw().get()),
+            };
+            let text = drawn.text.as_deref().map(plain);
+            let waiting = tokens.waiting.entry(source).or_default();
+            waiting.push((token.map(|(index, _)| index), text));
         }
         tokens
     }

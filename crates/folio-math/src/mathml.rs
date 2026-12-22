@@ -52,6 +52,10 @@ pub struct Element {
     /// For an `mtable`, whether math layout draws it column by column, as
     /// it does a matrix, not row by row.
     by_column: bool,
+    /// The lines math layout draws of the element itself, which no token
+    /// says: the bar of a fraction, the rule of a root, the edges of a box
+    /// and the strokes of a cancel.
+    lines: Vec<Drawn>,
 }
 
 /// What an element of MathML holds.
@@ -86,6 +90,17 @@ pub struct Drawn {
     pub text: Option<EcoString>,
 }
 
+/// A piece that math layout draws of a formula
+/// ([`Element::drawing_order`]).
+#[derive(Debug, Copy, Clone)]
+pub struct Piece<'a> {
+    /// The token it is of, with its number in document order, or `None` for
+    /// a line that shows the structure, such as a fraction's bar.
+    pub token: Option<(usize, &'a Token)>,
+    /// What is drawn.
+    pub drawn: &'a Drawn,
+}
+
 impl Element {
     fn new(name: &'static str, children: Vec<Element>) -> Self {
         Self {
@@ -93,6 +108,7 @@ impl Element {
             attributes: Vec::new(),
             body: Body::Elements(children),
             by_column: false,
+            lines: Vec::new(),
         }
     }
 
@@ -106,6 +122,7 @@ impl Element {
                 mark: false,
             }),
             by_column: false,
+            lines: Vec::new(),
         }
     }
 
@@ -118,19 +135,39 @@ impl Element {
         mark
     }
 
-    /// Its tokens in the order math layout draws them, each with its number
-    /// in document order: a superscript before a subscript, the index of a
-    /// root before what is under it, and a matrix column by column.
-    pub fn drawing_order(&self) -> Vec<(usize, &Token)> {
+    /// The lines that show the element's structure, drawn by the node at
+    /// `span`.
+    fn lined(mut self, span: Span, count: usize) -> Self {
+        self.lines = vec![Drawn { span, text: None }; count];
+        self
+    }
+
+    /// How many tokens it holds.
+    pub fn tokens(&self) -> usize {
+        match &self.body {
+            Body::Elements(children) => children.iter().map(Self::tokens).sum(),
+            Body::Token(_) => 1,
+        }
+    }
+
+    /// What math layout draws of it, in order, each with its token: a
+    /// superscript before a subscript, the index of a root before what is
+    /// under it, and a matrix column by column.
+    pub fn drawing_order(&self) -> Vec<Piece<'_>> {
         self.order(&mut 0)
     }
 
-    fn order(&self, next: &mut usize) -> Vec<(usize, &Token)> {
+    fn order(&self, next: &mut usize) -> Vec<Piece<'_>> {
         let children = match &self.body {
             Body::Elements(children) => children,
             Body::Token(token) => {
                 *next += 1;
-                return vec![(*next - 1, token)];
+                let token_of = Some((*next - 1, token));
+                let piece = |drawn| Piece {
+                    token: token_of,
+                    drawn,
+                };
+                return token.drawn.iter().map(piece).collect();
             }
         };
         if self.by_column {
@@ -152,9 +189,17 @@ impl Element {
             }
         }
         let mut parts: Vec<_> = children.iter().map(|child| child.order(next)).collect();
+        let lines = self.lines.iter().map(|drawn| Piece { token: None, drawn });
+        let lines = lines.collect();
         match self.name {
             "msubsup" | "munderover" => parts.swap(1, 2),
-            "mroot" => parts.swap(0, 1),
+            // The rule of a root is drawn before what is under it, and the
+            // lines of a fraction, a box or a cancel after what they hold.
+            "mroot" => {
+                parts.swap(0, 1);
+                parts.insert(1, lines);
+            }
+            "msqrt" => parts.insert(0, lines),
             // Pairs of a subscript and a superscript, after the base and
             // after `mprescripts`.
             "mmultiscripts" => {
@@ -166,7 +211,7 @@ impl Element {
                     }
                 }
             }
-            _ => {}
+            _ => parts.push(lines),
         }
         parts.into_iter().flatten().collect()
     }
@@ -377,7 +422,7 @@ impl Writer<'_> {
             Node::Frac(frac) => {
                 let num = self.row(&frac.num, alphabet);
                 let den = self.row(&frac.den, alphabet);
-                Element::new("mfrac", vec![num, den])
+                Element::new("mfrac", vec![num, den]).lined(frac.span, 1)
             }
             Node::Binom(binom) => {
                 let upper = self.row(&binom.upper, alphabet);
@@ -398,10 +443,12 @@ impl Writer<'_> {
                 )
             }
             Node::Root(root) => match &root.index {
-                None => Element::new("msqrt", vec![self.row(&root.radicand, alphabet)]),
+                None => Element::new("msqrt", vec![self.row(&root.radicand, alphabet)])
+                    .lined(root.span, 1),
                 Some(index) => {
                     let radicand = self.row(&root.radicand, alphabet);
                     Element::new("mroot", vec![radicand, self.row(index, alphabet)])
+                        .lined(root.span, 1)
                 }
             },
             Node::Delimited(delimited) => {
@@ -438,8 +485,15 @@ impl Writer<'_> {
             Node::Decoration(decoration) => self.decoration(decoration, alphabet),
             Node::Styled(styled) => self.row(&styled.body, Some(Alphabet::of(styled.variant))),
             Node::Boxed(boxed) => Element::new("menclose", vec![self.row(&boxed.body, alphabet)])
-                .with("notation", "box"),
+                .with("notation", "box")
+                .lined(boxed.span, 4),
             Node::Cancel(cancel) => {
+                // Nothing is struck through where there is nothing.
+                let strokes = match cancel.stroke {
+                    _ if cancel.body.is_empty() => 0,
+                    CancelStroke::Up | CancelStroke::Down => 1,
+                    CancelStroke::Cross => 2,
+                };
                 let notation = match cancel.stroke {
                     CancelStroke::Up => "updiagonalstrike",
                     CancelStroke::Down => "downdiagonalstrike",
@@ -447,6 +501,7 @@ impl Writer<'_> {
                 };
                 Element::new("menclose", vec![self.row(&cancel.body, alphabet)])
                     .with("notation", notation)
+                    .lined(cancel.span, strokes)
             }
             Node::Limits(limits) => self.row(&limits.body, alphabet),
             Node::Middle(atom) => {
