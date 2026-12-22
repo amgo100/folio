@@ -252,6 +252,11 @@ figure.clock {
   block. `columns` on the slide itself sets the text of `body` in columns.
 - Folio warns of a name the layout has no area of, and of content taller
   than its area.
+- In PowerPoint each area is a placeholder of the layout under its name. Its
+  text goes in it, and tables and drawings stand where Folio puts them. On a
+  `pptx-template`, name the template's placeholders after your areas in
+  PowerPoint's selection pane; an area without one is a text box, which
+  `--report export` lists.
 
 `slide-role` says what an element is on its slide:
 

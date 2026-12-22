@@ -301,6 +301,7 @@ fn check_deck(
             }
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
+        bodies.extend(slide.areas.iter().map(|a| (&a.body, false)));
         for (body, runs) in bodies {
             for paragraph in &body.paragraphs {
                 // The placeholders' and panels' runs are pieces already.

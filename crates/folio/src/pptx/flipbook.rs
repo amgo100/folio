@@ -638,6 +638,17 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
     };
     hide(&mut slide.title, Target::Title);
     hide(&mut slide.body, Target::Body);
+    let areas = std::mem::take(&mut slide.areas);
+    slide.areas = areas
+        .into_iter()
+        .enumerate()
+        .map(|(n, mut area)| {
+            let mut text = Some(area.body);
+            hide(&mut text, Target::Area(n));
+            area.body = text.unwrap_or_default();
+            area
+        })
+        .collect();
     let mut n = 0;
     slide.pictures.retain(|_| {
         n += 1;
