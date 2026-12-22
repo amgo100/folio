@@ -217,6 +217,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         reported_boxes: HashSet::new(),
         furniture_looks: Vec::new(),
         width: sections::body_width(styled),
+        shifts: HashMap::new(),
         direct: Vec::new(),
         place: numbering::Place::default(),
         cell: (0, 0, styles::CellEdges::Kept),
@@ -294,7 +295,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
     // Paragraphs' own indents in framed styles, inset by the frame.
-    templates::inset_direct_indents(&mut docx);
+    templates::inset_direct_indents(&mut docx, &cx.shifts);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -600,15 +601,18 @@ struct Cx<'a> {
     sections: sections::Tracker<'a>,
     /// What Word cannot express, for the export report.
     omitted: Vec<folio_ooxml::docx::Omitted>,
-    /// The inline boxes whose dropped padding or border is reported.
+    /// The boxes whose dropped padding or border is reported.
     reported_boxes: HashSet<(Span, Location)>,
     /// The looks of headers and footers given a style so far.
     furniture_looks: sections::Looks,
     /// The width between the margins, as layout has it.
     width: folio_component::Abs,
+    /// How much further in from the end than its frame's side each style
+    /// stands that does, by its id ([`styles::Made::shifts`]).
+    shifts: HashMap<String, i32>,
     /// What is formatted directly, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
-    /// Where the blocks being written stand in lists.
+    /// Where the blocks being written stand in what is around them.
     place: numbering::Place,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's

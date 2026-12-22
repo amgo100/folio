@@ -494,3 +494,123 @@ fn items_in_a_frame_in_a_part_hang_from_its_edge() {
     let need = paragraph(&parts.document, ">Need:<");
     assert_eq!(left(item) - 400, left(need), "{item}\n{need}");
 }
+
+/// Styles whose list markers hang by 18pt and 4pt, the narrow ones wider
+/// than that.
+const HUNG: &str = "enum { padding-start: 0pt; }\n\
+                    enum-item { marker-position: hanging 18pt; }\n\
+                    .narrow enum-item { marker-position: hanging 4pt; }\n\
+                    .inline enum-item { marker-position: inside; }\n";
+
+/// The value of `name` where it first stands in `xml`.
+fn value(xml: &str, name: &str) -> i32 {
+    let (_, rest) =
+        (xml.split_once(&format!("{name}=\""))).unwrap_or_else(|| panic!("{name} in {xml}"));
+    rest.split('"').next().unwrap().parse().unwrap()
+}
+
+/// An item that starts with a display formula is a table row, its numbered
+/// paragraph in a cell beside the formula's (D-1750-1): Word sets a formula
+/// in a numbered paragraph inline.
+#[test]
+fn an_item_that_is_a_formula_is_a_table_row() {
+    let text = "+ One\n+ $ s = u t $\n+ $ v = u + a t $\n\n  Below.\n+ Four\n";
+    let parts = compile(&world(HUNG, text), "markscheme");
+    let tables: Vec<&str> = (parts.document.split("<w:tbl>").skip(1))
+        .map(|t| t.split("</w:tbl>").next().unwrap())
+        .collect();
+    assert_eq!(tables.len(), 2, "{}", parts.document);
+    for table in tables {
+        let cells: Vec<&str> = table.split("<w:tc>").skip(1).collect();
+        assert_eq!(cells.len(), 2, "{table}");
+        assert_eq!(value(cells[0], "<w:tcW w:w"), 360, "{table}");
+        assert!(cells[0].contains("<w:numPr>"), "{table}");
+        assert!(!cells[0].contains("<m:oMath"), "{table}");
+        assert!(cells[1].contains("<m:oMathPara "), "{table}");
+        assert!(!cells[1].contains("<w:numPr>"), "{table}");
+        assert!(table.contains(r#"<w:vAlign w:val="center"/>"#), "{table}");
+        assert!(!table.contains("w:tblBorders"), "{table}");
+    }
+    // One list counts them all.
+    let numbered = numbered(&parts.document);
+    assert_eq!(numbered.len(), 4, "{numbered:?}");
+    assert!(numbered.iter().all(|n| *n == numbered[0]), "{numbered:?}");
+    // The rest of the item stays a paragraph at its text.
+    let below = paragraph(&parts.document, ">Below.<");
+    assert!(below.contains("<w:ind w:left=\"360\"/>"), "{below}");
+}
+
+/// Between two such rows stands the space Folio's layout has there: Word
+/// needs a paragraph to part two tables.
+#[test]
+fn formula_items_in_a_row_keep_the_space_between_them() {
+    let styles = format!("{HUNG}enum-item {{ space-before: 6pt; space-after: 6pt; }}\n");
+    let text = "+ $ s = u t $\n+ $ v = u + a t $\n";
+    let parts = compile(&world(&styles, text), "markscheme");
+    let (_, rest) = parts.document.split_once("</w:tbl>").unwrap();
+    let (between, _) = rest.split_once("<w:tbl>").unwrap();
+    assert_eq!(
+        value(between, "w:before") + value(between, "w:line"),
+        120,
+        "{between}"
+    );
+}
+
+/// A marker in its line makes a row too, and leaves the formula in the
+/// middle of the item: as much room after it as the marker takes before it.
+#[test]
+fn a_formula_beside_a_marker_in_its_line_stays_centred() {
+    let text = "#section(class: \"inline\")[\n+ $ s = u t $\n]\n";
+    let parts = compile(&world(HUNG, text), "markscheme");
+    let cells: Vec<&str> = parts.document.split("<w:tc>").skip(1).collect();
+    assert_eq!(cells.len(), 2, "{}", parts.document);
+    let (_, margins) = cells[1].split_once("<w:tcMar>").unwrap();
+    let (_, right) = margins.split_once("<w:right").unwrap();
+    assert_eq!(
+        value(cells[0], "<w:tcW w:w"),
+        value(right, "w:w"),
+        "{}",
+        parts.document
+    );
+}
+
+/// The number of a formula item where it can be no row, over the ruled
+/// lines of an answer space, is in the export report.
+#[test]
+fn a_formula_item_over_ruled_lines_reports_its_number() {
+    let styles = format!("{HUNG}answer {{ display: overlay; min-height: 80pt; rule-lines: 4; }}\n");
+    let text = "#question(marks: 2)[Find it. #part(marks: 2)[Now. #answer[\n+ $ s = u t $\n]]]\n";
+    let world = world(&styles, text);
+    let key = folio::BuildKey {
+        variant: Some(Name::new("markscheme").unwrap()),
+        target: Target::Docx,
+        version: None,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let omitted = reports[0].items.iter().any(|item| {
+        matches!(
+            &item.item,
+            folio_ooxml::report::ReportItem::Unsupported { property, element, .. }
+                if property == "numbering" && element == "enum-item"
+        )
+    });
+    let parts = compile(&world, "markscheme");
+    assert!(omitted, "{}", parts.document);
+}
+
+/// The tab after a number wider than its gutter stops where the number and
+/// its space end, not at Word's next default stop (D-1751-1).
+#[test]
+fn a_number_wider_than_its_gutter_has_a_tab_stop_after_it() {
+    let text = "+ Wide enough.\n\n#section(class: \"narrow\")[\n+ Too narrow.\n]\n";
+    let parts = compile(&world(HUNG, text), "markscheme");
+    let wide = paragraph(&parts.document, ">Wide enough.<");
+    assert!(!wide.contains("<w:tab "), "{wide}");
+    let narrow = paragraph(&parts.document, ">Too narrow.<");
+    assert!(
+        narrow.contains("<w:ind w:left=\"80\" w:hanging=\"80\"/>"),
+        "{narrow}"
+    );
+    let stop = value(narrow, "<w:tab w:val=\"left\" w:pos");
+    assert!((120..360).contains(&stop), "{narrow}");
+}

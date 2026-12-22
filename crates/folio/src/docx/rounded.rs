@@ -734,9 +734,12 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
     // What it holds stays in its box, as in a float's.
     cx.render.floats.open += 1;
     let around = cx.enter_cell(super::styles::CellEdges::Kept);
+    // Its insets are the block's padding.
+    let place = std::mem::take(&mut cx.place);
     let start = cx.drafts.len();
     cx.block_inner(block);
     let end = cx.drafts.len();
+    cx.place = place;
     cx.leave_cell(around);
     cx.render.floats.open -= 1;
     let mid = cx.framed_mid.remove(&block.location).unwrap_or(start);

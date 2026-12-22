@@ -1,14 +1,14 @@
 == Some("exam") None Pdf
 page: "Forces Total: 4 marks. 1A ball is dropped from rest. (a)State its acceleration.\u{2003}[1] (b)Find its speed after 2 s.\u{2003}[2] (Total for Question 1: 3 marks) 2Name the unit of force. (Total for Question 2: 1 mark)"
 == Some("exam") None Docx
-page: "Forces\nTotal: 4 marks.\n\nA ball is dropped from rest.\n State its acceleration. [1]\n\n Find its speed after 2 s. [2]\n\n\n(Total for Question 1: 3 marks)\n\nName the unit of force.\n\n(Total for Question 2: 1 mark)\n"
+page: "Forces\nTotal: 4 marks.\n\nA ball is dropped from rest.\n  State its acceleration. [1]\n\n  Find its speed after 2 s. [2]\n\n\n(Total for Question 1: 3 marks)\n\nName the unit of force.\n\n(Total for Question 2: 1 mark)\n"
 == Some("exam") None Pptx
 page: "Question 1 (3 marks)\nA ball is dropped from rest.\n(a)\u{a0}State its acceleration.\u{2003}[1]\n(b)\u{a0}Find its speed after 2 s.\u{2003}[2]\n"
 page: "Question 2 (1 mark)\nName the unit of force.\n"
 == Some("markscheme") None Pdf
 page: "Forces Total: 4 marks. 1A ball is dropped from rest. (a)State its acceleration.\u{2003}[1] B1 9.8 𝑚 𝑠 2 (b)Find its speed after 2 s.\u{2003}[2] M1 𝑣=𝑔𝑡 A1 19.6 m/s Accept 20 m/s. (Total for Question 1: 3 marks) 2Name the unit of force. newton Do not accept N alone. (Total for Question 2: 1 mark)"
 == Some("markscheme") None Docx
-page: "Forces\nTotal: 4 marks.\n\nA ball is dropped from rest.\n State its acceleration. [1]\nB1 9.8ms2\n Find its speed after 2 s. [2]\nM1 v=gt A1 19.6 m/s\nAccept 20 m/s.\n(Total for Question 1: 3 marks)\n\nName the unit of force.\nnewton\nDo not accept N alone.\n(Total for Question 2: 1 mark)\n"
+page: "Forces\nTotal: 4 marks.\n\nA ball is dropped from rest.\n  State its acceleration. [1]\nB1 9.8ms2\n  Find its speed after 2 s. [2]\nM1 v=gt A1 19.6 m/s\nAccept 20 m/s.\n(Total for Question 1: 3 marks)\n\nName the unit of force.\nnewton\nDo not accept N alone.\n(Total for Question 2: 1 mark)\n"
 == Some("markscheme") None Pptx
 page: "Question 1 (3 marks)\nA ball is dropped from rest.\n(a)\u{a0}State its acceleration.\u{2003}[1]\nB1 9.8ms2\n(b)\u{a0}Find its speed after 2 s.\u{2003}[2]\nM1 v=gt A1 19.6 m/s\nA ball is dropped from rest.\n(a)\u{a0}State its acceleration.\u{2003}[1]\nB1 9.8 m/(s^2)\n(b)\u{a0}Find its speed after 2 s.\u{2003}[2]\nM1 v = g t A1 19.6 m/s\nstyle.visibility\nstyle.visibility\n"
 page: "Accept 20 m/s.\n"

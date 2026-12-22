@@ -906,3 +906,74 @@ fn only_the_first_line_over_ruled_ones_is_moved() {
         }
     }
 }
+
+/// The `w:ind` in `xml`, as its left and right indents.
+fn sides(xml: &str) -> Option<(i32, i32)> {
+    let (_, rest) = xml.split_once("<w:ind ")?;
+    let (tag, _) = rest.split_once("/>")?;
+    let value = |name: &str| {
+        tag.split_once(&format!("{name}=\""))
+            .map_or(0, |(_, v)| v.split('"').next().unwrap().parse().unwrap())
+    };
+    Some((value("w:left"), value("w:right")))
+}
+
+/// The padding of a block without a border or a fill, outside lists, is the
+/// indents of its paragraphs' styles (D-1752-1).
+#[test]
+fn padding_outside_a_frame_is_the_styles_indents() {
+    let world = world(
+        "outer { padding-start: 30pt; padding-end: 20pt; }\ninner { padding-start: 10pt; }\n",
+        "Before.\n\n#outer[\nSet in.\n\n#inner[Further in.]\n\n$ F = m a $\n\n\
+         #grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]\n]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    for (text, wanted) in [
+        (">Before.<", None),
+        (">Set in.<", Some((600, 400))),
+        (">Further in.<", Some((800, 400))),
+        ("<m:t xml:space=\"preserve\">F</m:t>", Some((600, 400))),
+        (">After.<", None),
+    ] {
+        let (paragraph, style) = paragraph(&document, &styles, text);
+        assert_eq!(sides(paragraph), None, "{text}: {paragraph}");
+        assert_eq!(sides(style), wanted, "{text}: {style}");
+    }
+    assert!(
+        document.contains(r#"<w:tblInd w:w="600" w:type="dxa"/>"#),
+        "{document}"
+    );
+}
+
+/// A framed block in a padded one stands in with it, its own border and
+/// padding beyond (D-1752-1).
+#[test]
+fn a_frame_in_padding_stands_in_with_it() {
+    let text = "#outer[#inner[Framed.]]\n\nBetween.\n\n#inner[At the margin.]\n";
+    let world = world(
+        "outer { padding-start: 30pt; padding-end: 20pt; }\n\
+         inner { border: 0.5pt solid #112233; padding: 5pt; }\n",
+        text,
+    );
+    let (document, styles) = compile(&world);
+    let of = |text: &str| sides(paragraph(&document, &styles, text).1).unwrap();
+    let (margin, framed) = (of(">At the margin.<"), of(">Framed.<"));
+    assert_eq!(framed, (margin.0 + 600, margin.1 + 400), "{styles}");
+}
+
+/// Where every paragraph is in a padded block, `Normal` still holds what they
+/// share, and their style only the indents (D-1752-1).
+#[test]
+fn normal_holds_what_padded_paragraphs_share() {
+    let world = world(
+        "outer { padding-start: 30pt; }\nparagraph { space-before: 7pt; }\n",
+        "#outer[\nOne.\n\nTwo.\n\nThree.\n]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, style) = paragraph(&document, &styles, ">Two.<");
+    assert_eq!(sides(style), Some((600, 0)), "{style}");
+    assert!(!style.contains("<w:spacing "), "{style}");
+    let normal = &styles[styles.find("w:styleId=\"Normal\"").unwrap()..];
+    let normal = &normal[..normal.find("</w:style>").unwrap()];
+    assert!(normal.contains("w:before=\"140\""), "{normal}");
+}

@@ -114,7 +114,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     let first = cx.drafts.len();
                     let place = cx.place;
                     cx.place.deeper();
-                    let indent = cx.place.indent(false).unwrap_or(0);
+                    let indent = cx.place.text().0;
                     export_blocks(cx, item, owner);
                     cx.place = place;
                     // A nested list's items keep their own, deeper indent.
@@ -168,7 +168,9 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     fit: std::array::from_fn(|_| Value::Auto),
                 };
                 let provenance = cx.id(owner.span, owner.location);
-                let line = cx.width;
+                let (start, end) = cx.place.sides(false);
+                let padded = super::styles::points((start + end).max(0) as u32);
+                let line = (cx.width - padded).max(Abs::zero());
                 if let Some(picture) = cx.render.picture(&image, line, Abs::zero(), provenance) {
                     let style = paragraph_style(cx, owner);
                     cx.drafts.push(Draft {
@@ -544,7 +546,13 @@ fn frame_of(
 /// Word takes a paragraph's `w:left` for its style's, so the style's
 /// inset by its frame ([`folio_ooxml::docx::ParagraphBorders::inset`])
 /// would be lost and the frame stand out of Folio's box (#1100).
-pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
+///
+/// `shifts` says how much further in from the end than its frame's side
+/// each style stands, by its id, beside a frame it would join (#1740).
+pub(super) fn inset_direct_indents(
+    docx: &mut folio_ooxml::docx::Docx,
+    shifts: &HashMap<String, i32>,
+) {
     let styles: HashMap<&str, &folio_ooxml::docx::ParagraphStyle> =
         docx.styles.iter().map(|s| (s.id.as_str(), s)).collect();
     // The frame a style has, its own or the nearest base's.
@@ -562,30 +570,6 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         }
         None
     }
-    // How much further in from the end than its frame's side a style
-    // stands, beside a frame it would join (#1740).
-    fn shift(
-        styles: &HashMap<&str, &folio_ooxml::docx::ParagraphStyle>,
-        id: &str,
-        right: i32,
-    ) -> i32 {
-        let mut id = id;
-        for _ in 0..styles.len() {
-            let Some(style) = styles.get(id) else {
-                return 0;
-            };
-            match (style.paragraph.borders, style.paragraph.indent_end) {
-                (Some(_), end) => return end.unwrap_or(0),
-                (None, Some(end)) => return end - right,
-                (None, None) => {}
-            }
-            let Some(base) = style.based_on.as_deref() else {
-                return 0;
-            };
-            id = base;
-        }
-        0
-    }
     let mut each = |paragraph: &mut folio_ooxml::docx::Paragraph, _| {
         if paragraph.format.borders.is_some() {
             return;
@@ -602,7 +586,7 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         }
         // A fitted block's indent from the end (D-1632-1).
         if let Some(indent) = &mut paragraph.format.indent_end {
-            *indent += right + shift(&styles, &paragraph.style, right);
+            *indent += right + shifts.get(&paragraph.style).copied().unwrap_or(0);
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);

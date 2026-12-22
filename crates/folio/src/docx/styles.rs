@@ -438,6 +438,7 @@ const HYPHENATE: Mask = 1 << 14;
 const LEADING: Mask = 1 << 15;
 const CAPS: Mask = 1 << 16;
 const FIRST_LINE: Mask = 1 << 17;
+const SIDES: Mask = 1 << 18;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -460,8 +461,10 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "baseline-shift" => VERT | LEADING,
         "break-before" => BREAK,
         "border" | "border-color" | "border-top" | "border-right" | "border-bottom"
-        | "border-left" | "padding" | "padding-top" | "padding-right" | "padding-bottom"
-        | "padding-left" | "padding-start" | "padding-end" => FRAME,
+        | "border-left" | "padding-top" | "padding-bottom" => FRAME,
+        "padding" | "padding-right" | "padding-left" | "padding-start" | "padding-end" => {
+            FRAME | SIDES
+        }
         "background" => SHADING,
         "text-transform" => CAPS,
         _ => 0,
@@ -484,6 +487,9 @@ pub(super) fn with_frame_lines(mask: Mask) -> Mask {
 pub(super) struct Signature {
     pub(super) run: RunFormat,
     pub(super) paragraph: ParagraphFormat,
+    /// The indents from the start and the end that the padding around it
+    /// gives it, in twentieths of a point (D-1752-1), a frame's sides aside.
+    pub(super) sides: (i32, i32),
 }
 
 impl Signature {
@@ -492,6 +498,10 @@ impl Signature {
         Self {
             run: complete_run(run, defaults),
             paragraph: complete_paragraph(paragraph, defaults),
+            sides: (
+                paragraph.indent_start.unwrap_or(0),
+                paragraph.indent_end.unwrap_or(0),
+            ),
         }
     }
 
@@ -516,6 +526,9 @@ impl Signature {
         }
         if mask & FIRST_LINE != 0 {
             p.first_line = f.first_line;
+        }
+        if mask & SIDES != 0 {
+            out.sides = from.sides;
         }
         if mask & KEEP_NEXT != 0 {
             p.keep_next = f.keep_next;
@@ -697,13 +710,30 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
             .flatten()
             .filter(|b| *b != ParagraphBorders::default())
             .map(Box::new),
-        // Written with its borders, whose sides indent the paragraph.
-        indent_end: (mine.indent_end != base.indent_end
-            || mine.borders != base.borders && mine.indent_end.is_some())
-        .then(|| mine.indent_end.unwrap_or(0)),
         shading: differs(&mine.shading, &base.shading),
         ..ParagraphFormat::default()
     }
+}
+
+/// The indents that `diff`, what `mine` says that `base` does not, says of
+/// the padding around the paragraph (D-1752-1) and of a frame's shift. Word
+/// writes a frame's sides with its indents, so a frame of its own says both
+/// whole; one of its base's moves them by `inset`.
+fn sides_diff(
+    mine: &Signature,
+    base: &Signature,
+    inset: (i32, i32),
+    diff: &ParagraphFormat,
+) -> (Option<i32>, Option<i32>) {
+    let end = |of: &Signature| of.sides.1 + of.paragraph.indent_end.unwrap_or(0);
+    if diff.borders.is_some() {
+        let said = |side: i32| Some(side).filter(|side| *side != 0);
+        return (said(mine.sides.0), said(end(mine)));
+    }
+    (
+        (mine.sides.0 != base.sides.0).then_some(mine.sides.0 + inset.0),
+        (end(mine) != end(base)).then_some(end(mine) + inset.1),
+    )
 }
 
 /// The text formatting a run in a paragraph style of formatting `para`
@@ -766,6 +796,8 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         (paragraph.space_after.is_some(), "space-after", SPACE_AFTER),
         (paragraph.align.is_some(), "align", ALIGN),
         (paragraph.first_line.is_some(), "indent", FIRST_LINE),
+        (paragraph.indent_start.is_some(), "padding-start", SIDES),
+        (paragraph.indent_end.is_some(), "padding-end", SIDES),
         (paragraph.keep_next.is_some(), "keep-with-next", KEEP_NEXT),
         (paragraph.keep_lines.is_some(), "keep-together", KEEP_LINES),
         (paragraph.page_break_before.is_some(), "break-before", BREAK),
@@ -1287,6 +1319,9 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     // A table's spaces on the paragraphs beside it, in the same cell or
     // the body: not on another table's, nor across a cell's edge.
     let cell = |i: usize| paragraphs[i].flow.as_ref().map(|f| f.cell);
+    // The last paragraph of the table before in the same cell, and the
+    // space below it.
+    let mut last: HashMap<Option<usize>, (usize, u32)> = HashMap::new();
     for (mark, before, after) in tables {
         let around = cell(mark);
         let end = paragraphs[mark]
@@ -1301,12 +1336,19 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
             (!used.table && cell(at) == around).then_some(at)
         };
         let flowing = |at: &usize| paragraphs[*at].flow.is_some();
+        // Two tables with nothing between them: the space is that of the
+        // paragraph that parts them ([`Made::table_gap`]).
+        let above = (0..mark).rev().find(flowing);
+        signatures[mark].paragraph.space_before = last
+            .insert(around, (end, after))
+            .filter(|(end, _)| Some(*end) == above && !starts[mark])
+            .map(|(_, below)| below.max(before));
         // Folio drops a space where a page starts: none goes on the
         // paragraph before a table that starts one, or after a table onto
         // a paragraph that does.
         if before > 0
             && !starts[mark]
-            && let Some(at) = (0..mark).rev().find(flowing).and_then(beside)
+            && let Some(at) = above.and_then(beside)
         {
             let space = &mut signatures[at].paragraph.space_after;
             *space = Some(space.unwrap_or(0).max(before));
@@ -1731,9 +1773,20 @@ impl Styles {
     /// `Normal`'s formatting without its keeps and with only the spaces and
     /// page break its place in the blocks gives, so that it is as tall as
     /// its lines.
-    pub(super) fn exact_paragraph(&mut self, defaults: &Defaults, flow: Option<Flow>) -> String {
+    ///
+    /// Its style indents it by `sides` ([`super::numbering::Place::sides`]).
+    pub(super) fn exact_paragraph(
+        &mut self,
+        defaults: &Defaults,
+        flow: Option<Flow>,
+        sides: (i32, i32),
+    ) -> String {
         let source = StyleSource::Builtin(BuiltinStyle::Normal);
-        let id = self.note(source, Signature::defaults(defaults), 0, None, flow);
+        let signature = Signature {
+            sides,
+            ..Signature::defaults(defaults)
+        };
+        let id = self.note(source, signature, 0, None, flow);
         if let Some(last) = self.paragraphs.last_mut() {
             last.exact = true;
         }
@@ -1786,6 +1839,14 @@ impl Styles {
             numbered: None,
         });
         format!("{PROVISIONAL}{}", self.paragraphs.len() - 1)
+    }
+
+    /// The indents that the style of the paragraph whose draft has the style
+    /// id `id` gives it, in twentieths of a point, its frame's sides aside.
+    pub(super) fn sides(&self, id: &str) -> (i32, i32) {
+        provisional(id)
+            .and_then(|index| self.paragraphs.get(index))
+            .map_or((0, 0), |used| used.signature.sides)
     }
 
     /// Notes that the paragraph noted last is an item of a Word list, at
@@ -1893,7 +1954,20 @@ impl Styles {
             // Nor is a framed or filled one (a template's frame, SPEC
             // §5.3) where another is not, so that the frame stays on its
             // own paragraphs.
-            let signatures_ref = &signatures;
+            // `Normal` itself has no padding around it, so its paragraphs
+            // vote without theirs.
+            let level = |signature: &Signature| Signature {
+                sides: (0, 0),
+                ..signature.clone()
+            };
+            let ballots: Vec<Signature>;
+            let signatures_ref: &[Signature] = match *source == normal_source {
+                true => {
+                    ballots = signatures.iter().map(level).collect();
+                    &ballots
+                }
+                false => &signatures,
+            };
             let voting = |breaks: bool, framed: bool, shifted: bool| {
                 uses.iter()
                     .filter(move |&&i| {
@@ -1948,23 +2022,33 @@ impl Styles {
             // `Normal` is never framed: what is written in it as such
             // (pictures, rules, the paragraph after a table) would take
             // the frame, so framed paragraphs are its variants, and so are
-            // those whose first line starts further in (D-1773-1).
+            // those whose first line starts further in (D-1773-1) and those
+            // with padding around them (D-1752-1).
             let (mut main, main_item) = main;
             if *source == StyleSource::Builtin(BuiltinStyle::Normal) {
                 main.paragraph.borders = Some(ParagraphBorders::default());
                 main.paragraph.shading = Some(None);
                 main.paragraph.indent_end = None;
                 main.paragraph.first_line = Some(0);
+                main.sides = (0, 0);
                 if let Some(LineHeight::Multiple(_)) = main.paragraph.line {
                     main.paragraph.line = defaults.paragraph.line;
                 }
             }
             let first = groups.len();
+            // `Normal` holds what its paragraphs share where all of them have
+            // padding around them too, so that restyling it reaches them.
+            if *source == normal_source && uses.iter().any(|&i| level(&signatures[i]) == main) {
+                let main = (main.clone(), main_item);
+                group_of(&mut groups, first, source, main.clone(), &main);
+            }
             for &i in &uses {
                 if self.paragraphs[i].exact {
-                    // The spaces and page break its place gives.
+                    // The spaces, page break and indents its place gives.
+                    let sides = signatures[i].sides;
                     let placed = signatures[i].paragraph.clone();
                     signatures[i] = main.clone();
+                    signatures[i].sides = sides;
                     let paragraph = &mut signatures[i].paragraph;
                     paragraph.space_before = Some(placed.space_before.unwrap_or(0));
                     paragraph.space_after = Some(placed.space_after.unwrap_or(0));
@@ -2045,6 +2129,7 @@ impl Styles {
         let normal =
             main_of(&normal_source).map_or(&defaults_signature, |n| &groups[n].signature.0);
         let mut styles = Vec::new();
+        let mut shifts = HashMap::new();
         for group in &groups {
             let mut style = ParagraphStyle::new(&group.id, &group.name);
             let base = match group.main {
@@ -2064,12 +2149,14 @@ impl Styles {
             let signature = &group.signature.0;
             style.run = run_diff(&signature.run, &base_signature.run);
             style.run.vert = None;
-            style.paragraph = paragraph_diff(&signature.paragraph, &base_signature.paragraph);
+            let mut paragraph = paragraph_diff(&signature.paragraph, &base_signature.paragraph);
             // A frame's sides indent its paragraph where they are written.
-            if style.paragraph.borders.is_none()
-                && let Some(end) = &mut style.paragraph.indent_end
-            {
-                *end += signature.paragraph.borders.unwrap_or_default().inset().1;
+            let inset = signature.paragraph.borders.unwrap_or_default().inset();
+            (paragraph.indent_start, paragraph.indent_end) =
+                sides_diff(signature, base_signature, inset, &paragraph);
+            style.paragraph = paragraph;
+            if let Some(shift) = signature.paragraph.indent_end {
+                shifts.insert(style.id.clone(), shift);
             }
             styles.push(style);
         }
@@ -2187,6 +2274,7 @@ impl Styles {
 
         Made {
             styles,
+            shifts,
             separators,
             paragraph_style: paragraph_group
                 .iter()
@@ -2433,6 +2521,9 @@ impl Names {
 pub(super) struct Made {
     /// The paragraph styles, then the character styles.
     pub(super) styles: Vec<ParagraphStyle>,
+    /// How much further in from the end than its frame's side each style
+    /// stands that does ([`FrameEdges`]), by its id.
+    pub(super) shifts: HashMap<String, i32>,
     /// Each noted paragraph's style id, and the formatting the style
     /// gives; none for a table's mark.
     paragraph_style: Vec<Option<(String, Signature)>>,
@@ -2479,6 +2570,11 @@ impl Made {
         let own = &self.paragraph_signature[index];
         let mask = self.paragraph_mask[index];
         let mut direct = paragraph_diff(&own.paragraph, &signature.paragraph);
+        // [`super::templates::inset_direct_indents`] adds the style's frame
+        // and shift.
+        let shift = signature.paragraph.indent_end.unwrap_or(0);
+        let inset = (0, -shift);
+        (direct.indent_start, direct.indent_end) = sides_diff(own, signature, inset, &direct);
         direct.outline_level = None;
         let reasons = paragraph_fields(&direct)
             .into_iter()
@@ -2517,6 +2613,15 @@ impl Made {
             .and_then(|n| n.parse::<usize>().ok())
             .and_then(|i| Some((*self.frames.edges.get(i)?, *self.frames.held.get(i)?)))
             .unwrap_or_default()
+    }
+
+    /// The space above a table that stands right below another, in
+    /// twentieths of a point, by its mark's draft's style id.
+    pub(super) fn table_gap(&self, id: &str) -> Option<u32> {
+        let index = provisional(id)?;
+        self.paragraph_style[index]
+            .is_none()
+            .then(|| self.paragraph_signature[index].paragraph.space_before)?
     }
 
     /// Whether the paragraph or table mark ([`Styles::table_mark`]) whose

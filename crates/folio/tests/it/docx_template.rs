@@ -385,3 +385,28 @@ fn a_shifted_frame_counts_from_the_templates_indent() {
     assert!(style.contains(r#"<w:ind w:right="1"/>"#), "{style}");
     assert!(!style.contains("w:pBdr"), "{style}");
 }
+
+#[test]
+fn padding_counts_from_the_templates_indent() {
+    // The template's `question` as a base of a style that stands in: 30pt
+    // further in than the template's own paragraphs (D-1752-1).
+    let text = "#element note() { kind: block }\n\n#note[One.]\n\n#note(class: \"in\")[Two.]\n";
+    let styles = "note { export-name: \"question\"; }\n.in { padding-start: 30pt; }\n";
+    let mut world = world(&format!("{STYLES}{styles}"), Some(school()));
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world, "sheet", Target::Docx);
+    let sheet = part(&parts, "word/styles.xml");
+    let left = |style: &str| -> i32 {
+        let ind = style.split_once("<w:ind ").map(|(_, i)| i);
+        let value = ind.and_then(|i| i.split("/>").next()?.split_once("w:left=\""));
+        value.map_or(0, |(_, v)| v.split('"').next().unwrap().parse().unwrap())
+    };
+    let from = |at: usize| &sheet[at..at + sheet[at..].find("</w:style>").unwrap()];
+    let own = from(sheet.find(r#"w:styleId="SchoolQuestion""#).unwrap());
+    let inner = from(
+        sheet
+            .find(r#"<w:basedOn w:val="SchoolQuestion"/>"#)
+            .unwrap(),
+    );
+    assert_eq!(left(inner), left(own) + 600, "{own}\n{inner}");
+}
