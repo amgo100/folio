@@ -2,7 +2,8 @@
 //! use it, so that style and layout share it without depending on each
 //! other.
 
-use std::hash::Hasher;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::OnceLock;
 
 /// A hash map for lookups on hot paths: foldhash, several times faster
 /// than std's SipHash on short keys, seeded at random for each map as
@@ -12,6 +13,21 @@ use std::hash::Hasher;
 /// large document can. Like a std map, it is never iterated where the
 /// order could reach an output (#647).
 pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::RandomState>;
+
+/// A hasher for the 64-bit hashes that stand for a script's values, its
+/// closures and its calls (`eval::value::LazyHash`): foldhash's `quality`
+/// variant, several times faster than SipHash on the short writes values
+/// make, and as unlikely to collide by chance.
+///
+/// Its key is chosen at random once per process, so a script cannot be
+/// written to make values collide, which would let its calls go uncounted
+/// against the limits of evaluation. Every hash of one process agrees, and
+/// two processes' do not: such a hash is only compared within a process,
+/// and never reaches an output or an order that shows (SPEC §2.4).
+pub(crate) fn keyed() -> impl Hasher {
+    static KEY: OnceLock<foldhash::quality::RandomState> = OnceLock::new();
+    KEY.get_or_init(Default::default).build_hasher()
+}
 
 /// A fast hasher for hashes kept in memory, such as change detection and
 /// lookup keys, never written out: each word is mixed in by a rotation,
@@ -75,5 +91,28 @@ impl Hasher for Fx {
 
     fn finish(&self) -> u64 {
         self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyed_hashers_of_one_process_agree() {
+        let hash = |bytes: &[u8]| {
+            let mut hasher = keyed();
+            hasher.write(bytes);
+            hasher.finish()
+        };
+        assert_eq!(hash(b"marks"), hash(b"marks"));
+        let here = hash(b"marks");
+        let there = std::thread::spawn(move || {
+            let mut hasher = keyed();
+            hasher.write(b"marks");
+            hasher.finish()
+        });
+        assert_eq!(there.join().unwrap(), here);
+        assert_ne!(hash(b"marks"), hash(b"parts"));
     }
 }

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter, Write};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -496,7 +496,7 @@ impl LazyHash {
     pub(crate) fn write<H: Hasher>(&self, state: &mut H, parts: impl FnOnce(&mut dyn Hasher)) {
         match &self.0 {
             Some(cell) => state.write_u64(*cell.get_or_init(|| {
-                let mut hasher = DefaultHasher::new();
+                let mut hasher = crate::hash::keyed();
                 parts(&mut hasher);
                 hasher.finish()
             })),
@@ -1149,7 +1149,9 @@ impl Debug for Dict {
 
 impl FromIterator<(EcoString, Value)> for Dict {
     fn from_iter<T: IntoIterator<Item = (EcoString, Value)>>(iter: T) -> Self {
+        let iter = iter.into_iter();
         let mut map = Pairs::default();
+        map.slots.reserve_exact(iter.size_hint().0);
         for (key, value) in iter {
             map.insert(key, value);
         }
@@ -1626,7 +1628,7 @@ impl Closure {
             defaults,
             depth: Depth(depth),
         };
-        let mut state = DefaultHasher::new();
+        let mut state = crate::hash::keyed();
         repr.hash(&mut state);
         Self(Arc::new((state.finish(), repr)))
     }
@@ -1880,6 +1882,8 @@ pub struct Arg {
 
 #[cfg(test)]
 mod tests {
+    use std::hash::DefaultHasher;
+
     use super::*;
 
     /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and
