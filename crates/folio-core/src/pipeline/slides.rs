@@ -374,6 +374,10 @@ pub struct Slide {
     /// Its own background (SPEC §11.3): the computed `slide-background` of
     /// the `#slide` element, over its master's `background`.
     pub background: Option<folio_component::Color>,
+    /// The tokens the `#slide` element sets for its subtree (SPEC §5.1),
+    /// which its furniture is styled in (D-1638-1); `None` where they are
+    /// the document's.
+    pub scope: Option<Arc<crate::style::TokenScope>>,
     /// Where its content stands in its layout's `body` area (SPEC §11.3,
     /// D-1634-1): the computed `align-content` of the `#slide` element, or
     /// that of `doc` where it is `auto`. A section-header slide holds a
@@ -487,6 +491,114 @@ pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> E
         name.push_str(&eco_format!("-{layout}"));
     }
     name
+}
+
+/// A page master of slides made again in their tokens or for their deck
+/// section: its name, the name of the master it is made from, the tokens
+/// and the section (D-1638-1, D-1638-2).
+type ScopedName = (
+    EcoString,
+    EcoString,
+    Option<Arc<crate::style::TokenScope>>,
+    Option<usize>,
+);
+
+/// Whether `name` is one of the named fields a `#slide` says of itself
+/// (D-1638-1): not its body, a field every element has or a target's
+/// copy of one (`override@pptx`), nor one of its schema's.
+pub(crate) fn is_own_field(schema: Option<&folio_component::ElementSchema>, name: &str) -> bool {
+    name != folio_component::BODY
+        && !name.contains('@')
+        && !folio_component::UNIVERSAL_FIELDS.contains(&name)
+        && !schema.is_some_and(|s| s.field(name).is_some())
+}
+
+/// A node and everything inside it, in order.
+fn descendants(node: &SyntaxNode) -> Vec<&SyntaxNode> {
+    let mut out = vec![node];
+    for child in node.children() {
+        out.extend(descendants(child));
+    }
+    out
+}
+
+/// Warns of each named field of a `#slide` that no header or footer
+/// prints (D-1638-1), a master's PowerPoint footer included, unless one
+/// calls a component's furniture function, which may read any.
+fn unread_fields(
+    db: &dyn Db,
+    build: Build<'_>,
+    slides: &[Slide],
+    elements: &HashMap<Location, &Element>,
+    sheet: &SlideSheet,
+) {
+    let cascade = crate::style::cascade(db, build);
+    let Some(mut read) = crate::style::slide_fields_read(cascade) else {
+        return;
+    };
+    // And what the masters' footers print in PowerPoint (`field(slide.x)`).
+    for master in &sheet.masters {
+        if let Some(footer) = master.placeholder("footer") {
+            for node in descendants(&footer.rule) {
+                if let Some(access) = node.cast::<folio_syntax::ast::FieldAccess<'_>>()
+                    && let folio_syntax::ast::Expr::Ident(of) = access.target()
+                    && of.get() == "slide"
+                {
+                    read.insert(access.field().get().clone());
+                }
+            }
+        }
+    }
+    let project = build.project(db);
+    for slide in slides {
+        let Some(element) = elements.get(&slide.start) else {
+            continue;
+        };
+        if element.name.namespace.is_some() || element.name.name.as_str() != "slide" {
+            continue;
+        }
+        let schema = crate::model::schema(db, project, &element.name);
+        for (name, _) in element.fields.iter() {
+            if !is_own_field(schema, name) || read.contains(name.as_str()) {
+                continue;
+            }
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    slide.span,
+                    eco_format!("the slide's field `{name}` is not printed"),
+                )
+                .with_hint(eco_format!(
+                    "a header or footer prints it with `field(slide.{name})` in its `content`"
+                )),
+            );
+        }
+    }
+}
+
+/// The indices in `sections` of the deck's outermost sections: those of
+/// its highest level (D-1638-2).
+pub(crate) fn outer_sections(sections: &[DeckSection]) -> Vec<usize> {
+    let top = sections.iter().map(|s| s.level).min();
+    (0..sections.len())
+        .filter(|&i| Some(sections[i].level) == top)
+        .collect()
+}
+
+/// The number, from 1, of the outermost section ([`outer_sections`]) that
+/// `slide`, the `index`th of the deck, is in; `None` for a slide before
+/// the first section.
+pub(crate) fn outer_section(
+    sections: &[DeckSection],
+    outer: &[usize],
+    index: usize,
+    slide: &Slide,
+) -> Option<usize> {
+    slide.section?;
+    outer
+        .iter()
+        .rposition(|&i| sections[i].first <= index)
+        .map(|n| n + 1)
 }
 
 /// The name of the page master of [`master_name`] whose pages are filled
@@ -614,6 +726,7 @@ pub(crate) fn split(
         slide.steps = counter.highest;
     }
     let mut slides = plan.slides;
+    unread_fields(db, build, &slides, &elements, sheet);
     let slide_of = plan.slide_of;
     let shown = plan.shown;
     let asks = plan.asks;
@@ -688,6 +801,38 @@ pub(crate) fn split(
     // masters it fills: their names, and those they are made from.
     let mut backgrounds: Vec<folio_component::Color> = Vec::new();
     let mut filled: Vec<(EcoString, EcoString, folio_component::Color)> = Vec::new();
+    // The token scopes of the slides that set tokens, each with the page
+    // masters styled in it: their names, those they are made from, and
+    // the scope.
+    let mut scopes: Vec<Arc<crate::style::TokenScope>> = Vec::new();
+    let mut scoped: Vec<ScopedName> = Vec::new();
+    // Where the slides' masters draw backdrops and the deck has sections,
+    // each slide's backdrop is told its outermost section (D-1638-2).
+    let backdrop = crate::style::builtin_id_of("backdrop");
+    let on_page = !plan.sections.is_empty()
+        && slide_masters(db, build).iter().any(|m| {
+            matches!(
+                m.page.get(&styled.properties, backdrop),
+                crate::style::Computed::Template(_)
+            )
+        });
+    let outer = outer_sections(&plan.sections);
+    let section_titles: EcoVec<EcoString> = if on_page {
+        outer
+            .iter()
+            .map(|&i| {
+                let heading = elements.get(&plan.sections[i].heading);
+                let text = match heading.and_then(|h| h.field("body")) {
+                    Some(crate::eval::Value::Content(body)) => body.plain_text(),
+                    _ => EcoString::new(),
+                };
+                let words: Vec<&str> = text.split_whitespace().collect();
+                EcoString::from(words.join(" "))
+            })
+            .collect()
+    } else {
+        EcoVec::new()
+    };
     let mut odd = false;
     for (i, slide) in slides.iter_mut().enumerate() {
         let layout = match &slide.layout {
@@ -747,13 +892,52 @@ pub(crate) fn split(
             }
             None => masters.push(name),
         }
+        // A slide that sets tokens has its furniture styled in them
+        // (D-1638-1), and a slide in a deck section its backdrop told the
+        // section (D-1638-2): masters of their own, by the tokens and the
+        // section.
+        let section = if on_page {
+            outer_section(&plan.sections, &outer, i, slide)
+        } else {
+            None
+        };
+        if slide.scope.is_some() || on_page {
+            let base = masters.pop().expect("the slide's master");
+            let mut scoped_name = base.clone();
+            if let Some(scope) = &slide.scope {
+                let index = scopes.iter().position(|s| s == scope).unwrap_or_else(|| {
+                    scopes.push(scope.clone());
+                    scopes.len() - 1
+                });
+                scoped_name.push_str(&eco_format!("-t{index}"));
+            }
+            if on_page {
+                scoped_name.push_str(&eco_format!("-s{}", section.unwrap_or(0)));
+            }
+            if !scoped.iter().any(|(n, ..)| *n == scoped_name) {
+                scoped.push((scoped_name.clone(), base, slide.scope.clone(), section));
+            }
+            masters.push(scoped_name);
+        }
         if shown[i] {
             odd = !odd;
+        }
+    }
+    // A slide that shows nothing shares the page of the next that does, so
+    // it takes that slide's master, whatever tokens, section or background
+    // either has.
+    let mut next: Option<EcoString> = None;
+    for i in (0..masters.len()).rev() {
+        if shown[i] {
+            next = Some(masters[i].clone());
+        } else if let Some(next) = &next {
+            masters[i] = next.clone();
         }
     }
 
     let mut restyler = Restyler::new(db, styled);
     let floats = find.floats;
+    let starts: HashSet<Location> = slides.iter().map(|s| s.start).collect();
     let aligned: HashMap<Location, AlignContent> = slides
         .iter()
         .map(|slide| {
@@ -779,6 +963,7 @@ pub(crate) fn split(
         masters: &masters,
         floats: &floats,
         aligned: &aligned,
+        starts: &starts,
     };
     let root = rewrite(&styled.root, &on, &mut restyler);
     restyler.finish();
@@ -796,6 +981,23 @@ pub(crate) fn split(
             });
         }
     }
+    let requests: Vec<crate::style::ScopedMaster<'_>> = scoped
+        .iter()
+        .flat_map(|(name, base, scope, section)| {
+            let section_titles = &section_titles;
+            all.iter()
+                .filter(move |m| m.name.as_ref() == Some(base))
+                .map(move |master| crate::style::ScopedMaster {
+                    name: name.clone(),
+                    master,
+                    scope: scope.clone(),
+                    section: *section,
+                    sections: section_titles.clone(),
+                })
+        })
+        .collect();
+    let made_scoped = crate::style::scoped_masters(db, build, styled, &requests);
+    all.extend(made_scoped);
     // The page the paragraph builder breaks lines for first: that of the
     // first slide's master, which the slides of its layout share.
     let page = all
@@ -1071,6 +1273,13 @@ fn slide_master(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
         Some(folio_component::Value::Str(name)) => Some(name.clone()),
         _ => None,
     }
+}
+
+/// The tokens a slide's node sets for its subtree, where they are not the
+/// document's (D-1638-1).
+fn slide_scope(styled: &Styled, node: &StyledNode) -> Option<Arc<crate::style::TokenScope>> {
+    let scope = node.style.tokens()?;
+    (styled.root.style.tokens() != Some(scope)).then(|| scope.clone())
 }
 
 /// A slide's own background: its node's computed `slide-background`
@@ -1449,8 +1658,11 @@ impl Find<'_> {
                     }
                     inside = true;
                 }
-                // Inline content, floats and notes hold no slide.
-                let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide));
+                // Inline content, floats and notes hold no slide. Content
+                // for some variants holds blocks where it stands as a
+                // block (SPEC §6.2), and the slides among them (#1687).
+                let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide))
+                    || element.kind == ElementKind::Block;
                 if !above.is_empty() && !block {
                     return;
                 }
@@ -1567,6 +1779,7 @@ impl Plan<'_> {
                 transition: None,
                 master: slide_master(self.styled, node),
                 background: slide_background(self.styled, node),
+                scope: slide_scope(self.styled, node),
                 align_content: AlignContent::of(&node.style, &self.styled.properties)
                     .or_else(|| AlignContent::of(&self.styled.root.style, &self.styled.properties))
                     .unwrap_or_default(),
@@ -1648,6 +1861,7 @@ impl Plan<'_> {
                     // `#slide` element gives.
                     master: slide_master(self.styled, node),
                     background: slide_background(self.styled, node),
+                    scope: slide_scope(self.styled, node),
                     align_content: AlignContent::Start,
                     areas: None,
                 });
@@ -1988,6 +2202,8 @@ struct Rewriting<'a> {
     floats: &'a HashSet<Location>,
     /// Where the content of each slide stands ([`Slide::align_content`]).
     aligned: &'a HashMap<Location, AlignContent>,
+    /// The first node of each slide, which marks its pages (D-1638-1).
+    starts: &'a HashSet<Location>,
 }
 
 /// `node` with each slide, and each node that holds one, on the master of
@@ -2015,6 +2231,11 @@ fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -
         && placed.unwrap_or_else(|| on.floats.contains(&node.location))
     {
         style = restyler.here(&style);
+    }
+    // Each slide marks its pages, so that they know it (D-1638-1): a
+    // section-header slide's heading and a slide a component declares too.
+    if matches!(node.name, NodeName::Element(_)) && on.starts.contains(&node.location) {
+        style = restyler.marked(&style);
     }
     // A slide's `align-content: auto` is what `doc` says, resolved here.
     if matches!(node.name, NodeName::Element(_))

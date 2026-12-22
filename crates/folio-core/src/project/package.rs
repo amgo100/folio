@@ -44,8 +44,15 @@
 //! type = "int"
 //! function = "count-words"
 //!
+//! [backdrops.margin-marks]          # see `package_backdrops`
+//! function = "margin-marks"
+//!
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
+//!
+//! [outputs.marking]            # see `package_outputs`
+//! function = "marking-file"
+//! extension = "marking.json"
 //!
 //! [mappings.callout]           # see `package_mappings`
 //! targets = ["pptx"]
@@ -127,9 +134,15 @@ pub struct PackageManifest {
     /// `[computed.<element>.<field>]`: the fields it computes for its
     /// elements' instances (SPEC §3.2, #1562).
     pub computed: Vec<super::PackageComputed>,
+    /// `[backdrops.<name>]`: the functions page masters call in `backdrop`
+    /// (D-1637-3).
+    pub backdrops: Vec<super::PackageBackdrop>,
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
+    /// `[outputs.<name>]`: the files it writes beside a build's PDF where
+    /// a variant asks for them (D-1645-1).
+    pub outputs: Vec<super::PackageOutput>,
     /// `[mappings.<element>]`: the Office targets it maps its elements to
     /// itself and what they fall back to elsewhere.
     pub mappings: Vec<super::PackageMapping>,
@@ -215,8 +228,10 @@ impl PackageManifest {
                 "insert",
                 "templates",
                 "computed",
+                "backdrops",
                 "furniture",
                 "mappings",
+                "outputs",
                 "studio",
             ],
         );
@@ -284,6 +299,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
             .map(|table| super::package_computed::read_computed(&mut cx, &table))
             .unwrap_or_default();
+        let backdrops = root
+            .get("backdrops")
+            .and_then(|v| v.table(&mut cx, "`[backdrops]`".into()))
+            .map(|table| super::package_backdrops::read_backdrops(&mut cx, &table))
+            .unwrap_or_default();
         let furniture = root
             .get("furniture")
             .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
@@ -293,6 +313,11 @@ impl PackageManifest {
             .get("mappings")
             .and_then(|v| v.table(&mut cx, "`[mappings]`".into()))
             .map(|table| super::package_mappings::read_mappings(&mut cx, &table))
+            .unwrap_or_default();
+        let outputs = root
+            .get("outputs")
+            .and_then(|v| v.table(&mut cx, "`[outputs]`".into()))
+            .map(|table| super::package_outputs::read_outputs(&mut cx, &table))
             .unwrap_or_default();
         let studio = root
             .get("studio")
@@ -311,8 +336,10 @@ impl PackageManifest {
             manifest.insert = insert;
             manifest.templates = templates;
             manifest.computed = computed;
+            manifest.backdrops = backdrops;
             manifest.furniture = furniture;
             manifest.mappings = mappings;
+            manifest.outputs = outputs;
             manifest.studio = studio;
             manifest
         });
@@ -396,8 +423,10 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         insert: Vec::new(),
         templates: Vec::new(),
         computed: Vec::new(),
+        backdrops: Vec::new(),
         furniture: Vec::new(),
         mappings: Vec::new(),
+        outputs: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })
 }

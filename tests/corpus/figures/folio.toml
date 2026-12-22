@@ -5,6 +5,6 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/figures.fsty"]
 
-# SPEC §11.2: the floats as anchored drawings in a Word document too.
+# SPEC §11.2: the figures in a Word document too.
 [variants.figures]
 targets = ["pdf", "docx"]

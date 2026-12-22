@@ -138,6 +138,10 @@ impl<'a> Cx<'a> {
         }
         // An edit stops the writer between blocks (SPEC §2.3).
         self.db.unwind_if_revision_cancelled();
+        let ends = super::notes::ends_parent(self, block);
+        if super::notes::beside(self, block, ends) {
+            return;
+        }
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         // One aligned in the body's box leaves the indents of the lists
@@ -1127,7 +1131,9 @@ impl<'a> Cx<'a> {
     /// The blocks around what is written now, of which the one at
     /// `source` in [`Cx::enclosing`] gives its style.
     fn flow(&self, source: Option<usize>) -> styles::Flow {
-        styles::flow(self.props, &self.enclosing, source, self.cell)
+        let mut flow = styles::flow(self.props, &self.enclosing, source, self.cell);
+        flow.boxed = self.notes.boxing();
+        flow
     }
 
     /// The blocks around what is written now in the body, or none in a
@@ -2951,8 +2957,9 @@ pub(super) fn finish(
             carried |= made.starts_page(&draft_style);
         } else if mark.is_none() {
             // The page break carried to it; a split space's on its first
-            // piece, with the space before its draft says.
-            let carried = std::mem::take(&mut carried);
+            // piece, with the space before its draft says. A note's text
+            // starts no page, so the paragraph after it does.
+            let carried = !cx.notes.holds(index) && std::mem::take(&mut carried);
             let mut first = paragraph.clone();
             if let Some((before, page)) = split {
                 first.format.space_before = before;

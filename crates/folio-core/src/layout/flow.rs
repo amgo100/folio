@@ -1997,6 +1997,11 @@ fn mark_text(text: &str) -> EcoString {
     out
 }
 
+/// Whether `block` is the block of a `#slide`.
+fn is_slide(block: &TextBlock) -> bool {
+    block.element.namespace.is_none() && block.element.name.as_str() == "slide"
+}
+
 /// The first paragraph of `block`, in document order, as an index into the
 /// build's text.
 pub(super) fn first_paragraph(block: &TextBlock) -> Option<usize> {
@@ -3407,7 +3412,9 @@ impl Builder<'_> {
             .style
             .value(self.props, super::builtin(self.props, "running-mark"))
         {
-            Some(Value::Bool(sets)) => *sets,
+            // A slide always marks its pages, so that they know it
+            // (D-1638-1).
+            Some(Value::Bool(sets)) => *sets || is_slide(block),
             _ => {
                 block.element.namespace.is_none()
                     && match block.element.name.as_str() {
@@ -3415,6 +3422,9 @@ impl Builder<'_> {
                         // A section whose first block is its heading; a
                         // written one without a heading sets none (§4.2).
                         "section" => crate::model::section_sets_mark(block),
+                        // A slide, so that its pages know it and the deck
+                        // section it is in (#1638).
+                        "slide" => true,
                         _ => false,
                     }
             }
@@ -3422,9 +3432,15 @@ impl Builder<'_> {
         if !sets {
             return None;
         }
-        let (paragraph, range) = first_text(block)?;
-        let paragraph = self.text.paragraphs.get(paragraph)?;
-        let text = mark_text(&with_formulas(paragraph, range, &self.text.maths));
+        let text = match first_text(block) {
+            Some((paragraph, range)) => {
+                let paragraph = self.text.paragraphs.get(paragraph)?;
+                mark_text(&with_formulas(paragraph, range, &self.text.maths))
+            }
+            // A slide without text still marks its pages.
+            None if is_slide(block) => EcoString::new(),
+            None => return None,
+        };
         Some(
             Mark::new(block.element.clone(), text, block.location, true)
                 .with_number(block.number.clone()),

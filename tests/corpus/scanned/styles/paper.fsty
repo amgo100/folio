@@ -1,0 +1,23 @@
+// A scanned page: the backdrop comes from the package, its look from here.
+doc { presentation: handout; }
+slide { display: none; }
+page { page-size: A4; margin-top: 25mm; margin-bottom: 30mm; margin-inner: 25mm; margin-outer: 25mm; }
+page { backdrop: scan-paper.margin-marks(); }
+page footer { content: page-number(); font-size: 9pt; }
+
+page backdrop { font: "Source Sans 3"; font-size: 7pt; color: #7a7a7a; }
+page backdrop shape.scan { stroke: 0.5pt solid #7a7a7a; fill: none; }
+page backdrop shape.plate { stroke: none; fill: #ffffff; }
+page backdrop shape.code { stroke: 0.4pt dashed #a0a0a0; }
+page backdrop path.bracket { stroke: 1.6pt solid #000000; line-join: miter; }
+page backdrop label.edge { background: #ffffff; padding: 0.4mm 2mm; }
+
+// The cover is not scanned: a line across its foot, over the body's width.
+page.cover { backdrop:
+  path((0%, 0mm), (100%, 0mm), of: body, class: "rule")
+  label((50%, 12mm), "Do not open this paper until you are told to"); }
+page.cover backdrop path.rule { stroke: 1pt solid $copper; }
+page.cover backdrop label { font-size: 9pt; color: $copper; }
+page.cover footer { content: none; }
+.cover { break-before: page(cover); }
+.questions { break-before: page; }

@@ -28,7 +28,7 @@
 //! revision shares them.
 
 use crate::style::builtin_id;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -887,6 +887,117 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
             }
         }
     }
+}
+
+/// Checks the fonts a label of a page's backdrop is set in (SPEC §7.1), which
+/// is no text of the document that [`check_fonts`] reads: the diagnostics
+/// are those of text, at `span`, the label.
+pub(crate) fn check_label(
+    db: &dyn Db,
+    build: Build<'_>,
+    props: &Properties,
+    text: &crate::text::Text,
+    span: Span,
+) {
+    let project = build.project(db);
+    let fonts = fonts(db, project);
+    let strict = project.manifest(db).formatting.mode.v == FormattingMode::Strict;
+    let mode = *project.mode(db);
+    let pdf = build.target(db) == Target::Pdf;
+    let mut checked: HashSet<Request> = HashSet::new();
+    let mut used: HashSet<usize> = HashSet::new();
+    for paragraph in &text.paragraphs {
+        let written = &paragraph.shaped.paragraph;
+        let mut missing: Vec<char> = Vec::new();
+        let mut tried: EcoVec<usize> = EcoVec::new();
+        for (segment, info) in written.segments.iter().zip(&paragraph.segments) {
+            if !matches!(segment.kind, SegmentKind::Text { .. }) {
+                continue;
+            }
+            let request = Request::of(&info.style, props);
+            let chain: EcoVec<usize> = request
+                .families
+                .iter()
+                .filter_map(|family| fonts.select(family, request.variant))
+                .collect();
+            if checked.insert(request.clone()) {
+                for family in &request.families {
+                    if fonts.select(family, request.variant).is_none() {
+                        report_unknown(db, build, fonts, family, span, Location::DETACHED);
+                    }
+                }
+                if chain.is_empty() {
+                    report_no_chain(db, &request, span);
+                }
+            }
+            match info.face {
+                Some(face) if used.insert(face) => {
+                    check_face(db, &fonts.faces[face], span, mode, strict, pdf);
+                }
+                None if !chain.is_empty() => {
+                    for c in written.text[segment.range.clone()].chars() {
+                        if !ignorable(c) && !missing.contains(&c) {
+                            missing.push(c);
+                        }
+                    }
+                    tried = chain;
+                }
+                _ => {}
+            }
+        }
+        // Letters set in another case than written, as in `check_fonts`.
+        for (segment, info) in written.segments.iter().zip(&paragraph.segments) {
+            let (SegmentKind::Text { case, .. }, Some(face)) = (&segment.kind, info.face) else {
+                continue;
+            };
+            let Some(font) = fonts.faces[face].font() else {
+                continue;
+            };
+            if *case == folio_text::Case::AsWritten {
+                continue;
+            }
+            folio_text::case::map_range(
+                &written.text,
+                segment.range.clone(),
+                *case,
+                segment.lang.as_ref(),
+                |c, _| {
+                    if !ignorable(c) && !font.has_char(c) && !missing.contains(&c) {
+                        missing.push(c);
+                        tried = EcoVec::from([face]);
+                    }
+                },
+            );
+        }
+        if !missing.is_empty() {
+            report_missing(db, fonts, &tried, &missing, span);
+        }
+    }
+}
+
+/// The faces, as indices into [`Fonts::faces`], that the labels of the
+/// backdrops of a build's page masters are set in (SPEC §7.1), those of the
+/// slides a handout shows among them: no text of the document holds them.
+pub fn page_backdrop_faces(db: &dyn Db, build: Build<'_>) -> BTreeSet<usize> {
+    let mut out = BTreeSet::new();
+    for build in [build, build.deck_of_handout(db)] {
+        let Some(styled) = step_styled(db, build) else {
+            continue;
+        };
+        let backdrops = styled.masters.iter().filter_map(|m| m.backdrop.clone());
+        for backdrop in backdrops.collect::<HashSet<_>>() {
+            let key = crate::text::PageBackdropKey::new(db, build, backdrop);
+            let Some(backdrop) = crate::text::text_page_backdrop(db, key) else {
+                continue;
+            };
+            let sets = backdrop.items.iter().filter_map(|item| item.label.as_ref());
+            for set in sets.filter_map(|label| label.set.as_ref()) {
+                let segments = set.paragraphs.iter().flat_map(|p| &p.segments);
+                out.extend(segments.filter_map(|s| s.face));
+            }
+        }
+    }
+    out
 }
 
 /// The source whose text a byte of a paragraph's text is, if any. The

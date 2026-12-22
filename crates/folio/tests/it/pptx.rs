@@ -293,6 +293,37 @@ fn a_document_without_slides_is_one_slide() {
 }
 
 #[test]
+fn a_titled_document_without_slides_is_one_slide_of_its_content_once() {
+    // The title is a part of the document, which shares its location: it
+    // names no block of its own (#1687).
+    let world = world("", "#doc(title: [Momentum])\n\n= Notes\n\nA paragraph.\n");
+    let (parts, _) = compile(&world);
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("A paragraph.").count(), 1, "{slide}");
+}
+
+#[test]
+fn a_slide_inside_content_for_a_variant_is_a_slide() {
+    // `#in-variant` that stands as a block holds the slides in it, and the
+    // document's title is on none of them (D-1014-3, #1687).
+    let world = world(
+        "",
+        "#doc(title: [Momentum])\n\n#in-variant(\"slides\")[\n#slide[\n== Impulse\n\nA paragraph.\n]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("has no `#slide`")),
+        "{messages:?}"
+    );
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("A paragraph.").count(), 1, "{slide}");
+    assert_eq!(slide.matches("Impulse").count(), 1, "{slide}");
+    assert!(!slide.contains("Momentum"), "{slide}");
+}
+
+#[test]
 fn tables_and_formulas() {
     let world = world(
         MASTER,
@@ -3092,4 +3123,70 @@ fn a_hung_trailer_stays_on_its_slide() {
             if property == "trailer-position")
     });
     assert_eq!(left_out.count(), 1);
+}
+
+/// A slide's page furniture is a text box of the slide's own, named after
+/// its part, with the slide's fields as Folio sets them, and a footer that
+/// shows the slide's number alone is PowerPoint's field (#1638).
+#[test]
+fn a_slide_s_furniture_is_its_own_text_boxes() {
+    let (parts, messages) = compile(&world(
+        "page header { content: field(slide.eyebrow) \" \" piece(field(slide.mode), class: \"chip\"); }\n\
+         page footer { content: page-number(); }\n",
+        "#slide(eyebrow: [Worked example], mode: \"solo\")[Alpha.]\n\n\
+         #slide(eyebrow: [Practice])[Beta.]\n",
+    ));
+    let unexpected: Vec<&String> = messages
+        .iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(unexpected.is_empty(), "{unexpected:?}");
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(first.contains("name=\"Folio: header\""), "{first}");
+    assert!(first.contains(">Worked example <"), "{first}");
+    assert!(first.contains(">solo<"), "{first}");
+    assert!(
+        second.contains(">Practice<") && !second.contains("solo"),
+        "{second}"
+    );
+    // The footer is the slide's number, kept up to date.
+    assert!(first.contains("name=\"Folio: footer\""), "{first}");
+    let footer = &first[first.find("Folio: footer").unwrap()..];
+    assert!(footer.contains("type=\"slidenum\""), "{footer}");
+    assert!(
+        second[second.find("Folio: footer").unwrap()..].contains(">2<"),
+        "{second}"
+    );
+    // Never animated: no timing names them.
+    assert!(
+        !first.contains("<p:timing>") || !first.contains("spTgt"),
+        "{first}"
+    );
+}
+
+/// The master's footer may read its slide (#1638): a slide's field and
+/// its deck section's number are each slide's own footer text.
+#[test]
+fn the_master_s_footer_reads_its_slide() {
+    let world = world(
+        &MASTER.replace(
+            "body  { font-size: 20pt; }",
+            "body  { font-size: 20pt; }\n  footer { content: field(slide.eyebrow) \" \" section-number() \"/\" section-count(); }",
+        ),
+        "= Forces\n\n#slide(eyebrow: [Worked])[Alpha.]\n\n= Energy\n\n#slide(eyebrow: [Practice])[Beta.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    let unexpected: Vec<&String> = messages
+        .iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(unexpected.is_empty(), "{unexpected:?}");
+    let slides: Vec<&(String, String)> = parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+        .collect();
+    let all: String = slides.iter().map(|(_, x)| x.as_str()).collect();
+    assert!(all.contains("Worked 1/2"), "{all}");
+    assert!(all.contains("Practice 2/2"), "{all}");
 }

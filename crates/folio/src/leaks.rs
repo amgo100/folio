@@ -150,6 +150,45 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
     Some(found.diagnostics)
 }
 
+/// The leak check of a package's output file of a PDF build (SPEC §6.4,
+/// D-1645-1): its text, `text`, searched for the text the variant does not
+/// show, as the PDF's text is. What the PDF's pages show counts as shown,
+/// so the file leaks only what the PDF does not, and the PDF's own leaks
+/// are its check's to report.
+pub(crate) fn output_leaks(db: &dyn Db, build: Build<'_>, text: &str) -> EcoVec<Diagnostic> {
+    let Some(hidden) = Hidden::of(db, build) else {
+        return EcoVec::new();
+    };
+    if hidden.is_empty() {
+        return EcoVec::new();
+    }
+    let variant = build.variant(db).clone();
+    let mut found = Found::of(
+        variant.as_ref().map(|v| v.as_str()),
+        "package's output file",
+    );
+    if let Some(extracted) = emit(db, build)
+        .as_ref()
+        .and_then(|bytes| folio_pdf::extract_text(bytes))
+    {
+        for page in &extracted.pages {
+            found.drawn.push_str(page);
+            found.drawn.push(GAP);
+        }
+    }
+    let allow: Vec<String> = build
+        .project(db)
+        .manifest(db)
+        .leaks
+        .allow
+        .iter()
+        .map(|phrase| normalise(&phrase.v))
+        .collect();
+    found.files = Some((db, build.project(db)));
+    search_in(&hidden, &[], &[text.to_owned()], &allow, &mut found);
+    found.diagnostics
+}
+
 /// The leak check of a PPTX build (#102): the provenance of every run,
 /// picture and shape of its deck and of the boxes it draws as pictures,
 /// and the text of the written file, read from the OOXML text model with
@@ -302,6 +341,16 @@ fn check_deck(
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
         bodies.extend(slide.areas.iter().map(|a| (&a.body, false)));
+        // Its own footer's words, which the stylesheet gives (#1638): not
+        // the fields it reads, as a Word header's fields are not counted.
+        // The slide's furniture boxes, whose runs hold the stylesheet's
+        // words and fields' results alike, are not counted either.
+        for piece in slide.footer.iter().flatten() {
+            if let folio_ooxml::deck::FooterPiece::Text(text) = piece {
+                found.drawn.push_str(text);
+                found.drawn.push(GAP);
+            }
+        }
         for (body, runs) in bodies {
             for paragraph in &body.paragraphs {
                 // The placeholders' and panels' runs are pieces already.
@@ -322,6 +371,35 @@ fn check_deck(
                 }
             }
         }
+    }
+    // What the slide masters' backdrops say (SPEC §7.1), which the
+    // stylesheets give, as they give a page's headers.
+    let unhidden = |id: folio_ooxml::provenance::ProvenanceId| {
+        made.provenance
+            .get(id.0 as usize)
+            .is_some_and(|(at, location)| {
+                instance(*location).is_none()
+                    && node(source_ref(*at)).is_none()
+                    && !hidden.common.contains(&source_ref(*at))
+            })
+    };
+    for backdrops in &made.deck.backdrops {
+        for shape in backdrops
+            .master
+            .iter()
+            .chain(backdrops.layouts.iter().flatten())
+        {
+            shown_drawing(&shape.drawing, &unhidden, false, found);
+        }
+    }
+    // And the backdrops of slides that draw their own (#1638).
+    for shape in made
+        .deck
+        .slides
+        .iter()
+        .flat_map(|s| s.backdrop.iter().flatten())
+    {
+        shown_drawing(&shape.drawing, &unhidden, false, found);
     }
     // The boxes drawn as pictures, as a PDF's pages are checked.
     exported_boxes(hidden, &made.exported, &instance, &node, found);
