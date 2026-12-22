@@ -450,6 +450,24 @@ fn a_step_rule_counts_the_siblings_the_cascade_counts() {
     );
 }
 
+/// A `:step` rule sees the previous sibling that `+` reaches as the cascade
+/// does: with its position, its column and what it holds.
+#[test]
+fn a_step_rule_sees_what_the_previous_sibling_is() {
+    let text = "#slide[\nPlain.\n\nWith _set_ text. #pause\n\nAfter it.\n\nLast.\n]\n";
+    for selector in [
+        "paragraph:has(emph) + paragraph",
+        "paragraph:first + paragraph",
+        "paragraph:nth(2) + paragraph",
+    ] {
+        same_selection(selector, text);
+    }
+    same_selection(
+        "cell:nth-col(1) + cell",
+        "#slide[\nA table. #pause\n\n#grid[\n| a | b |\n| c | d |\n]\n]\n",
+    );
+}
+
 /// A step control's steps given by name, its body a content block after
 /// them (`#uncover(on: "2-")[..]`, as SPEC §10.1 writes it and the insert
 /// menu inserts it), are the same controls as given by position.

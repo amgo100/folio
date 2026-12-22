@@ -320,9 +320,10 @@ impl Dynamics {
     }
 
     /// The page of a step of a slide painted for the views of the elements
-    /// on it that the step shows (SPEC §10.5): each one's states by the
-    /// stylesheet's state rules, and its text at its published values in
-    /// its reserved box ([`folio_core::runtime::paint`]). `view` gives an
+    /// on it that the step shows (SPEC §10.5): what the stylesheet's state
+    /// rules make of their states, on the elements themselves and on any
+    /// other, and each one's text at its published values in its reserved
+    /// box ([`folio_core::runtime::paint`]). `view` gives an
     /// element's view; an element without one, or whose view publishes its
     /// defaults in no state, is drawn as laid out. `None` where nothing on
     /// the page changes. Fails when an edit to the world cancels it, or a
@@ -347,15 +348,8 @@ impl Dynamics {
             let db = world.db();
             let build =
                 folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
-            let mut fragment: Option<folio_component::Fragment> = None;
-            for (dynamic, view) in &views {
-                let base = fragment.as_ref().unwrap_or(&page.fragment);
-                if let Some(painted) =
-                    folio_core::runtime::paint(db, build, step, base, &dynamic.site, view)
-                {
-                    fragment = Some(painted);
-                }
-            }
+            let views: Vec<_> = views.iter().map(|(d, view)| (&d.site, view)).collect();
+            let fragment = folio_core::runtime::paint(db, build, slide, step, page, &views);
             fragment.map(|fragment| Page {
                 fragment,
                 ..page.clone()

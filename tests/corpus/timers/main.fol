@@ -26,3 +26,13 @@
 
   #stopwatch()
 ]
+
+#slide[
+  = Bonus point
+
+  #score([Team C], target: 1)
+
+  #hint[*Well done!* Team C chooses the next topic.]
+
+  Next: energy.
+]

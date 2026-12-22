@@ -142,6 +142,8 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             node,
             build.sample(db).unwrap_or(0),
             handout,
+            // A state may show what a live build hides (D-1712-1).
+            build.target(db) == folio_component::Target::Live,
             elsewhere.as_ref(),
             entries,
         )

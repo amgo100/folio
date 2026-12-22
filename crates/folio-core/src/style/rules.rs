@@ -17,7 +17,8 @@ use super::props::{
     not_implemented,
 };
 use super::selector::{
-    AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity, Subject,
+    Asked, AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity,
+    Subject,
 };
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
@@ -123,18 +124,30 @@ pub struct StepRule {
 /// range is open.
 pub type Steps = EcoVec<(Option<u64>, Option<u64>)>;
 
-/// A rule on component states (SPEC §3.2, §3.5): a rule whose subject
-/// names states its element declares (`countdown:warning`), collected by
-/// the style stage and applied to an element only while it is in all of
-/// them ([`super::state_styles`]). It sets paint properties and
+/// The states that a compound names, by the compound they stand on: its own
+/// under `None`, those of the child of a `:has(..)` under the index of that
+/// pseudo-class.
+type NamedStates = Vec<(Option<usize>, EcoVec<Name>)>;
+
+/// The compounds of a selector that name states, from the left, each with
+/// those its element must be in.
+pub type AskedStates = EcoVec<(Asked, EcoVec<Name>)>;
+
+/// A rule on component states (SPEC §3.2, §3.5, D-1712-1): a rule whose
+/// selector names states that an element's component declares, on its
+/// subject (`countdown:warning`), on an earlier compound (`score:won +
+/// paragraph`) or in a `:has(..)`. The style stage collects it, and it
+/// applies to an element only while the elements it names are in all their
+/// states ([`super::state_styles`]). It sets paint properties and
 /// `state-effect` only, so a change of state repaints without layout.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct StateRule {
     /// The rule, with the state pseudo-classes removed from its selector
     /// and counted in its specificity.
     pub rule: Rule,
-    /// The states its element must be in, each once, as written.
-    pub states: EcoVec<Name>,
+    /// The compounds that name states, from the left, each with those its
+    /// element must be in, each once, as written. Never empty.
+    pub states: AskedStates,
 }
 
 /// The rules of a build, in cascade order.
@@ -1698,17 +1711,34 @@ impl<'a> Compiler<'a> {
                     );
                     continue;
                 }
+                let subject = rule.selector.steps.last();
+                if let Some(NodeName::Part(part)) = subject.and_then(|(_, c)| c.name.as_ref())
+                    && self.is_part(part)
+                {
+                    self.report(
+                        Diagnostic::error(
+                            selector_span,
+                            eco_format!(
+                                "a state rule restyles elements, and `{part}` is a part of one"
+                            ),
+                        )
+                        .with_hint("restyle the element that holds it, or an element inside it"),
+                    );
+                    continue;
+                }
                 out.states.push(self.state_rule(rule, states));
                 continue;
             }
             match steps {
                 Some(steps) => {
                     // Steps are numbered before they are styled, so a step
-                    // rule cannot reveal or give a step (SPEC §10.1).
+                    // rule cannot reveal or give a step (SPEC §10.1); nor
+                    // can it hide or show, which steps do themselves.
                     let mut rule = rule;
                     let numbering = [
                         ("reveal", super::builtin_id!("reveal")),
                         ("step", super::builtin_id!("step")),
+                        ("visibility", super::builtin_id!("visibility")),
                     ];
                     let numbers = |prop| numbering.iter().find(|(_, id)| *id == prop);
                     if rule.declarations.iter().any(|d| numbers(d.prop).is_some()) {
@@ -1721,10 +1751,19 @@ impl<'a> Compiler<'a> {
                                     decl.span,
                                     eco_format!("`{name}` cannot be set in a `:step` rule"),
                                 )
-                                .with_hint(eco_format!(
-                                    "steps are numbered before `:step` rules apply; set \
-                                     `{name}` in a rule without `:step`"
-                                )),
+                                .with_hint(match *name {
+                                    // Office files and PDF leave out what
+                                    // is hidden before their steps are
+                                    // styled.
+                                    "visibility" => "show and hide what a slide holds step by \
+                                                     step with `#only`, `#uncover` or the \
+                                                     `steps:` field"
+                                        .into(),
+                                    _ => eco_format!(
+                                        "steps are numbered before `:step` rules apply; set \
+                                         `{name}` in a rule without `:step`"
+                                    ),
+                                }),
                             );
                         }
                         rule.declarations = rule
@@ -1751,10 +1790,11 @@ impl<'a> Compiler<'a> {
     /// and each property a graphic generator reads, and leaves them out,
     /// so that a change of state only repaints. Each state counts in its
     /// specificity as a pseudo-class does.
-    fn state_rule(&self, mut rule: Rule, states: EcoVec<Name>) -> StateRule {
-        let state = |states: &EcoVec<Name>| {
+    fn state_rule(&self, mut rule: Rule, states: AskedStates) -> StateRule {
+        let state = |states: &AskedStates| {
             states
                 .iter()
+                .flat_map(|(_, names)| names)
                 .map(|s| eco_format!(":{s}"))
                 .collect::<EcoString>()
         };
@@ -1804,7 +1844,8 @@ impl<'a> Compiler<'a> {
                 .collect();
         }
         self.drop_generator_reads(&mut rule, Dynamic::State);
-        let count = u16::try_from(states.len()).unwrap_or(u16::MAX);
+        let count = states.iter().map(|(_, names)| names.len()).sum::<usize>();
+        let count = u16::try_from(count).unwrap_or(u16::MAX);
         rule.priority.specificity.1 = rule.priority.specificity.1.saturating_add(count);
         StateRule { rule, states }
     }
@@ -2807,13 +2848,13 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Compiles a selector, and the steps of a `:step(..)` pseudo-class
-    /// and the component states on its subject.
+    /// Compiles a selector, and the steps of a `:step(..)` pseudo-class on
+    /// its subject and the component states on each of its compounds.
     fn selector(
         &self,
         values: &Values<'_>,
         selector: ast::Selector<'_>,
-    ) -> Option<(Selector, Option<Steps>, EcoVec<Name>)> {
+    ) -> Option<(Selector, Option<Steps>, AskedStates)> {
         let steps_ast: Vec<_> = selector.steps().collect();
         let mut steps = EcoVec::new();
         let mut step_spec = None;
@@ -2826,13 +2867,14 @@ impl<'a> Compiler<'a> {
                 .is_some_and(|ident| ident.get() == "page"),
         );
         for (i, (combinator, compound)) in steps_ast.into_iter().enumerate() {
-            let (compound, spec, named) = self.compound_in_states(values, compound, i == last)?;
+            let (compound, spec, named) = self.compound(values, compound, i == last)?;
             if spec.is_some() {
                 step_spec = spec;
             }
-            if i == last {
-                states = named;
-            }
+            states.extend(named.into_iter().map(|(has, names)| {
+                let asked = Asked { step: i, has };
+                (asked, names)
+            }));
             steps.push((combinator, compound));
         }
         // A page stands alone: no element is its parent or child, so a
@@ -2858,39 +2900,22 @@ impl<'a> Compiler<'a> {
         Some((Selector { steps }, step_spec, states))
     }
 
-    /// Compiles a compound selector that names no component state, and
-    /// the steps of its `:step(..)` pseudo-class.
+    /// Compiles a compound selector, with the steps of its `:step(..)`
+    /// pseudo-class, which only the `subject` of a selector may have, and
+    /// the states it names (SPEC §3.2): those of its element
+    /// (`countdown:warning`) under `None`, and those of the child of a
+    /// `:has(..)` under that pseudo-class's index.
     fn compound(
         &self,
         values: &Values<'_>,
         compound: ast::CompoundSelector<'_>,
         subject: bool,
-    ) -> Option<(Compound, Option<Steps>)> {
-        let (out, steps, states) = self.compound_in_states(values, compound, subject)?;
-        if !states.is_empty() {
-            self.error(
-                compound.span(),
-                "a component state belongs on the subject of a style rule",
-            );
-            return None;
-        }
-        Some((out, steps))
-    }
-
-    /// Compiles a compound selector, with the steps of its `:step(..)`
-    /// pseudo-class and the states of its element that it names
-    /// (`countdown:warning`, SPEC §3.2), which only the subject of a
-    /// selector may name.
-    fn compound_in_states(
-        &self,
-        values: &Values<'_>,
-        compound: ast::CompoundSelector<'_>,
-        subject: bool,
-    ) -> Option<(Compound, Option<Steps>, EcoVec<Name>)> {
+    ) -> Option<(Compound, Option<Steps>, NamedStates)> {
         let mut parts: Vec<SimpleSelector<'_>> = compound.parts().collect();
         let mut out = Compound::default();
         let mut steps = None;
-        let mut states: EcoVec<Name> = EcoVec::new();
+        let mut own: EcoVec<Name> = EcoVec::new();
+        let mut states = NamedStates::new();
 
         if let Some(ident) = compound.element() {
             let qualified = match parts.first() {
@@ -3024,7 +3049,7 @@ impl<'a> Compiler<'a> {
                                 );
                                 return None;
                             };
-                            let (inner, _) = self.compound(values, inner, false)?;
+                            let (inner, _, named) = self.compound(values, inner, false)?;
                             if !inner.pseudos.is_empty() {
                                 self.error(
                                     span,
@@ -3032,6 +3057,8 @@ impl<'a> Compiler<'a> {
                                 );
                                 return None;
                             }
+                            let has = Some(out.pseudos.len());
+                            states.extend(named.into_iter().map(|(_, names)| (has, names)));
                             out.pseudos.push(Pseudo::Has(Box::new(inner)));
                         }
                         "step" => {
@@ -3051,19 +3078,8 @@ impl<'a> Compiler<'a> {
                         other => {
                             let declared = self.element_states(out.name.as_ref());
                             if let Some(state) = declared.iter().find(|s| s.as_str() == other) {
-                                if !subject {
-                                    self.error(
-                                        span,
-                                        eco_format!(
-                                            "`:{other}`, a component state, belongs on the \
-                                             subject of a selector: its last compound, \
-                                             outside `:has(..)`"
-                                        ),
-                                    );
-                                    return None;
-                                }
-                                if !states.contains(state) {
-                                    states.push(state.clone());
+                                if !own.contains(state) {
+                                    own.push(state.clone());
                                 }
                                 continue;
                             }
@@ -3117,6 +3133,9 @@ impl<'a> Compiler<'a> {
                  so the rule is ignored",
             );
             return None;
+        }
+        if !own.is_empty() {
+            states.push((None, own));
         }
         Some((out, steps, states))
     }
