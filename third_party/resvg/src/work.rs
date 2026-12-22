@@ -39,10 +39,15 @@ pub(crate) const MAX_OCTAVES: u32 = 16;
 /// What a node drawn inside a filter counts for.
 const NODE: f64 = 16.0;
 
-/// The most nodes a drawing may draw, each counted as often as its masks,
-/// patterns and filters draw it, so that a drawing whose parts draw each
-/// other again and again ends the walk.
+/// The most a drawing may draw, counted as often as its masks, patterns and
+/// filters draw it: one for each shape or group and for 16 segments of a
+/// path, and [`REUSE`] for each use of a pattern or mask. So a drawing whose
+/// parts draw each other again and again ends the walk.
 const MAX_DRAWN: u32 = 1 << 25;
+
+/// What each use of a pattern or a mask counts for, as each writes a stream
+/// of its own or makes a pixmap.
+const REUSE: u32 = 32;
 
 /// The work of filters as a function of the scale they are drawn at, in
 /// pixels per user unit.
@@ -220,10 +225,11 @@ impl Walk {
     }
 
     /// Counts a node drawn, inside a filter as work too.
-    fn node(&mut self, inside: bool, more: usize) {
-        self.drawn = self.drawn.saturating_add(1);
+    fn node(&mut self, inside: bool, segments: usize) {
+        let sixteens = u32::try_from(segments / 16).unwrap_or(u32::MAX);
+        self.drawn = self.drawn.saturating_add(sixteens).saturating_add(1);
         if inside {
-            self.work.fixed += NODE + more as f64;
+            self.work.fixed += NODE + segments as f64;
         }
     }
 
@@ -344,6 +350,7 @@ impl Walk {
         ];
         for paint in paints.into_iter().flatten() {
             if let Paint::Pattern(pattern) = paint {
+                self.drawn = self.drawn.saturating_add(REUSE);
                 let (sx, sy) = ts.pre_concat(pattern.transform()).get_scale();
                 let rect = pattern.rect();
                 let tile = layer.map(|_| Layer::new(rect.width() * sx, rect.height() * sy));
@@ -367,6 +374,7 @@ impl Walk {
             if let Some(layer) = layer {
                 self.passes(layer, 3.0);
             }
+            self.drawn = self.drawn.saturating_add(REUSE);
             self.group(this.root(), ts, layer);
             mask = this.mask();
         }

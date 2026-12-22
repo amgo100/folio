@@ -1025,15 +1025,14 @@ fn layers_inside_a_filter_count() {
     }
 }
 
-/// Masks and patterns that each draw the next twice, 24 deep: millions of
-/// shapes from a few kilobytes, with a filter or without (#377). Deeper ones
-/// still take `usvg` long to read.
+/// Masks and patterns that each draw the next twice: 21 deep, millions of
+/// shapes from a few kilobytes, refused, and 18 deep, drawn (#377). Much
+/// deeper ones still take `usvg` long to read (#1814).
 #[test]
 fn masks_and_patterns_that_double() {
-    const DEPTH: usize = 24;
-    let doubled = |part: &str, by: &str| {
+    let doubled = |part: &str, by: &str, depth: usize| {
         let mut defs = String::new();
-        for i in 0..DEPTH {
+        for i in 0..depth {
             let next = format!(r##"<path d="M0 0h50v50H0z" {by}="url(#p{})"/>"##, i + 1);
             defs.push_str(&format!(r#"<{part} id="p{i}""#));
             if part == "mask" {
@@ -1044,15 +1043,26 @@ fn masks_and_patterns_that_double() {
             defs.push_str(&format!(">{next}{next}</{part}>"));
         }
         defs.push_str(&format!(
-            r#"<{part} id="p{DEPTH}" width="60" height="60"><path d="M0 0h50v50H0z"/></{part}>"#
+            r#"<{part} id="p{depth}" width="60" height="60"><path d="M0 0h50v50H0z"/></{part}>"#
         ));
         svg(
             &defs,
             &format!(r##"<path d="M0 0h50v50H0z" {by}="url(#p0)"/>"##),
         )
     };
-    overworks(doubled("mask", "mask"));
-    overworks(doubled("pattern", "fill"));
+    for (part, by) in [("mask", "mask"), ("pattern", "fill")] {
+        overworks(doubled(part, by, 21));
+        read(doubled(part, by, 18), "doubled.svg");
+    }
+    // A long path, drawn by a pattern of many shapes.
+    let long = format!(
+        r#"<pattern id="p" patternUnits="userSpaceOnUse" width="9" height="9"><path d="M0 0{}"/></pattern>"#,
+        "l1 1l1 0".repeat(50_000)
+    );
+    overworks(svg(
+        &long,
+        &r##"<path d="M0 0h9v9H0z" fill="url(#p)"/>"##.repeat(10_000),
+    ));
 }
 
 /// Reads a drawing as the core does, without writing it.
