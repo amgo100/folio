@@ -945,10 +945,23 @@ fn filters_of_much_work() {
 #[test]
 fn filters_of_much_work_on_text() {
     let blurs = r#"<feGaussianBlur stdDeviation="9"/>"#.repeat(1000);
-    overworks(svg(
+    let drawing = svg(
         &format!(r#"<filter id="f" x="-9" y="-9" width="20" height="20">{blurs}</filter>"#),
         r##"<text y="50" font-size="50" font-family="Source Sans 3" filter="url(#f)">x</text>"##,
-    ));
+    );
+    overworks(drawing.clone());
+    for target in [Target::Live, Target::Docx, Target::Pptx] {
+        let world = world(drawing.clone(), "filters.svg");
+        let checked = folio::check(&world, target, None).unwrap();
+        assert!(
+            checked
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error && d.message.contains("more work to draw")),
+            "{target:?}: {:#?}",
+            checked.diagnostics
+        );
+    }
 }
 
 /// Primitives that took long for each pixel, however few (#377): four

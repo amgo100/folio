@@ -104,6 +104,8 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
         // (SPEC §11.4), or the pages of a document without slides.
         Target::Live => {
             crate::live::check(db, build);
+            // What the text of SVG images is drawn in, or why it is not.
+            build_svg_fonts(db, build);
             false
         }
         Target::Pptx => {

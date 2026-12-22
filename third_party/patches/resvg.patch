@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 22:38:59.741955000 +0000
++++ b/Cargo.toml	2026-12-22 22:47:24.919235858 +0000
 @@ -73,6 +73,11 @@
  name = "minimal"
  path = "examples/minimal.rs"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 22:38:59.742201178 +0000
-@@ -0,0 +1,43 @@
++++ b/FOLIO.md	2026-12-22 22:47:24.919307495 +0000
+@@ -0,0 +1,45 @@
 +# resvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `resvg` 0.47.0
@@ -50,6 +50,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +- `src/filter/morphology.rs`: `feMorphology` in time that does not depend
 +  on its radius, with the same result: rows first, then columns, each with
 +  a sliding window (#377).
++- `src/filter/mod.rs`: a filter's region is cut to its layer, which was
++  cut to the canvas, so that no primitive makes a larger image (#377).
 +- `src/filter/turbulence.rs`, `src/filter/convolve_matrix.rs`,
 +  `src/filter/mod.rs`: `feTurbulence` adds up at most 16 octaves, as the
 +  rest are too weak to show, and its integers wrap at frequencies past
@@ -62,7 +64,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
 --- a/src/filter/color_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/color_matrix.rs	2026-12-22 22:38:59.745580966 +0000
++++ b/src/filter/color_matrix.rs	2026-12-22 22:47:24.920495772 +0000
 @@ -53,8 +53,9 @@
          }
          ColorMatrix::HueRotate(angle) => {
@@ -77,7 +79,7 @@ diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
                  0.715 - 0.715 * a1 - 0.715 * a2,
 diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
 --- a/src/filter/component_transfer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/component_transfer.rs	2026-12-22 22:38:59.745604222 +0000
++++ b/src/filter/component_transfer.rs	2026-12-22 22:47:24.920507061 +0000
 @@ -65,7 +65,7 @@
              amplitude,
              exponent,
@@ -89,7 +91,7 @@ diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
      (f32_bound(0.0, c, 1.0) * 255.0) as u8
 diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
 --- a/src/filter/convolve_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/convolve_matrix.rs	2026-12-22 22:38:59.745672353 +0000
++++ b/src/filter/convolve_matrix.rs	2026-12-22 22:47:24.920529480 +0000
 @@ -45,15 +45,10 @@
                          ty = bound(0, ty, height_max);
                      }
@@ -112,7 +114,7 @@ diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
  
 diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
 --- a/src/filter/iir_blur.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/iir_blur.rs	2026-12-22 22:38:59.745713177 +0000
++++ b/src/filter/iir_blur.rs	2026-12-22 22:47:24.920554524 +0000
 @@ -135,8 +135,11 @@
          (1.0, 1.0)
      };
@@ -129,7 +131,7 @@ diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
  
 diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
 --- a/src/filter/lighting.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lighting.rs	2026-12-22 22:38:59.745741439 +0000
++++ b/src/filter/lighting.rs	2026-12-22 22:47:24.920568791 +0000
 @@ -197,7 +197,7 @@
              if fe.specular_exponent().approx_eq_ulps(&1.0, 4) {
                  n_dot_h
@@ -182,7 +184,7 @@ diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
              Color::new_rgb(
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-12-22 22:38:59.745760858 +0000
++++ b/src/filter/mod.rs	2026-12-22 22:47:24.920587901 +0000
 @@ -241,15 +241,16 @@
  #[inline]
  fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
@@ -204,9 +206,32 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
      }
  }
  
+@@ -359,11 +360,21 @@
+     ts: usvg::Transform,
+     source: &mut tiny_skia::Pixmap,
+ ) -> Result<Image, Error> {
+-    let region = filter
++    let mut region = filter
+         .rect()
+         .transform(ts)
+         .map(|r| r.to_int_rect())
+         .ok_or(Error::InvalidRegion)?;
++    // Folio: a region larger than the layer, but for rounding, is one whose
++    // layer was cut to the canvas; the primitives that draw a region from
++    // nothing are cut with it (#377).
++    if region.width() > source.width().saturating_add(2)
++        || region.height() > source.height().saturating_add(2)
++    {
++        let layer = IntRect::from_xywh(0, 0, source.width(), source.height())
++            .ok_or(Error::InvalidRegion)?;
++        region = crate::geom::fit_to_rect(region, layer).ok_or(Error::InvalidRegion)?;
++    }
+ 
+     let mut results: Vec<FilterResult> = Vec::new();
+ 
 diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
 --- a/src/filter/morphology.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/morphology.rs	2026-12-22 22:38:59.745786880 +0000
++++ b/src/filter/morphology.rs	2026-12-22 22:47:24.920613363 +0000
 @@ -1,6 +1,8 @@
  // Copyright 2020 the Resvg Authors
  // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -401,7 +426,7 @@ diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
  }
 diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
 --- a/src/filter/turbulence.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/turbulence.rs	2026-12-22 22:38:59.745801218 +0000
++++ b/src/filter/turbulence.rs	2026-12-22 22:47:24.920627776 +0000
 @@ -198,7 +198,9 @@
      x *= base_freq_x;
      y *= base_freq_y;
@@ -470,7 +495,7 @@ diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
  
 diff -ruN a/src/image.rs b/src/image.rs
 --- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/image.rs	2026-12-22 22:38:59.745835584 +0000
++++ b/src/image.rs	2026-12-22 22:47:24.920654801 +0000
 @@ -59,6 +59,27 @@
      use std::io::Cursor;
      use usvg::ImageRendering;
@@ -594,7 +619,7 @@ diff -ruN a/src/image.rs b/src/image.rs
  
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 22:38:59.745852217 +0000
++++ b/src/lib.rs	2026-12-22 22:47:24.920671469 +0000
 @@ -24,6 +24,10 @@
  mod mask;
  mod path;
@@ -608,7 +633,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  ///
 diff -ruN a/src/work.rs b/src/work.rs
 --- a/src/work.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/work.rs	2026-12-22 22:38:59.746577858 +0000
++++ b/src/work.rs	2026-12-22 22:47:24.920839590 +0000
 @@ -0,0 +1,418 @@
 +// Folio: this file is Folio's own (Folio's SPEC §14.3, #377).
 +

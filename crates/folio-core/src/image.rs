@@ -401,6 +401,7 @@ fn pdf_page_fits(
     // copies take too much to draw, is reported here too.
     let tree = usvg::Tree::from_data(svg.as_bytes(), &svg_options())
         .map_err(|e| format!("its page converts to a drawing that cannot be read: {e}"))?;
+    svg_filters_fit(&tree)?;
     svg_rasters_fit(&tree)
 }
 

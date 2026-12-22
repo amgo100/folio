@@ -360,11 +360,21 @@ fn apply_inner(
     ts: usvg::Transform,
     source: &mut tiny_skia::Pixmap,
 ) -> Result<Image, Error> {
-    let region = filter
+    let mut region = filter
         .rect()
         .transform(ts)
         .map(|r| r.to_int_rect())
         .ok_or(Error::InvalidRegion)?;
+    // Folio: a region larger than the layer, but for rounding, is one whose
+    // layer was cut to the canvas; the primitives that draw a region from
+    // nothing are cut with it (#377).
+    if region.width() > source.width().saturating_add(2)
+        || region.height() > source.height().saturating_add(2)
+    {
+        let layer = IntRect::from_xywh(0, 0, source.width(), source.height())
+            .ok_or(Error::InvalidRegion)?;
+        region = crate::geom::fit_to_rect(region, layer).ok_or(Error::InvalidRegion)?;
+    }
 
     let mut results: Vec<FilterResult> = Vec::new();
 

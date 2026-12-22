@@ -675,6 +675,31 @@ mod tests {
         }
     }
 
+    /// A filter whose region is a thousand times as wide as the drawing
+    /// makes no image larger than the canvas needs (#377): the flood, noise
+    /// and merge that draw their whole region took 40 GB.
+    #[test]
+    fn a_region_far_past_the_canvas_is_cut() {
+        for (primitive, painted) in [
+            ("<feFlood flood-color=\"#f00\"/>", true),
+            (
+                "<feTurbulence baseFrequency=\"0.1\"/><feFlood flood-color=\"#f00\"/><feMerge><feMergeNode/></feMerge>",
+                true,
+            ),
+            ("<feOffset dx=\"200\"/>", false),
+        ] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" filterUnits="userSpaceOnUse" x="-49950" y="-49950" width="100000" height="100000">{primitive}</filter><path d="M0 0h50v50H0z" fill="#f00" filter="url(#f)"/></svg>"##
+            );
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let mut drawn = tiny_skia::Pixmap::new(100, 100).unwrap();
+            super::draw(&mut drawn, &decoded, (0.0, 0.0, 100.0, 100.0));
+            let alpha = drawn.pixel(25, 25).unwrap().alpha();
+            assert_eq!(alpha > 0, painted, "{primitive}: {alpha}");
+        }
+    }
+
     /// A drawing whose filters would take too much work at the size it is
     /// drawn at is drawn with fewer pixels, over the same box (#377).
     #[test]
