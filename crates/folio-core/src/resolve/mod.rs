@@ -626,43 +626,54 @@ impl Resolution {
     /// prints, holds them in, with the values they have in it, and says
     /// whether that changed it.
     fn print_order(&mut self, root: &Element) -> bool {
-        fn walk(element: &Element, places: &mut HashMap<Location, usize>) {
+        /// Where each footnote is printed, and whether in a collection.
+        fn walk(element: &Element, moved: bool, places: &mut HashMap<Location, (usize, bool)>) {
             if is_builtin(&element.name, "footnote") {
                 let n = places.len();
-                places.entry(element.location).or_insert(n);
+                places.entry(element.location).or_insert((n, moved));
             }
+            let moved = moved || is_builtin(&element.name, collected::ENTRY);
             for (_, value) in element.fields.iter() {
                 if let Value::Content(content) = value {
-                    for child in crate::style::content_elements(content) {
-                        walk(child, places);
+                    for child in content_elements(content) {
+                        walk(child, moved, places);
                     }
                 }
             }
         }
         let mut places = HashMap::new();
-        walk(root, &mut places);
+        walk(root, false, &mut places);
         // One that a space measures stays after the one before it.
-        let mut last = 0;
-        let mut order: Vec<(usize, usize)> = Vec::with_capacity(self.footnotes.len());
+        let mut last = (0, false);
+        // The stretch between two restarts of the counter each is in.
+        let mut stretch = 0;
+        let mut order = Vec::with_capacity(self.footnotes.len());
         for (i, footnote) in self.footnotes.iter().enumerate() {
             last = places.get(&footnote.location).copied().unwrap_or(last);
-            order.push((last, i));
+            stretch += usize::from(i > 0 && footnote.value == 1);
+            order.push((last.0, i, last.1, stretch));
         }
         if order.is_sorted() {
             return false;
         }
         order.sort_unstable();
         let old = std::mem::take(&mut self.footnotes);
-        let mut value = 0;
+        // The counter goes on through a collection, and restarts at the
+        // first footnote after each element that restarts it that is
+        // printed where it is written.
+        let (mut value, mut current) = (0, 0);
         self.footnotes = order
             .iter()
-            .map(|&(_, i)| {
-                let mut footnote = old[i].clone();
-                // The counter goes on, but where an element restarts it.
-                let restarted = i > 0 && footnote.value == 1;
-                value = if restarted { 1 } else { value + 1 };
-                footnote.value = value;
-                footnote
+            .map(|&(_, i, moved, stretch)| {
+                let restarts = !moved && stretch != current;
+                if !moved {
+                    current = stretch;
+                }
+                value = if restarts { 1 } else { value + 1 };
+                Footnote {
+                    value,
+                    ..old[i].clone()
+                }
             })
             .collect();
         true

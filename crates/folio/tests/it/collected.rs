@@ -562,6 +562,29 @@ fn footnotes_are_numbered_where_they_are_printed() {
     assert_eq!(notes(page, Target::Pdf), ["1", "1", "2"]);
 }
 
+/// An element that restarts the footnotes restarts them where it stands,
+/// though its first footnote is printed elsewhere.
+#[test]
+fn a_restart_of_the_footnotes_stays_where_it_is_written() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n.again { counter-reset: footnote; }\n",
+        "One.#footnote[First.]\n\nTwo.#footnote[Second.]\n\n#block(class: \"again\")[Again.\n\n\
+         #block(class: \"a\")[Scheme.#footnote[Moved.]]\n\nThree.#footnote[Third.]]\n\n\
+         #collected(\"x\")\n",
+    );
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    let numbers = ["First.", "Second.", "Third.", "Moved."].map(|note| {
+        let found = found.iter().find(|p| p.contains(note)).unwrap();
+        found
+            .split(note)
+            .next()
+            .unwrap()
+            .trim_matches('~')
+            .to_string()
+    });
+    assert_eq!(numbers, ["1", "2", "1", "2"]);
+}
+
 /// What stands in a slide step would leave it.
 #[test]
 fn content_in_a_slide_step_is_not_collected() {
