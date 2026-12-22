@@ -1,5 +1,6 @@
 //! Margin notes on the page (`crate::notes`) as `Pages.marginColumn`,
-//! `Project.noteAnchor`, `addNote` and `Project.moveNote`.
+//! `Pages.marginNotes`, `Project.noteAnchor`, `addNote` and
+//! `Project.moveNote`.
 
 use napi::bindgen_prelude::Result;
 use napi_derive::napi;
@@ -15,6 +16,15 @@ impl JsPages {
     #[napi]
     pub fn margin_column(&self, page: u32) -> Option<serde_json::Value> {
         self.pages().margin_column(page as usize)
+    }
+
+    /// The margin notes on the pages, each by its instance as an overlay
+    /// mark's `span` names it, `"node:instance"` in decimal: the elements
+    /// whose handle drags them to another anchor. A declared note a stylesheet sets
+    /// in the text (`placement: here`) is not among them (#1614).
+    #[napi]
+    pub fn margin_notes(&self) -> Vec<String> {
+        self.pages().margin_notes()
     }
 }
 
@@ -45,7 +55,9 @@ impl JsProject {
     }
 
     /// The note a click at (`x`, `y`) points of page `page`'s margin
-    /// column adds, an empty `kind` (`"sidenote"` or `"marginfigure"`)
+    /// column adds, an empty `kind` (`"sidenote"`, `"marginfigure"`, or a
+    /// note a component or the project declares, by the name a call
+    /// writes)
     /// anchored at the end of the body line beside it: `{ path, ops }`,
     /// one `insertElement`, or null where the click is not in a margin
     /// column. Throws where the pages are of an earlier revision.

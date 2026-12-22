@@ -174,6 +174,16 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             ])
             .positional(["path"])
             .build(),
+        // A horizontal space of a set width (SPEC §4.2, D-1345-1). Evaluation
+        // adds a body, the space it is in plain text, which the stages that
+        // read content as text take.
+        element(crate::eval::HSPACE, ElementKind::Inline, true)
+            .fields([
+                FieldDecl::required(name("amount"), FieldType::Length).with_layout_data(true),
+                FieldDecl::with_default(name("breakable"), FieldType::Bool, Value::Bool(true)),
+            ])
+            .positional(["amount"])
+            .build(),
         // A footnote (SPEC §7.8): a marker at its anchor, and its blocks
         // at the foot of the anchor's page.
         element("footnote", Note, true)
