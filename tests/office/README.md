@@ -378,6 +378,7 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of
 - **A multiple sets the extra height below the text**, inside the frame. A line with a formula or a picture gets the text font's extra added, not its own height multiplied, so a line with a fraction is 4 to 5pt taller than Folio's; larger text in a line is multiplied by itself.
 - **Exact lines** let a tall word cross the frame, and a fraction typed later ran into the next line. A zero-width character of a larger size and a list label add no height.
 - **Around frames:** with half the leading added above the first frame and taken off below the last, text and boxes stand 13.7 and 20.5 apart (Folio 13.7 and 20.3), and frames one after the other 8.3 and 5.0 (8 and 5).
+- **Folio's own files**, nine of them, among them the corpora `answers`, `practical`, `fitted`, `bodybox`, `callouts` and `acceptance`, open without a repair and cut nothing off. Down a page, the baselines of boxes, fills and text keep the PDF's distances to within 1pt; text beside a rule at the left stands 3.5pt higher in its frame, and in a box with 2pt of padding 2pt higher. Only exported PDFs were measured, not Word's screen. A formula on a line of its own takes no notice of its paragraph's indents, so its piece of a box is wider by the padding (known since #1730).
 - **LibreOffice differs:** it leaves the first line's extra of a multiple out of the frame. Judge frames in Word.
 
 ## Notes for the writers
