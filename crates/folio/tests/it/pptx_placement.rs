@@ -616,24 +616,27 @@ fn a_formula_that_starts_a_line_does_not_measure_its_text() {
 }
 
 #[test]
-fn a_formula_in_a_line_does_not_count_as_another() {
+fn what_a_line_holds_does_not_count_as_another_line() {
     // The room before the text after a display is from the foot of the one
-    // line above it, which the formula in it makes taller.
+    // line above it, whatever it holds.
     let room = |above: &str| {
         let text = format!("  = Title\n\n  {above}\n\n  $ a / b = c $\n\n  Below\n");
-        let world = world("", &text);
+        let world = world("emph { baseline-shift: 6pt; font-size: 7pt; }\n", &text);
         let slide = slides(&world).remove(0);
         let room = space_before(shape(&slide, "Below"), "Below").expect("the formula's room");
         f64::from(room) / 100.0
     };
     let plain = room("Above");
-    for formula in ["$integral_a^b x$", "$(a/b)/(c/d)$", "$x_(a/b)$"] {
-        let with = room(&format!("Above {formula}"));
+    for more in [
+        " $integral_a^b x$",
+        " $(a/b)/(c/d)$",
+        " $x_(a/b)$",
+        "#footnote[Note]",
+        " _up_ end",
+    ] {
+        let with = room(&format!("Above{more}"));
         // The line's extra height is the line's, not the room's.
-        assert!(
-            (with - plain).abs() < 0.3,
-            "{formula}: {with} is not {plain}"
-        );
+        assert!((with - plain).abs() < 0.3, "{more}: {with} is not {plain}");
     }
 }
 
@@ -899,4 +902,43 @@ fn text_below_a_drawing_keeps_a_held_figures_room() {
         room.and_then(|r| r.parse::<u32>().ok()).expect("a room")
     };
     assert!(room(figure) > room("") + 3000);
+}
+
+#[test]
+fn text_after_wrapped_text_in_a_cell_stands_on_layouts_baseline() {
+    let styles = "grid { pptx-grid: shapes; column-tracks: 120pt; }\n";
+    let text = "  = Title\n\n  #grid[\n    #cell[\n      Words that wrap in a narrow cell of a \
+                grid over some lines\n\n      Next\n    ]\n  ]\n";
+    let world = world(styles, text);
+    let slide = slides(&world).remove(0);
+    let room = space_before(shape(&slide, "Next"), "Next").expect("a space");
+    let (first, next) = (baseline(&world, "Words"), baseline(&world, "Next"));
+    // The lines above it are PowerPoint's, of 13.2pt.
+    let lines = (next - first - f64::from(room) / 100.0) / 13.2;
+    close(lines.round(), lines);
+    assert!(lines > 1.5, "{lines}");
+}
+
+#[test]
+fn text_of_a_font_lower_than_powerpoints_line_stands_on_layouts_baseline() {
+    // STIX Two Text's ascent and descent are 0.762 and 0.238 of its size,
+    // so PowerPoint's line starts above layout's.
+    let styles = "doc { font: \"STIX Two Text\"; font-size: 24pt; }\n\
+                  paragraph { leading: 0pt; }\n";
+    let world = world(styles, "  Above\n\n  $ a / b = c $\n\n  Below\n");
+    let slide = slides(&world).remove(0);
+    let top = first_baseline(&slide, "Above") - DROP;
+    close(top + 28.8 * 0.762, baseline(&world, "Above"));
+}
+
+#[test]
+fn text_of_a_group_on_another_page_does_not_place_its_first() {
+    let styles = "card header { padding: 3pt; }\n\
+                  render card { header: row(\"Heading\"); body: slot(body); }\n";
+    let rows = "      | One | Two |\n".repeat(9);
+    let text = format!("  #card[\n    #grid[\n{rows}    ]\n\n    Inside\n  ]\n");
+    let slide = slides(&world(styles, &text)).remove(0);
+    let inset = shape(&slide, "Inside").split("tIns=\"").nth(1).unwrap();
+    let inset: f64 = inset.split('"').next().unwrap().parse().unwrap();
+    assert!(inset / 12700.0 < 45.0, "{inset}");
 }

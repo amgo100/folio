@@ -1765,7 +1765,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if !on_template {
                 for item in &mut free {
                     if let FreeKind::Group(grouped) = &mut item.kind {
-                        grouped.space(measured, scale);
+                        grouped.space(item.location, measured, scale);
                     }
                 }
             }
@@ -3076,10 +3076,13 @@ fn rounded_space(emu: i64, scale: (f64, f64)) -> u32 {
 impl Grouped {
     /// Gives the paragraphs of its body the space layout keeps above their
     /// blocks, and finds where its text and its header's start.
-    fn space(&mut self, measured: Measured<'_>, scale: (f64, f64)) {
+    fn space(&mut self, element: Location, measured: Measured<'_>, scale: (f64, f64)) {
         let (extents, leadings) = (measured.extents, measured.leadings);
+        // On the page its box starts on, which is the shape's.
+        let starts = extents.get(&element).and_then(|e| e.first());
         let top = |owner: Location| {
-            let (_, top, _) = measured.on_first_line(owner)?;
+            let (page, top, _) = measured.on_first_line(owner)?;
+            starts.is_none_or(|(p, _)| *p == page).then_some(())?;
             Some((top as f64 * scale.1).round() as i64)
         };
         // Text that `align-content` moves in its box PowerPoint moves too,
@@ -3110,8 +3113,12 @@ impl Grouped {
 }
 
 /// How the lines of a block's text are set, at any width.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct LineSet {
+    /// The baselines of its lines in layout, below the first, in points.
+    baselines: Vec<f64>,
+    /// The space between its lines, in points.
+    leading: f64,
     /// From one line's baseline to the next's, in points, where no line is
     /// taller than its text: its height and `leading`.
     pitch: f64,
@@ -3189,6 +3196,11 @@ impl LineSet {
             .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent));
         let ending = on(last).or(own).filter(plain).unwrap_or(first);
         (pitch > 0.0 && tall > 0.0).then(|| Self {
+            baselines: lines
+                .iter()
+                .map(|l| (l.baseline - line.baseline).to_pt())
+                .collect(),
+            leading: leading.to_pt(),
             pitch,
             ascent: line.ascent.to_pt() / tall,
             size: size.to_pt(),
@@ -3198,6 +3210,15 @@ impl LineSet {
             raised: (line.ascent.to_pt() - first.ascent).max(0.0),
             lowered: (last.descent.to_pt() - ending.descent).max(0.0),
         })
+    }
+
+    /// How many lines stand where `first` was measured: those of the
+    /// paragraph down to its last baseline there, where they are as wide as
+    /// layout first broke them, else as many as its runs seem to be on.
+    fn count(&self, first: &FirstLine) -> usize {
+        let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
+        let last = self.baselines.iter().position(|b| (b - reach).abs() < 0.1);
+        last.map_or(first.lines, |last| last + 1)
     }
 
     /// How far below the top of a line of its text in layout the top of
@@ -3273,7 +3294,7 @@ impl Measured<'_> {
                 let top = self.text_top(owner, page, f, laid);
                 let line = self.on_first_line(owner).filter(|_| !self.is_exact(i));
                 let above = match line.filter(|(p, ..)| *p == page) {
-                    Some((_, line, _)) => (line - top).max(0),
+                    Some((_, line, _)) => line - top,
                     None if self.is_exact(i) => 0,
                     None => self.half_leading(&owner, page, top),
                 };
@@ -3288,7 +3309,7 @@ impl Measured<'_> {
         let set = self.line_sets.get(&owner)?;
         let first = self.extents.first_lines.get(&owner)?;
         let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
-        Some((set.pitch(reach, first.lines), first, set))
+        Some((set.pitch(reach, set.count(first)), first, set))
     }
 
     /// The exact line spacing of a block's text on a slide, in hundredths
@@ -3319,15 +3340,14 @@ impl Measured<'_> {
         let (single, drop) = set.first.single(set.scale);
         let (after, _) = set.rest.single(set.scale);
         let points = |pt: f64| emu(Abs::pt(pt));
-        let more = first.lines.saturating_sub(1);
-        let leading = self.leadings.get(&owner).copied().unwrap_or(0);
+        let more = set.count(first).saturating_sub(1);
         // What tall objects and larger text add to the lines after the first.
         let evenly = match more {
             0 => 0,
             _ => {
                 let (from, to) = (set.first.descent, set.rest.ascent);
                 let between = (more - 1) as f64 * set.rest.height();
-                points(from + between + to) + more as i64 * leading
+                points(from + between + to + more as f64 * set.leading)
             }
         };
         let taller = (first.reach - evenly).max(0) + points(set.lowered);
@@ -9503,7 +9523,8 @@ struct FirstLine {
 /// How many lines a fragment's own text has: a run is on the line of
 /// another within half the size of the larger, as a raised or lowered one
 /// is, and an image or a formula is on the line whose baseline its box
-/// holds. A line may hold only images and formulas.
+/// holds. A line may hold only images and formulas. A note, which layout
+/// sets past the block's foot, is on none.
 fn line_count(fragment: &Fragment) -> usize {
     let mut runs: Vec<(f64, f64)> = Vec::new();
     let mut objects: Vec<(f64, f64)> = Vec::new();
@@ -9517,6 +9538,9 @@ fn line_count(fragment: &Fragment) -> usize {
             FragmentItem::Group(group) => group.size.height,
             _ => continue,
         };
+        if at.y >= fragment.size.height {
+            continue;
+        }
         objects.push((at.y.to_pt(), (at.y + height).to_pt()));
     }
     // The largest first, whose baselines are their lines'.
