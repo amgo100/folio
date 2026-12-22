@@ -82,6 +82,7 @@ mod handouts;
 mod hanging_markers;
 mod hidden_footnotes;
 mod hover;
+mod hspace;
 mod icons;
 mod images;
 mod importers;

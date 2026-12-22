@@ -191,6 +191,14 @@ pub struct TextMath {
     pub lead: Option<usize>,
 }
 
+impl TextMath {
+    /// Whether it is an inline formula that its style or its LaTeX sets in
+    /// display style (SPEC §8.2, D-1333-1).
+    pub fn display_style(&self) -> bool {
+        !self.display && (self.settings.display_style || self.formula.display_style())
+    }
+}
+
 /// What a formula is set with, from its element's style.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct MathSettings {
@@ -207,6 +215,9 @@ pub struct MathSettings {
     /// How the numbers of its quantities are written: by its language and
     /// `decimal-marker`.
     pub number: folio_math::NumberFormat,
+    /// Whether it is set in display style where it is inline:
+    /// `math-display`.
+    pub display_style: bool,
     /// The language of its text, as a BCP 47 tag: what its speech is
     /// said in (`folio_math::speech`, #164).
     pub lang: EcoString,
@@ -261,6 +272,10 @@ pub(crate) fn math_settings(
         families,
         vector,
         number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
+        display_style: matches!(
+            value(style, "math-display"),
+            Some(Value::Keyword(k)) if k.as_str() == "display"
+        ),
         lang: lang.as_str().into(),
     }
 }
@@ -546,6 +561,10 @@ pub struct SegmentStyle {
     /// Its face, as an index into [`Fonts::faces`], or `None` for an object
     /// or text that no font of its chain has.
     pub face: Option<usize>,
+    /// How wide it is set, for the one space character of a horizontal
+    /// space (`#h(18pt)`, SPEC §4.2), which no line stretches; `None` for
+    /// text and objects, which are as wide as they are.
+    pub gap: Option<Abs>,
 }
 
 /// A range of a paragraph's text that is the text of a source node.
@@ -1025,9 +1044,15 @@ struct Builder {
     /// Where the paragraph's own text starts, after the run-in elements
     /// before it: a quotation mark there opens (SPEC §7.2).
     fresh: usize,
+    /// Where the paragraph's own text starts, after its markers and run-in
+    /// elements: a horizontal space there starts the paragraph (SPEC §4.2).
+    starts: usize,
     /// The innermost inline element instance that text appended now is
     /// in, or [`Location::DETACHED`] for the paragraph's own element.
     within: Location,
+    /// Where the text of each inline element being collected starts, the
+    /// innermost last.
+    open: Vec<usize>,
     /// The boxes of the inline elements that draw one, in the order they
     /// close.
     boxes: Vec<TextBox>,
@@ -1063,6 +1088,9 @@ enum PieceKind {
     /// segment, which runs left to right as a unit in right-to-left text
     /// ([`SegmentKind::Object`], #287).
     Formula(usize),
+    /// The space character of a horizontal space of this width (SPEC
+    /// §4.2), a segment of its own.
+    Gap(Abs),
 }
 
 impl Collector<'_> {
@@ -2673,11 +2701,6 @@ impl Collector<'_> {
         // Not into the separator of the one before it.
         if out.text.len() > start {
             out.trim_space();
-            // Nor do the boxes in it hold the space that left.
-            let end = out.text.len();
-            for held in &mut out.boxes {
-                held.range = held.range.start.min(end)..held.range.end.min(end);
-            }
         }
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
@@ -2701,6 +2724,7 @@ impl Collector<'_> {
             }
         });
         out.fresh = out.text.len();
+        out.starts = out.fresh;
         out.within = outer;
         self.owner = owner;
         taken
@@ -2809,11 +2833,12 @@ impl Collector<'_> {
                 }
                 Node::Text { text, span: own } => out.push(text, style, *own),
                 // A space next to a forced line break would start or end a
-                // line, so it is dropped.
+                // line, so it is dropped; one next to a horizontal space
+                // is that space (SPEC §4.2, D-1345-2).
                 Node::Space(own) | Node::Parbreak(own) => {
                     let doubled =
                         after_left_out && (out.text.is_empty() || out.text.ends_with(' '));
-                    if !out.text.ends_with('\u{2028}') && !doubled {
+                    if !out.text.ends_with('\u{2028}') && !doubled && !out.ends_in_gap() {
                         out.push_implied(" ", style, own.or(span));
                     }
                 }
@@ -2868,8 +2893,9 @@ impl Collector<'_> {
         // A quotation mark waiting before the element is written by its
         // first text, at its start, but is not what it shows.
         let quoted = out.quote.is_some();
-        let start = out.text.len();
+        out.open.push(out.text.len());
         self.inline_instance(element, node, out, anchored);
+        let start = out.open.pop().unwrap_or(out.text.len());
         let start = match out.text[start..].chars().next() {
             Some(mark) if quoted => start + mark.len_utf8(),
             _ => start,
@@ -3063,6 +3089,11 @@ impl Collector<'_> {
             out.push_part(&text, style, element.span, TextSource::WHOLE, false);
             return;
         }
+        // A horizontal space (SPEC §4.2): a space as wide as it says.
+        if is_builtin(&element.name, eval::HSPACE) {
+            self.gap(element, style, out);
+            return;
+        }
         // A reference shows the text Resolve gave it.
         if is_builtin(&element.name, "ref") {
             let text = self
@@ -3129,6 +3160,42 @@ impl Collector<'_> {
         }
         self.not_laid_out(element);
         out.object(style, element, node.location);
+    }
+
+    /// Collects a horizontal space (`#h(18pt)`, SPEC §4.2): one space
+    /// character, which a line may break at and drops at its end as it does
+    /// a word space, set as wide as the element says. One that is not
+    /// `breakable`, or that starts a line its author started, is a no-break
+    /// space, which stays.
+    fn gap(&mut self, element: &Element, style: &ComputedStyle, out: &mut Builder) {
+        let Some(eval::Value::Length(amount)) = element.field("amount") else {
+            return;
+        };
+        let font = match style.value(self.props, builtin_id!("font-size")) {
+            Some(Value::Length(size)) => *size,
+            _ => Abs::pt(11.0),
+        };
+        let sizes = crate::style::Sizes {
+            font,
+            root: style.root_size(),
+        };
+        let declared = crate::style::Declared::Value(eval::Value::Length(*amount));
+        let width = match crate::style::compute_sized(&declared, sizes) {
+            Ok(Value::Length(width)) if width >= Abs::zero() => width,
+            result => {
+                let message = match result {
+                    Err(message) => message,
+                    _ => "this horizontal space is negative at the font size of its text, so it \
+                          has no width"
+                        .into(),
+                };
+                let key = eco_format!("h:{:?}", element.span);
+                self.report_once(key, Diagnostic::warning(element.span, message));
+                Abs::zero()
+            }
+        };
+        let breakable = !matches!(element.field("breakable"), Some(eval::Value::Bool(false)));
+        out.gap(width, breakable, style, element.span);
     }
 
     /// The entries of an outline or figure list (SPEC §4.5), each a
@@ -3355,7 +3422,32 @@ impl Collector<'_> {
             display,
             lead: None,
         });
+        self.check_display_style();
         Some(self.maths.len() - 1)
+    }
+
+    /// Warns, once per Word or PowerPoint build, of an inline formula that
+    /// asks for display style and would look different in it: Office sets
+    /// inline equations in text style (D-1333-3).
+    fn check_display_style(&mut self) {
+        let Some(math) = self.maths.last() else {
+            return;
+        };
+        if self.laid_out || !math.display_style() || !math.formula.differs_in_display_style() {
+            return;
+        }
+        let span = math.span;
+        if self.reported.insert("math-display".into()) {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    span,
+                    "Word and PowerPoint set inline formulas in text style, so this one and any \
+                     others in display style have small fractions and operators there",
+                )
+                .with_hint("write a display formula, `$ .. $`, where its size matters"),
+            );
+        }
     }
 
     /// Warns, once per build and element, that layout does not draw an
@@ -3526,7 +3618,7 @@ impl Collector<'_> {
         if out
             .pieces
             .iter()
-            .any(|p| p.range.end > start && p.kind != PieceKind::Text)
+            .any(|p| p.range.end > start && !matches!(p.kind, PieceKind::Text | PieceKind::Gap(_)))
         {
             return None;
         }
@@ -3534,9 +3626,13 @@ impl Collector<'_> {
         let markers = std::mem::take(&mut self.markers);
         self.open(&node.style, element, None);
         let mut builder = Builder::default();
-        for piece in out.pieces.iter().filter(|p| p.kind == PieceKind::Text) {
+        for piece in &out.pieces {
             let from = piece.range.start.max(start);
             if from >= piece.range.end {
+                continue;
+            }
+            if let PieceKind::Gap(width) = piece.kind {
+                builder.gap(width, false, &piece.style, piece.span);
                 continue;
             }
             builder.push_part(
@@ -3655,6 +3751,10 @@ impl Collector<'_> {
                             },
                         )
                         .unwrap_or(11.0);
+                    if let Some(gap) = paragraph.segments.get(item.segment).and_then(|s| s.gap) {
+                        width += gap.to_pt();
+                        continue;
+                    }
                     let units: i64 = glyphs.iter().map(|g| i64::from(g.x_advance)).sum();
                     width += units as f64 * size / f64::from(*units_per_em);
                 }
@@ -3712,6 +3812,7 @@ impl Collector<'_> {
                 false,
             );
         }
+        builder.starts = builder.text.len();
         if let Some(gutter) = gutter
             && !builder.text.is_empty()
         {
@@ -3785,7 +3886,11 @@ impl Collector<'_> {
         for piece in &builder.pieces {
             let settings = self.settings(&piece.style, piece.span);
             let lang = Some(settings.lang.clone());
-            if piece.kind != PieceKind::Text {
+            let gap = match piece.kind {
+                PieceKind::Gap(width) => Some(width),
+                _ => None,
+            };
+            if !matches!(piece.kind, PieceKind::Text | PieceKind::Gap(_)) {
                 segments.push(Segment {
                     range: piece.range.clone(),
                     kind: SegmentKind::Object,
@@ -3795,6 +3900,7 @@ impl Collector<'_> {
                 styles.push(SegmentStyle {
                     style: piece.style.clone(),
                     face: None,
+                    gap: None,
                 });
                 continue;
             }
@@ -3818,6 +3924,7 @@ impl Collector<'_> {
                 styles.push(SegmentStyle {
                     style: piece.style.clone(),
                     face: run.face,
+                    gap,
                 });
             }
         }
@@ -4026,7 +4133,6 @@ impl Builder {
         }
     }
 
-    /// Removes a space that ends the text, which markup's spaces give.
     /// The boxes of the paragraph: each without the spaces at its ends,
     /// within the text as it ends, and none that holds nothing; outer
     /// boxes before those inside them, in the order of the text.
@@ -4057,12 +4163,64 @@ impl Builder {
         boxes.into_iter().collect()
     }
 
-    fn trim_space(&mut self) {
-        if self.quote.is_some() || !self.text.ends_with(' ') {
-            return;
+    /// Appends a horizontal space of a width (SPEC §4.2), of the element at
+    /// `span`, in place of a space that markup gave before it.
+    fn gap(&mut self, width: Abs, breakable: bool, style: &ComputedStyle, span: Span) {
+        // A space that starts a line was put there on purpose, so no line
+        // breaks after it, and the markers or run-in elements before it
+        // keep the space they end with.
+        let mut starts = self.quote.is_none() && self.text.len() == self.starts;
+        if !starts {
+            // One on each side of a pause, which writes nothing.
+            while self.text.len() > self.starts && self.trim_space() {}
+            starts = self.quote.is_none() && self.text.ends_with('\u{2028}');
+        }
+        let space = if breakable && !starts { ' ' } else { '\u{a0}' };
+        self.flush_quote(Some(space));
+        let start = self.text.len();
+        self.text.push(space);
+        let end = self.text.len();
+        if !span.is_detached() {
+            self.sources.push(TextSource {
+                range: start..end,
+                span,
+                within: TextSource::WHOLE,
+                location: self.within,
+            });
+        }
+        self.extend(start..end, style, PieceKind::Gap(width), span);
+        // Another after it starts the line with it.
+        if starts {
+            self.starts = end;
+        }
+    }
+
+    /// Whether the text ends in a horizontal space.
+    fn ends_in_gap(&self) -> bool {
+        self.quote.is_none()
+            && matches!(self.pieces.last(), Some(p) if matches!(p.kind, PieceKind::Gap(_)))
+    }
+
+    /// Removes a space that ends the text, which markup's spaces give. A
+    /// horizontal space stays. Whether there was one.
+    fn trim_space(&mut self) -> bool {
+        if self.quote.is_some() || !self.text.ends_with(' ') || self.ends_in_gap() {
+            return false;
         }
         let end = self.text.len() - 1;
         self.text.truncate(end);
+        // What stands after the space or holds it ends before it.
+        for held in &mut self.boxes {
+            held.range = held.range.start.min(end)..held.range.end.min(end);
+        }
+        for at in self
+            .pauses
+            .iter_mut()
+            .map(|(at, _)| at)
+            .chain(&mut self.open)
+        {
+            *at = (*at).min(end);
+        }
         if let Some(last) = self.pieces.last_mut() {
             last.range.end = end;
             if last.range.is_empty() {
@@ -4080,6 +4238,7 @@ impl Builder {
                 self.sources.pop();
             }
         }
+        true
     }
 
     /// Appends an object in a style, standing for the instance `location`
@@ -4135,7 +4294,7 @@ impl Builder {
     /// style, or both are chunks of one formula.
     fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, kind: PieceKind, span: Span) {
         if let Some(last) = self.pieces.last_mut()
-            && kind != PieceKind::Object
+            && !matches!(kind, PieceKind::Object | PieceKind::Gap(_))
             && last.kind == kind
             && last.range.end == range.start
             && (last.style.ptr_eq(style) || last.style == *style)
@@ -4309,6 +4468,14 @@ pub(crate) fn declared_role(element: &Element) -> LayoutRole {
         ElementKind::Note if !is_builtin(&element.name, "footnote") => LayoutRole::Margin,
         _ => LayoutRole::Flow,
     }
+}
+
+/// Whether `element` is a margin note by its kind (SPEC §7.6): an element
+/// of kind `note` other than the footnote, so a sidenote, a margin figure,
+/// or one a component or the project declares (#1334), wherever its
+/// `placement` puts it.
+pub fn is_margin_note(element: &Element) -> bool {
+    declared_role(element) == LayoutRole::Margin
 }
 
 /// Whether the template an element is shown with places the instances of
