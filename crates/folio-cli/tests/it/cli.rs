@@ -141,6 +141,18 @@ fn builds_the_corpus() {
     for (project, outputs) in &checked {
         assert_eq!(&documents(&dir.path().join(project)), outputs, "{project}");
     }
+    // A package's output file is written beside its PDF (D-1645-1).
+    let marking =
+        fs::read_to_string(dir.path().join("marking/out/main-paper.marking.json")).unwrap();
+    assert!(
+        marking.contains("\"format\": \"school-marking\""),
+        "{marking}"
+    );
+    assert!(
+        !dir.path()
+            .join("marking/out/main-markscheme.marking.json")
+            .exists()
+    );
 }
 
 /// Runs `folio build` in each project the digests name, a few at a time
