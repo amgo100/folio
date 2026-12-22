@@ -125,6 +125,8 @@ const MAX_LINE: u32 = 31_680;
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
+        // An edit stops the writer between blocks (SPEC §2.3).
+        self.db.unwind_if_revision_cancelled();
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         super::numbering::enter(self, block);
