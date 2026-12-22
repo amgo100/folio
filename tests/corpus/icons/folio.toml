@@ -10,10 +10,16 @@ styles = ["styles/icons.fsty"]
 # baseline beside words, in a heading, in a coloured tag and in a list,
 # an image of the same drawing in a figure's colour, and an icon of a
 # drawing in its own colours, which it keeps. The `dark` copy recolours
-# the text, and the icons with it.
+# the text, and the icons with it. In Word, each icon is an inline
+# picture of its recoloured SVG with a PNG fallback; on a slide, a picture
+# placed over the text where Folio's layout sets it (D-1642-3).
 [variants.paper]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 [variants.dark]
 targets = ["pdf"]
 styles = ["styles/dark.fsty"]
+
+[variants.deck]
+targets = ["pptx"]
+styles = ["styles/deck.fsty"]

@@ -449,6 +449,25 @@ pub fn recolour(image: &Image, color: folio_component::Color) -> Option<Image> {
     Some(Image::new(Arc::from(out.into_bytes()), ImageFormat::Svg))
 }
 
+/// An icon's SVG drawing as Word and PowerPoint are given it (SPEC §11.2,
+/// §11.3, #1642): a drawing that paints in `currentColor`, as Folio reads
+/// it, written again by `usvg`, with `currentColor` resolved to the colour
+/// it was given, styles as attributes and nothing it would fetch, so that
+/// Office draws what PDF draws, as vectors. `None` for a drawing with
+/// text, which the writers export from Folio's rendering in the project's
+/// fonts, and for any other image, which they give as a picture of
+/// Folio's rendering.
+pub fn office_svg(image: &Image) -> Option<Vec<u8>> {
+    if image.format() != ImageFormat::Svg
+        || !uses_current_color(image.bytes())
+        || svg_has_text(image.bytes())
+    {
+        return None;
+    }
+    let tree = usvg::Tree::from_data(image.bytes(), &svg_options()).ok()?;
+    Some(tree.to_string(&usvg::WriteOptions::default()).into_bytes())
+}
+
 /// A colour as SVG writes it: `#rrggbb`, or `rgba(..)` where it is not
 /// opaque.
 fn css_color(color: folio_component::Color) -> String {

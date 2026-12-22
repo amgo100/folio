@@ -357,10 +357,14 @@ fn write_position(w: &mut XmlWriter, name: &str, position: Position) {
 pub(crate) fn write_inline_picture(
     w: &mut XmlWriter,
     picture: &Picture,
+    format: Option<&crate::docx::RunFormat>,
     id: u32,
     blip: impl FnOnce(&mut XmlWriter),
 ) {
     w.start("w:r", &[]);
+    if let Some(format) = format {
+        format.write(w, None);
+    }
     write_inline_picture_drawing(w, picture, id, blip);
     w.end("w:r");
 }
@@ -556,13 +560,14 @@ impl Parts<'_> {
         &mut self,
         w: &mut XmlWriter,
         picture: &Picture,
+        format: Option<&crate::docx::RunFormat>,
     ) -> Result<(), Error> {
         let id = self.next_id();
         let ids = self
             .media
             .add(self.pkg, &picture.image)?
             .relate(self.pkg, self.part);
-        write_inline_picture(w, picture, id, |w| write_blip(w, &ids));
+        write_inline_picture(w, picture, format, id, |w| write_blip(w, &ids));
         self.picture_logged(picture);
         Ok(())
     }
@@ -775,10 +780,13 @@ fn write_boxed_paragraph(
                 parts.run_logged(field.result.clone(), field.provenance);
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
-            Inline::Picture(picture) => parts.inline_picture(w, picture)?,
+            Inline::Picture(picture) => parts.inline_picture(w, picture, None)?,
+            Inline::FormattedPicture(picture, format) => {
+                parts.inline_picture(w, picture, Some(format))?
+            }
             // Word nests no text box in another, and a drawing's labels
             // are text boxes: in a text box, a drawing is its picture.
-            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback)?,
+            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback, None)?,
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
                 write_run(w, &mark.text, &mark.format);

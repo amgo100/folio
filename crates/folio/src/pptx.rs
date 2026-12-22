@@ -200,6 +200,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pieces: Vec::new(),
         stepped: Vec::new(),
         opened: HashMap::new(),
+        in_text: HashSet::new(),
+        in_text_spacers: 0,
         enclosing: Vec::new(),
         enclosing_blocks: Vec::new(),
         enclosing_names: Vec::new(),
@@ -676,6 +678,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.set_span = None;
             cx.away.clear();
             let pictures = free.len();
+            let spacers = cx.in_text_spacers;
             for location in &slide.blocks {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     cx.block(block, slide_body, &fonts, 0, &mut body, &mut free, true);
@@ -721,6 +724,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 ),
                 span: slide.span,
                 group: index,
+                in_text: cx.in_text_spacers != spacers,
                 step: cx.step.as_ref().map_or(0, |step| step.number),
                 text: body_text(slide_body),
             });
@@ -752,6 +756,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             fitting: Fitting::of(props, &styled.root.style, None),
             span: slide.span,
             group: index,
+            in_text: false,
             step: 0,
             text: body_text(&body_master),
         });
@@ -1020,6 +1025,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 owners,
                 elsewhere,
                 step,
+                in_text,
                 ..
             } = made;
             let mut own_lift = Lift::Nothing;
@@ -1052,11 +1058,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 );
             }
             if out.body.is_some() {
-                let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
+                // What layout sets apart from the text; a picture among
+                // words stands on its line (D-1642-3).
+                let laid: Vec<Location> = free
+                    .iter()
+                    .map(|f| f.location)
+                    .filter(|location| !cx.in_text.contains(location))
+                    .collect();
                 if step_extents.is_none() {
                     stepped = false;
                 }
-                let lined = free.iter().any(|f| matches!(f.kind, FreeKind::Inline(_)));
+                let lined = in_text || free.iter().any(|f| matches!(f.kind, FreeKind::Inline(_)));
                 own_lift = body_at_text(body_frame, &owners, (&laid, lined), measured, scale);
                 if let Lift::At(at) = own_lift
                     && lifted.is_none_or(|l| at.y > l.y)
@@ -1345,6 +1357,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
+            over_text: std::mem::take(&mut cx.render.over_text),
             unsupported: std::mem::take(&mut cx.render.unsupported)
                 .into_iter()
                 .map(|(property, element, at)| (property.to_owned(), element, at))
@@ -1636,6 +1649,9 @@ struct Draft {
     group: usize,
     /// The step of the slide it is, where the slide has several; else 0.
     step: u32,
+    /// Whether its text keeps room for a picture among words, which stands
+    /// over it where layout sets it (D-1642-3).
+    in_text: bool,
     /// The colour of its body text that sets none, where Folio knows it.
     text: Option<Color>,
 }
@@ -2847,6 +2863,13 @@ struct Cx<'a> {
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
+    /// The pictures among words, such as icons, placed over the text where
+    /// layout sets them (D-1642-3): a slide with one sets its text where
+    /// layout does, as a slide with inline boxes' shapes does.
+    in_text: HashSet<Location>,
+    /// How many no-break spaces have kept a picture's width in a line, by
+    /// which a slide knows it sets its text where layout does (D-1642-3).
+    in_text_spacers: usize,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
     /// The same blocks, where the text of hanging markers starts is read
@@ -4571,6 +4594,11 @@ impl<'a> Cx<'a> {
     ) -> Option<Vec<folio_ooxml::shapes::Piece>> {
         use folio_ooxml::shapes::{Look, Piece};
         let paragraph = self.collected.paragraphs.get(index)?;
+        // A picture, shown or hidden on this step, keeps the label a
+        // picture too, with no room kept for it in text (D-1642-3).
+        if paragraph.objects.iter().any(|o| o.image.is_some()) {
+            return None;
+        }
         let full = run_style(self.props, &paragraph.style);
         let mut placed = Vec::new();
         // The formulas the paragraph that holds the drawing has collected
@@ -5008,7 +5036,7 @@ impl<'a> Cx<'a> {
             ImageFormat::Png => Image::Png(bytes),
             ImageFormat::Jpeg if upright => Image::Jpeg(bytes),
             other => match self.render.image(&loaded.image, loaded.size) {
-                Some(image) => image,
+                Some(image) => vector(image, &loaded.image),
                 None => {
                     self.warn_once(
                         "image-format",
@@ -5038,6 +5066,24 @@ impl<'a> Cx<'a> {
             provenance: id,
             clip,
         })
+    }
+
+    /// The width a picture keeps in its line's text on a slide, as Folio's
+    /// layout sizes it, where it stands among words (an icon, D-1642-3):
+    /// `None` for a picture alone in its paragraph, such as a figure's, and
+    /// for one sized by a share of the line or by its natural width, which
+    /// layout narrows to the line, as only layout knows.
+    fn in_text_width(text: &str, image: &folio_core::text::TextImage) -> Option<Abs> {
+        let words = text
+            .chars()
+            .any(|c| c != folio_text::OBJECT && !c.is_whitespace());
+        if !words {
+            return None;
+        }
+        match &image.width {
+            Value::Length(width) => Some(*width),
+            _ => None,
+        }
     }
 
     /// The runs of a paragraph, formatted as they differ from `base`;
@@ -5102,8 +5148,17 @@ impl<'a> Cx<'a> {
                         if paused_from.is_some_and(|at| object.at >= at) && shown != Shown::Absent {
                             shown = Shown::Hidden;
                         }
+                        // A picture among words keeps its width in the line
+                        // on the steps that hide it too (D-1642-3).
+                        let in_text = object
+                            .image
+                            .as_ref()
+                            .filter(|_| object.spacer.is_none())
+                            .and_then(|image| Self::in_text_width(text, image));
                         if shown == Shown::Absent
-                            || (object.math.is_none() && shown == Shown::Hidden)
+                            || (object.math.is_none()
+                                && in_text.is_none()
+                                && shown == Shown::Hidden)
                         {
                             continue;
                         }
@@ -5137,13 +5192,56 @@ impl<'a> Cx<'a> {
                                 barrier,
                             );
                         } else if let Some(image) = &object.image {
-                            if let Some(picture) = self.picture(object.span, object.location, image)
-                            {
+                            let picture = if shown == Shown::Hidden {
+                                None
+                            } else {
+                                self.picture(object.span, object.location, image)
+                            };
+                            let placed = picture.is_some();
+                            if let Some(picture) = picture {
                                 let image = Some(Box::new(image.clone()));
                                 free.push(Free {
                                     location: object.location,
                                     kind: FreeKind::Picture(picture, image),
                                 });
+                            }
+                            if shown == Shown::Hidden || placed {
+                                // A picture among words, such as an icon
+                                // (SPEC §7.2, D-1642-3), stands over the text
+                                // where Folio's layout sets it, as a run
+                                // cannot hold it: a no-break space keeps its
+                                // width in the line, as a dynamic element's
+                                // box is kept above.
+                                if let Some(width) = in_text {
+                                    self.in_text.insert(object.location);
+                                    self.in_text_spacers += 1;
+                                    let computed = self.step_style(object.location, &style.style);
+                                    let mut style = fonts.refer(&run_style(self.props, computed));
+                                    shown.apply(&mut style);
+                                    style.baseline = None;
+                                    let size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
+                                    let width = (width.to_pt() - size / 4.0).max(0.0);
+                                    style.spacing = Some((width * 100.0).round() as i32);
+                                    push_run_after(
+                                        &mut runs,
+                                        DeckRun {
+                                            text: "\u{a0}".into(),
+                                            style: diff(&style, base),
+                                            provenance: self.id(object.span, object.location),
+                                        },
+                                        barrier,
+                                    );
+                                    if self
+                                        .render
+                                        .reported_boxes
+                                        .insert((object.span, object.location))
+                                    {
+                                        let provenance = self.id(object.span, object.location);
+                                        self.render
+                                            .over_text
+                                            .push((object.element.to_string(), provenance));
+                                    }
+                                }
                             }
                         } else if let Some(chunk) = object.math
                             && !seen_math.contains(&chunk.formula)
@@ -5465,14 +5563,17 @@ impl<'a> Cx<'a> {
         let maths = &mut self.inline_math;
         // A paragraph that only spaces are left of, as where the `#only`
         // it held is not there, is no paragraph.
-        if maths.is_empty() && runs.iter().all(|r| r.text.trim().is_empty()) {
+        let blank = |c: char| c.is_whitespace() && c != '\u{a0}';
+        if maths.is_empty() && runs.iter().all(|r| r.text.trim_matches(blank).is_empty()) {
             runs.clear();
         }
         // Nor does a paragraph start with one.
         while maths.first().is_none_or(|m| m.at > 0)
             && let Some(first) = runs.first_mut()
         {
-            let trimmed = first.text.trim_start().to_owned();
+            // A no-break space stays: it keeps the room of a picture or a
+            // dynamic element's box (D-1642-3).
+            let trimmed = first.text.trim_start_matches(blank).to_owned();
             if trimmed.is_empty() {
                 runs.remove(0);
                 for math in maths.iter_mut() {
@@ -5488,7 +5589,7 @@ impl<'a> Cx<'a> {
         if maths.last().is_none_or(|m| m.at < runs.len())
             && let Some(last) = runs.last_mut()
         {
-            let trimmed = last.text.trim_end().len();
+            let trimmed = last.text.trim_end_matches(blank).len();
             last.text.truncate(trimmed);
             if last.text.is_empty() {
                 runs.pop();
@@ -6544,6 +6645,8 @@ struct Render<'a> {
     /// The inline boxes drawn as shapes, by element, for the export
     /// report.
     placed: Vec<(String, ProvenanceId)>,
+    /// The pictures placed over a slide's text, such as icons (D-1642-3).
+    over_text: Vec<(String, ProvenanceId)>,
     /// What PowerPoint cannot express: the property, its element and
     /// where, for the export report.
     unsupported: Vec<(&'static str, String, ProvenanceId)>,
@@ -6572,6 +6675,7 @@ impl<'a> Render<'a> {
             exported: Vec::new(),
             pictures: Vec::new(),
             placed: Vec::new(),
+            over_text: Vec::new(),
             unsupported: Vec::new(),
             reported_boxes: HashSet::new(),
         }
@@ -6627,6 +6731,18 @@ impl<'a> Render<'a> {
             FragmentItem::Image(ImageBox::new(size, image.clone(), Location::DETACHED)),
         ));
         self.svg_of(&fragment, None)
+    }
+}
+
+/// An image's picture for an Office file with the SVG drawing itself,
+/// recoloured and written again, in place of the SVG of Folio's
+/// rendering, where it has no text, keeping the rendering's PNG fallback
+/// (SPEC §11.2, §11.3, #1642), so that Word and PowerPoint draw it as
+/// vectors.
+pub(crate) fn vector(exported: Image, image: &folio_component::Image) -> Image {
+    match (exported, folio_core::image::office_svg(image)) {
+        (Image::Svg { fallback, .. }, Some(svg)) => Image::Svg { svg, fallback },
+        (exported, _) => exported,
     }
 }
 

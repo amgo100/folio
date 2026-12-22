@@ -736,6 +736,10 @@ pub struct Deck {
     /// The inline boxes drawn as shapes where Folio's layout sets them
     /// (SPEC §7.2, §11.3), by element, for the export report.
     pub placed: Vec<(String, ProvenanceId)>,
+    /// The pictures placed over a slide's text where Folio's layout sets
+    /// them, such as icons (SPEC §7.2, D-1642-3), by element, for the
+    /// export report.
+    pub over_text: Vec<(String, ProvenanceId)>,
     /// What PowerPoint cannot express, left out: the property, its
     /// element and where, for the export report.
     pub unsupported: Vec<(String, String, ProvenanceId)>,
@@ -814,6 +818,7 @@ impl Default for Deck {
             fonts: Vec::new(),
             pictures: Vec::new(),
             placed: Vec::new(),
+            over_text: Vec::new(),
             unsupported: Vec::new(),
             direct: Vec::new(),
             grids: Vec::new(),
@@ -1886,6 +1891,9 @@ impl Deck {
                 &fallback.uncovered.reason,
                 Some(fallback.uncovered.provenance),
             );
+        }
+        for (element, at) in &self.over_text {
+            report.over_text(element, Some(*at));
         }
         for (element, at) in &self.placed {
             report.placed(element, Some(*at));
