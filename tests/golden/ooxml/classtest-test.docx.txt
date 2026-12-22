@@ -357,8 +357,12 @@
               <w:t xml:space="preserve">State the forces on the trolley.</w:t>
             </w:r>
             <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
               <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
+              <w:t xml:space="preserve">(2)</w:t>
             </w:r>
           </w:p>
           <w:p>
@@ -395,8 +399,12 @@
               <w:t xml:space="preserve">Name the force that slows it.</w:t>
             </w:r>
             <w:r>
+              <w:rPr>
+                <w:b/>
+                <w:bCs/>
+              </w:rPr>
               <w:tab/>
-              <w:t xml:space="preserve">[1]</w:t>
+              <w:t xml:space="preserve">(1)</w:t>
             </w:r>
           </w:p>
           <w:p>
@@ -421,7 +429,7 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 1: 3 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question 1 = 3 marks)</w:t>
       </w:r>
     </w:p>
     <w:tbl>
@@ -518,7 +526,7 @@
           <w:b/>
           <w:bCs/>
         </w:rPr>
-        <w:t xml:space="preserve">(Total for Question 2: 3 marks)</w:t>
+        <w:t xml:space="preserve">(Total for Question 2 = 3 marks)</w:t>
       </w:r>
     </w:p>
     <w:sectPr>
