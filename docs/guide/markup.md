@@ -40,6 +40,19 @@ A blank line starts a new paragraph. Line breaks inside a paragraph are
 spaces.
 ```
 
+`#h(18pt)` leaves a gap of a set width in a line, such as between the
+quantities a question gives. The spaces you type around it do not add to
+it. A line may end at the gap, which then takes no room;
+`breakable: false` keeps what stands on either side on one line:
+
+```fol
+Radius: 0.40 m #h(18pt) Mass: 0.15 kg #h(18pt) Period: 1.2 s
+
+Name #h(6em, breakable: false) Class
+```
+
+In Word and PowerPoint the gap is an ordinary space for now.
+
 `//` starts a comment, which runs to the end of the line and reaches no
 output; `/* … */` comments out several lines.
 
