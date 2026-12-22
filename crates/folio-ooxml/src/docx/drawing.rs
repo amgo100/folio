@@ -426,6 +426,7 @@ pub fn write_picture_graphic(
     w.end("pic:nvPicPr");
     w.start("pic:blipFill", &[]);
     blip(w);
+    crate::content::write_src_rect(w, picture.clip.as_ref());
     w.start("a:stretch", &[]);
     w.empty("a:fillRect", &[]);
     w.end("a:stretch");
@@ -435,9 +436,12 @@ pub fn write_picture_graphic(
     w.empty("a:off", &[("x", "0"), ("y", "0")]);
     w.empty("a:ext", &[("cx", &cx), ("cy", &cy)]);
     w.end("a:xfrm");
-    w.start("a:prstGeom", &[("prst", "rect")]);
-    w.empty("a:avLst", &[]);
-    w.end("a:prstGeom");
+    crate::content::write_picture_geometry(
+        w,
+        picture.width.max(0),
+        picture.height.max(0),
+        picture.clip.as_ref(),
+    );
     w.end("pic:spPr");
     w.end("pic:pic");
     w.end("a:graphicData");

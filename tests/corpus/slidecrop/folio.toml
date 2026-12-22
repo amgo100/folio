@@ -1,0 +1,12 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# Cropped and rounded images on slides (SPEC §7.2, #1633): in PowerPoint,
+# pictures cropped by `a:srcRect`, a `roundRect` for one radius and a
+# path for unequal corners, and a picture fitted whole at its own shape.
+[variants.slides]
+targets = ["pdf", "pptx"]
