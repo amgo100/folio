@@ -47,8 +47,8 @@ pub(super) struct Tables {
     /// The tables, in the order they start: a table's slot is taken when
     /// it starts and filled when its last cell is written.
     drafts: Vec<Option<TableDraft>>,
-    /// How much higher each cell's paragraphs, by their drafts, stand than
-    /// its padding in Folio's layout says, in twentieths of a point
+    /// How much smaller the top margin of each cell, by its drafts, is than
+    /// its padding in Folio's layout, in twentieths of a point
     /// ([`share_leading`]).
     raised: Vec<(Range<usize>, i32)>,
     /// The grids as the last layout pass lays them out, by instance,
@@ -1035,6 +1035,8 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
             // The top margin each cell needs, and the first paragraph that
             // can take the rest of one above its row's.
             let mut tops: Vec<Option<(u32, Option<&str>)>> = Vec::new();
+            // The top margin of each cell with content, before.
+            let mut paddings: Vec<(Range<usize>, u32)> = Vec::new();
             for cell in &mut row.cells {
                 let content = (cell.content.clone())
                     .filter(|&at| !notes.holds(at))
@@ -1050,7 +1052,8 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 // What stands in the cell itself, not in a table or a float
                 // in it.
                 let story = start.map(|p| p.story);
-                let whole = cell.content.clone();
+                // Whether the margins make up for all of it.
+                let whole;
                 let half = |p: Option<super::styles::Placed>| {
                     p.filter(|p| Some(p.story) == story).map_or(0, |p| p.half)
                 };
@@ -1059,10 +1062,12 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                 let (top, bottom) = (margins.top, margins.bottom);
                 if top >= above || top >= bottom {
                     let up = above.min(top);
+                    whole = up == above;
                     margins.top -= up;
                     margins.bottom += if up == above { below } else { below.min(up) };
                 } else {
                     let down = below.min(bottom);
+                    whole = down == below;
                     margins.bottom -= down;
                     margins.top += if down == below {
                         above
@@ -1073,13 +1078,16 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                         styles.multiply(id);
                     }
                 }
+                let own = |p: &Option<super::styles::Placed>| p.map(|p| p.story) == story;
+                for (id, _) in (placed.iter()).filter(|(_, p)| whole && own(p)) {
+                    styles.share(id);
+                }
                 if margins != cell.format.margins.unwrap_or(common) {
                     cell.format.margins = Some(margins);
                 }
-                let by = i64::from(top) - i64::from(margins.top);
-                raised.push((whole, i32::try_from(by).unwrap_or(0)));
                 let carrier = start.filter(|p| p.spaced).map(|_| first);
                 tops.push(Some((margins.top, carrier)));
+                paddings.push((cell.content.clone(), top));
             }
             // Word gives every cell of a row the largest of their top
             // margins, so all take the smallest that one needs, and the
@@ -1099,13 +1107,19 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
                     }
                 }
             }
+            for (content, padding) in paddings {
+                let cell = row.cells.iter().find(|cell| cell.content == content);
+                let now = cell.map_or(padding, |c| c.format.margins.unwrap_or(common).top);
+                let by = i64::from(padding) - i64::from(now);
+                raised.push((content, i32::try_from(by).unwrap_or(0)));
+            }
         }
     }
 }
 
-/// How much higher the paragraph of draft `draft` stands in its innermost
-/// cell than the cell's padding in Folio's layout says, whose text Word sets
-/// that much lower in its line ([`share_leading`]).
+/// How much smaller the top margin of the innermost cell of draft `draft` is
+/// than the cell's padding in Folio's layout ([`share_leading`]); Word counts
+/// an anchor's place from above the space before its paragraph.
 pub(super) fn raised(cx: &Cx<'_>, draft: usize) -> Abs {
     (cx.tables.raised.iter())
         .filter(|(content, _)| content.contains(&draft))

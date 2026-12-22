@@ -1150,7 +1150,8 @@ impl<'a> Cx<'a> {
                 // At least as high as Folio's text, Word would leave what
                 // the line has beyond a low formula above it (D-1780-1).
                 format.line = Some(folio_ooxml::docx::LineHeight::Multiple(240));
-                (styles::Lines::formula(styles::font_size(props, style)), 0)
+                let formula = styles::FormulaLine::new(props, style, height);
+                (styles::Lines::Formula(formula), 0)
             }
             _ => (styles::Lines::Other, 0),
         };
@@ -2191,8 +2192,8 @@ impl<'a> Cx<'a> {
             format.indent_start = self.place.indent(bordered);
             self.place.lead(&mut format, 0);
         }
-        let style = self.note_paragraph(noted, mask);
         if !fits {
+            let style = self.note_paragraph(noted, mask);
             self.warn_once(
                 "math-too-large-display",
                 math.span,
@@ -2308,8 +2309,11 @@ impl<'a> Cx<'a> {
                     )
                 },
             );
+            // Each of its lines in a paragraph of its own has the spaces of
+            // its place.
+            let style = self.note_paragraph(noted.clone(), mask);
             self.drafts.push(Draft {
-                style: style.clone(),
+                style,
                 format: format.clone(),
                 items,
             });
@@ -3263,7 +3267,8 @@ pub(super) fn finish(
             }
             if let Some(mut head) = running {
                 // The frame it starts holds the spaces inside it.
-                head.above = head.above.filter(|_| !held.top);
+                let cut = made.cut(&draft_style);
+                head.above = (head.above.filter(|_| !held.top)).map(|a| a.saturating_sub(cut));
                 heads.push((index, head, own.cloned().unwrap_or_default()));
             } else if !heads.is_empty() {
                 super::run_in::join(cx, &mut blocks, &heads, &mut first.format, own);

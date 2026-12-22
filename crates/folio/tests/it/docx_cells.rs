@@ -60,7 +60,7 @@ fn value<'a>(xml: &'a str, tag: &str, attribute: &str) -> Option<&'a str> {
 fn spacing(document: &str, styles: &str, text: &str, attribute: &str) -> String {
     let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
     let start = document[..at].rfind("<w:p>").unwrap();
-    let paragraph = &document[start..at];
+    let paragraph = &document[start..at + document[at..].find("</w:p>").unwrap()];
     if let Some(own) = value(paragraph, "spacing", attribute) {
         return own.to_owned();
     }
@@ -250,4 +250,69 @@ fn a_backdrop_in_a_cell_stays_at_the_boxs_top() {
     // As far above the paragraph as the cell's margin is high.
     assert_eq!(offset / 635, -i64::from(top), "{document}");
     assert_eq!(spacing(&document, &styles, "Head", "lineRule"), "atLeast");
+}
+
+/// Kept space has no text in lines, so the space between it and the text
+/// of its cell makes up for the text's share.
+#[test]
+fn text_beside_another_thing_in_a_cell_keeps_its_distance() {
+    let grid = |cell: &str| format!("#grid(column-tracks: (1fr,))[\n#cell[{cell}]\n]\n");
+    let rules = "cell { padding: 8pt; }\nsection.room { min-height: 30pt; }\n";
+    let (document, styles) = compile(rules, &grid("Text\n\n#section(class: \"room\")[]"));
+    let (top, bottom) = margins(&document, "Text").unwrap();
+    near(top, 160 - HALF);
+    assert_eq!(bottom, 160);
+    let after = twips(&document, &styles, "Text", "after");
+    let before = twips(&document, &styles, "w:lineRule=\"exact\"", "before");
+    near(after.max(before), HALF);
+}
+
+/// The lines of a formula that are numbered one by one stand the leading
+/// apart, and the spaces around the formula only at its ends.
+#[test]
+fn a_formulas_numbered_lines_stand_the_leading_apart() {
+    let (document, styles) = compile(
+        "math { space-before: 6pt; space-after: 6pt; numbering: \"(1)\"; }\n",
+        "Above.\n\n$ a = b <one> \\\n c = d <two> $\n\nBelow.\n",
+    );
+    let formulas: Vec<&str> = (document.split("<w:p>"))
+        .filter(|p| p.contains("<m:oMathPara"))
+        .collect();
+    assert_eq!(formulas.len(), 2, "{document}");
+    let of = |paragraph: &str, attribute| {
+        let one = format!("<w:p>{paragraph}");
+        twips(&one, &styles, "<m:oMathPara", attribute)
+    };
+    near(of(formulas[0], "before"), 120 + HALF - ABOVE);
+    let between = of(formulas[0], "after").max(of(formulas[1], "before"));
+    near(between, 200 - ABOVE);
+    near(of(formulas[1], "after"), 120 - HALF);
+}
+
+/// A formula gives an export name's style its formatting where all its text
+/// is changed by overrides, but not its lines.
+#[test]
+fn an_override_beside_a_formula_stays_direct() {
+    let (document, styles) = compile(
+        "frame { export-name: \"Note\"; }\n",
+        "#frame[#styled(color: rgb(\"#c00000\"))[\n\nRed.\n\n]\n\n$ a = b $]\n",
+    );
+    let at = (styles.find("w:styleId=\"Note\"")).unwrap_or_else(|| panic!("{styles}"));
+    let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+    assert!(!style.contains("C00000"), "{style}");
+    assert!(!style.contains("w:line=\"240\""), "{style}");
+    assert!(document.contains("C00000"), "{document}");
+}
+
+/// The space above a line that starts with a run-in element is cut below a
+/// formula as another line's is.
+#[test]
+fn a_run_in_below_a_formula_has_folios_space() {
+    let (document, styles) = compile(
+        "paragraph { space-before: 7pt; }\nmath { space-before: 0pt; space-after: 0pt; }\n\
+         heading { display: run-in; space-before: 7pt; space-after: 0pt; \
+         font-size: 10pt; }\n",
+        "Above.\n\n$ a = b $\n\n= Lead\n\nBelow.\n",
+    );
+    near(twips(&document, &styles, "Lead", "before"), 140 - HALF);
 }

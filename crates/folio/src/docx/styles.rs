@@ -892,9 +892,8 @@ pub(super) enum Lines {
     /// Text, whose lines are this high as a multiple of single spacing,
     /// where they are higher than that.
     Text(Option<LineHeight>),
-    /// A display formula, which Word sets this much lower in its line than
-    /// Folio, in twentieths of a point.
-    Formula(u32),
+    /// A display formula, or a line of one.
+    Formula(FormulaLine),
     /// Pictures, or lines of an exact height.
     #[default]
     Other,
@@ -905,10 +904,31 @@ pub(super) enum Lines {
 /// are always in its own math font.
 const ABOVE_FORMULA: f64 = 0.3;
 
-impl Lines {
-    /// Those of a display formula in text of size `size`.
-    pub(super) fn formula(size: Abs) -> Self {
-        Self::Formula(twips(size * ABOVE_FORMULA))
+/// A paragraph of a display formula, at single spacing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct FormulaLine {
+    /// How much lower Word sets it in its line than Folio, in twentieths of
+    /// a point.
+    above: u32,
+    /// What Folio sets between the formula's lines, in twentieths of a
+    /// point.
+    leading: u32,
+    /// The lines of the text around it.
+    text: LineHeight,
+}
+
+impl FormulaLine {
+    /// One in a computed style, whose text has lines of `height`.
+    pub(super) fn new(props: &Properties, style: &ComputedStyle, height: TextLine) -> Self {
+        let leading = match style.value(props, props.builtin("leading")) {
+            Some(Value::Length(leading)) => twips((*leading).max(Abs::zero())),
+            _ => 0,
+        };
+        Self {
+            above: twips(font_size(props, style) * ABOVE_FORMULA),
+            leading,
+            text: height.at_least(),
+        }
     }
 }
 
@@ -1086,6 +1106,9 @@ pub(super) struct Frames {
     /// Those whose inner space stays outside them.
     pub(super) unheld: Vec<Unheld>,
     whole: Vec<Whole>,
+    /// How much of the space before each paragraph goes, as it follows a
+    /// display formula ([`beside_formulas`]).
+    cut: Vec<u32>,
 }
 
 /// The space inside its frame that stands around one paragraph: above a
@@ -1379,7 +1402,8 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     }
     let neighbours = neighbours(paragraphs, &starts);
     beside_frames(paragraphs, signatures, &neighbours);
-    beside_formulas(paragraphs, signatures, &neighbours);
+    beside_others(paragraphs, signatures, &neighbours);
+    let cut = beside_formulas(paragraphs, signatures, &neighbours);
     let (edges, runs) = frame_edges(paragraphs, &ends);
     for Whole { frame, paragraphs } in &runs {
         if let (Some(&first), Some(&last)) = (paragraphs.first(), paragraphs.last()) {
@@ -1405,6 +1429,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
         held,
         unheld,
         whole: runs,
+        cut,
     }
 }
 
@@ -1644,14 +1669,63 @@ fn neighbours(paragraphs: &[ParagraphUse], starts: &[bool]) -> Vec<(usize, usize
     out
 }
 
-/// Sets the spaces around display formulas (D-1780-1): Word puts what the
-/// lines of the text beside one have beyond it on one side only, and leaves
-/// more room above a formula than Folio.
-fn beside_formulas(
+/// Sets the spaces between text and the pictures, tables and lines of an
+/// exact height beside it in a cell whose margins make up for the side Word
+/// sets what the text's lines have beyond it on (D-1780-1): those have
+/// nothing beyond them, so the space makes up for it there.
+fn beside_others(
     paragraphs: &[ParagraphUse],
     signatures: &mut [Signature],
     neighbours: &[(usize, usize)],
 ) {
+    let flow = |at: usize| paragraphs[at].flow.as_ref();
+    let half = |at: usize| match flow(at) {
+        Some(flow) if paragraphs[at].shared && flow.frame.is_none() => flow.extra / 2,
+        _ => 0,
+    };
+    let other = |at: usize| {
+        paragraphs[at].table
+            || flow(at).is_some_and(|f| f.lines == Lines::Other && f.frame.is_none())
+    };
+    for &(before, i) in neighbours {
+        let (text, above) = match (half(before), half(i)) {
+            (1.., _) if other(i) => (before, true),
+            (_, 1..) if other(before) => (i, false),
+            _ => continue,
+        };
+        let after = signatures[before].paragraph.space_after.unwrap_or(0);
+        let own = signatures[i].paragraph.space_before.unwrap_or(0);
+        // A table's spaces are on the paragraphs beside it.
+        let space = match (paragraphs[before].table, paragraphs[i].table) {
+            (true, _) => own,
+            (_, true) => after,
+            _ => after.max(own),
+        };
+        // Above another thing, the text's lines lack the half that Word sets
+        // above them, or have all of it where Word sets it below; below one,
+        // the other way round.
+        let space = match above != spaced_below(&signatures[text]) {
+            true => space + half(text),
+            false => space.saturating_sub(half(text)),
+        };
+        match (paragraphs[before].table, paragraphs[i].table) {
+            (true, _) => signatures[i].paragraph.space_before = Some(space),
+            (_, true) => signatures[before].paragraph.space_after = Some(space),
+            _ => set_space(signatures, (before, i), space),
+        }
+    }
+}
+
+/// Sets the spaces around display formulas (D-1780-1): Word puts what the
+/// lines of the text beside one have beyond it on one side only, and leaves
+/// more room above a formula than Folio. Returns how much of the space
+/// before each paragraph goes where it follows a formula.
+fn beside_formulas(
+    paragraphs: &[ParagraphUse],
+    signatures: &mut [Signature],
+    neighbours: &[(usize, usize)],
+) -> Vec<u32> {
+    let mut cut = vec![0; paragraphs.len()];
     let lines = |at: usize| match (&paragraphs[at].flow, paragraphs[at].table) {
         (Some(flow), false) => flow.lines,
         _ => Lines::Other,
@@ -1661,6 +1735,7 @@ fn beside_formulas(
         Some((frame.location, frame.block))
     };
     let half = |at: usize| paragraphs[at].flow.as_ref().map_or(0, |f| f.extra / 2);
+    let block = |at: usize| Some(&paragraphs[at].flow.as_ref()?.blocks.last()?.key);
     // How much less space each formula has above it than in Folio.
     let mut taken: HashMap<usize, u32> = HashMap::new();
     for &(before, i) in neighbours {
@@ -1669,17 +1744,27 @@ fn beside_formulas(
         // Across a frame's edge the frame takes the text's share.
         let within = frame(before) == frame(i);
         let changed = match (lines(before), lines(i)) {
-            (Lines::Text(_), Lines::Formula(above)) if within => {
+            // The lines of one formula, each a paragraph.
+            (Lines::Formula(_), Lines::Formula(line)) if block(before) == block(i) => {
+                if let Some(&less) = taken.get(&before) {
+                    taken.insert(i, less);
+                }
+                line.leading.saturating_sub(line.above)
+            }
+            (Lines::Text(_), Lines::Formula(line)) if within => {
                 let changed = match spaced_below(&signatures[before]) {
-                    true => space.saturating_sub(half(before) + above),
-                    false => (space + half(before)).saturating_sub(above),
+                    true => space.saturating_sub(half(before) + line.above),
+                    false => (space + half(before)).saturating_sub(line.above),
                 };
                 taken.insert(i, space.saturating_sub(changed));
                 changed
             }
             (Lines::Formula(_), Lines::Text(_)) if within => match spaced_below(&signatures[i]) {
                 true => space + half(i).min(taken.get(&before).copied().unwrap_or(0)),
-                false => space.saturating_sub(half(i)),
+                false => {
+                    cut[i] = half(i);
+                    space.saturating_sub(half(i))
+                }
             },
             _ => continue,
         };
@@ -1692,6 +1777,7 @@ fn beside_formulas(
             false => set_space(signatures, (before, i), changed),
         }
     }
+    cut
 }
 
 /// The spaces at the edges of Word table cells, in `signatures`, as
@@ -1800,6 +1886,9 @@ struct ParagraphUse {
     /// paragraph of a cell beside one with less room above its text, in
     /// twentieths of a point (D-1780-1).
     lowered: u32,
+    /// Whether it is in a cell whose margins make up for the side Word sets
+    /// what its lines have beyond their text on (D-1780-1).
+    shared: bool,
 }
 
 /// The character style a run takes, as [`Styles`] noted it.
@@ -1939,6 +2028,7 @@ impl Styles {
             table: false,
             numbered: None,
             lowered: 0,
+            shared: false,
         });
         format!("{PROVISIONAL}{}", self.paragraphs.len() - 1)
     }
@@ -1968,12 +2058,19 @@ impl Styles {
         }
     }
 
+    /// Notes that the margins of its cell make up for the side Word sets what
+    /// the lines of the paragraph noted under `id` have beyond their text
+    /// on.
+    pub(super) fn share(&mut self, id: &str) {
+        if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
+            used.shared = true;
+        }
+    }
+
     /// Sets the paragraph noted under `id`, a cell's first, `by` further
     /// down.
     pub(super) fn lower(&mut self, id: &str, by: u32) {
-        if by >= LEAST_CHANGE
-            && let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i))
-        {
+        if let Some(used) = provisional(id).and_then(|i| self.paragraphs.get_mut(i)) {
             used.lowered = by;
         }
     }
@@ -2085,12 +2182,11 @@ impl Styles {
             // own paragraphs.
             let signatures_ref = &signatures;
             // Nor is a display formula's, whose lines are lower than text's.
-            let formula = |i: usize| {
-                let flow = self.paragraphs[i].flow.as_ref();
-                flow.is_some_and(|f| matches!(f.lines, Lines::Formula(_)))
+            let formula = |i: usize| match self.paragraphs[i].flow.as_ref()?.lines {
+                Lines::Formula(line) => Some(line.text),
+                _ => None,
             };
-            let formulas = uses.iter().all(|&i| formula(i));
-            let voting = |breaks: bool, framed: bool, shifted: bool| {
+            let voting = |breaks: bool, framed: bool, shifted: bool, formulas: bool| {
                 uses.iter()
                     .filter(move |&&i| {
                         let used = &self.paragraphs[i];
@@ -2102,7 +2198,7 @@ impl Styles {
                             || paragraph.shading.flatten().is_some();
                         used.mask == 0
                             && !used.exact
-                            && formula(i) == formulas
+                            && formula(i).is_some() == formulas
                             && item(i).is_none()
                             && starts == breaks
                             && frame == framed
@@ -2112,15 +2208,36 @@ impl Styles {
             };
             // Nor is one shifted from the frame before it, where another
             // is not ([`FrameEdges`]).
-            let voted = |breaks: bool, framed: bool| {
-                most_common(voting(breaks, framed, false))
-                    .or_else(|| most_common(voting(breaks, framed, true)))
+            let voted = |breaks: bool, framed: bool, formulas: bool| {
+                most_common(voting(breaks, framed, false, formulas))
+                    .or_else(|| most_common(voting(breaks, framed, true, formulas)))
             };
-            let main = voted(false, false)
-                .or_else(|| voted(false, true))
-                .or_else(|| voted(true, false))
-                .or_else(|| voted(true, true))
-                .cloned()
+            // Where overrides change all the text, it is that of the text as
+            // the formula beside it has what they change, but for the lines.
+            let from_formula = |breaks: bool, framed: bool| {
+                let main = voted(breaks, framed, true)?;
+                let text = uses.iter().copied().find(|&i| {
+                    let used = &self.paragraphs[i];
+                    let starts = signatures[i].paragraph.page_break_before == Some(true);
+                    !used.exact && formula(i).is_none() && item(i).is_none() && starts == breaks
+                });
+                Some(text.map_or_else(
+                    || main.clone(),
+                    |i| {
+                        let mut like = main.clone();
+                        like.paragraph.line = uses.iter().find_map(|&i| formula(i));
+                        signatures[i].masked(self.paragraphs[i].mask, &like)
+                    },
+                ))
+            };
+            let either = |breaks: bool| {
+                (voted(breaks, false, false).cloned())
+                    .or_else(|| voted(breaks, true, false).cloned())
+                    .or_else(|| from_formula(breaks, false))
+                    .or_else(|| from_formula(breaks, true))
+            };
+            let main = either(false)
+                .or_else(|| either(true))
                 .map(|main| (main, None))
                 // Else the first used, not an item where another is, without
                 // the spaces, keeps and page break of a ruled line's place.
@@ -2690,6 +2807,15 @@ impl Made {
         provisional(id)
             .and_then(|index| self.paragraph_signature.get(index))
             .map(|s| &s.paragraph)
+    }
+
+    /// How much of the space before the paragraph whose draft has the style
+    /// id `id` goes, as it follows a display formula.
+    pub(super) fn cut(&self, id: &str) -> u32 {
+        provisional(id)
+            .and_then(|index| self.frames.cut.get(index))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// The frames that Word draws in pieces, given the indents from the
