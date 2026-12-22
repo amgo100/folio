@@ -340,6 +340,8 @@ impl<'a> Cx<'a> {
                 // same hang, so that Word draws the rules of both alike.
                 format.numbering = None;
                 format.label_tab = None;
+                format.text_tab = None;
+                format.first_line = format.first_line.map(|_| 0);
                 if format.hanging.is_some() {
                     let tab = Run::new("\t", provenance);
                     items.insert(0, Item::Inline(Inline::Run(tab)));
