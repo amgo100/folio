@@ -588,17 +588,19 @@ fn a_panic_in_a_query_unwinds_in_an_ordinary_world() {
     assert_eq!(message, "injected into `lines`");
 }
 
-/// A query that an edit stops gives up its claim as if it had panicked,
-/// so a handle waiting for it on another thread sees a panic there: an
-/// edit, not a bug, in either kind of world.
+/// A query that an edit stops releases the handles waiting for it on other
+/// threads as cancelled, not as panicked: an edit, not a bug, in either kind
+/// of world (D-486-1).
 #[test]
 fn an_edit_is_not_a_panic_for_a_handle_that_waits() {
     for long_lived in [false, true] {
         let (started_tx, started_rx) = mpsc::channel();
+        let (blocked_tx, blocked_rx) = mpsc::channel();
         let (resume_tx, resume_rx) = mpsc::channel::<()>();
         let resume_tx = Mutex::new(resume_tx);
         let resume_rx = Mutex::new(resume_rx);
         let started_tx = Mutex::new(started_tx);
+        let blocked_tx = Mutex::new(blocked_tx);
         let armed = Arc::new(AtomicBool::new(false));
         let hook_armed = armed.clone();
         let waiting = AtomicBool::new(false);
@@ -616,6 +618,10 @@ fn an_edit_is_not_a_panic_for_a_handle_that_waits() {
                 }
                 Event::Cancel if waiting.swap(false, Ordering::SeqCst) => {
                     resume_tx.lock().unwrap().send(()).unwrap();
+                }
+                Event::Block => {
+                    // Nobody listens any more once the test has ended.
+                    let _ = blocked_tx.lock().unwrap().send(());
                 }
                 _ => {}
             })
@@ -640,7 +646,7 @@ fn an_edit_is_not_a_panic_for_a_handle_that_waits() {
         started_rx.recv().unwrap();
         // The second handle waits for the first's queries.
         let second = compile(world.clone());
-        thread::sleep(std::time::Duration::from_millis(200));
+        blocked_rx.recv().unwrap();
 
         world.set_source("main.fol", "= Energy\n").unwrap();
         assert_eq!(first.join().unwrap(), Err(Cancelled), "{long_lived}");
@@ -655,10 +661,12 @@ fn an_edit_is_not_a_panic_for_a_handle_that_waits() {
 #[test]
 fn a_panic_while_an_edit_is_pending_is_a_panic_for_a_handle_that_waits() {
     let (started_tx, started_rx) = mpsc::channel();
+    let (blocked_tx, blocked_rx) = mpsc::channel();
     let (resume_tx, resume_rx) = mpsc::channel::<()>();
     let resume_tx = Mutex::new(resume_tx);
     let resume_rx = Mutex::new(resume_rx);
     let started_tx = Mutex::new(started_tx);
+    let blocked_tx = Mutex::new(blocked_tx);
     let armed = Arc::new(AtomicBool::new(false));
     let hook_armed = armed.clone();
     let waiting = AtomicBool::new(false);
@@ -677,6 +685,10 @@ fn a_panic_while_an_edit_is_pending_is_a_panic_for_a_handle_that_waits() {
             }
             Event::Cancel if waiting.swap(false, Ordering::SeqCst) => {
                 resume_tx.lock().unwrap().send(()).unwrap();
+            }
+            Event::Block => {
+                // Nobody listens any more once the test has ended.
+                let _ = blocked_tx.lock().unwrap().send(());
             }
             _ => {}
         })
@@ -701,7 +713,7 @@ fn a_panic_while_an_edit_is_pending_is_a_panic_for_a_handle_that_waits() {
     started_rx.recv().unwrap();
     // The second handle waits for the first's queries.
     let second = compile(world.clone());
-    thread::sleep(std::time::Duration::from_millis(200));
+    blocked_rx.recv().unwrap();
 
     world.set_source("main.fol", "= Energy\n").unwrap();
     for (handle, which) in [(first, "first"), (second, "second")] {
