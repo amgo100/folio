@@ -1149,6 +1149,7 @@ impl super::Page {
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
             regions: EcoVec::new(),
+            furniture: EcoVec::new(),
         }
     }
 }

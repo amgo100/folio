@@ -589,6 +589,31 @@ pub struct DeckSlide {
     /// itself, in milliseconds (`advTm`), or `None` for a click: a split
     /// slide of a flipbook's frame (SPEC §10.3).
     pub advance: Option<u32>,
+    /// Its own footer, where the footer reads the slide (D-1638-1,
+    /// D-1638-2): its fields or deck section, which differ from slide to
+    /// slide; `None` writes the deck's [`Deck::footer`].
+    pub footer: Option<Vec<FooterPiece>>,
+    /// Its page furniture as Folio sets it on the slide (SPEC §7.8, #1638):
+    /// text boxes of their own, in front of everything else and never
+    /// animated, present from the slide's first click.
+    pub furniture: Vec<FurnitureBox>,
+}
+
+/// A text box of a slide's furniture (#1638): a header's or footer's line,
+/// or one of its items, where Folio sets it, with no insets, so that its
+/// text stands where it does in PDF.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FurnitureBox {
+    /// Its name in PowerPoint's selection pane, such as `Folio: header`.
+    pub name: String,
+    /// Where.
+    pub frame: Frame,
+    /// Its text, formatted directly.
+    pub body: TextBody,
+    /// Whether it shows the slide's number alone: written as PowerPoint's
+    /// slide-number field, which it keeps up to date, its runs' first
+    /// style taken for it.
+    pub number: bool,
 }
 
 impl DeckSlide {
@@ -611,6 +636,8 @@ impl DeckSlide {
             motions: Vec::new(),
             flipbooks: Vec::new(),
             advance: None,
+            footer: None,
+            furniture: Vec::new(),
         }
     }
 
@@ -672,6 +699,9 @@ impl DeckSlide {
         }
         for item in self.shapes.iter_mut().chain(&mut self.behind) {
             shape(item, f);
+        }
+        for furniture in &mut self.furniture {
+            body(&mut furniture.body, f);
         }
     }
 }
@@ -2589,7 +2619,7 @@ impl Deck {
         }
         // The footer's text and the slide's number, each in its
         // placeholder where the footer shows it (#1067).
-        let split = FooterSplit::new(&self.footer);
+        let split = FooterSplit::new(slide.footer.as_deref().unwrap_or(&self.footer));
         if !split.text.is_empty() {
             let shape_id = next_id();
             self.write_footer(
@@ -2609,6 +2639,11 @@ impl Deck {
                 FooterPlace::Number,
                 FooterOn::Slide(number),
             );
+        }
+        // Its furniture, in front of all, never animated (#1638).
+        for furniture in &slide.furniture {
+            let shape_id = next_id();
+            self.write_furniture(&mut w, shape_id, furniture, number, cx);
         }
         w.end("p:spTree");
         w.end("p:cSld");
@@ -2733,6 +2768,72 @@ impl Deck {
             }
         }
         w.end("a:p");
+        w.end("p:txBody");
+        w.end("p:sp");
+    }
+
+    /// A text box of a slide's furniture (#1638), on slide `number`: its
+    /// text at its frame's top-left, unwrapped, with no insets.
+    fn write_furniture(
+        &self,
+        w: &mut XmlWriter,
+        id: u32,
+        furniture: &FurnitureBox,
+        number: usize,
+        cx: &mut SlideCx<'_>,
+    ) {
+        w.start("p:sp", &[]);
+        w.start("p:nvSpPr", &[]);
+        w.empty(
+            "p:cNvPr",
+            &[("id", &id.to_string()), ("name", &furniture.name)],
+        );
+        w.empty("p:cNvSpPr", &[("txBox", "1")]);
+        w.empty("p:nvPr", &[]);
+        w.end("p:nvSpPr");
+        w.start("p:spPr", &[]);
+        write_xfrm(w, "a:xfrm", furniture.frame);
+        write_rect(w);
+        w.empty("a:noFill", &[]);
+        w.end("p:spPr");
+        w.start("p:txBody", &[]);
+        w.empty(
+            "a:bodyPr",
+            &[
+                ("wrap", "none"),
+                ("lIns", "0"),
+                ("tIns", "0"),
+                ("rIns", "0"),
+                ("bIns", "0"),
+                ("rtlCol", "0"),
+                ("anchor", "ctr"),
+            ],
+        );
+        w.empty("a:lstStyle", &[]);
+        match furniture.number {
+            true => {
+                let paragraph = furniture.body.paragraphs.first();
+                let style = paragraph
+                    .and_then(|p| p.runs.first())
+                    .map(|r| r.style.clone())
+                    .unwrap_or_default();
+                w.start("a:p", &[]);
+                if let Some(paragraph) = paragraph {
+                    write_paragraph_props(w, paragraph, true);
+                }
+                w.start("a:fld", &[("id", SLIDE_NUMBER_FIELD), ("type", "slidenum")]);
+                write_run_props(w, "a:rPr", Some(&self.language), &style);
+                w.text_element("a:t", &[], &number.to_string());
+                w.end("a:fld");
+                write_run_props(w, "a:endParaRPr", Some(&self.language), &style);
+                w.end("a:p");
+                for run in paragraph.into_iter().flat_map(|p| &p.runs) {
+                    cx.log.run(run);
+                }
+                cx.log.paragraph += 1;
+            }
+            false => write_paragraphs(w, &furniture.body, &self.language, &mut cx.log, true, false),
+        }
         w.end("p:txBody");
         w.end("p:sp");
     }

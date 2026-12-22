@@ -1254,6 +1254,23 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             first.transition = transition;
         }
     }
+    // Each slide's page furniture, as Folio sets it (SPEC §7.8, #1638).
+    let furniture_text = {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        match folio_core::layout::pages(db, pass).as_ref() {
+            Some(pages) => furniture::apply(
+                &mut cx,
+                pages,
+                &slides,
+                &mut deck_slides,
+                &groups,
+                scale,
+                &fonts,
+            ),
+            None => Vec::new(),
+        }
+    };
     // The overflow check of live regions (SPEC §10.6).
     if build.sample(db).is_none() {
         folio_core::live::check_overflow(db, build);
@@ -1319,7 +1336,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 db,
                 build,
                 &slides,
-                cx.stepped.iter().chain(&footer_text).chain(&frame_text),
+                cx.stepped
+                    .iter()
+                    .chain(&footer_text)
+                    .chain(&frame_text)
+                    .chain(&furniture_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
@@ -2300,6 +2321,8 @@ fn split(
             motions: _,
             flipbooks: _,
             advance: _,
+            footer,
+            furniture,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -2319,6 +2342,8 @@ fn split(
             slide.notes = notes.clone();
             slide.background = background;
             slide.master = master;
+            slide.footer = footer.clone();
+            slide.furniture = furniture.clone();
             if k == 0 {
                 slide.transition = transition;
                 slide.pictures = pictures.clone();
@@ -6521,6 +6546,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 pub(crate) mod coverage;
 mod flipbook;
 mod frames;
+mod furniture;
 mod motion;
 mod native;
 

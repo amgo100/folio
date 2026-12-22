@@ -156,8 +156,99 @@ impl DeckSections {
 /// box, and how wide and tall the line is.
 type SetRow = (Vec<(Point, FragmentItem)>, Abs, Abs);
 
+/// A part of a page's furniture as it is set (#1638): a header's or a
+/// footer's line, or each of its items, which writers that place text
+/// boxes of their own, as PowerPoint's slides take them, write one box
+/// each.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct FurniturePart {
+    /// The master's part: `header` or `footer`, or `page` for the body of
+    /// a blank page.
+    pub part: EcoString,
+    /// Its top-left corner on the page.
+    pub at: Point,
+    /// What it shows, from its top-left corner.
+    pub fragment: Fragment,
+    /// Its text, run by run, each with the style it is set in: the part's,
+    /// or a piece's (D-1331-1).
+    pub runs: EcoVec<(EcoString, ComputedStyle)>,
+    /// Whether it prints pieces (D-1331-1), whose boxes a writer of text
+    /// boxes may not draw.
+    pub pieces: bool,
+    /// Whether it shows the page's number and nothing else, which a
+    /// writer may write as a field that keeps it up to date.
+    pub number: bool,
+}
+
 /// A run of furniture text: plain, or a piece of the classes
 /// `piece(..)` gives it (D-1331-1).
+/// An item of a part's line as it is set: its items, from the line's
+/// top-left, its height, and its left edge, width and whether it shows the
+/// page's number alone.
+type Placed = (
+    Vec<(Point, FragmentItem)>,
+    Abs,
+    (Abs, Abs, bool, StyledRuns),
+);
+
+/// A part's box in its line, from the line's top-left: its left edge,
+/// width and height, whether it shows the page's number alone, the range
+/// of its items, and its runs with their styles and whether any is a
+/// piece.
+type PartBox = (Abs, Abs, Abs, bool, std::ops::Range<usize>, StyledRuns);
+
+/// Runs with their styles, and whether any is a piece.
+type StyledRuns = (EcoVec<(EcoString, ComputedStyle)>, bool);
+
+/// Runs with the styles they are set in: `style`, or a piece's.
+fn styled_runs(
+    runs: &[Run],
+    style: &ComputedStyle,
+    parts: &FurnitureParts,
+    footer: bool,
+    item: Option<usize>,
+) -> StyledRuns {
+    let styled = runs
+        .iter()
+        .map(|run| {
+            let own = match &run.piece {
+                Some(classes) => parts.piece(footer, item, classes).unwrap_or(style),
+                None => style,
+            };
+            (run.text.clone(), own.clone())
+        })
+        .collect();
+    (styled, runs.iter().any(|run| run.piece.is_some()))
+}
+
+/// The left and right edges of what items show, `None` for none.
+fn extent(items: &[(Point, FragmentItem)]) -> Option<(Abs, Abs)> {
+    let mut out: Option<(Abs, Abs)> = None;
+    for (pos, item) in items {
+        let width = match item {
+            FragmentItem::Text(run) => run.width(),
+            FragmentItem::Group(group) => group.size.width,
+            _ => continue,
+        };
+        let (left, right) = out.get_or_insert((pos.x, pos.x + width));
+        *left = (*left).min(pos.x);
+        *right = (*right).max(pos.x + width);
+    }
+    out
+}
+
+/// Whether a part's `content` is the page's number alone (#1638).
+fn number_only(style: &ComputedStyle, props: &Properties) -> bool {
+    let value = style.value(props, super::builtin(props, "content"));
+    let pieces = match value {
+        Some(Value::Array(items)) => items.as_slice(),
+        Some(single) => std::slice::from_ref(single),
+        None => return false,
+    };
+    matches!(pieces, [Value::Call(name, _)] if name.as_str() == "page-number")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Run {
     text: EcoString,
@@ -178,7 +269,7 @@ impl Furnisher<'_, '_> {
         master: &PageMaster,
         style: &MasterStyle,
         blank: bool,
-    ) -> Option<Fragment> {
+    ) -> Option<(Fragment, EcoVec<FurniturePart>)> {
         // In a deck, the page knows the section its slide is in (#1638).
         let in_deck;
         let page = match self.deck {
@@ -191,7 +282,7 @@ impl Furnisher<'_, '_> {
         let mut group = Fragment::new(master.size);
         let header = Name::new("header").expect("a name");
         let footer = Name::new("footer").expect("a name");
-        let mut any = false;
+        let mut parts = EcoVec::new();
         for (part, part_style, region, items) in [
             (
                 Some(&header),
@@ -216,20 +307,25 @@ impl Furnisher<'_, '_> {
             // The items at the start, the centre and the end of the line
             // (D-1331-1), where any prints something; else the part's own
             // `content`.
-            let set_items: Vec<(Vec<(Point, FragmentItem)>, Abs)> = items
+            let set_items: Vec<Placed> = items
                 .iter()
                 .enumerate()
                 .map(|(i, item_style)| {
                     let runs = content(
                         item_style, self.props, page, count, self.host, self.call, self.doc,
                     );
+                    let none = (
+                        Vec::new(),
+                        Abs::zero(),
+                        (Abs::zero(), Abs::zero(), false, (EcoVec::new(), false)),
+                    );
                     let Some(runs) = runs else {
-                        return (Vec::new(), Abs::zero());
+                        return none;
                     };
                     let Some((items, w, h)) =
                         self.set_row(&runs, item_style, part, &style.parts, in_footer, Some(i))
                     else {
-                        return (Vec::new(), Abs::zero());
+                        return none;
                     };
                     let x = match i {
                         0 => Abs::zero(),
@@ -240,7 +336,12 @@ impl Furnisher<'_, '_> {
                         .into_iter()
                         .map(|(pos, item)| (Point::new(pos.x + x, pos.y), item))
                         .collect();
-                    (items, h)
+                    let styled = styled_runs(&runs, item_style, &style.parts, in_footer, Some(i));
+                    (
+                        items,
+                        h,
+                        (x, w, number_only(item_style, self.props), styled),
+                    )
                 })
                 .collect();
             // The items take the part's place where any has `content`
@@ -252,18 +353,33 @@ impl Furnisher<'_, '_> {
                     None | Some(Value::None)
                 )
             });
+            // Each part's box in the line, from the line's top-left: its
+            // left edge, width and height, and whether it shows the page's
+            // number alone, with the range of its items.
+            let mut boxes: Vec<PartBox> = Vec::new();
             let (items, height) = if has_items {
-                if set_items.iter().all(|(items, _)| items.is_empty()) {
+                if set_items.iter().all(|(items, ..)| items.is_empty()) {
                     continue;
                 }
                 // Each item centred in the height of the tallest.
                 let height = set_items
                     .iter()
-                    .map(|(_, h)| *h)
+                    .map(|(_, h, _)| *h)
                     .fold(Abs::zero(), Abs::max);
                 let mut out = Vec::new();
-                for (items, h) in set_items {
+                for (items, h, (x, w, number, styled)) in set_items {
+                    if items.is_empty() {
+                        continue;
+                    }
                     let dy = (height - h) / 2.0;
+                    boxes.push((
+                        x,
+                        w,
+                        height,
+                        number,
+                        out.len()..out.len() + items.len(),
+                        styled,
+                    ));
                     out.extend(
                         items
                             .into_iter()
@@ -281,10 +397,21 @@ impl Furnisher<'_, '_> {
                 // pieces are styled in headers and footers alone.
                 if region == Region::Body || runs.iter().all(|r| r.piece.is_none()) {
                     let text: EcoString = runs.iter().map(|r| r.text.clone()).collect();
-                    let Some(text) = (self.furnish)(part_style, part, &text) else {
+                    let Some(set) = (self.furnish)(part_style, part, &text) else {
                         continue;
                     };
-                    self.set(text, width)
+                    let (items, height) = self.set(set, width);
+                    // Its box: where its `align` set its text.
+                    let (left, right) = extent(&items).unwrap_or((Abs::zero(), width));
+                    boxes.push((
+                        left,
+                        right - left,
+                        height,
+                        number_only(part_style, self.props),
+                        0..items.len(),
+                        (EcoVec::from([(text, part_style.clone())]), false),
+                    ));
+                    (items, height)
                 } else {
                     let Some((items, w, h)) =
                         self.set_row(&runs, part_style, part, &style.parts, in_footer, None)
@@ -302,10 +429,18 @@ impl Furnisher<'_, '_> {
                         }
                         _ => Abs::zero(),
                     };
-                    let items = items
+                    let items: Vec<_> = items
                         .into_iter()
                         .map(|(pos, item)| (Point::new(pos.x + x, pos.y), item))
                         .collect();
+                    boxes.push((
+                        x,
+                        w,
+                        h,
+                        number_only(part_style, self.props),
+                        0..items.len(),
+                        styled_runs(&runs, part_style, &style.parts, in_footer, None),
+                    ));
                     (items, h)
                 }
             };
@@ -317,15 +452,31 @@ impl Furnisher<'_, '_> {
             let y = (rect.origin.y + (rect.size.height - height) / 2.0)
                 .min(master.size.height - height)
                 .max(Abs::zero());
+            let name = part.map_or_else(|| EcoString::from("page"), |p| p.as_str().into());
+            for (x, w, h, number, range, runs) in boxes {
+                // Its items, from its top-left corner.
+                let mut own = Fragment::new(Size::new(w, h));
+                own.artifact = true;
+                for (pos, item) in items.get(range).into_iter().flatten() {
+                    own.push(Point::new(pos.x - x, pos.y), item.clone());
+                }
+                parts.push(FurniturePart {
+                    part: name.clone(),
+                    at: Point::new(rect.origin.x + x, y),
+                    fragment: own,
+                    pieces: runs.1,
+                    runs: runs.0,
+                    number,
+                });
+            }
             let mut fragment = Fragment::new(Size::new(width, height));
             for (pos, item) in items {
                 fragment.push(pos, item);
             }
             group.push_fragment(Point::new(rect.origin.x, y), fragment);
-            any = true;
         }
         group.artifact = true;
-        any.then_some(group)
+        (!parts.is_empty()).then_some((group, parts))
     }
 
     /// Runs of furniture set on one line, unbroken, on a shared baseline:

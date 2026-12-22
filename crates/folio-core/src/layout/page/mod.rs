@@ -362,6 +362,10 @@ pub struct Page {
     /// The boxes its master's frame reserves by name (`region:`, SPEC
     /// §7.1). Not part of the page's content hash.
     pub regions: EcoVec<super::ReservedRegion>,
+    /// Its furniture, part by part, as it is drawn in [`Page::fragment`]
+    /// (#1638): what PowerPoint writes as text boxes of each slide. Not
+    /// part of the page's content hash, which its fragment gives.
+    pub furniture: EcoVec<super::FurniturePart>,
 }
 
 /// A line of a build's text.
@@ -2711,6 +2715,42 @@ fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
 
 /// The deck sections of a build of slides as its furniture reads them
 /// (#1638): `None` for a document.
+/// What the furniture of each slide of a deck reads (D-1638-1, D-1638-2),
+/// by the slide's index in its [`crate::pipeline::slides::Slides`]: the
+/// number, from 1, of its outermost deck section and its own fields, as
+/// text where they print; and the titles of the deck's outermost
+/// sections. `None` for a document.
+pub fn slide_furniture(db: &dyn Db, build: Build<'_>) -> Option<SlideFurniture> {
+    let deck = deck_sections(db, build)?;
+    Some(SlideFurniture {
+        slides: deck
+            .slides
+            .iter()
+            .map(|slide| {
+                let fields = slide
+                    .fields
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        Some((name.clone(), super::furniture::slide_text(value)?))
+                    })
+                    .collect();
+                (slide.section, fields)
+            })
+            .collect(),
+        sections: deck.titles.clone(),
+    })
+}
+
+/// What the furniture of a deck's slides reads ([`slide_furniture`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SlideFurniture {
+    /// Each slide's outermost deck section, from 1, and its fields as
+    /// text, by name.
+    pub slides: Vec<(Option<usize>, Vec<(EcoString, EcoString)>)>,
+    /// The titles of the deck's outermost sections.
+    pub sections: EcoVec<EcoString>,
+}
+
 fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::DeckSections> {
     let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
     let slides = sequenced.slides.as_ref()?;
@@ -2913,19 +2953,19 @@ fn build_pages(
                      at: usize| {
         if counts {
             unfurnished.push((at, view.clone(), *master, style.clone(), blank));
-            return (fragment, hash);
+            return (fragment, hash, EcoVec::new());
         }
-        let Some(group) = furnisher
+        let Some((group, parts)) = furnisher
             .as_ref()
             .and_then(|f| f.furniture(view, None, master, style, blank))
         else {
-            return (fragment, hash);
+            return (fragment, hash, EcoVec::new());
         };
         let mut mixed = Fx::default();
         mixed.write_u64(hash);
         mixed.write_u64(content_hash(&group));
         fragment.push_fragment(Point::default(), group);
-        (fragment, mixed.finish())
+        (fragment, mixed.finish(), parts)
     };
     let sizes = Sizes {
         inline: regions.object,
@@ -3200,7 +3240,7 @@ fn build_pages(
             let hash = page_hash(content_hash(&body), &page_master);
             let mut page = dress(&body, root, &page_master);
             let (hash, reserved) = framed(&mut page, hash, &page_master, style);
-            let (fragment, hash) = furnished(
+            let (fragment, hash, furniture) = furnished(
                 page,
                 hash,
                 &view_of(pages.len() + 1, &carried, &[]).with_lang(lang.clone()),
@@ -3219,6 +3259,7 @@ fn build_pages(
                 baselines: EcoVec::new(),
                 rebroken: EcoVec::new(),
                 regions: reserved,
+                furniture,
             });
             // The page after it may have another master, and so another
             // flow.
@@ -3489,7 +3530,7 @@ fn build_pages(
             &page_master,
             style,
         );
-        let (fragment, hash) = furnished(
+        let (fragment, hash, furniture) = furnished(
             fragment,
             hash,
             &view,
@@ -3568,6 +3609,7 @@ fn build_pages(
             rebroken: rebroken_paragraphs,
             regions: reserved,
             master: page_master,
+            furniture,
         });
         if !out.slices.is_empty() {
             sliced.push((pages.len() - 1, out.slices.clone()));
@@ -3657,7 +3699,7 @@ fn build_pages(
         let hash = page_hash(content_hash(&body), &page_master);
         let mut page = dress(&body, root, &page_master);
         let (hash, reserved) = framed(&mut page, hash, &page_master, style);
-        let (fragment, hash) = furnished(
+        let (fragment, hash, furniture) = furnished(
             page,
             hash,
             &view_of(pages.len() + 1, &carried, &[])
@@ -3678,13 +3720,15 @@ fn build_pages(
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
             regions: reserved,
+            furniture,
         });
     }
     // The furniture that waited for the count, mixed into its page's hash.
     if let Some(furnisher) = furnisher.as_ref() {
         let count = Some(pages.len());
         for (at, view, master, style, blank) in unfurnished {
-            let Some(group) = furnisher.furniture(&view, count, &master, &style, blank) else {
+            let Some((group, parts)) = furnisher.furniture(&view, count, &master, &style, blank)
+            else {
                 continue;
             };
             let (Some(page), Some(hash)) =
@@ -3697,6 +3741,7 @@ fn build_pages(
             mixed.write_u64(content_hash(&group));
             *hash = mixed.finish();
             page.fragment.push_fragment(Point::default(), group);
+            page.furniture = parts;
         }
     }
     // The backdrops of blocks broken across pages, cut at their breaks.

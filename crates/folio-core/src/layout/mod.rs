@@ -85,6 +85,7 @@ mod flow;
 mod footnote;
 mod frame;
 mod furniture;
+pub use self::furniture::FurniturePart;
 mod grid;
 mod inline;
 pub mod linebreak;
@@ -125,9 +126,9 @@ pub use self::math::{
 };
 pub use self::page::{
     FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,
-    Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages,
-    frame_pieces, handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts,
-    slide_step_pages,
+    Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFurniture, SlideLabel, SpaceHeight,
+    deck_pages, frame_pieces, handout_slides, pages, pages_through, paginate, rounded_shapes,
+    slide_furniture, slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
