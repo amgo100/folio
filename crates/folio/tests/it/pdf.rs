@@ -165,11 +165,16 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         .filter(|p| p.objects.iter().any(|o| o.location == p.location))
         .map(|p| (p.location.source, p.location.instance))
         .collect();
-    let notes: HashSet<Location> = text
+    let mut notes: HashSet<Location> = text
         .notes
         .iter()
         .map(|n| (n.location.source, n.location.instance))
         .collect();
+    // A block in the margin is drawn beside the page's body too (SPEC §7.6,
+    // #966).
+    let mut beside = HashSet::new();
+    margin_blocks(&text.root, &mut beside);
+    notes.extend(&beside);
     // The text of each box of a formula, by the formula, in drawing order;
     // the page each formula starts on; and the text of each page's notes.
     let mut drawn: HashMap<Location, Vec<String>> = HashMap::new();
@@ -313,8 +318,9 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         container_floats(&text, page, i, &floats, &moved, &notes, &maths, &mut placed);
     }
     // The notes of a float placed out of the flow are drawn in the body,
-    // after its text and before its furniture (D-80-4).
-    let mut floated = HashSet::new();
+    // after its text and before its furniture (D-80-4), and so are blocks
+    // in the margin: the writer keeps only notes for the page's end.
+    let mut floated = beside;
     moved_notes(&text, &text.root, &moved, false, &mut floated);
     for (i, page) in pages.pages.iter().enumerate() {
         let mut found = Vec::new();
@@ -561,6 +567,19 @@ fn float_block_map<'a>(block: &'a TextBlock, out: &mut HashMap<Location, &'a Tex
     for child in block.children.iter() {
         if let TextFlow::Block(child) = child {
             float_block_map(child, out);
+        }
+    }
+}
+
+/// The blocks in `block` that stand in the margin beside its flow, by
+/// location.
+fn margin_blocks(block: &TextBlock, out: &mut HashSet<Location>) {
+    if block.margin {
+        out.insert((block.location.source, block.location.instance));
+    }
+    for child in block.children.iter() {
+        if let TextFlow::Block(child) = child {
+            margin_blocks(child, out);
         }
     }
 }
@@ -819,6 +838,10 @@ impl Expected<'_> {
 
     fn block(&mut self, block: &TextBlock) {
         let location = (block.location.source, block.location.instance);
+        // A block in the margin is read after its page's body.
+        if block.margin {
+            return;
+        }
         // A float placed out of the flow is read where it is placed.
         if block.float && (self.moved.contains(&location) || self.placed.floats.contains(&location))
         {

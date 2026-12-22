@@ -30,7 +30,7 @@ pub(super) const STYLES: &str = "page { page-size: A5; }\n\
                       .two { columns: 2; column-gap: 4mm; column-rule: 0.4pt solid; }\n\
                       .three { columns: 3; footnote-columns: per-column; }\n\
                       .two heading { column-span: all; }\n\
-                      figure { min-height: 20mm; border: 0.4pt; }\n\
+                      figure { placement: auto; min-height: 20mm; border: 0.4pt; }\n\
                       figure.page-area { float-area: page; }\n";
 
 /// A two-column set long enough to break across pages, with a heading
