@@ -21,7 +21,7 @@ use folio::{Diagnostic, World};
 use serde::Serialize;
 
 /// The version of the host API, as `major.minor.patch`.
-pub const API_VERSION: &str = "0.2.49";
+pub const API_VERSION: &str = "0.2.50";
 
 /// A version as `major.minor.patch`, without pre-release or build parts.
 fn parse(text: &str) -> Option<(u64, u64, u64)> {
