@@ -196,7 +196,8 @@ pub(crate) fn output_leaks(db: &dyn Db, build: Build<'_>, text: &str) -> EcoVec<
 /// notes pages, its other parts, its SVG pictures and its alternate
 /// descriptions.
 fn pptx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
-    let hidden = Hidden::of(db, build)?;
+    // The states its elements are in are those the deck shows.
+    let hidden = Hidden::of(db, crate::pipeline::pptx_build(db, build))?;
     if hidden.is_empty() {
         return Some(EcoVec::new());
     }

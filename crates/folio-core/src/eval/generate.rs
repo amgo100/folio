@@ -79,6 +79,9 @@ pub(crate) struct DrawInputs {
     /// language whose case mappings set them, of the instance first, then
     /// of each child, in which text is measured.
     pub cases: EcoVec<(folio_text::Case, Option<folio_text::Lang>)>,
+    /// The state a static target shows of the dynamic element whose drawing
+    /// it is (`static-state`, SPEC §10.5), where not the one it starts in.
+    pub state: Option<Name>,
 }
 
 /// What [`drawing`] keys on.
@@ -301,7 +304,13 @@ impl Vm<'_> {
         };
         // The drawing of a dynamic element of a package.
         if element.field(super::dynamic::SUBJECT).is_some() {
-            let body = self.dynamic_drawing(element, shown)?;
+            let fixed = match (shown, &inputs.state) {
+                (None, Some(state)) => {
+                    super::dynamic::view_in(self.db, self.project, element, state)
+                }
+                _ => None,
+            };
+            let body = self.dynamic_drawing(element, shown.or(fixed.as_ref()))?;
             return Ok(body.map(|body| (body, None)));
         }
         let span = element.span;

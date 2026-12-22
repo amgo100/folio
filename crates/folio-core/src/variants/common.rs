@@ -177,6 +177,9 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
 /// hidden` hides.
 pub fn common_build<'db>(db: &'db dyn Db, own: Build<'db>) -> Build<'db> {
     let own = own.base(db);
+    // A deck counts as the other formats do, with every dynamic element in
+    // its static state, whichever PowerPoint plays (D-1712-2).
+    let own = own.with_played(db, None);
     if !has_target_overlays(db, own) {
         return own;
     }

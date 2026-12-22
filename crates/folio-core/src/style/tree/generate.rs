@@ -29,6 +29,16 @@ struct Site<'a> {
     path: Vec<Location>,
     /// Whether every ancestor shows its content.
     shown: bool,
+    /// The `static-state` of the dynamic element it stands in.
+    state: Option<Name>,
+}
+
+/// An inline dynamic element whose `static-state` names a state, whose text
+/// the package gives, with the locations of its ancestors.
+struct Worded<'a> {
+    element: &'a Element,
+    path: Vec<Location>,
+    state: Name,
 }
 
 /// The styles of a build's document with what its graphic generators draw
@@ -72,7 +82,9 @@ pub(super) fn apply_into(
     let draws = crate::model::uses(db, project, variant.clone(), version.clone())
         .as_ref()
         .is_some_and(|uses| uses.names.iter().any(|name| host.generates(name)));
-    if !draws {
+    let shows_static = crate::style::static_state::shows_static(db, build);
+    let words = shows_static && crate::style::static_state::holds_dynamic(db, build);
+    if !draws && !words {
         return unchanged(pre);
     }
     let Some(doc) = document(db, project, variant.clone(), version.clone()).as_ref() else {
@@ -80,16 +92,20 @@ pub(super) fn apply_into(
     };
     let (styled, fonts) = pre;
     let mut sites = Vec::new();
+    let mut worded = Vec::new();
     find(
         host,
         props_of(styled),
         &doc.root,
         &styled.root,
-        true,
+        (true, None),
         &mut Vec::new(),
-        &mut sites,
+        &mut (&mut sites, &mut worded),
     );
-    if sites.is_empty() {
+    if !words {
+        worded.clear();
+    }
+    if sites.is_empty() && worded.is_empty() {
         return unchanged(pre);
     }
     let props = &styled.properties;
@@ -213,6 +229,13 @@ pub(super) fn apply_into(
             properties,
             fonts: families,
             cases,
+            // One PowerPoint plays is drawn as it starts.
+            state: site.state.clone().filter(|_| {
+                let played = build.played(db).as_ref();
+                shows_static
+                    && !played.is_some_and(|p| site.path.iter().any(|at| p.plays.contains(at)))
+                    && site.element.field(crate::eval::dynamic::SUBJECT).is_some()
+            }),
         };
         let file = file_of(db, build, site.element.span);
         let key = DrawKey::new(
@@ -244,13 +267,34 @@ pub(super) fn apply_into(
                 }
             }
         };
-        if let Some(body) = body {
-            bodies.insert(site.element.location, body);
+        if let Some((body, unit)) = body {
+            let mut fields = EcoVec::new();
+            if let Some(unit) = unit {
+                fields.push((DRAWN_UNIT.into(), unit));
+            }
+            // What it says in words in the state a static target shows.
+            if let Some(state) = &inputs.state
+                && let Some(alt) = crate::eval::dynamic::alt_in(db, project, site.element, state)
+            {
+                let alt = alt.unwrap_or_else(|error| {
+                    diag::report(db, error.with_related(site.element.span, "it is here"));
+                    None
+                });
+                fields.push(("alt".into(), alt.map_or(Value::None, Value::Str)));
+            }
+            bodies.insert(site.element.location, (body, fields));
             generated.push(GeneratedDrawing {
                 location: site.element.location,
                 file,
                 inputs,
             });
+        }
+    }
+    // The words of those in a line, in the state a static target shows.
+    for of in &worded {
+        let body = crate::eval::dynamic::static_text(db, project, of.element, &of.state);
+        if let Some(body) = body {
+            bodies.insert(of.element.location, (body, EcoVec::new()));
         }
     }
     if bodies.is_empty() {
@@ -266,6 +310,12 @@ pub(super) fn apply_into(
             affected.extend(site.path.iter().copied());
             affected.insert(site.element.location);
             locations_in(body, &mut affected);
+        }
+    }
+    for of in &worded {
+        if bodies.contains_key(&of.element.location) {
+            affected.extend(of.path.iter().copied());
+            affected.insert(of.element.location);
         }
     }
     let root = join(&doc.root, &bodies, &affected);
@@ -350,30 +400,48 @@ fn find<'a>(
     props: &Properties,
     element: &'a Element,
     node: &'a StyledNode,
-    shown: bool,
+    (shown, state): (bool, Option<&Name>),
     path: &mut Vec<Location>,
-    out: &mut Vec<Site<'a>>,
+    out: &mut (&mut Vec<Site<'a>>, &mut Vec<Worded<'a>>),
 ) {
     if element.name.namespace.is_some() && host.generates(&element.name) {
-        out.push(Site {
+        out.0.push(Site {
             element,
             node,
             path: path.clone(),
             shown,
+            state: state.cloned(),
         });
         return;
     }
     let shown = shown && displayed(props, node);
+    let own = match element.field(crate::eval::dynamic::SUBJECT) {
+        Some(_) => crate::style::static_state::named(props, &node.style),
+        None => state.cloned(),
+    };
+    let state = own.as_ref();
+    if element.kind == folio_component::ElementKind::Inline
+        && element.field(crate::eval::dynamic::SUBJECT).is_some()
+        && let Some(state) = state
+    {
+        out.1.push(Worded {
+            element,
+            path: path.clone(),
+            state: state.clone(),
+        });
+    }
     path.push(element.location);
     for (child, child_node) in styled_children(element, node) {
         match child {
-            Child::Element(inner) => find(host, props, inner, child_node, shown, path, out),
+            Child::Element(inner) => {
+                find(host, props, inner, child_node, (shown, state), path, out);
+            }
             Child::Part(_, content) => {
                 let shown = shown && displayed(props, child_node);
                 let mut kids = StyledChildren::new(child_node);
                 for inner in content_elements(content) {
                     if let Some(inner_node) = kids.element(inner) {
-                        find(host, props, inner, inner_node, shown, path, out);
+                        find(host, props, inner, inner_node, (shown, state), path, out);
                     }
                 }
             }
@@ -418,6 +486,7 @@ fn other_trees<'db>(db: &'db dyn Db, build: Build<'db>) -> Vec<HashMap<Location,
             build.untargeted(db),
             false,
             false,
+            None,
         );
         let Some((tree, _)) = pre_pass(db, other).as_ref() else {
             continue;
@@ -574,9 +643,10 @@ pub(super) fn locations_in(content: &Content, out: &mut HashSet<Location>) {
     }
 }
 
-/// What a generated instance's drawing gives it: its body, and the scale
-/// it is drawn to where the generator gives one ([`DRAWN_UNIT`]).
-pub(super) type DrawnBody = (Content, Option<Value>);
+/// What a generated instance's drawing gives it: its body, and fields
+/// beside it, such as the scale it is drawn to where the generator gives
+/// one ([`DRAWN_UNIT`]); `none` for one it has not.
+pub(super) type DrawnBody = (Content, EcoVec<(EcoString, Value)>);
 
 /// `element` with each generated instance's body replaced by its drawing,
 /// copying only the elements on the way to one (`affected`).
@@ -585,13 +655,18 @@ pub(super) fn join(
     drawn: &HashMap<Location, DrawnBody>,
     affected: &HashSet<Location>,
 ) -> Element {
-    if let Some((body, unit)) = drawn.get(&element.location) {
+    if let Some((body, fields)) = drawn.get(&element.location) {
         let mut element = element.clone();
         element
             .fields
             .insert(BODY.into(), Value::Content(body.clone()));
-        if let Some(unit) = unit {
-            element.fields.insert(DRAWN_UNIT.into(), unit.clone());
+        for (name, value) in fields {
+            match value {
+                Value::None => {
+                    element.fields.remove(name);
+                }
+                value => element.fields.insert(name.clone(), value.clone()),
+            }
         }
         return element;
     }
