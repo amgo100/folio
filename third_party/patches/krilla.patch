@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 20:26:40.476275557 +0000
++++ b/Cargo.toml	2026-12-22 20:30:31.207435574 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 20:26:40.476292764 +0000
-@@ -0,0 +1,46 @@
++++ b/FOLIO.md	2026-12-22 20:30:31.207514426 +0000
+@@ -0,0 +1,53 @@
 +# krilla 0.8.2, patched for Folio
 +
 +This is the crates.io release of `krilla` 0.8.2
@@ -58,6 +58,13 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  `src/chunk_container.rs`: files associated with an element
 +  (`TagGroup::with_files`), such as the MathML of a formula, written once
 +  each and not listed among the document's embedded files.
++- `src/interactive/`, `src/interchange/outline.rs`, `src/serialize.rs`:
++  destinations that name the structure element they lead to
++  (`XyzDestination::with_element`), written beside their page in named
++  destinations and in the go-to actions of links and outline items, and the
++  error `ValidationError::MissingStructureDestination`.
++
++`crates/folio-pdf/tests/it/ua2.rs` tests these parts.
 +
 +The whole change is `third_party/patches/krilla.patch` in Folio's
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
@@ -65,7 +72,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
 --- a/src/chunk_container.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/chunk_container.rs	2026-12-22 20:26:40.476463650 +0000
++++ b/src/chunk_container.rs	2026-12-22 20:30:31.208325733 +0000
 @@ -291,7 +291,9 @@
  
              let settings = sc.serialize_settings();
@@ -79,8 +86,27 @@ diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
              if !named_destinations.is_empty() || write_embedded_files {
 diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
 --- a/src/configure/validate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/configure/validate.rs	2026-12-22 20:26:40.476573805 +0000
-@@ -1088,13 +1088,33 @@
++++ b/src/configure/validate.rs	2026-12-22 20:30:31.208993409 +0000
+@@ -123,6 +123,9 @@
+     MissingDocumentOutline,
+     /// An annotation is missing an alt text.
+     MissingAnnotationAltText(Option<Location>),
++    /// Folio: a destination names no structure element, which PDF/UA-2
++    /// requires.
++    MissingStructureDestination,
+     /// The date of the document is missing.
+     // We need this because for some standards we need to add the
+     // xmp:History attribute.
+@@ -531,6 +534,8 @@
+ impl Archival {
+     fn prohibits(self, error: &ValidationError) -> bool {
+         match (self, error) {
++            // Folio: of PDF/UA-2 only.
++            (_, ValidationError::MissingStructureDestination) => false,
+             // Forbidden under all PDF/A-1 profiles.
+             (
+                 Self::A1_A | Self::A1_B,
+@@ -1088,13 +1093,42 @@
      ///
      /// [`TagKind`]: crate::interchange::tagging::TagKind
      UA1,
@@ -90,11 +116,19 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
 +    /// **Requirements**, beside those of [`Accessibility::UA1`]:
 +    ///
 +    /// - The document has a language.
++    /// - Every destination names the structure element it leads to
++    ///   ([`XyzDestination::with_element`]).
 +    /// - Text has no characters of a private use area.
 +    /// - A list with labels has a numbering other than
 +    ///   [`ListNumbering::None`], and its items hold their content in
 +    ///   labels and bodies only.
++    /// - A [`Reference`] to a [`Note`] and the note name each other
++    ///   ([`TagGroup::with_refs`]).
 +    ///
++    /// [`XyzDestination::with_element`]: crate::destination::XyzDestination::with_element
++    /// [`Reference`]: crate::interchange::tagging::TagKind::Reference
++    /// [`Note`]: crate::interchange::tagging::TagKind::Note
++    /// [`TagGroup::with_refs`]: crate::interchange::tagging::TagGroup::with_refs
 +    /// [`ListNumbering::None`]: crate::interchange::tagging::ListNumbering::None
 +    UA2,
  }
@@ -103,19 +137,20 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
      fn prohibits(self, error: &ValidationError) -> bool {
          match (self, error) {
 +            // Folio: what PDF/UA-2 forbids and PDF/UA-1 does not (ISO
-+            // 14289-2, 8.4.3, 8.4.4).
-             (
--                Self::UA1,
++            // 14289-2, 8.4.3, 8.4.4, 8.8).
++            (
 +                Self::UA2,
 +                ValidationError::NoDocumentLanguage
-+                | ValidationError::UnicodePrivateArea(_, _, _, _),
++                | ValidationError::UnicodePrivateArea(_, _, _, _)
++                | ValidationError::MissingStructureDestination,
 +            ) => true,
-+            (
+             (
+-                Self::UA1,
 +                Self::UA1 | Self::UA2,
                  ValidationError::ContainsNotDefGlyph(_, _, _)
                  | ValidationError::NoCodepointMapping(_, _, _)
                  | ValidationError::InvalidCodepointMapping(_, _, _, _)
-@@ -1115,7 +1135,7 @@
+@@ -1115,7 +1149,7 @@
                  ),
              ) => true,
              (
@@ -124,7 +159,15 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
                  ValidationError::TooLongString
                  | ValidationError::TooLongName
                  | ValidationError::TooLongArray
-@@ -1141,13 +1161,13 @@
+@@ -1128,6 +1162,7 @@
+                 | ValidationError::InconsistentSeparationFallback(_)
+                 | ValidationError::UnicodePrivateArea(_, _, _, _)
+                 | ValidationError::NoDocumentLanguage
++                | ValidationError::MissingStructureDestination
+                 | ValidationError::Transparency(_)
+                 | ValidationError::ImageInterpolation(_)
+                 | ValidationError::EmbeddedFile(
+@@ -1141,13 +1176,13 @@
  
      fn requires_codepoint_mappings(self) -> bool {
          match self {
@@ -140,7 +183,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
          }
      }
  
-@@ -1157,7 +1177,7 @@
+@@ -1157,7 +1192,7 @@
  
      fn requires_xmp_metadata(self) -> bool {
          match self {
@@ -149,7 +192,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
          }
      }
  
-@@ -1166,6 +1186,10 @@
+@@ -1166,6 +1201,10 @@
              Self::UA1 => {
                  xmp.pdfua_part(1);
              }
@@ -160,7 +203,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
          }
      }
  
-@@ -1181,6 +1205,7 @@
+@@ -1181,6 +1220,7 @@
      pub fn as_str(self) -> &'static str {
          match self {
              Self::UA1 => "PDF/UA-1",
@@ -168,7 +211,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
          }
      }
  
-@@ -1189,6 +1214,8 @@
+@@ -1189,6 +1229,8 @@
          match self {
              // PDF/UA-1 requires Tagged PDF and XMP `/Metadata` streams, which both require PDF 1.4.
              Self::UA1 => Some(PdfVersion::Pdf14),
@@ -177,7 +220,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
          }
      }
  
-@@ -1197,6 +1224,7 @@
+@@ -1197,6 +1239,7 @@
          match self {
              // PDF/UA-1 is specified against PDF 1.7.
              Self::UA1 => PdfVersion::Pdf17,
@@ -187,7 +230,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
  }
 diff -ruN a/src/data.rs b/src/data.rs
 --- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/data.rs	2026-12-22 20:26:40.476629021 +0000
++++ b/src/data.rs	2026-12-22 20:30:31.209157477 +0000
 @@ -12,6 +12,13 @@
      }
  }
@@ -204,7 +247,7 @@ diff -ruN a/src/data.rs b/src/data.rs
          self.as_ref().hash(state);
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-22 20:26:40.476772565 +0000
++++ b/src/graphics/shading_function.rs	2026-12-22 20:30:31.210048918 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -216,9 +259,215 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
  
      (
          Transform::from_rotate_at(angle, start.x, start.y),
+diff -ruN a/src/interactive/action.rs b/src/interactive/action.rs
+--- a/src/interactive/action.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interactive/action.rs	2026-12-22 20:30:31.210261474 +0000
+@@ -35,7 +35,10 @@
+             }
+             Action::Goto(dest) => {
+                 let dest_entry = action.action_type(ActionType::GoTo).insert(Name(b"D"));
+-                dest.serialize(sc, dest_entry)
++                dest.serialize(sc, dest_entry)?;
++                dest.xyz().serialize_structure(sc, &mut action);
++
++                Ok(())
+             }
+         }
+     }
+diff -ruN a/src/interactive/annotation.rs b/src/interactive/annotation.rs
+--- a/src/interactive/annotation.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interactive/annotation.rs	2026-12-22 20:30:31.210374587 +0000
+@@ -8,7 +8,7 @@
+ 
+ use core::f32;
+ 
+-use pdf_writer::types::AnnotationFlags;
++use pdf_writer::types::{ActionType, AnnotationFlags};
+ use pdf_writer::{Finish, Name, Ref, TextStr};
+ 
+ use crate::chunk_container::ChunkContainer;
+@@ -274,6 +274,17 @@
+         }
+ 
+         match &self.target {
++            // Folio: a destination without a name has no place for its
++            // structure element but a go-to action.
++            Target::Destination(Destination::Xyz(xyz)) if xyz.is_structural(sc) => {
++                let mut action = annotation.action();
++                action
++                    .action_type(ActionType::GoTo)
++                    .pair(Name(b"D"), sc.register_xyz_destination(xyz.clone()));
++                xyz.serialize_structure(sc, &mut action);
++
++                Ok(())
++            }
+             Target::Destination(destination) => {
+                 destination.serialize(sc, annotation.insert(Name(b"Dest")))
+             }
+diff -ruN a/src/interactive/destination.rs b/src/interactive/destination.rs
+--- a/src/interactive/destination.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interactive/destination.rs	2026-12-22 20:30:31.210451432 +0000
+@@ -8,12 +8,15 @@
+ use std::hash::{Hash, Hasher};
+ use std::sync::Arc;
+ 
+-use pdf_writer::{Obj, Ref, Str};
++use pdf_writer::writers::Action;
++use pdf_writer::{Finish, Name, Obj, Ref, Str};
+ use tiny_skia_path::Transform;
+ 
+ use crate::chunk_container::ChunkContainer;
++use crate::configure::{PdfVersion, ValidationError};
+ use crate::error::{KrillaError, KrillaResult};
+ use crate::geom::Point;
++use crate::interchange::tagging::TagId;
+ use crate::serialize::{PageInfo, SerializeContext};
+ 
+ /// The type of destination.
+@@ -37,6 +40,26 @@
+             Destination::Named(named) => named.serialize(sc, buffer),
+         }
+     }
++
++    /// Folio: the destination on a page that it is, named or not.
++    pub(crate) fn xyz(&self) -> &XyzDestination {
++        match self {
++            Destination::Xyz(xyz) => xyz,
++            Destination::Named(named) => &named.xyz_dest,
++        }
++    }
++}
++
++/// Folio: how a destination is written.
++#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
++pub(crate) enum DestinationForm {
++    /// An array that starts with its page.
++    Page,
++    /// An array that starts with its structure element (ISO 32000-2,
++    /// 12.3.2.3).
++    Structure,
++    /// The dictionary of a named destination, with both.
++    Named,
+ }
+ 
+ /// A destination associated with a name.
+@@ -84,6 +107,8 @@
+ struct XyzDestRepr {
+     page_index: usize,
+     point: Point,
++    /// Folio: the structure element it leads to.
++    element: Option<TagId>,
+ }
+ 
+ impl Hash for XyzDestRepr {
+@@ -91,6 +116,7 @@
+         self.page_index.hash(state);
+         self.point.x.to_bits().hash(state);
+         self.point.y.to_bits().hash(state);
++        self.element.hash(state);
+     }
+ }
+ 
+@@ -99,6 +125,7 @@
+         self.page_index == other.page_index
+             && self.point.x == other.point.x
+             && self.point.y == other.point.y
++            && self.element == other.element
+     }
+ }
+ 
+@@ -119,17 +146,52 @@
+     /// target page, and point indicates the specific location on that page that should be
+     /// targeted. If the `page_index` is out of range, export will panic.
+     pub fn new(page_index: usize, point: Point) -> Self {
+-        Self(Arc::new(XyzDestRepr { page_index, point }))
++        Self(Arc::new(XyzDestRepr {
++            page_index,
++            point,
++            element: None,
++        }))
++    }
++
++    /// Folio: name the structure element it leads to, by the id of its tag
++    /// group, which the tag tree must have. It is written in a tagged PDF
++    /// 2.0, beside the page, and PDF/UA-2 requires it.
++    pub fn with_element(self, element: Option<TagId>) -> Self {
++        Self(Arc::new(XyzDestRepr {
++            page_index: self.0.page_index,
++            point: self.0.point,
++            element,
++        }))
++    }
++
++    /// Folio: whether it is written with its structure element. Without
++    /// one, it is an error of PDF/UA-2.
++    pub(crate) fn is_structural(&self, sc: &mut SerializeContext) -> bool {
++        if self.0.element.is_none() {
++            sc.register_validation_error(ValidationError::MissingStructureDestination);
++            return false;
++        }
++        let settings = sc.serialize_settings();
++        settings.enable_tagging && settings.pdf_version() >= PdfVersion::Pdf20
++    }
++
++    /// Folio: write the structure element it leads to in a go-to action
++    /// that has its page.
++    pub(crate) fn serialize_structure(&self, sc: &mut SerializeContext, action: &mut Action) {
++        if self.is_structural(sc) {
++            let ref_ = sc.register_destination(self.clone(), DestinationForm::Structure);
++            action.pair(Name(b"SD"), ref_);
++        }
+     }
+ 
+     pub(crate) fn serialize(
+         &self,
+         sc: &mut SerializeContext,
+         chunk_container: &mut ChunkContainer,
++        form: DestinationForm,
+         root_ref: Ref,
+-    ) {
++    ) -> KrillaResult<()> {
+         let chunk = &mut chunk_container.non_stream.destinations;
+-        let destination = chunk.destination(root_ref);
+ 
+         let page_info = sc.page_infos().get(self.0.page_index).unwrap_or_else(|| {
+             panic!(
+@@ -154,9 +216,29 @@
+         let invert_transform = Transform::from_row(1.0, 0.0, 0.0, -1.0, 0.0, page_size);
+         invert_transform.map_point(&mut mapped_point);
+ 
+-        destination
+-            .page(page_ref)
+-            .xyz(mapped_point.x, mapped_point.y, None);
++        // Folio: its structure element, in the forms that name it.
++        let element = match (&self.0.element, form) {
++            (_, DestinationForm::Page) | (None, _) => None,
++            (Some(id), _) => Some(
++                sc.tag_ref(id)
++                    .ok_or_else(|| KrillaError::UnknownTagId(id.clone(), None))?,
++            ),
++        };
++        let write = |obj: Obj, target: Ref| {
++            obj.start::<pdf_writer::writers::Destination>()
++                .page(target)
++                .xyz(mapped_point.x, mapped_point.y, None);
++        };
++        match (form, element) {
++            (DestinationForm::Named, Some(element)) => {
++                let mut dict = chunk.indirect(root_ref).dict();
++                write(dict.insert(Name(b"D")), page_ref);
++                write(dict.insert(Name(b"SD")), element);
++                dict.finish();
++            }
++            (_, element) => write(chunk.indirect(root_ref), element.unwrap_or(page_ref)),
++        }
++        Ok(())
+     }
+ }
+ 
 diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
 --- a/src/interchange/embed.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/embed.rs	2026-12-22 20:26:40.476963320 +0000
++++ b/src/interchange/embed.rs	2026-12-22 20:30:31.210560575 +0000
 @@ -29,7 +29,8 @@
  }
  
@@ -238,9 +487,41 @@ diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
  pub struct MimeType(String);
  
  impl MimeType {
+diff -ruN a/src/interchange/outline.rs b/src/interchange/outline.rs
+--- a/src/interchange/outline.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interchange/outline.rs	2026-12-22 20:30:31.210766838 +0000
+@@ -18,7 +18,8 @@
+ //! [`Document`]: crate::Document
+ //! [`Document::set_outline`]: crate::Document::set_outline
+ 
+-use pdf_writer::writers::OutlineItem;
++use pdf_writer::types::ActionType;
++use pdf_writer::writers::{Action, OutlineItem};
+ use pdf_writer::{Chunk, Finish, Name, Ref, TextStr};
+ 
+ use crate::chunk_container::ChunkContainer;
+@@ -204,7 +205,17 @@
+         outline_entry.title(TextStr(&self.text));
+ 
+         let dest_ref = sc.register_xyz_destination(self.destination.clone());
+-        outline_entry.pair(Name(b"Dest"), dest_ref);
++        // Folio: a go-to action where it names its structure element, which
++        // `Dest` has no place for.
++        if self.destination.is_structural(sc) {
++            let mut action = outline_entry.insert(Name(b"A")).start::<Action>();
++            action
++                .action_type(ActionType::GoTo)
++                .pair(Name(b"D"), dest_ref);
++            self.destination.serialize_structure(sc, &mut action);
++        } else {
++            outline_entry.pair(Name(b"Dest"), dest_ref);
++        }
+ 
+         outline_entry.finish();
+ 
 diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
 --- a/src/interchange/tagging/fmt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:26:40.477020443 +0000
++++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:30:31.210833299 +0000
 @@ -7,7 +7,7 @@
  use crate::tagging::{
      Attr, BBox, BlockAlign, BorderStyle, ColumnDimensions, GlyphOrientationVertical, Identifier,
@@ -308,7 +589,7 @@ diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
  impl Output for TableHeaderScope {
 diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/generate.toml
 --- a/src/interchange/tagging/generate.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generate.toml	2026-12-22 20:26:40.477039734 +0000
++++ b/src/interchange/tagging/generate.toml	2026-12-22 20:30:31.210989480 +0000
 @@ -235,8 +235,11 @@
  # A foot- or endnote, potentially referred to from within the text.
  #
@@ -353,7 +634,7 @@ diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/gene
  Numbering = { type = "ListNumbering", accessor = "Copy" }
 diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/generated.rs
 --- a/src/interchange/tagging/generated.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generated.rs	2026-12-22 20:26:40.477051404 +0000
++++ b/src/interchange/tagging/generated.rs	2026-12-22 20:30:31.211147215 +0000
 @@ -83,6 +83,8 @@
      /// A foot- or endnote, potentially referred to from within the text.
      ///
@@ -705,7 +986,7 @@ diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/gener
          fn unwrap_placement(&self) -> Placement {
 diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 --- a/src/interchange/tagging/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/mod.rs	2026-12-22 20:26:40.477103577 +0000
++++ b/src/interchange/tagging/mod.rs	2026-12-22 20:30:31.211345631 +0000
 @@ -141,6 +141,7 @@
  use crate::configure::{PdfVersion, ValidationError};
  use crate::error::{KrillaError, KrillaResult};
@@ -929,7 +1210,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
              if sc.serialize_settings().pdf_version() >= PdfVersion::Pdf14 {
 diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
 --- a/src/interchange/tagging/tag.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/tag.rs	2026-12-22 20:26:40.477127065 +0000
++++ b/src/interchange/tagging/tag.rs	2026-12-22 20:30:31.211423711 +0000
 @@ -3,6 +3,7 @@
  
  use smallvec::SmallVec;
@@ -1003,7 +1284,7 @@ diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
  #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-22 20:26:40.477158051 +0000
++++ b/src/page.rs	2026-12-22 20:30:31.211592581 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -1170,9 +1451,13 @@ diff -ruN a/src/page.rs b/src/page.rs
          }
 diff -ruN a/src/serialize.rs b/src/serialize.rs
 --- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/serialize.rs	2026-12-22 20:26:40.476593419 +0000
-@@ -24,7 +24,7 @@
- use crate::interactive::destination::{NamedDestination, XyzDestination};
++++ b/src/serialize.rs	2026-12-22 20:30:31.212765657 +0000
+@@ -21,10 +21,10 @@
+ #[cfg(feature = "raster-images")]
+ use crate::graphics::image::Image;
+ use crate::graphics::separation::SeparationColorSpace;
+-use crate::interactive::destination::{NamedDestination, XyzDestination};
++use crate::interactive::destination::{DestinationForm, NamedDestination, XyzDestination};
  use crate::interchange::embed::EmbeddedFile;
  use crate::interchange::outline::Outline;
 -use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagTree};
@@ -1188,16 +1473,23 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
          };
  
          let chunk_settings = Settings {
-@@ -465,6 +466,8 @@
+@@ -460,11 +461,14 @@
+         self.serialize_page_tree(&mut chunk_container);
+         #[cfg(feature = "pdf")]
+         self.serialize_embedded_pdfs(&mut chunk_container)?;
+-        self.serialize_xyz_destinations(&mut chunk_container)?;
+         // It is important that we serialize the tags AFTER we have serialized the pages,
          // because page serialization will update the annotation refs of the page infos,
          // and when serializing the parent tree map we need to know the refs of the annotations
          self.serialize_tag_tree(&mut chunk_container)?;
 +        // Folio: the files of tag groups are known once those are written.
 +        self.serialize_associated_files(&mut chunk_container);
++        // Folio: after the tag tree, whose elements destinations name.
++        self.serialize_xyz_destinations(&mut chunk_container)?;
  
          // Create the final PDF.
          let pdf = chunk_container.finish(&mut self)?;
-@@ -544,6 +547,39 @@
+@@ -544,6 +548,39 @@
          }
      }
  
@@ -1237,7 +1529,53 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
      pub(crate) fn register_named_destination(&mut self, nd: NamedDestination) -> Option<Ref> {
          if let Some((dest_ref, existing)) =
              self.global_objects.named_destinations.get(nd.name.as_ref())
-@@ -806,6 +842,13 @@
+@@ -551,7 +588,13 @@
+             return (existing == nd.xyz_dest.as_ref()).then_some(*dest_ref);
+         }
+ 
+-        let dest_ref = self.register_xyz_destination((*nd.xyz_dest).clone());
++        // Folio: with its structure element, if it names one.
++        let form = if nd.xyz_dest.is_structural(self) {
++            DestinationForm::Named
++        } else {
++            DestinationForm::Page
++        };
++        let dest_ref = self.register_destination((*nd.xyz_dest).clone(), form);
+         self.global_objects
+             .named_destinations
+             .insert(nd.name.clone(), (dest_ref, (*nd.xyz_dest).clone()));
+@@ -622,8 +665,19 @@
+     }
+ 
+     pub(crate) fn register_xyz_destination(&mut self, dest: XyzDestination) -> Ref {
+-        self.register_cached(dest, |sc, dest, root_ref| {
+-            sc.global_objects.xyz_destinations.push((root_ref, dest));
++        self.register_destination(dest, DestinationForm::Page)
++    }
++
++    /// Folio: the ref of a destination in a form.
++    pub(crate) fn register_destination(
++        &mut self,
++        dest: XyzDestination,
++        form: DestinationForm,
++    ) -> Ref {
++        self.register_cached((form, dest), |sc, (form, dest), root_ref| {
++            sc.global_objects
++                .xyz_destinations
++                .push((root_ref, form, dest));
+         })
+     }
+ 
+@@ -799,13 +853,20 @@
+         chunk_container: &mut ChunkContainer,
+     ) -> KrillaResult<()> {
+         let xyz_destinations = self.global_objects.xyz_destinations.take();
+-        for (ref_, dest) in &xyz_destinations {
+-            dest.serialize(self, chunk_container, *ref_);
++        for (ref_, form, dest) in &xyz_destinations {
++            dest.serialize(self, chunk_container, *form, *ref_)?;
+         }
+ 
          Ok(())
      }
  
@@ -1251,7 +1589,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
      fn serialize_tag_tree(&mut self, chunk_container: &mut ChunkContainer) -> KrillaResult<()> {
          let tag_tree = self.global_objects.tag_tree.take();
          let struct_parents = self.global_objects.struct_parents.take();
-@@ -850,7 +893,12 @@
+@@ -850,7 +911,12 @@
                  // PDF 2.0 standard structure namespace
                  namespaces.item(self.pdf2_ns.ssn_ref);
                  let mut ns_chunk = self.new_chunk();
@@ -1265,7 +1603,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
                  sub_chunks.push(ns_chunk);
  
                  // Custom krilla namspace
-@@ -866,6 +914,17 @@
+@@ -866,6 +932,17 @@
  
                  ns.finish();
                  sub_chunks.push(ns_chunk);
@@ -1283,7 +1621,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
              }
              tree.children().item(document_ref);
  
-@@ -1037,10 +1096,12 @@
+@@ -1037,10 +1114,12 @@
  }
  
  pub(crate) struct Pdf2Namespaces {
@@ -1297,7 +1635,16 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
  }
  
  #[derive(Default)]
-@@ -1066,6 +1127,10 @@
+@@ -1054,7 +1133,7 @@
+     /// All XYZ destinations used in the document. The reason we need to store them
+     /// separately is that we can only serialize them in the very end, once all pages
+     /// have been written, so that we know the Ref of the page they belong to.
+-    xyz_destinations: MaybeTaken<Vec<(Ref, XyzDestination)>>,
++    xyz_destinations: MaybeTaken<Vec<(Ref, DestinationForm, XyzDestination)>>,
+     /// All pages and their corresponding chunks. Similarly to destinations, they need
+     /// to be written in the very end, because pages might contain annotations which in turn
+     /// depend on future pages (not written yet), so pages must also only be written in the
+@@ -1066,6 +1145,10 @@
      outline: MaybeTaken<Option<Outline>>,
      /// Stores the tag tree.
      tag_tree: MaybeTaken<Option<TagTree>>,
@@ -1308,7 +1655,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
      /// Stores the association of the names of embedded files to their refs,
      /// for the catalog dictionary.
      pub(crate) embedded_files: MaybeTaken<BTreeMap<String, Ref>>,
-@@ -1085,6 +1150,7 @@
+@@ -1085,6 +1168,7 @@
          assert!(self.struct_parents.is_taken());
          assert!(self.outline.is_taken());
          assert!(self.tag_tree.is_taken());

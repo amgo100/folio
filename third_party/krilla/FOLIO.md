@@ -39,6 +39,13 @@ PDF/UA-2, in the order the parts build on each other:
   `src/chunk_container.rs`: files associated with an element
   (`TagGroup::with_files`), such as the MathML of a formula, written once
   each and not listed among the document's embedded files.
+- `src/interactive/`, `src/interchange/outline.rs`, `src/serialize.rs`:
+  destinations that name the structure element they lead to
+  (`XyzDestination::with_element`), written beside their page in named
+  destinations and in the go-to actions of links and outline items, and the
+  error `ValidationError::MissingStructureDestination`.
+
+`crates/folio-pdf/tests/it/ua2.rs` tests these parts.
 
 The whole change is `third_party/patches/krilla.patch` in Folio's
 repository; `scripts/patch-third-party.sh` rebuilds this directory from the

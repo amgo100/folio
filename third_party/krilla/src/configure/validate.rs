@@ -123,6 +123,9 @@ pub enum ValidationError {
     MissingDocumentOutline,
     /// An annotation is missing an alt text.
     MissingAnnotationAltText(Option<Location>),
+    /// Folio: a destination names no structure element, which PDF/UA-2
+    /// requires.
+    MissingStructureDestination,
     /// The date of the document is missing.
     // We need this because for some standards we need to add the
     // xmp:History attribute.
@@ -531,6 +534,8 @@ pub enum Archival {
 impl Archival {
     fn prohibits(self, error: &ValidationError) -> bool {
         match (self, error) {
+            // Folio: of PDF/UA-2 only.
+            (_, ValidationError::MissingStructureDestination) => false,
             // Forbidden under all PDF/A-1 profiles.
             (
                 Self::A1_A | Self::A1_B,
@@ -1094,11 +1099,19 @@ pub enum Accessibility {
     /// **Requirements**, beside those of [`Accessibility::UA1`]:
     ///
     /// - The document has a language.
+    /// - Every destination names the structure element it leads to
+    ///   ([`XyzDestination::with_element`]).
     /// - Text has no characters of a private use area.
     /// - A list with labels has a numbering other than
     ///   [`ListNumbering::None`], and its items hold their content in
     ///   labels and bodies only.
+    /// - A [`Reference`] to a [`Note`] and the note name each other
+    ///   ([`TagGroup::with_refs`]).
     ///
+    /// [`XyzDestination::with_element`]: crate::destination::XyzDestination::with_element
+    /// [`Reference`]: crate::interchange::tagging::TagKind::Reference
+    /// [`Note`]: crate::interchange::tagging::TagKind::Note
+    /// [`TagGroup::with_refs`]: crate::interchange::tagging::TagGroup::with_refs
     /// [`ListNumbering::None`]: crate::interchange::tagging::ListNumbering::None
     UA2,
 }
@@ -1107,11 +1120,12 @@ impl Accessibility {
     fn prohibits(self, error: &ValidationError) -> bool {
         match (self, error) {
             // Folio: what PDF/UA-2 forbids and PDF/UA-1 does not (ISO
-            // 14289-2, 8.4.3, 8.4.4).
+            // 14289-2, 8.4.3, 8.4.4, 8.8).
             (
                 Self::UA2,
                 ValidationError::NoDocumentLanguage
-                | ValidationError::UnicodePrivateArea(_, _, _, _),
+                | ValidationError::UnicodePrivateArea(_, _, _, _)
+                | ValidationError::MissingStructureDestination,
             ) => true,
             (
                 Self::UA1 | Self::UA2,
@@ -1148,6 +1162,7 @@ impl Accessibility {
                 | ValidationError::InconsistentSeparationFallback(_)
                 | ValidationError::UnicodePrivateArea(_, _, _, _)
                 | ValidationError::NoDocumentLanguage
+                | ValidationError::MissingStructureDestination
                 | ValidationError::Transparency(_)
                 | ValidationError::ImageInterpolation(_)
                 | ValidationError::EmbeddedFile(

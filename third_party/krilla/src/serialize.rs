@@ -21,7 +21,7 @@ use crate::graphics::icc::{ICCBasedColorSpace, ICCProfile};
 #[cfg(feature = "raster-images")]
 use crate::graphics::image::Image;
 use crate::graphics::separation::SeparationColorSpace;
-use crate::interactive::destination::{NamedDestination, XyzDestination};
+use crate::interactive::destination::{DestinationForm, NamedDestination, XyzDestination};
 use crate::interchange::embed::EmbeddedFile;
 use crate::interchange::outline::Outline;
 use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagId, TagTree};
@@ -461,13 +461,14 @@ impl SerializeContext {
         self.serialize_page_tree(&mut chunk_container);
         #[cfg(feature = "pdf")]
         self.serialize_embedded_pdfs(&mut chunk_container)?;
-        self.serialize_xyz_destinations(&mut chunk_container)?;
         // It is important that we serialize the tags AFTER we have serialized the pages,
         // because page serialization will update the annotation refs of the page infos,
         // and when serializing the parent tree map we need to know the refs of the annotations
         self.serialize_tag_tree(&mut chunk_container)?;
         // Folio: the files of tag groups are known once those are written.
         self.serialize_associated_files(&mut chunk_container);
+        // Folio: after the tag tree, whose elements destinations name.
+        self.serialize_xyz_destinations(&mut chunk_container)?;
 
         // Create the final PDF.
         let pdf = chunk_container.finish(&mut self)?;
@@ -587,7 +588,13 @@ impl SerializeContext {
             return (existing == nd.xyz_dest.as_ref()).then_some(*dest_ref);
         }
 
-        let dest_ref = self.register_xyz_destination((*nd.xyz_dest).clone());
+        // Folio: with its structure element, if it names one.
+        let form = if nd.xyz_dest.is_structural(self) {
+            DestinationForm::Named
+        } else {
+            DestinationForm::Page
+        };
+        let dest_ref = self.register_destination((*nd.xyz_dest).clone(), form);
         self.global_objects
             .named_destinations
             .insert(nd.name.clone(), (dest_ref, (*nd.xyz_dest).clone()));
@@ -658,8 +665,19 @@ impl SerializeContext {
     }
 
     pub(crate) fn register_xyz_destination(&mut self, dest: XyzDestination) -> Ref {
-        self.register_cached(dest, |sc, dest, root_ref| {
-            sc.global_objects.xyz_destinations.push((root_ref, dest));
+        self.register_destination(dest, DestinationForm::Page)
+    }
+
+    /// Folio: the ref of a destination in a form.
+    pub(crate) fn register_destination(
+        &mut self,
+        dest: XyzDestination,
+        form: DestinationForm,
+    ) -> Ref {
+        self.register_cached((form, dest), |sc, (form, dest), root_ref| {
+            sc.global_objects
+                .xyz_destinations
+                .push((root_ref, form, dest));
         })
     }
 
@@ -835,8 +853,8 @@ impl SerializeContext {
         chunk_container: &mut ChunkContainer,
     ) -> KrillaResult<()> {
         let xyz_destinations = self.global_objects.xyz_destinations.take();
-        for (ref_, dest) in &xyz_destinations {
-            dest.serialize(self, chunk_container, *ref_);
+        for (ref_, form, dest) in &xyz_destinations {
+            dest.serialize(self, chunk_container, *form, *ref_)?;
         }
 
         Ok(())
@@ -1115,7 +1133,7 @@ pub(crate) struct GlobalObjects {
     /// All XYZ destinations used in the document. The reason we need to store them
     /// separately is that we can only serialize them in the very end, once all pages
     /// have been written, so that we know the Ref of the page they belong to.
-    xyz_destinations: MaybeTaken<Vec<(Ref, XyzDestination)>>,
+    xyz_destinations: MaybeTaken<Vec<(Ref, DestinationForm, XyzDestination)>>,
     /// All pages and their corresponding chunks. Similarly to destinations, they need
     /// to be written in the very end, because pages might contain annotations which in turn
     /// depend on future pages (not written yet), so pages must also only be written in the
