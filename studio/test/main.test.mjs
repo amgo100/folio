@@ -10,7 +10,7 @@ import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
-  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, renameProjectFile, skipped, writeProjectFile, writeTemplate,
+  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, removeProjectFile, renameProjectFile, skipped, writeProjectFile, writeTemplate,
 } from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
@@ -186,6 +186,25 @@ test("a file is renamed in one step, never over another (#1568)", async () => {
     await assert.rejects(createProjectFile(root, "out/x.fsty", new Uint8Array()), /outside the project/);
     await assert.rejects(renameProjectFile(root, "other.fol", "out/other.fol"), /outside the project/);
     assert.deepEqual(await readdir(outside), []);
+    // Nor is a save or an export written there, or a file there moved in
+    // or removed (#166): the project's `[output] path` may name the link.
+    await writeFile(join(outside, "theirs.pdf"), "theirs");
+    await assert.rejects(writeProjectFile(root, "out/theirs.pdf", new Uint8Array()), /outside the project/);
+    await assert.rejects(writeProjectFile(root, "out/new/a.pdf", new Uint8Array()), /outside the project/);
+    await assert.rejects(renameProjectFile(root, "out/theirs.pdf", "mine.pdf"), /outside the project/);
+    await assert.rejects(renameProjectFile(root, "gone/a.fsty", "b.fsty"));
+    await assert.rejects(readdir(join(root, "gone")));
+    await assert.rejects(removeProjectFile(root, "out/theirs.pdf"), /outside the project/);
+    assert.deepEqual(await readdir(outside), ["theirs.pdf"]);
+    assert.equal(await readFile(join(outside, "theirs.pdf"), "utf8"), "theirs");
+    // A link that stays in the folder is followed, and a file whose folder
+    // is gone is removed already.
+    await symlink(join(root, "styles"), join(root, "looks"));
+    await writeProjectFile(root, "looks/a.fsty", new TextEncoder().encode("a"));
+    assert.equal(await readFile(join(root, "styles", "a.fsty"), "utf8"), "a");
+    await removeProjectFile(root, "looks/a.fsty");
+    await assert.rejects(readFile(join(root, "styles", "a.fsty")));
+    await removeProjectFile(root, "gone/a.fsty");
     await rm(outside, { recursive: true, force: true });
   } finally {
     await rm(root, { recursive: true, force: true });

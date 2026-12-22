@@ -169,29 +169,38 @@ export class ProjectWatcher {
 let written = 0;
 
 /**
- * Writes a file a save made, through a hidden temporary file beside it,
- * which the watcher leaves out.
+ * Writes a file a save or an export made, through a hidden temporary file
+ * beside it, which the watcher leaves out. Refused where a link on the way
+ * leads out of the project's folder, as `folio build` refuses its outputs
+ * there: the project names where its builds write (`[output] path`), and
+ * may be someone else's. A link at the file itself is replaced.
  */
 export async function writeProjectFile(root: string, path: string, bytes: Uint8Array): Promise<void> {
   const file = diskPath(root, path);
   if (!file) throw new Error(`not a path in the project: ${path}`);
-  await mkdir(dirname(file), { recursive: true });
+  await folderInside(root, file);
   const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}-${++written}.tmp`);
   await writeFile(temporary, bytes);
   await rename(temporary, file);
 }
 
 /**
- * Where a new file goes: its folder made, and refused where a link on the
- * way leads out of the project's folder, as reads refuse it.
+ * Refuses a file of the project whose folder a link on the way leads out
+ * of the project's, as reads refuse it. A folder that is not there is one
+ * inside the last on the way that is.
  */
-async function folderInside(root: string, file: string): Promise<void> {
+async function checkInside(root: string, file: string): Promise<void> {
   const real = await realpath(root);
   // The nearest folder on the way that is there, through its links.
   let at = dirname(file);
   while (at !== root && !(await lstat(at).then(() => true, () => false))) at = dirname(at);
   const reached = await realpath(at);
   if (reached !== real && !reached.startsWith(real + sep)) throw new Error(`${relative(root, file)} would be outside the project`);
+}
+
+/** Where a file goes: its folder made, and refused outside the project (`checkInside`). */
+async function folderInside(root: string, file: string): Promise<void> {
+  await checkInside(root, file);
   await mkdir(dirname(file), { recursive: true });
 }
 
@@ -222,6 +231,7 @@ export async function renameProjectFile(root: string, from: string, to: string):
   const source = diskPath(root, from);
   const target = diskPath(root, to);
   if (!source || !target) throw new Error(`not a path in the project: ${source ? to : from}`);
+  await checkInside(root, source);
   const refused = () => new Error(`${to} is there already: ${from} was not renamed`);
   const there = await lstat(target).catch(() => null);
   const self = await lstat(source);
@@ -253,10 +263,11 @@ export async function renameProjectFile(root: string, from: string, to: string):
   await rm(source);
 }
 
-/** Removes a file of the project. */
+/** Removes a file of the project, not one a link on the way leads out to. */
 export async function removeProjectFile(root: string, path: string): Promise<void> {
   const file = diskPath(root, path);
   if (!file) throw new Error(`not a path in the project: ${path}`);
+  await checkInside(root, file);
   await rm(file, { force: true });
 }
 
