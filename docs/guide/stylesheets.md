@@ -372,6 +372,7 @@ A block inside any stylesheet can apply to some variants or targets only:
 ```
 
 - Both take a comma-separated list: `@variant markscheme, teacher { .. }`.
+- `@variant[audience=teacher] { .. }` applies to every variant whose [switch](variants.md#switches) `audience` is `teacher`.
 - Their rules rank as the variant or target overlay, above the project's plain rules.
 - A variant's stylesheets also rank as the variant overlay, so their tokens win over the project's.
 - `@target docx` blocks are checked but have no output yet: at present Folio writes PDF and PowerPoint files.

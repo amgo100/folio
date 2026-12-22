@@ -15,6 +15,7 @@
 //! group, whose versions would then take different orders (§6.4).
 
 pub mod common;
+pub(crate) mod condition;
 pub mod select;
 
 use std::collections::{HashMap, HashSet};

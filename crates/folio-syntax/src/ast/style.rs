@@ -520,6 +520,16 @@ impl<'a> AttrSelector<'a> {
     pub fn value(self) -> Option<Expr<'a>> {
         self.0.children().filter_map(SyntaxNode::cast).nth(1)
     }
+
+    /// The value compared with where it is a word or a string: `teacher` in
+    /// a test of a switch, `[audience=teacher]`.
+    pub fn word(self) -> Option<EcoString> {
+        match self.value()? {
+            Expr::Ident(ident) => Some(ident.get().clone()),
+            Expr::Str(text) => Some(text.get()),
+            _ => None,
+        }
+    }
 }
 
 /// The comparison of an attribute test.

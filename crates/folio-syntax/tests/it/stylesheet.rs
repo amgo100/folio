@@ -234,6 +234,72 @@ fn nested_overlays() {
     assert_eq!(kinds, ["variant", "target"]);
 }
 
+/// What the first scope of an overlay is limited to: each name, or the
+/// tests that hold together.
+fn scope_tests(text: &str) -> Vec<Vec<String>> {
+    ok(text);
+    let root = root(text);
+    let overlay: ast::Overlay<'_> = first(&root);
+    let scope = overlay.scopes().next().unwrap();
+    scope
+        .tests()
+        .iter()
+        .map(|test| match test {
+            ast::ScopeTest::Name(name) => vec![name.as_str().to_string()],
+            ast::ScopeTest::Switches(tests) => tests
+                .iter()
+                .map(|t| format!("{}={}", t.field().as_str(), t.word().unwrap()))
+                .collect(),
+        })
+        .collect()
+}
+
+#[test]
+fn overlays_test_switches() {
+    for (text, expected, canonical) in [
+        (
+            "@variant[audience=teacher] {}",
+            &[&["audience=teacher"][..]][..],
+            "variant[audience=teacher]",
+        ),
+        (
+            "@variant [audience = \"teacher\"] {}",
+            &[&["audience=teacher"]],
+            "variant[audience=teacher]",
+        ),
+        // Tests side by side hold together.
+        (
+            "@variant[a=b][c=d] {}",
+            &[&["a=b", "c=d"]],
+            "variant[a=b][c=d]",
+        ),
+        // A comma is "or", for names and tests alike; a value may be a
+        // keyword.
+        (
+            "@variant exam, [a=none], [b=x][c=true], key {}",
+            &[&["exam"], &["a=none"], &["b=x", "c=true"], &["key"]],
+            "variant exam, [a=none], [b=x][c=true], key",
+        ),
+    ] {
+        assert_eq!(scope_tests(text), expected, "{text}");
+        let root = root(text);
+        let overlay: ast::Overlay<'_> = first(&root);
+        assert_eq!(overlay.scopes().next().unwrap().text(), canonical);
+        // The canonical text says the same.
+        assert_eq!(scope_tests(&format!("@{canonical} {{}}")), expected);
+    }
+}
+
+#[test]
+fn switch_test_errors() {
+    assert_eq!(errors("@target[a=b] {}")[0], "expected identifier");
+    assert_eq!(errors("@variant[a] {}"), ["expected `=` and a value"]);
+    assert_eq!(errors("@variant[a=] {}"), ["expected identifier"]);
+    assert_eq!(errors("@variant[a=b {}"), ["unclosed delimiter"]);
+    assert!(!errors("@variant[a!=b] {}").is_empty());
+    assert!(!errors("@variant[a=b] [c=d] {}").is_empty());
+}
+
 #[test]
 fn comments() {
     let text =

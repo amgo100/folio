@@ -39,6 +39,7 @@ use crate::pipeline::{select, selected_root};
 use crate::resolve::{Target, count_common};
 use crate::style::cascade;
 use crate::style::{NodeName, PropId, Properties, StyledNode};
+use crate::variants::condition;
 
 /// What the common tree of a numbering group counts: each counted target
 /// (an element, or a line of an equation), the counter that counts it and
@@ -226,6 +227,7 @@ pub fn has_target_overlays(db: &dyn Db, build: Build<'_>) -> bool {
         return false;
     };
     let scope = Scope {
+        switches: condition::values(db, project, build.variant(db).clone()),
         variant: build.variant(db).as_ref(),
         target: build.target(db),
     };
@@ -234,6 +236,8 @@ pub fn has_target_overlays(db: &dyn Db, build: Build<'_>) -> bool {
 
 /// The variant and target whose content-scoped overlays apply.
 struct Scope<'a> {
+    /// The value of each switch in the variant.
+    switches: &'a condition::Values,
     variant: Option<&'a Name>,
     target: folio_component::Target,
 }
@@ -276,7 +280,7 @@ impl Scope<'_> {
         let applies = rule.scopes().all(|scope| {
             let mut names = scope.names().map(|n| n.get().clone());
             match scope.kind() {
-                "variant" => names.any(|n| self.variant.is_some_and(|v| v.as_str() == n)),
+                "variant" => condition::scope_applies(self.switches, self.variant, scope),
                 "target" => {
                     targeted = true;
                     names.any(|n| folio_component::Target::from_name(&n) == Some(self.target))
