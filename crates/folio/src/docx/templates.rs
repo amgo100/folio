@@ -43,7 +43,7 @@ use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, ExportBlock, ExportClass, ExportInline, Location, Mapping, QualifiedName, Value,
+    Abs, ExportBlock, ExportClass, ExportInline, Location, Mapping, Name, QualifiedName, Value,
 };
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
@@ -71,6 +71,9 @@ pub(super) struct State {
     warned: HashSet<QualifiedName>,
     /// The elements whose dashed frame has been reported.
     dashed: HashSet<QualifiedName>,
+    /// The blocks whose frame or fill does not go round all they hold,
+    /// which the export report lists once each ([`frame`]).
+    unframed: HashSet<(Location, Option<Name>)>,
     /// The elements whose square corners in Word have been reported
     /// ([`super::rounded`]).
     pub(super) rounded: HashSet<QualifiedName>,
@@ -340,30 +343,47 @@ pub(super) enum Exported {
     Table,
 }
 
-/// The frame and fill of the paragraphs written now, as a template of
-/// block properties only exports them (SPEC §5.3): the borders, padding
-/// and background of the innermost block around them that has a border or
-/// a background and is the block of such an element or of a part its
-/// template makes (such as a `box`), which go into the paragraphs' style.
-/// Word draws one frame around consecutive paragraphs that have the same.
+/// The frame and fill of the paragraphs written now, as an element shown
+/// without a template and a template of block properties only export them
+/// (SPEC §5.3, §11.2): the borders, padding and background of the
+/// innermost block around them that has a border or a background and is
+/// the block of such an element or of a part its template makes (such as a
+/// `box`), which go into the paragraphs' style. Word draws one frame
+/// around consecutive paragraphs that have the same, and none around
+/// another: the blocks around that one, and those around a table, are in
+/// the export report as left out there (#1732).
 pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
+    frame_of(cx, Some(format), None);
+}
+
+/// Notes that what is written now, such as an answer space's lines, takes
+/// no frame or fill of the blocks around it but `drawn`, whose own it is
+/// written in, for the export report.
+pub(super) fn unframed(cx: &mut Cx<'_>, drawn: Option<&TextBlock>) {
+    frame_of(cx, None, drawn);
+}
+
+/// [`frame`], or [`unframed`] without a `format`.
+fn frame_of(cx: &mut Cx<'_>, mut format: Option<&mut ParagraphFormat>, drawn: Option<&TextBlock>) {
     let props = cx.props;
     let mut dashed = None;
-    for (i, block) in cx.enclosing.iter().enumerate().rev() {
+    let mut lost = Vec::new();
+    // What is out of the flow is out of the frames around its anchor.
+    let floor = cx.frame_floor.min(cx.enclosing.len());
+    for (i, block) in cx.enclosing.iter().enumerate().skip(floor).rev() {
         // A run-in element's box is an inline element's.
-        if block.run_in.is_some() {
+        if block.run_in.is_some() || drawn.is_some_and(|d| std::ptr::eq(d, *block)) {
             continue;
         }
         // A table's cell, and an element exported as a table or a
         // picture, stand on their own: no frame around them reaches in.
         if block.table.is_some() {
-            break;
+            format = None;
+            continue;
         }
-        if block.part.is_none()
-            && matches!(cx.mapping(&block.location), Some(Mapping::Template(_)))
-            && !framed_as_block(cx, block)
-        {
-            break;
+        if block.part.is_none() && !framed_as_block(cx, block) {
+            format = None;
+            continue;
         }
         // A rule is drawn, not a frame.
         if block.part.as_ref().is_some_and(|p| p.as_str() == "rule") {
@@ -394,7 +414,8 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if !in_cell
             && (cx.framing.contains(&element.location) || cx.behind.contains(&element.location))
         {
-            break;
+            format = None;
+            continue;
         }
         // A `box` beside the grids and slots of a template that is more
         // than one block frames its own paragraphs, as an exam question's
@@ -457,6 +478,15 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;
         }
+        // An element whose backdrop Word anchors has its background at
+        // the back of the backdrop's group, which Word would draw below
+        // shading; its padding's hairlines keep the frame's geometry.
+        let anchored = block.part.is_none() && cx.backgrounds.contains(&block.location);
+        let Some(format) = format.take() else {
+            let bordered = boxed.border != Default::default() || edges.iter().any(|e| e.is_some());
+            lost.push((*block, bordered, fill.is_some() && !anchored));
+            continue;
+        };
         // A paragraph's border is a solid line.
         let sides = [
             &boxed.border.top,
@@ -473,13 +503,24 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
         }
-        // An element whose backdrop Word anchors has its background at
-        // the back of the backdrop's group, which Word would draw below
-        // shading; its padding's hairlines keep the frame's geometry.
-        if fill.is_some() && !(block.part.is_none() && cx.backgrounds.contains(&block.location)) {
+        if fill.is_some() && !anchored {
             format.shading = Some(fill);
         }
-        break;
+    }
+    for (block, border, background) in lost {
+        if !(cx.templates.unframed).insert((block.location, block.part.clone())) {
+            continue;
+        }
+        let at = cx.id(block.span, block.location);
+        for (property, lost) in [("border", border), ("background", background)] {
+            if lost {
+                cx.omitted.push(folio_ooxml::docx::Omitted {
+                    property: property.into(),
+                    element: block.element.to_string(),
+                    at: Some(at),
+                });
+            }
+        }
     }
     // Once an element.
     if let Some((name, element)) = dashed
@@ -590,12 +631,15 @@ pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
     }
 }
 
-/// Whether an element's own block is exported as a template of block
-/// properties only: one of that class, or one of a header and a body whose
-/// header hiding emptied, which is no table ([`export`]).
+/// Whether an element's own block is exported as its text, framed and
+/// filled as its box is: one shown without a template, one whose template
+/// is of block properties only, or one of a header and a body whose header
+/// hiding emptied, which is no table ([`export`]).
 fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
     match cx.mapping(&element.location) {
-        Some(Mapping::Template(ExportClass::Block)) => true,
+        None | Some(Mapping::Text | Mapping::Component | Mapping::Template(ExportClass::Block)) => {
+            true
+        }
         Some(Mapping::Template(ExportClass::HeaderBody)) => {
             template_header(element).is_none_or(|h| h.children.is_empty())
         }
