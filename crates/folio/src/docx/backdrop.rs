@@ -202,7 +202,10 @@ pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
     if cx.flowing.contains_key(&block.location) {
         return Placement::None;
     }
-    let rounded = block.part.is_none() && cx.behind.contains(&block.location);
+    // So is the frame of one that holds a display formula
+    // ([`super::framing`]).
+    let rounded = block.part.is_none()
+        && (cx.behind.contains(&block.location) || cx.drawn.contains(&block.location));
     if !rounded && (block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some())
     {
         return Placement::None;
@@ -343,8 +346,9 @@ pub(super) fn anchor(
     } in decorated
     {
         // A rounded block's corners are drawn behind its text with its
-        // backdrop, or alone ([`super::rounded`]).
-        let rounded = cx.behind.contains(&block.location);
+        // backdrop, or alone ([`super::rounded`]), and so is the frame of
+        // one that holds a display formula ([`super::framing`]).
+        let rounded = cx.behind.contains(&block.location) || cx.drawn.contains(&block.location);
         if block.backdrop.is_none() && !rounded {
             continue;
         }
@@ -513,6 +517,18 @@ pub(super) fn anchor(
             // The paragraph that starts nearest the slice's middle, which is
             // on the page in Word too where its breaks are a few lines off;
             // else the middle line of the one paragraph on the page.
+            // A display formula where it holds no text: Word keeps one on a
+            // line of its own only alone in its paragraph.
+            let formula = |drafts: &[Draft]| {
+                (after + 1..range.end).find(|d| {
+                    let at = cx.displays.get(d).and_then(|l| top_of(slice, *l));
+                    at.is_some() && anchorable(drafts, *d)
+                })
+            };
+            let held = match held.is_empty() && at_top {
+                true => formula(drafts).map(|d| (d, 0)).into_iter().collect(),
+                false => held,
+            };
             let middle = held.len() / 2;
             let inside = held
                 .iter()
@@ -538,16 +554,18 @@ pub(super) fn anchor(
                             top_of(slice, l).is_some() && top_of(laid[k - 1].2, l).is_none()
                         })
                 }),
-                _ => (after..range.end).find(|&d| {
-                    d > after
-                        && anchorable(drafts, d)
-                        && paragraphs.get(&d).is_some_and(|p| {
-                            pages.pages[page]
-                                .lines
-                                .iter()
-                                .any(|l| l.paragraph == *p && l.line == 0)
-                        })
-                }),
+                _ => (after..range.end)
+                    .find(|&d| {
+                        d > after
+                            && anchorable(drafts, d)
+                            && paragraphs.get(&d).is_some_and(|p| {
+                                pages.pages[page]
+                                    .lines
+                                    .iter()
+                                    .any(|l| l.paragraph == *p && l.line == 0)
+                            })
+                    })
+                    .or_else(|| formula(drafts)),
             };
             let Some(draft) = draft else {
                 // Nothing to draw behind.
@@ -581,6 +599,7 @@ pub(super) fn anchor(
                         let p = cx.collected.paragraphs.get(*paragraphs.get(&draft)?)?;
                         Some(p.location)
                     })
+                    .or_else(|| cx.displays.get(&draft).copied())
                     .and_then(|l| top_of(slice, l))
                     .unwrap_or(Abs::zero()),
             };
@@ -872,6 +891,10 @@ pub(super) fn anchor(
                 let top = pages.pages[page].master.body.origin.y;
                 cx.raised.push(Raised {
                     draft,
+                    first: k == 0,
+                    strut: k == 0
+                        && cx.drawn.contains(&block.location)
+                        && drafts[draft].items.is_empty(),
                     provenance: id,
                     frame: match k {
                         0 if !starts_framed(cx.props, block) => {
@@ -955,6 +978,11 @@ fn starts_framed(props: &folio_core::style::Properties, block: &TextBlock) -> bo
 #[derive(Debug)]
 pub(super) struct Raised {
     draft: usize,
+    /// Whether it is the element's first slice.
+    first: bool,
+    /// Whether that is the empty paragraph that stands for its border and
+    /// padding above a formula ([`super::framing::strut`]).
+    strut: bool,
     /// The element's.
     provenance: ProvenanceId,
     /// The top of the element's own frame, where the slice starts with it.
@@ -1009,7 +1037,11 @@ pub(super) fn settle(
         let extra = i64::from(before.saturating_sub(after)) * EMU_PER_PT / 20;
         // Word draws the innermost frame alone, which may be that of a
         // block inside the element.
-        let drawn = in_word(paragraph, styles, template, |f| f.borders).and_then(|b| b.top);
+        let borders = in_word(paragraph, styles, template, |f| f.borders);
+        // The border and padding of a frame these shapes draw are in the
+        // space before its first paragraph, or its top holds them.
+        let own = borders.filter(|b| b.behind && raised.first);
+        let drawn = borders.and_then(|b| b.top);
         // The space inside a frame is in its border's distance from the text,
         // too (#1740).
         let line = |side: Option<FrameSide>| side.map(|s| s.border);
@@ -1019,9 +1051,14 @@ pub(super) fn settle(
                 && anchored.provenance == raised.provenance
                 && let Position::Offset(Relative::Paragraph, offset) = &mut anchored.vertical
             {
-                *offset = match framed {
-                    true => extra,
-                    false => *offset + extra,
+                *offset = match (own, framed) {
+                    _ if raised.strut => extra,
+                    (Some(own), _) => {
+                        let above = own.held_top.map_or(own.height().0.into(), i64::from);
+                        extra - above * EMU_PER_PT / 20
+                    }
+                    (None, true) => extra,
+                    (None, false) => *offset + extra,
                 };
             }
         }

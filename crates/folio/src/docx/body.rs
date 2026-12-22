@@ -131,7 +131,7 @@ pub(super) type Around = ((usize, usize, styles::CellEdges), Hang);
 
 /// The greatest height Word gives a line exactly (1,584pt), in
 /// twentieths of a point.
-const MAX_LINE: u32 = 31_680;
+pub(super) const MAX_LINE: u32 = 31_680;
 
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
@@ -182,7 +182,13 @@ impl<'a> Cx<'a> {
                 self.behind.insert(block.location);
             }
             Some(super::rounded::Rounding::Square) => super::rounded::square(self, block),
-            None => {}
+            // One that holds a display formula, whose own frame Word draws
+            // past the text's ([`super::framing`]).
+            None => {
+                if super::framing::behind(self, block) {
+                    self.drawn.insert(block.location);
+                }
+            }
         }
         let placed = super::backdrop::placement(self, block);
         if placed == super::backdrop::Placement::Anchored {
@@ -205,7 +211,10 @@ impl<'a> Cx<'a> {
         // block's to indent.
         // One that opens a column set keeps its columns' width: they are a
         // section's.
-        if self.fits(block) && self.tables.count() == tables && !entered.opened() {
+        // One whose frame shapes behind its text draw stands where layout
+        // sets that frame, whatever its width.
+        let drawn = block.part.is_none() && self.drawn.contains(&block.location);
+        if (self.fits(block) || drawn) && self.tables.count() == tables && !entered.opened() {
             let id = self.id(block.span, block.location);
             // In a table cell, Word's indents are from the cell's content
             // box: layout's box of the cell around the block, less its
@@ -238,6 +247,10 @@ impl<'a> Cx<'a> {
                 drafts: start..self.drafts.len(),
                 id,
                 element: block.element.to_string(),
+                property: match self.narrowed(block) {
+                    true => "width",
+                    false => "padding",
+                },
                 cell,
                 line: {
                     let inset = block_box(self.props, block).inset();
@@ -526,6 +539,9 @@ impl<'a> Cx<'a> {
         };
         if let Some((above, _)) = room {
             self.kept(above, true);
+        }
+        if own && self.drawn.contains(&block.location) {
+            super::framing::strut(self, block);
         }
         let content = self.drafts.len();
         // An outline or figure list as a `TOC` field (#108), where no
@@ -1148,7 +1164,7 @@ impl<'a> Cx<'a> {
             mask = styles::with_frame_lines(mask);
         }
         let Some((source, block, above)) = found else {
-            let flow = self.flow(None, frame).with_extra(extra);
+            let flow = self.flow(None, frame).with_lines(text, extra);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -1175,7 +1191,7 @@ impl<'a> Cx<'a> {
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
-        let flow = self.flow(at, frame).with_extra(extra);
+        let flow = self.flow(at, frame).with_lines(text, extra);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
@@ -1202,7 +1218,7 @@ impl<'a> Cx<'a> {
 
     /// The blocks around what is written now in the body, or none in a
     /// footnote, whose paragraphs are outside the body's flow.
-    fn body_flow(&self, frame: Option<styles::Framed>) -> Option<styles::Flow> {
+    pub(super) fn body_flow(&self, frame: Option<styles::Framed>) -> Option<styles::Flow> {
         (!self.note_style).then(|| self.flow(None, frame))
     }
 
@@ -2133,6 +2149,7 @@ impl<'a> Cx<'a> {
     fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
         let provenance = self.id(math.span, math.location);
         let style = self.paragraph_style(&block.style);
+        self.displays.insert(self.drafts.len(), math.location);
         if !folio_ooxml::omml::fits(&math.formula) {
             self.warn_once(
                 "math-too-large-display",
@@ -2578,6 +2595,7 @@ pub(super) fn frame_of(
         left: side(&boxed.border.left, boxed.padding.left),
         bottom: side(&boxed.border.bottom, boxed.padding.bottom),
         right: side(&boxed.border.right, boxed.padding.right),
+        ..ParagraphBorders::default()
     };
     // Word sets a side's border `space` points from the text, and the
     // border's width beyond it.
@@ -2835,7 +2853,10 @@ pub(super) fn finish(
             let format = &draft.format;
             let start = format.indent_start.unwrap_or(0) - format.hanging.unwrap_or(0);
             let end = format.indent_end.unwrap_or(0);
-            (draft.style.as_str(), (start, end))
+            let display =
+                |item: &Item| matches!(item, Item::Inline(Inline::Math(m)) if m.math.display);
+            let formula = draft.items.iter().any(display);
+            (draft.style.as_str(), (!formula).then_some((start, end)))
         })
         .collect();
     for frame in made.in_pieces(&sides) {
@@ -4062,6 +4083,8 @@ pub(super) struct Fitted {
     drafts: std::ops::Range<usize>,
     id: ProvenanceId,
     element: String,
+    /// What its indents are formatted for, for the export report.
+    property: &'static str,
     /// In a table cell: the cell's content width, the block around it
     /// whose box layout's is measured in, and that block's border and
     /// padding at the start.
@@ -4176,6 +4199,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
         drafts: range,
         id,
         element,
+        property,
         cell,
         line: (inset, open),
         column,
@@ -4239,7 +4263,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             draft.format.indent_end = Some(end);
         }
         cx.direct.push(folio_ooxml::docx::Direct {
-            property: "width".to_owned(),
+            property: (*property).to_owned(),
             element: element.clone(),
             reason: DirectReason::NoStyleEquivalent,
             at: *id,

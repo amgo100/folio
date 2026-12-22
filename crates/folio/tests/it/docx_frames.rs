@@ -646,18 +646,17 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     let (document, styles) = compile(&world(&format!("doc {{ leading: 0pt; }}\n{BOX}"), text));
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_ne!(spacing(style, "lineRule"), Some("auto"), "{style}");
-    let plain = inner(style);
-    assert_eq!(plain.1, "5");
     // A display formula's paragraph has no line of text with leading.
     let (document, styles) = compile(&world(BOX, text));
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
     let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
     assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
-    // One frame around both: the same borders, and those of a frame of text.
-    assert_eq!(inner(style), inner(formula));
-    let above = |space: (&str, &str)| space.0.parse::<u32>().unwrap();
-    assert_eq!(above(inner(style)), above(plain) + 3);
+    // Shapes draw the frame of the block that holds it.
+    assert!(
+        border(formula, "left").is_none_or(|b| b.contains("nil")),
+        "{formula}"
+    );
 }
 
 #[test]
@@ -696,4 +695,157 @@ fn a_rounded_box_between_text_and_a_frame_keeps_their_spaces() {
     let (document, styles) = compile(&world(&format!("{rules}{round}"), text));
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_eq!(spacing(style, "before"), Some("160"), "{document}");
+}
+
+/// What the anchored groups of `paragraph` are offset by, across and down,
+/// in twentieths of a point.
+fn offsets(paragraph: &str) -> Option<(i64, i64)> {
+    let mut at = paragraph.split("<wp:posOffset>").skip(1).map(|rest| {
+        let emu: i64 = rest[..rest.find('<').unwrap()].parse().unwrap();
+        emu / 635
+    });
+    Some((at.next()?, at.next()?))
+}
+
+/// The `w:ind` or `w:spacing` attribute of a paragraph's own, else of its
+/// style's.
+fn said(own: &str, style: &str, attribute: &str) -> i64 {
+    let value = |xml: &str| {
+        let rest = xml.split(&format!(" w:{attribute}=\"")).nth(1)?;
+        rest[..rest.find('"').unwrap()].parse().ok()
+    };
+    value(own).or_else(|| value(style)).unwrap_or(0)
+}
+
+/// The elements the export report says stand on Folio's pages.
+fn from_pages(world: &World) -> Vec<String> {
+    let key = folio::BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        target: Target::Docx,
+        version: None,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    (reports[0].items.iter())
+        .filter_map(|item| match &item.item {
+            ReportItem::FromPages { element, .. } => Some(element.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+const FILLED: &str = "paragraph, math { space-before: 0pt; space-after: 0pt; }\n\
+                      outer { border: 1pt solid #112233; background: #f3f5f8; padding: 6pt; \
+                      space-before: 10pt; space-after: 10pt; }\n";
+
+#[test]
+fn shapes_frame_a_block_that_holds_a_display_formula() {
+    let world = world(
+        FILLED,
+        "Before.\n\n#outer[Plain.]\n\n#outer[One.\n\n$ a = b $\n\nTwo.]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    // Without a formula, Word's own frame.
+    let (plain, style) = paragraph(&document, &styles, "Plain.");
+    assert!(
+        border(style, "left").is_some_and(|b| b.contains("112233")),
+        "{style}"
+    );
+    assert_eq!(offsets(plain), None);
+    // With one, no side but a line in the fill's colour that holds its text
+    // off the top, set in by the border and padding, on a group of shapes.
+    let (one, style) = paragraph(&document, &styles, "One.");
+    assert!(
+        !style.contains("112233") && !style.contains("F3F5F8\"/><w:spacing"),
+        "{style}"
+    );
+    let top = border(style, "top").unwrap();
+    assert!(
+        top.contains("F3F5F8") && top.contains(r#"w:sz="2""#),
+        "{style}"
+    );
+    assert_eq!(
+        (said(one, style, "left"), said(one, style, "right")),
+        (140, 140)
+    );
+    assert_eq!(offsets(one).unwrap().1, 0, "{one}");
+    for text in ["<m:oMathPara", "Two."] {
+        let (own, style) = paragraph(&document, &styles, text);
+        assert!(
+            !style.contains("w:val=\"single\"") && !own.contains("wp:anchor"),
+            "{style}"
+        );
+        assert_eq!(said(own, style, "left"), 140);
+    }
+    // Below the last, the space outside, the padding and the border, less
+    // half the leading of its line, 3pt that is above it instead, and of the
+    // line after the block, which Word sets above that one's text (D-1763-1).
+    let (two, style) = paragraph(&document, &styles, "Two.");
+    assert_eq!(said(two, style, "after"), 200 + 140 - 60 - 65, "{style}");
+    assert_eq!(left_out(&world), Vec::<String>::new());
+    assert_eq!(from_pages(&world), ["outer"]);
+}
+
+#[test]
+fn an_empty_paragraph_holds_the_padding_above_a_formula() {
+    let text = "Before.\n\n#outer[$ a = b $\n\nOne.]\n\nAfter.\n";
+    let (document, styles) = compile(&world(FILLED, text));
+    // Word sets a formula on a line of its own only alone in its paragraph.
+    let (formula, _) = paragraph(&document, &styles, "<m:oMathPara");
+    assert!(!formula.contains("wp:anchor"), "{formula}");
+    let (strut, _) = paragraph(&document, &styles, "wp:anchor");
+    assert!(
+        strut.contains(r#"w:line="140" w:lineRule="exact""#),
+        "{strut}"
+    );
+    assert!(
+        strut.contains("<w:keepNext/>") && !strut.contains("<w:t"),
+        "{strut}"
+    );
+    // Below the space before it.
+    assert_eq!(offsets(strut).unwrap().1, 200);
+}
+
+#[test]
+fn shapes_and_text_stand_where_layout_sets_the_block() {
+    let styles = format!("{FILLED}inner {{ padding: 4pt 30pt; }}\nouter.half {{ width: 50%; }}\n");
+    let text = "#inner[#outer[One.\n\n$ a = b $\n\nTwo.]]\n\n\
+                #outer[Three.\n\n$ c = d $\n\n#inner[Four.]\n\nFive.]\n\n\
+                #outer(class: \"half\")[Six.\n\n$ e = f $]\n";
+    let (document, sheet) = compile(&world(&styles, text));
+    let left = |text: &str| {
+        let (own, style) = paragraph(&document, &sheet, text);
+        said(own, style, "left")
+    };
+    assert_eq!((left("One."), left("Two.")), (600 + 140, 600 + 140));
+    assert_eq!((left("Three."), left("Six.")), (140, 140));
+    let (one, _) = paragraph(&document, &sheet, "One.");
+    let (three, _) = paragraph(&document, &sheet, "Three.");
+    assert_eq!(offsets(one).unwrap().0 - offsets(three).unwrap().0, 600);
+    // The padding of a block inside is in its paragraph's spaces.
+    let (own, style) = paragraph(&document, &sheet, "Four.");
+    assert_eq!(
+        (said(own, style, "before"), said(own, style, "after")),
+        (80, 80)
+    );
+    let (own, style) = paragraph(&document, &sheet, "Six.");
+    assert!(said(own, style, "right") > 2000, "{own}");
+}
+
+#[test]
+fn a_formula_in_a_frame_word_keeps_is_reported() {
+    // Word anchors no drawing in a table's cell, and a table at the end takes
+    // no padding.
+    for text in [
+        "#grid()[| #outer[One. $ a = b $] | x |]\n",
+        "#outer[One.\n\n$ a = b $\n\n#grid()[| a | b |]]\n",
+    ] {
+        let world = world(FILLED, text);
+        let (document, _) = compile(&world);
+        assert!(!document.contains("wp:anchor"), "{text}");
+        assert!(
+            left_out(&world).contains(&"border project.outer".to_owned()),
+            "{text}"
+        );
+        assert_eq!(from_pages(&world), Vec::<String>::new());
+    }
 }

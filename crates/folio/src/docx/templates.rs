@@ -501,13 +501,26 @@ fn frame_of(
                 .or_else(|| padding_side(fill, padding))
         };
         let [top, left, bottom, right] = edges;
+        // Drawn by shapes behind the text ([`super::framing`]): its sides
+        // only hold the text off, whatever their padding, border or not.
+        let behind = block.part.is_none() && cx.drawn.contains(&block.location);
+        let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs, e| match behind {
+            true => super::framing::side(stroke, padding, fill),
+            false => padded(stroke, padding, e),
+        };
         let borders = ParagraphBorders {
             top: padded(&boxed.border.top, boxed.padding.top, top),
             left: padded(&boxed.border.left, boxed.padding.left, left),
             bottom: padded(&boxed.border.bottom, boxed.padding.bottom, bottom),
             right: padded(&boxed.border.right, boxed.padding.right, right),
+            behind,
+            held_top: None,
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
+            continue;
+        }
+        // Its shapes stand behind all it holds, a table too.
+        if behind && format.is_none() {
             continue;
         }
         // An element whose backdrop Word anchors has its background at
@@ -526,9 +539,10 @@ fn frame_of(
             &boxed.border.bottom,
             &boxed.border.right,
         ];
-        if sides
-            .iter()
-            .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()))
+        if !behind
+            && sides
+                .iter()
+                .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()))
         {
             dashed = Some((element.element.clone(), block.element.to_string()));
         }
@@ -833,6 +847,8 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     // paragraphs whose borders differ as several, each closed.
     frame(cx, &mut format);
     match &mut format.borders {
+        // Shapes behind it draw the frame.
+        Some(borders) if borders.behind => {}
         Some(borders) if borders.top.is_none() && borders.bottom.is_none() => {
             borders.bottom = Some(FrameSide { border, space: 1 });
         }
