@@ -149,12 +149,27 @@ pub struct CellFormat {
     pub shading: Option<Option<Rgb>>,
     /// Its margins (padding).
     pub margins: Option<Margins>,
+    /// Where its content stands in a cell taller than it: `None` at the
+    /// top.
+    pub align: Option<CellAlign>,
+}
+
+/// Where a cell's content stands in a cell taller than it (`w:vAlign`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum CellAlign {
+    /// In the middle.
+    Center,
+    /// At the foot.
+    Bottom,
 }
 
 impl CellFormat {
     /// Whether it says nothing beyond the style.
     pub fn is_empty(&self) -> bool {
-        self.borders.is_none() && self.shading.is_none() && self.margins.is_none()
+        self.borders.is_none()
+            && self.shading.is_none()
+            && self.margins.is_none()
+            && self.align.is_none()
     }
 }
 
@@ -220,6 +235,9 @@ pub struct Row {
 pub struct Table {
     /// The id of its table style.
     pub style: String,
+    /// How far from the start of its column it stands, in twentieths of a
+    /// point (`w:tblInd`).
+    pub indent: u32,
     /// The width of each column, in twentieths of a point.
     pub columns: Vec<u32>,
     /// Its rows, each covering every column.
@@ -345,6 +363,10 @@ impl Table {
         // not fit, as they may not in a face it puts in place of a missing
         // one.
         w.empty("w:tblW", &[("w:w", &total), ("w:type", "dxa")]);
+        if self.indent > 0 {
+            let indent = self.indent.to_string();
+            w.empty("w:tblInd", &[("w:w", &indent), ("w:type", "dxa")]);
+        }
         let header = self.rows.first().is_some_and(|r| r.header);
         // The first row's look is the style's where it is a header row.
         let (val, first) = match header {
@@ -408,6 +430,13 @@ impl Table {
                 }
                 if let Some(margins) = &cell.format.margins {
                     margins.write(w, "w:tcMar");
+                }
+                if let Some(align) = cell.format.align {
+                    let val = match align {
+                        CellAlign::Center => "center",
+                        CellAlign::Bottom => "bottom",
+                    };
+                    w.empty("w:vAlign", &[("w:val", val)]);
                 }
                 w.end("w:tcPr");
                 let content: &[Block] = match cell.merge {

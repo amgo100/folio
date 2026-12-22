@@ -61,7 +61,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, BODY, ElementKind, Location, Name, QualifiedName, Target, Value};
+use folio_component::{
+    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Target, Value,
+};
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
@@ -71,6 +73,7 @@ use crate::eval::{self, Content, Element, Node};
 use crate::fonts::{Fonts, Request, fonts};
 use crate::image::{LoadedImage, load_image};
 use crate::locate::StyledChildren;
+use crate::pipeline::slides::SlideAreas;
 use crate::pipeline::steps::ControlKind;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, UNRESOLVED};
@@ -315,6 +318,10 @@ pub struct TextBlock {
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
     pub backdrop: Option<Arc<TextBackdrop>>,
+    /// For the element's own block of a slide, the areas of its layout that
+    /// hold its blocks ([`Slide::areas`](crate::pipeline::slides::Slide),
+    /// SPEC §11.3, D-1640-1), each of which layout sets in its area.
+    pub areas: Option<Arc<SlideAreas>>,
     /// For an element set at the start of the paragraph that follows it
     /// (`display: run-in`, SPEC §7.2), where its text stands: its block
     /// holds no paragraph of its own. `None` for any other block.
@@ -377,6 +384,10 @@ pub const MAX_TRACKS: usize = 1000;
 
 /// What a block holds.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "nearly every entry of a flow is read in order, and boxing blocks costs an allocation each"
+)]
 pub enum TextFlow {
     /// A paragraph, as an index into [`Text::paragraphs`].
     Paragraph(usize),
@@ -758,6 +769,13 @@ fn collector<'a>(
         reported: HashSet::new(),
         laid_out: matches!(build.target(db), Target::Pdf | Target::Live),
         handout: !build.deck(db) && crate::pipeline::slides::is_handout(styled),
+        areas: crate::pipeline::sequence(db, build)
+            .as_ref()
+            .and_then(|sequenced| sequenced.slides.as_ref())
+            .into_iter()
+            .flat_map(|slides| &slides.slides)
+            .filter_map(|slide| Some((slide.start, slide.areas.clone()?)))
+            .collect(),
         handout_slides: 0,
         pending: Vec::new(),
         trailers_set: Vec::new(),
@@ -904,6 +922,9 @@ struct Collector<'a> {
     /// Whether the build is a handout (SPEC §10.4): its slides are
     /// pictures, each a paragraph of its own.
     handout: bool,
+    /// The areas of the slides whose layouts' areas hold their blocks, by
+    /// the slides' elements ([`TextBlock::areas`]).
+    areas: HashMap<Location, Arc<SlideAreas>>,
     /// The slides of a handout collected so far.
     handout_slides: usize,
     pending: Vec<CollectedParagraph>,
@@ -1071,6 +1092,10 @@ impl Collector<'_> {
         if float {
             self.float_hints(element, style);
         }
+        let areas = match part {
+            None => self.areas.get(&element.location).cloned(),
+            Some(_) => None,
+        };
         let stays = part.is_none() && self.staying.take_if(|at| *at == element.location).is_some();
         let margin = part.is_none() && role == LayoutRole::Margin && !stays;
         let note = part.is_none() && declared_role(element) == LayoutRole::Margin;
@@ -1090,6 +1115,7 @@ impl Collector<'_> {
             float,
             margin,
             note,
+            areas,
             backdrop,
             run_in: None,
         });
@@ -1287,10 +1313,19 @@ impl Collector<'_> {
             .any(|b| matches!(b.table, Some(TableRole::Cell(_))))
     }
 
-    /// Whether a block open is a float that may leave the flow.
+    /// Whether a block open is a float that may leave the flow. One set over
+    /// its space (`display: overlay`), or inside such a block, stands where
+    /// it is written (SPEC §6.3).
     fn in_float(&self) -> bool {
-        let placement = builtin_id!("placement");
-        self.blocks.iter().any(|b| {
+        let (placement, display) = (builtin_id!("placement"), builtin_id!("display"));
+        let overlaid = |b: &TextBlock| {
+            matches!(
+                b.style.value(self.props, display),
+                Some(Value::Keyword(k)) if k.as_str() == "overlay"
+            )
+        };
+        let mut outside = self.blocks.iter().take_while(|b| !overlaid(b));
+        outside.any(|b| {
             b.float
                 && !matches!(
                     b.style.value(self.props, placement),
@@ -1502,6 +1537,7 @@ impl Collector<'_> {
                 margin: false,
                 note: false,
                 backdrop: None,
+                areas: None,
                 run_in: None,
             });
             self.pieces(element, node, &header.items, &header.style);
@@ -1603,7 +1639,7 @@ impl Collector<'_> {
                     style,
                     span,
                 } => {
-                    let image = self.template_image(path, width, alt, *span);
+                    let image = self.template_image(path, width, alt, style, *span);
                     let b = builder.get_or_insert_with(|| self.builder());
                     b.object_with(style, element, element.location, None, image);
                 }
@@ -1759,7 +1795,7 @@ impl Collector<'_> {
                     style,
                     span,
                 } => {
-                    let image = self.template_image(path, width, alt, *span);
+                    let image = self.template_image(path, width, alt, style, *span);
                     out.object_with(style, element, element.location, None, image);
                 }
                 TemplatePiece::Drawing(drawing) => self.template_drawing(element, drawing, out),
@@ -1858,6 +1894,7 @@ impl Collector<'_> {
             margin: false,
             note: false,
             backdrop: None,
+            areas: None,
             run_in: None,
         });
         self.pieces(element, node, &block.children, &block.style);
@@ -1872,6 +1909,7 @@ impl Collector<'_> {
         path: &str,
         width: &Value,
         alt: &Option<EcoString>,
+        style: &ComputedStyle,
         span: Span,
     ) -> Option<TextImage> {
         // Reported once per primitive, however many elements it shows in,
@@ -1916,7 +1954,7 @@ impl Collector<'_> {
         };
         match load_image(self.db, file) {
             Ok(loaded) => Some(TextImage {
-                loaded: loaded.clone(),
+                loaded: self.coloured(loaded, style),
                 width: width.clone(),
                 alt: alt.clone(),
                 // A template's image fills its box, at its own shape.
@@ -2023,7 +2061,7 @@ impl Collector<'_> {
                 return;
             }
             // An image where blocks stand is a paragraph of its own.
-            if is_builtin(&element.name, "image") {
+            if is_image(&element.name) {
                 let mut builder = self.builder();
                 let image = self.image(element, node);
                 builder.object_with(&node.style, element, node.location, None, image);
@@ -2417,10 +2455,6 @@ impl Collector<'_> {
         if !self.asks_run_in(node) {
             return false;
         }
-        // Word sets it in a paragraph of its own, in the element's style.
-        if self.build.target(self.db) == Target::Docx {
-            return false;
-        }
         // The first element after it that shows something and does not run
         // in itself.
         let next = elements[i + 1..].iter().find(|(e, n)| {
@@ -2509,6 +2543,16 @@ impl Collector<'_> {
             crate::layout::BreakBefore::Named(_)
         ) {
             return Some("only a block starts the pages of a named master");
+        }
+        // What its component writes for Word or PowerPoint itself, or a
+        // picture of it, stands in the element's place.
+        if let Some(mappings) = crate::mapping::target_mappings(self.db, self.build)
+            && let Some(Mapping::Component | Mapping::Picture | Mapping::Placeholder) =
+                mappings.get(&element.location)
+        {
+            return Some(
+                "its component writes it for this target itself, or it is a picture there",
+            );
         }
         // A slide's title goes to the title's place, not to a paragraph
         // (SPEC §11.3).
@@ -2634,7 +2678,7 @@ impl Collector<'_> {
         }
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
-            if crate::layout::draws_box(style, self.props) {
+            if crate::layout::paints_box(style, self.props) {
                 out.boxes.push(TextBox {
                     range: start..separator,
                     span: element.span,
@@ -3064,7 +3108,7 @@ impl Collector<'_> {
             return;
         }
         // An image: an object layout will size.
-        if is_builtin(&element.name, "image") {
+        if is_image(&element.name) {
             let image = self.image(element, node);
             out.object_with(style, element, node.location, None, image);
             return;
@@ -3226,13 +3270,25 @@ impl Collector<'_> {
     /// An image read, as an object of its paragraph: with its element's
     /// `width` and `alt`.
     fn text_image(&self, loaded: &LoadedImage, element: &Element, node: &StyledNode) -> TextImage {
+        let width = node
+            .style
+            .value(self.props, builtin_id!("width"))
+            .cloned()
+            .unwrap_or(Value::Auto);
+        // A `height` above zero sizes an image whose `width` does not,
+        // keeping its shape: an icon is `1em` high (SPEC §7.2, #1642). A
+        // drawing takes no other `height` either.
+        let width = match (&width, node.style.value(self.props, builtin_id!("height"))) {
+            (Value::Auto, Some(Value::Length(height)))
+                if *height > Abs::zero() && loaded.size.height > Abs::zero() =>
+            {
+                Value::Length(loaded.size.width * (height.to_pt() / loaded.size.height.to_pt()))
+            }
+            _ => width,
+        };
         TextImage {
-            loaded: loaded.clone(),
-            width: node
-                .style
-                .value(self.props, builtin_id!("width"))
-                .cloned()
-                .unwrap_or(Value::Auto),
+            loaded: self.coloured(loaded, &node.style),
+            width,
             alt: match element.field("alt") {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
@@ -3249,6 +3305,26 @@ impl Collector<'_> {
                     .cloned()
                     .unwrap_or(Value::Auto)
             }),
+        }
+    }
+
+    /// An image read, in the colour of its text where it is an SVG drawing
+    /// that paints in `currentColor` (SPEC §7.2, #1642): the `color` its
+    /// style computes, as glyphs take it, so that it follows variants,
+    /// steps and parts as text does.
+    fn coloured(&self, loaded: &LoadedImage, style: &ComputedStyle) -> LoadedImage {
+        if !loaded.current_color {
+            return loaded.clone();
+        }
+        let Some(Value::Color(color)) = style.value(self.props, builtin_id!("color")) else {
+            return loaded.clone();
+        };
+        match crate::image::recolour(&loaded.image, *color) {
+            Some(image) => LoadedImage {
+                image,
+                ..loaded.clone()
+            },
+            None => loaded.clone(),
         }
     }
 
@@ -4079,6 +4155,12 @@ fn raw_text(element: &Element) -> Option<&str> {
 }
 
 /// Whether an element is the built-in element of a name.
+/// Whether an element shows an image file: an `image`, or an `icon`
+/// (SPEC §7.2, #1642).
+fn is_image(name: &QualifiedName) -> bool {
+    is_builtin(name, "image") || is_builtin(name, "icon")
+}
+
 fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }

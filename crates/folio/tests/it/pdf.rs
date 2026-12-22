@@ -112,6 +112,22 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
         .collect()
 }
 
+/// What [`marked_text`] writes at an edge of an inline box (SPEC §7.2,
+/// #1631): an empty formula's marks, so that `tests/pdf/corpus.py` takes
+/// any white space there or none. A box's padding and border at its side
+/// are a gap in the line, which `pdftotext` reads as a space by its width
+/// where no space is written, as before a comma after a pill.
+const BOX_EDGE: &str = "\u{FDD0}\u{FDD1}";
+
+/// Whether an inline box of a paragraph starts or ends at byte `at` of
+/// its text.
+fn box_edge(paragraph: &folio_core::text::TextParagraph, at: usize) -> bool {
+    paragraph
+        .boxes
+        .iter()
+        .any(|b| !b.range.is_empty() && (b.range.start == at || b.range.end == at))
+}
+
 /// Where the text of a drawn formula starts in [`marked_text`].
 const MATH_START: char = '\u{FDD0}';
 /// Where the text of a drawn formula ends in [`marked_text`].
@@ -948,6 +964,9 @@ impl Expected<'_> {
                 line.clear();
                 page = next;
             }
+            if box_edge(paragraph, at) {
+                line.push_str(BOX_EDGE);
+            }
             match c {
                 '\u{FFFC}' => {
                     let chunk = objects
@@ -1007,6 +1026,9 @@ impl Expected<'_> {
                 for location in floats.clone() {
                     self.placed_float(&location);
                 }
+            }
+            if box_edge(paragraph, at) {
+                line.push_str(BOX_EDGE);
             }
             match c {
                 '\u{FFFC}' => {

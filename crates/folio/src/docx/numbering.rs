@@ -89,13 +89,18 @@ pub(crate) fn hanging_start<'b>(
     blocks: impl Iterator<Item = &'b TextBlock>,
 ) -> folio_component::Abs {
     use folio_component::Abs;
-    let blocks: Vec<&TextBlock> = blocks.collect();
+    // A run-in element's box is an inline element's: it moves no paragraph.
+    let blocks: Vec<&TextBlock> = blocks.filter(|b| b.run_in.is_none()).collect();
     let list = |b: &TextBlock| {
         b.part.is_none()
             && ((b.element.namespace.is_none()
                 && matches!(b.element.name.as_str(), "list" | "enum" | "terms"))
                 || folio_core::layout::hanging(&b.style, props).is_some())
     };
+    // A block aligned in the body's box leaves the lists around it
+    // (D-1646-1).
+    let body = |b: &&TextBlock| folio_core::layout::in_body(b, props);
+    let blocks = &blocks[blocks.iter().rposition(body).unwrap_or(0)..];
     let from = blocks.iter().position(|b| list(b)).unwrap_or(blocks.len());
     blocks[from..]
         .iter()
@@ -265,6 +270,11 @@ pub(super) fn start(
         _ => return Start::default(),
     };
     let provenance = cx.id(paragraph.span, location);
+    // Word shows the number of the first paragraph on a line alone.
+    if cx.run_ins.follows() {
+        omit(cx, block, provenance);
+        return Start::default();
+    }
     match plan(cx, block, kind, &joined, RunFormat::default(), provenance) {
         Some(reference) => {
             format.numbering = Some(reference);
@@ -466,7 +476,9 @@ fn plan(
     };
     // A hanging number is followed by a tab to its text, at the
     // paragraph's indent (SPEC §4.5).
-    let hangs = folio_core::layout::hanging(&block.style, cx.props).is_some();
+    // Nothing hangs from a run-in element (SPEC §7.2).
+    let hangs =
+        block.run_in.is_none() && folio_core::layout::hanging(&block.style, cx.props).is_some();
     let suffix = match kind {
         Kind::Heading if !hangs => Suffix::Space,
         Kind::Heading => Suffix::Tab,

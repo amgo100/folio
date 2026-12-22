@@ -1,0 +1,69 @@
+#doc(title: [Content in taller boxes], subject: "Year 12 physics")
+
+#element card() {
+  kind: block
+  body: blocks
+}
+
+#element task() {
+  kind: block
+  body: blocks
+  ref-key: "task"
+  words: (en: "Task")
+}
+
+#slide[
+  = What is a force?
+
+  A push or a pull that one object exerts on another.
+]
+
+#slide[
+  = Three laws
+
+  A body keeps its velocity while no resultant force acts.
+
+  #pause
+
+  Force is the rate of change of momentum.
+
+  #only("3-")[Forces come in pairs, equal and opposite.]
+]
+
+#slide[
+  Quiet work: ten minutes.
+]
+
+#slide(class: "foot")[
+  = Homework
+
+  Questions 1 to 4, for Tuesday.
+]
+
+#slide(class: "top")[
+  = Cards
+
+  #card[The middle of a card.]
+
+  #card(class: "low")[The foot of a card.]
+
+  #card(class: "plain")[The middle of a space.]
+
+  #task[The middle of what is below a header.]
+]
+
+#slide[
+  = Units
+
+  #grid(header-rows: 1)[
+    | Quantity | Unit | Meaning |
+    |---|---|---|
+    #cell(rowspan: 2)[Force]
+    #cell[newton]
+    #cell[The force that gives a mass of one kilogram an acceleration of one
+      metre per second squared.]
+    #cell(class: "low")[dyne]
+    #cell[The same in grams and centimetres, a hundred thousandth of a newton,
+      met in older books.]
+  ]
+]

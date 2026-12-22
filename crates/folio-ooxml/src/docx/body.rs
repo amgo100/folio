@@ -150,11 +150,15 @@ fn write_paragraph(
                 );
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
-            Inline::Picture(picture) => {
+            Inline::Picture(picture) | Inline::FormattedPicture(picture, _) => {
+                let format = match inline {
+                    Inline::FormattedPicture(_, format) => Some(format),
+                    _ => None,
+                };
                 *out.drawing_id += 1;
                 let parts = out.media.add(out.pkg, &picture.image)?;
                 let ids = parts.relate(out.pkg, out.document);
-                super::drawing::write_inline_picture(w, picture, *out.drawing_id, |w| {
+                super::drawing::write_inline_picture(w, picture, format, *out.drawing_id, |w| {
                     write_blip(w, &ids)
                 });
                 out.log.record(
@@ -256,6 +260,10 @@ pub enum Inline {
     Run(Run),
     /// A picture in the line.
     Picture(Picture),
+    /// A picture in the line in a run of a format: the shading of an
+    /// inline box around it, such as an icon's on a tag (SPEC §7.2,
+    /// #1642).
+    FormattedPicture(Picture, RunFormat),
     /// A drawing in the line as editable shapes (SPEC §9.4).
     Drawing(Box<super::drawing::InlineDrawing>),
     /// A drawing anchored at the paragraph: a float (SPEC §11.2).
@@ -388,6 +396,11 @@ pub struct Paragraph {
     pub format: ParagraphFormat,
     /// Its content.
     pub content: Vec<Inline>,
+    /// Whether the next paragraph goes on after it on its line: its mark
+    /// is hidden as Word's style separator hides it (`w:vanish` with
+    /// `w:specVanish`), so that a run-in heading keeps its style and its
+    /// place in the outline (SPEC §11.2, D-1643-2).
+    pub run_in: bool,
 }
 
 impl Default for Paragraph {
@@ -403,6 +416,7 @@ impl Paragraph {
             style: style.into().0,
             format: ParagraphFormat::default(),
             content: Vec::new(),
+            run_in: false,
         }
     }
 }
@@ -433,7 +447,7 @@ impl From<String> for StyleName {
 /// `Normal` or formats itself.
 pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
     let styled = paragraph.style != "Normal";
-    if !styled && paragraph.format.is_empty() {
+    if !styled && paragraph.format.is_empty() && !paragraph.run_in {
         return;
     }
     w.start("w:pPr", &[]);
@@ -441,6 +455,12 @@ pub(crate) fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
         w.empty("w:pStyle", &[("w:val", &paragraph.style)]);
     }
     paragraph.format.write_inner(w);
+    if paragraph.run_in {
+        w.start("w:rPr", &[]);
+        w.empty("w:vanish", &[]);
+        w.empty("w:specVanish", &[]);
+        w.end("w:rPr");
+    }
     w.end("w:pPr");
 }
 

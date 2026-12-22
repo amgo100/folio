@@ -205,6 +205,11 @@ It works for any element and outside a grid too:
 - The exam shows `n` ruled lines, 8 mm apart, in place of the answer. The
   lines stay together on one page.
 - The mark scheme shows the answer in a framed box, without the lines.
+- To print the answers on the exam's ruled lines instead, lay them over the
+  lines in the mark scheme's `@variant` block:
+  `answer { display: overlay; template: none; }`, with a rule that sets the
+  lines back for each number of lines the paper uses, such as
+  `answer[lines=3] { rule-lines: 3; }`.
 - An answer without `lines:` is as tall as its content would be: an empty
   space in the exam, the answer in the mark scheme.
 - `lines` is at most 40. Outside 1 to 40 Folio warns and sets no lines.
