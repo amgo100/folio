@@ -1289,13 +1289,8 @@ fn piece_item(
         },
     };
     let element = format!("{} piece", place.element);
-    let boxed = folio_core::layout::BlockBox::of(
-        piece,
-        props,
-        folio_syntax::Span::detached(),
-        Abs::zero(),
-        Abs::zero(),
-    );
+    let boxed =
+        folio_core::layout::BlockBox::for_office(piece, props, folio_syntax::Span::detached());
     let stroke = [
         &boxed.border.left,
         &boxed.border.top,

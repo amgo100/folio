@@ -178,6 +178,8 @@ pub(crate) fn type_text(ty: &FieldType) -> String {
         FieldType::Element => "element".into(),
         FieldType::Function => "function".into(),
         FieldType::Duration => "duration".into(),
+        FieldType::Start => "start condition".into(),
+        FieldType::Published => "published value".into(),
         FieldType::Any => "any".into(),
         FieldType::Files => "files".into(),
     }

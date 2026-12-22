@@ -86,7 +86,11 @@ pub(crate) fn drawing(
         }
         let mut made = primitive(item, &at, names);
         // Its label, a text box after it, or the shape's own text.
-        for label in resolved.labels.iter().filter(|l| l.item == index) {
+        for label in resolved
+            .labels
+            .iter()
+            .filter(|l| l.item == index && !item.hidden)
+        {
             let box_at = at(label.origin);
             let label_name = format!("{} label", shape_name(item));
             let provenance = (names.id)(item.provenance.span, item.provenance.location);

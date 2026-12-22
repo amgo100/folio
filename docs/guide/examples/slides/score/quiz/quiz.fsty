@@ -1,0 +1,7 @@
+score-drawing {
+  width: 1.5cm;
+}
+
+score-drawing:won {
+  background: #cfe8d5;
+}

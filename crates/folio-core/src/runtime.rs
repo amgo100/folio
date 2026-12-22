@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, BODY, Registered, RuntimeSignature};
+use folio_component::{Abs, BODY, QualifiedName, Registered, RuntimeSignature};
 use folio_syntax::Span;
 
 use crate::component::ComponentHost;
@@ -55,7 +55,7 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
     ) else {
         return;
     };
-    let runtime = |name: &folio_component::QualifiedName| {
+    let runtime = |name: &QualifiedName| {
         name.namespace.as_ref().is_some_and(|namespace| {
             host.components()
                 .find(|c| &c.manifest.namespace() == namespace)
@@ -184,9 +184,83 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
             }
         }
     });
+    // The dynamic elements of packages, as the build tried them.
+    walk(root, &mut |element, _| {
+        let Some(found) = crate::eval::dynamic::found(db, project, element) else {
+            return;
+        };
+        if let Some(problem) = &found.problem {
+            if !out.contains(problem) {
+                out.push(problem.clone());
+            }
+        } else if let Some(state) = found.missing.first() {
+            out.push(
+                Diagnostic::error(
+                    element.span,
+                    eco_format!(
+                        "`{}` did not reach its state `{state}` in the events a build tries, so \
+                         its slide cannot keep room for it",
+                        element.name
+                    ),
+                )
+                .with_code(CODE)
+                .with_hint(
+                    "a build runs its timed events, clicks on it and sets the values it binds to \
+                     the ends of their ranges, 64 events at most; bring the state nearer, or \
+                     leave it out of the element's `states`",
+                ),
+            );
+        }
+    });
     for diagnostic in out {
         diag::report(db, diagnostic);
     }
+}
+
+/// The state of a dynamic element of a package after an event (SPEC
+/// §10.5): what the package's `on` answers, from the element's fields and
+/// the state it had. Where the package fails, or draws what the build did
+/// not lay out, the state it had, with why in its view's `problem`.
+pub fn respond(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+    state: &folio_component::StateBlob,
+    event: &folio_component::Event,
+) -> folio_component::StateBlob {
+    match &element.namespace {
+        Some(namespace) => crate::eval::dynamic::respond(
+            db,
+            project,
+            namespace,
+            &element.name,
+            fields,
+            state,
+            event,
+        ),
+        None => state.clone(),
+    }
+}
+
+/// Makes a dynamic element of a package ready to answer events: what
+/// [`respond`] reads of the build's trying it is worked out now and not at
+/// its first event, while an audience waits.
+pub fn ready(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+) {
+    if let Some(namespace) = &element.namespace {
+        crate::eval::dynamic::ready(db, project, namespace, &element.name, fields);
+    }
+}
+
+/// The views a dynamic element of a package was tried in as its document
+/// was built, the first the one it starts in; empty for any other element.
+pub fn tried_views(db: &dyn Db, project: Project, site: &Site) -> Vec<folio_component::View> {
+    crate::eval::dynamic::views(db, project, &site.element)
 }
 
 /// What the checks of triggers and references read.
@@ -443,7 +517,7 @@ fn scope_walk<'e>(
 #[non_exhaustive]
 pub struct InputSite {
     /// The input's element, such as `inputs.slider`.
-    pub element: folio_component::QualifiedName,
+    pub element: QualifiedName,
     /// Its name, unique in its scope.
     pub name: EcoString,
     /// Where it was made.

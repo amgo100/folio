@@ -1,0 +1,13 @@
+#doc(title: [Quiz])
+
+#slide[
+  = Quiz
+
+  Team A
+
+  #score(target: 3)
+
+  Team B
+
+  #score(target: 3)
+]

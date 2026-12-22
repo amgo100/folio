@@ -86,8 +86,8 @@ pub use crate::variants::select::SpaceKind;
 pub use folio_text::Cache;
 
 mod draw;
+pub(crate) use self::draw::{GENERATED_WIDTH_CM, look, primitive_kind};
 mod page_backdrop;
-pub(crate) use self::draw::{GENERATED_WIDTH_CM, primitive_kind};
 
 pub(crate) use self::page_backdrop::{PageBackdropKey, text_page_backdrop};
 pub use self::page_backdrop::{TextPageBackdrop, TextPageBackdropItem, TextPageBackdropLabel};
@@ -1184,6 +1184,18 @@ impl Collector<'_> {
             self.margin_block(element, node);
             return;
         }
+        // A dynamic block whose `fallback` a stylesheet sets shows that in
+        // place of its own, as an inline element does (SPEC §10.5).
+        let instead = match crate::runtime::static_fallback(
+            self.db,
+            self.project,
+            element,
+            node.style.value(self.props, builtin_id!("fallback")),
+        ) {
+            crate::runtime::Shown::Own => None,
+            crate::runtime::Shown::Nothing => return,
+            crate::runtime::Shown::Text(text) => Some(text),
+        };
         // A slide's block is as large as its master makes it, and the
         // block of an element sized as a picture as wide as its parent's
         // content: `width` sizes the picture (SPEC §7.2, §10.4). Any other
@@ -1214,6 +1226,19 @@ impl Collector<'_> {
             block.table = None;
         }
         let owner = self.own(element);
+        if let Some(text) = instead {
+            if space.is_none() {
+                let mut builder = self.builder();
+                builder.push_part(&text, &node.style, element.span, TextSource::WHOLE, false);
+                self.finish(builder, &node.style, element);
+            }
+            self.owner = owner;
+            self.close();
+            if let Some(space) = space {
+                self.space(space, element);
+            }
+            return;
+        }
         if let Some(expansion) = &node.template {
             // A block a variant shows as a space draws no backdrop (SPEC
             // §5.3, §6.3).

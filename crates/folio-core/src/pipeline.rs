@@ -36,7 +36,7 @@
 pub mod slides;
 pub mod steps;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ecow::{EcoVec, eco_format};
@@ -563,18 +563,7 @@ pub fn step_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<steps::StepStyle
     let build = build.base(db);
     let resolved = resolve_counters(db, build).as_ref()?;
     let slides = sequence(db, build).as_ref()?.slides.clone()?;
-    // The `:step` rules match the tree the cascade matches, before Select,
-    // so that a structural selector (`:nth(n)`, `:first`, `+`) counts the
-    // same siblings with `:step` as without it, those a variant hides
-    // included (SPEC §10.2, #914).
-    let root = &document(
-        db,
-        build.project(db),
-        build.variant(db).clone(),
-        build.version(db).clone(),
-    )
-    .as_ref()?
-    .root;
+    let root = matched_root(db, build)?;
     Some(Arc::new(steps::style(
         db,
         build,
@@ -582,6 +571,44 @@ pub fn step_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<steps::StepStyle
         &slides,
         root,
     )))
+}
+
+/// The tree that `:step` rules match, or `None` where there is none: the
+/// tree the cascade matches, before Select, so that a structural selector
+/// (`:nth(n)`, `:first`, `+`) counts the same siblings with `:step` as
+/// without it, those a variant hides included (SPEC §10.2, #914), with what
+/// generators draw (§3.2).
+fn matched_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
+    let drawn = styles(db, build)
+        .as_ref()
+        .and_then(|styled| styled.document.as_deref());
+    if drawn.is_some() {
+        return drawn;
+    }
+    let document = document(
+        db,
+        build.project(db),
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    );
+    document.as_ref().map(|document| &document.root)
+}
+
+/// The declarations that the rules of a step give the elements of a build's
+/// slides ([`steps::decls_at`]); none for a build that is not split into
+/// slides.
+pub(crate) fn step_decls(
+    db: &dyn Db,
+    build: Build<'_>,
+    step: u32,
+) -> HashMap<folio_component::Location, EcoVec<crate::style::StepDecl>> {
+    let decls = || {
+        let styled = &resolve_counters(db, build).as_ref()?.styled;
+        let slides = sequence(db, build).as_ref()?.slides.clone()?;
+        let root = matched_root(db, build)?;
+        Some(steps::decls_at(db, build, styled, &slides, root, step))
+    };
+    decls().unwrap_or_default()
 }
 
 /// The tree a build lays out or maps: the styled tree after every stage up

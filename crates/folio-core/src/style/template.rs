@@ -3024,6 +3024,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Field(name) => match self.element.get(name) {
                 None | Some(eval::Value::None) => {}
                 Some(eval::Value::Content(content)) if content.is_empty() => {}
+                // Content that a dynamic element's fallback shows.
+                Some(eval::Value::Array(items)) if items.is_empty() => {}
                 Some(eval::Value::Content(_)) => out.push(Piece::Field {
                     name: name.clone(),
                     style: at.inline.clone(),
@@ -3240,6 +3242,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
             LabelSource::Text(text) => Some(LabelText::Text(text.clone())),
             LabelSource::Field(name) => match self.element.get(name)? {
                 eval::Value::None => None,
+                // Content that a dynamic element's fallback shows.
+                eval::Value::Array(items) if items.is_empty() => None,
                 eval::Value::Content(content) => Some(content.plain_text())
                     .filter(|t| !t.trim().is_empty())
                     .map(LabelText::Text),

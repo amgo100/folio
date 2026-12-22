@@ -416,12 +416,6 @@ pub(crate) fn style(
     slides: &Slides,
     root: &Element,
 ) -> StepStyles {
-    let cascade = crate::style::cascade(db, build);
-    let rules: Vec<&StepRule> = cascade
-        .step_rules
-        .iter()
-        .chain(styled.step_rules.iter())
-        .collect();
     let mut out = StepStyles {
         slides: slides
             .slides
@@ -432,57 +426,18 @@ pub(crate) fn style(
             .collect(),
     };
 
-    // Which rules match which elements, and the elements in document order.
-    let mut matched: HashMap<Location, Vec<usize>> = HashMap::new();
-    let mut order: Vec<Location> = Vec::new();
-    if !rules.is_empty() {
-        let mut needs = Needs::default();
-        for rule in &rules {
-            needs.add(&rule.rule.selector);
-        }
-        // The columns of grids' cells, as the cascade places them, where a
-        // rule tests one (`:nth-col(n)`).
-        let columns: HashMap<Location, u32> = if needs.any_column() {
-            crate::style::cell_columns(db, build)
-                .iter()
-                .copied()
-                .collect()
-        } else {
-            HashMap::new()
-        };
-        let siblings = [Child::Element(root)];
-        let mut cx = MatchCx {
-            rules: &rules,
-            needs: &needs,
-            columns: &columns,
-            chain: Vec::new(),
-            out: &mut matched,
-            order: &mut order,
-        };
-        match_rules(&siblings, 0, &mut cx);
-    }
-
-    // The `#slide` element of each slide, with its parent's style, and the
-    // slide of every node it holds.
-    let mut units: Vec<Vec<(&StyledNode, &ComputedStyle)>> = vec![Vec::new(); slides.slides.len()];
-    let mut on_slide: HashMap<Location, usize> = HashMap::new();
-    let unit_of: HashMap<Location, usize> = slides
-        .slides
-        .iter()
-        .enumerate()
-        .map(|(i, slide)| (slide.start, i))
-        .collect();
-    collect_units(
-        &styled.root,
-        &styled.root.style,
-        &unit_of,
-        &mut units,
-        &mut on_slide,
-    );
+    let found = matched(db, build, styled, slides, root);
+    let Matched {
+        rules,
+        matched,
+        order,
+        units,
+        on_slide,
+    } = &found;
 
     // A rule naming steps beyond the last of a slide it matches on.
     let mut warned = vec![false; rules.len()];
-    for location in &order {
+    for location in order {
         let (Some(&slide), Some(found)) = (on_slide.get(location), matched.get(location)) else {
             continue;
         };
@@ -521,52 +476,9 @@ pub(crate) fn style(
     let mut restyler = Restyler::new(db, styled);
     let mut layouts: Vec<Vec<LayoutKey>> = vec![Vec::new(); slides.slides.len()];
     for step in 1..=highest {
-        let mut decls: HashMap<Location, EcoVec<crate::style::StepDecl>> = HashMap::new();
-        // An `#alert` on its steps shows the state its emphasis leaves it
-        // in (SPEC §10.2, §10.4), below the `:step` rules.
-        for slide in slides.slides.iter().filter(|s| s.steps >= step) {
-            for control in &slide.controls {
-                if control.kind == ControlKind::Alert
-                    && control.steps.contains(step)
-                    && let Some(effect) = &control.effects.emphasis
-                {
-                    let emphasis = emphasis_decls(effect, control.span);
-                    if !emphasis.is_empty() {
-                        decls
-                            .entry(control.location)
-                            .or_default()
-                            .extend(emphasis.into_iter().map(|d| (None, d)));
-                    }
-                }
-            }
-        }
-        for location in &order {
-            let (Some(&s), Some(found)) = (on_slide.get(location), matched.get(location)) else {
-                continue;
-            };
-            if slides.slides[s].steps < step {
-                continue;
-            }
-            let mut active: Vec<&StepRule> = found
-                .iter()
-                .map(|&r| rules[r])
-                .filter(|rule| StepSet::of_selector(&rule.steps).contains(step))
-                .collect();
-            if active.is_empty() {
-                continue;
-            }
-            active.sort_by_key(|rule| rule.rule.priority);
-            decls
-                .entry(*location)
-                .or_default()
-                .extend(active.iter().flat_map(|rule| {
-                    let order = rule.rule.priority.order;
-                    rule.rule
-                        .declarations
-                        .iter()
-                        .map(move |d| (Some(order), d.clone()))
-                }));
-        }
+        let decls = decls(slides, &found, |slide| {
+            (slide.steps >= step).then_some(step)
+        });
         let restyled_root = if decls.is_empty() {
             None
         } else {
@@ -623,6 +535,165 @@ pub(crate) fn style(
     }
     restyler.finish();
     out
+}
+
+/// The `:step` rules of a build and what they match ([`matched`]).
+struct Matched<'a> {
+    rules: Vec<&'a StepRule>,
+    /// Which rules match which elements.
+    matched: HashMap<Location, Vec<usize>>,
+    /// The elements matched, in document order.
+    order: Vec<Location>,
+    /// The `#slide` element of each slide, with its parent's style.
+    units: Vec<Vec<(&'a StyledNode, &'a ComputedStyle)>>,
+    /// The slide of every node a slide holds.
+    on_slide: HashMap<Location, usize>,
+}
+
+/// Matches the `:step` rules of a build against `root`, the tree the
+/// cascade matches, and finds the slides of `styled`.
+fn matched<'a>(
+    db: &'a dyn Db,
+    build: Build<'a>,
+    styled: &'a Styled,
+    slides: &Slides,
+    root: &Element,
+) -> Matched<'a> {
+    let cascade = crate::style::cascade(db, build);
+    let rules: Vec<&StepRule> = cascade
+        .step_rules
+        .iter()
+        .chain(styled.step_rules.iter())
+        .collect();
+    // Which rules match which elements, and the elements in document order.
+    let mut matched: HashMap<Location, Vec<usize>> = HashMap::new();
+    let mut order: Vec<Location> = Vec::new();
+    if !rules.is_empty() {
+        let mut needs = Needs::default();
+        for rule in &rules {
+            needs.add(&rule.rule.selector);
+        }
+        // The columns of grids' cells, as the cascade places them, where a
+        // rule tests one (`:nth-col(n)`).
+        let columns: HashMap<Location, u32> = if needs.any_column() {
+            crate::style::cell_columns(db, build)
+                .iter()
+                .copied()
+                .collect()
+        } else {
+            HashMap::new()
+        };
+        let siblings = [Child::Element(root)];
+        let mut cx = MatchCx {
+            rules: &rules,
+            needs: &needs,
+            columns: &columns,
+            chain: Vec::new(),
+            out: &mut matched,
+            order: &mut order,
+        };
+        match_rules(&siblings, 0, &mut cx);
+    }
+
+    // The `#slide` element of each slide, with its parent's style, and the
+    // slide of every node it holds.
+    let mut units: Vec<Vec<(&StyledNode, &ComputedStyle)>> = vec![Vec::new(); slides.slides.len()];
+    let mut on_slide: HashMap<Location, usize> = HashMap::new();
+    let unit_of: HashMap<Location, usize> = slides
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(i, slide)| (slide.start, i))
+        .collect();
+    collect_units(
+        &styled.root,
+        &styled.root.style,
+        &unit_of,
+        &mut units,
+        &mut on_slide,
+    );
+    Matched {
+        rules,
+        matched,
+        order,
+        units,
+        on_slide,
+    }
+}
+
+/// The declarations of the step `at` gives for each slide, none where it
+/// gives none: those of the `:step` rules on its elements, by priority, over
+/// the look an `#alert`'s emphasis leaves it in.
+fn decls(
+    slides: &Slides,
+    found: &Matched<'_>,
+    at: impl Fn(&Slide) -> Option<u32>,
+) -> HashMap<Location, EcoVec<crate::style::StepDecl>> {
+    let mut decls: HashMap<Location, EcoVec<crate::style::StepDecl>> = HashMap::new();
+    // An `#alert` on its steps shows the state its emphasis leaves it in
+    // (SPEC §10.2, §10.4), below the `:step` rules.
+    for slide in &slides.slides {
+        let Some(step) = at(slide) else {
+            continue;
+        };
+        for control in &slide.controls {
+            if control.kind == ControlKind::Alert
+                && control.steps.contains(step)
+                && let Some(effect) = &control.effects.emphasis
+            {
+                let emphasis = emphasis_decls(effect, control.span);
+                if !emphasis.is_empty() {
+                    decls
+                        .entry(control.location)
+                        .or_default()
+                        .extend(emphasis.into_iter().map(|d| (None, d)));
+                }
+            }
+        }
+    }
+    for location in &found.order {
+        let (Some(&s), Some(rules)) = (found.on_slide.get(location), found.matched.get(location))
+        else {
+            continue;
+        };
+        let Some(step) = at(&slides.slides[s]) else {
+            continue;
+        };
+        let mut active: Vec<&StepRule> = rules
+            .iter()
+            .map(|&r| found.rules[r])
+            .filter(|rule| StepSet::of_selector(&rule.steps).contains(step))
+            .collect();
+        if active.is_empty() {
+            continue;
+        }
+        active.sort_by_key(|rule| rule.rule.priority);
+        decls
+            .entry(*location)
+            .or_default()
+            .extend(active.iter().flat_map(|rule| {
+                let order = rule.rule.priority.order;
+                rule.rule
+                    .declarations
+                    .iter()
+                    .map(move |d| (Some(order), d.clone()))
+            }));
+    }
+    decls
+}
+
+/// The declarations of a step ([`decls`]) of a build styled as [`style`]
+/// takes it, a slide with fewer steps at its last.
+pub(crate) fn decls_at(
+    db: &dyn Db,
+    build: Build<'_>,
+    styled: &Styled,
+    slides: &Slides,
+    root: &Element,
+    step: u32,
+) -> HashMap<Location, EcoVec<crate::style::StepDecl>> {
+    let found = matched(db, build, styled, slides, root);
+    decls(slides, &found, |slide| Some(step.min(slide.steps)))
 }
 
 /// The style of every element of a styled tree, by location.

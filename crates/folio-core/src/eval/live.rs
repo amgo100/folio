@@ -223,6 +223,10 @@ impl Vm<'_> {
     /// The slide `element` with each live region in it rendered (see the
     /// module docs); any other element as it is.
     pub(super) fn live_regions(&mut self, mut element: Element) -> EvalResult<Element> {
+        if is(&element, "slide") && super::dynamic::binds(&element) {
+            let labelled = labelled_dynamic(&element);
+            self.bind_dynamic(&mut element, &labelled);
+        }
         if !is(&element, "slide") || !holds_live(&element) {
             return Ok(element);
         }
@@ -511,6 +515,8 @@ impl Vm<'_> {
         };
         // The overflow check's renderings: of every combination of the
         // values each parameter is checked at, with the samples' values.
+        // The values of one element of a package go together.
+        let mut axes = self.together(&params, &bind, &sources, &defaults, &cx.labelled);
         let mut exact: Vec<Vec<Value>> = Vec::new();
         for sample in &samples {
             let mut values = defaults.clone();
@@ -522,9 +528,20 @@ impl Vm<'_> {
                     }
                 }
             }
+            for axis in &mut axes {
+                let set = axis.of(&values);
+                if !axis.values.contains(&set) {
+                    axis.values.push(set);
+                }
+            }
             exact.push(values);
         }
-        let (combinations, partial) = combinations(&defaults, &checked, &exact);
+        for (i, values) in checked.into_iter().enumerate() {
+            if !axes.iter().any(|axis| axis.params.contains(&i)) {
+                axes.push(Axis::one(i, values, &defaults[i]));
+            }
+        }
+        let (combinations, partial) = combinations(&defaults, &axes, &exact);
         let mut checks = Content::new();
         for values in &combinations {
             let content = self.render_at(&func, values, span)?;
@@ -689,8 +706,97 @@ impl Vm<'_> {
         Ok(signature
             .get(&value)
             .map_or((Value::None, Vec::new()), |v| {
-                (from_plain(&v.default), checked_values(v, element))
+                (from_plain(&v.default), self.tried_values(v, element))
             }))
+    }
+
+    /// The values a dynamic element is tried at for a value it binds: the
+    /// ends of a number's range, or every value of a boolean or a choice.
+    pub(super) fn ends(
+        &self,
+        reference: &Dict,
+        labelled: &HashMap<EcoString, Element>,
+    ) -> Vec<Value> {
+        let published = super::runtime::published_parts(reference).and_then(|(label, value)| {
+            let element = labelled.get(&label)?;
+            let signature = self.signature(element)?;
+            Some((signature.get(&value)?.clone(), element))
+        });
+        let Some((value, element)) = published else {
+            return Vec::new();
+        };
+        let mut values = self.tried_values(&value, element);
+        use folio_component::ValueKind;
+        let ranged = matches!(value.kind, ValueKind::Number | ValueKind::Duration);
+        if ranged && values.len() > 2 {
+            let number = |v: &Value| match v {
+                Value::Int(n) => *n as f64,
+                Value::Float(n) => n.get(),
+                Value::Duration(d) => d.seconds(),
+                _ => 0.0,
+            };
+            values.sort_by(|a, b| number(a).total_cmp(&number(b)));
+            values = [values.first(), values.last()]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+        }
+        values
+    }
+
+    /// The values a published value is checked at ([`checked_values`]), or
+    /// those a package's element takes as the build tries it.
+    fn tried_values(
+        &self,
+        value: &folio_component::PublishedValue,
+        element: &Element,
+    ) -> Vec<Value> {
+        let mut out = checked_values(value, element);
+        for met in super::dynamic::met(self.db, self.project, element, value.name.as_str()) {
+            if !out.contains(&met) {
+                out.push(met);
+            }
+        }
+        out
+    }
+
+    /// The parameters of a region bound to values of one dynamic element of
+    /// a package, with the values it publishes at one time as the build
+    /// tries it; `sources` names the inputs of the others.
+    fn together(
+        &self,
+        params: &[Param],
+        bind: &Dict,
+        sources: &[Option<EcoString>],
+        defaults: &[Value],
+        labelled: &HashMap<EcoString, Element>,
+    ) -> Vec<Axis> {
+        let mut found: Vec<(EcoString, Vec<usize>, Vec<EcoString>)> = Vec::new();
+        for (i, param) in params.iter().enumerate() {
+            if let (None, Some(Value::Dict(reference))) = (&sources[i], bind.get(&param.name))
+                && let Some((label, value)) = super::runtime::published_parts(reference)
+            {
+                match found.iter_mut().find(|(of, ..)| *of == label) {
+                    Some((_, at, names)) => {
+                        at.push(i);
+                        names.push(value);
+                    }
+                    None => found.push((label, vec![i], vec![value])),
+                }
+            }
+        }
+        found
+            .into_iter()
+            .filter_map(|(label, params, names)| {
+                let element = labelled.get(&label)?;
+                super::dynamic::found(self.db, self.project, element)?;
+                let first: Vec<Value> = params.iter().map(|&i| defaults[i].clone()).collect();
+                let values =
+                    super::dynamic::met_together(self.db, self.project, element, &names, &first);
+                Some(Axis { params, values })
+            })
+            .collect()
     }
 
     fn signature(&self, element: &Element) -> Option<folio_component::RuntimeSignature> {
@@ -970,15 +1076,59 @@ fn check(content: Content, named: Dict, span: Span) -> Element {
 /// checks only some combinations of its values (SPEC §10.6).
 pub(crate) const MAX_CHECKS: usize = 4096;
 
+/// Parameters of a region whose values are checked together, with the
+/// values they take at one time.
+struct Axis {
+    params: Vec<usize>,
+    /// At least one list, with a value for each of `params`.
+    values: Vec<Vec<Value>>,
+}
+
+impl Axis {
+    /// One parameter, at its default where it is checked at no value.
+    fn one(param: usize, values: Vec<Value>, default: &Value) -> Self {
+        let mut values: Vec<Vec<Value>> = values.into_iter().map(|v| vec![v]).collect();
+        if values.is_empty() {
+            values.push(vec![default.clone()]);
+        }
+        Self {
+            params: vec![param],
+            values,
+        }
+    }
+
+    /// Its values among those of every parameter.
+    fn of(&self, all: &[Value]) -> Vec<Value> {
+        self.params.iter().map(|&i| all[i].clone()).collect()
+    }
+
+    /// `all` with `set` for its parameters.
+    fn put(&self, all: &[Value], set: &[Value]) -> Vec<Value> {
+        let mut out = all.to_vec();
+        for (&i, value) in self.params.iter().zip(set) {
+            out[i] = value.clone();
+        }
+        out
+    }
+
+    /// The values it takes where its first parameter is least or greatest.
+    fn extreme(&self, greatest: bool) -> &[Value] {
+        let firsts: Vec<Value> = self.values.iter().map(|set| set[0].clone()).collect();
+        let first = extreme(&firsts, greatest);
+        let at = firsts.iter().position(|v| *v == first).unwrap_or(0);
+        &self.values[at]
+    }
+}
+
 /// The combinations of values a region is rendered at for the overflow
 /// check (SPEC §10.6), and whether they are only some: every combination
-/// of the values each parameter is checked at, where they are at most
-/// [`MAX_CHECKS`]; otherwise each value of each parameter with the others
-/// at their least values, their defaults and their greatest values, and
-/// the samples exactly. The defaults first, each combination once.
+/// of the values each axis is checked at, where they are at most
+/// [`MAX_CHECKS`]; otherwise each value of each axis with the others at
+/// their least values, their defaults and their greatest values, and the
+/// samples exactly. The defaults first, each combination once.
 fn combinations(
     defaults: &[Value],
-    checked: &[Vec<Value>],
+    axes: &[Axis],
     exact: &[Vec<Value>],
 ) -> (Vec<Vec<Value>>, bool) {
     let mut out: Vec<Vec<Value>> = vec![defaults.to_vec()];
@@ -987,33 +1137,16 @@ fn combinations(
             out.push(values);
         }
     };
-    let lists: Vec<Vec<Value>> = checked
+    let product = axes
         .iter()
-        .zip(defaults)
-        .map(|(values, default)| {
-            if values.is_empty() {
-                vec![default.clone()]
-            } else {
-                values.clone()
-            }
-        })
-        .collect();
-    let product = lists
-        .iter()
-        .try_fold(1usize, |n, l| n.checked_mul(l.len()))
+        .try_fold(1usize, |n, axis| n.checked_mul(axis.values.len()))
         .filter(|&n| n <= MAX_CHECKS);
     if product.is_some() {
-        let mut all: Vec<Vec<Value>> = vec![Vec::new()];
-        for list in &lists {
+        let mut all: Vec<Vec<Value>> = vec![defaults.to_vec()];
+        for axis in axes {
             all = all
-                .into_iter()
-                .flat_map(|prefix| {
-                    list.iter().map(move |value| {
-                        let mut next = prefix.clone();
-                        next.push(value.clone());
-                        next
-                    })
-                })
+                .iter()
+                .flat_map(|values| axis.values.iter().map(|set| axis.put(values, set)))
                 .collect();
         }
         for values in all {
@@ -1021,14 +1154,16 @@ fn combinations(
         }
         return (out, false);
     }
-    let least: Vec<Value> = lists.iter().map(|l| extreme(l, false)).collect();
-    let greatest: Vec<Value> = lists.iter().map(|l| extreme(l, true)).collect();
-    for (i, list) in lists.iter().enumerate() {
-        for value in list {
-            for others in [&least, defaults, &greatest] {
-                let mut values = others.to_vec();
-                values[i] = value.clone();
-                push(values, &mut out);
+    let ends = |greatest: bool| {
+        axes.iter().fold(defaults.to_vec(), |values, axis| {
+            axis.put(&values, axis.extreme(greatest))
+        })
+    };
+    let (least, greatest) = (ends(false), ends(true));
+    for axis in axes {
+        for set in &axis.values {
+            for others in [&least[..], defaults, &greatest[..]] {
+                push(axis.put(others, set), &mut out);
             }
         }
     }
@@ -1208,7 +1343,7 @@ fn labelled_dynamic(slide: &Element) -> HashMap<EcoString, Element> {
 
 /// The content a field's value holds, each list it shares looked at once:
 /// `a = (a, a)` forty times is a list of 2^40 items (#491).
-fn contents(value: &Value) -> Vec<&Content> {
+pub(super) fn contents(value: &Value) -> Vec<&Content> {
     fn add<'v>(value: &'v Value, seen: &mut HashSet<(usize, usize)>, out: &mut Vec<&'v Content>) {
         match value {
             Value::Content(content) => out.push(content),

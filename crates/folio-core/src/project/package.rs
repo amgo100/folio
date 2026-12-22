@@ -43,6 +43,12 @@
 //! type = "int"
 //! function = "count-words"
 //!
+//! [dynamic.score]              # see `package_dynamic`
+//! states = ["counting"]
+//! init = "init"
+//! on = "on"
+//! draw = "draw"
+//!
 //! [backdrops.margin-marks]          # see `package_backdrops`
 //! function = "margin-marks"
 //!
@@ -127,6 +133,9 @@ pub struct PackageManifest {
     /// `[computed.<element>.<field>]`: the fields it computes for its
     /// elements' instances (SPEC §3.2, #1562).
     pub computed: Vec<super::PackageComputed>,
+    /// `[dynamic.<element>]`: its elements that change in a live
+    /// presentation (SPEC §10.5, D-1641-1).
+    pub dynamic: Vec<super::PackageDynamic>,
     /// `[backdrops.<name>]`: the functions page masters call in `backdrop`
     /// (D-1637-3).
     pub backdrops: Vec<super::PackageBackdrop>,
@@ -220,6 +229,7 @@ impl PackageManifest {
                 "insert",
                 "templates",
                 "computed",
+                "dynamic",
                 "backdrops",
                 "furniture",
                 "mappings",
@@ -291,6 +301,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
             .map(|table| super::package_computed::read_computed(&mut cx, &table))
             .unwrap_or_default();
+        let dynamic = root
+            .get("dynamic")
+            .and_then(|v| v.table(&mut cx, "`[dynamic]`".into()))
+            .map(|table| super::package_dynamic::read_dynamic(&mut cx, &table))
+            .unwrap_or_default();
         let backdrops = root
             .get("backdrops")
             .and_then(|v| v.table(&mut cx, "`[backdrops]`".into()))
@@ -328,6 +343,7 @@ impl PackageManifest {
             manifest.insert = insert;
             manifest.templates = templates;
             manifest.computed = computed;
+            manifest.dynamic = dynamic;
             manifest.backdrops = backdrops;
             manifest.furniture = furniture;
             manifest.mappings = mappings;
@@ -409,6 +425,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         insert: Vec::new(),
         templates: Vec::new(),
         computed: Vec::new(),
+        dynamic: Vec::new(),
         backdrops: Vec::new(),
         furniture: Vec::new(),
         mappings: Vec::new(),
