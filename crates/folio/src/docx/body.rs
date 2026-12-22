@@ -386,15 +386,14 @@ impl<'a> Cx<'a> {
                 self.render.floats.open -= 1;
                 return;
             }
-            if self.frames_apart(block) {
-                if self.in_body(block) {
-                    let table = self.tables.count();
-                    self.frames.push((block.location, table));
-                }
+            if !self.framing.contains(&block.location) && self.frames_apart(block) {
                 self.framing.insert(block.location);
-                self.render.floats.open += 1;
+                let outer = self.width;
+                let table = self.tables.count();
+                let indent = self.frame_box(block);
                 super::tables::framed(self, block, None);
-                self.render.floats.open -= 1;
+                super::tables::indent(self, table, indent);
+                self.width = outer;
                 return;
             }
         }
@@ -2279,7 +2278,6 @@ pub(super) fn finish(
     let pages = match wanted.is_empty()
         && cx.fitted.is_empty()
         && cx.tabs.is_empty()
-        && cx.frames.is_empty()
         && !spaces
         && floats.list.is_empty()
         && floats.kept.is_empty()
@@ -2316,7 +2314,6 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         fit(cx, &mut drafts, pages);
         super::tables::fit_tabs(cx, pages);
-        super::tables::fit_frames(cx, pages);
     }
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {

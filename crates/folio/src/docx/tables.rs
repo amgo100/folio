@@ -70,7 +70,7 @@ struct TableDraft {
     name: String,
     /// Its look, which its style gives.
     look: Look,
-    /// How far from the start of its column it stands ([`fit_frames`]).
+    /// How far from the start of its column it stands ([`indent`]).
     indent: u32,
     /// The width of each column, in twentieths of a point.
     columns: Vec<u32>,
@@ -978,28 +978,10 @@ pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
     }
 }
 
-/// Sets each answer framed as a table ([`Cx::frames_apart`]) in the box
-/// layout gives it on the page where it starts, where its `width` or the
-/// blocks around it make it narrower than the body.
-pub(super) fn fit_frames(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
-    let frames = std::mem::take(&mut cx.frames);
-    let wanted = frames.iter().map(|(location, _)| *location).collect();
-    let places = super::drawing::places(pages, &wanted);
-    for (location, index) in frames {
-        let Some(place) = places.get(&location) else {
-            continue;
-        };
-        let Some(Some(draft)) = cx.tables.drafts.get_mut(index) else {
-            continue;
-        };
-        let body = twips(pages.pages[place.page].master.body.size.width);
-        let indent = twips(place.at.x).min(body);
-        let width = twips(place.size.width).clamp(20, (body - indent).max(20));
+/// Sets a table `indent` twentieths of a point from the start of its column.
+pub(super) fn indent(cx: &mut Cx<'_>, table: usize, indent: u32) {
+    if let Some(Some(draft)) = cx.tables.drafts.get_mut(table) {
         draft.indent = indent;
-        draft.columns = vec![width];
-        for cell in draft.rows.iter_mut().flat_map(|row| &mut row.cells) {
-            cell.width = width;
-        }
     }
 }
 
@@ -1206,7 +1188,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
     let breakable = !matches!(
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
-    ) && (!cx.framing.contains(&block.location) || cx.space_breakable(block));
+    ) && (!boxed.overlay || cx.space_breakable(block));
     // A header that `width` makes narrower than its element is a tab: its
     // row is cut to its width once layout has set it ([`fit_tabs`]).
     if let Some(header) = header

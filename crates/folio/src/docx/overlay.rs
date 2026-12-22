@@ -12,7 +12,7 @@
 
 use std::ops::Range;
 
-use folio_component::{Abs, Location};
+use folio_component::{Abs, ExportClass, Location, Mapping};
 use folio_core::layout::{BreakBefore, Line, SpaceHeight};
 use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
@@ -25,7 +25,6 @@ use super::Cx;
 use super::body::{Draft, Item, stroke_border, trim};
 use super::grid::{Snap, SnapKind};
 use super::styles::twips;
-use folio_component::{ExportClass, Mapping, Value};
 
 /// The greatest height Word gives a line exactly (1,584pt), in
 /// twentieths of a point.
@@ -544,22 +543,39 @@ impl Cx<'_> {
             self.mapping(&block.location),
             None | Some(Mapping::Text)
                 | Some(Mapping::Template(
-                    ExportClass::Block | ExportClass::HeaderBody
+                    ExportClass::Block | ExportClass::HeaderBody | ExportClass::Grid
                 ))
         ) && !super::templates::nested(block, block.span, false);
-        // Layout tells how wide a block in the body is.
-        let auto = matches!(
-            block.style.value(self.props, self.props.builtin("width")),
-            None | Some(Value::Auto)
-        );
         boxed.overlay
             && boxed.rules.is_none()
             && framed
             && text
-            && (auto || self.in_body(block))
             && !self.note_style
             && super::templates::template_header(block).is_none_or(|h| h.children.is_empty())
             && self.indents(block)
+    }
+
+    /// Makes the column as wide as the box layout gives `block` on the page
+    /// where it starts, for the table that frames it, and returns how far
+    /// from the start of the body it stands, in twentieths of a point.
+    pub(super) fn frame_box(&mut self, block: &TextBlock) -> u32 {
+        let settled = folio_core::pipeline::settle(self.db, self.build).clone();
+        let pass = self.build.pass_of(self.db, settled);
+        let Some(pages) = folio_core::layout::pages(self.db, pass).as_ref() else {
+            return 0;
+        };
+        let wanted = std::iter::once(block.location).collect();
+        let places = super::drawing::places(pages, &wanted);
+        let Some(place) = places.get(&block.location) else {
+            return 0;
+        };
+        self.width = place.size.width.min(self.width).max(Abs::pt(1.0));
+        // Word's indents are from the sides of a cell or a column, which
+        // layout's box does not tell.
+        match self.in_body(block) {
+            true => twips(place.at.x),
+            false => 0,
+        }
     }
 
     /// Whether anything in `block` is a table or indented.

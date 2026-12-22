@@ -971,10 +971,10 @@ fn a_framed_answer_with_a_list_or_a_table_has_one_frame() {
 
 #[test]
 fn a_rounded_answer_keeps_the_space_it_leaves() {
-    let text = "Find it.\n\n#figure(class: \"answer\")[See.]\n\nAfter.\n";
+    let text = "Find it.\n\n#section(class: \"answer\")[See.]\n\nAfter.\n";
     for breakable in ["false", "true"] {
         let style = format!(
-            "space-height: 60mm; space-breakable: {breakable}; breakable: {breakable}; \
+            "}} section.answer {{ display: overlay; space-height: 60mm; space-breakable: {breakable}; breakable: {breakable}; \
              padding: 4pt; border: 1pt solid #000000; border-radius: 4pt;"
         );
         let (_, key) = paper_and_key(&style, text);
@@ -1066,4 +1066,72 @@ fn an_answer_with_a_header_has_its_space_once_in_its_table() {
     assert_eq!(heights(&paragraphs(table)).len(), 1, "{document}");
     assert!(heights(&paragraphs(after)).is_empty(), "{document}");
     assert!(!table.contains("<w:pBdr>"), "{document}");
+}
+
+#[test]
+fn a_rounded_answer_with_a_list_has_one_frame() {
+    let text = "Find it.\n\n#section(class: \"answer\")[See.\n\n- One.\n- Two.]\n";
+    let style = "} section.answer { display: overlay; space-height: 60mm; padding: 4pt; border: 1pt solid #000000; \
+                 border-radius: 4pt;";
+    let (_, key) = paper_and_key(style, text);
+    let (document, _) = compile(&key);
+    assert!(!document.contains("<w:tbl>"), "{document}");
+}
+
+#[test]
+fn a_block_in_a_narrow_framed_answer_is_as_wide_as_its_part_of_it() {
+    let half = "#section(class: \"half\")[Half.]";
+    let body = format!("See.\n\n- One.\n\n{half}");
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[\n{body}\n]\n");
+    let style = "space-height: 60mm; width: 80mm; border: 1pt solid #000000; } \
+                 .half { width: 50%;";
+    let (_, key) = paper_and_key(style, &text);
+    let (document, _) = compile(&key);
+    let half = paragraph_with(&document, "Half.");
+    if let Some(end) = half.split("w:right=\"").nth(1) {
+        let end: u32 = end.split('"').next().unwrap().parse().unwrap();
+        assert!(end < 2_400, "{half}");
+    }
+    let columns = "#section(class: \"two\")[\n= Notes\n\n";
+    let answer = "#figure(class: \"answer\")[See.\n\n- One.\n- Two.]";
+    let style = "space-height: 60mm; width: 50mm; border: 1pt solid #000000; } \
+                 .two { columns: 2;";
+    let (_, key) = paper_and_key(style, &format!("{columns}{answer}\n]\n"));
+    let (indent, width) = first_table(&compile(&key).0);
+    assert_eq!(indent, 0);
+    assert!(width.abs_diff(2_835) <= 2, "{width}");
+}
+
+#[test]
+fn a_sidenote_in_a_framed_answer_stays_in_the_margin() {
+    let body = "See#sidenote[A note.] this.\n\n- One.\n- Two.";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n");
+    let style = "space-height: 60mm; border: 1pt solid #000000; } \
+                 page { margin-outer: 60mm; margin-column: 45mm;";
+    let (_, key) = paper_and_key(style, &text);
+    let (document, _) = compile(&key);
+    let boxed = document.split("<w:txbxContent>").nth(1).expect("a box");
+    assert!(boxed.contains("A note."), "{document}");
+    assert!(document.contains("<w:tbl>"), "{document}");
+}
+
+#[test]
+fn a_framed_answer_shown_with_a_template_is_whole() {
+    let element = "#element card(title: str) { kind: block\n body: blocks }\n\n\
+                   #card(title: \"Answer\")[See.]\n\nAfter.\n";
+    let card = "card { display: overlay; space-height: 60mm; space-breakable: false; \
+                border: 1pt solid #000000; }";
+    let header = "render card { header: strong(field(title)); body: slot(body); }\n";
+    let grid = "render card { body: grid(\"x\", slot(body), columns: 2); }\n";
+    for (template, tables) in [(header, 1), (grid, 2)] {
+        let world = world(&format!("{template}{card}"), element);
+        let (document, _) = compile(&world);
+        assert_eq!(document.matches("<w:tbl>").count(), tables, "{document}");
+        let rows = document.matches("<w:tr>").count();
+        assert_eq!(
+            document.matches("<w:cantSplit/>").count(),
+            rows,
+            "{document}"
+        );
+    }
 }
