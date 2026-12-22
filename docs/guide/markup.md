@@ -327,6 +327,19 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
+`#icon("path")` sets a small picture beside words, as tall as their font
+and standing on the line. An SVG icon that paints in `currentColor`, as
+most icon sets do, is drawn in the colour of the text around it, so one
+file serves a grey line, a blue heading and a white tag:
+
+```fol
+#icon("assets/clock.svg", alt: "Time") Allow ten minutes for this task.
+```
+
+An `#image` of such a drawing takes its text's colour too. `height` sets
+the height of any image whose `width` does not size it, keeping its shape
+(`icon { height: 1.2em; }`).
+
 A figure stays where it is written when it fits there. One that does not
 fit on what is left of the page floats: it moves to the top or foot of a
 later page, and the text after it fills the space it would have left

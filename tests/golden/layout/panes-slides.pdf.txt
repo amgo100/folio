@@ -1,0 +1,212 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 5 page(s)
+page 1 960.00 × 540.00, 7 line(s)
+  shape (0.00, 0.00) M(0.00, 0.00) L(960.00, 0.00) L(960.00, 540.00) L(0.00, 540.00) Z fill #f4f1eaff NonZero
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:6:2 baselines 76.25..377.13
+    box (0.00, 38.40) 864.00 × 344.76 main.fol:6:2 baselines 37.85..338.73
+      box (0.00, 0.00) 864.00 × 344.76 main.fol:8:2 baselines 37.85..338.73
+        box (0.00, 0.00) 864.00 × 344.76 main.fol:9:3 baselines 37.85..338.73
+          box (0.00, 0.00) 864.00 × 54.13 main.fol:9:3 baselines 37.85..37.85 keep penalty 10000
+            text (0.00, 37.85) SourceSans3-Bold 32.00 w 204.61 16 glyph(s) fill #1f5fa8ff "A series circuit"
+          box (0.00, 70.13) 864.00 × 36.38 main.fol:11:3 baselines 24.50..24.50
+            text (0.00, 24.50) SourceSerif4-Regular 18.00 w 540.61 66 glyph(s) "The components of a series circuit are connected one after another."
+          box (0.00, 124.51) 864.00 × 171.72 main.fol:13:4 baselines 29.00..157.77
+            box (0.00, 0.00) 518.40 × 171.72 main.fol:14:6 baselines 29.00..114.35
+              box (9.00, 4.50) 500.40 × 36.38 main.fol:15:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 399.60 50 glyph(s) "The current is the same everywhere in the circuit."
+              box (9.00, 49.88) 500.40 × 76.36 main.fol:17:7 baselines 24.50..64.48
+                box (27.00, 0.00) 473.40 × 36.38 main.fol:17:7 baselines 24.50..24.50
+                  box (0.00, 0.00) 473.40 × 36.38 main.fol:17:9 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                    text (9.68, 24.50) SourceSerif4-Regular 18.00 w 171.47 22 glyph(s) "The cell provides the "
+                    text (181.15, 24.50) SourceSerif4-It 18.00 w 142.69 19 glyph(s) "potential difference"
+                    text (323.84, 24.50) SourceSerif4-Regular 18.00 w 5.40 1 glyph(s) "."
+                box (27.00, 39.98) 473.40 × 36.38 main.fol:18:7 baselines 24.50..24.50
+                  box (0.00, 0.00) 473.40 × 36.38 main.fol:18:9 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.68 2 glyph(s) "•\u{a0}"
+                    text (9.68, 24.50) SourceSerif4-Regular 18.00 w 245.99 32 glyph(s) "The resistor limits the current."
+            box (518.40, 0.00) 345.60 × 171.72 main.fol:20:6 baselines 157.77..157.77
+              box (9.00, 4.50) 327.60 × 162.72 main.fol:21:8 baselines 153.27..153.27
+                box (0.00, 5.85) 294.84 × 147.42 main.fol:21:8
+                  image (0.00, 0.00) 294.84 × 147.42 SVG 9152bac75d928406 main.fol:21:8
+          box (0.00, 314.23) 864.00 × 30.53 main.fol:25:3 baselines 24.50..24.50
+            text (0.00, 24.50) SourceSerif4-Regular 18.00 w 461.79 55 glyph(s) "What happens to the lamp when the resistance increases?"
+page 2 960.00 × 540.00, 15 line(s)
+  shape (0.00, 0.00) M(0.00, 0.00) L(960.00, 0.00) L(960.00, 540.00) L(0.00, 540.00) Z fill #f4f1eaff NonZero
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:6:2 baselines 32.00..250.72
+    box (0.00, 0.00) 864.00 × 277.40 main.fol:6:2 baselines 32.00..250.72
+      box (0.00, 0.00) 864.00 × 277.40 main.fol:28:2 baselines 32.00..250.72
+        box (0.00, 0.00) 864.00 × 277.40 main.fol:29:3 baselines 32.00..250.72
+          box (0.00, 0.00) 864.00 × 48.28 main.fol:29:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 232.64 16 glyph(s) fill #1f5fa8ff "Three quantities"
+          box (0.00, 66.28) 864.00 × 211.12 main.fol:31:4 baselines 34.00..184.44
+            box (0.00, 0.00) 288.00 × 211.12 main.fol:32:6 baselines 34.00..161.98
+              shape (0.00, 0.00) M(8.00, 0.00) L(280.00, 0.00) C(284.42, 0.00)(288.00, 3.58)(288.00, 8.00) L(288.00, 203.12) C(288.00, 207.54)(284.42, 211.12)(280.00, 211.12) L(8.00, 211.12) C(3.58, 211.12)(0.00, 207.54)(0.00, 203.12) L(0.00, 8.00) C(0.00, 3.58)(3.58, 0.00)(8.00, 0.00) Z fill #e8eef7ff NonZero main.fol:32:6
+              shape (0.00, 0.00) M(2.70, 2.70) C(4.05, 1.34)(5.93, 0.50)(8.00, 0.50) L(280.00, 0.50) C(282.07, 0.50)(283.95, 1.34)(285.30, 2.70) C(286.66, 4.05)(287.50, 5.93)(287.50, 8.00) L(287.50, 203.12) C(287.50, 205.19)(286.66, 207.07)(285.30, 208.42) C(283.95, 209.78)(282.07, 210.62)(280.00, 210.62) L(8.00, 210.62) C(5.93, 210.62)(4.05, 209.78)(2.70, 208.42) C(1.34, 207.07)(0.50, 205.19)(0.50, 203.12) L(0.50, 8.00) C(0.50, 5.93)(1.34, 4.05)(2.70, 2.70) Z stroke #1f5fa8ff 1.00 Butt Miter main.fol:32:6
+              box (9.50, 9.50) 268.99 × 36.38 main.fol:33:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Bold 18.00 w 82.87 9 glyph(s) "Ohm’s law"
+              box (9.50, 54.88) 268.99 × 37.22 main.fol:35:7 baselines 24.48..24.48
+                text (108.80, 24.48) NewCMMath-Regular 18.00 w 9.45 1 glyph(s) "𝐼"
+                text (123.25, 24.48) NewCMMath-Regular 18.00 w 14.00 1 glyph(s) "="
+                text (144.05, 12.29) NewCMMath-Regular 18.00 w 14.35 1 glyph(s) "𝑉"
+                text (144.18, 36.83) NewCMMath-Regular 18.00 w 14.09 1 glyph(s) "𝑅"
+                shape (144.05, 19.62) M(0.00, 0.00) L(14.35, 0.00) L(14.35, 0.72) L(0.00, 0.72) Z fill #000000ff NonZero main.fol:35:13
+              box (9.50, 101.11) 268.99 × 72.76 main.fol:37:7 baselines 24.50..60.88
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 268.99 34 glyph(s) "The current is proportional to the"
+                text (0.00, 60.88) SourceSerif4-Regular 18.00 w 162.83 20 glyph(s) "potential difference."
+            box (288.00, 0.00) 288.00 × 211.12 main.fol:39:6 baselines 34.00..160.50
+              shape (0.00, 0.00) M(8.00, 0.00) L(280.00, 0.00) C(284.42, 0.00)(288.00, 3.58)(288.00, 8.00) L(288.00, 203.12) C(288.00, 207.54)(284.42, 211.12)(280.00, 211.12) L(8.00, 211.12) C(3.58, 211.12)(0.00, 207.54)(0.00, 203.12) L(0.00, 8.00) C(0.00, 3.58)(3.58, 0.00)(8.00, 0.00) Z fill #e8eef7ff NonZero main.fol:39:6
+              shape (0.00, 0.00) M(2.70, 2.70) C(4.05, 1.34)(5.93, 0.50)(8.00, 0.50) L(280.00, 0.50) C(282.07, 0.50)(283.95, 1.34)(285.30, 2.70) C(286.66, 4.05)(287.50, 5.93)(287.50, 8.00) L(287.50, 203.12) C(287.50, 205.19)(286.66, 207.07)(285.30, 208.42) C(283.95, 209.78)(282.07, 210.62)(280.00, 210.62) L(8.00, 210.62) C(5.93, 210.62)(4.05, 209.78)(2.70, 208.42) C(1.34, 207.07)(0.50, 205.19)(0.50, 203.12) L(0.50, 8.00) C(0.50, 5.93)(1.34, 4.05)(2.70, 2.70) Z stroke #1f5fa8ff 1.00 Butt Miter main.fol:39:6
+              box (9.50, 9.50) 268.99 × 36.38 main.fol:40:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Bold 18.00 w 80.35 10 glyph(s) "A resistor"
+              box (9.50, 54.88) 268.99 × 35.74 main.fol:42:8 baselines 26.29..26.29
+                box (0.00, 5.85) 102.65 × 20.44 main.fol:42:8
+                  shape (0.00, 20.44) M(22.98, -20.14) L(79.67, -20.14) L(79.67, -0.30) L(22.98, -0.30) Z stroke #000000ff 0.60 Butt Miter main.fol:43:10
+                  shape (0.00, 20.44) M(0.30, -10.22) L(22.98, -10.22) stroke #000000ff 0.60 Butt Miter main.fol:44:10
+                  shape (0.00, 20.44) M(79.67, -10.22) L(102.35, -10.22) stroke #000000ff 0.60 Butt Miter main.fol:45:10
+              box (9.50, 99.62) 268.99 × 72.76 main.fol:48:7 baselines 24.50..60.88
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 268.99 29 glyph(s) "Its resistance is measured in"
+                text (0.00, 60.88) SourceSerif4-Regular 18.00 w 49.59 5 glyph(s) "ohms."
+            box (576.00, 0.00) 288.00 × 211.12 main.fol:50:6 baselines 34.00..184.44
+              shape (0.00, 0.00) M(8.00, 0.00) L(280.00, 0.00) C(284.42, 0.00)(288.00, 3.58)(288.00, 8.00) L(288.00, 203.12) C(288.00, 207.54)(284.42, 211.12)(280.00, 211.12) L(8.00, 211.12) C(3.58, 211.12)(0.00, 207.54)(0.00, 203.12) L(0.00, 8.00) C(0.00, 3.58)(3.58, 0.00)(8.00, 0.00) Z fill #e8eef7ff NonZero main.fol:50:6
+              shape (0.00, 0.00) M(2.70, 2.70) C(4.05, 1.34)(5.93, 0.50)(8.00, 0.50) L(280.00, 0.50) C(282.07, 0.50)(283.95, 1.34)(285.30, 2.70) C(286.66, 4.05)(287.50, 5.93)(287.50, 8.00) L(287.50, 203.12) C(287.50, 205.19)(286.66, 207.07)(285.30, 208.42) C(283.95, 209.78)(282.07, 210.62)(280.00, 210.62) L(8.00, 210.62) C(5.93, 210.62)(4.05, 209.78)(2.70, 208.42) C(1.34, 207.07)(0.50, 205.19)(0.50, 203.12) L(0.50, 8.00) C(0.50, 5.93)(1.34, 4.05)(2.70, 2.70) Z stroke #1f5fa8ff 1.00 Butt Miter main.fol:50:6
+              box (9.50, 9.50) 268.99 × 36.38 main.fol:51:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Bold 18.00 w 76.30 8 glyph(s) "Readings"
+              box (9.50, 63.88) 268.99 × 137.73 main.fol:53:8 baselines 29.80..120.55
+                shape (0.00, 0.00) M(0.00, 0.40) L(268.99, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:53:8
+                shape (0.00, 0.00) M(0.00, 137.33) L(268.99, 137.33) stroke #000000ff 0.80 Butt Miter main.fol:53:8
+                box (0.00, 0.80) 134.50 × 45.38 main.fol:54:11 baselines 29.00..29.00
+                  box (9.00, 4.50) 116.50 × 36.38 main.fol:54:11 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 12.13 1 glyph(s) "V"
+                box (134.50, 0.80) 134.50 × 45.38 main.fol:54:15 baselines 29.00..29.00
+                  box (9.00, 4.50) 116.50 × 36.38 main.fol:54:15 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 11.95 1 glyph(s) "A"
+                shape (0.00, 45.98) M(0.00, 0.00) L(268.99, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:53:8
+                box (0.00, 46.18) 134.50 × 45.38 main.fol:56:11 baselines 29.00..29.00
+                  box (9.00, 4.50) 116.50 × 36.38 main.fol:56:11 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.00 1 glyph(s) "2"
+                box (134.50, 46.18) 134.50 × 45.38 main.fol:56:15 baselines 29.00..29.00
+                  box (9.00, 4.50) 116.50 × 36.38 main.fol:56:15 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 23.40 3 glyph(s) "0.4"
+                box (0.00, 91.56) 134.50 × 45.38 main.fol:57:11 baselines 29.00..29.00
+                  box (9.00, 4.50) 116.50 × 36.38 main.fol:57:11 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 9.00 1 glyph(s) "4"
+                box (134.50, 91.56) 134.50 × 45.38 main.fol:57:15 baselines 29.00..29.00
+                  box (9.00, 4.50) 116.50 × 36.38 main.fol:57:15 baselines 24.50..24.50
+                    text (0.00, 24.50) SourceSerif4-Regular 18.00 w 23.40 3 glyph(s) "0.8"
+page 3 960.00 × 540.00, 7 line(s)
+  shape (0.00, 0.00) M(0.00, 0.00) L(960.00, 0.00) L(960.00, 540.00) L(0.00, 540.00) Z fill #f4f1eaff NonZero
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:6:2 baselines 32.00..182.04
+    box (0.00, 0.00) 864.00 × 203.42 main.fol:6:2 baselines 32.00..182.04
+      box (0.00, 0.00) 864.00 × 203.42 main.fol:63:2 baselines 32.00..182.04
+        box (0.00, 0.00) 864.00 × 203.42 main.fol:64:3 baselines 32.00..182.04
+          box (0.00, 0.00) 864.00 × 48.28 main.fol:64:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 296.13 20 glyph(s) fill #1f5fa8ff "Measuring resistance"
+          box (0.00, 66.28) 864.00 × 137.14 main.fol:66:4 baselines 34.00..115.76
+            box (0.00, 0.00) 288.00 × 137.14 main.fol:67:6 baselines 34.00..34.00
+              shape (0.00, 0.00) M(8.00, 0.00) L(280.00, 0.00) C(284.42, 0.00)(288.00, 3.58)(288.00, 8.00) L(288.00, 129.14) C(288.00, 133.56)(284.42, 137.14)(280.00, 137.14) L(8.00, 137.14) C(3.58, 137.14)(0.00, 133.56)(0.00, 129.14) L(0.00, 8.00) C(0.00, 3.58)(3.58, 0.00)(8.00, 0.00) Z fill #1f5fa8ff NonZero main.fol:67:6
+              shape (0.00, 0.00) M(2.70, 2.70) C(4.05, 1.34)(5.93, 0.50)(8.00, 0.50) L(280.00, 0.50) C(282.07, 0.50)(283.95, 1.34)(285.30, 2.70) C(286.66, 4.05)(287.50, 5.93)(287.50, 8.00) L(287.50, 129.14) C(287.50, 131.21)(286.66, 133.09)(285.30, 134.45) C(283.95, 135.80)(282.07, 136.64)(280.00, 136.64) L(8.00, 136.64) C(5.93, 136.64)(4.05, 135.80)(2.70, 134.45) C(1.34, 133.09)(0.50, 131.21)(0.50, 129.14) L(0.50, 8.00) C(0.50, 5.93)(1.34, 4.05)(2.70, 2.70) Z stroke #1f5fa8ff 1.00 Butt Miter main.fol:67:6
+              box (9.50, 9.50) 268.99 × 36.38 main.fol:67:26 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Bold 18.00 w 15.16 2 glyph(s) fill #ffffffff "1."
+                text (15.16, 24.50) SourceSerif4-Regular 18.00 w 253.84 31 glyph(s) fill #ffffffff " Connect the ammeter in series."
+            box (288.00, 0.00) 288.00 × 137.14 main.fol:68:6 baselines 34.00..70.38
+              shape (0.00, 0.00) M(8.00, 0.00) L(280.00, 0.00) C(284.42, 0.00)(288.00, 3.58)(288.00, 8.00) L(288.00, 129.14) C(288.00, 133.56)(284.42, 137.14)(280.00, 137.14) L(8.00, 137.14) C(3.58, 137.14)(0.00, 133.56)(0.00, 129.14) L(0.00, 8.00) C(0.00, 3.58)(3.58, 0.00)(8.00, 0.00) Z fill #e8eef7ff NonZero main.fol:68:6
+              shape (0.00, 0.00) M(2.70, 2.70) C(4.05, 1.34)(5.93, 0.50)(8.00, 0.50) L(280.00, 0.50) C(282.07, 0.50)(283.95, 1.34)(285.30, 2.70) C(286.66, 4.05)(287.50, 5.93)(287.50, 8.00) L(287.50, 129.14) C(287.50, 131.21)(286.66, 133.09)(285.30, 134.45) C(283.95, 135.80)(282.07, 136.64)(280.00, 136.64) L(8.00, 136.64) C(5.93, 136.64)(4.05, 135.80)(2.70, 134.45) C(1.34, 133.09)(0.50, 131.21)(0.50, 129.14) L(0.50, 8.00) C(0.50, 5.93)(1.34, 4.05)(2.70, 2.70) Z stroke #1f5fa8ff 1.00 Butt Miter main.fol:68:6
+              box (9.50, 9.50) 268.99 × 72.76 main.fol:68:24 baselines 24.50..60.88
+                text (0.00, 24.50) SourceSerif4-Bold 18.00 w 15.16 2 glyph(s) "2."
+                text (15.16, 24.50) SourceSerif4-Regular 18.00 w 248.22 31 glyph(s) " Connect the voltmeter in paral"
+                text (263.38, 24.50) SourceSerif4-Regular 18.00 w 5.62 1 glyph(s) "-"
+                text (0.00, 60.88) SourceSerif4-Regular 18.00 w 25.13 4 glyph(s) "lel."
+            box (576.00, 0.00) 288.00 × 137.14 main.fol:69:6 baselines 34.00..115.76
+              shape (0.00, 0.00) M(8.00, 0.00) L(280.00, 0.00) C(284.42, 0.00)(288.00, 3.58)(288.00, 8.00) L(288.00, 129.14) C(288.00, 133.56)(284.42, 137.14)(280.00, 137.14) L(8.00, 137.14) C(3.58, 137.14)(0.00, 133.56)(0.00, 129.14) L(0.00, 8.00) C(0.00, 3.58)(3.58, 0.00)(8.00, 0.00) Z fill #e8eef7ff NonZero main.fol:69:6
+              shape (0.00, 0.00) M(2.70, 2.70) C(4.05, 1.34)(5.93, 0.50)(8.00, 0.50) L(280.00, 0.50) C(282.07, 0.50)(283.95, 1.34)(285.30, 2.70) C(286.66, 4.05)(287.50, 5.93)(287.50, 8.00) L(287.50, 129.14) C(287.50, 131.21)(286.66, 133.09)(285.30, 134.45) C(283.95, 135.80)(282.07, 136.64)(280.00, 136.64) L(8.00, 136.64) C(5.93, 136.64)(4.05, 135.80)(2.70, 134.45) C(1.34, 133.09)(0.50, 131.21)(0.50, 129.14) L(0.50, 8.00) C(0.50, 5.93)(1.34, 4.05)(2.70, 2.70) Z stroke #1f5fa8ff 1.00 Butt Miter main.fol:69:6
+              box (9.50, 9.50) 268.99 × 36.38 main.fol:70:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Bold 18.00 w 15.16 2 glyph(s) "3."
+                text (15.16, 24.50) SourceSerif4-Regular 18.00 w 149.96 18 glyph(s) " Read both meters."
+              box (9.50, 54.88) 268.99 × 72.76 main.fol:72:8 baselines 24.50..60.88
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 268.99 33 glyph(s) "Divide the potential difference by"
+                text (0.00, 60.88) SourceSerif4-Regular 18.00 w 95.62 12 glyph(s) "the current."
+page 4 960.00 × 540.00, 3 line(s)
+  shape (0.00, 0.00) M(0.00, 0.00) L(960.00, 0.00) L(960.00, 540.00) L(0.00, 540.00) Z fill #f4f1eaff NonZero
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:6:2 baselines 32.00..95.28
+    box (0.00, 0.00) 864.00 × 128.67 main.fol:6:2 baselines 32.00..95.28
+      box (0.00, 0.00) 864.00 × 128.67 main.fol:77:2 baselines 32.00..95.28
+        box (0.00, 0.00) 864.00 × 128.67 main.fol:78:3 baselines 32.00..95.28
+          box (0.00, 0.00) 864.00 × 48.28 main.fol:78:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 156.32 11 glyph(s) fill #1f5fa8ff "A key point"
+          box (0.00, 66.28) 864.00 × 62.39 main.fol:80:4 baselines 37.50..29.00
+            box (0.00, 0.00) 518.40 × 62.39 main.fol:81:6 baselines 37.50..37.50
+              box (9.00, 4.50) 500.40 × 53.39 main.fol:81:12 baselines 33.00..33.00
+                shape (0.00, 0.00) M(0.00, 0.00) L(500.40, 0.00) L(500.40, 53.39) L(0.00, 53.39) Z fill #fff4d6ff NonZero main.fol:81:12
+                shape (0.00, 53.39) M(0.00, -53.39) L(6.00, -53.39) L(6.00, 0.00) L(0.00, 0.00) Z fill #d9822bff EvenOdd styles/panes.fsty:42:13
+                box (17.01, 8.50) 474.89 × 36.38 main.fol:81:21 baselines 24.50..24.50
+                  text (0.00, 24.50) SourceSerif4-Regular 18.00 w 195.93 24 glyph(s) "Charge is never used up."
+            box (518.40, 0.00) 345.60 × 62.39 main.fol:82:6 baselines 29.00..29.00
+              box (9.00, 4.50) 327.60 × 36.38 main.fol:82:11 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 327.60 45 glyph(s) "The current that leaves a cell returns to it."
+page 5 960.00 × 540.00, 13 line(s)
+  shape (0.00, 0.00) M(0.00, 0.00) L(960.00, 0.00) L(960.00, 540.00) L(0.00, 540.00) Z fill #f4f1eaff NonZero
+  box (48.00, 27.00) 864.00 × 469.80 main.fol:6:2 baselines 32.00..233.71
+    box (0.00, 0.00) 864.00 × 251.39 main.fol:6:2 baselines 32.00..233.71
+      box (0.00, 0.00) 864.00 × 251.39 main.fol:86:2 baselines 32.00..233.71
+        box (0.00, 0.00) 864.00 × 251.39 main.fol:87:3 baselines 32.00..233.71
+          box (0.00, 0.00) 864.00 × 48.28 main.fol:87:3 baselines 32.00..32.00 keep penalty 10000
+            text (0.00, 32.00) SourceSans3-Bold 32.00 w 74.53 5 glyph(s) fill #1f5fa8ff "Units"
+          box (0.00, 66.28) 864.00 × 185.11 main.fol:89:4 baselines 29.80..167.43
+            shape (0.00, 0.00) M(3.46, 3.21) C(5.13, 1.47)(7.45, 0.40)(10.00, 0.40) L(854.00, 0.40) C(856.55, 0.40)(858.87, 1.47)(860.54, 3.21) stroke #000000ff 0.80 Butt Miter main.fol:89:4
+            shape (0.00, 0.00) M(860.54, 3.21) C(862.21, 4.95)(863.25, 7.35)(863.25, 10.00) L(863.25, 175.11) C(863.25, 177.76)(862.21, 180.16)(860.54, 181.90) stroke #1f5fa8ff 1.50 Butt Miter main.fol:89:4
+            shape (0.00, 0.00) M(860.54, 181.90) C(858.87, 183.64)(856.55, 184.71)(854.00, 184.71) L(10.00, 184.71) C(7.45, 184.71)(5.13, 183.64)(3.46, 181.90) stroke #000000ff 0.80 Butt Miter main.fol:89:4
+            shape (0.00, 0.00) M(3.46, 181.90) C(1.79, 180.16)(0.75, 177.76)(0.75, 175.11) L(0.75, 10.00) C(0.75, 7.35)(1.79, 4.95)(3.46, 3.21) stroke #1f5fa8ff 1.50 Butt Miter main.fol:89:4
+            box (1.50, 0.80) 175.54 × 45.88 main.fol:90:7 baselines 29.00..29.00
+              shape (0.00, 0.00) M(8.50, 0.00) L(175.54, 0.00) L(175.54, 45.88) L(0.00, 45.88) L(0.00, 8.50) C(0.00, 3.81)(3.81, 0.00)(8.50, 0.00) Z fill #dbe5f2ff NonZero main.fol:90:7
+              shape (0.00, 0.00) M(175.54, 45.63) L(0.00, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:90:7
+              box (9.00, 4.50) 157.54 × 36.38 main.fol:90:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 69.39 8 glyph(s) "Quantity"
+            box (177.04, 0.80) 342.73 × 45.88 main.fol:90:30 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 45.63) L(342.73, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:90:30
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:90:30 baselines 24.50..24.50
+                text (132.49, 24.50) SourceSerif4-Regular 18.00 w 59.74 6 glyph(s) "Symbol"
+            box (519.77, 0.80) 342.73 × 45.88 main.fol:90:39 baselines 29.00..29.00
+              shape (0.00, 0.00) M(342.73, 45.63) L(0.00, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:90:39
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:90:39 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 34.67 4 glyph(s) "Unit"
+            shape (1.50, 45.93) M(0.00, 0.00) L(861.00, 0.00) stroke #1f5fa8ff 1.50 Butt Miter main.fol:89:4
+            box (1.50, 46.68) 175.54 × 45.88 main.fol:92:7 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 0.00) L(175.54, 0.00) L(175.54, 45.88) L(0.00, 45.88) Z fill #dbe5f2ff NonZero main.fol:92:7
+              shape (0.00, 0.00) M(0.00, 45.63) L(175.54, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:92:7
+              box (9.00, 4.50) 157.54 × 36.38 main.fol:92:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 62.57 7 glyph(s) "Current"
+            box (177.04, 46.68) 342.73 × 45.88 main.fol:92:30 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 45.63) L(342.73, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:92:30
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:92:30 baselines 24.50..24.50
+                text (159.03, 24.50) SourceSerif4-Regular 18.00 w 6.68 1 glyph(s) "I"
+            box (519.77, 46.68) 342.73 × 45.88 main.fol:92:39 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 45.63) L(342.73, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:92:39
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:92:39 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 61.31 6 glyph(s) "ampere"
+            box (1.50, 92.56) 175.54 × 45.88 main.fol:93:7 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 0.00) L(175.54, 0.00) L(175.54, 45.88) L(0.00, 45.88) Z fill #dbe5f2ff NonZero main.fol:93:7
+              shape (0.00, 0.00) M(0.00, 45.63) L(175.54, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:93:7
+              box (9.00, 4.50) 157.54 × 36.38 main.fol:93:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 157.54 19 glyph(s) "Potential difference"
+            box (177.04, 92.56) 342.73 × 45.88 main.fol:93:30 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 45.63) L(342.73, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:93:30
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:93:30 baselines 24.50..24.50
+                text (156.30, 24.50) SourceSerif4-Regular 18.00 w 12.13 1 glyph(s) "V"
+            box (519.77, 92.56) 342.73 × 45.88 main.fol:93:39 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 45.63) L(342.73, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:93:39
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:93:39 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 29.65 4 glyph(s) "volt"
+            box (1.50, 138.43) 175.54 × 45.88 main.fol:94:7 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 0.00) L(175.54, 0.00) L(175.54, 45.88) L(8.50, 45.88) C(3.81, 45.88)(0.00, 42.07)(0.00, 37.38) L(0.00, 0.00) Z fill #dbe5f2ff NonZero main.fol:94:7
+              shape (0.00, 0.00) M(175.54, 45.63) L(8.50, 45.63) C(6.15, 45.63)(4.03, 44.70)(2.49, 43.21) stroke #b8c4d6ff 0.50 Butt Miter main.fol:94:7
+              box (9.00, 4.50) 157.54 × 36.38 main.fol:94:7 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 85.50 10 glyph(s) "Resistance"
+            box (177.04, 138.43) 342.73 × 45.88 main.fol:94:30 baselines 29.00..29.00
+              shape (0.00, 0.00) M(0.00, 45.63) L(342.73, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:94:30
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:94:30 baselines 24.50..24.50
+                text (156.51, 24.50) SourceSerif4-Regular 18.00 w 11.72 1 glyph(s) "R"
+            box (519.77, 138.43) 342.73 × 45.88 main.fol:94:39 baselines 29.00..29.00
+              shape (0.00, 0.00) M(340.24, 43.21) C(338.70, 44.70)(336.58, 45.63)(334.23, 45.63) L(0.00, 45.63) stroke #b8c4d6ff 0.50 Butt Miter main.fol:94:39
+              box (9.00, 4.50) 324.73 × 36.38 main.fol:94:39 baselines 24.50..24.50
+                text (0.00, 24.50) SourceSerif4-Regular 18.00 w 36.74 3 glyph(s) "ohm"

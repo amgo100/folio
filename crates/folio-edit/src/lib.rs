@@ -54,7 +54,7 @@ use std::fmt::{self, Display};
 use std::ops::Range;
 
 use ecow::EcoString;
-use folio_syntax::NodeId;
+use folio_syntax::{LinkedNode, NodeId, SyntaxKind, ast};
 
 pub use self::blocks::block_span;
 pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
@@ -63,6 +63,23 @@ pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;
 pub use self::schema::Schemas;
 pub use self::transaction::{Transaction, may_be_content};
+
+/// Whether what is written in a node of the source may be shown more than
+/// once: a loop, a function, a binding, or a list set for each instance of
+/// an element, `#list-of(question)[..]` (SPEC §4.5). An edit there changes
+/// everything it makes.
+pub fn repeats(node: &LinkedNode<'_>) -> bool {
+    match node.kind() {
+        SyntaxKind::ForLoop
+        | SyntaxKind::WhileLoop
+        | SyntaxKind::Closure
+        | SyntaxKind::LetBinding => true,
+        SyntaxKind::FuncCall => node.cast::<ast::FuncCall<'_>>().is_some_and(
+            |call| matches!(call.callee(), ast::Expr::Ident(name) if name.get() == "list-of"),
+        ),
+        _ => false,
+    }
+}
 
 /// Why an operation was refused. A refused operation leaves the text as it
 /// was; a transaction that returns the error leaves the buffer as it was.

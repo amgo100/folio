@@ -188,8 +188,27 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             at(),
             times(*count)
         ),
+        ReportItem::Grid {
+            holds, ungrouped, ..
+        } => {
+            let why = match holds {
+                Some(element) => format!("a PowerPoint table cannot hold its {element}"),
+                None => "`pptx-grid: shapes`".to_owned(),
+            };
+            let apart = match ungrouped {
+                true => ", ungrouped for steps",
+                false => "",
+            };
+            format!("{}grid written as shapes{apart}, not a table: {why}", at())
+        }
         ReportItem::Placed { element, count, .. } => format!(
             "{}box drawn as a shape where Folio sets it: {element}; it stays behind its text \
+             until the text is edited in PowerPoint{}",
+            at(),
+            times(*count)
+        ),
+        ReportItem::OverText { element, count, .. } => format!(
+            "{}picture placed over the text where Folio sets it: {element}; it stays there \
              until the text is edited in PowerPoint{}",
             at(),
             times(*count)
