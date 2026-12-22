@@ -450,6 +450,7 @@ pub(super) fn above(
     if first.format.indent_start.is_some() {
         next.format.indent_start = first.format.indent_start;
         next.format.hanging = first.format.hanging;
+        next.format.label_tab = first.format.label_tab;
     }
 }
 
@@ -510,6 +511,7 @@ pub(super) fn join(
         if i > 0 && next.indent_start.is_some() && format.numbering.is_none() {
             format.indent_start = next.indent_start;
             format.hanging = next.hanging;
+            format.label_tab = next.label_tab;
         }
         let at = paragraph.content.iter().find_map(|inline| match inline {
             Inline::Run(run) => Some(run.provenance),

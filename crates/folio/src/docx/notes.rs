@@ -361,7 +361,7 @@ pub(super) fn after_paragraph<'a>(cx: &mut Cx<'a>, paragraph: &CollectedParagrap
 /// or paragraphs.
 fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
     let start = cx.drafts.len();
-    let depth = std::mem::take(&mut cx.depth);
+    let place = std::mem::take(&mut cx.place);
     let width = cx.width;
     let within = std::mem::replace(&mut cx.notes.inside, true);
     // A margin note's pictures, and a text box's, are as wide as the margin
@@ -403,7 +403,7 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
     }
     cx.notes.inside = within;
     cx.width = width;
-    cx.depth = depth;
+    cx.place = place;
 }
 
 /// Whether a block stands in the margin and nothing in the text follows it

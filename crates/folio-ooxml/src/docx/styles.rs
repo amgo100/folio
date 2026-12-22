@@ -395,6 +395,11 @@ pub struct ParagraphFormat {
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
     pub hanging: Option<i32>,
+    /// A tab stop at this distance from the start, in twentieths of a
+    /// point, for a label that starts with a tab: one that stands between
+    /// the start of the first line and the indent. A frame's side moves it
+    /// as it does [`Self::indent_start`].
+    pub label_tab: Option<i32>,
     /// Alignment.
     pub align: Option<Align>,
     /// A line below, such as an answer line's; a frame's bottom side,
@@ -541,15 +546,21 @@ impl ParagraphFormat {
                 &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill)],
             );
         }
-        if let Some(at) = self.end_tab {
+        if self.end_tab.is_some() || self.label_tab.is_some() {
             w.start("w:tabs", &[]);
-            let at = at.to_string();
-            let mut attrs = vec![("w:val", "right")];
-            if self.end_tab_dots {
-                attrs.push(("w:leader", "dot"));
+            if let Some(at) = self.label_tab {
+                let at = at + self.borders.map_or(0, |b| b.inset().0);
+                w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
             }
-            attrs.push(("w:pos", &at));
-            w.empty("w:tab", &attrs);
+            if let Some(at) = self.end_tab {
+                let at = at.to_string();
+                let mut attrs = vec![("w:val", "right")];
+                if self.end_tab_dots {
+                    attrs.push(("w:leader", "dot"));
+                }
+                attrs.push(("w:pos", &at));
+                w.empty("w:tab", &attrs);
+            }
             w.end("w:tabs");
         }
         if let Some(hyphenate) = self.hyphenate {
