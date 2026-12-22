@@ -301,6 +301,17 @@ fn check_deck(
             }
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
+        // The slide's own furniture (#1638), as Folio sets it on its page.
+        bodies.extend(slide.furniture.iter().map(|f| (&f.body, true)));
+        // Its own footer, which reads the slide's fields (#1638).
+        for piece in slide.footer.iter().flatten() {
+            if let folio_ooxml::deck::FooterPiece::Text(text)
+            | folio_ooxml::deck::FooterPiece::Field(text) = piece
+            {
+                found.drawn.push_str(text);
+                found.drawn.push(GAP);
+            }
+        }
         for (body, runs) in bodies {
             for paragraph in &body.paragraphs {
                 // The placeholders' and panels' runs are pieces already.
@@ -337,6 +348,15 @@ fn check_deck(
         for shape in frames.master.iter().chain(frames.layouts.iter().flatten()) {
             shown_drawing(&shape.drawing, &unhidden, false, found);
         }
+    }
+    // And the frames of slides that draw their own (#1638).
+    for shape in made
+        .deck
+        .slides
+        .iter()
+        .flat_map(|s| s.frame.iter().flatten())
+    {
+        shown_drawing(&shape.drawing, &unhidden, false, found);
     }
     // The boxes drawn as pictures, as a PDF's pages are checked.
     exported_boxes(hidden, &made.exported, &instance, &node, found);

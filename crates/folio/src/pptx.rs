@@ -1555,7 +1555,7 @@ fn footer(
 ) -> (Vec<FooterPiece>, Option<Vec<Vec<FooterPiece>>>) {
     let parts = footer_parts(db, build, master, slide_count);
     let fixed = |parts: &[FooterPart],
-                 slide: Option<(Option<usize>, &[(EcoString, EcoString)])>| {
+                 slide: Option<(Option<usize>, &folio_core::layout::SlideFields)>| {
         let mut out: Vec<FooterPiece> = Vec::new();
         for part in parts {
             match (part, slide) {

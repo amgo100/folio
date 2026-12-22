@@ -2746,12 +2746,15 @@ pub fn slide_furniture(db: &dyn Db, build: Build<'_>) -> Option<SlideFurniture> 
     })
 }
 
+/// A slide's fields as text, by name.
+pub type SlideFields = Vec<(EcoString, EcoString)>;
+
 /// What the furniture of a deck's slides reads ([`slide_furniture`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SlideFurniture {
     /// Each slide's outermost deck section, from 1, and its fields as
     /// text, by name.
-    pub slides: Vec<(Option<usize>, Vec<(EcoString, EcoString)>)>,
+    pub slides: Vec<(Option<usize>, SlideFields)>,
     /// The titles of the deck's outermost sections.
     pub sections: EcoVec<EcoString>,
 }

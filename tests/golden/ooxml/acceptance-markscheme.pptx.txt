@@ -2098,7 +2098,7 @@
           <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr algn="r" indent="0" marL="0">
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -5162,7 +5162,7 @@
           <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr algn="r" indent="0" marL="0">
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -6943,7 +6943,7 @@
           <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr algn="r" indent="0" marL="0">
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -8124,7 +8124,7 @@
           <a:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="none"/>
           <a:lstStyle/>
           <a:p>
-            <a:pPr indent="0" marL="0">
+            <a:pPr algn="r" indent="0" marL="0">
               <a:buNone/>
             </a:pPr>
             <a:r>

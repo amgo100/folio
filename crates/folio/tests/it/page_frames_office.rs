@@ -244,10 +244,11 @@ fn powerpoint_draws_a_frame_of_the_body_on_the_layouts() {
     );
 }
 
-/// PowerPoint's master is every slide's: a frame the first slide alone
-/// changes is written as the others have it, and reported.
+/// PowerPoint's master is every slide's: it has the frame of the slides
+/// `page:first` leaves alone, and the first slide, which it changes, has
+/// its own, here none, with the master's shapes hidden (#1638).
 #[test]
-fn powerpoint_reports_a_frame_of_the_first_slide_alone() {
+fn powerpoint_gives_the_first_slide_its_own_frame() {
     let world = world(
         "pptx",
         "#slide[One]\n\n#slide[Two]",
@@ -257,5 +258,7 @@ fn powerpoint_reports_a_frame_of_the_first_slide_alone() {
     );
     let parts = parts(&world, Target::Pptx);
     assert_eq!(framed(&parts, "ppt/"), ["slideMasters/slideMaster1.xml"]);
-    assert_eq!(omitted(&world, Target::Pptx), ["slide-master"]);
+    assert!(part(&parts, "ppt/slides/slide1.xml").contains("showMasterSp=\"0\""));
+    assert!(!part(&parts, "ppt/slides/slide2.xml").contains("showMasterSp"));
+    assert_eq!(omitted(&world, Target::Pptx), Vec::<String>::new());
 }

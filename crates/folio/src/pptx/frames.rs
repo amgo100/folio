@@ -57,20 +57,16 @@ pub(super) fn frames(
             continue;
         }
         let mut made = Vec::new();
-        let mut differs = None;
         for &layout in &layouts {
-            // PowerPoint's master is every slide's: a frame that
-            // `page:first` or `page:left` changes is written as the other
-            // slides have it.
+            // PowerPoint's master is every slide's: it has the frame of
+            // the slides that `page:first` and `page:left` leave alone,
+            // and a slide they change has a frame of its own
+            // ([`slide_frames`]).
             let Some(style) = named(layout).find(|s| !s.first && !s.left) else {
                 made.push(Vec::new());
                 continue;
             };
-            differs = differs.or_else(|| named(layout).find(|s| s.frame != style.frame));
             made.push(shapes(cx, style, scale, ids));
-        }
-        if let Some(style) = differs {
-            omit(cx, style, sheet, master);
         }
         out.push(match made.split_first() {
             Some((first, rest)) if rest.iter().all(|other| other == first) => MasterFrames {
@@ -161,8 +157,9 @@ fn omit(cx: &mut Cx<'_>, style: &MasterStyle, sheet: &SlideSheet, master: Option
 
 /// Gives each slide of `fitted` whose page in `pages` draws another frame
 /// than its PowerPoint master or layout, `written`, the frame of its own
-/// (#1638): a slide in a deck section drawing its progress, or one whose
-/// tokens colour its frame. `groups` holds the slides each source slide
+/// (#1638): a slide in a deck section drawing its progress, one whose
+/// tokens colour its frame, or the first slide where `page:first` changes
+/// it. `groups` holds the slides each source slide
 /// made, by its index in `slides`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn slide_frames(

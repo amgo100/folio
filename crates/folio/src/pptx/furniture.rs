@@ -8,9 +8,9 @@
 use std::ops::Range;
 
 use folio_component::FragmentItem;
-use folio_core::layout::Pages;
+use folio_core::layout::{Pages, PartAlign};
 use folio_core::pipeline::slides::Slides;
-use folio_ooxml::deck::{DeckRun, DeckSlide, Frame, FurnitureBox, Paragraph, TextBody};
+use folio_ooxml::deck::{Align, DeckRun, DeckSlide, Frame, FurnitureBox, Paragraph, TextBody};
 
 use super::{Cx, ThemeFonts, emu, run_style};
 use crate::docx::embed::Extra;
@@ -54,11 +54,21 @@ pub(super) fn apply(
             let provenance = cx.id(span, location);
             // A piece's box, its padding, border and background, is not
             // drawn: its text is (D-1331-1).
-            if part.pieces && !reported.contains(&part.part) {
-                reported.push(part.part.clone());
+            if part.pieces && !reported.contains(&("piece", part.part.clone())) {
+                reported.push(("piece", part.part.clone()));
                 cx.render
                     .unsupported
                     .push(("piece", format!("page {}", part.part), provenance));
+            }
+            // A page's number or count among other text is Folio's, as its
+            // pages number the slide, not PowerPoint's own.
+            if part.numbered && !reported.contains(&("page-number", part.part.clone())) {
+                reported.push(("page-number", part.part.clone()));
+                cx.render.unsupported.push((
+                    "page-number",
+                    format!("page {}", part.part),
+                    provenance,
+                ));
             }
             let runs: Vec<DeckRun> = part
                 .runs
@@ -96,7 +106,17 @@ pub(super) fn apply(
                     height: scaled(part.fragment.size.height, scale.1).max(1),
                 },
                 body: TextBody {
-                    paragraphs: vec![Paragraph::new(runs)],
+                    paragraphs: vec![{
+                        let mut paragraph = Paragraph::new(runs);
+                        // Set against the edge Folio sets it against, so
+                        // that it grows from there in another font.
+                        paragraph.align = match part.align {
+                            PartAlign::Start => None,
+                            PartAlign::Center => Some(Align::Center),
+                            PartAlign::End => Some(Align::End),
+                        };
+                        paragraph
+                    }],
                     shrink: None,
                     columns: None,
                 },

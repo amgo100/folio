@@ -179,6 +179,23 @@ pub struct FurniturePart {
     /// Whether it shows the page's number and nothing else, which a
     /// writer may write as a field that keeps it up to date.
     pub number: bool,
+    /// Whether it shows the page's number or the count of pages among
+    /// other text, which a writer whose pages are numbered otherwise
+    /// writes as Folio sets it.
+    pub numbered: bool,
+    /// The edge of the line its text is set against.
+    pub align: PartAlign,
+}
+
+/// The edge of its line a part of the furniture is set against.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum PartAlign {
+    /// The start.
+    Start,
+    /// The centre.
+    Center,
+    /// The end.
+    End,
 }
 
 /// A run of furniture text: plain, or a piece of the classes
@@ -189,14 +206,21 @@ pub struct FurniturePart {
 type Placed = (
     Vec<(Point, FragmentItem)>,
     Abs,
-    (Abs, Abs, bool, StyledRuns),
+    (Abs, Abs, (bool, bool, PartAlign), StyledRuns),
 );
 
 /// A part's box in its line, from the line's top-left: its left edge,
 /// width and height, whether it shows the page's number alone, the range
 /// of its items, and its runs with their styles and whether any is a
 /// piece.
-type PartBox = (Abs, Abs, Abs, bool, std::ops::Range<usize>, StyledRuns);
+type PartBox = (
+    Abs,
+    Abs,
+    Abs,
+    (bool, bool, PartAlign),
+    std::ops::Range<usize>,
+    StyledRuns,
+);
 
 /// Runs with their styles, and whether any is a piece.
 type StyledRuns = (EcoVec<(EcoString, ComputedStyle)>, bool);
@@ -236,6 +260,27 @@ fn extent(items: &[(Point, FragmentItem)]) -> Option<(Abs, Abs)> {
         *right = (*right).max(pos.x + width);
     }
     out
+}
+
+/// The edge a part's `align` sets its line against.
+fn align_of(style: &ComputedStyle, props: &Properties) -> PartAlign {
+    match style.value(props, super::builtin(props, "align")) {
+        Some(Value::Keyword(k)) if matches!(k.as_str(), "center" | "centre") => PartAlign::Center,
+        Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right") => PartAlign::End,
+        _ => PartAlign::Start,
+    }
+}
+
+/// Whether a part's `content` prints the page's number or the count of
+/// pages (#1638).
+fn numbered(style: &ComputedStyle, props: &Properties) -> bool {
+    match style.value(props, super::builtin(props, "content")) {
+        Some(Value::Array(items)) => items.iter().any(
+            |item| matches!(item, Value::Call(name, _) if matches!(name.as_str(), "page-number" | "page-count")),
+        ),
+        Some(Value::Call(name, _)) => matches!(name.as_str(), "page-number" | "page-count"),
+        _ => false,
+    }
 }
 
 /// Whether a part's `content` is the page's number alone (#1638).
@@ -317,7 +362,12 @@ impl Furnisher<'_, '_> {
                     let none = (
                         Vec::new(),
                         Abs::zero(),
-                        (Abs::zero(), Abs::zero(), false, (EcoVec::new(), false)),
+                        (
+                            Abs::zero(),
+                            Abs::zero(),
+                            (false, false, PartAlign::Start),
+                            (EcoVec::new(), false),
+                        ),
                     );
                     let Some(runs) = runs else {
                         return none;
@@ -337,11 +387,17 @@ impl Furnisher<'_, '_> {
                         .map(|(pos, item)| (Point::new(pos.x + x, pos.y), item))
                         .collect();
                     let styled = styled_runs(&runs, item_style, &style.parts, in_footer, Some(i));
-                    (
-                        items,
-                        h,
-                        (x, w, number_only(item_style, self.props), styled),
-                    )
+                    let align = match i {
+                        0 => PartAlign::Start,
+                        1 => PartAlign::Center,
+                        _ => PartAlign::End,
+                    };
+                    let shows = (
+                        number_only(item_style, self.props),
+                        numbered(item_style, self.props),
+                        align,
+                    );
+                    (items, h, (x, w, shows, styled))
                 })
                 .collect();
             // The items take the part's place where any has `content`
@@ -407,7 +463,11 @@ impl Furnisher<'_, '_> {
                         left,
                         right - left,
                         height,
-                        number_only(part_style, self.props),
+                        (
+                            number_only(part_style, self.props),
+                            numbered(part_style, self.props),
+                            align_of(part_style, self.props),
+                        ),
                         0..items.len(),
                         (EcoVec::from([(text, part_style.clone())]), false),
                     ));
@@ -437,7 +497,11 @@ impl Furnisher<'_, '_> {
                         x,
                         w,
                         h,
-                        number_only(part_style, self.props),
+                        (
+                            number_only(part_style, self.props),
+                            numbered(part_style, self.props),
+                            align_of(part_style, self.props),
+                        ),
                         0..items.len(),
                         styled_runs(&runs, part_style, &style.parts, in_footer, None),
                     ));
@@ -453,7 +517,7 @@ impl Furnisher<'_, '_> {
                 .min(master.size.height - height)
                 .max(Abs::zero());
             let name = part.map_or_else(|| EcoString::from("page"), |p| p.as_str().into());
-            for (x, w, h, number, range, runs) in boxes {
+            for (x, w, h, (number, numbered, align), range, runs) in boxes {
                 // Its items, from its top-left corner.
                 let mut own = Fragment::new(Size::new(w, h));
                 own.artifact = true;
@@ -467,6 +531,8 @@ impl Furnisher<'_, '_> {
                     pieces: runs.1,
                     runs: runs.0,
                     number,
+                    numbered: numbered && !number,
+                    align,
                 });
             }
             let mut fragment = Fragment::new(Size::new(width, height));
