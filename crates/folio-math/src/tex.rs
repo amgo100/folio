@@ -2721,25 +2721,24 @@ mod tests {
     }
 
     #[test]
-    fn some_formulas_look_the_same_in_display_style() {
-        let differs = |src: &str| {
-            parse(src, Span::detached(), 64)
-                .unwrap()
-                .differs_in_display_style()
-        };
+    fn display_style_stacks_the_limits_of_sums_only() {
+        let stacks = |src: &str| parse(src, Span::detached(), 64).unwrap().stacks_limits();
         for src in [
-            r"\frac{a}{b}",
-            r"\sqrt{\frac{a}{b}}",
             r"\sum_i x",
-            r"\int f",
-            r"\lim_{x \to 0} x",
-            r"\binom{n}{k}",
-            r"\begin{pmatrix} a \end{pmatrix}",
+            r"\sqrt{\prod^n x}",
+            r"\left( \sum_i x \right)^2",
         ] {
-            assert!(differs(src), "{src}");
+            assert!(stacks(src), "{src}");
         }
-        for src in [r"E = mc^2", r"x^{\frac{a}{b}}", r"\lim x", r"\sqrt{x}"] {
-            assert!(!differs(src), "{src}");
+        for src in [
+            r"\sum x",
+            r"\int_0^1 f",
+            r"\lim_{x \to 0} x",
+            r"\frac{\sum_i x}{n}",
+            r"x^{\sum_i a}",
+            r"\begin{pmatrix} \sum_i a \end{pmatrix}",
+        ] {
+            assert!(!stacks(src), "{src}");
         }
     }
 

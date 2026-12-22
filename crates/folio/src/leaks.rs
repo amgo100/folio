@@ -1018,6 +1018,7 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
         vector: math.settings.vector,
         line: None,
         display,
+        enlarge: None,
         paragraph: display,
         provenance: folio_ooxml::provenance::ProvenanceId(0),
     };

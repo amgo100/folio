@@ -52,11 +52,56 @@ pub struct Math {
     /// Whether it is set as a display: limits of n-ary operators below and
     /// above them, as layout sets them.
     pub display: bool,
+    /// How an inline formula in display style is enlarged, or `None` for
+    /// one in text style. Read only where [`display`](Self::display) is
+    /// off: a display has its size from the application.
+    pub enlarge: Option<Enlarge>,
     /// Whether it is a paragraph of its own (`m:oMathPara`), or stands in
     /// a paragraph's line (`m:oMath`).
     pub paragraph: bool,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+}
+
+/// How an inline formula in display style is written at a display's size
+/// (SPEC §8.3, D-1333-3): Word and PowerPoint set every inline `m:oMath`
+/// in text style, each with its own way around it, as measured in both
+/// (#1333).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Enlarge {
+    /// Word: the parts of a fraction and the signs of large operators in
+    /// larger type ([`RunSize`]), as it ignores `m:argSz`. The number is
+    /// the size of the formula's text, in half-points, which they are
+    /// larger than.
+    Word(u32),
+    /// PowerPoint: the parts of a fraction one argument size larger
+    /// (`m:argSz`), and the signs of large operators in larger type.
+    PowerPoint,
+}
+
+/// The size of the type a run or a sign is written in, against the text
+/// of its formula.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum RunSize {
+    /// The text's own size.
+    #[default]
+    Text,
+    /// What Word shrinks back to the text's size in the parts of an
+    /// inline fraction: 1.4 times the text.
+    Part,
+    /// A large operator's sign as tall as a display's: twice the text.
+    Sign,
+}
+
+impl RunSize {
+    /// The size for text of the size `text`, in the same unit, rounded.
+    pub fn of(self, text: u32) -> u32 {
+        match self {
+            Self::Text => text,
+            Self::Part => (text.saturating_mul(7).saturating_add(2)) / 5,
+            Self::Sign => text.saturating_mul(2),
+        }
+    }
 }
 
 /// A tab to a place of the text's width, whatever the paragraph's tab
@@ -94,13 +139,15 @@ impl PositionTab {
 }
 
 /// How a math run looks beyond what OMML says of it, for the host's run
-/// properties: whether it is set in italic and in bold.
+/// properties: whether it is set in italic and in bold, and in which size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct RunLook {
     /// Italic.
     pub italic: bool,
     /// Bold.
     pub bold: bool,
+    /// Its size against the formula's text.
+    pub size: RunSize,
 }
 
 /// Whether a formula can be written as OMML: no more than [`MAX_NODES`]
@@ -254,6 +301,11 @@ pub fn write_numbered(
         number: math.number,
         vector: math.vector,
         display: math.display,
+        enlarge: math.enlarge.filter(|_| !math.display),
+        level: match math.enlarge {
+            Some(_) if !math.display => Level::Display,
+            _ => Level::Text,
+        },
         style: Style::default(),
         pending: None,
         text: String::new(),
@@ -322,6 +374,11 @@ pub fn write_display_numbered(
         number: math.number,
         vector: math.vector,
         display: math.display,
+        enlarge: math.enlarge.filter(|_| !math.display),
+        level: match math.enlarge {
+            Some(_) if !math.display => Level::Display,
+            _ => Level::Text,
+        },
         style: Style::default(),
         pending: None,
         text: String::new(),
@@ -405,12 +462,47 @@ struct RunProps {
     letter: bool,
 }
 
+/// What the nodes written now are part of, in an inline formula that is
+/// enlarged ([`Math::enlarge`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    /// The formula itself, set as a display's: fractions and large
+    /// operators here are enlarged.
+    Display,
+    /// A part of an enlarged fraction, at the size of the text: a fraction
+    /// inside it stays small, as in a display.
+    Part,
+    /// At the size the application gives it: all of a formula that is not
+    /// enlarged, and scripts, cells and inner fractions of one that is.
+    Text,
+}
+
+impl Level {
+    /// The level of a fraction's parts.
+    fn part(self) -> Self {
+        match self {
+            Self::Display => Self::Part,
+            Self::Part | Self::Text => Self::Text,
+        }
+    }
+
+    /// The level of scripts, limits and the cells of a matrix.
+    fn inner(self) -> Self {
+        match self {
+            Self::Display => Self::Text,
+            level => level,
+        }
+    }
+}
+
 struct Writer<'a, 'w> {
     w: &'w mut XmlWriter,
     props: &'a dyn Fn(&mut XmlWriter, RunLook),
     number: NumberFormat,
     vector: VectorStyle,
     display: bool,
+    enlarge: Option<Enlarge>,
+    level: Level,
     style: Style,
     /// A run not yet written, joined with the next of the same properties.
     pending: Option<(RunProps, String)>,
@@ -418,6 +510,78 @@ struct Writer<'a, 'w> {
 }
 
 impl Writer<'_, '_> {
+    /// Writes with `body` at a level.
+    fn at(&mut self, level: Level, body: impl FnOnce(&mut Self)) {
+        self.flush();
+        let saved = std::mem::replace(&mut self.level, level);
+        body(self);
+        self.flush();
+        self.level = saved;
+    }
+
+    /// The size of the runs written now, and of the marks between them.
+    fn size(&self) -> RunSize {
+        match (self.enlarge, self.level) {
+            (Some(Enlarge::Word(_)), Level::Part) => RunSize::Part,
+            _ => RunSize::Text,
+        }
+    }
+
+    /// The properties of an element, `name`, that `body` writes, then the
+    /// size of its own marks where it is not the text's, as their host's
+    /// run properties (`m:ctrlPr`).
+    fn marks(&mut self, name: &str, body: impl FnOnce(&mut XmlWriter)) {
+        self.marks_at(name, self.size(), body);
+    }
+
+    /// [`Self::marks`] in a size.
+    fn marks_at(&mut self, name: &str, size: RunSize, body: impl FnOnce(&mut XmlWriter)) {
+        self.w.start(name, &[]);
+        body(self.w);
+        if size != RunSize::Text {
+            self.w.start("m:ctrlPr", &[]);
+            let look = RunLook {
+                italic: true,
+                size,
+                ..RunLook::default()
+            };
+            (self.props)(self.w, look);
+            self.w.end("m:ctrlPr");
+        }
+        self.w.end(name);
+    }
+
+    /// The properties of an element that has none but the size of its
+    /// marks: nothing where that is the text's.
+    fn only_marks(&mut self, name: &str) {
+        if self.size() != RunSize::Text {
+            self.marks(name, |_| {});
+        }
+    }
+
+    /// The parts of a fraction or a binomial, its numerator and its
+    /// denominator, enlarged where it is set as a display's (SPEC §8.3).
+    fn parts(&mut self, num: &Row, den: &Row) {
+        let larger = self.enlarge == Some(Enlarge::PowerPoint) && self.level == Level::Display;
+        self.at(self.level.part(), |this| {
+            for (name, row) in [("m:num", num), ("m:den", den)] {
+                if row.nodes().is_empty() {
+                    this.w.empty(name, &[]);
+                    continue;
+                }
+                this.w.start(name, &[]);
+                if larger {
+                    this.w.start("m:argPr", &[]);
+                    this.w.empty("m:argSz", &[("m:val", "1")]);
+                    this.w.end("m:argPr");
+                }
+                this.row(row.nodes(), false);
+                this.flush();
+                this.w.end(name);
+            }
+        });
+    }
+
     /// One `m:oMath` of a row.
     fn math(&mut self, row: Option<&Row>, align: bool) {
         self.w.start("m:oMath", &[]);
@@ -448,9 +612,9 @@ impl Writer<'_, '_> {
         if numbers.iter().any(Option::is_some) {
             // The distance to the number as Word sets it: the most the
             // line allows.
-            self.w.start("m:eqArrPr", &[]);
-            self.w.empty("m:maxDist", &[("m:val", "1")]);
-            self.w.end("m:eqArrPr");
+            self.marks("m:eqArrPr", |w| w.empty("m:maxDist", &[("m:val", "1")]));
+        } else {
+            self.only_marks("m:eqArrPr");
         }
         for (i, row) in rows.enumerate() {
             match numbers.get(i).and_then(Option::as_ref) {
@@ -562,12 +726,14 @@ impl Writer<'_, '_> {
         self.w.end(name);
     }
 
-    /// An argument element of an optional row.
+    /// An argument element of a script or a limit.
+    fn script(&mut self, name: &str, nodes: &[Node]) {
+        self.at(self.level.inner(), |this| this.arg(name, nodes, false));
+    }
+
+    /// An argument element of an optional script.
     fn opt(&mut self, name: &str, row: Option<&Row>) {
-        match row {
-            Some(row) => self.arg(name, row.nodes(), false),
-            None => self.arg(name, &[], false),
-        }
+        self.script(name, row.map_or(&[], Row::nodes));
     }
 
     /// The nodes of a row, with numbers a script placed as the nodes they
@@ -631,24 +797,24 @@ impl Writer<'_, '_> {
                 // A linear fraction, set on the line with a solidus:
                 // `m/s²` (D-1647-1).
                 if frac.linear {
-                    self.w.start("m:fPr", &[]);
-                    self.w.empty("m:type", &[("m:val", "lin")]);
-                    self.w.end("m:fPr");
+                    self.marks("m:fPr", |w| w.empty("m:type", &[("m:val", "lin")]));
+                    self.arg("m:num", frac.num.nodes(), false);
+                    self.arg("m:den", frac.den.nodes(), false);
+                } else {
+                    self.parts(&frac.num, &frac.den);
                 }
-                self.arg("m:num", frac.num.nodes(), false);
-                self.arg("m:den", frac.den.nodes(), false);
                 self.w.end("m:f");
             }
             Node::Binom(binom) => {
                 self.flush();
                 self.w.start("m:d", &[]);
+                self.only_marks("m:dPr");
                 self.w.start("m:e", &[]);
                 self.w.start("m:f", &[]);
                 self.w.start("m:fPr", &[]);
                 self.w.empty("m:type", &[("m:val", "noBar")]);
                 self.w.end("m:fPr");
-                self.arg("m:num", binom.upper.nodes(), false);
-                self.arg("m:den", binom.lower.nodes(), false);
+                self.parts(&binom.upper, &binom.lower);
                 self.w.end("m:f");
                 self.w.end("m:e");
                 self.w.end("m:d");
@@ -659,9 +825,9 @@ impl Writer<'_, '_> {
                 self.flush();
                 self.w.start("m:rad", &[]);
                 if root.index.is_none() {
-                    self.w.start("m:radPr", &[]);
-                    self.w.empty("m:degHide", &[("m:val", "1")]);
-                    self.w.end("m:radPr");
+                    self.marks("m:radPr", |w| w.empty("m:degHide", &[("m:val", "1")]));
+                } else {
+                    self.only_marks("m:radPr");
                 }
                 self.opt("m:deg", root.index.as_ref());
                 self.arg("m:e", root.radicand.nodes(), false);
@@ -700,11 +866,13 @@ impl Writer<'_, '_> {
                             .any(|n| matches!(n, Node::AlignPoint(_)))
                     });
                 let body = |this: &mut Self| {
-                    if aligned {
-                        this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
-                    } else {
-                        this.matrix(&matrix.rows, &matrix.align);
-                    }
+                    this.at(this.level.inner(), |this| {
+                        if aligned {
+                            this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
+                        } else {
+                            this.matrix(&matrix.rows, &matrix.align);
+                        }
+                    });
                 };
                 if matrix.open.is_none() && matrix.close.is_none() {
                     body(self);
@@ -721,7 +889,9 @@ impl Writer<'_, '_> {
                 self.delimited(Some('{'), None, None, |this| {
                     this.flush();
                     this.w.start("m:e", &[]);
-                    this.eq_arr(cases.cases.iter(), true, &[]);
+                    this.at(this.level.inner(), |this| {
+                        this.eq_arr(cases.cases.iter(), true, &[]);
+                    });
                     this.w.end("m:e");
                 });
             }
@@ -769,42 +939,43 @@ impl Writer<'_, '_> {
             Node::Boxed(boxed) => {
                 self.flush();
                 self.w.start("m:borderBox", &[]);
+                self.only_marks("m:borderBoxPr");
                 self.arg("m:e", boxed.body.nodes(), false);
                 self.w.end("m:borderBox");
             }
             Node::Cancel(cancel) => {
                 self.flush();
                 self.w.start("m:borderBox", &[]);
-                self.w.start("m:borderBoxPr", &[]);
-                for side in ["m:hideTop", "m:hideBot", "m:hideLeft", "m:hideRight"] {
-                    self.w.empty(side, &[("m:val", "1")]);
-                }
-                if matches!(cancel.stroke, CancelStroke::Up | CancelStroke::Cross) {
-                    self.w.empty("m:strikeBLTR", &[("m:val", "1")]);
-                }
-                if matches!(cancel.stroke, CancelStroke::Down | CancelStroke::Cross) {
-                    self.w.empty("m:strikeTLBR", &[("m:val", "1")]);
-                }
-                self.w.end("m:borderBoxPr");
+                self.marks("m:borderBoxPr", |w| {
+                    for side in ["m:hideTop", "m:hideBot", "m:hideLeft", "m:hideRight"] {
+                        w.empty(side, &[("m:val", "1")]);
+                    }
+                    if matches!(cancel.stroke, CancelStroke::Up | CancelStroke::Cross) {
+                        w.empty("m:strikeBLTR", &[("m:val", "1")]);
+                    }
+                    if matches!(cancel.stroke, CancelStroke::Down | CancelStroke::Cross) {
+                        w.empty("m:strikeTLBR", &[("m:val", "1")]);
+                    }
+                });
                 self.arg("m:e", cancel.body.nodes(), false);
                 self.w.end("m:borderBox");
             }
             Node::Phantom(phantom) => {
                 self.flush();
                 self.w.start("m:phant", &[]);
-                self.w.start("m:phantPr", &[]);
-                self.w.empty("m:show", &[("m:val", "0")]);
-                match (phantom.width, phantom.height) {
-                    // Its height only.
-                    (false, true) => self.w.empty("m:zeroWid", &[("m:val", "1")]),
-                    // Its width only.
-                    (true, false) => {
-                        self.w.empty("m:zeroAsc", &[("m:val", "1")]);
-                        self.w.empty("m:zeroDesc", &[("m:val", "1")]);
+                self.marks("m:phantPr", |w| {
+                    w.empty("m:show", &[("m:val", "0")]);
+                    match (phantom.width, phantom.height) {
+                        // Its height only.
+                        (false, true) => w.empty("m:zeroWid", &[("m:val", "1")]),
+                        // Its width only.
+                        (true, false) => {
+                            w.empty("m:zeroAsc", &[("m:val", "1")]);
+                            w.empty("m:zeroDesc", &[("m:val", "1")]);
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                }
-                self.w.end("m:phantPr");
+                });
                 self.arg("m:e", phantom.body.nodes(), false);
                 self.w.end("m:phant");
             }
@@ -871,24 +1042,17 @@ impl Writer<'_, '_> {
             }
             self.w.end("m:rPr");
         }
-        let look = match props.sty {
-            Some(Sty::Plain) => RunLook::default(),
-            Some(Sty::Bold) => RunLook {
-                italic: false,
-                bold: true,
-            },
-            Some(Sty::Italic) => RunLook {
-                italic: true,
-                bold: false,
-            },
-            Some(Sty::BoldItalic) => RunLook {
-                italic: true,
-                bold: true,
-            },
-            None => RunLook {
-                italic: props.letter && !props.nor && props.scr.is_none(),
-                bold: false,
-            },
+        let (italic, bold) = match props.sty {
+            Some(Sty::Plain) => (false, false),
+            Some(Sty::Bold) => (false, true),
+            Some(Sty::Italic) => (true, false),
+            Some(Sty::BoldItalic) => (true, true),
+            None => (props.letter && !props.nor && props.scr.is_none(), false),
+        };
+        let look = RunLook {
+            italic,
+            bold,
+            size: self.size(),
         };
         (self.props)(self.w, look);
         self.w
@@ -904,12 +1068,13 @@ impl Writer<'_, '_> {
         let pre = attach.pre_sub.is_some() || attach.pre_sup.is_some();
         if pre {
             self.w.start("m:sPre", &[]);
+            self.only_marks("m:sPrePr");
             self.opt("m:sub", attach.pre_sub.as_ref());
             self.opt("m:sup", attach.pre_sup.as_ref());
             self.w.start("m:e", &[]);
         }
         let limits = match attach.base.single() {
-            Some(Node::Operator(op)) => op.limits && self.display,
+            Some(Node::Operator(op)) => op.limits && (self.display || self.level == Level::Display),
             Some(Node::Symbol(atom)) => atom.class == MathClass::Relation,
             Some(Node::Limits(_)) => true,
             _ => false,
@@ -932,13 +1097,15 @@ impl Writer<'_, '_> {
             };
             if sup.is_some() {
                 self.w.start("m:limUpp", &[]);
+                self.only_marks("m:limUppPr");
                 self.w.start("m:e", &[]);
             }
             match sub {
                 Some(sub) => {
                     self.w.start("m:limLow", &[]);
+                    self.only_marks("m:limLowPr");
                     self.arg("m:e", base, false);
-                    self.arg("m:lim", sub, false);
+                    self.script("m:lim", sub);
                     self.w.end("m:limLow");
                 }
                 None => {
@@ -948,25 +1115,26 @@ impl Writer<'_, '_> {
             }
             if let Some(sup) = sup {
                 self.w.end("m:e");
-                self.arg("m:lim", sup, false);
+                self.script("m:lim", sup);
                 self.w.end("m:limUpp");
             }
         } else {
             let name = match (sub.is_some(), sup.is_some()) {
-                (true, true) => Some("m:sSubSup"),
-                (true, false) => Some("m:sSub"),
-                (false, true) => Some("m:sSup"),
+                (true, true) => Some(("m:sSubSup", "m:sSubSupPr")),
+                (true, false) => Some(("m:sSub", "m:sSubPr")),
+                (false, true) => Some(("m:sSup", "m:sSupPr")),
                 (false, false) => None,
             };
             match name {
-                Some(name) => {
+                Some((name, properties)) => {
                     self.w.start(name, &[]);
+                    self.only_marks(properties);
                     self.arg("m:e", attach.base.nodes(), false);
                     if let Some(sub) = sub {
-                        self.arg("m:sub", sub, false);
+                        self.script("m:sub", sub);
                     }
                     if let Some(sup) = sup {
-                        self.arg("m:sup", sup, false);
+                        self.script("m:sup", sup);
                     }
                     self.w.end(name);
                 }
@@ -982,27 +1150,32 @@ impl Writer<'_, '_> {
         }
     }
 
-    /// An n-ary operator with its limits and the operand after it.
+    /// An n-ary operator with its limits and the operand after it, its
+    /// sign as tall as a display's where it is set as one. Its limits stay
+    /// beside it in an inline formula, where Word and PowerPoint set them
+    /// so whatever `m:limLoc` says (#1333).
     fn nary(&mut self, nary: &folio_math::Nary, operand: &[Node]) {
         self.flush();
-        let integral = matches!(nary.op, '\u{222B}'..='\u{2233}' | '\u{2A0B}'..='\u{2A1C}');
-        let below = self.display && !integral;
+        let below = self.display && !folio_math::is_integral(nary.op);
+        let size = match self.level {
+            Level::Display => RunSize::Sign,
+            _ => self.size(),
+        };
         let mut op = [0; 4];
         self.w.start("m:nary", &[]);
-        self.w.start("m:naryPr", &[]);
-        self.w
-            .empty("m:chr", &[("m:val", nary.op.encode_utf8(&mut op))]);
-        self.w.empty(
-            "m:limLoc",
-            &[("m:val", if below { "undOvr" } else { "subSup" })],
-        );
-        if nary.sub.is_none() {
-            self.w.empty("m:subHide", &[("m:val", "1")]);
-        }
-        if nary.sup.is_none() {
-            self.w.empty("m:supHide", &[("m:val", "1")]);
-        }
-        self.w.end("m:naryPr");
+        self.marks_at("m:naryPr", size, |w| {
+            w.empty("m:chr", &[("m:val", nary.op.encode_utf8(&mut op))]);
+            w.empty(
+                "m:limLoc",
+                &[("m:val", if below { "undOvr" } else { "subSup" })],
+            );
+            if nary.sub.is_none() {
+                w.empty("m:subHide", &[("m:val", "1")]);
+            }
+            if nary.sup.is_none() {
+                w.empty("m:supHide", &[("m:val", "1")]);
+            }
+        });
         self.opt("m:sub", nary.sub.as_ref());
         self.opt("m:sup", nary.sup.as_ref());
         self.arg("m:e", operand, false);
@@ -1014,6 +1187,7 @@ impl Writer<'_, '_> {
     fn func(&mut self, name: &Node, operand: &[Node]) {
         self.flush();
         self.w.start("m:func", &[]);
+        self.only_marks("m:funcPr");
         self.w.start("m:fName", &[]);
         self.node(name, false);
         self.flush();
@@ -1037,13 +1211,15 @@ impl Writer<'_, '_> {
             close.map(String::from).unwrap_or_default(),
         );
         if open != "(" || close != ")" || sep.is_some() {
-            self.w.start("m:dPr", &[]);
-            self.w.empty("m:begChr", &[("m:val", &open)]);
-            if let Some(sep) = sep {
-                self.w.empty("m:sepChr", &[("m:val", sep)]);
-            }
-            self.w.empty("m:endChr", &[("m:val", &close)]);
-            self.w.end("m:dPr");
+            self.marks("m:dPr", |w| {
+                w.empty("m:begChr", &[("m:val", &open)]);
+                if let Some(sep) = sep {
+                    w.empty("m:sepChr", &[("m:val", sep)]);
+                }
+                w.empty("m:endChr", &[("m:val", &close)]);
+            });
+        } else {
+            self.only_marks("m:dPr");
         }
         body(self);
         self.flush();
@@ -1058,29 +1234,29 @@ impl Writer<'_, '_> {
             return;
         }
         self.w.start("m:m", &[]);
-        self.w.start("m:mPr", &[]);
-        self.w.start("m:mcs", &[]);
         let jc = |c: usize| match align.get(c).copied().unwrap_or_default() {
             ColumnAlign::Left => "left",
             ColumnAlign::Center => "center",
             ColumnAlign::Right => "right",
         };
-        let mut c = 0;
-        while c < columns {
-            let mut count = 1;
-            while c + count < columns && jc(c + count) == jc(c) {
-                count += 1;
+        self.marks("m:mPr", |w| {
+            w.start("m:mcs", &[]);
+            let mut c = 0;
+            while c < columns {
+                let mut count = 1;
+                while c + count < columns && jc(c + count) == jc(c) {
+                    count += 1;
+                }
+                w.start("m:mc", &[]);
+                w.start("m:mcPr", &[]);
+                w.empty("m:count", &[("m:val", &count.to_string())]);
+                w.empty("m:mcJc", &[("m:val", jc(c))]);
+                w.end("m:mcPr");
+                w.end("m:mc");
+                c += count;
             }
-            self.w.start("m:mc", &[]);
-            self.w.start("m:mcPr", &[]);
-            self.w.empty("m:count", &[("m:val", &count.to_string())]);
-            self.w.empty("m:mcJc", &[("m:val", jc(c))]);
-            self.w.end("m:mcPr");
-            self.w.end("m:mc");
-            c += count;
-        }
-        self.w.end("m:mcs");
-        self.w.end("m:mPr");
+            w.end("m:mcs");
+        });
         for cells in rows {
             self.w.start("m:mr", &[]);
             for c in 0..columns {
@@ -1099,10 +1275,9 @@ impl Writer<'_, '_> {
         self.flush();
         let mut buf = [0; 4];
         self.w.start("m:acc", &[]);
-        self.w.start("m:accPr", &[]);
-        self.w
-            .empty("m:chr", &[("m:val", accent.encode_utf8(&mut buf))]);
-        self.w.end("m:accPr");
+        self.marks("m:accPr", |w| {
+            w.empty("m:chr", &[("m:val", accent.encode_utf8(&mut buf))]);
+        });
         self.arg("m:e", base.nodes(), false);
         self.w.end("m:acc");
     }
@@ -1115,15 +1290,14 @@ impl Writer<'_, '_> {
         let limit = if over { "m:limUpp" } else { "m:limLow" };
         if decoration.annotation.is_some() {
             self.w.start(limit, &[]);
+            self.only_marks(if over { "m:limUppPr" } else { "m:limLowPr" });
             self.w.start("m:e", &[]);
         }
         let pos = if over { "top" } else { "bot" };
         match decoration.kind {
             DecorationKind::Overline | DecorationKind::Underline => {
                 self.w.start("m:bar", &[]);
-                self.w.start("m:barPr", &[]);
-                self.w.empty("m:pos", &[("m:val", pos)]);
-                self.w.end("m:barPr");
+                self.marks("m:barPr", |w| w.empty("m:pos", &[("m:val", pos)]));
                 self.arg("m:e", decoration.body.nodes(), false);
                 self.w.end("m:bar");
             }
@@ -1135,19 +1309,18 @@ impl Writer<'_, '_> {
                     _ => "⎵",
                 };
                 self.w.start("m:groupChr", &[]);
-                self.w.start("m:groupChrPr", &[]);
-                self.w.empty("m:chr", &[("m:val", chr)]);
-                self.w.empty("m:pos", &[("m:val", pos)]);
-                self.w
-                    .empty("m:vertJc", &[("m:val", if over { "bot" } else { "top" })]);
-                self.w.end("m:groupChrPr");
+                self.marks("m:groupChrPr", |w| {
+                    w.empty("m:chr", &[("m:val", chr)]);
+                    w.empty("m:pos", &[("m:val", pos)]);
+                    w.empty("m:vertJc", &[("m:val", if over { "bot" } else { "top" })]);
+                });
                 self.arg("m:e", decoration.body.nodes(), false);
                 self.w.end("m:groupChr");
             }
         }
         if let Some(annotation) = &decoration.annotation {
             self.w.end("m:e");
-            self.arg("m:lim", annotation.nodes(), false);
+            self.script("m:lim", annotation.nodes());
             self.w.end(limit);
         }
     }

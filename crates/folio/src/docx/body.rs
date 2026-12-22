@@ -2693,9 +2693,20 @@ fn omml(
         vector: math.settings.vector,
         line,
         display,
+        enlarge: enlarge(math),
         paragraph: false,
         provenance,
     }
+}
+
+/// How an inline formula in display style is enlarged in Word (SPEC §8.3,
+/// D-1333-3), against its text's size.
+pub(super) fn enlarge(math: &folio_core::text::TextMath) -> Option<folio_ooxml::omml::Enlarge> {
+    let size = (math.settings.size.to_pt() * 2.0)
+        .round()
+        .clamp(2.0, 3276.0) as u32;
+    math.display_style()
+        .then_some(folio_ooxml::omml::Enlarge::Word(size))
 }
 
 /// The quantity a formula is, when it is one quantity alone and nothing

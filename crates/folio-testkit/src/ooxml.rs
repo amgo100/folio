@@ -211,6 +211,7 @@ pub fn sample_drawing() -> shapes::Drawing {
         vector: folio_math::layout::VectorStyle::BoldUpright,
         line: None,
         display: false,
+        enlarge: None,
         paragraph: false,
         provenance: ProvenanceId(31),
     };

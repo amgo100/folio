@@ -867,6 +867,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                                 vector: m.settings.vector,
                                 line: None,
                                 display: false,
+                                enlarge: super::body::enlarge(m),
                                 paragraph: false,
                                 provenance,
                             }),

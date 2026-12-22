@@ -287,7 +287,7 @@ Applies to formulas and the elements around them, by inheritance.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `math-font` | A family with an OpenType MATH table, or a list of them | `"New Computer Modern Math"` | yes | yes |
-| `math-display` | How inline formulas are set: `inline`, with small fractions and operators that keep the line low, or `display`, as large as in a display formula, in a line as tall as they need. In Word and PowerPoint they stay `inline`, with a warning | `inline` | yes | yes |
+| `math-display` | How inline formulas are set: `inline`, with small fractions and operators that keep the line low, or `display`, as large as in a display formula, in a line as tall as they need. In Word and PowerPoint the limits of a sum stand beside its sign, with a warning | `inline` | yes | yes |
 | `math-style` | How vectors are set (`math.vector { .. }`): `auto` (bold upright), `bold-upright`, `bold-italic`, `arrow` | `auto` | yes | yes |
 | `decimal-marker` | `auto` (from the language), `point`, `comma` | `auto` | yes | yes |
 
