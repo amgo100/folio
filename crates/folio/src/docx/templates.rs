@@ -768,7 +768,8 @@ fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 super::notes::after_paragraph(cx, paragraph);
             }
             TextFlow::Block(child) => {
-                if !super::notes::beside(cx, child) {
+                // Beside the picture, which stands before it.
+                if !super::notes::beside(cx, child, true) {
                     notes(cx, child);
                 }
             }

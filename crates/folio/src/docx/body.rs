@@ -111,7 +111,8 @@ impl<'a> Cx<'a> {
     pub(super) fn block(&mut self, block: &'a TextBlock) {
         // An edit stops the writer between blocks (SPEC §2.3).
         self.db.unwind_if_revision_cancelled();
-        if super::notes::beside(self, block) {
+        let ends = super::notes::ends_parent(self, block);
+        if super::notes::beside(self, block, ends) {
             return;
         }
         let entered = super::sections::enter(self, block);

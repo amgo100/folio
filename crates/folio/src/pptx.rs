@@ -5677,7 +5677,9 @@ impl<'a> Cx<'a> {
             Some(Color::Rgb(rgb)) => rgb,
             _ => self.under,
         };
-        let header = header.map(|header| (head, Look::of(self.props, header, under)));
+        let header = header
+            .filter(|_| export.is_none() && !named)
+            .map(|header| (head, Look::of(self.props, header, under)));
         // Its text stands in a box taller than it as `align-content` says.
         let boxed = self.box_of(block);
         // Not where it holds what layout places, which would not move with

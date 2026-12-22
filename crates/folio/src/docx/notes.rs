@@ -399,8 +399,12 @@ fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
     cx.depth = depth;
 }
 
-/// Whether nothing in the text follows a block in its parent.
-fn ends_parent(cx: &Cx<'_>, block: &TextBlock) -> bool {
+/// Whether a block stands in the margin and nothing in the text follows it
+/// in its parent.
+pub(super) fn ends_parent(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    if !is_margin_note(block) {
+        return false;
+    }
     let Some(parent) = cx.enclosing.last() else {
         return false;
     };
@@ -413,8 +417,8 @@ fn ends_parent(cx: &Cx<'_>, block: &TextBlock) -> bool {
 /// Writes a block that stands in the margin beside the flow it is written
 /// in (`placement: margin`, SPEC §7.6, #966) as a margin note, and returns
 /// whether it did: not for any other block, nor for the blocks of a note
-/// being written.
-pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
+/// being written. `ends` where it stands beside what is before it.
+pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, ends: bool) -> bool {
     if !is_margin_note(block) || block.part.is_some() || cx.notes.inside {
         return false;
     }
@@ -437,7 +441,7 @@ pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         text: String::new(),
         margin: true,
         beside: true,
-        ends: ends_parent(cx, block),
+        ends,
         element: block.element.to_string(),
         gap: wrap_gap(cx, block),
     };
