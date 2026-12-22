@@ -248,12 +248,10 @@ impl Needs {
             self.add_for(compound.name.as_ref(), &add);
             // The children that `:has` tests are seen with the fields its
             // compounds name, as nodes of their own names.
-            for pseudo in &compound.pseudos {
-                if let Pseudo::Has(inner) = pseudo {
-                    let mut add = NameNeeds::default();
-                    inner.own_fields(&mut add.fields);
-                    self.add_for(inner.name.as_ref(), &add);
-                }
+            for inner in compound.has_children() {
+                let mut add = NameNeeds::default();
+                inner.own_fields(&mut add.fields);
+                self.add_for(inner.name.as_ref(), &add);
             }
         }
     }
@@ -506,7 +504,7 @@ impl WaySearch<'_> {
                     };
                     let children = view.children.iter().enumerate();
                     children
-                        .filter(|(_, child)| inner.matches_subject(child))
+                        .filter(|(_, child)| inner.matches_child(child))
                         .map(|(c, _)| Some(c))
                         .collect()
                 }
@@ -629,9 +627,12 @@ pub enum Pseudo {
     Nth(u32),
     /// `:nth-col(n)`, from 1.
     NthCol(u32),
-    /// `:has(child)`: a direct child matches the compound, which has no
-    /// pseudo-classes.
+    /// `:has(child)`: a direct child matches the compound, whose only
+    /// pseudo-classes are `:not` of compounds without any.
     Has(Box<Compound>),
+    /// `:not(compound)`: the node does not match the compound, which holds
+    /// no `:not` of its own (D-1342-1).
+    Not(Box<Compound>),
     /// `:left`: a left-hand page (SPEC §7.1).
     Left,
     /// `:right`: a right-hand page.
@@ -648,6 +649,8 @@ impl Compound {
                 Pseudo::Nth(_) => need.index = true,
                 Pseudo::NthCol(_) => need.column = true,
                 Pseudo::Has(_) => need.children = true,
+                // What `:not` tests, the node sees as if tested itself.
+                Pseudo::Not(inner) => need = need.union(inner.need()),
                 // Only pages are on a side, and their views say which.
                 Pseudo::Left | Pseudo::Right => {}
             }
@@ -655,10 +658,36 @@ impl Compound {
         need
     }
 
-    /// The fields the compound's own attribute tests name, without those
-    /// of `:has`.
+    /// The fields the compound's own attribute tests name, and those of
+    /// its `:not`, which tests the same node, without those of `:has`.
     fn own_fields(&self, out: &mut BTreeSet<EcoString>) {
         out.extend(self.attrs.iter().map(|a| a.field.clone()));
+        for pseudo in &self.pseudos {
+            if let Pseudo::Not(inner) = pseudo {
+                inner.own_fields(out);
+            }
+        }
+    }
+
+    /// The compounds of the compound's `:has`, and of the `:has` in its
+    /// `:not`, which test the node's children.
+    fn has_children(&self) -> impl Iterator<Item = &Compound> {
+        self.pseudos.iter().flat_map(|pseudo| {
+            let (own, negated): (Option<&Compound>, Option<&Compound>) = match pseudo {
+                Pseudo::Has(inner) => (Some(inner), None),
+                Pseudo::Not(inner) => (None, Some(inner)),
+                _ => (None, None),
+            };
+            own.into_iter().chain(
+                negated
+                    .into_iter()
+                    .flat_map(|n| n.pseudos.iter())
+                    .filter_map(|p| match p {
+                        Pseudo::Has(inner) => Some(&**inner),
+                        _ => None,
+                    }),
+            )
+        })
     }
 
     fn add_specificity(&self, out: &mut Specificity) {
@@ -677,24 +706,75 @@ impl Compound {
         }
         for pseudo in &self.pseudos {
             match pseudo {
-                // `:has` counts as its argument does, as in CSS.
-                Pseudo::Has(inner) => inner.add_specificity(out),
+                // `:has` and `:not` count as their arguments do, as in
+                // CSS.
+                Pseudo::Has(inner) | Pseudo::Not(inner) => inner.add_specificity(out),
                 _ => out.1 = out.1.saturating_add(1),
             }
         }
     }
 
+    /// The compounds of the compound's `:not`, which test the same node.
+    pub(crate) fn negated(&self) -> impl Iterator<Item = &Compound> {
+        self.pseudos.iter().filter_map(|pseudo| match pseudo {
+            Pseudo::Not(inner) => Some(&**inner),
+            _ => None,
+        })
+    }
+
+    /// The classes the compound tests, those its `:not` leave out too.
+    pub(crate) fn tested_classes(&self) -> impl Iterator<Item = &EcoString> {
+        self.classes
+            .iter()
+            .chain(self.negated().flat_map(|inner| &inner.classes))
+    }
+
+    /// Whether the compound, which matches pages, tells one from another:
+    /// by a master's name, as the first or by its side, in a `:not` too.
+    pub(crate) fn tells_pages_apart(&self) -> bool {
+        !self.classes.is_empty()
+            || self.pseudos.iter().any(|pseudo| match pseudo {
+                Pseudo::Not(inner) => {
+                    matches!(inner.name, None | Some(NodeName::Page)) && inner.tells_pages_apart()
+                }
+                Pseudo::First | Pseudo::Left | Pseudo::Right => true,
+                // The same of every page.
+                Pseudo::Last | Pseudo::Nth(_) | Pseudo::NthCol(_) | Pseudo::Has(_) => false,
+            })
+    }
+
     /// Whether the compound matches a node.
     fn matches(&self, view: &NodeView) -> bool {
+        self.matches_placed(view, false)
+    }
+
+    /// [`matches`](Self::matches), where a node without a column passes
+    /// `:nth-col(n)` if `unplaced`. The compound of a `:not` is tested so:
+    /// `:not(:nth-col(2))` matches what is in another column, and neither
+    /// a node outside a table nor a cell that layout has not placed, whose
+    /// `display` decides whether it takes a column at all (D-1342-1).
+    fn matches_placed(&self, view: &NodeView, unplaced: bool) -> bool {
         self.matches_subject(&view.subject)
             && self.pseudos.iter().all(|pseudo| match pseudo {
                 Pseudo::First => view.pos.first,
                 Pseudo::Last => view.pos.last,
                 Pseudo::Nth(n) => view.pos.index == *n,
-                Pseudo::NthCol(n) => view.pos.column == *n,
-                Pseudo::Has(inner) => view.children.iter().any(|c| inner.matches_subject(c)),
+                Pseudo::NthCol(n) => view.pos.column == *n || (unplaced && view.pos.column == 0),
+                Pseudo::Has(inner) => view.children.iter().any(|c| inner.matches_child(c)),
+                Pseudo::Not(inner) => !inner.matches_placed(view, true),
                 Pseudo::Left => view.pos.left,
                 Pseudo::Right => view.pos.right,
+            })
+    }
+
+    /// Whether the compound of a `:has` matches a child, which is seen
+    /// without its position or children: its only pseudo-classes are
+    /// `:not` of a compound without any (`:has(part:not(.easy))`).
+    fn matches_child(&self, child: &Subject) -> bool {
+        self.matches_subject(child)
+            && self.pseudos.iter().all(|pseudo| match pseudo {
+                Pseudo::Not(inner) => !inner.matches_subject(child),
+                _ => false,
             })
     }
 
@@ -967,6 +1047,76 @@ mod tests {
     }
 
     #[test]
+    fn negation() {
+        let mut heading = view("heading");
+        heading.pos.first = true;
+        heading
+            .subject
+            .fields
+            .push(("level".into(), Attr::Value(eval::Value::Int(2))));
+        heading.children.push(subject("strong"));
+        let not = |inner: Compound| {
+            let mut c = compound("heading");
+            c.pseudos.push(Pseudo::Not(Box::new(inner)));
+            c
+        };
+        let first = Compound {
+            pseudos: EcoVec::from([Pseudo::First]),
+            ..Compound::default()
+        };
+        assert!(!not(first.clone()).matches(&heading));
+        assert!(not(compound("paragraph")).matches(&heading));
+        let mut has = Compound::default();
+        has.pseudos.push(Pseudo::Has(Box::new(compound("strong"))));
+        assert!(!not(has.clone()).matches(&heading));
+        // Specificity is the argument's, as in CSS.
+        assert_eq!(
+            selector(&[(None, not(first.clone()))]).specificity(),
+            Specificity(0, 1, 1)
+        );
+        assert_eq!(
+            selector(&[(None, not(compound("paragraph")))]).specificity(),
+            Specificity(0, 0, 2)
+        );
+        // A `:has` child may be tested by a `:not` of what it is.
+        let mut plain = compound("strong");
+        plain.pseudos.push(Pseudo::Not(Box::new(Compound {
+            classes: EcoVec::from(["x".into()]),
+            ..Compound::default()
+        })));
+        let mut has_plain = compound("heading");
+        has_plain.pseudos.push(Pseudo::Has(Box::new(plain)));
+        assert!(has_plain.matches(&heading));
+        heading.children.make_mut()[0].classes.push("x".into());
+        assert!(!has_plain.matches(&heading));
+
+        // What `:not` tests, the subject's view shows: its position, its
+        // children and the fields of its attribute tests, and the fields
+        // of a `:has` inside it, by the child's name.
+        let mut level = Compound::default();
+        level.attrs.push(AttrTest {
+            field: "level".into(),
+            test: Some((AttrOp::Eq, eval::Value::Int(1))),
+        });
+        let mut marked = compound("strong");
+        marked.attrs.push(AttrTest {
+            field: "marks".into(),
+            test: None,
+        });
+        let mut has_marked = Compound::default();
+        has_marked.pseudos.push(Pseudo::Has(Box::new(marked)));
+        let mut needs = Needs::default();
+        needs.add(&selector(&[(None, not(first))]));
+        needs.add(&selector(&[(None, not(level))]));
+        needs.add(&selector(&[(None, not(has_marked))]));
+        let of_heading = needs.of(&el("heading"));
+        assert!(of_heading.subject.first && of_heading.subject.children);
+        assert!(of_heading.fields.contains("level"));
+        assert!(needs.of(&el("strong")).fields.contains("marks"));
+        assert!(!needs.of(&el("paragraph")).subject.first);
+    }
+
+    #[test]
     fn descendant_chains_do_not_backtrack_exponentially() {
         use Combinator::*;
         // `figure list-item … (13×) paragraph` against a paragraph in 28
@@ -1018,7 +1168,19 @@ mod tests {
         // Several compounds: the sum does not overflow.
         let mut half = compound("paragraph");
         half.classes = std::iter::repeat_n(EcoString::from("a"), 40_000).collect();
-        let sum = selector(&[(None, half), (Some(Combinator::Descendant), classes)]).specificity();
+        let sum = selector(&[
+            (None, half),
+            (Some(Combinator::Descendant), classes.clone()),
+        ])
+        .specificity();
         assert_eq!(sum, Specificity(0, u16::MAX, 2));
+        // Through `:not` too.
+        let mut not = compound("strong");
+        not.pseudos.push(Pseudo::Not(Box::new(classes.clone())));
+        not.pseudos.push(Pseudo::Not(Box::new(classes)));
+        assert_eq!(
+            selector(&[(None, not)]).specificity(),
+            Specificity(0, u16::MAX, 3)
+        );
     }
 }

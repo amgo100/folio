@@ -429,12 +429,17 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 | `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |
 | `versions` | The shuffled versions, such as `["A", "B"]`: every variant is built once for each | One build per variant |
 
+### `[switches]`
+
+Each key names a [switch](variants.md#switches), something that differs between variants, with a list of its values: `audience = ["student", "teacher"]`. The first is the value of a variant that gives none. Without it, there are no switches.
+
 ### `[variants.<name>]`
 
 | Key | Meaning | When left out |
 | --- | --- | --- |
 | `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. At present PDF and PPTX write a file | Required |
 | `styles` | Stylesheets only this variant reads, after `project.styles` | None |
+| A switch, such as `audience` | One of the values `[switches]` gives it: `audience = "teacher"` | The switch's first value |
 
 Without any variant, the document is built once, for PDF. See [the variants guide](variants.md).
 

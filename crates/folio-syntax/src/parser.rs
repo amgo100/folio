@@ -1529,7 +1529,9 @@ fn scoped_rule(p: &mut Parser<'_>) {
 }
 
 /// Parses a variant or target scope of a scoped rule or an overlay:
-/// `@target pptx`, `@variant slides, handout`.
+/// `@target pptx`, `@variant slides, handout`. A variant scope may also
+/// test the variant's switches (SPEC §6.1, D-1329-1):
+/// `@variant[audience=teacher]`, `@variant exam, [audience=teacher]`.
 fn rule_scope(p: &mut Parser<'_>) {
     let m = p.marker();
     p.assert(SyntaxKind::At);
@@ -1542,7 +1544,16 @@ fn rule_scope(p: &mut Parser<'_>) {
             p[m_kind].hint("a scope is `@variant name` or `@target name`");
         }
         loop {
-            p.expect(SyntaxKind::Ident);
+            if kind == "variant" && p.at(SyntaxKind::LeftBracket) {
+                // Tests with nothing between them hold together; after a
+                // space, a bracket starts a scoped rule's selector.
+                switch_test(p);
+                while p.directly_at(SyntaxKind::LeftBracket) {
+                    switch_test(p);
+                }
+            } else {
+                p.expect(SyntaxKind::Ident);
+            }
             if !p.eat_if(SyntaxKind::Comma) {
                 break;
             }
@@ -1551,6 +1562,45 @@ fn rule_scope(p: &mut Parser<'_>) {
         p.expected("`variant` or `target`");
     }
     p.wrap(m, SyntaxKind::RuleScope);
+}
+
+/// Parses a test of a variant's switch: `[audience=teacher]`. A value may be
+/// a word that is a keyword elsewhere: `[answers=none]`.
+fn switch_test(p: &mut Parser<'_>) {
+    fn word(p: &mut Parser<'_>, string: bool) {
+        if p.current().is_keyword() || p.at(SyntaxKind::Bool) {
+            p.convert_current(SyntaxKind::Ident);
+        }
+        if !string || !p.eat_if(SyntaxKind::Str) {
+            p.expect(SyntaxKind::Ident);
+        }
+    }
+
+    let m = p.marker();
+    p.with_nl_mode(AtNewline::Continue, |p| {
+        p.assert(SyntaxKind::LeftBracket);
+        word(p, false);
+        if p.eat_if(SyntaxKind::Eq) {
+            word(p, true);
+        } else {
+            p.expected("`=` and a value");
+            p.hint("a switch is tested as `[audience=teacher]`");
+        }
+        while !p.at_set(syntax_set!(
+            RightBracket,
+            LeftBrace,
+            RightBrace,
+            Semicolon,
+            Comma,
+            End
+        )) {
+            p.unexpected();
+        }
+        if !p.expect_closing_delimiter(m, SyntaxKind::RightBracket) {
+            p.balanced = false;
+        }
+    });
+    p.wrap(m, SyntaxKind::AttrSelector);
 }
 
 /// Parses an if-else conditional: `if x { y } else { z }`.

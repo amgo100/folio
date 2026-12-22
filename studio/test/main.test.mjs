@@ -53,9 +53,9 @@ test("only the app's scheme, blobs and data reach the network stack", () => {
 
 test("the scheme serves the build and the shared modules, and nothing outside them", () => {
   const roots = { renderer: "/app/renderer", modules: { viewer: "/pkg/viewer" } };
-  assert.equal(resolvePath("/", roots), "/app/renderer/index.html");
-  assert.equal(resolvePath("/app.js", roots), "/app/renderer/app.js");
-  assert.equal(resolvePath("/modules/viewer/page.js", roots), "/pkg/viewer/page.js");
+  assert.equal(resolvePath("/", roots), join("/app/renderer/index.html"));
+  assert.equal(resolvePath("/app.js", roots), join("/app/renderer/app.js"));
+  assert.equal(resolvePath("/modules/viewer/page.js", roots), join("/pkg/viewer/page.js"));
   assert.equal(resolvePath("/modules/client/index.js", roots), null);
   assert.equal(resolvePath("/modules/constructor/x.js", roots), null);
   assert.equal(resolvePath("/../main/app.js", roots), null);

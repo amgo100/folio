@@ -23,16 +23,24 @@
 //! on it with a click after the slide's others. One that starts another
 //! way, that a step of its slide changes, or that a click would follow,
 //! which ends PowerPoint's running effects, stands still in its first
-//! state, and so does one whose states go round without an end or change by
-//! clicks alone. The export report says which.
+//! state, and so does one whose states go round without an end. The export
+//! report says which.
+//!
+//! One that clicks on it alone change, up to a last state, such as a score,
+//! plays by those clicks ([`by_clicks`]): its layers are made as those of a
+//! clock, a click in the place of a time, and an unseen shape over them is
+//! what is clicked ([`folio_ooxml::deck::interactive`]), as the look it has
+//! at one click is out of view after the next. It plays on the one slide
+//! that shows it, where no step changes it.
 //!
 //! What its states restyle outside it plays with it (D-1712-2): the step
 //! planner has made the effects of each moment ([`super::native::join`]),
-//! which wait on their slide ([`waiting`]) for the click it starts on. One
+//! which wait on their slide ([`waiting`]) for the click it starts on, or
+//! with its group as their trigger ([`waiting_clicks`]). One
 //! that does not play is reported back, for the deck to be made again with
 //! it in its static state.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
 use std::time::Duration;
@@ -43,6 +51,7 @@ use folio_core::layout::resolved::{ResolvedDrawing, ResolvedKind};
 use folio_core::motion::Animation;
 use folio_core::runtime::{Scene, Schedule, Site, StartSite};
 use folio_ooxml::deck::effects::{Animated, Class, Effect, Preset, Target};
+use folio_ooxml::deck::interactive::Interactive;
 use folio_ooxml::deck::motion::Begin;
 use folio_ooxml::deck::timeline::{Timed, Timeline};
 use folio_ooxml::deck::{DeckSlide, Shape};
@@ -50,6 +59,7 @@ use folio_ooxml::pptx::Frame;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::StillReason;
 use folio_ooxml::shapes::{self, Drawing, Geometry, Item, Preset as Outline, Rgba};
+use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
 use super::Boxes;
@@ -74,6 +84,9 @@ pub(super) struct Cx<'a> {
     /// Each element that plays with what its states restyle outside it
     /// ([`folio_core::runtime::restyled_by`]).
     pub restyled: &'a [(Location, Location)],
+    /// The slides that a flipbook's frames come before, as slides of their
+    /// own ([`super::flipbook::split`]).
+    pub split: &'a HashSet<usize>,
 }
 
 /// The click of a timeline that waits for the element whose states make its
@@ -86,6 +99,28 @@ pub(super) fn waiting(effects: Vec<Timed>) -> Timeline {
         begin: WAITING,
         effects,
     }
+}
+
+/// What clicks on the dynamic element whose group is the shape at `own` change on its
+/// slide, by the number of the click, until [`apply`] plays it.
+pub(super) fn waiting_clicks(own: usize, clicks: Vec<super::native::Click>) -> Interactive {
+    let mut out = Interactive {
+        trigger: Target::Shape(own),
+        clicks: Vec::new(),
+    };
+    for (click, effects) in clicks {
+        at_click(&mut out.clicks, click).extend(effects);
+    }
+    out
+}
+
+/// The effects of a click, by its number from 1.
+fn at_click(clicks: &mut Vec<Vec<Animated>>, click: u32) -> &mut Vec<Animated> {
+    let n = (click.max(1) - 1) as usize;
+    if clicks.len() <= n {
+        clicks.resize_with(n + 1, Vec::new);
+    }
+    &mut clicks[n]
 }
 
 /// Plays the build's dynamic elements on its slides (see the module docs), as
@@ -130,9 +165,19 @@ pub(super) fn apply(
             stills.push((location, Some(StillReason::Fallback)));
             continue;
         };
+        // One the deck does not play is in its static state, and so is what
+        // its states restyle.
+        let stands =
+            follows.contains(&location) && !played.is_some_and(|p| p.plays.contains(&location));
         // Its states follow no clock, or go round and round.
         let Some(schedule) = folio_core::runtime::schedule(db, build, site) else {
-            stills.push((location, Some(StillReason::Fallback)));
+            let step = steps.get(at).map(|shown| *shown.end()).filter(|_| !stands);
+            let plays = step.and_then(|step| {
+                let on = (&mut *fitted, range.clone(), at, index);
+                by_clicks(db, build, site, step, on, cx)
+            });
+            let why = plays.is_none().then_some(StillReason::Fallback);
+            stills.push((location, why));
             continue;
         };
         let begin = begin(
@@ -142,10 +187,6 @@ pub(super) fn apply(
             steps.get(at),
             (animations, cx.provenance),
         );
-        // One the deck does not play is in its static state, and so is what
-        // its states restyle.
-        let stands =
-            follows.contains(&location) && !played.is_some_and(|p| p.plays.contains(&location));
         // What it restyles is on the slide of its group's that changes with
         // it, which has to be the one it plays on.
         let restyles = cx.restyled.iter().any(|(play, _)| *play == location);
@@ -191,8 +232,141 @@ pub(super) fn apply(
     stills
 }
 
+/// Plays a dynamic element that clicks change, whose group is the shape at `index` of
+/// the slide `at`, by clicks on it; `None`, and nothing changed, where it
+/// cannot. `range` are the slides of its slide's steps.
+fn by_clicks(
+    db: &dyn Db,
+    build: Build<'_>,
+    site: &Site,
+    step: u32,
+    (fitted, range, at, index): (&mut [DeckSlide], Range<usize>, usize, usize),
+    cx: &Cx<'_>,
+) -> Option<()> {
+    let location = site.element.location;
+    let views = folio_core::runtime::clicks(db, build, site)?;
+    let restyles = cx.restyled.iter().any(|(play, _)| *play == location);
+    // Clicks on a slide that shows it before would be lost, and what its
+    // states restyle changes on the last slide of its steps.
+    let before = |n: usize| index_of(&fitted[n], location, cx.provenance).is_some();
+    if range.clone().any(|n| n != at && before(n)) || restyles && at + 1 != range.end {
+        return None;
+    }
+    // And so would they on the slides of a flipbook's frames, which come
+    // before the slide it ends on.
+    if cx.split.contains(&at) || plays_on(&fitted[at], Target::Shape(index)) {
+        return None;
+    }
+    let first = views.first()?.clone();
+    // A click in the place of a millisecond.
+    let moments = (0u32..)
+        .zip(views)
+        .map(|(click, view)| (Duration::from_millis(click.into()), view, None))
+        .collect();
+    let schedule = Schedule::new(moments, first);
+    let made = layers(db, build, site, (&schedule, step), &fitted[at], index, cx).ok()?;
+    let own = |i: &Interactive| i.trigger == Target::Shape(index);
+    // A click with nothing to play would be taken for the next that has.
+    let waiting = fitted[at].interactive.iter().find(|i| own(i));
+    let mut changes: BTreeSet<u32> = (1u32..)
+        .zip(waiting.into_iter().flat_map(|i| &i.clicks))
+        .filter(|(_, effects)| !effects.is_empty())
+        .map(|(click, _)| click)
+        .collect();
+    changes.extend(
+        made.layers
+            .iter()
+            .flat_map(|l| &l.effects)
+            .map(|(at, _)| at),
+    );
+    if changes.is_empty() || !changes.iter().zip(1u32..).all(|(at, n)| *at == n) {
+        return None;
+    }
+    let slide = &mut fitted[at];
+    let count = made.layers.len().max(1);
+    let effects = match made.layers.is_empty() {
+        true => Vec::new(),
+        false => put(slide, index, made.layers),
+    };
+    // Unseen, over all it shows at any click.
+    let trigger = trigger(slide.shapes.get(index..index + count)?, cx, location)?;
+    let over = slide.shapes.len();
+    slide.shapes.push(trigger);
+    let waiting = slide.interactive.iter().position(own);
+    let place = waiting.unwrap_or(slide.interactive.len());
+    if waiting.is_none() {
+        slide.interactive.push(waiting_clicks(over, Vec::new()));
+    }
+    let sequence = &mut slide.interactive[place];
+    sequence.trigger = Target::Shape(over);
+    for timed in effects {
+        at_click(&mut sequence.clicks, timed.at).push(Animated {
+            target: timed.target,
+            paragraph: None,
+            effect: timed.effect,
+        });
+    }
+    Some(())
+}
+
+/// Whether anything on a slide plays on a target.
+fn plays_on(slide: &DeckSlide, target: Target) -> bool {
+    let clicks = slide.animation.clicks.iter().flatten();
+    let clicked = slide
+        .interactive
+        .iter()
+        .flat_map(|i| i.clicks.iter().flatten());
+    clicks.chain(clicked).any(|a| a.target == target)
+        || slide.motions.iter().any(|m| m.target == target)
+        || slide.flipbooks.iter().any(|f| f.frames.contains(&target))
+        || slide
+            .timelines
+            .iter()
+            .flat_map(|t| &t.effects)
+            .any(|t| t.target == target)
+}
+
+/// A rectangle over `shapes` that shows nothing and takes the clicks on
+/// them: PowerPoint takes none for a shape without a fill, so it has one
+/// that is transparent.
+fn trigger(shapes: &[Shape], cx: &Cx<'_>, location: Location) -> Option<Shape> {
+    let dynamic = cx.dynamics.get(&location)?;
+    let frames = || shapes.iter().map(super::native::frame_of);
+    let (x, y) = (frames().map(|f| f.x).min()?, frames().map(|f| f.y).min()?);
+    let width = frames().map(|f| f.x + f.width).max()? - x;
+    let height = frames().map(|f| f.y + f.height).max()? - y;
+    Some(Shape::Lone {
+        frame: Frame {
+            x,
+            y,
+            width,
+            height,
+        },
+        shape: Box::new(shapes::Shape {
+            name: format!("{} trigger", dynamic.name),
+            geometry: Geometry::Preset {
+                kind: Outline::Rect,
+                at: (x, y),
+                width,
+                height,
+            },
+            fill: Some(Rgba {
+                alpha: 0,
+                ..Rgba::opaque(Rgb(255, 255, 255))
+            }),
+            line: None,
+            text: None,
+            provenance: dynamic.id,
+        }),
+    })
+}
+
 /// Where a dynamic element's group stands among a slide's shapes.
-fn index_of(slide: &DeckSlide, location: Location, log: &[(Span, Location)]) -> Option<usize> {
+pub(super) fn index_of(
+    slide: &DeckSlide,
+    location: Location,
+    log: &[(Span, Location)],
+) -> Option<usize> {
     slide.shapes.iter().position(|shape| match shape {
         Shape::Drawing { drawing, .. } => log
             .get(drawing.provenance.0 as usize)
@@ -643,7 +817,7 @@ fn geometry(part: &Part) -> Vec<Item> {
         let label = |label: &mut shapes::Label| {
             for piece in &mut label.pieces {
                 let (shapes::Piece::Run { look, .. } | shapes::Piece::Math { look, .. }) = piece;
-                look.color = folio_ooxml::theme::Rgb(0, 0, 0);
+                look.color = Rgb(0, 0, 0);
             }
         };
         match item {
@@ -885,6 +1059,15 @@ fn play(slide: &mut DeckSlide, index: usize, click: u32, layers: Vec<Layer>) {
     while slide.animation.clicks.len() < click as usize {
         slide.animation.clicks.push(Vec::new());
     }
+    let effects = put(slide, index, layers);
+    slide.timelines.push(Timeline {
+        begin: Begin::Click(click),
+        effects,
+    });
+}
+
+/// Puts a dynamic element's layers in place of its group at `index`. Their effects.
+fn put(slide: &mut DeckSlide, index: usize, layers: Vec<Layer>) -> Vec<Timed> {
     let more = layers.len() - 1;
     slide.shapes.remove(index);
     // The shapes after it move up.
@@ -923,8 +1106,5 @@ fn play(slide: &mut DeckSlide, index: usize, click: u32, layers: Vec<Layer>) {
         }
     }
     timed.sort_by_key(|t| t.at);
-    slide.timelines.push(Timeline {
-        begin: Begin::Click(click),
-        effects: timed,
-    });
+    timed
 }

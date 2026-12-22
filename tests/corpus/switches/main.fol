@@ -1,0 +1,32 @@
+#doc(title: [Momentum: worksheet], subject: "Year 12 physics")
+
+= Momentum
+
+#in-variant(audience: "teacher")[For the teacher: allow 15 minutes, and have calculators ready.]
+
+#except-variant(audience: "teacher")[Name: …………………………]
+
+A trolley of mass 0.50 kg moves at 1.2 m/s and sticks to a second trolley of mass 0.30 kg at rest. #emph[Find] their common speed.
+
+#figure(class: "answer", caption: [Common speed of the trolleys.])[$v = (0.50 times 1.2) / 0.80 = 0.75$ m/s.]
+
+#figure(class: "note", caption: [A common mistake.])[Students often add the speeds. Ask what is conserved.]
+
+The marks:
+
+#grid(column-tracks: (1fr, 20mm))[
+  | Part | Marks |
+  |---|---|
+  | Equation | 1 |
+  | Value | 1 |
+  #in-variant(answers: ("overlay", "appendix"))[
+    | Accept 0.74 to 0.76 m/s | |
+  ]
+  #in-variant("key", "markscheme")[
+    | Error carried forward | allowed |
+  ]
+]
+
+#rule @variant[audience=teacher][answers=appendix] emph { font-weight: 700; }
+
+Made for: #switch.audience. #{ if switch.answers != "none" { "Answers: " + switch.answers + "." } }

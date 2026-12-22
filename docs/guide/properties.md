@@ -129,6 +129,7 @@ Applies to any element.
 | `display` | `auto`, `none`, `block`, `inline`, `run-in`, `hidden`, `space`, `overlay`, or `placeholder("…")`. `run-in` sets a heading, or another block of one paragraph's text, at the start of the paragraph after it | `auto` | no | yes |
 | `run-in-separator` | A string: what stands between a `display: run-in` element and the paragraph it starts, in the element's own look: `". "` | an em space | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
+| `collect` | `none`, or a string: the name of the collection that a shown block moves to, which `#collected("name")` prints | `none` | no | yes |
 | `visibility` | `visible`, `hidden`: hides the element and all it holds, and keeps its space. A rule on a component's state may set it; PDF, Word and PowerPoint leave out what stays hidden | `visible` | no | yes |
 
 `display` is how variants hide content: see the [variants guide](variants.md).
