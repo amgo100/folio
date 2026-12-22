@@ -275,11 +275,13 @@ fn a_section_with_a_baseline_grid_records_its_pitch_last() {
 
 #[test]
 fn ruled_lines_are_drawn_between_paragraphs_with_the_same_rule() {
+    use folio_ooxml::docx::tables::LineStyle;
     use folio_ooxml::docx::{Border, ParagraphFormat};
     use folio_ooxml::theme::Rgb;
     let rule = Border {
         width: 4,
         color: Rgb(0, 0, 0),
+        style: LineStyle::Single,
     };
     let line = Paragraph {
         format: ParagraphFormat {

@@ -192,12 +192,18 @@ fn paint(paint: &Paint) -> Rgb {
 /// A border as Word draws it: its width in eighths of a point.
 fn line(stroke: &Stroke) -> Line {
     let width = (stroke.thickness.to_pt() * 8.0).round().clamp(0.0, 96.0) as u32;
-    let style = match &stroke.dash {
+    Line::new(width, paint(&stroke.paint), line_style(stroke))
+}
+
+/// A stroke's dashes or dots as Word's own (D-1761-1): its dashes are three
+/// widths long and one apart, where Folio's are two apart, and its dots
+/// square, one every two widths.
+pub(super) fn line_style(stroke: &Stroke) -> LineStyle {
+    match &stroke.dash {
         None => LineStyle::Single,
         Some(_) if stroke.cap == folio_component::LineCap::Round => LineStyle::Dotted,
         Some(_) => LineStyle::Dashed,
-    };
-    Line::new(width, paint(&stroke.paint), style)
+    }
 }
 
 /// A rule from its value, as layout reads a border: a thickness, a style
