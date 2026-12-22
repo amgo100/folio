@@ -92,7 +92,7 @@ fn builds_the_corpus() {
         assert_eq!(actual, digest, "{built} of {project}");
         checked += 1;
     }
-    assert_eq!(checked, 139);
+    assert_eq!(checked, 142);
     // A package's output file is written beside its PDF (D-1645-1).
     let marking =
         fs::read_to_string(dir.path().join("marking/out/main-paper.marking.json")).unwrap();

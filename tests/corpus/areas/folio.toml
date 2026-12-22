@@ -1,0 +1,12 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/areas.fsty"]
+
+# SPEC §11.3: `slide-area` (#1640) puts the blocks of a slide in the named
+# areas of its layout: a line above the title, a box beside the text and a
+# line at the foot, each aligned on its own.
+[variants.slides]
+targets = ["pdf"]
