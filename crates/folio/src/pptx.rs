@@ -4894,6 +4894,7 @@ impl<'a> Cx<'a> {
                         loaded,
                         width: Value::Auto,
                         alt: Some(alt.clone()),
+                        fit: std::array::from_fn(|_| Value::Auto),
                     };
                     if let Some(picture) = self.picture(owner.span, owner.location, &text_image) {
                         free.push(Free {

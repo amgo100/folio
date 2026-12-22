@@ -971,6 +971,7 @@ mod tests {
                     stack: EcoVec::new(),
                     inside: Boundary::default(),
                     floats,
+                    beside: EcoVec::new(),
                     clears: false,
                     blank: None,
                 })
@@ -982,6 +983,7 @@ mod tests {
             marks: Vec::new(),
             floats: EcoVec::new(),
             rooms: EcoVec::new(),
+            beside: EcoVec::new(),
         }
     }
 

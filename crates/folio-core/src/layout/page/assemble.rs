@@ -546,21 +546,29 @@ pub(super) fn lay_with(
     // parts laid but not yet drawn.
     let mut band_top: Option<Abs> = None;
     let mut waiting: Vec<usize> = Vec::new();
+    // Whether the grid last asked about stands whole on the page.
+    let mut whole_grid: Option<(Location, bool)> = None;
+    let mut top_of_read = y;
     for k in 0..end {
         let leaf = &run.leaves[k];
         // A leaf snapped to the baseline grid stands lower (SPEC §7.3).
         y += leaf.shift;
+        if run.is_main() {
+            beside(run, k, y, false, asm);
+        }
         if let Some(piece) = &leaf.piece {
             // A read of a band is drawn once its last part on the page is
             // reached, and what its parts anchor follows it.
             let top = *band_top.get_or_insert(y);
+            top_of_read = top;
             let ends = k + 1 == end
                 || run.leaves[k + 1]
                     .piece
                     .as_ref()
                     .is_none_or(|next| next.read != piece.read);
             if ends {
-                draw_band(run, piece, top, asm);
+                let whole = grid_whole(run, k, end, asm, &mut whole_grid);
+                draw_band(run, piece, top, whole, asm);
                 // A note moved past a keepout may stand level with a
                 // table's top, as with a line (SPEC §7.6).
                 if asm.extent.is_some() {
@@ -683,6 +691,10 @@ pub(super) fn lay_with(
                 None => asm.baseline(y + object.size.height),
             }
         }
+        if run.is_main() {
+            let y = if leaf.piece.is_some() { top_of_read } else { y };
+            beside(run, k, y, true, asm);
+        }
         after(k, asm);
         y += leaf.height();
         if k + 1 < end {
@@ -695,13 +707,58 @@ pub(super) fn lay_with(
     y
 }
 
+/// Records the blocks that stand in the margin beside leaf `k` of `run`,
+/// whose top, or that of its read of a band, is at `y` (SPEC §7.6): those
+/// written before its flow's leaf where it starts it, or, for those
+/// `after`, those that end their parent's content after it where it ends
+/// it.
+fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
+    let leaf = &run.leaves[k];
+    let items = &run.flow.items;
+    let written = if after {
+        let ends = match run.leaves.get(k + 1) {
+            Some(next) => next.item != leaf.item,
+            None => leaf.item + 1 == items.len() && !run.broken(),
+        };
+        if !ends {
+            return;
+        }
+        items
+            .get(leaf.item + 1)
+            .map_or(&run.flow.beside, |next| &next.beside)
+    } else {
+        let starts = match (&leaf.line, &leaf.piece, &leaf.container) {
+            (Some((_, line)), ..) => *line == 0,
+            (_, Some(piece), _) => piece.fresh && piece.read == k,
+            (.., Some(laid)) => laid.from == State::START,
+            _ => true,
+        };
+        if !starts {
+            return;
+        }
+        &items[leaf.item].beside
+    };
+    for b in written.iter().filter(|b| b.after == after) {
+        let line = leaf
+            .line
+            .as_ref()
+            .filter(|_| b.note.margin.is_some_and(|m| !m.by_top));
+        let at = match line {
+            Some((paragraph, line)) => y + paragraph.layout.lines[*line].ascent,
+            None => y,
+        };
+        asm.margin.push((b.note.clone(), at));
+    }
+}
+
 /// Draws the cells of a read of a band through `piece`, its last part on
 /// the page, from `top` (SPEC §7.4): each cell's leaves placed, in its box,
 /// which reaches the foot of the band's part where the cell continues or
 /// its last row is the band's last, and the bottom of its last row where
 /// the read is the band's whole. A header band set again is drawn as a
-/// copy, whose boxes name no element instance.
-pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assembler) {
+/// copy, whose boxes name no element instance. `whole` is whether the
+/// grid stands whole on the page, which its cells' rounded corners follow.
+pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, whole: bool, asm: &mut Assembler) {
     let page = run.cell_page();
     let height = piece.to;
     // The areas of a slide lie on its page, wherever its flow stands
@@ -727,7 +784,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             {
                 let mut sub = Assembler {
                     open: vec![OpenBox {
-                        block: rounded_at(block, outer(piece, cell)),
+                        block: rounded_at(block, outer(piece, cell, whole)),
                         location: *location,
                         top: top + start.wait,
                         continued: true,
@@ -781,7 +838,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             lines: Vec::new(),
             all: Vec::new(),
             slices: None,
-            outer: Some(outer(piece, cell)),
+            outer: Some(outer(piece, cell, whole)),
         };
         let begin = if start.state == State::START {
             Walk::Start
@@ -815,16 +872,71 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
     }
 }
 
-/// The radii `cell`'s box takes at its grid's rounded corners on `piece`:
-/// none at the top where the piece is a header band set again on a page
-/// that continues the grid, whose box has no top corners there.
-fn outer(piece: &Piece, cell: &super::super::flow::BandCell) -> [Radius; 4] {
-    let mut outer = cell.outer;
+/// The radii `cell`'s box takes at its grid's rounded corners on `piece`,
+/// as the grid's box takes them where it stands `whole` on the page or is
+/// broken (D-1630-1): none at the top where the piece is a header band set
+/// again on a page that continues the grid, whose box has no top corners
+/// there.
+fn outer(piece: &Piece, cell: &super::super::flow::BandCell, whole: bool) -> [Radius; 4] {
+    let mut outer = if whole { cell.whole } else { cell.outer };
     if piece.repeat {
         outer[0] = Radius::default();
         outer[1] = Radius::default();
     }
     outer
+}
+
+/// Whether the grid whose band is the leaf of `run`'s leaf `k` stands
+/// whole on the page that `run`'s first `end` leaves fill: its box opened on
+/// the page, not continued from the one before, and its last band ends
+/// there, so that its box closes on the page. `known` keeps the answer for
+/// the grid last asked about, which its other bands ask again.
+fn grid_whole(
+    run: &Run<'_>,
+    k: usize,
+    end: usize,
+    asm: &Assembler,
+    known: &mut Option<(Location, bool)>,
+) -> bool {
+    let items = &run.flow.items;
+    let item = run.leaves[k].item;
+    let Some((block, grid)) = items[item].stack.last() else {
+        return false;
+    };
+    if block.radius.iter().all(Radius::is_zero) {
+        return false;
+    }
+    if let Some((at, whole)) = *known
+        && at == *grid
+    {
+        return whole;
+    }
+    let depth = items[item].stack.len();
+    let within = |i: usize| {
+        items
+            .get(i)
+            .is_some_and(|next| next.stack.get(depth - 1).is_some_and(|(_, l)| l == grid))
+    };
+    // The grid's last band, and the last read of it on the page.
+    let mut last = item;
+    while within(last + 1) {
+        last += 1;
+    }
+    let ends = run.leaves[k..end]
+        .iter()
+        .rev()
+        .find(|leaf| leaf.item == last)
+        .and_then(|leaf| leaf.piece.as_ref())
+        .is_some_and(|piece| piece.ends);
+    let opened = asm
+        .open
+        .iter()
+        .rev()
+        .find(|open| open.location == *grid)
+        .is_some_and(|open| !open.continued);
+    let whole = ends && opened;
+    *known = Some((*grid, whole));
+    whole
 }
 
 /// `block` with at least the radii `outer` at its corners.

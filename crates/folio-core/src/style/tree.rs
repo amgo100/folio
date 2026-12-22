@@ -25,8 +25,8 @@ use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
 use super::rules::{
-    Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StateRule, StepRule, UseKey, cascade,
-    has_token, use_key,
+    Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StateRule, StepRule, TemplateKey,
+    UseKey, cascade, has_token, template_key, use_key,
 };
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
@@ -1163,7 +1163,7 @@ struct Walker<'a> {
     scoped_values: HashMap<(UseKey, Arc<TokenScope>), Option<DeclValue>>,
     /// The render templates that use tokens, compiled again for the
     /// subtrees that set tokens, by the template's span (D-1636-1).
-    scoped_templates: HashMap<(Span, Arc<TokenScope>), Option<Arc<Template>>>,
+    scoped_templates: HashMap<(TemplateKey, Arc<TokenScope>), Option<Arc<Template>>>,
     /// [`font_declarations`], recorded when `record_fonts`.
     font_declarations: EcoVec<(Location, Span)>,
     record_fonts: bool,
@@ -1685,7 +1685,7 @@ impl<'a> Walker<'a> {
         // A template that uses tokens draws, in a subtree that sets some,
         // with their values there (D-1636-1).
         let chosen = match style.tokens() {
-            Some(scope) if cascade.scoped_templates.contains_key(&chosen.span) => {
+            Some(scope) if cascade.scoped_templates.contains_key(&template_key(chosen)) => {
                 let chosen = chosen.clone();
                 self.template_at_scope(&chosen, scope).unwrap_or(chosen)
             }
@@ -2033,11 +2033,11 @@ impl<'a> Walker<'a> {
         chosen: &Arc<Template>,
         scope: &Arc<TokenScope>,
     ) -> Option<Arc<Template>> {
-        let key = (chosen.span, scope.clone());
+        let key = (template_key(chosen), scope.clone());
         if let Some(found) = self.scoped_templates.get(&key) {
             return found.clone();
         }
-        let found = &self.cascade.scoped_templates[&chosen.span];
+        let found = &self.cascade.scoped_templates[&key.0];
         let values = Values::new(self.compiler.values, found.file.clone())
             .in_scope(Some(scope.clone()))
             .quietly();
