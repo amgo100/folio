@@ -1244,8 +1244,9 @@ impl<'a> Vm<'a> {
                 Err(stop) => self.recover_from(stop, expr)?,
             };
             self.markup_slips_after(&items, i, expr, &content);
-            // Content placed here is copied node by node.
-            self.alloc(NODE * content.len() as u64, expr.span())?;
+            // Content placed here is copied node by node, and the stages
+            // after evaluation set what it holds here (D-1782-1).
+            self.alloc(content.placed_size(), expr.span())?;
             out.extend(content);
             if self.flow.is_some() {
                 break;
