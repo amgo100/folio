@@ -132,7 +132,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     let root = styled.document.as_deref().unwrap_or(&doc.root);
     let handout = crate::variants::select::is_handout(&styled.properties, &styled.root);
     let elsewhere = build.ghosts(db).then(|| shown_elsewhere(db, build));
-    let select = |root: &Element, node: &crate::style::StyledNode| {
+    let select = |root: &Element, node: &crate::style::StyledNode, entries: Option<&Element>| {
         crate::variants::select::select_ghosts(
             db,
             project.manifest(db),
@@ -143,9 +143,10 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             build.sample(db).unwrap_or(0),
             handout,
             elsewhere.as_ref(),
+            entries,
         )
     };
-    let selection = select(root, &styled.root);
+    let selection = select(root, &styled.root, doc.uses.entries.then_some(&doc.root));
     // The sampled states of animations (SPEC §10.3), each selected as the
     // final state is, so that a frame shows what the variant shows.
     let frames = styled
@@ -156,7 +157,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
                 .states
                 .iter()
                 .map(|(state, node)| {
-                    let selected = select(state, node);
+                    let selected = select(state, node, None);
                     (
                         selected.root.unwrap_or_else(|| state.clone()),
                         selected.styled,

@@ -1,0 +1,15 @@
+page { page-size: A4; margin-top: 20mm; margin-bottom: 20mm; margin-inner: 20mm; margin-outer: 20mm; }
+doc { font: "Source Serif 4", "STIX Two Math"; font-size: 11pt; }
+heading { font: "Source Sans 3", "STIX Two Math"; }
+
+part {
+  trailer: align-end(strong("(" field(marks) ")")) if field(marks);
+  trailer-position: margin;
+}
+
+question > box { border-bottom: 0.4pt solid; padding: 0mm 0mm 1mm; }
+render question {
+    body: stack(grid(strong(counter()), slot(), columns: 8mm 1fr))
+          box(strong("(Total for " term() " " counter() " = " field(total) " "
+              if field(total) == 1 { word(mark) } else { word(marks) } ")")) if field(total);
+}

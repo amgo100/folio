@@ -1,0 +1,7 @@
+// Icons take the colour of their text: an ink grey in the body, the
+// accent in headings, white on the mode tag and green in the figure.
+doc { color: #3a3f47; }
+heading { color: #1f6feb; }
+mode { background: #b5487a; color: #ffffff; padding: 0.1em 0.4em; border-radius: 0.3em; }
+figure { color: #2e7d32; }
+image { width: 2cm; }

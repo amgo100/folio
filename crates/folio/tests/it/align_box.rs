@@ -318,3 +318,69 @@ fn an_automatic_column_does_not_count_the_insets_between() {
         "{parent:?} {body:?}"
     );
 }
+
+#[test]
+fn a_page_places_it_in_the_region_it_is_on() {
+    // Columns of 56mm; the part inside is sized and placed at the end.
+    let at = |rule: &str| {
+        boxes(
+            &format!(
+                ".cols {{ columns: 2; column-gap: 6mm; }}\n\
+                 part {{ width: 80%; align: end; }}\nchip {{ align-box: body; {rule} }}"
+            ),
+            "#section(class: \"cols\")[\n#part[\n#chip[Chip]\n]\n]\n",
+        )
+    };
+    near(&at(""), &[(0.0, 56.0)]);
+    near(&at("width: 50%; align: center;"), &[(14.0, 28.0)]);
+    near(&at("width: 50%; align: end;"), &[(28.0, 28.0)]);
+}
+
+#[test]
+fn in_an_extended_block_it_stays_in_the_body() {
+    let at = |rule: &str, text: &str| {
+        boxes(
+            &format!(
+                "page {{ margin-column: outer, width 30mm, gap 5mm; }}\n\
+                 part {{ extend: outer; }}\nchip {{ align-box: body; {rule} }}"
+            ),
+            text,
+        )
+    };
+    for rule in ["", "width: 50%; align: center;", "extend: outer;"] {
+        let alone = at(rule, "#chip[Chip]\n");
+        assert_eq!(alone.len(), 1);
+        near(&at(rule, "#part[\n#chip[Chip]\n]\n"), &alone);
+    }
+}
+
+#[test]
+fn an_automatic_column_holds_one_wider_than_the_sized_block_around_it() {
+    let text = "#grid(column-tracks: (auto, 1fr))[\n  #cell[\n    #part[\n      #chip[Chip]\n    ]\n  ]\n  #cell[Beside]\n]\n";
+    let style = "grid { column-gap: 0pt; } cell { padding: 0pt; border: none; }\n\
+                 part { padding: 0pt; width: 20mm; }\nchip { align-box: body; width: 60mm; }";
+    let mut found = boxes(style, text);
+    // Without the table's own rules.
+    found.retain(|(_, width)| *width < 117.0);
+    near(&found, &[(0.0, 60.0)]);
+}
+
+#[test]
+fn word_leaves_the_width_of_the_block_around_it() {
+    let indent = |style: &str| {
+        let world = world(&format!("part {{ width: 50%; }}\n{style}"), TEXT);
+        let xml = part_of(&world, Target::Docx, "word/document.xml");
+        let paragraph = |text: &str| {
+            let end = xml.find(text).unwrap();
+            xml[xml[..end].rfind("<w:p>").unwrap()..end].contains("<w:ind")
+        };
+        (paragraph("Before."), paragraph("Chip"), paragraph("After."))
+    };
+    assert_eq!(indent(""), (true, true, true));
+    let body = "chip { align-box: body; }";
+    assert_eq!(indent(body), (true, false, true));
+    assert_eq!(
+        indent("chip { align-box: body; width: 50%; align: end; }"),
+        (true, true, true)
+    );
+}

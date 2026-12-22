@@ -375,6 +375,7 @@ fn part(whole: &CollectedParagraph, range: Range<usize>) -> CollectedParagraph {
             })
             .collect(),
         trailer: whole.trailer.and_then(inside),
+        hung_from: whole.hung_from.and_then(inside),
         boxes: whole
             .boxes
             .iter()

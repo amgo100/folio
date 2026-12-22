@@ -32,6 +32,7 @@ pub use self::draw::resolved;
 pub use self::draw::{
     MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
 };
+pub(super) use self::draw::{background_grid, grid_slice};
 
 use super::Cache;
 use super::cache::CachedMath;
@@ -402,7 +403,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         // Hanging markers' gutter takes no width from the line.
         let indent = match paragraph.hang {
             Some(_) => Abs::zero(),
-            None => super::master::length(&paragraph.style, props, "indent"),
+            None => super::length(&paragraph.style, props, "indent"),
         };
         for object in &paragraph.objects {
             if let Some(slide) = &object.slide {

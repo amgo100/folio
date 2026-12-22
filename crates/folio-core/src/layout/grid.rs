@@ -568,11 +568,29 @@ impl Measurer<'_> {
         if let Some(BlockWidth::Length(length)) =
             super::flow::asked_width(block, self.props, self.pictures)
         {
+            // What it holds that stands in the box around both still asks
+            // for its width there (D-1646-1).
+            if self.holds_in_body(block) {
+                self.content_measures(block, width);
+            }
             return Measures {
                 min: length,
                 max: length,
             };
         }
+        self.content_measures(block, width)
+    }
+
+    /// Whether a block inside `block` stands in the body's box.
+    fn holds_in_body(&self, block: &TextBlock) -> bool {
+        block.children.iter().any(|child| match child {
+            TextFlow::Block(b) => super::flow::in_body(b, self.props) || self.holds_in_body(b),
+            TextFlow::Paragraph(_) => false,
+        })
+    }
+
+    /// The measures of `block` by what it holds, whatever its `width`.
+    fn content_measures(&mut self, block: &TextBlock, width: Abs) -> Measures {
         let boxed = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         let extra = self.inset(block, width);
         let mut out = Measures::default();

@@ -13,7 +13,7 @@ stays out of the main workspace. The measurements are not part of
   ships, in `@folio/client`'s project shape) in a Web Worker
   (`worker.mjs`, which serves it with `serveWorker`). Every build's output
   must have the SHA-256 of the native build in
-  `crates/folio/tests/determinism/digests.txt`, and the lesson's deck must step
+  `crates/folio/tests/determinism/digests/`, and the lesson's deck must step
   through every slide and step, move by label and draw a thumbnail.
   `scripts/check.sh` builds the module (`crates/folio-wasm/build.sh`) and
   runs `node tests/wasm/browser.mjs crates/folio-wasm/pkg packages/client/dist`;
