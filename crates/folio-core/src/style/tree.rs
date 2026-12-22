@@ -174,7 +174,7 @@ pub struct PieceStyle {
     /// The item it is in (0 for `start`, 1 `center`, 2 `end`), if any.
     pub item: Option<usize>,
     /// Its classes, in order and each once, separated by spaces
-    /// ([`class_set`]).
+    /// (`style::tree::class_set`).
     pub classes: EcoString,
     /// Its style.
     pub style: ComputedStyle,
