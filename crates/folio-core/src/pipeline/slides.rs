@@ -1882,7 +1882,7 @@ fn rewrite(node: &StyledNode, on: &Rewriting<'_>, restyler: &mut Restyler<'_>) -
     if matches!(node.name, NodeName::Element(_)) && on.starts.contains(&node.location) {
         style = restyler.marked(&style);
     }
-        // A slide's `align-content: auto` is what `doc` says, resolved here.
+    // A slide's `align-content: auto` is what `doc` says, resolved here.
     if matches!(node.name, NodeName::Element(_))
         && let Some(&align) = on.aligned.get(&node.location)
         && align != AlignContent::of(&style, &on.styled.properties).unwrap_or_default()
