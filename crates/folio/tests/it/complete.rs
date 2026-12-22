@@ -132,7 +132,7 @@ fn conditions_complete() {
             .unwrap_or_else(|e| panic!("{e}"));
         complete::complete(&world, path, text.len())
             .map(|c| c.items.into_iter().map(|i| i.insert.to_string()).collect())
-            .unwrap_or_else(Vec::new)
+            .unwrap_or_default()
     };
     let mut content = |text: &str, after: &str| -> Vec<String> { found("main.fol", text, after) };
     assert_eq!(content("#in-variant(aud", ")[a]"), ["audience: "]);

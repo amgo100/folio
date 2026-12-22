@@ -226,7 +226,11 @@ export class SettingsDialog {
       const v = name.value.trim();
       if (v) void this.change({ op: "addVariant", name: v, targets: ["pdf"] });
     }));
-    field.append(table, add);
+    // Many switches make a wide table, which scrolls by itself.
+    const scroll = document.createElement("div");
+    scroll.className = "settings-table";
+    scroll.append(table);
+    field.append(scroll, add);
     return field;
   }
 
