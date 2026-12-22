@@ -19,13 +19,17 @@ pub struct Timeline {
     pub effects: Vec<Timed>,
 }
 
-/// An effect of a [`Timeline`] on a whole shape.
+/// An effect of a [`Timeline`] on a whole shape, or on a paragraph of its
+/// text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Timed {
     /// How long after the timeline's start it plays, in milliseconds.
     pub at: u32,
     /// The shape.
     pub target: Target,
+    /// The paragraph of the shape's text it plays on, from 0; `None` for the
+    /// whole shape.
+    pub paragraph: Option<u32>,
     /// The effect.
     pub effect: Effect,
 }

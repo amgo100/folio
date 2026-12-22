@@ -25,6 +25,12 @@
 //! which ends PowerPoint's running effects, stands still in its first
 //! state, and so does one whose states go round without an end or change by
 //! clicks alone. The export report says which.
+//!
+//! What its states restyle outside it plays with it (D-1712-2): the step
+//! planner has made the effects of each moment ([`super::native::join`]),
+//! which wait on their slide ([`waiting`]) for the click it starts on. One
+//! that does not play is reported back, for the deck to be made again with
+//! it in its static state.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::{Range, RangeInclusive};
@@ -65,10 +71,26 @@ pub(super) struct Cx<'a> {
     /// The boxes of the build's own layout, and its drawings.
     pub boxes: &'a Boxes,
     pub drawn: &'a Drawn,
+    /// Each element that plays with what its states restyle outside it
+    /// ([`folio_core::runtime::restyled_by`]).
+    pub restyled: &'a [(Location, Location)],
+}
+
+/// The click of a timeline that waits for the element whose states make its
+/// effects.
+const WAITING: Begin = Begin::Click(u32::MAX);
+
+/// What the moments of a slide change on it, until [`apply`] plays it.
+pub(super) fn waiting(effects: Vec<Timed>) -> Timeline {
+    Timeline {
+        begin: WAITING,
+        effects,
+    }
 }
 
 /// Plays the build's dynamic elements on its slides (see the module docs), as
-/// [`super::motion::apply`] writes motion paths. What it leaves still.
+/// [`super::motion::apply`] writes motion paths. What it leaves still;
+/// those of them that the deck was to play by time join `unplayed`.
 pub(super) fn apply(
     db: &dyn Db,
     build: Build<'_>,
@@ -76,10 +98,11 @@ pub(super) fn apply(
     groups: &[(usize, Range<usize>, usize)],
     steps: &[RangeInclusive<u32>],
     cx: &Cx<'_>,
+    unplayed: &mut Vec<Location>,
 ) -> Stills {
     let mut stills = Stills::new();
     // A sample's slides stand still, as sample pages do.
-    if cx.dynamics.is_empty() || build.sample(db).is_some() {
+    if build.sample(db).is_some() {
         return stills;
     }
     let mut sites: Vec<Site> = folio_core::runtime::sites(db, build)
@@ -90,6 +113,8 @@ pub(super) fn apply(
     // clicks.
     sites.sort_by_key(|site| !matches!(site.start, None | Some(StartSite::Step(_))));
     let animations = folio_core::motion::animations(db, build);
+    let follows = folio_core::runtime::follows(db, build);
+    let played = build.played(db).as_ref();
     for site in &sites {
         let location = site.element.location;
         let Some((_, range, _)) = groups.iter().find(|(group, ..)| *group == site.slide) else {
@@ -117,7 +142,20 @@ pub(super) fn apply(
             steps.get(at),
             (animations, cx.provenance),
         );
+        // One the deck does not play is in its static state, and so is what
+        // its states restyle.
+        let stands =
+            follows.contains(&location) && !played.is_some_and(|p| p.plays.contains(&location));
+        // What it restyles is on the slide of its group's that changes with
+        // it, which has to be the one it plays on.
+        let restyles = cx.restyled.iter().any(|(play, _)| *play == location);
+        let apart = restyles
+            && range.clone().any(|n| {
+                let slide = fitted.get(n).filter(|_| n != at);
+                slide.is_some_and(|s| s.timelines.iter().any(|t| t.begin == WAITING))
+            });
         let layers = match &begin {
+            Ok(_) if stands || apart => Err(StillReason::Fallback),
             Ok((_, step)) => {
                 let from = (&schedule, *step);
                 layers(db, build, site, from, &fitted[at], index, cx)
@@ -126,13 +164,29 @@ pub(super) fn apply(
         };
         match (begin, layers) {
             (Ok((click, _)), Ok(Layers { layers, held })) => {
-                play(&mut fitted[at], index, click, layers);
+                let slide = &mut fitted[at];
+                let plays = !layers.is_empty();
+                if plays {
+                    play(slide, index, click, layers);
+                }
+                if restyles {
+                    with_restyled(slide, click, plays);
+                }
                 stills.push((location, held.then_some(StillReason::Figures)));
             }
             (_, Err(reason)) | (Err(reason), _) => {
                 stills.push((location, Some(reason)));
             }
         }
+    }
+    // One that starts otherwise, or shows nothing of its clock.
+    let plays = |at: &Location| {
+        stills
+            .iter()
+            .any(|(of, why)| of == at && matches!(why, None | Some(StillReason::Figures)))
+    };
+    if let Some(played) = build.played(db) {
+        unplayed.extend(played.plays.iter().filter(|at| !plays(at)).copied());
     }
     stills
 }
@@ -173,7 +227,9 @@ fn begin(
             // No earlier than it comes into view.
             click.max(super::flipbook::entering(slide, index))
         }
-        (_, Some(StartSite::Click)) if slide.timelines.is_empty() => clicks + 1,
+        (_, Some(StartSite::Click)) if slide.timelines.iter().all(|t| t.begin == WAITING) => {
+            clicks + 1
+        }
         (_, Some(StartSite::Click)) => return Err(StillReason::Clicks),
         _ => return Err(StillReason::Start),
     };
@@ -256,7 +312,7 @@ fn at_once(class: Class) -> Effect {
     }
 }
 
-fn millis(at: Duration) -> u32 {
+pub(super) fn millis(at: Duration) -> u32 {
     u32::try_from(at.as_millis())
         .unwrap_or(u32::MAX)
         .min(86_400_000)
@@ -500,7 +556,11 @@ fn layers(
         }
     }
     if out.iter().all(|layer| layer.effects.is_empty()) {
-        return Err(still);
+        // Its states may show elsewhere alone.
+        if !cx.restyled.iter().any(|(play, _)| *play == location) {
+            return Err(still);
+        }
+        out.clear();
     }
     Ok(Layers { layers: out, held })
 }
@@ -796,6 +856,28 @@ fn bounds(geometry: &Geometry) -> Option<(shapes::Pt, i64, i64)> {
     reach.map(|(x0, y0, x1, y1)| ((x0, y0), x1 - x0, y1 - y0))
 }
 
+/// Plays what waits on a slide for an element that starts on click `click`:
+/// on its own timeline, the last, where it `plays` there itself.
+fn with_restyled(slide: &mut DeckSlide, click: u32, plays: bool) {
+    let Some(at) = slide.timelines.iter().position(|t| t.begin == WAITING) else {
+        return;
+    };
+    let mut waiting = slide.timelines.remove(at);
+    match slide.timelines.last_mut().filter(|_| plays) {
+        Some(own) => {
+            own.effects.append(&mut waiting.effects);
+            own.effects.sort_by_key(|t| t.at);
+        }
+        None => {
+            while slide.animation.clicks.len() < click as usize {
+                slide.animation.clicks.push(Vec::new());
+            }
+            waiting.begin = Begin::Click(click);
+            slide.timelines.push(waiting);
+        }
+    }
+}
+
 /// Puts a dynamic element's layers in place of its group at `index`, each coming into
 /// view and leaving it as the group did, and plays their effects from click
 /// `click` on.
@@ -817,6 +899,7 @@ fn play(slide: &mut DeckSlide, index: usize, click: u32, layers: Vec<Layer>) {
         }
         timed.extend(layer.effects.into_iter().map(|(time, effect)| Timed {
             at: time,
+            paragraph: None,
             target: Target::Shape(at),
             effect,
         }));
