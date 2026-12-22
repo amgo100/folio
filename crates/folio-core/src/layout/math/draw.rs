@@ -1336,7 +1336,10 @@ fn resolve_in(
         marks: marks_area,
     };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
-    let legends_inside = !legends.is_empty() && legends.iter().all(|l| l.inside);
+    let covered = legends
+        .iter()
+        .map(|l| folio_draw::crossings(l.rect, &obstacles));
+    let under_legends = folio_component::Scalar::new(covered.sum());
     let mut around_legends: Vec<(folio_draw::Point, folio_draw::Point, f64)> = Vec::new();
     for legend in &legends {
         let r = legend.rect;
@@ -1497,7 +1500,7 @@ fn resolve_in(
             ),
         ));
         let empty = ResolvedDrawing {
-            legends_inside: false,
+            under_legends: folio_component::Scalar::new(0.0),
             size: folio_component::Size::zero(),
             offset: Point::zero(),
             unit: [
@@ -1664,7 +1667,7 @@ fn resolve_in(
         });
     }
     let resolved = ResolvedDrawing {
-        legends_inside,
+        under_legends,
         size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
         offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
         unit: [
@@ -1685,8 +1688,6 @@ fn resolve_in(
 struct LaidLegend {
     legend: Arc<DrawLegend>,
     rect: folio_draw::Rect,
-    /// Whether it stands in the box the drawing's axes enclose.
-    inside: bool,
     frame: Worked,
     texts: Vec<LegendText>,
     first: usize,
@@ -2057,7 +2058,6 @@ fn legends(
         laid.push(LaidLegend {
             legend,
             rect,
-            inside: axes.is_some(),
             frame,
             texts,
             first,

@@ -18,6 +18,13 @@ const NEAR: f64 = 0.01;
 /// How much of the box, in points, it may leave free where more would fit.
 const CLOSE: f64 = 0.2;
 
+/// How much more of the marks, in points, a drawing's legends may stand
+/// over than they do in layout.
+const COVERED: f64 = 10.0;
+
+/// How many sizes are tried, from the largest down, for one that fits.
+const SIZES: u32 = 10;
+
 /// The drawing of an element instance as one build of a slide has it, to be
 /// laid out at other sizes ([`refitted`]).
 #[derive(Debug)]
@@ -28,8 +35,8 @@ pub struct Refit {
     /// Its size in layout, and the warnings about it there.
     size: folio_component::Size,
     problems: Vec<Diagnostic>,
-    /// Whether its legends stand inside its axes there.
-    legends_inside: bool,
+    /// How much of its marks its legends stand over there, in points.
+    under_legends: f64,
     /// Where it is written.
     pub span: folio_syntax::Span,
     /// What a step leaves out of it.
@@ -89,7 +96,7 @@ pub fn refitted(
     let first = drawing.items.first();
     Some(Refit {
         size: resolved.size,
-        legends_inside: resolved.legends_inside,
+        under_legends: resolved.under_legends.get(),
         problems,
         span: first.map_or(folio_syntax::Span::detached(), |i| i.span),
         drawing: own,
@@ -125,13 +132,14 @@ impl Refit {
     /// The largest share of its size, `share` at most, that the geometry of
     /// a drawing can be drawn at on each of its steps, `steps`, for the
     /// whole of it to fit a box `share` of its own: `None` where its text
-    /// leaves it no room, or its legend none inside its axes, where layout
-    /// has it.
+    /// leaves it no room, or its legend would stand over its curves or axes
+    /// where layout has it clear of them.
     pub fn fit(steps: &[Refit], db: &dyn Db, share: f64) -> Option<f64> {
         let fit = Refit::within(steps, db, share)?;
         let covers = |step: &Refit| {
             let laid = step.at(db, fit).0.drawing;
-            step.legends_inside && laid.is_some_and(|d| !d.legends_inside)
+            let clear = step.under_legends * fit + COVERED;
+            laid.is_some_and(|d| d.under_legends.get() > clear)
         };
         (!steps.iter().any(covers)).then_some(fit)
     }
@@ -146,14 +154,26 @@ impl Refit {
         if whole <= NEAR {
             return Some(share);
         }
-        let least = over(LEAST);
-        if least > NEAR || share <= LEAST {
+        if share <= LEAST {
             return None;
         }
+        // The largest of a few sizes that fits: one smaller still may not,
+        // as a label that stands in its shape moves out of it.
+        let mut past = (share, whole);
+        let mut sizes = (1..=SIZES).map(|n| {
+            let at = share + (LEAST - share) * f64::from(n) / f64::from(SIZES);
+            (at, over(at))
+        });
+        let mut fits = sizes.find(|size| {
+            let fits = size.1 <= NEAR;
+            if !fits {
+                past = *size;
+            }
+            fits
+        })?;
         // Its text and lines add about as much at every size, so what is
         // over grows about evenly between a size that fits and one that
         // does not; every third try halves what is between them instead.
-        let (mut fits, mut past) = ((LEAST, least), (share, whole));
         for turn in 1..=12 {
             if fits.1 > -CLOSE || past.0 - fits.0 < 1e-4 {
                 break;

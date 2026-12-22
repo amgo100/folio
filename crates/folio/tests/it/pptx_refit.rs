@@ -196,18 +196,30 @@ fn graph_paper_is_made_smaller_with_its_drawing() {
 }
 
 #[test]
-fn a_drawing_whose_legend_no_longer_fits_inside_its_axes_is_scaled() {
+fn a_drawing_whose_legend_would_cover_it_is_scaled() {
     let deck = |entries: usize| {
         let entry = "      #path((1, 1), (2, 2), label: [Series])\n";
         format!(
             "  = Title\n\n  Above\n\n  #draw(width: 300pt)[\n    #axis((0, 0), (10, 0))\n    \
-             #axis((0, 0), (0, 8))\n    #group(legend: true)[\n{}    ]\n  ]\n\n  Below\n",
+             #axis((0, 0), (0, 8))\n    #path((0, 0), (10, 8))\n    #group(legend: true)[\n{}    ]\n  ]\n\n  Below\n",
             entry.repeat(entries)
         )
     };
     let (_, warnings) = compiled(&world("", &deck(2)));
     assert!(warnings.is_empty(), "{warnings:?}");
-    let (_, warnings) = compiled(&world("", &deck(10)));
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert_eq!(warnings[0].0, "pptx-drawing-scaled");
+    // Over the axes, and inside them but over the lines.
+    for entries in [10, 6] {
+        let (_, warnings) = compiled(&world("", &deck(entries)));
+        assert_eq!(warnings.len(), 1, "{entries}: {warnings:?}");
+        assert_eq!(warnings[0].0, "pptx-drawing-scaled");
+    }
+}
+
+#[test]
+fn a_small_drawing_keeps_its_label_inside_its_shape() {
+    let text = "  = Title\n\n  Above\n\n  #draw(width: 280pt)[#shape(rect((0, 0), (28, 40)))]\n\n  \
+                #draw(width: 100pt)[#shape(rect((0, 0), (30, 25)), label: [area])]\n\n  Below\n";
+    let (pictures, warnings) = compiled(&world("draw { font-size: 12pt; }\n", text));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(pictures[1].contains("matrix(0.012 "), "{}", pictures[1]);
 }
