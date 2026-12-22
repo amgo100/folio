@@ -917,12 +917,12 @@ The exam component's default stylesheet (§13.1) holds the first four of these r
   ]
   ```
 
-  The body is styled once, where it is written, and each entry is a copy of it, so a rule that counts siblings or rows, such as `:nth(2)`, counts the body's.
+  The body is styled once, where it is written, and each entry is a copy of it, so a rule that counts siblings or rows, such as `:nth(2)`, counts the body's. What the body itself holds is part of every entry and is not collected. The entries of a document's collections hold 100,000 elements at most, as those of its lists do.
 - **Printed once.** A second `#collected` of a name that a variant shows, and one inside content that is collected, are errors and print nothing, and one that the variant hides, or whose entries it hides, prints nothing. Content whose collection the variant does not print is left out, with one warning for each name, code `collect-unprinted`, at its first element.
 - **Where it counts.** Counters, totals, aggregates and lints see the content where it is written, in its question, so every variant of a numbering group has the same numbers (§6.1), whichever of them collects. Everything else sees it where it is printed: outlines and lists take that order, except a list with a body (§4.5), whose entries keep the order of the instances' source; references and links lead there; and footnotes in it are numbered there, unless a numbering group shares them. Its style is that of the place it is written in, and it is set at the width of its new place. A `:step` rule (§10.2) reaches it on the slide that prints it, but not an entry or its line. Its source is unchanged, so the editor (§12.4) edits it there from the pages that print it.
 - **How.** Moving is the last step of Select, which gives the tree the variant prints and, where the two differ, the tree that is counted. An element keeps its location (§2.3); an entry's follows from the call's and its numbered element's.
 
-Decisions recorded: D-1335-1 (Adam: a named collection point); D-1335-2: the full number of an entry, as above.
+Decisions recorded: D-1335-1 (Adam: a named collection point); D-1335-2: the full number of an entry, as above; D-1335-3: a body prints its `slot()` once and is styled once.
 
 ### 6.3 Display modes
 

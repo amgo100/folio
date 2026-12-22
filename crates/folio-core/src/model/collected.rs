@@ -9,11 +9,14 @@
 
 use ecow::EcoString;
 use folio_component::{BODY, ElementKind, Location, QualifiedName};
+use folio_syntax::Span;
 
+use crate::db::Db;
+use crate::diag::{self, Diagnostic};
 use crate::eval::{Array, Content, Dict, Element, Node, Value};
 use crate::locate::Origin;
 
-use super::listed::LIST_VALUE;
+use super::listed::{LIST_VALUE, is_listing};
 use super::tree::is_builtin_named;
 
 /// The name of the element that prints a collection.
@@ -85,25 +88,42 @@ pub(crate) fn row(element: &Element) -> Option<(&EcoString, i64)> {
     }
 }
 
-/// How many slots content holds, or `None` where it holds another
-/// `#collected`.
-pub(crate) fn slots(content: &Content) -> Option<usize> {
-    let mut count = 0;
+/// How many times content prints what is collected, or `None` where it
+/// holds another `#collected`.
+fn slots(content: &Content) -> Option<usize> {
+    let mut count: usize = 0;
     for node in content.nodes() {
         let Node::Element(element) = node else {
             continue;
         };
-        if is_collected(element) || row(element).is_some() {
+        if is_collected(element) {
             return None;
         }
         count += usize::from(is_slot(element));
         for (_, value) in element.fields.iter() {
             if let Value::Content(content) = value {
-                count += slots(content)?;
+                // A list sets its body once for each instance.
+                let times = if is_listing(element) { 2 } else { 1 };
+                count += slots(content)? * times;
             }
         }
     }
     Some(count)
+}
+
+/// What is wrong with the body of a `#collected`, if anything.
+fn problem(body: &Content) -> Option<&'static str> {
+    match slots(body) {
+        None => Some("the body of a `collected` cannot hold another collection"),
+        Some(0) => Some(
+            "the body of `collected` has no `#slot()`, so what is collected would not be printed",
+        ),
+        Some(1) => None,
+        Some(_) => Some(
+            "the body of `collected` prints its `#slot()` more than once, and content is printed \
+             once",
+        ),
+    }
 }
 
 /// The entry of a `#collected` with a body written directly in a grid's
@@ -128,6 +148,16 @@ pub(super) fn rows(element: &Element) -> Option<Vec<Node>> {
     let cells = body.nodes().iter().map(|node| match node {
         Node::Element(cell) => {
             let mut cell = cell.clone();
+            // What is collected may be several blocks, all in one cell.
+            if is_slot(&cell) {
+                let mut fields = Dict::new();
+                let span = cell.span;
+                fields.insert(
+                    BODY.into(),
+                    Value::Content(Content::node(Node::Element(cell))),
+                );
+                cell = made("cell", ElementKind::Block, fields, span);
+            }
             let row: Array = [Value::Str(name.clone()), Value::Int(index)]
                 .into_iter()
                 .collect();
@@ -140,34 +170,57 @@ pub(super) fn rows(element: &Element) -> Option<Vec<Node>> {
     Some(cells.collect())
 }
 
-/// Gives a `#collected` its entry.
-pub(super) fn prepare(element: &mut Element) {
+/// A built-in element that the document model makes.
+fn made(name: &str, kind: ElementKind, fields: Dict, span: Span) -> Element {
+    Element {
+        name: QualifiedName::new(name).expect("a built-in name"),
+        kind,
+        fields,
+        label: None,
+        span,
+        location: Location::DETACHED,
+        origin: Origin::ROOT,
+    }
+}
+
+/// Gives a `#collected` its entry. One whose body cannot be used is
+/// reported, and has the entry of one without.
+pub(super) fn prepare(db: &dyn Db, element: &mut Element) {
     let span = element.span;
-    let made = |name: &str, kind, fields: Dict| {
-        Node::Element(Element {
-            name: QualifiedName::new(name).expect("a built-in name"),
-            kind,
-            fields,
-            label: None,
-            span,
-            location: Location::DETACHED,
-            origin: Origin::ROOT,
-        })
-    };
     let mut fields = Dict::new();
-    match element.field(BODY) {
-        Some(Value::Content(body)) => {
+    let body = match element.field(BODY) {
+        Some(Value::Content(body)) => match problem(body) {
+            Some(message) => {
+                diag::report(db, Diagnostic::error(span, message));
+                None
+            }
+            None => Some(body),
+        },
+        _ => None,
+    };
+    match body {
+        Some(body) => {
             fields.insert(BODY.into(), Value::Content(body.clone()));
         }
         _ => {
             let mut show = Dict::new();
             show.insert("show".into(), Value::Str(FULL.into()));
-            let number = Content::node(made(LIST_VALUE, ElementKind::Inline, show));
+            let number = Content::node(Node::Element(made(
+                LIST_VALUE,
+                ElementKind::Inline,
+                show,
+                span,
+            )));
             fields.insert(HEADER.into(), Value::Content(number));
-            let slot = Content::node(made(SLOT, ElementKind::Block, Dict::new()));
+            let slot = Content::node(Node::Element(made(
+                SLOT,
+                ElementKind::Block,
+                Dict::new(),
+                span,
+            )));
             fields.insert(BODY.into(), Value::Content(slot));
         }
     }
-    let entry = Content::node(made(ENTRY, ElementKind::Block, fields));
+    let entry = Content::node(Node::Element(made(ENTRY, ElementKind::Block, fields, span)));
     element.fields.insert(BODY.into(), Value::Content(entry));
 }

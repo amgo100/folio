@@ -2711,27 +2711,6 @@ impl<'a> Vm<'a> {
         }
         let result = self.nest(|vm| vm.branch_body(body, call.rows));
         self.exit();
-        if call.collected
-            && let Ok(Value::Content(content)) = &result
-        {
-            match crate::model::collected::slots(content) {
-                None => bail!(
-                    body.span(),
-                    "the body of a `collected` cannot hold another collection"
-                ),
-                Some(0) => bail!(
-                    body.span(),
-                    "the body of `collected` has no `#slot()`, so what is collected would not be \
-                     printed"
-                ),
-                Some(1) => {}
-                Some(_) => bail!(
-                    body.span(),
-                    "the body of `collected` has more than one `#slot()`, and content is printed \
-                     once"
-                ),
-            }
-        }
         result
     }
 

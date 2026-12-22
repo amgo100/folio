@@ -733,7 +733,11 @@ fn a_body_has_one_slot_and_no_other_collection() {
         ),
         (
             "#slot() #slot()",
-            "the body of `collected` has more than one `#slot()`, and content is printed once",
+            "the body of `collected` prints its `#slot()` more than once, and content is printed once",
+        ),
+        (
+            "#list-of(question)[#slot()]",
+            "the body of `collected` prints its `#slot()` more than once, and content is printed once",
         ),
         (
             "#slot() #collected(\"y\")",
@@ -763,5 +767,79 @@ fn a_body_shows_no_number_outside_questions() {
     assert_eq!(
         paragraphs(&world, Target::Pdf, "teacher"),
         ["No. :", "One."]
+    );
+}
+
+/// What the body itself holds is printed with every entry, whatever rules
+/// collect; a space in it keeps its room in each, and a bare slot in a
+/// grid is a cell.
+#[test]
+fn what_a_body_holds_is_set_in_each_entry() {
+    let style = ".a { collect: \"x\"; }\n.room { display: space; rule-lines: 2; }\n";
+    let text = "+ Q.\n  #block(class: \"a\")[One.]\n+ R.\n  #block(class: \"a\")[Two.]\n\n\
+        #collected(\"x\")[#block(class: \"a\")[Of #full-number(): #slot()]\n\n\
+        #block(class: \"room\")[Room.]]\n";
+    let world = world_with(style, text);
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    assert_eq!(
+        &found[found.len() - 4..],
+        ["Of 1:", "One.", "Of 2:", "Two."]
+    );
+    let text = folio::text(&world, Target::Pdf, Some(&variant("teacher")))
+        .unwrap()
+        .unwrap();
+    assert_eq!(text.spaces.len(), 2);
+
+    let world = world_with(
+        style,
+        "#block(class: \"a\")[One.\n\nMore.]\n\n#grid(column-tracks: (1fr, 1fr))[\n  \
+         #collected(\"x\")[#slot()]\n]\n",
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    assert_eq!(
+        paragraphs(&world, Target::Pdf, "teacher"),
+        ["One.", "More."]
+    );
+}
+
+/// An outline lists a heading of the body with its full number.
+#[test]
+fn an_outline_shows_full_numbers() {
+    let world = world(&format!(
+        "#outline(heading)\n\n{}",
+        PAPER.replace(
+            "#collected(\"schemes\")",
+            "#collected(\"schemes\")[== Answer to #full-number()\n\n#slot()]"
+        )
+    ));
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    assert!(
+        found[..6].iter().any(|p| p.contains("Answer to 2(a)")),
+        "{found:?}"
+    );
+}
+
+/// A body that is not written in the call is checked as one that is, and
+/// one too long for its entries is an error.
+#[test]
+fn a_body_from_a_script_is_checked() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        "#let b = [See below.]\n\n#block(class: \"a\")[One.]\n\n#collected(\"x\", b)\n",
+    );
+    let found = diagnostics(&world, Target::Pdf, "teacher");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("has no `#slot()`"), "{found:?}");
+    let items = "+ Q.\n  #block(class: \"a\")[One.]\n".repeat(60);
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        &format!("{items}\n#collected(\"x\")[#slot()\n\n#for i in range(2000) [#block[A.]\n\n]]\n"),
+    );
+    let found = diagnostics(&world, Target::Pdf, "teacher");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].1.contains("hold more than 100000 elements"),
+        "{found:?}"
     );
 }

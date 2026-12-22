@@ -41,7 +41,7 @@ pub(crate) const LIST_ENTRY: &str = "list-entry";
 /// The most elements the entries of a document's lists hold, so that a
 /// long body listed many times stops with an error, as evaluation's
 /// limits stop a script (SPEC §4.4).
-const MAX_ELEMENTS: usize = 100_000;
+pub(crate) const MAX_ELEMENTS: usize = 100_000;
 
 /// Whether an element is a `list-of` with a body.
 pub(crate) fn is_listing(element: &Element) -> bool {

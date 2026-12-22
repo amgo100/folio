@@ -632,7 +632,9 @@ impl Resolution {
                 let n = places.len();
                 places.entry(element.location).or_insert((n, moved));
             }
-            let moved = moved || is_builtin(&element.name, collected::ENTRY);
+            let moved = moved
+                || is_builtin(&element.name, collected::ENTRY)
+                || collected::row(element).is_some();
             for (_, value) in element.fields.iter() {
                 if let Value::Content(content) = value {
                     for child in content_elements(content) {
@@ -2163,6 +2165,12 @@ impl Walk<'_> {
         // it: `#list-of(question)[= #term() #counter()]`.
         let mut values: HashMap<Location, EcoVec<TitlePiece>> = HashMap::new();
         for (i, q) in pending.iter().enumerate() {
+            if let query::Kind::FullNumber { word, links } = &q.kind {
+                values.insert(
+                    q.location,
+                    text_pieces(self.full_number(word.as_ref(), links)),
+                );
+            }
             let query::Kind::Value {
                 instance,
                 show,
@@ -2251,11 +2259,8 @@ impl Walk<'_> {
                     }
                     QueryResult::List(entries)
                 }
-                query::Kind::Value { .. } => {
+                query::Kind::Value { .. } | query::Kind::FullNumber { .. } => {
                     QueryResult::Value(values.get(&q.location).cloned().unwrap_or_default())
-                }
-                query::Kind::FullNumber { word, links } => {
-                    QueryResult::Value(text_pieces(self.full_number(word.as_ref(), links)))
                 }
                 query::Kind::Aggregate {
                     namespace,
