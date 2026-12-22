@@ -188,3 +188,38 @@ fn a_sized_frame_is_as_wide_in_a_column_and_a_figure() {
     }
     assert!(ends("Figure.").1 > 1000, "{:?}", ends("Figure."));
 }
+
+/// Word's columns are a section's, across the margins: neither the width of
+/// the block that opens a set nor the place of one in a padded set, whose
+/// columns layout sets otherwise, is an indent of its paragraphs.
+#[test]
+fn a_column_sets_own_width_and_padding_are_no_indents() {
+    let own = world(
+        ".two { columns: 2; width: 50%; align: center; }\n",
+        "#outer(class: \"two\")[First.\n\nSecond.]\n",
+    );
+    let (document, _) = compile(&own);
+    assert!(!document.contains("<w:ind "), "{document}");
+    let padded = world(
+        ".two { columns: 2; padding-start: 30mm; }\ninner { width: 50%; }\n",
+        "#outer(class: \"two\")[#inner[First.]\n\n#inner[Second.]]\n",
+    );
+    let (document, _) = compile(&padded);
+    assert!(document.contains("<w:cols "), "{document}");
+    assert!(!document.contains("<w:ind "), "{document}");
+}
+
+/// A margin note is outside the document's own box, as in Folio's layout.
+#[test]
+fn a_margin_note_takes_no_frame_of_the_document() {
+    let world = world(
+        "page { margin-outer: 60mm; margin-column: outer, width 40mm, gap 5mm; }\n\
+         doc { background: #ffeedd; border: 1pt solid #112233; }\n",
+        "Text.#sidenote[Noted.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, note) = paragraph(&document, &styles, "Noted.");
+    assert!(!note.contains("112233"), "{note}");
+    let (_, text) = paragraph(&document, &styles, "Text.");
+    assert!(text.contains("112233"), "{text}");
+}

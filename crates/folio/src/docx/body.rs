@@ -200,7 +200,9 @@ impl<'a> Cx<'a> {
         // A block written as a table, which Word sets as wide as its
         // column, keeps its width there: its cells' paragraphs are not the
         // block's to indent.
-        if self.fits(block) && self.tables.count() == tables {
+        // One that opens a column set keeps its columns' width: they are a
+        // section's.
+        if self.fits(block) && self.tables.count() == tables && !entered.opened() {
             let id = self.id(block.span, block.location);
             // In a table cell, Word's indents are from the cell's content
             // box: layout's box of the cell around the block, less its
@@ -234,8 +236,15 @@ impl<'a> Cx<'a> {
                 id,
                 element: block.element.to_string(),
                 cell,
-                column: super::sections::current_columns(self)
-                    .map(|c| (self.width, styles::points(c.space))),
+                column: super::sections::current_columns(self).map(|c| InColumn {
+                    width: self.width,
+                    gap: styles::points(c.space),
+                    count: c.count,
+                    set: super::sections::set_block(self).map(|b| {
+                        let inset = block_box(self.props, b).inset();
+                        (b.location, [inset.left, inset.right])
+                    }),
+                }),
                 outer,
                 aside: self.in_body[aside..].to_vec(),
             });
@@ -3815,14 +3824,48 @@ pub(super) struct Fitted {
     /// whose box layout's is measured in, and that block's border and
     /// padding at the start.
     cell: Option<(Abs, Location, Abs)>,
-    /// In a column set: the width of its columns and the gap between them.
-    column: Option<(Abs, Abs)>,
+    /// The columns it stands in, if any.
+    column: Option<InColumn>,
     /// The list indent its box stands in already, which its paragraphs'
     /// own list indents count too.
     outer: i32,
     /// The drafts of the blocks in it that stand in the body's box
     /// (D-1646-1), which its box does not narrow.
     aside: Vec<std::ops::Range<usize>>,
+}
+
+/// The columns a fitted block stands in, as Word sets them: across the
+/// margins, whatever holds them.
+#[derive(Debug)]
+struct InColumn {
+    width: Abs,
+    gap: Abs,
+    count: u32,
+    /// The block that opened the set, with its border and padding at each
+    /// side; none
+    /// for a page's columns.
+    set: Option<(Location, [Abs; 2])>,
+}
+
+impl InColumn {
+    /// How far `x`, from the body's side, is from the side of the column it
+    /// is in; none where layout's columns are not Word's, as in a set with
+    /// padding.
+    fn offset(&self, x: Abs, places: &HashMap<Location, drawing::Place>) -> Option<Abs> {
+        if let Some((set, inset)) = &self.set {
+            let set = places.get(set)?;
+            let across = self.width * f64::from(self.count)
+                + self.gap * f64::from(self.count.saturating_sub(1));
+            let inner = set.size.width - inset[0] - inset[1];
+            let near = |a: Abs| a.to_pt().abs() < 0.5;
+            if !near(set.at.x + inset[0]) || !near(inner - across) {
+                return None;
+            }
+        }
+        let step = (self.width + self.gap).to_pt().max(1.0);
+        let before = ((x.to_pt() + 0.5) / step).floor().max(0.0);
+        Some(x - Abs::pt(before * step))
+    }
 }
 
 /// Indents the paragraphs of each block that `width` makes narrower than
@@ -3836,7 +3879,10 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
     if cx.fitted.is_empty() {
         return;
     }
-    let wanted: HashSet<Location> = cx.fitted.iter().map(|f| f.location).collect();
+    let sets = (cx.fitted.iter())
+        .filter_map(|f| f.column.as_ref()?.set.as_ref())
+        .map(|(set, _)| *set);
+    let wanted: HashSet<Location> = cx.fitted.iter().map(|f| f.location).chain(sets).collect();
     let places = drawing::places(pages, &wanted);
     let base: Vec<Option<i32>> = drafts.iter().map(|d| d.format.indent_start).collect();
     let twips = |a: Abs| (a.to_pt() * 20.0).round() as i32;
@@ -3863,11 +3909,10 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             None => {
                 // In a column, from the sides of the one it stands in.
                 let (width, x) = match column {
-                    Some((width, gap)) => {
-                        let step = (*width + *gap).to_pt().max(1.0);
-                        let before = ((place.at.x.to_pt() + 0.5) / step).floor().max(0.0);
-                        (*width, place.at.x - Abs::pt(before * step))
-                    }
+                    Some(column) => match column.offset(place.at.x, &places) {
+                        Some(x) => (column.width, x),
+                        None => continue,
+                    },
                     None => (pages.pages[place.page].master.body.size.width, place.at.x),
                 };
                 (twips(x).max(0), twips(width - x - place.size.width).max(0))
