@@ -239,7 +239,7 @@ fn qualified_name(p: &mut Parser<'_>) {
 }
 
 /// Parses a slide master or a slide layout (SPEC §11.3):
-/// `slide-master "Akademeia" { .. }`, `slide-layout "Title and Content" { .. }`.
+/// `slide-master "School" { .. }`, `slide-layout "Title and Content" { .. }`.
 fn slide_block(p: &mut Parser<'_>) {
     let m = p.marker();
     let master = p.current_text() == "slide-master";
