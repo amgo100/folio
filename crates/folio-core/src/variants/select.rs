@@ -76,6 +76,10 @@ pub struct Selection {
     /// The elements whose content a placeholder replaced (`display:
     /// placeholder(..)`), which keep their location with no content.
     pub replaced: EcoVec<Location>,
+    /// A warning for each mode that would keep the space of inline content,
+    /// which is left out, as only blocks keep their space. Whoever selects
+    /// for a build reports them ([`crate::diag::report_shown`]).
+    pub spaceless: EcoVec<Diagnostic>,
 }
 
 impl Selection {
@@ -147,9 +151,9 @@ pub enum Measure {
 /// live region and input, it keeps the rendering at `sample`, 0 for the
 /// defaults, where it has one, and else its rendering at the defaults
 /// (§10.6).
-/// Reports inline content that `hidden` or `space` leaves out,
-/// as only blocks keep their space, and variant conditions that name no
-/// declared variant.
+/// Reports variant conditions that name no declared variant; inline
+/// content that `hidden` or `space` leaves out, as only blocks keep their
+/// space, is in [`Selection::spaceless`].
 pub fn select(
     db: &dyn Db,
     manifest: &Manifest,
@@ -400,6 +404,8 @@ struct Select<'a> {
     ghosted: EcoVec<Location>,
     /// The elements whose content a placeholder replaced, so far.
     replaced: EcoVec<Location>,
+    /// Warnings of inline content whose space nothing keeps, so far.
+    spaceless: EcoVec<Diagnostic>,
 }
 
 impl<'a> Select<'a> {
@@ -427,6 +433,7 @@ impl<'a> Select<'a> {
             quiet: false,
             unlisted: HashSet::new(),
             warned: HashSet::new(),
+            spaceless: EcoVec::new(),
             spaces: EcoVec::new(),
             ghosts,
             ghosted: EcoVec::new(),
@@ -440,6 +447,7 @@ impl<'a> Select<'a> {
         let spaces = self.spaces;
         let ghosts = self.ghosted;
         let replaced = self.replaced;
+        let spaceless = self.spaceless;
         match out {
             Out::Same => Selection {
                 root: None,
@@ -447,6 +455,7 @@ impl<'a> Select<'a> {
                 spaces,
                 ghosts,
                 replaced,
+                spaceless,
             },
             // A variant that hides the whole document shows an empty one.
             Out::Removed => {
@@ -471,6 +480,7 @@ impl<'a> Select<'a> {
                     spaces,
                     ghosts,
                     replaced,
+                    spaceless,
                 }
             }
             Out::Changed(changed) => {
@@ -481,6 +491,7 @@ impl<'a> Select<'a> {
                     spaces,
                     ghosts,
                     replaced,
+                    spaceless,
                 }
             }
         }
@@ -1067,7 +1078,8 @@ impl<'a> Select<'a> {
             SpaceKind::Measure => return,
         };
         if self.warned.insert(mode) {
-            self.report(Diagnostic::warning(node.span, message).with_hint(hint));
+            self.spaceless
+                .push(Diagnostic::warning(node.span, message).with_hint(hint));
         }
     }
 

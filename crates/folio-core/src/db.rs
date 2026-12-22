@@ -576,6 +576,28 @@ impl<'db> Build<'db> {
         )
     }
 
+    /// What tells the builds of one deck from those of another that plays
+    /// more or less ([`Build::played`]): the build with no pass, step or
+    /// sample, for [`crate::diag::ReportedShown`].
+    pub fn shown_id(self, db: &'db dyn Db) -> salsa::Id {
+        use salsa::plumbing::AsId;
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            None,
+            None,
+            None,
+            self.untargeted(db),
+            false,
+            self.ghosts(db),
+            self.played(db).clone(),
+        )
+        .as_id()
+    }
+
     /// The build styled without its target's overlays (SPEC §6.1), as a
     /// numbering group's common tree is: its base build ([`Build::base`])
     /// with [`Build::untargeted`] set. Nothing of it may depend on a
