@@ -6900,6 +6900,7 @@ impl<'a> Cx<'a> {
                                     style: TextStyle {
                                         hidden,
                                         baseline: None,
+                                        spacing: None,
                                         ..last.style
                                     },
                                     provenance,
@@ -9113,14 +9114,15 @@ impl<'a> Cx<'a> {
         }
         // A footnote anchor's marker, where a note is not shown, leaves
         // trailing spaces; PowerPoint's text needs no trailing space.
-        if maths.last().is_none_or(|m| m.at < runs.len())
+        while maths.last().is_none_or(|m| m.at < runs.len())
             && let Some(last) = runs.last_mut()
         {
             let trimmed = last.text.trim_end_matches(blank).len();
             last.text.truncate(trimmed);
-            if last.text.is_empty() {
-                runs.pop();
+            if !last.text.is_empty() {
+                break;
             }
+            runs.pop();
         }
         runs
     }

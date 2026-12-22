@@ -387,7 +387,7 @@ fn a_space_that_starts_a_line_stays_in_word_and_powerpoint() {
     );
     assert!(!xml.contains("<w:spacing w:val="), "{xml}");
     // As does one before a forced break.
-    let ends = "One#h(40pt) \\ Two";
+    let ends = "One#h(20pt)#h(40pt) \\ Two#h(20pt)#h(40pt)";
     let xml = part(&world(ends, ""), Target::Docx, "word/document.xml");
     assert!(!xml.contains("<w:spacing w:val="), "{xml}");
     let slide = "ppt/slides/slide1.xml";

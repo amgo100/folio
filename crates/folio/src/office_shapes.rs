@@ -58,7 +58,8 @@ pub(crate) fn dropped_gap(
     segment: &folio_core::text::SegmentStyle,
 ) -> bool {
     segment.gap.is_some()
-        && text[range.end..].starts_with('\u{2028}')
+        // Past others after it, which it drops too.
+        && text[range.end..].trim_start_matches(' ').starts_with('\u{2028}')
         && text[range].chars().all(|c| c == ' ')
 }
 

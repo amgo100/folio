@@ -52,8 +52,8 @@ Name #h(6em, breakable: false) Class
 ```
 
 In Word and PowerPoint the gap is one space, set as wide as you asked, so
-one keystroke deletes it. In justified text they may stretch it a little
-with the other spaces.
+one keystroke deletes it. In a justified line Word stretches or shrinks
+it with the line's other spaces; with `breakable: false` it does not.
 
 `//` starts a comment, which runs to the end of the line and reaches no
 output; `/* … */` comments out several lines.
