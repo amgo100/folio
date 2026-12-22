@@ -574,6 +574,99 @@ fn a_formula_beside_a_marker_in_its_line_stays_centred() {
     );
 }
 
+/// The rows of the items that are formulas, `<w:tbl>` to `</w:tbl>`.
+fn rows(document: &str) -> Vec<&str> {
+    (document.split("<w:tbl>").skip(1))
+        .map(|t| t.split("</w:tbl>").next().unwrap())
+        .collect()
+}
+
+/// In a frame Word draws around paragraphs, which a table would break in
+/// two, the formula stays a paragraph in it, its number reported.
+#[test]
+fn a_formula_item_in_a_frame_stays_in_it() {
+    let styles = format!("{HUNG}.box {{ border: 1pt solid #112233; padding: 6pt; }}\n");
+    let text = "#section(class: \"box\")[\nAbove.\n\n+ $ s = u t $\n+ Below.\n]\n";
+    let world = world(&styles, text);
+    let parts = compile(&world, "markscheme");
+    assert!(rows(&parts.document).is_empty(), "{}", parts.document);
+    assert!(reports_numbering(&world), "{}", parts.document);
+}
+
+/// A block's `width` holds for the row of an item in it, as for the
+/// paragraphs beside it.
+#[test]
+fn a_formula_item_takes_the_width_around_it() {
+    let styles = format!("{HUNG}.slim {{ width: 200pt; padding-start: 10pt; }}\n");
+    let text = "#section(class: \"slim\")[\n+ One.\n+ $ s = u t $\n]\n";
+    let parts = compile(&world(&styles, text), "markscheme");
+    let rows = rows(&parts.document);
+    assert_eq!(rows.len(), 1, "{}", parts.document);
+    assert!(rows[0].contains(r#"<w:tblInd w:w="200""#), "{}", rows[0]);
+    let widths: i32 = (rows[0].split("<w:gridCol ").skip(1))
+        .map(|c| value(c, "w:w"))
+        .sum();
+    assert_eq!(widths, 3800, "{}", rows[0]);
+    let one = paragraph(&parts.document, ">One.<");
+    assert!(one.contains(r#"w:left="560""#), "{one}");
+}
+
+/// On a baseline grid the row is whole grid lines tall, and it is kept with
+/// what follows where its list is.
+#[test]
+fn a_formula_item_keeps_the_grid_and_its_keeps() {
+    let styles =
+        format!("page {{ baseline-grid: 14pt; }}\n{HUNG}enum {{ keep-with-next: true; }}\n");
+    let text = "+ One.\n+ $ s = u / t $\n\nAfter.\n";
+    let parts = compile(&world(&styles, text), "markscheme");
+    let rows = rows(&parts.document);
+    let height = value(rows[0], "<w:trHeight w:val");
+    assert!(height > 0 && height % 280 == 0, "{}", rows[0]);
+    assert_eq!(rows[0].matches("<w:keepNext/>").count(), 2, "{}", rows[0]);
+
+    let text = "+ $ s = u / t $\n+ Last.\n\nAfter.\n";
+    let parts = compile(&world(&styles, text), "markscheme");
+    assert!(
+        !parts
+            .document
+            .split("</w:tbl>")
+            .next()
+            .unwrap()
+            .contains("<w:keepNext/>")
+    );
+}
+
+/// An exam's part that starts with a formula has its marks first in Word,
+/// and keeps its number beside the formula.
+#[test]
+fn a_part_that_starts_with_a_formula_keeps_its_number() {
+    let text =
+        "#question(marks: 4)[Find it. #part(marks: 2)[Say.] #part(marks: 2)[\n$ s = u t $\n]]\n";
+    let parts = compile(&world("", text), "exam");
+    let rows = rows(&parts.document);
+    let row = rows.iter().find(|r| r.contains("<m:oMathPara ")).unwrap();
+    let cells: Vec<&str> = row.split("<w:tc>").skip(1).collect();
+    assert!(cells[0].contains("<w:numPr>"), "{row}");
+    assert!(cells[1].contains("<m:oMathPara "), "{row}");
+}
+
+/// Whether the mark scheme's export report says an item's number is left out.
+fn reports_numbering(world: &World) -> bool {
+    let key = folio::BuildKey {
+        variant: Some(Name::new("markscheme").unwrap()),
+        target: Target::Docx,
+        version: None,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    reports[0].items.iter().any(|item| {
+        matches!(
+            &item.item,
+            folio_ooxml::report::ReportItem::Unsupported { property, element, .. }
+                if property == "numbering" && element == "enum-item"
+        )
+    })
+}
+
 /// The number of a formula item where it can be no row, over the ruled
 /// lines of an answer space, is in the export report.
 #[test]
@@ -581,21 +674,8 @@ fn a_formula_item_over_ruled_lines_reports_its_number() {
     let styles = format!("{HUNG}answer {{ display: overlay; min-height: 80pt; rule-lines: 4; }}\n");
     let text = "#question(marks: 2)[Find it. #part(marks: 2)[Now. #answer[\n+ $ s = u t $\n]]]\n";
     let world = world(&styles, text);
-    let key = folio::BuildKey {
-        variant: Some(Name::new("markscheme").unwrap()),
-        target: Target::Docx,
-        version: None,
-    };
-    let reports = folio::export_report(&world, [key]).unwrap();
-    let omitted = reports[0].items.iter().any(|item| {
-        matches!(
-            &item.item,
-            folio_ooxml::report::ReportItem::Unsupported { property, element, .. }
-                if property == "numbering" && element == "enum-item"
-        )
-    });
     let parts = compile(&world, "markscheme");
-    assert!(omitted, "{}", parts.document);
+    assert!(reports_numbering(&world), "{}", parts.document);
 }
 
 /// The tab after a number wider than its gutter stops where the number and

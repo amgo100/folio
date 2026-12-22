@@ -500,6 +500,9 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="3"/>
               </w:numPr>
+              <w:tabs>
+                <w:tab w:pos="207" w:val="left"/>
+              </w:tabs>
             </w:pPr>
           </w:p>
         </w:tc>

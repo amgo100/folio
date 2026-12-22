@@ -174,7 +174,7 @@ impl<'a> Cx<'a> {
         }
         super::numbering::enter(self, block);
         let start = self.drafts.len();
-        let tables = self.tables.count();
+        let tables = (self.tables.count(), self.tables.item_count());
         // A block with rounded corners, which Word's frames cannot draw
         // ([`super::rounded`]): drawn behind its text as a backdrop is.
         // A dynamic element's shapes draw its own.
@@ -214,10 +214,12 @@ impl<'a> Cx<'a> {
         }
         // A block written as a table, which Word sets as wide as its
         // column, keeps its width there: its cells' paragraphs are not the
-        // block's to indent.
+        // block's to indent. The row of an item that is a formula takes it.
         // One that opens a column set keeps its columns' width: they are a
         // section's.
-        if self.fits(block) && self.tables.count() == tables && !entered.opened() {
+        let written = self.tables.count() - tables.0;
+        let items = self.tables.item_count() - tables.1;
+        if self.fits(block) && written == items && !entered.opened() {
             let id = self.id(block.span, block.location);
             // In a table cell, Word's indents are from the cell's content
             // box: layout's box of the cell around the block, less its
@@ -369,6 +371,36 @@ impl<'a> Cx<'a> {
             matches!(outer.style.value(self.props, keep), Some(Value::Bool(true)))
                 && at.is_some_and(|at| outer.children[at + 1..].iter().any(writes))
         })
+    }
+
+    /// Whether the block written now is kept with what follows it: it, or a
+    /// block it ends, is (`keep-with-next`), up to the cell it is in.
+    pub(super) fn kept_with_next(&self) -> bool {
+        let keep = self.props.builtin("keep-with-next");
+        let mut inner: Option<&TextBlock> = None;
+        for block in self.enclosing[self.cell.0.min(self.enclosing.len())..]
+            .iter()
+            .rev()
+        {
+            if let Some(inner) = inner
+                && !matches!(block.children.last(), Some(TextFlow::Block(b))
+                    if b.location == inner.location && b.part == inner.part)
+            {
+                return false;
+            }
+            if matches!(block.style.value(self.props, keep), Some(Value::Bool(true))) {
+                return true;
+            }
+            inner = Some(block);
+        }
+        false
+    }
+
+    /// Whether Word draws a frame or a fill around the text of `style`
+    /// written now.
+    pub(super) fn framed_text(&mut self, style: &ComputedStyle) -> bool {
+        let (noted, _) = self.style_for(style, false);
+        matches!(framed(noted.as_ref()), (true, _) | (_, true))
     }
 
     /// Whether layout clears a block below a `wrap` float that meets it,
@@ -1294,6 +1326,16 @@ impl<'a> Cx<'a> {
         self.note_paragraph(noted, mask)
     }
 
+    /// The style of a paragraph that shows the whole box of the block
+    /// written now, whose own padding is in the picture.
+    pub(super) fn box_style(&mut self, style: &ComputedStyle) -> String {
+        let place = self.place;
+        self.place = place.around();
+        let style = self.paragraph_style(style);
+        self.place = place;
+        style
+    }
+
     /// The same for a paragraph with lines of text, such as those of a
     /// component's output.
     pub(super) fn text_style(&mut self, style: &ComputedStyle) -> String {
@@ -1501,7 +1543,7 @@ impl<'a> Cx<'a> {
     fn dynamic(&mut self, block: &'a TextBlock) {
         let (props, collected) = (self.props, self.collected);
         let dynamic = Dynamic::of(props, collected, block, &HashSet::new(), self);
-        let style = self.paragraph_style(&block.style);
+        let style = self.box_style(&block.style);
         self.drafts.push(Draft {
             style,
             format: ParagraphFormat::default(),
@@ -4356,6 +4398,12 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             let Some(draft) = drafts.get_mut(index) else {
                 continue;
             };
+            if let Some((table, row)) = super::tables::item_row(cx, draft) {
+                let indent = start + (row.indent - outer.0).max(0);
+                let right = end + (row.right - outer.1).max(0);
+                super::tables::fit_item(cx, table, indent, right);
+                continue;
+            }
             // A list or padding inside the box indents its paragraphs from
             // the box's sides.
             let moved = start + (base[index].0 - outer.0).max(0);

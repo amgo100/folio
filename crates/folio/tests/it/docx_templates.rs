@@ -904,3 +904,30 @@ fn a_header_is_kept_with_its_body() {
     assert!(head.contains("<w:cantSplit/>"), "{head}");
     assert!(!body.contains("<w:keepNext/>"), "{body}");
 }
+
+/// A picture of an element shows its padding, so its paragraph takes only
+/// that of the blocks around it (D-1752-1).
+#[test]
+fn a_picture_is_not_moved_in_by_its_own_padding() {
+    let sides = |styles: &str| {
+        let styles =
+            format!("render note {{ body: slot() shape(rect((0, 0), (1, 1))); }}\n{styles}");
+        let text = "#element note() { kind: block }\n#element outer() { kind: block }\n\n\
+                    Before.\n\n#outer[#note[Drawn.]]\n\nAfter.\n";
+        let (document, sheet, _) = compile(&world(&styles, text));
+        let drawn = top_level(&document)[1];
+        assert!(drawn.contains("<w:drawing>"), "{drawn}");
+        assert!(!drawn.contains("<w:ind "), "{drawn}");
+        let id = drawn.split_once("<w:pStyle w:val=\"");
+        let id = id.map_or("Normal", |(_, id)| id.split('"').next().unwrap());
+        let style = sheet.split_once(&format!("w:styleId=\"{id}\"")).unwrap().1;
+        let style = style.split("</w:style>").next().unwrap();
+        let left = style.split_once("w:left=\"");
+        left.map_or(0, |(_, l)| l.split('"').next().unwrap().parse().unwrap())
+    };
+    assert_eq!(sides("note { padding: 12pt; }\n"), 0);
+    assert_eq!(
+        sides("note { padding: 12pt; }\nouter { padding-start: 20pt; }\n"),
+        400
+    );
+}

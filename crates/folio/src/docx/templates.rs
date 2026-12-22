@@ -811,7 +811,7 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
 pub(super) fn picture<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let provenance = cx.id(block.span, block.location);
     let alt = alt(cx, block);
-    let style = paragraph_style(cx, block);
+    let style = cx.box_style(&block.style);
     cx.drafts.push(Draft {
         style,
         format: ParagraphFormat::default(),

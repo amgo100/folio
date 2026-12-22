@@ -1,2 +1,2 @@
-58d73714fc1a5dcb11cf1434442ed9110e4b82ad15cfb11b5d2c4b7c0aaceb16  insets-notes.docx
+c8d1c6e65d87369c36d9fbc92200676a3f1adf68dd5bb294201bad98509dfc8e  insets-notes.docx
 c533d273cec1f7b12ee653aac70b776533191da38c123a52020a9b4d332d3c1a  insets-notes.pdf

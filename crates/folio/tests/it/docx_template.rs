@@ -410,3 +410,19 @@ fn padding_counts_from_the_templates_indent() {
     );
     assert_eq!(left(inner), left(own) + 600, "{own}\n{inner}");
 }
+
+/// A style less far in than its base stays at the template's edge, not in
+/// the margin before it (D-1752-1).
+#[test]
+fn less_padding_than_the_base_does_not_pass_the_templates_edge() {
+    let text = "#element note() { kind: block }\n\n#note[One.]\n\n#note[Two.]\n\n\
+                #note(class: \"out\")[Three.]\n";
+    let styles = "note { export-name: \"question\"; padding-start: 30pt; }\n\
+                  .out { padding-start: 5pt; }\n";
+    let mut world = world(&format!("{STYLES}{styles}"), Some(school()));
+    world.set_source("main.fol", text).unwrap();
+    let (parts, _) = compile(&world, "sheet", Target::Docx);
+    for name in ["word/styles.xml", "word/document.xml"] {
+        assert!(!part(&parts, name).contains("w:left=\"-"), "{name}");
+    }
+}

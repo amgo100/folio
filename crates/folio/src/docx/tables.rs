@@ -46,6 +46,8 @@ use super::styles::{CellEdges, twips};
 pub(super) struct Tables {
     /// The space above each table right below another, by its mark's draft.
     pub(super) gaps: HashMap<usize, u32>,
+    /// The rows of items that are formulas ([`formula_item`]).
+    items: HashMap<usize, ItemRow>,
     /// The tables, in the order they start: a table's slot is taken when
     /// it starts and filled when its last cell is written.
     drafts: Vec<Option<TableDraft>>,
@@ -65,6 +67,48 @@ impl Tables {
     pub(super) fn count(&self) -> usize {
         self.drafts.len()
     }
+
+    /// How many of them are rows of items that are formulas, which take the
+    /// `width` of a block around them ([`fit_item`]).
+    pub(super) fn item_count(&self) -> usize {
+        self.items.len()
+    }
+}
+
+/// Where the row of an item that is a formula stands, in twentieths of a
+/// point: from the start of its column, before the column's end, and the
+/// column's width.
+#[derive(Debug, Copy, Clone)]
+pub(super) struct ItemRow {
+    pub(super) indent: i32,
+    pub(super) right: i32,
+    column: i32,
+}
+
+/// The row of an item that is a formula that `draft` marks, by its table.
+pub(super) fn item_row(cx: &Cx<'_>, draft: &Draft) -> Option<(usize, ItemRow)> {
+    match draft.items.as_slice() {
+        [Item::Table(table)] => Some((*table, *cx.tables.items.get(table)?)),
+        _ => None,
+    }
+}
+
+/// Sets such a row `indent` from the start of its column and `right`
+/// before its end, in a block with a `width`: the formula's cell takes the
+/// difference.
+pub(super) fn fit_item(cx: &mut Cx<'_>, table: usize, indent: i32, right: i32) {
+    let (Some(row), Some(Some(draft))) = (
+        cx.tables.items.get_mut(&table),
+        cx.tables.drafts.get_mut(table),
+    ) else {
+        return;
+    };
+    (row.indent, row.right) = (indent, right);
+    draft.indent = indent.max(0) as u32;
+    let first = draft.columns[0] as i32;
+    let rest = (row.column - indent - right - first).max(20) as u32;
+    draft.columns[1] = rest;
+    draft.rows[0].cells[1].width = rest;
 }
 
 /// A table before its cells' blocks are made: each cell names the drafts
@@ -631,7 +675,6 @@ fn snapped_rows(
         return heights;
     };
     let boxes = super::drawing::boxes(pages, &wanted);
-    let step = step.max(20);
     for (child, place, _) in cells {
         let Some(laid) = boxes
             .get(&location_of(cx, child))
@@ -639,15 +682,30 @@ fn snapped_rows(
         else {
             continue;
         };
-        let lines = twips(laid.size.height)
-            // Whole lines may round up past as many rounded ones.
-            .saturating_sub(step / 50)
-            .div_ceil(step)
-            .max(1);
         let height = &mut heights[place.row];
-        *height = Some(height.unwrap_or(0).max(lines * step));
+        *height = Some(height.unwrap_or(0).max(whole_rows(laid.size.height, step)));
     }
     heights
+}
+
+/// `height` in whole lines of a grid of `step`, in twentieths of a point.
+fn whole_rows(height: Abs, step: u32) -> u32 {
+    let step = step.max(20);
+    let lines = twips(height)
+        // Whole lines may round up past as many rounded ones.
+        .saturating_sub(step / 50)
+        .div_ceil(step)
+        .max(1);
+    lines * step
+}
+
+/// How tall the last layout pass sets what is at `location`.
+fn laid_height(cx: &Cx<'_>, location: Location) -> Option<Abs> {
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let pages = folio_core::layout::pages(cx.db, pass).as_ref()?;
+    let boxes = super::drawing::boxes(pages, &[location].into());
+    Some(boxes.get(&location)?.size.height)
 }
 
 /// The instance of a grid's child: a cell's block, or a paragraph.
@@ -890,7 +948,8 @@ fn style(id: &str, name: &str, default: bool, look: &Look) -> TableStyle {
 /// wide as its gutter, and the formula in the next, where Word keeps it a
 /// display. In the numbered paragraph itself, Word would set it inline.
 /// `false`, with nothing written, for any other display, and where a table
-/// cannot stand: over ruled lines and in notes, or right to left.
+/// cannot stand: over ruled lines, in notes and in the frame or fill Word
+/// draws around paragraphs, which a table would break, or right to left.
 pub(super) fn formula_item<'a>(
     cx: &mut Cx<'a>,
     math: &'a folio_core::text::TextMath,
@@ -902,6 +961,7 @@ pub(super) fn formula_item<'a>(
     if cx.note_style
         || !cx.over.is_empty()
         || cx.enclosing.iter().any(|b| super::notes::is_margin_note(b))
+        || cx.framed_text(&block.style)
     {
         return false;
     }
@@ -909,13 +969,11 @@ pub(super) fn formula_item<'a>(
     let Some(marker) = cx.marker_width(lead, paragraph.paragraph.text.len()) else {
         return false;
     };
-    // The gutter its marker hangs in, or, in the line, the marker's width.
-    let component =
-        super::numbering::waits(cx).is_some_and(|item| item.element.namespace.is_some());
+    // The gutter its marker hangs in, a level of Word's lists where that is
+    // the item's, or, in the line, the marker's width.
     let gutter = match paragraph.hang {
         Some(hang) => twips(hang.gutter) as i32,
-        None if component => super::numbering::LIST_INDENT,
-        None => 0,
+        None => cx.place.level(),
     };
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
@@ -923,6 +981,11 @@ pub(super) fn formula_item<'a>(
         let draft = cx.drafts.len();
         cx.render.floats.kept.insert(draft, block.location);
     }
+    let keep_next = cx.kept_with_next();
+    // Whole lines of the baseline grid, as the formula's block is padded to
+    // in Folio's layout.
+    let min_height = super::grid::row_step(cx)
+        .and_then(|step| Some(whole_rows(laid_height(cx, block.location)?, step)));
     let style = cx.table_mark();
     cx.drafts.push(Draft {
         style,
@@ -935,6 +998,14 @@ pub(super) fn formula_item<'a>(
     let width = (twips(outer) as i32 - indent - right).max(40);
     let first = gutter.max(marker).clamp(20, width - 20);
     let widths = [first as u32, (width - first) as u32];
+    let row = ItemRow {
+        indent,
+        right,
+        column: twips(outer) as i32,
+    };
+    cx.tables.items.insert(index, row);
+    // A `width` around it is the row's, not its cells' paragraphs'.
+    let cells_from = cx.drafts.len();
 
     let mut cells = Vec::with_capacity(2);
     let mut cell =
@@ -963,7 +1034,15 @@ pub(super) fn formula_item<'a>(
         };
     let number = place.number_cell();
     cell(cx, widths[0], Margins::default(), number, &|cx| {
-        cx.text(lead)
+        let from = cx.drafts.len();
+        cx.text(lead);
+        // The tab after a label that hangs in no gutter stops in the cell.
+        if gutter == 0
+            && let Some(draft) = cx.drafts.get_mut(from)
+            && draft.format.numbering.is_some()
+        {
+            draft.format.text_tab = Some(first);
+        }
     });
     // Layout centres it in the item, a marker in its line and all.
     let centred = Margins {
@@ -977,6 +1056,7 @@ pub(super) fn formula_item<'a>(
         cx.display_math(math, block);
     });
     (cx.width, cx.place) = (outer, place);
+    cx.unfitted.push(cells_from..cx.drafts.len());
     cx.tables.drafts[index] = Some(TableDraft {
         name: "Formula Item".into(),
         look: Look {
@@ -992,12 +1072,12 @@ pub(super) fn formula_item<'a>(
             header: false,
             cant_split: true,
             keep_next: false,
-            min_height: None,
+            min_height,
             cells,
             flowing: None,
         }],
         end: cx.drafts.len(),
-        keep_next: false,
+        keep_next,
     });
     true
 }

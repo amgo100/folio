@@ -1038,10 +1038,10 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             if style.paragraph.borders.is_none() {
                 let (as_written, there) = indents(&own, base, &reused, 0);
                 if let Some(start) = &mut style.paragraph.indent_start {
-                    *start += there.0 - as_written.0;
+                    *start = moved(*start, as_written.0, there.0);
                 }
                 if let Some(end) = &mut style.paragraph.indent_end {
-                    *end += there.1 - as_written.1;
+                    *end = moved(*end, as_written.1, there.1);
                 }
             }
         }
@@ -1291,6 +1291,13 @@ fn base_or_normal(style: &ParagraphStyle) -> Option<&str> {
 /// The indents from the start and the end of a style.
 type Indents = (i32, i32);
 
+/// An `indent` written for a base whose own is `written`, for one whose own
+/// is `there` instead: as much further in or out, but not past the edge the
+/// template sets, or the document would, where it stands less far in.
+fn moved(indent: i32, written: i32, there: i32) -> i32 {
+    (there + indent - written).max(there.min(indent))
+}
+
 /// The indents that the style `id` of the document's has as written, its
 /// frame's sides included, and those it has once those of its bases that
 /// `reused` finds in the template are the template's: a style that only
@@ -1311,7 +1318,7 @@ fn indents(
         _ => Default::default(),
     };
     let own_or = |indent: Option<i32>, written: i32, there: i32| match indent {
-        Some(indent) => (indent, there + indent - written),
+        Some(indent) => (indent, moved(indent, written, there)),
         None => (written, there),
     };
     let ((start, start_there), (end, end_there)) = match format.borders {
