@@ -1365,13 +1365,15 @@ fn repeated_symbols_and_tall_delimiters_keep_their_tokens() {
 fn an_overline_beside_a_fraction_keeps_its_token() {
     let pdf = built_as_ua_2(
         "#doc(title: [Lines])\n\n$:tex \\frac{a}{b} + \\overline{x} $\n\n\
-         $:tex \\boxed{q} + \\sqrt{y} + \\cancel{z} + \\underline{w} $\n",
+         $:tex \\boxed{q} + \\sqrt{y} + \\cancel{z} + \\underline{w} $\n\n\
+         $:tex \\sqrt{\\begin{matrix} x \\\\ y \\\\ z \\\\ u \\\\ v \\\\ w \\end{matrix}} + √ $\n",
     );
-    assert_eq!(formulas_in_mathml(&pdf), 2);
+    assert_eq!(formulas_in_mathml(&pdf), 3);
     let text = String::from_utf8_lossy(&pdf);
     // Everything here is drawn in reading order, so the content of the
-    // tokens is numbered in it; a bar or a rule taken for the overline
-    // would be numbered before the letter.
+    // tokens is numbered in it; a bar or a rule taken for the overline,
+    // or a root's sign for the `√` written after it, would be numbered
+    // before the letter.
     let contents: Vec<u32> = text
         .split("endobj")
         .filter(|o| ["/S/mi/", "/S/mo/"].iter().any(|role| o.contains(role)))
@@ -1382,7 +1384,7 @@ fn an_overline_beside_a_fraction_keeps_its_token() {
                 .expect("one content")
         })
         .collect();
-    assert_eq!(contents, Vec::from_iter(1..=13));
+    assert_eq!(contents, Vec::from_iter(1..=21));
 }
 
 /// A formula that shows only a line or a sign of its structure, such as a

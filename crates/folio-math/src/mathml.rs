@@ -52,9 +52,9 @@ pub struct Element {
     /// For an `mtable`, whether math layout draws it column by column, as
     /// it does a matrix, not row by row.
     by_column: bool,
-    /// The lines math layout draws of the element itself, which no token
-    /// says: the bar of a fraction, the rule of a root, the edges of a box
-    /// and the strokes of a cancel.
+    /// What math layout draws of the element itself, which no token says:
+    /// the bar of a fraction, the sign and the rule of a root, the edges of
+    /// a box and the strokes of a cancel.
     lines: Vec<Drawn>,
 }
 
@@ -95,7 +95,7 @@ pub struct Drawn {
 #[derive(Debug, Copy, Clone)]
 pub struct Piece<'a> {
     /// The token it is of, with its number in document order, or `None` for
-    /// a line that shows the structure, such as a fraction's bar.
+    /// what shows the structure, such as a fraction's bar.
     pub token: Option<(usize, &'a Token)>,
     /// What is drawn.
     pub drawn: &'a Drawn,
@@ -139,6 +139,12 @@ impl Element {
     /// `span`.
     fn lined(mut self, span: Span, count: usize) -> Self {
         self.lines = vec![Drawn { span, text: None }; count];
+        self
+    }
+
+    /// The sign and the rule of a root, drawn by the node at `span`.
+    fn rooted(mut self, span: Span) -> Self {
+        self.lines = vec![glyphs("√", span), Drawn { span, text: None }];
         self
     }
 
@@ -193,7 +199,7 @@ impl Element {
         let lines = lines.collect();
         match self.name {
             "msubsup" | "munderover" => parts.swap(1, 2),
-            // The rule of a root is drawn before what is under it, and the
+            // The sign and the rule of a root are drawn before what is under it, and the
             // lines of a fraction, a box or a cancel after what they hold.
             "mroot" => {
                 parts.swap(0, 1);
@@ -444,11 +450,11 @@ impl Writer<'_> {
             }
             Node::Root(root) => match &root.index {
                 None => Element::new("msqrt", vec![self.row(&root.radicand, alphabet)])
-                    .lined(root.span, 1),
+                    .rooted(root.span),
                 Some(index) => {
                     let radicand = self.row(&root.radicand, alphabet);
                     Element::new("mroot", vec![radicand, self.row(index, alphabet)])
-                        .lined(root.span, 1)
+                        .rooted(root.span)
                 }
             },
             Node::Delimited(delimited) => {

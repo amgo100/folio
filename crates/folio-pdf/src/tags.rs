@@ -133,15 +133,14 @@ struct Named<'a> {
 #[derive(Default)]
 struct Tokens {
     /// The pieces of each source not drawn yet, in the order math layout
-    /// draws them: the token, or `None` for a line that shows the
-    /// structure, and the text its glyph run shows, or `None` for a line.
+    /// draws them: the token, or `None` for what shows the structure, and the text its glyph run shows, or `None` for a line.
     waiting: HashMap<SourceRef, Vec<Waiting>>,
     /// The content of each token.
     content: Vec<Vec<Identifier>>,
     /// Whether each is an accent, or what else grows only across.
     marks: Vec<bool>,
-    /// The glyph run drawn last, and its token.
-    last: Option<(MathRun, usize)>,
+    /// The glyph run drawn last, and its token, if it is of one.
+    last: Option<(MathRun, Option<usize>)>,
 }
 
 /// A piece of a formula not drawn yet: its token and its text.
@@ -463,7 +462,7 @@ impl<'a> Tagger<'a> {
         let part_of = |upward: bool| match (&tokens.last, &run) {
             (Some((last, token)), Some(run))
                 if run.stacks_on(last)
-                    && !tokens.marks[*token]
+                    && token.is_none_or(|token| !tokens.marks[token])
                     && (!upward || run.at.y < last.at.y) =>
             {
                 Some(*token)
@@ -476,16 +475,16 @@ impl<'a> Tagger<'a> {
             let at = waiting.iter().position(|(_, t)| *t == text)?;
             Some(waiting.remove(at).0)
         };
-        let token = match part {
-            Some(token) => Some(token),
-            None => next().unwrap_or_else(|| part_of(false)),
-        };
+        let token = part
+            .or_else(next)
+            .or_else(|| part_of(false))
+            .unwrap_or(None);
+        tokens.last = run.map(|run| (run, token));
         let Some(token) = token else {
             // A formula may show nothing else: a root over a blank.
             self.note_heading(node);
             return InMath::Structure;
         };
-        tokens.last = run.map(|run| (run, token));
         InMath::Token(token)
     }
 

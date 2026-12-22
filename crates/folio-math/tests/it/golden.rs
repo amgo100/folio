@@ -137,12 +137,12 @@ const ORDERED: &[&str] = &[
     r"\left| \begin{matrix} 1 \\ 2 \\ 3 \\ 4 \\ 5 \\ 6 \end{matrix} \right| + \lim'_{u \to v}",
     r"\frac{\overline{a}}{b} + \overline{x} + \sqrt{\underline{c}} + \sqrt[\overline{n}]{\overline{d}}",
     r"\boxed{\overline{q}} + \underline{w} + \cancel{x} + \xcancel{y} + \cancel{} + \binom{n}{k} + \overline{z}",
+    r"\sqrt{x} + √ + \sqrt{\frac{\frac{a}{b}}{\frac{c}{d}}} + √",
 ];
 
 /// `Element::drawing_order` lists the tokens of a formula's MathML as math
 /// layout draws them, so the PDF writer puts the glyphs of each in it: the
-/// text of each glyph run or a line, but for a radical sign and the later parts of a
-/// tall delimiter, is that of the next piece.
+/// text of each glyph run or a line, but for the later parts of a tall delimiter, is that of the next piece.
 #[test]
 fn mathml_tokens_are_in_drawing_order() {
     for &(file, name) in FONTS {
@@ -176,7 +176,7 @@ fn mathml_tokens_are_in_drawing_order() {
                     && !accent(text)
                     && last.as_ref().is_some_and(|(t, at)| t == text && at == x);
                 last = part.then(|| (text.clone(), *x));
-                !same && text != "√"
+                !same
             });
             let drawn: Vec<String> = drawn.into_iter().map(|(text, ..)| text).collect();
             let math = formula
