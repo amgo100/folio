@@ -114,7 +114,7 @@ fn a_heading_keeps_its_paragraph_with_a_style_separator() {
         all[0].2.contains(r#"<w:pStyle w:val="Heading1"/>"#),
         "{document}"
     );
-    assert!(!all[1].2.contains("Heading1"), "{document}");
+    assert!(!all[1].2.contains("w:pStyle"), "{document}");
 }
 
 #[test]
@@ -452,4 +452,118 @@ fn margin_notes_of_a_line_of_several_stay_apart() {
         .collect();
     assert_eq!(offsets.len(), 2, "{document}");
     assert_ne!(offsets[0], offsets[1], "{document}");
+}
+
+/// The XML of the style `id`.
+fn style<'a>(styles: &'a str, id: &str) -> &'a str {
+    let at = styles.find(&format!("w:styleId=\"{id}\""));
+    let at = at.unwrap_or_else(|| panic!("no style {id}: {styles}"));
+    styles[at..].split("</w:style>").next().unwrap()
+}
+
+/// The first run of a paragraph.
+fn first_run(paragraph: &str) -> &str {
+    let (_, run) = paragraph.split_once("<w:r>").unwrap();
+    run.split("</w:r>").next().unwrap()
+}
+
+/// D-1738-1.
+#[test]
+fn its_separator_is_in_a_style_that_follows_its_own() {
+    let sheet = format!(
+        "{RUN_IN}heading {{ run-in-separator: \". \"; color: #a4562a; font-weight: 700; }}\n\
+         heading + paragraph {{ font-size: 8pt; }}"
+    );
+    let (document, styles, messages) =
+        parts(&world(&sheet, "= Inertia\n\nA body.\n\nMore.\n\nLast.\n"));
+    assert!(messages.is_empty(), "{messages:?}");
+    let all = paragraphs(&document);
+    // Only its size is said directly: the style of the text it starts has
+    // another, and the heading's says none.
+    assert_eq!(
+        first_run(all[1].2),
+        "<w:rPr><w:rStyle w:val=\"Heading1Separator\"/></w:rPr><w:t xml:space=\"preserve\">. </w:t>"
+            .replace(
+                "</w:rPr>",
+                "<w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/></w:rPr>"
+            ),
+    );
+    // Not in the linked style itself, whose text Word lists in a contents.
+    assert!(!document.contains("Heading1Char"), "{document}");
+    assert_eq!(
+        style(&styles, "Heading1Separator"),
+        r#"w:styleId="Heading1Separator"><w:name w:val="Heading 1 Separator"/><w:basedOn w:val="Heading1Char"/><w:qFormat/>"#
+    );
+    let heading = style(&styles, "Heading1");
+    assert!(
+        heading.contains(r#"<w:link w:val="Heading1Char"/>"#),
+        "{heading}"
+    );
+    let linked = style(&styles, "Heading1Char");
+    assert!(
+        linked.contains(
+            r#"<w:name w:val="Heading 1 Char"/><w:basedOn w:val="DefaultParagraphFont"/><w:link w:val="Heading1"/>"#
+        ),
+        "{linked}"
+    );
+    // It says of text what the heading's style says.
+    let run = |style: &str| style.split_once("<w:rPr>").unwrap().1.to_owned();
+    assert_eq!(run(linked), run(heading));
+    // No other style is linked.
+    assert_eq!(styles.matches("<w:link ").count(), 2, "{styles}");
+}
+
+#[test]
+fn a_variants_linked_style_is_based_on_its_main_styles() {
+    let sheet = "heading { display: run-in; } heading.late { color: #a4562a; }";
+    let text =
+        "= One\n\nText.\n\n= Two\n\nText.\n\n#heading(level: 1, class: \"late\")[Three]\n\nText.\n";
+    let (document, styles, messages) = parts(&world(sheet, text));
+    assert!(messages.is_empty(), "{messages:?}");
+    let all = paragraphs(&document);
+    assert!(
+        first_run(all[1].2).contains(r#"<w:rStyle w:val="Heading1Separator"/>"#),
+        "{document}"
+    );
+    assert!(
+        first_run(all[5].2).starts_with(r#"<w:rPr><w:rStyle w:val="Heading12Separator"/></w:rPr>"#),
+        "{document}"
+    );
+    let variant = style(&styles, "Heading12Char");
+    assert!(
+        variant.contains(
+            r#"<w:name w:val="Heading 1 2 Char"/><w:basedOn w:val="Heading1Char"/><w:link w:val="Heading12"/>"#
+        ),
+        "{variant}"
+    );
+}
+
+#[test]
+fn each_separator_of_several_is_in_its_own_elements_style() {
+    let sheet = "heading, idea { display: run-in; run-in-separator: \". \"; } \
+                 heading { font-style: italic; } idea { font-weight: 700; export-name: \"Idea\"; }";
+    let (document, styles, _) = parts(&world(sheet, "= Head\n\n#idea[Idea]\n\nText.\n"));
+    let all = paragraphs(&document);
+    assert!(
+        first_run(all[1].2).contains(r#"<w:rStyle w:val="Heading1Separator"/>"#),
+        "{document}"
+    );
+    assert!(
+        first_run(all[3].2).starts_with(r#"<w:rPr><w:rStyle w:val="IdeaSeparator"/></w:rPr>"#),
+        "{document}"
+    );
+    assert!(
+        style(&styles, "IdeaChar").contains(r#"<w:link w:val="Idea"/>"#),
+        "{styles}"
+    );
+}
+
+/// `Normal` has no linked style: an element that looks as the text around
+/// it takes none.
+#[test]
+fn an_element_in_normal_takes_no_linked_style() {
+    let sheet = "idea { display: run-in; }";
+    let (document, styles, _) = parts(&world(sheet, "#idea[Title]\n\nThe text.\n"));
+    assert!(!document.contains("<w:rStyle"), "{document}");
+    assert!(!styles.contains("<w:link "), "{styles}");
 }
