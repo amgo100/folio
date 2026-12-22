@@ -1,4 +1,4 @@
-//! A package's page-frame functions (SPEC §3.4, §7.1, D-1637-3): each a
+//! A package's page-backdrop functions (SPEC §3.4, §7.1, D-1637-3): each a
 //! function of the package's entry file that gives the graphic primitives
 //! a page master draws on its pages.
 
@@ -10,19 +10,19 @@ use super::{packages, prefixed};
 use crate::db::{Db, Project};
 use crate::diag::Diagnostic;
 use crate::eval::{Dict, Value};
-use crate::style::{FramePage, unknown_function};
+use crate::style::{BackdropPage, unknown_function};
 
-/// What the frame function `name` of the package with namespace
+/// What the backdrop function `name` of the package with namespace
 /// `namespace` gives for a page: the function it names, of the package's
 /// entry file, is called with the page's measures as a dictionary. An error
 /// for a call that names none, at `span`, and for a function that cannot be
 /// evaluated, in the package.
-pub(crate) fn frame(
+pub(crate) fn backdrop(
     db: &dyn Db,
     project: Project,
     namespace: &str,
     name: &str,
-    page: FramePage,
+    page: BackdropPage,
     span: Span,
 ) -> Result<Value, Diagnostic> {
     let packages = packages(db, project);
@@ -32,10 +32,10 @@ pub(crate) fn frame(
     else {
         return Err(unknown_function(namespace, name, &[], None, span));
     };
-    let frames = &package.manifest.frames;
+    let backdrops = &package.manifest.backdrops;
     let package_name = &package.manifest.name.v;
-    let Some(decl) = frames.iter().find(|f| f.name.v.as_str() == name) else {
-        let declared: Vec<&str> = frames.iter().map(|f| f.name.v.as_str()).collect();
+    let Some(decl) = backdrops.iter().find(|f| f.name.v.as_str() == name) else {
+        let declared: Vec<&str> = backdrops.iter().map(|f| f.name.v.as_str()).collect();
         let component = eco_format!("{package_name}");
         return Err(unknown_function(
             namespace,
@@ -53,7 +53,7 @@ pub(crate) fn frame(
         page_value(page),
     )
     .map_err(|mut error| {
-        error.message = eco_format!("page frame `{namespace}.{name}`: {}", error.message);
+        error.message = eco_format!("page backdrop `{namespace}.{name}`: {}", error.message);
         if error.span.is_detached() {
             error.span = decl.function.span;
         }
@@ -61,17 +61,17 @@ pub(crate) fn frame(
     })
 }
 
-/// A page as a frame function receives it, its lengths numbers of
+/// A page as a backdrop function receives it, its lengths numbers of
 /// millimetres: `width` and `height`, `body`, a dictionary of the body's
 /// left edge `x`, its foot `y` from the foot of the page, its `width` and
 /// its `height`, `first` (whether it is the document's first page) and
 /// `left` (whether it is a left-hand page). It is not told which page it
-/// is, so that a master's frame is the same on each of its pages
+/// is, so that a master's backdrop is the same on each of its pages
 /// (D-1637-3); on a slide's pages it is told the slide's deck section,
 /// `section`, a number from 1 or `none`, and the titles of the deck's
 /// outermost sections, `sections`, so that it can draw a deck's progress
 /// (D-1638-2).
-fn page_value(page: FramePage) -> Value {
+fn page_value(page: BackdropPage) -> Value {
     let mm = |length: Abs| Value::Float(Scalar::new(length.to_pt() / Abs::mm(1.0).to_pt()));
     let master = &page.master;
     let rect = master.body;

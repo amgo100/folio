@@ -319,24 +319,24 @@ fn quantities_on_a_template_keep_to_spaces_every_font_has() {
     assert!(notes.contains("Quote 2\u{a0}m."), "{notes}");
 }
 
-/// A slide master's frame (SPEC §7.1) is left out of a deck on a template,
+/// A slide master's backdrop (SPEC §7.1) is left out of a deck on a template,
 /// whose master is written as it is, and is in the export report.
 #[test]
-fn a_frame_is_left_out_on_a_template() {
+fn a_backdrop_is_left_out_on_a_template() {
     let mut world = world(Some(template()));
     world
         .set_source(
             "styles/main.fsty",
             &STYLES.replace(
                 "  pptx-template:",
-                "  frame: shape(rect((0%, 0%), (100%, 5mm)));\n  pptx-template:",
+                "  backdrop: shape(rect((0%, 0%), (100%, 5mm)));\n  pptx-template:",
             ),
         )
         .unwrap();
     let (parts, diagnostics) = compile(&world);
-    let warned = |d: &&(Severity, String, Option<String>)| d.1.contains("frame");
+    let warned = |d: &&(Severity, String, Option<String>)| d.1.contains("backdrop");
     assert_eq!(diagnostics.iter().find(warned), None);
-    assert!(!parts.iter().any(|(_, xml)| xml.contains("Folio: frame")));
+    assert!(!parts.iter().any(|(_, xml)| xml.contains("Folio: backdrop")));
     let key = folio::BuildKey {
         variant: Name::new("slides"),
         version: None,
@@ -346,6 +346,6 @@ fn a_frame_is_left_out_on_a_template() {
     assert!(report.items.iter().any(|item| matches!(
         &item.item,
         folio::ReportItem::Unsupported { property, element, .. }
-            if property == "frame" && element == "slide-master"
+            if property == "backdrop" && element == "slide-master"
     )));
 }

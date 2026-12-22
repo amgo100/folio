@@ -1,4 +1,4 @@
-//! Page frames in Office files (SPEC §7.1, §11.2, §11.3, D-1637-4): in
+//! Page backdrops in Office files (SPEC §7.1, §11.2, §11.3, D-1637-4): in
 //! Word as shapes anchored in the section's headers, in PowerPoint as
 //! shapes on the slide master, or on its layouts where they differ.
 
@@ -48,16 +48,16 @@ fn part<'a>(parts: &'a Parts, name: &str) -> &'a str {
     &found.unwrap_or_else(|| panic!("no part {name}")).1
 }
 
-/// The parts whose names start with `prefix` that draw a frame.
-fn framed(parts: &Parts, prefix: &str) -> Vec<String> {
+/// The parts whose names start with `prefix` that draw a backdrop.
+fn backed(parts: &Parts, prefix: &str) -> Vec<String> {
     parts
         .iter()
-        .filter(|(name, xml)| name.starts_with(prefix) && xml.contains("name=\"Folio: frame"))
+        .filter(|(name, xml)| name.starts_with(prefix) && xml.contains("name=\"Folio: backdrop"))
         .map(|(name, _)| name[prefix.len()..].to_owned())
         .collect()
 }
 
-/// The elements whose frame the export report says is left out.
+/// The elements whose backdrop the export report says is left out.
 fn omitted(world: &World, target: Target) -> Vec<String> {
     let key = BuildKey {
         variant: Name::new("a"),
@@ -70,28 +70,28 @@ fn omitted(world: &World, target: Target) -> Vec<String> {
         .filter_map(|item| match &item.item {
             ReportItem::Unsupported {
                 property, element, ..
-            } if property == "frame" => Some(element.clone()),
+            } if property == "backdrop" => Some(element.clone()),
             _ => None,
         })
         .collect()
 }
 
-/// In Word a frame is shapes in the header, behind the text and placed
+/// In Word a backdrop is shapes in the header, behind the text and placed
 /// from the page's corner; a turned label is a text box whose text turns.
 #[test]
-fn word_draws_a_frame_from_the_header() {
+fn word_draws_a_backdrop_from_the_header() {
     let world = world(
         "docx",
         "Text",
-        "page { frame: shape(rect((10mm, 10mm), (110mm, 60mm)), class: \"plate\") \
+        "page { backdrop: shape(rect((10mm, 10mm), (110mm, 60mm)), class: \"plate\") \
          label((10mm, 150mm), \"Keep out\", rotate: 90deg) \
          label((190mm, 150mm), \"Keep out\", rotate: 270deg) \
          label((100mm, 290mm), \"Upside down\", rotate: 180deg); }\n\
-         page frame shape { fill: #b4632d; stroke: none; }\n\
-         page frame label { background: #ffffff; font-size: 8pt; }",
+         page backdrop shape { fill: #b4632d; stroke: none; }\n\
+         page backdrop label { background: #ffffff; font-size: 8pt; }",
     );
     let parts = parts(&world, Target::Docx);
-    assert_eq!(framed(&parts, "word/"), ["header1.xml"]);
+    assert_eq!(backed(&parts, "word/"), ["header1.xml"]);
     let header = part(&parts, "word/header1.xml");
     // The plate: 10mm from the left, 300 - 60mm down, 100 by 50mm.
     let plate = header.split("<wp:anchor ").nth(1).unwrap();
@@ -100,7 +100,7 @@ fn word_draws_a_frame_from_the_header() {
         "<wp:positionH relativeFrom=\"page\"><wp:posOffset>360000<",
         "<wp:positionV relativeFrom=\"page\"><wp:posOffset>8640000<",
         "<wp:extent cx=\"3600000\" cy=\"1800000\"/>",
-        "name=\"Folio: frame shape.plate\"",
+        "name=\"Folio: backdrop shape.plate\"",
     ] {
         assert!(plate.contains(at), "no {at} in {plate}");
     }
@@ -119,14 +119,14 @@ fn word_draws_a_frame_from_the_header() {
 }
 
 /// The first page and left-hand pages have headers of their own where
-/// their frame is another, or another master's place.
+/// their backdrop is another, or another master's place.
 #[test]
-fn word_has_a_header_for_each_frame_of_a_section() {
+fn word_has_a_header_for_each_backdrop_of_a_section() {
     let first = world(
         "docx",
         "Text",
-        "page { frame: shape(rect((10mm, 10mm), (20mm, 20mm))); }\n\
-         page:first { frame: none; }",
+        "page { backdrop: shape(rect((10mm, 10mm), (20mm, 20mm))); }\n\
+         page:first { backdrop: none; }",
     );
     let parts_first = parts(&first, Target::Docx);
     assert!(part(&parts_first, "word/document.xml").contains("<w:titlePg/>"));
@@ -136,18 +136,18 @@ fn word_has_a_header_for_each_frame_of_a_section() {
             "<w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/>"
         )
     );
-    assert_eq!(framed(&parts_first, "word/").len(), 1);
+    assert_eq!(backed(&parts_first, "word/").len(), 1);
 
-    // In the body of a mirrored page, a frame moves with the margins.
+    // In the body of a mirrored page, a backdrop moves with the margins.
     let sides = world(
         "docx",
         "Text",
-        "page { sides: two; frame: shape(rect((0%, 0%), (100%, 100%)), of: body); }\n\
-         page frame shape { fill: #b4632d; stroke: none; }",
+        "page { sides: two; backdrop: shape(rect((0%, 0%), (100%, 100%)), of: body); }\n\
+         page backdrop shape { fill: #b4632d; stroke: none; }",
     );
     let parts_sides = parts(&sides, Target::Docx);
     assert!(part(&parts_sides, "word/settings.xml").contains("<w:evenAndOddHeaders/>"));
-    assert_eq!(framed(&parts_sides, "word/").len(), 2);
+    assert_eq!(backed(&parts_sides, "word/").len(), 2);
     // The left edge of the body: 30mm, and 20mm on left-hand pages.
     let left = |mm: i64| {
         let at = format!(
@@ -166,25 +166,25 @@ const DECK: &str = "doc { presentation: deck; }\n\
                     slide-layout \"One\" { body: area(5%, 20%, 90%, 70%); }\n\
                     slide-layout \"Two\" { body: area(50%, 20%, 45%, 70%); }\n";
 
-/// A frame that every layout places alike is on PowerPoint's master,
+/// A backdrop that every layout places alike is on PowerPoint's master,
 /// behind its placeholders.
 #[test]
-fn powerpoint_draws_a_frame_on_the_master() {
+fn powerpoint_draws_a_backdrop_on_the_master() {
     let world = world(
         "pptx",
         "#slide[One]\n\n#slide[Two]",
         &format!(
             "{DECK}slide-master \"m\" {{ slide-size: 200mm 150mm; \
-             frame: shape(rect((0%, 0%), (100%, 10mm)), class: \"foot\") \
+             backdrop: shape(rect((0%, 0%), (100%, 10mm)), class: \"foot\") \
              label((195mm, 50%), \"Mechanics\", rotate: 270deg); }}\n\
-             page frame shape {{ fill: #b4632d; stroke: none; }}"
+             page backdrop shape {{ fill: #b4632d; stroke: none; }}"
         ),
     );
     let parts = parts(&world, Target::Pptx);
-    assert_eq!(framed(&parts, "ppt/"), ["slideMasters/slideMaster1.xml"]);
+    assert_eq!(backed(&parts, "ppt/"), ["slideMasters/slideMaster1.xml"]);
     let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
     let at = |what: &str| master.find(what).unwrap_or_else(|| panic!("no {what}"));
-    assert!(at("Folio: frame shape.foot") < at("Title Placeholder 1"));
+    assert!(at("Folio: backdrop shape.foot") < at("Title Placeholder 1"));
     assert!(master.contains("<a:off x=\"0\" y=\"5040000\"/><a:ext cx=\"7200000\" cy=\"360000\"/>"));
     assert!(master.contains("vert=\"vert\""));
     // Every shape of a part has an id of its own.
@@ -200,12 +200,12 @@ fn powerpoint_draws_a_frame_on_the_master() {
 
 /// A document without a `#slide`, which is one slide, has it too.
 #[test]
-fn powerpoint_draws_the_frame_of_a_document_without_slides() {
+fn powerpoint_draws_the_backdrop_of_a_document_without_slides() {
     let world = world(
         "pptx",
         "Text",
         "slide-master \"m\" { slide-size: 200mm 150mm; \
-         frame: shape(rect((0%, 0%), (100%, 10mm))); }",
+         backdrop: shape(rect((0%, 0%), (100%, 10mm))); }",
     );
     let compiled = folio::compile(&world, Target::Pptx, Name::new("a").as_ref()).unwrap();
     let mut archive = zip::ZipArchive::new(Cursor::new(compiled.output.unwrap().to_vec())).unwrap();
@@ -215,28 +215,28 @@ fn powerpoint_draws_the_frame_of_a_document_without_slides() {
         .unwrap()
         .read_to_string(&mut master)
         .unwrap();
-    assert!(master.contains("Folio: frame"));
+    assert!(master.contains("Folio: backdrop"));
 }
 
-/// A frame in the body stands elsewhere on each layout, so each layout
+/// A backdrop in the body stands elsewhere on each layout, so each layout
 /// has its own.
 #[test]
-fn powerpoint_draws_a_frame_of_the_body_on_the_layouts() {
+fn powerpoint_draws_a_backdrop_of_the_body_on_the_layouts() {
     let world = world(
         "pptx",
         "#slide[One]",
         &format!(
             "{DECK}slide-master \"m\" {{ slide-size: 200mm 150mm; \
-             frame: shape(rect((0%, 0%), (100%, 100%)), of: body); }}\n\
-             page frame shape {{ fill: #b4632d; stroke: none; }}"
+             backdrop: shape(rect((0%, 0%), (100%, 100%)), of: body); }}\n\
+             page backdrop shape {{ fill: #b4632d; stroke: none; }}"
         ),
     );
     let parts = parts(&world, Target::Pptx);
     assert_eq!(
-        framed(&parts, "ppt/slideLayouts/"),
+        backed(&parts, "ppt/slideLayouts/"),
         ["slideLayout1.xml", "slideLayout2.xml"]
     );
-    assert_eq!(framed(&parts, "ppt/slideMasters/"), Vec::<String>::new());
+    assert_eq!(backed(&parts, "ppt/slideMasters/"), Vec::<String>::new());
     let two = part(&parts, "ppt/slideLayouts/slideLayout2.xml");
     assert!(
         two.contains("<a:off x=\"3600000\" y=\"1080000\"/>"),
@@ -244,20 +244,20 @@ fn powerpoint_draws_a_frame_of_the_body_on_the_layouts() {
     );
 }
 
-/// PowerPoint's master is every slide's: it has the frame of the slides
+/// PowerPoint's master is every slide's: it has the backdrop of the slides
 /// `page:first` leaves alone, and the first slide, which it changes, has
 /// its own, here none, with the master's shapes hidden (#1638).
 #[test]
-fn powerpoint_gives_the_first_slide_its_own_frame() {
+fn powerpoint_gives_the_first_slide_its_own_backdrop() {
     let world = world(
         "pptx",
         "#slide[One]\n\n#slide[Two]",
         "doc { presentation: deck; }\nslide-master \"m\" { slide-size: 200mm 150mm; }\n\
-         page { frame: shape(rect((0%, 0%), (100%, 10mm))); }\n\
-         page:first { frame: none; }",
+         page { backdrop: shape(rect((0%, 0%), (100%, 10mm))); }\n\
+         page:first { backdrop: none; }",
     );
     let parts = parts(&world, Target::Pptx);
-    assert_eq!(framed(&parts, "ppt/"), ["slideMasters/slideMaster1.xml"]);
+    assert_eq!(backed(&parts, "ppt/"), ["slideMasters/slideMaster1.xml"]);
     assert!(part(&parts, "ppt/slides/slide1.xml").contains("showMasterSp=\"0\""));
     assert!(!part(&parts, "ppt/slides/slide2.xml").contains("showMasterSp"));
     assert_eq!(omitted(&world, Target::Pptx), Vec::<String>::new());

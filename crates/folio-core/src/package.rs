@@ -21,20 +21,20 @@
 //! therefore names the package and the file (`@school/house/lib.fol`).
 //!
 //! A package runs nothing but its functions (lints, aggregates, computed
-//! fields, page furniture, page frames and Office mappings), which the
+//! fields, page furniture, page backdrops and Office mappings), which the
 //! evaluator runs in its sandbox, with its limits (SPEC §14.3): a lint
 //! calls a function of the package's entry file with each instance of its
 //! element, as a dictionary of the instance's fields ([`lint`]), and an
 //! aggregate calls one with all the package's instances ([`aggregate`]).
 
 mod computed;
-mod frames;
+mod backdrops;
 mod furniture;
 mod insert;
 mod mappings;
 
 pub use self::computed::compute;
-pub(crate) use self::frames::frame;
+pub(crate) use self::backdrops::backdrop;
 pub use self::furniture::{FurnitureRuns, furniture};
 pub use self::mappings::export;
 

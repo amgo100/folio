@@ -1116,21 +1116,21 @@ pub fn rounded_shapes(
     out
 }
 
-/// Puts the frame of a page's master on it (SPEC §7.1): behind all the
+/// Puts the backdrop of a page's master on it (SPEC §7.1): behind all the
 /// page shows but its background, which [`fill`](super::fill) draws first.
-pub(super) fn insert_frame(page: &mut Fragment, master: &PageMaster, frame: Fragment) {
+pub(super) fn insert_backdrop(page: &mut Fragment, master: &PageMaster, backdrop: Fragment) {
     let at = usize::from(master.background.is_some()).min(page.items.len());
     page.items
-        .insert(at, (Point::zero(), FragmentItem::Group(frame)));
+        .insert(at, (Point::zero(), FragmentItem::Group(backdrop)));
 }
 
 impl super::Page {
     /// A page of the master of this one that shows nothing but what the
-    /// master puts on it: its background and its frame (SPEC §7.1).
+    /// master puts on it: its background and its backdrop (SPEC §7.1).
     pub fn emptied(&self) -> Self {
         let mut page = Self::empty(self.master);
-        if let Some(frame) = frame_of(self) {
-            insert_frame(&mut page.fragment, &self.master, frame.clone());
+        if let Some(backdrop) = backdrop_of(self) {
+            insert_backdrop(&mut page.fragment, &self.master, backdrop.clone());
         }
         page.regions = self.regions.clone();
         page
@@ -1150,14 +1150,14 @@ impl super::Page {
             rebroken: EcoVec::new(),
             regions: EcoVec::new(),
             furniture: EcoVec::new(),
-            frame: None,
+            backdrop: None,
         }
     }
 }
 
-/// The frame [`insert_frame`] put on a page, if it did: the artifact before
+/// The backdrop [`insert_backdrop`] put on a page, if it did: the artifact before
 /// the page's body.
-pub(super) fn frame_of(page: &super::Page) -> Option<&Fragment> {
+pub(super) fn backdrop_of(page: &super::Page) -> Option<&Fragment> {
     page.fragment
         .items
         .iter()

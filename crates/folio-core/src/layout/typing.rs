@@ -86,7 +86,7 @@ pub fn flow_end(page: &super::Page) -> Option<Abs> {
         .items
         .iter()
         .find_map(|(at, item)| match item {
-            // The body, at the master's body's place, which the frame of
+            // The body, at the master's body's place, which the backdrop of
             // the master may share, an artifact (SPEC §7.1).
             FragmentItem::Group(body)
                 if !body.artifact

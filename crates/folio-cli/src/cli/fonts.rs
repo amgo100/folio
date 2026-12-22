@@ -191,8 +191,8 @@ fn lock(args: &LockArgs) -> ExitCode {
             for paragraph in &text.paragraphs {
                 used.extend(paragraph.segments.iter().filter_map(|s| s.face));
             }
-            // The labels of page frames (SPEC §7.1).
-            match folio::frame_faces(&world, target, variant.as_ref(), build.version.as_ref()) {
+            // The labels of page backdrops (SPEC §7.1).
+            match folio::page_backdrop_faces(&world, target, variant.as_ref(), build.version.as_ref()) {
                 Ok(faces) => used.extend(faces),
                 Err(e) => return fail(e.to_string()),
             }

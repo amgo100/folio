@@ -1,4 +1,4 @@
-//! Page frames in PowerPoint (SPEC §7.1, §11.3, D-1637-4): the graphics a
+//! Page backdrops in PowerPoint (SPEC §7.1, §11.3, D-1637-4): the graphics a
 //! slide master draws on each of its slides, as named shapes on the
 //! PowerPoint master, behind its placeholders, or on its layouts where a
 //! layout's areas place them differently.
@@ -8,17 +8,17 @@ use std::collections::HashMap;
 use folio_core::layout::PageMaster;
 use folio_core::pipeline::slides::{SlideSheet, master_name};
 use folio_core::style::MasterStyle;
-use folio_ooxml::deck::{Frame, FrameShape, Layout, MasterFrames};
+use folio_ooxml::deck::{Frame, BackdropShape, Layout, MasterBackdrops};
 use folio_ooxml::provenance::ProvenanceId;
 
 use super::Cx;
 
-/// The shapes of the frames of the masters a deck writes, in the order it
+/// The shapes of the backdrops of the masters a deck writes, in the order it
 /// writes them, each by its index in the sheet; `layouts` are the deck's,
 /// and `scale` is from Folio's slide to PowerPoint's. On a PowerPoint
-/// template (`on_template`) the master is the template's, and a frame is
+/// template (`on_template`) the master is the template's, and a backdrop is
 /// left out.
-pub(super) fn frames(
+pub(super) fn backdrops(
     cx: &mut Cx<'_>,
     sheet: &SlideSheet,
     masters: &[Option<usize>],
@@ -26,9 +26,9 @@ pub(super) fn frames(
     scale: (f64, f64),
     on_template: bool,
     ids: &mut Ids,
-) -> Vec<MasterFrames> {
+) -> Vec<MasterBackdrops> {
     let styles = folio_core::style::slide_masters(cx.db, cx.render.build);
-    if styles.iter().all(|style| style.frame.is_none()) {
+    if styles.iter().all(|style| style.backdrop.is_none()) {
         return Vec::new();
     }
     // The layouts as the stylesheets count them, the last of each name; a
@@ -50,18 +50,18 @@ pub(super) fn frames(
                 .filter(move |s| s.name.as_ref().is_some_and(|n| names.contains(n)))
         };
         if on_template {
-            if let Some(style) = named(None).find(|s| s.frame.is_some()) {
+            if let Some(style) = named(None).find(|s| s.backdrop.is_some()) {
                 omit(cx, style, sheet, master);
             }
-            out.push(MasterFrames::default());
+            out.push(MasterBackdrops::default());
             continue;
         }
         let mut made = Vec::new();
         for &layout in &layouts {
-            // PowerPoint's master is every slide's: it has the frame of
+            // PowerPoint's master is every slide's: it has the backdrop of
             // the slides that `page:first` and `page:left` leave alone,
-            // and a slide they change has a frame of its own
-            // ([`slide_frames`]).
+            // and a slide they change has a backdrop of its own
+            // ([`slide_backdrops`]).
             let Some(style) = named(layout).find(|s| !s.first && !s.left) else {
                 made.push(Vec::new());
                 continue;
@@ -69,11 +69,11 @@ pub(super) fn frames(
             made.push(shapes(cx, style, scale, ids));
         }
         out.push(match made.split_first() {
-            Some((first, rest)) if rest.iter().all(|other| other == first) => MasterFrames {
+            Some((first, rest)) if rest.iter().all(|other| other == first) => MasterBackdrops {
                 master: made.swap_remove(0),
                 layouts: Vec::new(),
             },
-            _ => MasterFrames {
+            _ => MasterBackdrops {
                 master: Vec::new(),
                 layouts: made,
             },
@@ -82,37 +82,37 @@ pub(super) fn frames(
     out
 }
 
-/// The frame of a master's slides as shapes, back to front. `ids` holds the
-/// id of each node, so that the frames of two layouts compare equal where
+/// The backdrop of a master's slides as shapes, back to front. `ids` holds the
+/// id of each node, so that the backdrops of two layouts compare equal where
 /// they draw the same.
 fn shapes(
     cx: &mut Cx<'_>,
     style: &MasterStyle,
     scale: (f64, f64),
     ids: &mut Ids,
-) -> Vec<FrameShape> {
-    let Some(frame) = &style.frame else {
+) -> Vec<BackdropShape> {
+    let Some(backdrop) = &style.backdrop else {
         return Vec::new();
     };
     let master = PageMaster::of(&style.page, cx.props);
-    frame_shapes(cx, frame, &master, scale, ids)
+    backdrop_shapes(cx, backdrop, &master, scale, ids)
 }
 
-/// The provenance id of each node a frame draws, so that the frames of
+/// The provenance id of each node a backdrop draws, so that the backdrops of
 /// two layouts, or of a slide and its layout, compare equal where they
 /// draw the same.
 pub(super) type Ids = HashMap<(folio_syntax::Span, folio_component::Location), ProvenanceId>;
 
-/// A frame of pages of `master` as shapes, back to front.
-fn frame_shapes(
+/// A backdrop of pages of `master` as shapes, back to front.
+fn backdrop_shapes(
     cx: &mut Cx<'_>,
-    frame: &std::sync::Arc<folio_core::style::PageFrame>,
+    backdrop: &std::sync::Arc<folio_core::style::PageBackdrop>,
     master: &PageMaster,
     scale: (f64, f64),
     ids: &mut Ids,
-) -> Vec<FrameShape> {
+) -> Vec<BackdropShape> {
     let (db, build) = (cx.db, cx.render.build);
-    let pieces = crate::office_frames::pieces(db, build, frame, master, &mut |span, location| {
+    let pieces = crate::office_backdrops::pieces(db, build, backdrop, master, &mut |span, location| {
         *ids.entry((span, location))
             .or_insert_with(|| cx.id(span, location))
     });
@@ -122,12 +122,12 @@ fn frame_shapes(
             let provenance = piece.drawing.provenance;
             cx.render
                 .unsupported
-                .push(("frame", piece.drawing.name.clone(), provenance));
+                .push(("backdrop", piece.drawing.name.clone(), provenance));
             continue;
         }
         let scaled =
             |abs: folio_component::Abs, by: f64| (super::emu(abs) as f64 * by).round() as i64;
-        out.push(FrameShape {
+        out.push(BackdropShape {
             frame: Frame {
                 x: scaled(piece.at.x, scale.0),
                 y: scaled(piece.at.y, scale.1),
@@ -140,10 +140,10 @@ fn frame_shapes(
     out
 }
 
-/// Lists a slide master's frame that the deck leaves out, or that it
+/// Lists a slide master's backdrop that the deck leaves out, or that it
 /// writes otherwise on some slides.
 fn omit(cx: &mut Cx<'_>, style: &MasterStyle, sheet: &SlideSheet, master: Option<usize>) {
-    let at = style.frame.as_ref().and_then(|frame| frame.items.first());
+    let at = style.backdrop.as_ref().and_then(|backdrop| backdrop.items.first());
     let span = match (at, master) {
         (Some(item), _) => item.span,
         (None, Some(master)) => sheet.masters[master].span,
@@ -152,27 +152,27 @@ fn omit(cx: &mut Cx<'_>, style: &MasterStyle, sheet: &SlideSheet, master: Option
     let provenance = cx.id(span, folio_component::Location::DETACHED);
     cx.render
         .unsupported
-        .push(("frame", "slide-master".to_owned(), provenance));
+        .push(("backdrop", "slide-master".to_owned(), provenance));
 }
 
-/// Gives each slide of `fitted` whose page in `pages` draws another frame
-/// than its PowerPoint master or layout, `written`, the frame of its own
+/// Gives each slide of `fitted` whose page in `pages` draws another backdrop
+/// than its PowerPoint master or layout, `written`, the backdrop of its own
 /// (#1638): a slide in a deck section drawing its progress, one whose
-/// tokens colour its frame, or the first slide where `page:first` changes
+/// tokens colour its backdrop, or the first slide where `page:first` changes
 /// it. `groups` holds the slides each source slide
 /// made, by its index in `slides`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn slide_frames(
+pub(super) fn slide_backdrops(
     cx: &mut Cx<'_>,
     pages: &folio_core::layout::Pages,
     slides: &folio_core::pipeline::slides::Slides,
     fitted: &mut [folio_ooxml::deck::DeckSlide],
     groups: &[(usize, std::ops::Range<usize>, usize)],
-    written: &[MasterFrames],
+    written: &[MasterBackdrops],
     scale: (f64, f64),
     ids: &mut Ids,
 ) {
-    if pages.pages.iter().all(|page| page.frame.is_none()) {
+    if pages.pages.iter().all(|page| page.backdrop.is_none()) {
         return;
     }
     let starts = folio_core::layout::slide_starts(pages, slides);
@@ -185,22 +185,22 @@ pub(super) fn slide_frames(
         else {
             continue;
         };
-        let own = match &page.frame {
-            Some(frame) => frame_shapes(cx, frame, &page.master, scale, ids),
+        let own = match &page.backdrop {
+            Some(backdrop) => backdrop_shapes(cx, backdrop, &page.master, scale, ids),
             None => Vec::new(),
         };
         for slide in fitted.get_mut(range.clone()).into_iter().flatten() {
-            let theirs = written.get(slide.master).map_or(&[][..], |frames| {
-                match frames.master.is_empty() {
-                    true => frames
+            let theirs = written.get(slide.master).map_or(&[][..], |backdrops| {
+                match backdrops.master.is_empty() {
+                    true => backdrops
                         .layouts
                         .get(slide.layout)
                         .map_or(&[][..], Vec::as_slice),
-                    false => &frames.master,
+                    false => &backdrops.master,
                 }
             });
             if own.as_slice() != theirs {
-                slide.frame = Some(own.clone());
+                slide.backdrop = Some(own.clone());
             }
         }
     }

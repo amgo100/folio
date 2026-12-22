@@ -83,7 +83,7 @@ mod cache;
 mod container;
 mod flow;
 mod footnote;
-mod frame;
+mod page_backdrop;
 mod furniture;
 pub use self::furniture::{FurniturePart, PartAlign};
 mod grid;
@@ -109,7 +109,7 @@ use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
-pub use self::frame::{FrameLabel, FramePiece, PlacedFrame, ReservedRegion};
+pub use self::page_backdrop::{PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
@@ -127,7 +127,7 @@ pub use self::math::{
 pub use self::page::{
     FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,
     Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields, SlideFurniture, SlideLabel,
-    SpaceHeight, deck_pages, frame_pieces, handout_slides, pages, pages_through, paginate,
+    SpaceHeight, deck_pages, page_backdrop_pieces, handout_slides, pages, pages_through, paginate,
     rounded_shapes, slide_furniture, slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{

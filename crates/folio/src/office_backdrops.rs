@@ -1,4 +1,4 @@
-//! The frame of a page master as the shapes of Office files (SPEC §7.1,
+//! The backdrop of a page master as the shapes of Office files (SPEC §7.1,
 //! §11.2, §11.3, D-1637-4): each primitive a drawing of its own, where
 //! layout places it on the page, its labels text boxes turned by quarter
 //! turns, over the shapes of their backgrounds and borders.
@@ -7,19 +7,19 @@ use std::sync::Arc;
 
 use folio_component::{Abs, Fragment, FragmentItem, Location, PathItem, Point, Shape, Size, Value};
 use folio_core::db::{Build, Db};
-use folio_core::layout::{FramePiece, PageMaster};
-use folio_core::style::{PageFrame, Properties, Turn};
-use folio_core::text::TextFrameLabel;
+use folio_core::layout::{PageBackdropPiece, PageMaster};
+use folio_core::style::{PageBackdrop, Properties, Turn};
+use folio_core::text::TextPageBackdropLabel;
 use folio_ooxml::content::EMU_PER_PT;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::shapes::{self, Drawing, Item, Look};
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
-/// What a frame is called in Office's selection pane.
-pub(crate) const NAME: &str = "Folio: frame";
+/// What a backdrop is called in Office's selection pane.
+pub(crate) const NAME: &str = "Folio: backdrop";
 
-/// A primitive of a frame as shapes.
+/// A primitive of a backdrop as shapes.
 pub(crate) struct Piece {
     /// Its shapes in a box of [`Piece::size`], which holds all it draws.
     pub drawing: Drawing,
@@ -31,12 +31,12 @@ pub(crate) struct Piece {
     pub fragment: Fragment,
 }
 
-/// The primitives of a frame on the pages of `master` as shapes, back to
+/// The primitives of a backdrop on the pages of `master` as shapes, back to
 /// front, each in the box around what it draws. `id` gives the provenance of a node and instance.
 pub(crate) fn pieces(
     db: &dyn Db,
     build: Build<'_>,
-    frame: &Arc<PageFrame>,
+    backdrop: &Arc<PageBackdrop>,
     master: &PageMaster,
     id: &mut dyn FnMut(Span, Location) -> ProvenanceId,
 ) -> Vec<Piece> {
@@ -45,10 +45,10 @@ pub(crate) fn pieces(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for piece in folio_core::layout::frame_pieces(db, build, frame, master) {
+    for piece in folio_core::layout::page_backdrop_pieces(db, build, backdrop, master) {
         let provenance = id(piece.item.item.span, piece.item.item.location);
         let name = name(&piece);
-        // A drawing in the box from `at`, named as the frame's.
+        // A drawing in the box from `at`, named as the backdrop's.
         let boxed = |(at, size): (Point, Size), items: Vec<Item>, fragment: &Fragment| {
             let mut own = Fragment::new(size);
             own.push_fragment(Point::new(-at.x, -at.y), fragment.clone());
@@ -139,7 +139,7 @@ pub(crate) fn pieces(
 }
 
 /// A primitive's name: its element and classes (`shape.scan`).
-fn name(piece: &FramePiece) -> String {
+fn name(piece: &PageBackdropPiece) -> String {
     let mut name = piece.item.item.element.name.to_string();
     for class in &piece.item.item.classes {
         name.push('.');
@@ -150,7 +150,7 @@ fn name(piece: &FramePiece) -> String {
 
 /// A label's text as runs, each in the font it is set in.
 fn runs(
-    text: &TextFrameLabel,
+    text: &TextPageBackdropLabel,
     props: &Properties,
     fonts: &folio_core::fonts::Fonts,
     provenance: ProvenanceId,

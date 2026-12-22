@@ -597,11 +597,11 @@ pub struct DeckSlide {
     /// text boxes of their own, in front of everything else and never
     /// animated, present from the slide's first click.
     pub furniture: Vec<FurnitureBox>,
-    /// Its own frame (SPEC §7.1, #1638), where it is not the frame its
+    /// Its own backdrop (SPEC §7.1, #1638), where it is not the backdrop its
     /// master or layout draws, as a slide in a deck section draws its
     /// progress: drawn behind everything, with the master's and layout's
     /// shapes hidden (`showMasterSp="0"`). `None` shows theirs.
-    pub frame: Option<Vec<FrameShape>>,
+    pub backdrop: Option<Vec<BackdropShape>>,
 }
 
 /// A text box of a slide's furniture (#1638): a header's or footer's line,
@@ -643,7 +643,7 @@ impl DeckSlide {
             advance: None,
             footer: None,
             furniture: Vec::new(),
-            frame: None,
+            backdrop: None,
         }
     }
 
@@ -709,7 +709,7 @@ impl DeckSlide {
         for furniture in &mut self.furniture {
             body(&mut furniture.body, f);
         }
-        for shape in self.frame.iter_mut().flatten() {
+        for shape in self.backdrop.iter_mut().flatten() {
             shape.drawing.provenances_mut(f);
         }
     }
@@ -777,23 +777,23 @@ pub struct Deck {
     /// The graphics each master draws on its slides (SPEC §7.1, §11.3), in
     /// the order of the masters; none where it holds none for a master. A
     /// template's deck writes none.
-    pub frames: Vec<MasterFrames>,
+    pub backdrops: Vec<MasterBackdrops>,
 }
 
 /// The graphics a slide master draws on every slide, behind its
 /// placeholders.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
-pub struct MasterFrames {
+pub struct MasterBackdrops {
     /// Those on the master itself.
-    pub master: Vec<FrameShape>,
+    pub master: Vec<BackdropShape>,
     /// Those on each of its layouts, in the order of [`Deck::layouts`],
     /// where the layouts differ.
-    pub layouts: Vec<Vec<FrameShape>>,
+    pub layouts: Vec<Vec<BackdropShape>>,
 }
 
 /// A drawing on a master or layout, written as a named group of shapes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FrameShape {
+pub struct BackdropShape {
     /// The shapes, in a box of the drawing's size.
     pub drawing: crate::shapes::Drawing,
     /// Where the box is on the slide.
@@ -859,7 +859,7 @@ impl Default for Deck {
             direct: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
-            frames: Vec::new(),
+            backdrops: Vec::new(),
         }
     }
 }
@@ -1840,7 +1840,7 @@ impl Deck {
                     for (l, layout) in layouts.iter().enumerate() {
                         layout_number += 1;
                         let name = format!("/ppt/slideLayouts/slideLayout{layout_number}.xml");
-                        let frames = self.frames.get(m).and_then(|f| f.layouts.get(l));
+                        let backdrops = self.backdrops.get(m).and_then(|f| f.layouts.get(l));
                         let mut log = Log {
                             log: &mut log,
                             part: name.clone(),
@@ -1849,7 +1849,7 @@ impl Deck {
                         let part = pkg.add_part(
                             &name,
                             content_type::PPTX_SLIDE_LAYOUT,
-                            self.layout_xml(layout, frames.map_or(&[], Vec::as_slice), &mut log),
+                            self.layout_xml(layout, backdrops.map_or(&[], Vec::as_slice), &mut log),
                         )?;
                         layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
                         pkg.relate(part, rel_type::SLIDE_MASTER, master);
@@ -2199,14 +2199,14 @@ impl Deck {
 
     /// Writes the graphics of a master or layout, behind its placeholders,
     /// their ids counting from `id`.
-    fn write_frames(
+    fn write_backdrops(
         &self,
         w: &mut XmlWriter,
-        frames: &[FrameShape],
+        backdrops: &[BackdropShape],
         mut id: u32,
         log: &mut Log<'_>,
     ) {
-        for FrameShape { drawing, frame } in frames {
+        for BackdropShape { drawing, frame } in backdrops {
             let count = crate::shapes::id_count(drawing) as u32;
             let ids: Vec<u32> = (id + 1..=id + count).collect();
             let placed = crate::shapes::Placed {
@@ -2241,9 +2241,9 @@ impl Deck {
         self.write_background(&mut w, master);
         w.start("p:spTree", &[]);
         w.raw(GROUP);
-        if let Some(frames) = self.frames.get(m) {
+        if let Some(backdrops) = self.backdrops.get(m) {
             // After the ids of the placeholders below.
-            self.write_frames(&mut w, &frames.master, 6, log);
+            self.write_backdrops(&mut w, &backdrops.master, 6, log);
         }
         let title = self.master_frame(layouts, &PlaceholderKind::Title);
         let body = self.master_frame(layouts, &PlaceholderKind::Body);
@@ -2314,7 +2314,7 @@ impl Deck {
         w.finish()
     }
 
-    fn layout_xml(&self, layout: &Layout, frames: &[FrameShape], log: &mut Log<'_>) -> Vec<u8> {
+    fn layout_xml(&self, layout: &Layout, backdrops: &[BackdropShape], log: &mut Log<'_>) -> Vec<u8> {
         let has = |kind: &PlaceholderKind| layout.placeholders.iter().any(|p| &p.kind == kind);
         let kind = match (has(&PlaceholderKind::Title), has(&PlaceholderKind::Body)) {
             (true, true) if layout.placeholders.len() == 2 => "obj",
@@ -2328,7 +2328,7 @@ impl Deck {
         w.start("p:spTree", &[]);
         w.raw(GROUP);
         // After the ids of the placeholders and footers below.
-        self.write_frames(&mut w, frames, layout.placeholders.len() as u32 + 4, log);
+        self.write_backdrops(&mut w, backdrops, layout.placeholders.len() as u32 + 4, log);
         let mut others = 0;
         let mut pictures = 0;
         for (i, placeholder) in layout.placeholders.iter().enumerate() {
@@ -2476,7 +2476,7 @@ impl Deck {
                 .and_then(|(t, l)| template_ph(t, l, kind, nth))
         };
         let mut w = XmlWriter::new();
-        let hides: &[(&str, &str)] = match slide.frame {
+        let hides: &[(&str, &str)] = match slide.backdrop {
             Some(_) => &[("showMasterSp", "0")],
             None => &[],
         };
@@ -2498,19 +2498,19 @@ impl Deck {
             id += 1;
             id - 1
         };
-        // Its own frame, behind all, never animated (#1638).
-        if let Some(frames) = &slide.frame {
+        // Its own backdrop, behind all, never animated (#1638).
+        if let Some(backdrops) = &slide.backdrop {
             let first = next_id();
-            for shape in frames {
+            for shape in backdrops {
                 for _ in 0..crate::shapes::id_count(&shape.drawing) {
                     next_id();
                 }
             }
-            // One more for each shape but the last, as `write_frames` counts.
-            for _ in 1..frames.len() {
+            // One more for each shape but the last, as `write_backdrops` counts.
+            for _ in 1..backdrops.len() {
                 next_id();
             }
-            self.write_frames(&mut w, frames, first, &mut cx.log);
+            self.write_backdrops(&mut w, backdrops, first, &mut cx.log);
         }
         // The id and kind of each shape an effect may play on (SPEC §10.4).
         let mut animated: Vec<(effects::Target, u32, effects::Built)> = Vec::new();

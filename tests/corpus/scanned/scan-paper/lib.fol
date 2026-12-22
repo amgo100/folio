@@ -16,7 +16,7 @@
   )
 }
 
-#let scan-frame(page) = {
+#let margin-marks(page) = {
   let (w, h) = (page.width, page.height)
   let f = markers.frame
   let code = markers.code

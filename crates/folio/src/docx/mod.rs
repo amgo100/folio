@@ -59,7 +59,7 @@ mod dotx;
 mod drawing;
 pub(crate) mod embed;
 mod fields;
-mod frames;
+mod backdrops;
 mod grid;
 mod math;
 mod notes;

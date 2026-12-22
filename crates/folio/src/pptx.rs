@@ -1295,7 +1295,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     // The footer's text, in the theme's body font, and the master's
     // slide-number prompt, which the deck's fonts take too (#1075).
-    // The graphics of the masters' frames (SPEC §7.1, D-1637-4), and the
+    // The graphics of the masters' backdrops (SPEC §7.1, D-1637-4), and the
     // faces their labels need.
     let deck_master = sheet.deck_master(
         styled
@@ -1306,40 +1306,40 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let masters: Vec<Option<usize>> = std::iter::once(deck_master)
         .chain(others.iter().map(|(name, _)| sheet.named(name)))
         .collect();
-    let mut frame_ids = frames::Ids::new();
-    let frames = frames::frames(
+    let mut backdrop_ids = backdrops::Ids::new();
+    let backdrops = backdrops::backdrops(
         &mut cx,
         sheet,
         &masters,
         &layouts,
         scale,
         on_template,
-        &mut frame_ids,
+        &mut backdrop_ids,
     );
-    // The slides whose frames are not their masters' (#1638).
+    // The slides whose backdrops are not their masters' (#1638).
     if !on_template {
         let settled = folio_core::pipeline::settle(db, build).clone();
         let pass = build.pass_of(db, settled);
         if let Some(pages) = folio_core::layout::pages(db, pass).as_ref() {
-            frames::slide_frames(
+            backdrops::slide_backdrops(
                 &mut cx,
                 pages,
                 &slides,
                 &mut deck_slides,
                 &groups,
-                &frames,
+                &backdrops,
                 scale,
-                &mut frame_ids,
+                &mut backdrop_ids,
             );
         }
     }
-    let mut frame_text = Vec::new();
-    for shape in frames
+    let mut backdrop_text = Vec::new();
+    for shape in backdrops
         .iter()
         .flat_map(|f| f.master.iter().chain(f.layouts.iter().flatten()))
-        .chain(deck_slides.iter().flat_map(|s| s.frame.iter().flatten()))
+        .chain(deck_slides.iter().flat_map(|s| s.backdrop.iter().flatten()))
     {
-        crate::docx::embed::labels(&shape.drawing.items, &mut frame_text);
+        crate::docx::embed::labels(&shape.drawing.items, &mut backdrop_text);
     }
     let footer_text = notes_font.as_deref().and_then(|family| {
         // The deck's, and each slide's own (#1638).
@@ -1385,7 +1385,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 cx.stepped
                     .iter()
                     .chain(&footer_text)
-                    .chain(&frame_text)
+                    .chain(&backdrop_text)
                     .chain(&furniture_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
@@ -1397,7 +1397,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             direct: std::mem::take(&mut cx.direct),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
-            frames,
+            backdrops,
         },
         provenance: cx.provenance,
         groups,
@@ -2453,7 +2453,7 @@ fn split(
             advance: _,
             footer,
             furniture,
-            frame,
+            backdrop,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -2475,7 +2475,7 @@ fn split(
             slide.master = master;
             slide.footer = footer.clone();
             slide.furniture = furniture.clone();
-            slide.frame = frame.clone();
+            slide.backdrop = backdrop.clone();
             if k == 0 {
                 slide.transition = transition;
                 slide.pictures = pictures.clone();
@@ -6677,7 +6677,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 
 pub(crate) mod coverage;
 mod flipbook;
-mod frames;
+mod backdrops;
 mod furniture;
 mod motion;
 mod native;
