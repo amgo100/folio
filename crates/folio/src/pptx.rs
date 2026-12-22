@@ -4313,7 +4313,7 @@ struct Backdrop {
     boxed: Box<folio_core::layout::BlockBox>,
     /// The colour under it, the element's `background`; the panel of an
     /// element written as grouped shapes, which lies over it, has none.
-    /// `None` where a box below it has the colour (a grid's or a cell's).
+    /// `None` where the panel of a grid or a cell below it has the colour.
     fill: Option<Rgb>,
     /// The corners of its grid that a cell with none of its own follows.
     corners: Option<grid::Corners>,
@@ -4355,8 +4355,10 @@ impl Backdrop {
             })
             .collect();
         let (fill, borders) = self.frame(size);
-        // Borders over a grid too small to have lines are still its to draw.
-        if resolved.is_none() && under.is_empty() && (grid.is_none() || borders.is_empty()) {
+        // The box of an element too small for its grid to have lines is
+        // still its to draw.
+        let boxed = grid.is_some() && (fill.is_some() || !borders.is_empty());
+        if resolved.is_none() && under.is_empty() && !boxed {
             return None;
         }
         let mark = |shape: &folio_component::Shape, part: &str| {

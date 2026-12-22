@@ -2592,8 +2592,8 @@ fn label_avoid_says_which_lines_labels_clear() {
 }
 
 /// A grid behind a cell of a grid written as shapes lies over the cell's
-/// box, which alone has its colour, as the step shows it, and below its
-/// borders, which follow the corners of the grid the cell stands in.
+/// colour, drawn once and as the step shows it, and below its borders,
+/// all following the corners of the grid the cell stands in.
 #[test]
 fn a_cell_s_grid_lies_over_its_box_in_powerpoint() {
     let text = "#slide[\n= Paper\n\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[One] #cell[Two]\n  \
@@ -2603,23 +2603,29 @@ fn a_cell_s_grid_lies_over_its_box_in_powerpoint() {
                  cell { background: #ff000080; border: 1pt solid #112233; \
                  background-grid: 2mm; }\n";
     let drawn = deck(style);
-    // Composited over the slide once, in the box below the lines.
-    assert!(drawn.contains("FF7F7F"), "{drawn}");
+    // Composited over the slide once.
     assert!(!drawn.contains("FF3F3F"), "{drawn}");
-    assert!(!drawn.contains("cell background"), "{drawn}");
-    in_order(&drawn, &["grid-paper level 1", "cell border"]);
-    assert!(
-        drawn.find("FF7F7F") < drawn.find("grid-paper level 1"),
-        "{drawn}"
+    assert_eq!(drawn.matches("FF7F7F").count(), 4, "{drawn}");
+    in_order(
+        &drawn,
+        &["cell background", "grid-paper level 1", "cell border"],
     );
-    // The corner cells' borders are rounded.
-    let border = drawn.split("cell border").nth(1).expect(&drawn);
-    let border = &border[..border.find("</p:sp>").expect(border)];
-    assert!(border.contains("cubicBezTo"), "{border}");
+    // The corner cells are rounded.
+    for part in ["cell background", "cell border"] {
+        let shape = drawn.split(part).nth(1).expect(&drawn);
+        let shape = &shape[..shape.find("</p:sp>").expect(shape)];
+        assert!(shape.contains("cubicBezTo"), "{shape}");
+    }
 
     let stepped = deck(&format!("{style}cell:step(2) {{ background: #ffeeaa; }}\n"));
     assert!(stepped.contains("FFEEAA"), "{stepped}");
-    assert!(!stepped.contains("cell background"), "{stepped}");
+    // The words stay as they are when a step gives their cell a colour.
+    let plain = "grid { pptx-grid: shapes; }\n\
+                 cell { border: 1pt solid #112233; background-grid: 2mm; }\n\
+                 cell:step(2) { background: #ffeeaa; }\n";
+    let stepped = deck(plain);
+    assert!(stepped.contains("FFEEAA"), "{stepped}");
+    assert_eq!(stepped.matches("<a:t>One</a:t>").count(), 1, "{stepped}");
 
     // A part's grid, which no slide has, leaves a table a table.
     let table = EXAMPLE

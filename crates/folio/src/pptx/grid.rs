@@ -61,8 +61,15 @@ impl Corners {
 
     /// Rounds the corners of a cell's own `radius` that follow the grid's.
     pub(super) fn follow(&self, boxes: &Boxes, radius: &mut [folio_core::layout::Radius; 4]) {
-        if let Some((origin, size, _)) = boxes.get(&self.grid) {
-            follow(&self.look, frame_of(*origin, *size), self.stands, radius);
+        // At Folio's size, as the backdrop is drawn before it is scaled.
+        if let Some((_, _, grid)) = boxes.get(&self.grid) {
+            let frame = Frame {
+                x: 0,
+                y: 0,
+                width: emu(grid.size.width),
+                height: emu(grid.size.height),
+            };
+            follow(&self.look, frame, self.stands, radius);
         }
     }
 }
@@ -99,14 +106,26 @@ fn follow(
     }
 }
 
-/// Leaves to the box of a grid or a cell, drawn below its `backdrop`, its
-/// colour, and to one of them its borders: the backdrop's where it has a
-/// grid (`background-grid`), which lies below them, else the box's.
+/// Shares the box of a grid or a cell between its panel, of `look`, and
+/// the `backdrop` over it. Where the backdrop has a grid
+/// (`background-grid`), which lies between the box's colour and its
+/// borders, it draws them all, whichever step is shown; else the panel
+/// draws the box.
 fn share_box(look: &mut Look, backdrop: &mut Backdrop) {
-    backdrop.fill = None;
+    let fill = look.fill.take();
     match backdrop.drawn.layers().0 {
-        Some(_) => look.borders = Default::default(),
-        None => backdrop.boxed.border = Default::default(),
+        Some(_) => {
+            look.borders = Default::default();
+            backdrop.fill = match fill {
+                Some(Color::Rgb(rgb)) => Some(rgb),
+                _ => None,
+            };
+        }
+        None => {
+            look.fill = fill;
+            backdrop.fill = None;
+            backdrop.boxed.border = Default::default();
+        }
     }
 }
 
