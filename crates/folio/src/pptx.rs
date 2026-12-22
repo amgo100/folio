@@ -6638,7 +6638,7 @@ impl<'a> Cx<'a> {
                 .any(|n| matches!(n, Node::Element(e) if folio_core::model::is_block(e.kind)))
         };
         let mut inline = NoteText::default();
-        for node in content.nodes() {
+        for node in folio_core::eval::read_nodes(content.nodes()) {
             match node {
                 Node::Element(element) if folio_core::model::is_block(element.kind) => {
                     out.push(std::mem::take(&mut inline));
@@ -6700,7 +6700,7 @@ impl<'a> Cx<'a> {
     }
 
     fn plain_content(&self, content: &Content, font: Option<&str>, out: &mut NoteText) {
-        for node in content.nodes() {
+        for node in folio_core::eval::read_nodes(content.nodes()) {
             self.plain_node(node, font, out);
         }
     }
@@ -7552,6 +7552,7 @@ impl<'a> Cx<'a> {
                 italic: style.italic.or(full.italic).unwrap_or(false),
                 caps: style.caps.or(full.caps).unwrap_or(false),
                 baseline: style.baseline.or(full.baseline).unwrap_or(0),
+                spacing: style.spacing.unwrap_or(0),
                 hidden: style.hidden,
             }
         };
@@ -8986,6 +8987,7 @@ impl<'a> Cx<'a> {
                             .is_some()
                             .then(|| fonts.refer(&run_style(self.props, &style.style)));
                         let now = self.step_text(location, &style.style);
+                        let segment_style = style;
                         let mut style = fonts.refer(&now);
                         shown.apply(&mut style);
                         raised_size(&mut style);
@@ -9024,6 +9026,17 @@ impl<'a> Cx<'a> {
                                 style: diff(&side, base),
                                 provenance: id,
                             });
+                        }
+                        // A horizontal space is one space, as wide as it is
+                        // by its character spacing (D-1345-4).
+                        let size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
+                        if let Some(spacing) = crate::office_shapes::gap_spacing(
+                            segment_style,
+                            piece.chars().next(),
+                            size,
+                            self.faces,
+                        ) {
+                            style.spacing = Some((spacing * 100.0).round() as i32);
                         }
                         if inset != 0 {
                             style.spacing = Some(style.spacing.unwrap_or(0) + inset);

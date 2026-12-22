@@ -51,7 +51,9 @@ Radius: 0.40 m #h(18pt) Mass: 0.15 kg #h(18pt) Period: 1.2 s
 Name #h(6em, breakable: false) Class
 ```
 
-In Word and PowerPoint the gap is an ordinary space for now.
+In Word and PowerPoint the gap is one space, set as wide as you asked, so
+one keystroke deletes it. In justified text they may stretch it a little
+with the other spaces.
 
 `//` starts a comment, which runs to the end of the line and reaches no
 output; `/* … */` comments out several lines.

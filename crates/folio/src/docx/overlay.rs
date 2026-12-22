@@ -328,7 +328,8 @@ impl<'a> Cx<'a> {
                 if let Some(tighter) = pieces.tightening(from, &text, size) {
                     for item in &mut items {
                         if let Item::Styled { run, .. } = item {
-                            run.format.tracking = Some(tighter);
+                            // On top of what makes a horizontal space.
+                            run.format.tracking = Some(run.format.tracking.unwrap_or(0) + tighter);
                         }
                     }
                 }

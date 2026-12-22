@@ -312,6 +312,103 @@ fn word_and_powerpoint_write_a_space() {
     }
 }
 
+/// The part `name` of the Office file a build of the variant writes.
+fn part(world: &World, target: Target, name: &str) -> String {
+    use std::io::Read;
+    let variant = folio_component::Name::new("main").unwrap();
+    let compiled = folio::compile(world, target, Some(&variant)).unwrap();
+    let output = compiled.output.expect("a file");
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
+    let mut text = String::new();
+    zip.by_name(name)
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+/// The number between `before` and the next quote, after `from`.
+fn number(xml: &str, from: &str, before: &str) -> f64 {
+    let xml = &xml[xml.find(from).unwrap_or_else(|| panic!("{from} in {xml}"))..];
+    let xml = &xml[xml
+        .find(before)
+        .unwrap_or_else(|| panic!("{before} in {xml}"))
+        + before.len()..];
+    xml[..xml.find('"').unwrap()].parse().unwrap()
+}
+
+#[test]
+fn word_and_powerpoint_make_the_space_as_wide_by_its_character_spacing() {
+    // An ordinary space, in ems of the font.
+    let space = between(&world("x y", ""), 'x', 'y') / 10.0;
+    for width in [1.0, 18.0, 60.0] {
+        let source = format!("Mass#h({width}pt)Speed");
+        let xml = part(&world(&source, ""), Target::Docx, "word/document.xml");
+        let spacing = number(&xml, "Mass", "<w:spacing w:val=\"") / 20.0;
+        assert!(
+            (spacing + 10.0 * space - width).abs() < 0.03,
+            "{width}: {xml}"
+        );
+        // In the size of its text.
+        let source = format!("#slide[Mass#h({width}pt)Speed]");
+        let slide = "slide-master base { slide-size: (600pt, 300pt); }\nslide { font-size: 20pt; }";
+        let xml = part(
+            &world(&source, slide),
+            Target::Pptx,
+            "ppt/slides/slide1.xml",
+        );
+        let spacing = number(&xml, "Mass", " spc=\"") / 100.0;
+        assert!(
+            (spacing + 20.0 * space - width).abs() < 0.01,
+            "{width}: {xml}"
+        );
+    }
+}
+
+#[test]
+fn a_space_that_starts_a_line_stays_in_word_and_powerpoint() {
+    let xml = part(
+        &world("#h(36pt)Speed", ""),
+        Target::Docx,
+        "word/document.xml",
+    );
+    assert!(xml.contains("\u{a0}</w:t>"), "{xml}");
+    let xml = part(
+        &world("#slide[#h(36pt)Speed]", ""),
+        Target::Pptx,
+        "ppt/slides/slide1.xml",
+    );
+    assert!(xml.contains("<a:t>\u{a0}</a:t>"), "{xml}");
+    // One that ends a paragraph goes, as a word space does.
+    let xml = part(
+        &world("Speed#h(36pt)", ""),
+        Target::Docx,
+        "word/document.xml",
+    );
+    assert!(!xml.contains("<w:spacing w:val="), "{xml}");
+}
+
+#[test]
+fn a_space_in_a_label_and_in_speaker_notes() {
+    let drawing = "#draw[#shape(rect((0, 0), (3, 1.5)))#label((1, 1))[a#h(20pt)b]]";
+    let sheet = "draw { export-as: native; }";
+    let xml = part(&world(drawing, sheet), Target::Docx, "word/document.xml");
+    assert!(number(&xml, ">a<", "<w:spacing w:val=\"") > 300.0, "{xml}");
+    let xml = part(
+        &world(&format!("#slide[{drawing}]"), sheet),
+        Target::Pptx,
+        "ppt/slides/slide1.xml",
+    );
+    assert!(number(&xml, ">a<", " spc=\"") > 1500.0, "{xml}");
+    let notes = "#slide[Text #speaker[Say #h(20pt) this]]";
+    let xml = part(
+        &world(notes, ""),
+        Target::Pptx,
+        "ppt/notesSlides/notesSlide1.xml",
+    );
+    assert!(xml.contains("Say this"), "{xml}");
+}
+
 #[test]
 fn a_heading_with_a_space_reads_with_one_in_the_contents() {
     for (call, space) in [
