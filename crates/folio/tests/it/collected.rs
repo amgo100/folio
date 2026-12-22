@@ -409,3 +409,82 @@ fn edits_give_what_a_fresh_world_gives() {
         assert!(bytes(&world, name) == bytes(&fresh, name));
     }
 }
+
+/// A collection that a variant hides prints nothing, and what is collected
+/// in it is left out; one that is a space keeps no content.
+#[test]
+fn a_hidden_collection_leaves_its_content_out() {
+    for display in ["none", "hidden", "space", "placeholder(\"Later\")"] {
+        let style = format!(".a {{ collect: \"x\"; }}\ncollected {{ display: {display}; }}\n");
+        let world = world_with(
+            &style,
+            "Start.\n\n#block(class: \"a\")[A long secret answer that nobody may read here.]\n\n\
+             #collected(\"x\")\n\nEnd.\n",
+        );
+        let found = paragraphs(&world, Target::Pdf, "teacher");
+        assert!(
+            !found.iter().any(|p| p.contains("secret")),
+            "{display}: {found:?}"
+        );
+        let found = diagnostics(&world, Target::Pdf, "teacher");
+        assert_eq!(found.len(), 1, "{display}: {found:?}");
+        assert!(found[0].1.contains("which nothing prints"), "{found:?}");
+    }
+}
+
+/// An editor that shows what a variant hides shows a scheme where it is
+/// written, not in the collection.
+#[test]
+fn ghosts_stay_where_they_are_written() {
+    let style = ".scheme { display: none; collect: \"schemes\"; }\n\
+        @variant teacher { .scheme { display: block; } }\n";
+    let world = world_with(style, PAPER);
+    let text = world.source("main.fol").unwrap().text().to_string();
+    let ghosts = folio::ghosts::ghost_pages(&world, Target::Pdf, Some(&variant("exam")), None)
+        .unwrap()
+        .unwrap();
+    let fragments: Vec<_> = ghosts.pages.pages.iter().map(|p| &p.fragment).collect();
+    let y = |needle: &str| {
+        let at = text.find(needle).unwrap();
+        let found = folio::span_map::find(&world, &fragments, "main.fol", at..at + needle.len());
+        assert_eq!(found.len(), 1, "{needle}: {found:?}");
+        (found[0].page, found[0].pos.y)
+    };
+    assert!(y("Because gravity") > y("Why?"));
+    assert!(y("Because gravity") < y("When?"));
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(&found[found.len() - 2..], ["Mark schemes", "The end."]);
+}
+
+/// The pages that print a scheme lead back to where it is written.
+#[test]
+fn a_collected_scheme_is_found_from_its_source() {
+    let world = world(PAPER);
+    let pages = folio::pages(&world, Target::Pdf, Some(&variant("teacher")))
+        .unwrap()
+        .unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let text = world.source("main.fol").unwrap().text().to_string();
+    let y = |needle: &str| {
+        let at = text.find(needle).unwrap();
+        let found = folio::span_map::find(&world, &fragments, "main.fol", at..at + needle.len());
+        assert_eq!(found.len(), 1, "{needle}: {found:?}");
+        (found[0].page, found[0].pos.y)
+    };
+    assert!(y("Because gravity") > y("Mark schemes"));
+    assert!(y("Accept weight") > y("Because gravity"));
+}
+
+/// A rule for a step styles what a slide prints of a collection as it
+/// styles what is written there.
+#[test]
+fn step_rules_reach_what_a_slide_prints() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\nblock:step(2) { color: #d62728; }\n",
+        "#slide[= One\n\nFirst.\n\n#block(class: \"a\")[Answer.]]\n\n\
+         #slide[= Two\n\nThen. #uncover(on: \"2\")[More.]\n\n#collected(\"x\")]\n",
+    );
+    for target in [Target::Pdf, Target::Pptx] {
+        assert_eq!(diagnostics(&world, target, "teacher"), []);
+    }
+}

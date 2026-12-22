@@ -119,6 +119,7 @@ pub(super) fn collect(
     let mut place = Place {
         items: &gather.items,
         moved: &gather.moved,
+        stay: &gather.stay,
         counted: false,
         numbered: EcoVec::new(),
     };
@@ -252,6 +253,9 @@ impl<'a> Gather<'a> {
             let Some(Value::Str(name)) = element.field("name") else {
                 return;
             };
+            if self.stay.contains(&element.location) {
+                return;
+            }
             let problem = if inside {
                 Some((
                     eco_format!("`#collected(\"{name}\")` stands in content that is collected"),
@@ -487,6 +491,8 @@ impl<'a> Gather<'a> {
 struct Place<'a> {
     items: &'a HashMap<Location, Vec<Item<'a>>>,
     moved: &'a HashSet<(Location, bool)>,
+    /// What stands where it is written ([`Gather::stay`]).
+    stay: &'a HashSet<Location>,
     /// Whether the tree made is the one that is counted.
     counted: bool,
     numbered: EcoVec<Numbered>,
@@ -580,7 +586,7 @@ impl Place<'_> {
 
     /// What stands in the place of an element.
     fn child(&mut self, element: &Element, node: &StyledNode) -> Out {
-        if is_collected(element) {
+        if is_collected(element) && !self.stay.contains(&element.location) {
             return match self.entries(element, node) {
                 Some(entries) => Out::Changed(Box::new(entries)),
                 None => Out::Removed,
