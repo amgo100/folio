@@ -598,7 +598,7 @@ impl Lexer<'_> {
         let name = self.s.eat_while(is_valid_in_label_literal);
 
         // A dot separates a label from a published value
-        // (`<timer:task>.remaining`), so it cannot be part of the name. Report
+        // (`<quiz:score>.points`), so it cannot be part of the name. Report
         // `<a.b>` as one error rather than an unclosed label followed by text.
         if self.s.at('.') {
             let mut s = self.s;
@@ -608,7 +608,7 @@ impl Lexer<'_> {
                 let error = self.error("labels cannot contain `.`");
                 self.hint(
                     "a dot separates a label from a published value, \
-                     as in `<timer:task>.remaining`",
+                     as in `<quiz:score>.points`",
                 );
                 return error;
             }
@@ -1497,7 +1497,7 @@ fn is_label_start(c: char) -> bool {
 
 /// Whether a character can be part of a label's name: a letter, a digit, `-`,
 /// `_` or `:`. A dot is not, because it separates a label from a published
-/// value (`<timer:task>.remaining`).
+/// value (`<quiz:score>.points`).
 #[inline]
 fn is_valid_in_label_literal(c: char) -> bool {
     is_id_continue(c) || c == ':'

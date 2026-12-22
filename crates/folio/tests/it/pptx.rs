@@ -54,8 +54,9 @@ fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
-                    [components]\nunits = {}\ninputs = {}\nmulticol = {}\ntimer = {}\n";
+                    [components]\nunits = {}\ninputs = {}\nmulticol = {}\n\"@school/clock\" = { path = \"clock\" }\n";
     let mut world = World::new(manifest).unwrap();
+    super::clock::add(&mut world);
     world
         .set_source(
             "styles/main.fsty",

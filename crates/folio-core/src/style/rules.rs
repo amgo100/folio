@@ -135,7 +135,7 @@ pub type AskedStates = EcoVec<(Asked, EcoVec<Name>)>;
 
 /// A rule on component states (SPEC §3.2, §3.5, D-1712-1): a rule whose
 /// selector names states that an element's component declares, on its
-/// subject (`countdown:warning`), on an earlier compound (`score:won +
+/// subject (`slider:dragging`), on an earlier compound (`score:won +
 /// paragraph`) or in a `:has(..)`. The style stage collects it, and it
 /// applies to an element only while the elements it names are in all their
 /// states ([`super::state_styles`]). It sets paint properties and
@@ -2903,7 +2903,7 @@ impl<'a> Compiler<'a> {
     /// Compiles a compound selector, with the steps of its `:step(..)`
     /// pseudo-class, which only the `subject` of a selector may have, and
     /// the states it names (SPEC §3.2): those of its element
-    /// (`countdown:warning`) under `None`, and those of the child of a
+    /// (`slider:dragging`) under `None`, and those of the child of a
     /// `:has(..)` under that pseudo-class's index.
     fn compound(
         &self,
@@ -3104,7 +3104,7 @@ impl<'a> Compiler<'a> {
                                 return None;
                             }
                             self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `countdown:warning`"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `slider:dragging`"),
                             );
                             return None;
                         }

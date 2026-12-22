@@ -497,18 +497,22 @@ at the slide's size, with nothing between the slides.
 
 ## Timers and controls
 
-The timer and inputs components come with Folio. A project that uses them
-declares them in `folio.toml`:
+The `inputs` component comes with Folio and gives sliders, buttons and
+other controls. Folio has no countdown of its own: a package holds one. The
+`explore` example keeps such a package in its folder `clock`, which you
+can copy into your project. Declare both in `folio.toml`:
 
 ```toml
 [components]
 inputs = {}
 plot = {}
-timer = {}
+"@school/clock" = { path = "clock" }
 units = {}
 ```
 
-The graph below needs `plot` too, and its quantities `units`.
+The graph below needs `plot` too, and its quantities `units`. After you add
+or change a package, run `folio components update`, which writes it to
+`folio.lock`.
 
 A countdown starts on a step, on a button, on a click, or by hand:
 
@@ -547,8 +551,8 @@ value), `none`, or text.
 
 ### Elements of your own that change
 
-A package can hold elements that change during a presentation: a timer
-with a ring, a score, a traffic light. You write three functions, and Folio
+A package can hold elements that change during a presentation: a countdown,
+a timer with a ring, a score, a traffic light. You write three functions, and Folio
 keeps the state, runs the clock and shows the drawing. This score goes up
 by one at each click.
 
@@ -599,6 +603,16 @@ For something that happens after a time, put `next` in the state: with
 `draw`, `now.left` is the time left until then and `now.elapsed` the time
 since the state began, so a drawing can move as the clock runs. `runs: true`
 starts a clock with no end, for a stopwatch, and `paused: true` holds it.
+
+An element can also stand in a line of text and show words instead of a
+drawing. Declare it with `kind: inline`, and name a function `text` in place
+of `draw` and `alt`. It gets the same two values and returns a string, such
+as `str(now.points) + " points"`.
+
+Folio keeps room for the longest text it finds, so the line never moves. A
+count with no end needs that room from you: `reserve: "000 points"` in the
+stylesheet. The countdown above is made this way: see
+[`clock/lib.fol`](examples/slides/explore/clock/lib.fol).
 
 A field of type `start` lets the page say when the clock starts, as for a
 countdown. Without one, it starts when the slide is shown. Left out of the call,

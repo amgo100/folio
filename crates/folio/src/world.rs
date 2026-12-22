@@ -246,9 +246,7 @@ impl Default for WorldBuilder {
 impl WorldBuilder {
     /// The native first-party components (SPEC §13), registered in the
     /// order their default stylesheets apply: the plot
-    /// (`folio-component-plot`), the
-    /// timer (`folio-component-timer`), the inputs
-    /// (`folio-component-inputs`), multicol (`folio-component-multicol`),
+    /// (`folio-component-plot`), the inputs (`folio-component-inputs`), multicol (`folio-component-multicol`),
     /// physics (`folio-component-physics`), citations
     /// (`folio-component-citations`) and units (`folio-component-units`).
     /// A project uses each of them only where its `[components]` declares
@@ -274,7 +272,6 @@ impl WorldBuilder {
         folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
         add(&mut registry, but, folio_component_plot::Plot::new());
-        add(&mut registry, but, folio_component_timer::Timer::new());
         add(&mut registry, but, folio_component_inputs::Inputs::new());
         add(
             &mut registry,
@@ -1935,7 +1932,7 @@ mod tests {
         // package's is.
         let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\n\n[components]\ninputs = {}\n\
-                        multicol = {}\nplot = {}\ntimer = {}\n";
+                        multicol = {}\nplot = {}\n";
         let mut world = World::new(manifest).unwrap();
         world.set_source("main.fol", "Text.\n").unwrap();
         let (db, project) = (world.db(), world.project());

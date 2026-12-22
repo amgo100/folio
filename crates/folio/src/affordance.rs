@@ -686,7 +686,7 @@ pub struct MenuEntry {
     /// What its body holds.
     pub shape: BodyShape,
     /// Whether an insertion may wrap the selection in its body: not for an
-    /// element whose body its component or function makes (a countdown, a
+    /// element whose body its component or function makes (a slider, a
     /// control, `#live`, `#animate`), which takes no content.
     pub wraps: bool,
     /// For an entry that writes no element (a quantity, `#qty(..)`), the

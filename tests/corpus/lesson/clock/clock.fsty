@@ -1,0 +1,5 @@
+// Figures of one width, so that the box kept for the longest time holds
+// every other.
+countdown {
+  font: "Source Code Pro", "New Computer Modern";
+}

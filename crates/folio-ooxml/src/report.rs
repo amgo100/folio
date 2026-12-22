@@ -371,7 +371,7 @@ pub enum SplitReason {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Still {
-    /// The element: `animate`, a dynamic element such as `countdown` or
+    /// The element: `animate`, a dynamic element such as a package's `score` or
     /// `slider`, or `live`.
     pub element: String,
     /// Why.

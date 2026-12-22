@@ -196,6 +196,92 @@ impl<'a> Functions<'a> {
     }
 }
 
+impl Functions<'_> {
+    /// The text an inline element shows where it stands; `None` for an
+    /// element that draws, or shows only its content fields.
+    fn words(&self, subject: &Subject, kept: &Kept) -> Option<Result<EcoString, Diagnostic>> {
+        let function = self.decl.text.as_ref()?;
+        let now = Value::Dict(kept.drawn());
+        let answer = self.call(function, [Value::Dict(subject.it.clone()), now]);
+        Some(answer.and_then(|value| {
+            match value {
+                Value::Str(text) => Ok(text),
+                other => Err(self.failed(
+                    function,
+                    Diagnostic::error(
+                        Span::detached(),
+                        eco_format!("{} is no text", super::ops::a_type(other.type_name())),
+                    )
+                    .with_hint("`text` returns a string, such as `str(now.points)`"),
+                )),
+            }
+        }))
+    }
+}
+
+/// The texts an inline dynamic element shows in the states a build tries,
+/// each once, reporting what giving one fails on. `None` for an element
+/// that has no `text`.
+#[salsa::tracked(returns(ref))]
+fn texts<'db>(db: &'db dyn Db, key: DynamicKey<'db>) -> Option<Vec<EcoString>> {
+    let element = key.element(db);
+    let functions = Functions::of(db, key.project(db), key.namespace(db), element.as_str())?;
+    functions.decl.text.as_ref()?;
+    let subject = Subject::decode(key.subject(db))?;
+    let found = explored(db, key).as_ref()?;
+    if subject.words.as_ref().is_some_and(|w| w.trim().is_empty()) {
+        let function = functions.decl.text.as_ref()?;
+        let message = eco_format!("`{element}` shows no text in the state it starts in");
+        let error = Diagnostic::error(Span::detached(), message).with_hint(
+            "a later text takes the place of the first: start with one, such as `\"–\"`",
+        );
+        diag::report(db, functions.failed(function, error));
+        return None;
+    }
+    let mut out: Vec<EcoString> = Vec::new();
+    let all = found.moments.iter().flat_map(|m| looks(&m.kept));
+    for kept in std::iter::once(Kept::first(&subject)).chain(all) {
+        match functions.words(&subject, &kept)? {
+            Ok(text) if !out.contains(&text) => out.push(text),
+            Ok(_) => {}
+            Err(error) => {
+                diag::report(db, error);
+                break;
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The texts of an inline dynamic element of a package, an instance in the
+/// document tree, that its box is measured from; `None` for any other
+/// element.
+pub(crate) fn tried_texts(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+) -> Option<Vec<EcoString>> {
+    texts(db, key(db, project, &element.name.name, element)?).clone()
+}
+
+/// The text an inline dynamic element of a package shows as laid out, and
+/// that in a view; `None` for any other element, or where its package
+/// fails.
+pub(crate) fn text_in(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+    view: &View,
+) -> Option<(EcoString, EcoString)> {
+    let subject = subject_of(element)?;
+    let namespace = element.name.namespace.as_ref()?;
+    let functions = Functions::of(db, project, namespace, element.name.name.as_str())?;
+    let kept = view.kept.as_ref().and_then(Kept::decode)?;
+    let old = functions.words(&subject, &Kept::first(&subject))?.ok()?;
+    let new = functions.words(&subject, &kept.pictured())?.ok()?;
+    Some((old, new))
+}
+
 /// What the states of an instance are found from.
 #[salsa::interned(debug)]
 pub(crate) struct DynamicKey<'db> {
@@ -408,9 +494,16 @@ pub(crate) fn views(db: &dyn Db, project: Project, element: &Element) -> Vec<Vie
     let Some(found) = found(db, project, element) else {
         return Vec::new();
     };
+    let functions =
+        element.name.namespace.as_ref().and_then(|namespace| {
+            Functions::of(db, project, namespace, element.name.name.as_str())
+        });
     let mut out = Vec::new();
     for moment in &found.moments {
-        for kept in looks(&moment.kept) {
+        for mut kept in looks(&moment.kept) {
+            if let Some(functions) = &functions {
+                kept.words = functions.words(&subject, &kept).and_then(Result::ok);
+            }
             let view = kept.view(&subject);
             if !out.contains(&view) {
                 out.push(view);
@@ -602,13 +695,47 @@ pub(crate) fn respond(
                 ));
             }
         }
+        if next != *now
+            && let Some(Err(error)) = functions.words(&subject, &Kept::at(next.clone(), true))
+        {
+            return Err(error.message);
+        }
         Ok(next)
     };
     kept.deliver(&subject, event, &mut on);
     // As the clock runs, its drawing may fail where no build drew it: the
     // last one that did not stays, and the presenter is told.
-    kept.drew(functions.draw(&subject, &kept).err().map(|e| e.message));
+    let shown = match functions.words(&subject, &kept) {
+        Some(Ok(words)) => {
+            kept.words = Some(words);
+            None
+        }
+        Some(Err(error)) => Some(error),
+        None => functions.draw(&subject, &kept).err(),
+    };
+    kept.drew(shown.map(|e| e.message));
     kept.encode()
+}
+
+/// The state of a dynamic element kept across an edit, with the words its
+/// package, as edited, gives it (SPEC §10.5): no event may follow that
+/// would work them out.
+pub(crate) fn reworded(
+    db: &dyn Db,
+    project: Project,
+    namespace: &Name,
+    element: &Name,
+    fields: &folio_component::Instance,
+    state: &StateBlob,
+) -> StateBlob {
+    let words = || {
+        let functions = Functions::of(db, project, namespace, element.as_str())?;
+        let subject = Subject::of(fields)?;
+        let mut kept = Kept::decode(state)?;
+        kept.words = Some(functions.words(&subject, &kept.pictured())?.ok()?);
+        Some(kept.encode())
+    };
+    words().unwrap_or_else(|| state.clone())
 }
 
 /// Tries a dynamic element of a package out and draws its states, which
@@ -622,10 +749,9 @@ pub(crate) fn ready(
 ) {
     if let Some(folio_component::Value::Str(text)) = fields.field(SUBJECT) {
         let (namespace, element) = (namespace.clone(), element.clone());
-        laid(
-            db,
-            DynamicKey::new(db, project, namespace, element, text.clone()),
-        );
+        let key = DynamicKey::new(db, project, namespace, element, text.clone());
+        laid(db, key);
+        texts(db, key);
     }
 }
 
@@ -744,16 +870,29 @@ impl Vm<'_> {
             }
             _ => Starts::Shown,
         };
-        let subject = Subject {
+        let mut subject = Subject {
             it,
             first,
             starts,
+            words: None,
             bound: Vec::new(),
         };
+        if let Some(words) = functions.words(&subject, &Kept::first(&subject)) {
+            subject.words = Some(words.map_err(reported)?);
+        }
         let Some(text) = subject.encode() else {
             return Ok(None);
         };
         let span = element.span;
+        if let Some(shown) = subject.words {
+            element.fields.insert(SUBJECT.into(), Value::Str(text));
+            // On one line, where its later texts take its place.
+            let text = shown
+                .chars()
+                .map(|c| if c.is_whitespace() { '\u{a0}' } else { c })
+                .collect();
+            return Ok(Some(Content::node(Node::Text { text, span })));
+        }
         let mut body = Content::new();
         if functions.decl.draw.is_some()
             && let Some(name) = drawing_name(&owner)

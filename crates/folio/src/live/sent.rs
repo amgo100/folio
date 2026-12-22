@@ -155,6 +155,8 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
         for view in &shows {
             sent.strings
                 .extend(view.values.iter().filter_map(|(_, value)| text(value)));
+            sent.strings
+                .extend(view.words.iter().map(|w| w.to_string()));
         }
         views.push((site, shows));
     }

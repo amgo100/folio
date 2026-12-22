@@ -333,7 +333,7 @@ impl Host {
 
     /// Opens `deck` again at the project as it stands, in place, keeping
     /// its session (SPEC §10.5, #1383): the dynamic elements an edit keeps,
-    /// known by node identity, keep their state (a countdown its time, a
+    /// known by node identity, keep their state (a score its points, a
     /// slider its value), the timelines of `#animate` an edit keeps keep
     /// where they stand, and the session stays on the slide it showed,
     /// found by its element's node identity, at the same step where the

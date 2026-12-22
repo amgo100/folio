@@ -33,6 +33,9 @@ pub struct MirrorItem {
     pub name: Option<Name>,
     /// That value now, as the element publishes it.
     pub value: Option<Value>,
+    /// The words it shows, for an element whose text a function gives,
+    /// which stand for its value.
+    pub words: Option<EcoString>,
     /// Its unit, as `unit(..)` writes it (`deg`, `m s^-1`), which the
     /// viewer sets in the document's language with the value.
     pub unit: Option<EcoString>,
@@ -83,6 +86,7 @@ impl Session {
                     label: self.placements[&id].label.clone(),
                     name,
                     value,
+                    words: view.words,
                     unit: first.and_then(|v| v.unit.clone()),
                     range: first.and_then(|v| v.range),
                     options,

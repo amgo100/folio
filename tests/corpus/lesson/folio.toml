@@ -8,7 +8,7 @@ styles = ["styles/deck.fsty"]
 [components]
 inputs = {}
 plot = {}
-timer = {}
+"@school/clock" = { path = "clock" }
 units = {}
 
 # SPEC §15: the acceptance lesson, the exit check of M4 (#104). A Year 12

@@ -466,7 +466,6 @@ dependencies = [
  "folio-component-multicol",
  "folio-component-physics",
  "folio-component-plot",
- "folio-component-timer",
  "folio-component-units",
  "folio-core",
  "folio-draw",
@@ -547,15 +546,6 @@ dependencies = [
  "ecow",
  "folio-component",
  "libm",
- "semver",
-]
-
-[[package]]
-name = "folio-component-timer"
-version = "0.0.0"
-dependencies = [
- "ecow",
- "folio-component",
  "semver",
 ]
 

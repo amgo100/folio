@@ -191,11 +191,11 @@ writes another value (a function's name) or none. Hosts that drew
 
 Adds `wraps` to each entry of `Project.insertMenu` (SPEC §12.4, #160):
 whether the entry may wrap the selection in its body, false for an
-element whose body its component or function makes (a countdown, an
+element whose body its component or function makes (a slider, an
 input, `#live`, `#animate`). Built-in step controls, live regions and
 animations come with values that evaluate, a *Deck section* entry writes
-a heading placed as a slide is, and the timer and inputs components list
-a countdown and each control. A call's content block after fields given
+a heading placed as a slide is, and the inputs component lists
+each control. A call's content block after fields given
 by name now fills the body (`#only(on: "2-")[..]`) in evaluation,
 `Editor.transact` and `Project.inspect`. Breaks nothing.
 
