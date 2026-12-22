@@ -24,9 +24,10 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
     let master = PageMaster::of(&style.page, cx.props);
     let master = if mirrored { master.mirrored() } else { master };
     let (db, build) = (cx.db, cx.build);
-    let pieces = crate::office_backdrops::pieces(db, build, backdrop, &master, &mut |span, location| {
-        cx.id(span, location)
-    });
+    let pieces =
+        crate::office_backdrops::pieces(db, build, backdrop, &master, &mut |span, location| {
+            cx.id(span, location)
+        });
     let emu = |length: folio_component::Abs| {
         (length.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64
     };
@@ -44,6 +45,7 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
             width,
             height,
             alt: String::new(),
+            clip: None,
             provenance,
         };
         let content = match folio_ooxml::shapes::coverage(&piece.drawing) {

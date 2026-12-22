@@ -83,7 +83,6 @@ mod cache;
 mod container;
 mod flow;
 mod footnote;
-mod page_backdrop;
 mod furniture;
 pub use self::furniture::{FurniturePart, PartAlign};
 mod grid;
@@ -91,8 +90,11 @@ mod inline;
 pub mod linebreak;
 mod master;
 mod math;
+mod overlay;
 mod page;
+mod page_backdrop;
 mod paragraph;
+
 mod set;
 pub mod typing;
 
@@ -109,26 +111,29 @@ use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
-pub use self::page_backdrop::{PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
-    BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Radius, Region, Rules, Sides,
+    AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
+    PageMaster, Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;
-pub use self::math::{Display, LaidMath, Maths, Number};
+pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     clip_below, drawing_items, resolve_backdrop, resolved,
 };
 pub use self::page::{
-    FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,
-    Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields, SlideFurniture, SlideLabel,
-    SpaceHeight, deck_pages, page_backdrop_pieces, handout_slides, pages, pages_through, paginate,
+    Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache,
+    PageStats, Pages, Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields, SlideFurniture, SlideLabel,
+    SpaceHeight,
+    deck_pages, handout_slides, page_backdrop_pieces, pages, pages_through, paginate,
     rounded_shapes, slide_furniture, slide_starts, slide_step_pages,
+};
+pub use self::page_backdrop::{
+    PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion,
 };
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
@@ -748,6 +753,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         protrusion: matches!(value("protrusion"), Some(Value::Bool(true))),
         font_size: length(style, props, "font-size"),
         hang,
+        hung_from: paragraph.hung_from,
     }
 }
 

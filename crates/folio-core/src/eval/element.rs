@@ -180,7 +180,7 @@ impl Vm<'_> {
                 {
                     bail!(arg_span, "a heading's level is 1 or more");
                 }
-                if is_builtin(name, "image") && field == "path" {
+                if (is_builtin(name, "image") || is_builtin(name, "icon")) && field == "path" {
                     fields.insert(key, self.image_path(value, arg_span)?);
                 } else if decl.ty == FieldType::Files {
                     fields.insert(key, self.data_files(value, arg_span)?);

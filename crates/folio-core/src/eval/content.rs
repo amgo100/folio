@@ -790,7 +790,7 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
         && let Some(Value::Math(formula)) = element.field("tree")
     {
         out.object(formula.reading(&reader.number).trim());
-    } else if builtin("image") {
+    } else if builtin("image") || builtin("icon") {
         match element.field("alt") {
             Some(Value::Str(alt)) => out.object(alt),
             _ => out.object(""),

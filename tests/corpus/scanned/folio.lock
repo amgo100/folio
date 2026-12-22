@@ -3,4 +3,4 @@ version = 1
 [[component]]
 name = "@school/scan-paper"
 version = "1.0.0"
-hash = "sha256:e9c61c89f779af0ff2c3e1b7459cb062c17edf935a1d79d69de5233beb02fae0"
+hash = "sha256:916b13d4d9f50030bf6b6f22e256bad14c6129c23c0c93800dba645b57d46eb7"

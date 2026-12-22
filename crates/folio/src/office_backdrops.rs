@@ -138,7 +138,7 @@ pub(crate) fn pieces(
     out
 }
 
-/// A primitive's name: its element and classes (`shape.scan`).
+/// A primitive's name: its element and classes (`shape.border`).
 fn name(piece: &PageBackdropPiece) -> String {
     let mut name = piece.item.item.element.name.to_string();
     for class in &piece.item.item.classes {

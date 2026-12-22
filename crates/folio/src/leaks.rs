@@ -344,7 +344,11 @@ fn check_deck(
             })
     };
     for backdrops in &made.deck.backdrops {
-        for shape in backdrops.master.iter().chain(backdrops.layouts.iter().flatten()) {
+        for shape in backdrops
+            .master
+            .iter()
+            .chain(backdrops.layouts.iter().flatten())
+        {
             shown_drawing(&shape.drawing, &unhidden, false, found);
         }
     }
@@ -1957,7 +1961,7 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
     match element.name.name.as_str() {
         "raw" => &["text"],
         "math" => &["tree", "tex"],
-        "image" => &["alt"],
+        "image" | "icon" => &["alt"],
         "link" => &["dest"],
         _ => &[],
     }
@@ -1973,7 +1977,7 @@ fn replaced_field_names(element: &Element) -> &'static [&'static str] {
         return &[];
     }
     match element.name.name.as_str() {
-        "image" => &["path", "alt"],
+        "image" | "icon" => &["path", "alt"],
         "script-number" | "script-date" => &["value"],
         _ => shown_field_names(element),
     }
@@ -3197,6 +3201,7 @@ mod tests {
                 height: 12_700,
                 alt: "A diagram".into(),
                 provenance: shown,
+                clip: None,
             };
             let frame = folio_ooxml::deck::Frame {
                 x: 0,

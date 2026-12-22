@@ -192,11 +192,7 @@ fn primitive(
                 .as_ref()
                 .map(|d| d.array.iter().map(|a| emu(*a)).collect())
                 .unwrap_or_default(),
-            cap: match stroke.cap {
-                LineCap::Butt => Cap::Butt,
-                LineCap::Round => Cap::Round,
-                LineCap::Square => Cap::Square,
-            },
+            cap: cap(stroke.cap),
             join: match stroke.join {
                 LineJoin::Miter => Join::Miter,
                 LineJoin::Round => Join::Round,
@@ -261,19 +257,36 @@ fn primitive(
             provenance,
         }));
     }
-    // Hatching, symbols and ticks, each a shape of the marks it draws.
+    // Hatching, symbols, ticks and the levels of graph paper, each a shape
+    // of the marks it draws.
     for (mark, role) in marks() {
         let suffix = match role {
             MarkRole::Hatch => "hatching",
             MarkRole::Symbol => "symbol",
             MarkRole::Ticks => "ticks",
+            MarkRole::Grid(level) => &format!("level {level}"),
             MarkRole::Fill | MarkRole::Line | MarkRole::Head | MarkRole::Tail => continue,
         };
-        if let Some(shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {
+        if let Some(mut shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {
+            // Its dots are zero lengths that their round caps make.
+            if let (MarkRole::Grid(_), Some(line), Some(stroke)) =
+                (role, &mut shape.line, &mark.stroke)
+            {
+                line.cap = cap(stroke.cap);
+            }
             out.push(Item::Shape(shape));
         }
     }
     out
+}
+
+/// The shape of a line's open ends, as the shapes writer names it.
+fn cap(cap: LineCap) -> Cap {
+    match cap {
+        LineCap::Butt => Cap::Butt,
+        LineCap::Round => Cap::Round,
+        LineCap::Square => Cap::Square,
+    }
 }
 
 /// A preset by two opposite corners.
@@ -431,5 +444,66 @@ pub(crate) fn native(
             element: name.to_owned(),
             uncovered,
         }),
+    }
+}
+
+/// An image's picture in Word and PowerPoint (SPEC §7.2, #1633), for a
+/// box `size` large ([`picture_clip`]).
+pub(crate) struct OfficePicture {
+    /// The picture's size: the box's, or the fitted image's where
+    /// `contain` makes it smaller than its box.
+    pub(crate) size: folio_component::Size,
+    /// How it is cropped and its corners rounded.
+    pub(crate) clip: Option<folio_ooxml::content::PictureClip>,
+    /// Where a picture smaller than its box stands in it, from the box's
+    /// top-left corner, as `object-position` places it.
+    pub(crate) offset: Option<Point>,
+}
+
+/// An image's picture for a box `size` large (SPEC §7.2, #1633). A picture
+/// `cover` crops, or `object-position` moves across a box it overflows,
+/// keeps the box and cuts the image by `a:srcRect`; one smaller than its
+/// box (`contain`) is the image at its fitted size, as an Office picture
+/// holds no room around its image, with its offset in the box. Its corners
+/// are kept as the stylesheet gives them, resolved for the frame the
+/// picture is written at. No clip where the image fills its box as it is,
+/// with square corners.
+pub(crate) fn picture_clip(
+    image: &folio_core::text::TextImage,
+    size: folio_component::Size,
+) -> OfficePicture {
+    use folio_ooxml::content::{PictureClip, PictureRadius};
+    let (view, view_size, _) = folio_core::layout::image_view(image, size);
+    let inside = view_size.width <= size.width && view_size.height <= size.height;
+    let (picture, crop, offset) = if view_size == size || view_size.width <= Abs::zero() {
+        (size, [0; 4], None)
+    } else if inside {
+        (view_size, [0; 4], Some(view))
+    } else {
+        // What the box cuts off each side, in thousandths of a percent of
+        // the image's side; negative where the image falls short of it.
+        let part = |cut: Abs, side: Abs| -> i64 {
+            if side <= Abs::zero() {
+                return 0;
+            }
+            (cut.to_pt() / side.to_pt() * 100_000.0).round() as i64
+        };
+        let crop = [
+            part(-view.x, view_size.width),
+            part(-view.y, view_size.height),
+            part(view.x + view_size.width - size.width, view_size.width),
+            part(view.y + view_size.height - size.height, view_size.height),
+        ];
+        (size, crop, None)
+    };
+    let radii = folio_core::layout::image_radii(image).map(|r| PictureRadius {
+        length: emu(r.length),
+        share: (r.ratio.get() * 100_000.0).round() as i64,
+    });
+    let clip = PictureClip { crop, radii };
+    OfficePicture {
+        size: picture,
+        clip: (crop != [0; 4] || !clip.is_square()).then_some(clip),
+        offset,
     }
 }

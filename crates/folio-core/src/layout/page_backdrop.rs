@@ -22,9 +22,8 @@ use crate::span_map::source_ref;
 use crate::style::Turn;
 use crate::text::{DrawKind, TextPageBackdrop, TextPageBackdropItem};
 
-/// A box of a page that its master's backdrop reserves by name (`region:`,
-/// SPEC §7.1): where a marking program finds the page's code or the box it
-/// scans.
+/// A box of a page that its master's backdrop names (`region:`, SPEC §7.1),
+/// for a package or a program that reads the laid-out pages.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct ReservedRegion {
     /// The name.
@@ -82,7 +81,11 @@ pub struct PageBackdropPiece {
 impl Furnisher<'_, '_> {
     /// The primitives of a backdrop that draw something, each placed alone on
     /// the pages of a master, back to front: its shapes, then its labels.
-    pub(super) fn page_backdrop_pieces(&self, backdrop: &TextPageBackdrop, master: &PageMaster) -> Vec<PageBackdropPiece> {
+    pub(super) fn page_backdrop_pieces(
+        &self,
+        backdrop: &TextPageBackdrop,
+        master: &PageMaster,
+    ) -> Vec<PageBackdropPiece> {
         let of = |labels: bool| {
             backdrop
                 .items
@@ -105,11 +108,18 @@ impl Furnisher<'_, '_> {
     }
 
     /// Places the backdrop of a page master on its pages.
-    pub(super) fn place_page_backdrop(&self, backdrop: &TextPageBackdrop, master: &PageMaster) -> PlacedPageBackdrop {
+    pub(super) fn place_page_backdrop(
+        &self,
+        backdrop: &TextPageBackdrop,
+        master: &PageMaster,
+    ) -> PlacedPageBackdrop {
         let page = Rect::new(Point::zero(), master.size);
         let of = |body: bool| if body { master.body } else { page };
         let drawing = resolve_placed(
-            backdrop.items.iter().map(|item| (&item.item, of(item.body))),
+            backdrop
+                .items
+                .iter()
+                .map(|item| (&item.item, of(item.body))),
             master.size,
         );
         let mut labels = Vec::new();

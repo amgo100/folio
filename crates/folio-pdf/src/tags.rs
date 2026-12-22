@@ -1307,7 +1307,9 @@ fn kid_node(
     Some(node)
 }
 
-/// A node as a tag group, or `None` if it holds nothing. `around` is the
+/// A node as a tag group, or `None` if it holds nothing, but for a cell of
+/// a table that shows something: without it, its row would have fewer
+/// columns than the others (#1708). `around` is the
 /// source of the nearest node around it that has one, where what stands
 /// misplaced in a node without a source is reported.
 fn group(
@@ -1317,6 +1319,11 @@ fn group(
     misplaced: &mut Vec<SourceRef>,
 ) -> Option<TagGroup> {
     let parent = (place(&out.kind), source_of(&out.kind).or(around));
+    // A table that shows nothing is left out with its cells.
+    if parent.0 == Place::Table && !out.shows {
+        return None;
+    }
+    let cell = parent.0 == Place::Cell;
     let tag: TagKind = match out.kind {
         Kind::Top => KTag::Div.into(),
         Kind::Text => KTag::P.into(),
@@ -1364,7 +1371,7 @@ fn group(
         .into_iter()
         .filter_map(|kid| kid_node(kid, parent, nodes, misplaced))
         .collect();
-    (!children.is_empty()).then(|| TagGroup::with_children(tag, children))
+    (cell || !children.is_empty()).then(|| TagGroup::with_children(tag, children))
 }
 
 /// The outline: a bookmark for each heading, nested by level, and one for

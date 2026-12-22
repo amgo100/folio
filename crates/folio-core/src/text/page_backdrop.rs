@@ -60,7 +60,10 @@ pub struct TextPageBackdropLabel {
 /// The backdrop of a page master with the looks of its primitives and the
 /// text of its labels. `None` when the document could not be styled.
 #[salsa::tracked(returns(ref))]
-pub(crate) fn text_page_backdrop<'db>(db: &'db dyn Db, key: PageBackdropKey<'db>) -> Option<TextPageBackdrop> {
+pub(crate) fn text_page_backdrop<'db>(
+    db: &'db dyn Db,
+    key: PageBackdropKey<'db>,
+) -> Option<TextPageBackdrop> {
     let build = key.build(db);
     let styled = step_styled(db, build)?;
     let resolution = resolution(db, build)?;
@@ -119,6 +122,7 @@ pub(crate) fn text_page_backdrop<'db>(db: &'db dyn Db, key: PageBackdropKey<'db>
             item: BackdropItem {
                 geometry: drawn.geometry.clone(),
                 look,
+                levels: EcoVec::new(),
                 span: drawn.span,
                 location: root.location,
                 element,

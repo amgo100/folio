@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use folio_core::layout::PageMaster;
 use folio_core::pipeline::slides::{SlideSheet, master_name};
 use folio_core::style::MasterStyle;
-use folio_ooxml::deck::{Frame, BackdropShape, Layout, MasterBackdrops};
+use folio_ooxml::deck::{BackdropShape, Frame, Layout, MasterBackdrops};
 use folio_ooxml::provenance::ProvenanceId;
 
 use super::Cx;
@@ -143,7 +143,10 @@ fn backdrop_shapes(
 /// Lists a slide master's backdrop that the deck leaves out, or that it
 /// writes otherwise on some slides.
 fn omit(cx: &mut Cx<'_>, style: &MasterStyle, sheet: &SlideSheet, master: Option<usize>) {
-    let at = style.backdrop.as_ref().and_then(|backdrop| backdrop.items.first());
+    let at = style
+        .backdrop
+        .as_ref()
+        .and_then(|backdrop| backdrop.items.first());
     let span = match (at, master) {
         (Some(item), _) => item.span,
         (None, Some(master)) => sheet.masters[master].span,
