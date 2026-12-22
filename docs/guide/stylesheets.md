@@ -92,7 +92,7 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
 - `:step(..)` styles the steps of a slide (`arrow:step(3-) { color: $accent; }`): each step of a slide takes the rules of its steps. Folio records every step's style; PDF shows one page per slide at present, so step pages come later.
-- A component's element can have states, such as a countdown's `warning`, written as pseudo-classes on the last compound: `countdown:warning { color: $warn; }`. A state rule may set colours and other paint properties and `state-effect` only, so a change of state never moves anything; a size or spacing in one is an error. Printed and Office outputs show no element in a state.
+- A component's element can have states, such as a slider's `dragging`, written as pseudo-classes on the last compound: `slider:dragging { color: $accent; }`. A state rule may set colours and other paint properties and `state-effect` only, so a change of state never moves anything; a size or spacing in one is an error. Printed and Office outputs show no element in a state.
 
 The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
 

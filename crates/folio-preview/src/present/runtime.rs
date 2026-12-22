@@ -1,12 +1,12 @@
 //! The dynamic elements of a presentation (SPEC §10.5, §10.6, #1303):
-//! countdowns, sliders and the other controls, run by the live runtime's
+//! packages' elements, sliders and the other controls, run by the live runtime's
 //! [`Session`] on a thread of their own and drawn in their reserved boxes.
 //!
 //! The thread owns the session and a handle on the world. It takes the
 //! moves of the deck and the windows' input on the controls (pointer
 //! input, keys, Tab, Escape and the presenter's start and pause keys),
 //! moving the session clock to the time the presentation has run before
-//! each, so that what a countdown counts from is the moment the input
+//! each, so that what a clock counts from is the moment the input
 //! came, and while an element wants ticks, every frame. After each batch
 //! it reads the views of the elements on the slide shown; where they
 //! changed, it paints the step's page for them ([`Dynamics::paint`]),
@@ -774,7 +774,7 @@ fn views_message(
                 Value::Int(n) => Some(*n as f64),
                 _ => None,
             };
-            let text = item.value.as_ref().map(|value| {
+            let value = item.value.as_ref().map(|value| {
                 let shown = match value {
                     Value::Number(n) => format_number(n.get()),
                     Value::Duration(s) => format!("{} s", format_number(s.get())),
@@ -789,6 +789,7 @@ fn views_message(
                     _ => shown,
                 }
             });
+            let text = item.words.as_ref().map(ToString::to_string).or(value);
             MirrorMessage {
                 id: item.element.0.to_string(),
                 role: item.role.aria(),

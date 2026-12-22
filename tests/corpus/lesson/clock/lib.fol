@@ -1,0 +1,45 @@
+// A countdown in a line of text: `#countdown(5min)` shows 05:00 and, once
+// started, counts down to 00:00. It warns with `warn-at` left. A click
+// pauses it and lets it go on, unless it is not `pausable`.
+#element countdown(
+  duration: duration,
+  start: start = none,
+  warn-at: duration = 0s,
+  pausable: bool = true,
+  retrigger: choice("restart", "ignore") = "restart",
+) { kind: inline; positional: duration }
+
+#let countdown-init(it) = (state: "waiting")
+
+#let countdown-on(it, now, event) = if event.kind == "start" {
+  if it.duration > it.warn-at {
+    (state: "running", next: it.duration - it.warn-at)
+  } else {
+    (state: "warning", next: it.duration)
+  }
+} else if event.kind == "time" {
+  if now.state == "running" and it.warn-at > 0s { (state: "warning", next: it.warn-at) } else { (state: "expired") }
+} else if event.kind == "click" and it.pausable and "next" in now {
+  (..now, paused: not now.at("paused", default: false))
+} else {
+  now
+}
+
+// The time left, a part of a second counted as a whole one: 05:00, and
+// 1:30:00 from an hour on.
+#let countdown-text(it, now) = {
+  let left = if now.state == "waiting" {
+    it.duration
+  } else if now.state == "running" {
+    now.left + it.warn-at
+  } else if now.state == "warning" {
+    now.left
+  } else {
+    0s
+  }
+  let two(n) = if n < 10 { "0" + str(n) } else { str(n) }
+  let seconds = calc.ceil(left / 1s)
+  let minutes = calc.quo(seconds, 60)
+  let hours = calc.quo(minutes, 60)
+  if hours > 0 { str(hours) + ":" } else { "" } + two(calc.rem(minutes, 60)) + ":" + two(calc.rem(seconds, 60))
+}

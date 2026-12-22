@@ -6,7 +6,7 @@ use std::io::{Cursor, Read};
 
 use folio::{Diagnostic, Name, Severity, Target, World};
 
-const MANIFEST: &str = "[components]\ninputs = {}\ntimer = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
 
@@ -27,6 +27,7 @@ const PROJECTILE: &str = "#let g = 9.81\n\
 
 fn world(text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    super::clock::add(&mut world);
     world.set_source("styles/main.fsty", "").unwrap();
     world.set_source("main.fol", text).unwrap();
     world
@@ -139,7 +140,7 @@ fn fields_are_checked() {
 fn a_published_value_is_read_in_a_live_region() {
     let w = world(
         "#slide[\n  #countdown(5min) <timer:task>\n  \
-         #animate(to: <timer:task>.remaining, t => [x])\n]\n",
+         #animate(to: <timer:task>.left, t => [x])\n]\n",
     );
     let found = errors(&w);
     assert!(

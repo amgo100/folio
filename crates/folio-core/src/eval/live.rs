@@ -202,7 +202,7 @@ impl Vm<'_> {
                 return Err(EvalError::new(
                     span,
                     "`bind` takes a dictionary of published values, such as `(left: \
-                     <timer:task>.remaining)`",
+                     <quiz:score>.points)`",
                 )
                 .into());
             }

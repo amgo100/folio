@@ -1,0 +1,24 @@
+[package]
+name = "@school/clock"
+version = "1.0.0"
+folio-component = "1"
+edition = "2027"
+style = "clock.fsty"
+
+# A countdown in a line of text (SPEC §10.5): the states it can be in and
+# three functions of `lib.fol`. `init` gives the state it starts in, `on`
+# the state after an event, and `text` what it shows in a state.
+[dynamic.countdown]
+states = ["waiting", "running", "warning", "expired"]
+init = "countdown-init"
+on = "countdown-on"
+text = "countdown-text"
+
+[words.insert-countdown]
+en = "Countdown"
+pl = "Odliczanie"
+
+# A minute's countdown in an editor's insert menu.
+[insert.countdown]
+label = "insert-countdown"
+call = "#countdown(duration: 1min)"

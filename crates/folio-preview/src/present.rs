@@ -21,7 +21,7 @@
 //! glyphs the server rasterises (`/glyphs/`) and figures it converts
 //! (`/figure/`), as the preview's viewer does.
 //!
-//! The deck's dynamic elements, countdowns and the controls of the inputs
+//! The deck's dynamic elements, those of packages and the controls of the inputs
 //! component, run in the live runtime's session on a thread of their own
 //! (`runtime` module, #1303), which every window's input on them reaches
 //! and which tells every window how they look: where their views change a
@@ -121,7 +121,7 @@
 //!   "options": [..], "states": [..], "focused": f}` with its ARIA role;
 //!   how many elements wait for the start key; whether the slide is held:
 //!   the presenter paused it, or nothing on it moves and something on it
-//!   is paused, such as a countdown a click paused (`Session::is_held`);
+//!   is paused, such as one a click paused (`Session::is_held`);
 //!   and the number of the window's own last message the dynamic elements'
 //!   session had taken when it made the views. Where `page` is true, the
 //!   window shows, in place of the step's layout until the next `views`,

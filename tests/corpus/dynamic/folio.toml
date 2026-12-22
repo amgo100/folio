@@ -8,7 +8,7 @@ styles = ["styles/lesson.fsty"]
 [components]
 plot = {}
 inputs = {}
-timer = {}
+"@school/clock" = { path = "clock" }
 units = {}
 
 # SPEC §10.5: on static targets, dynamic elements show their fallbacks,

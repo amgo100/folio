@@ -504,3 +504,103 @@ fn a_list_that_shares_itself_on_a_slide_is_walked_once() {
     assert!(found.is_some(), "the document evaluates");
     assert!(start.elapsed() < std::time::Duration::from_secs(20));
 }
+
+/// A count of clicks in a line, which its package's `text` words.
+const COUNT: &str = "[dynamic.count]\nstates = [\"counting\", \"won\"]\ninit = \"init\"\n\
+                     on = \"on\"\ntext = \"words\"\n";
+const COUNT_LIB: &str = "\
+#element count(target: int = 3) { kind: inline }
+#let init(it) = (state: \"counting\", points: 0)
+#let on(it, now, event) = if event.kind == \"click\" {
+  let points = now.points + 1
+  (state: if points >= it.target { \"won\" } else { \"counting\" }, points: points)
+} else { now }
+#let words(it, now) = if now.state == \"won\" { \"all done\" } else { str(now.points) + \" points\" }
+";
+
+#[test]
+fn a_text_in_a_line_changes_in_its_place() {
+    let world = world(COUNT, COUNT_LIB, "So far #count() scored.");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    let shown =
+        |session: &Session| text(&world, &dynamics, session).replace(char::is_whitespace, "");
+    assert_eq!(shown(&session), "Sofar0pointsscored.");
+    // Its box holds the widest of its texts, and what follows stays put.
+    let after = |session: &Session| {
+        let runs = runs(&world, &dynamics, session);
+        runs.iter().find(|(t, _)| t.contains("scored")).unwrap().1
+    };
+    let at = after(&session);
+    click(&dynamics, &mut session);
+    assert_eq!(shown(&session), "Sofar1pointsscored.");
+    assert_eq!(view(&dynamics, &session).words.as_deref(), Some("1 points"));
+    click(&dynamics, &mut session);
+    click(&dynamics, &mut session);
+    assert_eq!(shown(&session), "Sofaralldonescored.");
+    assert_eq!(after(&session), at);
+    assert_eq!(session.mirror()[0].words.as_deref(), Some("all done"));
+}
+
+#[test]
+fn a_text_that_fails_keeps_the_state_before() {
+    let lib = COUNT_LIB.replace("{ \"all done\" }", "{ 5 }");
+    let found = errors(&world(COUNT, &lib, "#count()"));
+    assert!(found[0].contains("an int is no text"), "{found:?}");
+    // Met only live, the last text stays and the presenter is told.
+    let lib = COUNT_LIB.replace(
+        "str(now.points) + ",
+        "if now.points > 90 { panic(\"too many\") } else { str(now.points) } + ",
+    );
+    let counting = COUNT.replace(", \"won\"", "");
+    let world = world(&counting, &lib, "#count(target: 100)");
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    for _ in 0..95 {
+        click(&dynamics, &mut session);
+    }
+    let now = view(&dynamics, &session);
+    assert_eq!(now.words.as_deref(), Some("90 points"));
+    assert!(now.problem.unwrap().contains("too many"));
+    assert_eq!(text(&world, &dynamics, &session), "90\u{a0}points");
+}
+
+#[test]
+fn what_an_element_with_a_text_declares_is_checked() {
+    let first = |dynamic: &str, lib: &str| {
+        let found = errors(&world(dynamic, lib, "Text."));
+        found.first().cloned().unwrap_or_default()
+    };
+    let both = format!("{COUNT}draw = \"words\"\n");
+    assert!(first(&both, COUNT_LIB).contains("so it has no drawing"));
+    let block = COUNT_LIB.replace("kind: inline", "kind: block");
+    assert!(first(COUNT, &block).contains("is inline and has no fields of content"));
+    let content = COUNT_LIB.replace(
+        "(target: int = 3)",
+        "(target: int = 3, note: content = none)",
+    );
+    assert!(first(COUNT, &content).contains("is inline and has no fields of content"));
+    // Nothing to put a later text in the place of.
+    let empty = COUNT_LIB.replace("str(now.points) + \" points\"", "\"\"");
+    let found = errors(&world(COUNT, &empty, "#count()"));
+    assert!(
+        found[0].contains("shows no text in the state it starts in"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_text_of_several_words_stays_on_one_line() {
+    // Whatever stands before it, its later text finds the first whole.
+    let lib = COUNT_LIB.replace("\" points\"", "\" points so far in this long game\"");
+    for words in 90..134 {
+        let before = "i ".repeat(words);
+        let world = world(COUNT, &lib, &format!("{before}#count(target: 1)"));
+        let (dynamics, mut session) = live(&world);
+        let laid = runs(&world, &dynamics, &session);
+        assert!(laid.last().unwrap().0.starts_with('0'), "{words}: {laid:?}");
+        click(&dynamics, &mut session);
+        let shown = text(&world, &dynamics, &session);
+        assert!(shown.contains("all done"), "{words}: {shown}");
+    }
+}

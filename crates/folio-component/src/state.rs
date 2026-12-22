@@ -1,6 +1,6 @@
 //! The States extension point (SPEC §3.2, §3.5): the named states of a
 //! component's elements, which stylesheets address as pseudo-classes
-//! (`countdown:warning { color: $warn; }`).
+//! (`slider:dragging { color: $accent; }`).
 //!
 //! A state rule may set paint properties and `state-effect` only, so a
 //! change of state repaints an element without laying anything out again;
@@ -22,9 +22,9 @@ pub const RESERVED_STATES: &[&str] = &[
 ];
 
 /// The named states of one of a component's elements (SPEC §3.2), such as
-/// a countdown's `running`, `warning` and `expired`. Each is a pseudo-class
-/// of the element in stylesheets: `countdown:warning` selects a countdown
-/// while it is in its warning state.
+/// a slider's `focused`, `dragging` and `disabled`. Each is a pseudo-class
+/// of the element in stylesheets: `slider:dragging` selects a slider
+/// while it is dragged.
 ///
 /// It is `#[non_exhaustive]`: build one with [`StateDecl::new`].
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]

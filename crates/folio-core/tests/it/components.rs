@@ -289,7 +289,7 @@ fn the_fix_declares_where_the_manifest_takes_it() {
     }
     // A table defined after one of its sub-tables is left to the reader.
     let split = Manifest::parse(
-        &format!("{project}[components.plot]\n\n[components]\ntimer = {{}}\n"),
+        &format!("{project}[components.plot]\n\n[components]\ninputs = {{}}\n"),
         file(),
     )
     .unwrap();

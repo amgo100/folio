@@ -40,7 +40,6 @@ ecow.workspace = true
 # The first-party components whose default sheets are compiled ahead of
 # time (tests/it/component_rules.rs).
 folio-component-plot.workspace = true
-folio-component-timer.workspace = true
 folio-component-inputs.workspace = true
 folio-component-multicol.workspace = true
 proptest.workspace = true

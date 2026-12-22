@@ -809,6 +809,14 @@ fn texts(
         node.and_then(|node| node.style.value(props, crate::style::builtin(props, name)))
     };
     let (lang, format) = language(db, project, props, node);
+    if let Some((old, new)) = crate::eval::dynamic::text_in(db, project, element, view) {
+        return Some((
+            old,
+            new,
+            crate::text::case_of(value("text-transform")),
+            lang,
+        ));
+    }
     let defaults = View::defaults(&behaviour.signature(&site.fields));
     let old = behaviour.text(&site.fields, &defaults.values)?;
     let new = behaviour.text(&site.fields, &view.values)?;

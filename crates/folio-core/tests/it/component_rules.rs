@@ -27,9 +27,6 @@ fn registry() -> Registry {
         .register(folio_component_plot::Plot::new())
         .unwrap();
     registry
-        .register(folio_component_timer::Timer::new())
-        .unwrap();
-    registry
         .register(folio_component_inputs::Inputs::new())
         .unwrap();
     registry

@@ -44,7 +44,7 @@
 //!   [`StateBlob`] changed by [`Event`]s, ticks and a [`View`]) the live
 //!   runtime drives; inputs among them, and the elements that scope inputs.
 //! - **States**: [`StateDecl`]s, the named states of an element, which
-//!   stylesheets address as pseudo-classes (`countdown:warning`); rules on
+//!   stylesheets address as pseudo-classes (`slider:dragging`); rules on
 //!   them may set paint properties and `state-effect` only.
 //! - **Maths functions**: [`MathFunctionDecl`]s, functions a formula
 //!   calls, whose [`Component::math`] answers ordinary [`MathNode`]s of the

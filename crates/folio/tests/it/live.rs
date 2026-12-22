@@ -4,11 +4,12 @@
 
 use folio::{Diagnostic, Severity, Target, World};
 
-const MANIFEST: &str = "[components]\nunits = {}\ninputs = {}\ntimer = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nunits = {}\ninputs = {}\n\"@school/clock\" = { path = \"clock\" }\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
 fn world(style: &str, text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();
+    super::clock::add(&mut world);
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
@@ -76,18 +77,14 @@ fn parameters_name_inputs_in_scope_or_bindings() {
     let found = errors(&w);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].message.contains("`t` names no input"), "{found:?}");
-    // A bound value: a countdown's time left, at its default.
+    // A bound value: how long a countdown's clock has run, at its default.
     let w = world(
         "",
         "#slide[\n  #countdown(5min) <timer:task>\n  \
-         #live(bind: (left: <timer:task>.remaining), (left) => [#left left])\n]\n",
+         #live(bind: (run: <timer:task>.elapsed), (run) => [#run run])\n]\n",
     );
     assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
-    assert!(
-        pages(&w).join(" ").contains("300.0s left"),
-        "{:?}",
-        pages(&w)
-    );
+    assert!(pages(&w).join(" ").contains("0.0s run"), "{:?}", pages(&w));
 }
 
 #[test]

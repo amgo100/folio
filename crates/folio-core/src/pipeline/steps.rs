@@ -274,7 +274,7 @@ pub struct Effects {
     pub exit: Option<Effect>,
     /// How it is emphasised: `emphasis-effect`.
     pub emphasis: Option<Effect>,
-    /// How it changes state: `state-effect` (SPEC §13.4).
+    /// How it changes state: `state-effect` (SPEC §3.2).
     pub state: Option<Effect>,
     /// How long its effects take where they give no duration: `duration`,
     /// in seconds.

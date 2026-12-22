@@ -1,5 +1,5 @@
 // The dynamic elements of `folio present` (SPEC §10.5, §10.6, #1303),
-// loaded after `present.js`: countdowns, sliders and the other controls.
+// loaded after `present.js`: packages' elements, sliders and the other controls.
 // The server runs them and sends, for the slide shown, a `views` message
 // (where each element stands, its states and the accessible mirror) and,
 // where their views change the slide, the step's page painted for them,
@@ -114,6 +114,9 @@ function drawMirror() {
       el.dataset.id = item.id;
     }
     el.setAttribute("role", item.role);
+    // A status is read when asked, not at each tick of its clock.
+    if (item.role === "status") el.setAttribute("aria-live", "off");
+    else el.removeAttribute("aria-live");
     if (item.label) el.setAttribute("aria-label", item.label);
     else el.removeAttribute("aria-label");
     const set = (name, value) => {

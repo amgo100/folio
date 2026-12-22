@@ -5,7 +5,7 @@
 //! (`<fig:ball>`) or as its `id` field (`id: <fig:ball>`, `id: "fig:ball"`),
 //! and where it is used: a reference (`@fig:ball`, `@fig:ball[Fig.]`), a
 //! label value such as `#ref(<fig:ball>, form: "page")`, a `ref` field or a
-//! trigger (`on(<timer>)`), and a published value (`<timer>.remaining`). A
+//! trigger (`on(<done>)`), and a published value (`<score>.points`). A
 //! stylesheet names it in an id selector (`#{fig:ball}`), in the overrides
 //! sheet and any other. [`occurrences`] finds them all on the syntax trees
 //! of the world's sources, which are the editor's buffers where it has them
@@ -45,7 +45,7 @@ pub enum OccurrenceKind {
     /// element or a formula's line, or as an `id` field.
     Label,
     /// A label as another value: `#ref(<fig:ball>)`, a `ref` field, a
-    /// trigger `on(<timer>)` or a published value `<timer>.remaining`.
+    /// trigger `on(<done>)` or a published value `<score>.points`.
     Value,
     /// The string of an element's `id` field: `id: "fig:ball"`.
     Id,

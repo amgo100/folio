@@ -3859,7 +3859,7 @@ impl Vm<'_> {
                 _ => Value::None,
             });
         }
-        // `<timer:task>.remaining`: a value a dynamic element publishes
+        // `<quiz:score>.points`: a value a dynamic element publishes
         // (SPEC §10.6).
         if let Value::Label(label) = target {
             return Ok(super::runtime::published(label, name));

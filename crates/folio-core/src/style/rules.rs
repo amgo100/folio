@@ -124,7 +124,7 @@ pub struct StepRule {
 pub type Steps = EcoVec<(Option<u64>, Option<u64>)>;
 
 /// A rule on component states (SPEC §3.2, §3.5): a rule whose subject
-/// names states its element declares (`countdown:warning`), collected by
+/// names states its element declares (`slider:dragging`), collected by
 /// the style stage and applied to an element only while it is in all of
 /// them ([`super::state_styles`]). It sets paint properties and
 /// `state-effect` only, so a change of state repaints without layout.
@@ -2879,7 +2879,7 @@ impl<'a> Compiler<'a> {
 
     /// Compiles a compound selector, with the steps of its `:step(..)`
     /// pseudo-class and the states of its element that it names
-    /// (`countdown:warning`, SPEC §3.2), which only the subject of a
+    /// (`slider:dragging`, SPEC §3.2), which only the subject of a
     /// selector may name.
     fn compound_in_states(
         &self,
@@ -3088,7 +3088,7 @@ impl<'a> Compiler<'a> {
                                 return None;
                             }
                             self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `countdown:warning`"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `slider:dragging`"),
                             );
                             return None;
                         }

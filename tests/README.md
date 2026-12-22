@@ -229,7 +229,7 @@ cargo test -p folio-component-plot --test it suite::   # the plot runs the suite
 cargo test -p folio-component --test it suite::        # the suite itself, on a toy host
 ```
 
-The native first-party components run it (`plot`, `multicol`, `timer`,
+The native first-party components run it (`plot`, `multicol`,
 `inputs`, each in `tests/it/suite.rs`; the exam is a package, #1588), so `scripts/check.sh`
 runs it through their integration tests, and each also checks the pages
 of its sample against golden files of its own (`tests/it/golden.rs`,

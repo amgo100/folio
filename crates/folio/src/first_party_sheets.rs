@@ -11,9 +11,8 @@ use folio_core::style::precompiled::*;
 #[rustfmt::skip]
 pub(crate) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "plot", text: TEXT_0, items: 13, rules: sheet_0 },
-    Precompiled { component: "timer", text: TEXT_1, items: 1, rules: sheet_1 },
-    Precompiled { component: "inputs", text: TEXT_2, items: 0, rules: sheet_2 },
-    Precompiled { component: "multicol", text: TEXT_3, items: 0, rules: sheet_3 },
+    Precompiled { component: "inputs", text: TEXT_1, items: 0, rules: sheet_1 },
+    Precompiled { component: "multicol", text: TEXT_2, items: 0, rules: sheet_2 },
 ];
 
 // The default stylesheet of the component `plot`.
@@ -37,27 +36,18 @@ fn sheet_0(b: &mut Builder<'_>) {
     b.rule(13, sel(vec![(None, compound(qel("plot", "legend"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("group"), &[], None, vec![], vec![]))]), vec![("padding", list(vec![val(len(3.0, 0.0)), val(len(4.0, 0.0))]))]);
 }
 
-// The default stylesheet of the component `timer`.
-#[rustfmt::skip]
-const TEXT_1: &str = "// The countdown's default look (SPEC §13.4): figures of one width, so\n// that the reserved box measured at its longest time covers every value.\ncountdown { font: \"Source Code Pro\", \"New Computer Modern\"; }\n";
-
-#[rustfmt::skip]
-fn sheet_1(b: &mut Builder<'_>) {
-    b.rule(1, sel(vec![(None, compound(qel("timer", "countdown"), &[], None, vec![], vec![]))]), vec![("font", list(vec![val(str("Source Code Pro")), val(str("New Computer Modern"))]))]);
-}
-
 // The default stylesheet of the component `inputs`.
 #[rustfmt::skip]
-const TEXT_2: &str = "// The default look of the controls (SPEC §13.5): on a static target each\n// shows its caption, *Launch angle: 45°*, which needs no styling of its\n// own. `#inputs[..]` groups controls; it is a block like any other.\n";
+const TEXT_1: &str = "// The default look of the controls (SPEC §13.5): on a static target each\n// shows its caption, *Launch angle: 45°*, which needs no styling of its\n// own. `#inputs[..]` groups controls; it is a block like any other.\n";
 
 #[rustfmt::skip]
-fn sheet_2(_b: &mut Builder<'_>) {
+fn sheet_1(_b: &mut Builder<'_>) {
 }
 
 // The default stylesheet of the component `multicol`.
 #[rustfmt::skip]
-const TEXT_3: &str = "// The multicol component's default stylesheet (SPEC §3.2, §13.2). Its\n// properties start at CSS multicol's initial values, so a column set opens\n// only where a project's stylesheet gives an element `columns: n`, and this\n// sheet sets nothing more. Every stylesheet of a project ranks above it\n// (SPEC §5.1).\n";
+const TEXT_2: &str = "// The multicol component's default stylesheet (SPEC §3.2, §13.2). Its\n// properties start at CSS multicol's initial values, so a column set opens\n// only where a project's stylesheet gives an element `columns: n`, and this\n// sheet sets nothing more. Every stylesheet of a project ranks above it\n// (SPEC §5.1).\n";
 
 #[rustfmt::skip]
-fn sheet_3(_b: &mut Builder<'_>) {
+fn sheet_2(_b: &mut Builder<'_>) {
 }

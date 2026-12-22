@@ -13,12 +13,16 @@ pub const FIRST_PARTY_COMPONENTS: &[&str] = &[
     "exam",
     "multicol",
     "plot",
-    "timer",
     "inputs",
     "physics",
     "citations",
     "units",
 ];
+
+/// Components that earlier compilers carried and this one does not. Their
+/// lockfiles bind names to them, whether or not a project used them; such
+/// a binding says nothing any more (#1713).
+pub(super) const REMOVED_COMPONENTS: &[&str] = &["timer"];
 
 /// Parses a name of a variant, numbering group or element: an identifier
 /// as in content (`markscheme`, `shared-part`).

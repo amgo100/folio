@@ -199,7 +199,7 @@ export interface MenuEntry {
   /**
    * Whether an insertion may wrap the selection in the body (API 0.2.35):
    * false where its component or function makes the body, as for a
-   * countdown or an input. Taken as true where a core does not say.
+   * package's element or an input. Taken as true where a core does not say.
    */
   wraps?: boolean;
   /**

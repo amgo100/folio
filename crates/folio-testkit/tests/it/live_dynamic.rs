@@ -52,13 +52,13 @@ fn the_deck_places_its_countdowns_and_controls() {
     assert_eq!(
         names,
         [
-            (0, "timer.countdown"),
+            (0, "clock.countdown"),
             (1, "inputs.slider"),
             (1, "inputs.slider"),
             (1, "inputs.toggle"),
             (1, "inputs.choice"),
             (1, "inputs.button"),
-            (1, "timer.countdown"),
+            (1, "clock.countdown"),
             (2, "inputs.slider"),
             (2, "inputs.slider"),
         ]

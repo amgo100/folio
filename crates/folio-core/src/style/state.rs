@@ -1,5 +1,5 @@
 //! State styling (SPEC §3.2, §3.5, §10.5): what the rules on component
-//! states (`countdown:warning { color: $warn; }`) make of the elements they
+//! states (`slider:dragging { color: $accent; }`) make of the elements they
 //! match while those are in their states, and repainting a laid-out page
 //! for a change of state.
 //!
