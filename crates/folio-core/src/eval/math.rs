@@ -186,7 +186,12 @@ impl Vm<'_> {
         if size > MAX_FORMULA_NODES {
             return Err(too_large(body.span()).into());
         }
-        self.alloc(size.saturating_mul(NODE), span)?;
+        // Its rows are not made by `row_of`, so their text counts here.
+        let text_len = formula
+            .lines()
+            .iter()
+            .fold(0u64, |len, line| len.saturating_add(line.row.text_len()));
+        self.alloc(size.saturating_mul(NODE).saturating_add(text_len), span)?;
         Ok(formula)
     }
 

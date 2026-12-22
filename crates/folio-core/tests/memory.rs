@@ -164,6 +164,13 @@ enum Ends {
 /// Every script the test measures, with what it must end with.
 fn checks() -> Vec<(&'static str, Ends)> {
     let mut out: Vec<_> = SCRIPTS.iter().map(|&s| (s, Ends::AtALimit)).collect();
+    // LaTeX formulas, which copy their text each time they are read (#374).
+    let text = "x".repeat(100_000);
+    let tex = format!(
+        "#let keep = ()\n#let i = 0\n\
+         #while i < 1000 {{ keep.push($:tex \\text{{{text}}}$); i += 1 }}\n"
+    );
+    out.push((tex.leak(), Ends::AtALimit));
     // A formula that doubles at each step ends with the formula's own
     // limit, long before its memory would matter.
     out.push((
