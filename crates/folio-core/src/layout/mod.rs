@@ -84,6 +84,7 @@ mod container;
 mod flow;
 mod footnote;
 mod furniture;
+pub use self::furniture::{FurniturePart, PartAlign};
 mod grid;
 mod inline;
 pub mod linebreak;
@@ -91,13 +92,15 @@ mod master;
 mod math;
 mod overlay;
 mod page;
+mod page_backdrop;
 mod paragraph;
 
 mod set;
 pub mod typing;
 
 use crate::db::component_host;
-use container::Containers;
+pub(crate) use container::Containers;
+pub(crate) use flow::draws_no_box;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -108,26 +111,33 @@ use folio_component::{Abs, Location, Name, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
+pub use self::flow::in_body;
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::inline::draws_box;
+pub(crate) use self::inline::paints_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
     PageMaster, Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
-pub(crate) use self::math::redraw;
+pub(crate) use self::math::{ChangedLabel, redraw};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,
 };
+pub(crate) use self::page::redecorated;
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
-    PageStats, Pages, Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight,
-    deck_pages, handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts,
+    PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
+    SlideFurniture, SlideLabel, SpaceHeight, deck_pages, handout_slides, page_backdrop_pieces,
+    pages, pages_through, paginate, rounded_shapes, slide_furniture, slide_starts,
     slide_step_pages,
+};
+pub use self::page_backdrop::{
+    PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion,
 };
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
@@ -196,7 +206,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
     let host = component_host(db, build.project(db));
-    let containers = Containers::new(host.as_ref(), props);
+    let containers = Containers::new(host.as_ref(), styled);
     let broken = lines_at(
         text,
         props,
@@ -467,6 +477,7 @@ pub(super) fn lines_at(
         memo: Some((cache, &text.paragraphs[..], &maths)),
         containers,
         measured: HashMap::new(),
+        framed: Measures::default(),
         pictures: &text.pictures,
     };
     // Grids are sized from the content that their hidden cells measure,
@@ -496,6 +507,7 @@ pub(super) fn lines_at(
         text.paragraphs.len(),
         &text.maths,
         &text.pictures,
+        containers,
         Some(&mut measurer),
     );
     let slots: EcoVec<LineSlot> = slots.into();
@@ -720,6 +732,42 @@ impl<'a> FaceMetrics<'a> {
 const FALLBACK_ASCENT: f64 = 0.8;
 /// Its descent.
 const FALLBACK_DESCENT: f64 = 0.2;
+
+/// How far past the end of its line the hung text of the paragraph at
+/// `index` of the build's text reaches (`trailer-position: margin`, SPEC
+/// §5.1), its gap included: `None` where it hangs none, as in
+/// right-to-left text. A Word file sets it there (§11.2).
+pub fn hung_width(db: &dyn Db, build: Build<'_>, index: usize) -> Option<Abs> {
+    let text = text(db, build).as_ref()?;
+    let paragraph = text.paragraphs.get(index)?;
+    let start = paragraph
+        .hung_from
+        .filter(|_| paragraph.shaped.level.is_multiple_of(2))?;
+    let props = &step_styled(db, build)?.properties;
+    let mut width = 0.0;
+    for item in &paragraph.shaped.items {
+        let folio_text::ItemKind::Glyphs {
+            glyphs,
+            units_per_em,
+        } = &item.kind
+        else {
+            continue;
+        };
+        let style = &paragraph.segments[item.segment].style;
+        let scale = length(style, props, "font-size").to_pt() / f64::from(*units_per_em);
+        let hung = glyphs.iter().filter(|g| g.cluster as usize >= start);
+        width += hung.map(|g| f64::from(g.x_advance) * scale).sum::<f64>();
+    }
+    let segments = paragraph.shaped.paragraph.segments.iter();
+    for (segment, style) in segments.zip(&paragraph.segments) {
+        let from = segment.range.start.max(start).min(segment.range.end);
+        let count = paragraph.shaped.text()[from..segment.range.end]
+            .chars()
+            .count();
+        width += length(&style.style, props, "tracking").to_pt() * count as f64;
+    }
+    Some(Abs::pt(width))
+}
 
 /// What the paragraph builder reads of a paragraph's style, and of the
 /// markers that hang before it (SPEC §4.5), whose gutter its first line

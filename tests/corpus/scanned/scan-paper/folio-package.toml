@@ -1,0 +1,8 @@
+[package]
+name = "@school/scan-paper"
+version = "1.0.0"
+folio-component = "1"
+edition = "2027"
+
+[backdrops.margin-marks]
+function = "margin-marks"

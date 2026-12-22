@@ -14,6 +14,7 @@ mod leaks;
 mod live_animate;
 mod live_budget;
 mod live_dynamic;
+mod live_packages;
 mod live_regions;
 mod live_target;
 mod refdoc;

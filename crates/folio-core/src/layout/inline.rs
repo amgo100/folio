@@ -21,7 +21,7 @@ use folio_component::{Abs, FragmentItem, Paint, Path, Point, Shape, Stroke, Valu
 use folio_syntax::Span;
 use folio_text::Shaped;
 
-use super::master::{BlockBox, Radius, Sides};
+use super::master::{BlockBox, Radius, Sides, unseen};
 use super::paragraph::BoxMetrics;
 use crate::span_map::source_ref;
 use crate::style::{ComputedStyle, Properties};
@@ -77,24 +77,35 @@ impl InlineBox {
 /// stands in a line: whether it has a background, a border or padding
 /// (SPEC §7.2).
 pub fn draws_box(style: &ComputedStyle, props: &Properties) -> bool {
-    let b = BlockBox::of(style, props, Span::detached(), Abs::zero(), Abs::zero());
-    b.background.is_some()
-        || [
-            &b.border.top,
-            &b.border.right,
-            &b.border.bottom,
-            &b.border.left,
-        ]
-        .iter()
-        .any(|s| s.is_some())
-        || [
-            b.padding.top,
-            b.padding.right,
-            b.padding.bottom,
-            b.padding.left,
-        ]
-        .iter()
-        .any(|p| *p > Abs::zero())
+    let padding = inline_box(style, props, Span::detached()).padding;
+    paints_box(style, props)
+        || [padding.top, padding.right, padding.bottom, padding.left]
+            .iter()
+            .any(|p| *p > Abs::zero())
+}
+
+/// Whether a style gives an element's text a background or a border: what
+/// a run-in element, whose padding alone does nothing, draws a box for
+/// (SPEC §7.2, D-1643-1).
+pub(crate) fn paints_box(style: &ComputedStyle, props: &Properties) -> bool {
+    let b = inline_box(style, props, Span::detached());
+    let sides = [
+        &b.border.top,
+        &b.border.right,
+        &b.border.bottom,
+        &b.border.left,
+    ];
+    b.background.is_some() || sides.iter().any(|s| s.is_some())
+}
+
+/// The box model of an inline element: a block's, without the gutter of a
+/// hanging marker (SPEC §4.5), which text in a line does not have.
+fn inline_box(style: &ComputedStyle, props: &Properties, span: Span) -> BlockBox {
+    let mut out = BlockBox::of(style, props, span, Abs::zero(), Abs::zero());
+    if let Some(gutter) = super::master::hanging(style, props) {
+        out.padding.left -= gutter;
+    }
+    out
 }
 
 /// The boxes of a paragraph's inline elements, as layout draws them.
@@ -103,7 +114,7 @@ pub(super) fn boxes(paragraph: &TextParagraph, props: &Properties) -> EcoVec<Inl
         .boxes
         .iter()
         .map(|b| {
-            let block = BlockBox::of(&b.style, props, b.span, Abs::zero(), Abs::zero());
+            let block = inline_box(&b.style, props, b.span);
             let clone = matches!(
                 b.style.value(props, super::builtin(props, "box-decoration-break")),
                 Some(Value::Keyword(k)) if k.as_str() == "clone"
@@ -237,6 +248,9 @@ pub(super) fn draw(
             ));
         }
         let mut line = |stroke: &Stroke, from: Point, to: Point| {
+            if unseen(stroke) {
+                return;
+            }
             let mut path = Path::new();
             path.move_to(from);
             path.line_to(to);
@@ -309,7 +323,7 @@ pub(super) fn rounded(
             FragmentItem::shape(Shape::filled(path, paint.clone()), source),
         ));
     }
-    let has = |s: &Option<Stroke>, closed: bool| s.clone().filter(|_| closed);
+    let has = |s: &Option<Stroke>, closed: bool| s.clone().filter(|s| closed && !unseen(s));
     let strokes = [
         has(&b.border.top, true),
         has(&b.border.right, part.right),

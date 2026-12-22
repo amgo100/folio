@@ -525,6 +525,10 @@ pub struct Label {
     pub height: i64,
     /// Its text, in order.
     pub pieces: Vec<Piece>,
+    /// How many quarter turns its text takes clockwise in its box, whose
+    /// width and height are as the box stands: sideways, the width is the
+    /// height of the text's line.
+    pub turns: u8,
     /// Where it comes from.
     pub provenance: ProvenanceId,
 }
@@ -876,6 +880,25 @@ pub(crate) fn write_word_graphic(w: &mut XmlWriter, drawing: &Drawing, host: &mu
     w.end("a:graphic");
 }
 
+/// Writes a drawing of one label as a Word text box's `a:graphic`
+/// (`wps:wsp`), as [`write_word_graphic`] writes a group's: it stands where
+/// the anchor around it does.
+pub(crate) fn write_word_shape(w: &mut XmlWriter, drawing: &Drawing, host: &mut dyn Host) {
+    let mut writer = Writer {
+        flavour: Flavour::Word,
+        host,
+        fallback: false,
+    };
+    w.start("a:graphic", &[]);
+    w.start(
+        "a:graphicData",
+        &[("uri", crate::docx::drawing::WORD_SHAPE)],
+    );
+    writer.items(w, &drawing.items);
+    w.end("a:graphicData");
+    w.end("a:graphic");
+}
+
 /// A group's `grpSpPr`: placed at `placed`, its children in the drawing's
 /// coordinates, `size` across.
 fn write_group_xfrm(w: &mut XmlWriter, flavour: Flavour, placed: Placed, size: (i64, i64)) {
@@ -1076,7 +1099,7 @@ impl Writer<'_> {
     fn label(&mut self, w: &mut XmlWriter, label: &Label) {
         let id = self.host.next_id().to_string();
         let sp = self.flavour.sp();
-        let body = [
+        let mut body = vec![
             ("wrap", "none"),
             ("lIns", "0"),
             ("tIns", "0"),
@@ -1084,6 +1107,11 @@ impl Writer<'_> {
             ("bIns", "0"),
             ("anchor", "t"),
         ];
+        match label.turns % 4 {
+            1 => body.insert(0, ("vert", "vert")),
+            3 => body.insert(0, ("vert", "vert270")),
+            _ => {}
+        }
         w.start(sp, &[]);
         match self.flavour {
             Flavour::Slide => {
@@ -1099,15 +1127,18 @@ impl Writer<'_> {
             }
         }
         w.start(self.flavour.sp_pr(), &[]);
-        write_geometry(
-            w,
-            &Geometry::Preset {
-                kind: Preset::Rect,
-                at: label.at,
-                width: label.width,
-                height: label.height,
-            },
-        );
+        // Text turned sideways runs down or up its box (`vert`), which
+        // stays where it is, as a box turned by a quarter would not in
+        // Word; upside down, the box is turned, about its middle.
+        let half: &[(&str, &str)] = match label.turns % 4 {
+            2 => &[("rot", "10800000")],
+            _ => &[],
+        };
+        let size = (label.width.max(1), label.height.max(1));
+        write_xfrm(w, half, label.at, size);
+        w.start("a:prstGeom", &[("prst", Preset::Rect.name())]);
+        w.empty("a:avLst", &[]);
+        w.end("a:prstGeom");
         write_fill(w, None);
         write_no_line(w);
         w.end(self.flavour.sp_pr());
@@ -1549,6 +1580,7 @@ mod tests {
                 width: i64::MAX,
                 height: 10,
                 pieces: Vec::new(),
+                turns: 0,
                 provenance: ProvenanceId(4),
             })],
             ..far

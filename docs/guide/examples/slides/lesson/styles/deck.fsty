@@ -35,6 +35,16 @@ slide-layout "Picture with Caption" {
   picture: area(50%, 25%, 45%, 65%);
 }
 
+// A task with the time it takes beside its title.
+slide-layout "Timed Task" {
+  title: area(5%, 5%, 65%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+  clock: area(75%, 5%, 20%, 15%);
+  clock {
+    align-content: center;
+  }
+}
+
 // Text too long for a slide shrinks in PowerPoint, keeping a twentieth of
 // the body free.
 doc {
@@ -73,6 +83,15 @@ slide {
 figure.picture {
   slide-role: picture;
   slide-layout: "Picture with Caption";
+}
+
+// The time of a task stands in the area `clock` of its layout.
+slide.task {
+  slide-layout: "Timed Task";
+}
+
+figure.clock {
+  slide-area: clock;
 }
 
 // Steps.

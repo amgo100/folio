@@ -16,10 +16,13 @@ mod de;
 mod lock;
 mod manifest;
 mod package;
+mod package_backdrops;
 mod package_computed;
+mod package_dynamic;
 mod package_editor;
 mod package_furniture;
 mod package_mappings;
+mod package_outputs;
 mod package_templates;
 mod values;
 
@@ -38,10 +41,13 @@ pub use self::package::{
     DEFAULT_ENTRY, PACKAGE_MANIFEST, PackageAggregate, PackageLint, PackageManifest,
     PackageProperty, PackageWords,
 };
+pub use self::package_backdrops::PackageBackdrop;
 pub use self::package_computed::PackageComputed;
+pub use self::package_dynamic::PackageDynamic;
 pub use self::package_editor::PackageInsert;
 pub use self::package_furniture::PackageFurniture;
 pub use self::package_mappings::PackageMapping;
+pub use self::package_outputs::{OutputFormat, PackageOutput};
 pub use self::package_templates::PackageTemplate;
 pub use self::values::{
     ComponentName, Date, Edition, FIRST_PARTY_COMPONENTS, Lang, Name, PathPattern, ProjectPath,

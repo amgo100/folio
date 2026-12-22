@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
+use ecow::EcoVec;
 use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
 use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
-use super::super::master::{BlockBox, MAX_RULE_LINES, Radius};
+use super::super::master::{BlockBox, MAX_RULE_LINES, PageMaster, Radius, unseen};
 use super::super::math::from_bez;
 use super::super::overlay::Over;
 use super::super::set::set_line;
@@ -969,8 +970,14 @@ pub(super) fn draw_band(
     whole: Option<(&BlockBox, &[f64; 4])>,
     asm: &mut Assembler,
 ) {
-    let page = run.cell_page();
+    let pages = run.band_pages(&piece.band);
     let height = piece.to;
+    // The areas of a slide lie on its page, wherever its flow stands
+    // (SPEC §11.3, D-1640-1).
+    let top = match &piece.band.areas {
+        Some(_) => Abs::zero(),
+        None => top,
+    };
     for (c, cell) in piece.band.cells.iter().enumerate() {
         let kept = piece.kept[c];
         let start = &piece.starts[c];
@@ -993,7 +1000,7 @@ pub(super) fn draw_band(
                         top: top + start.wait,
                         continued: true,
                         extended: false,
-                        inside: Placing::body(Abs::zero()),
+                        inside: Placing::cell(),
                         items: Vec::new(),
                         rules: Vec::new(),
                         // The lines of one that goes on do too.
@@ -1023,13 +1030,24 @@ pub(super) fn draw_band(
             }
             continue;
         }
-        let mut cell_run = Run::new(&page, &cell.flow, start.state.clone(), false);
+        let mut cell_run = Run::new(
+            pages.get(c).unwrap_or(&pages[0]),
+            &cell.flow,
+            start.state.clone(),
+            false,
+        );
         // The boundary after the part is the one before the next leaf,
         // which the run gives without reading it, not the flow's end,
         // which closes every block of the cell (#593).
         cell_run.get(kept - 1);
+        if piece.band.areas.is_some() {
+            cell_run.snap_area(kept);
+        }
         let complete = kept == piece.total[c];
-        let floor = if !complete || (cell.last && !piece.fresh) {
+        let floor = if piece.band.areas.is_some() {
+            // An area's content is as tall as it is, wherever the area ends.
+            Abs::zero()
+        } else if !complete || (cell.last && !piece.fresh) {
             top + height
         } else if piece.fresh {
             top + cell.bottom.min(height)
@@ -1279,6 +1297,37 @@ pub(super) fn decorate(
     }
 }
 
+/// A block's fragment with its background and borders painted anew for a
+/// change of state (SPEC §3.5): as the box `is` draws them, in place of
+/// what `was`, its box as laid out, drew. `None` where the fragment does
+/// not start with what `was` draws, or nothing changes.
+pub(crate) fn redecorated(fragment: &Fragment, was: &BlockBox, is: &BlockBox) -> Option<Fragment> {
+    // Whether the block starts and ends on this slice, which its borders
+    // tell: the whole block first.
+    for (starts, ends) in [(true, true), (true, false), (false, true), (false, false)] {
+        let drawn = |block: &BlockBox| {
+            let mut box_alone = Fragment::new(fragment.size);
+            decorate(&mut box_alone, block, starts, ends, false);
+            box_alone.items
+        };
+        let old = drawn(was);
+        if !fragment.items.starts_with(&old) {
+            continue;
+        }
+        let new = drawn(is);
+        if old == new {
+            return None;
+        }
+        let mut out = fragment.clone();
+        out.items = new
+            .into_iter()
+            .chain(fragment.items[old.len()..].iter().cloned())
+            .collect();
+        return Some(out);
+    }
+    None
+}
+
 /// Inserts `items` among a fragment's own, from its item `at` on.
 pub(super) fn insert(fragment: &mut Fragment, at: usize, items: Vec<(Point, FragmentItem)>) {
     let at = at.min(fragment.items.len());
@@ -1302,6 +1351,9 @@ fn square(fragment: &mut Fragment, block: &BlockBox, starts: bool, ends: bool) {
     }
     let (w, h) = (size.width, size.height);
     let mut line = |stroke: &Stroke, from: Point, to: Point| {
+        if unseen(stroke) {
+            return;
+        }
         let mut path = Path::new();
         path.move_to(from);
         path.line_to(to);
@@ -1371,7 +1423,9 @@ pub fn rounded_shapes(
         out.push(Shape::filled(path, paint.clone()));
     }
     let b = &block.border;
-    let side = |s: &Option<Stroke>, has: bool| -> Option<Stroke> { s.clone().filter(|_| has) };
+    let side = |s: &Option<Stroke>, has: bool| -> Option<Stroke> {
+        s.clone().filter(|s| has && !unseen(s))
+    };
     let strokes = [
         side(&b.top, starts),
         side(&b.right, true),
@@ -1385,4 +1439,56 @@ pub fn rounded_shapes(
         }
     }
     out
+}
+
+/// Puts the backdrop of a page's master on it (SPEC §7.1): behind all the
+/// page shows but its background, which [`fill`](super::fill) draws first.
+pub(super) fn insert_backdrop(page: &mut Fragment, master: &PageMaster, backdrop: Fragment) {
+    let at = usize::from(master.background.is_some()).min(page.items.len());
+    page.items
+        .insert(at, (Point::zero(), FragmentItem::Group(backdrop)));
+}
+
+impl super::Page {
+    /// A page of the master of this one that shows nothing but what the
+    /// master puts on it: its background and its backdrop (SPEC §7.1).
+    pub fn emptied(&self) -> Self {
+        let mut page = Self::empty(self.master);
+        if let Some(backdrop) = backdrop_of(self) {
+            insert_backdrop(&mut page.fragment, &self.master, backdrop.clone());
+        }
+        page.regions = self.regions.clone();
+        page
+    }
+
+    /// A page of a master that shows nothing but its background.
+    pub fn empty(master: PageMaster) -> Self {
+        let mut fragment = Fragment::new(master.size);
+        super::fill(&mut fragment, &master);
+        fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+        Self {
+            fragment,
+            lines: EcoVec::new(),
+            contained: EcoVec::new(),
+            master,
+            baselines: EcoVec::new(),
+            rebroken: EcoVec::new(),
+            regions: EcoVec::new(),
+            furniture: EcoVec::new(),
+            backdrop: None,
+        }
+    }
+}
+
+/// The backdrop [`insert_backdrop`] put on a page, if it did: the artifact before
+/// the page's body.
+pub(super) fn backdrop_of(page: &super::Page) -> Option<&Fragment> {
+    page.fragment
+        .items
+        .iter()
+        .find_map(|(_, item)| match item {
+            FragmentItem::Group(group) => Some(group),
+            _ => None,
+        })
+        .filter(|group| group.artifact && group.size == page.master.size)
 }

@@ -1,0 +1,18 @@
+version = 1
+
+[[component]]
+name = "@school/theme"
+version = "1.0.0"
+hash = "sha256:cf41524241fb04cad6328339fdeb9715965aede02192f0a34597135e9925e25f"
+
+[bindings.elements]
+"score" = "@school/theme"
+"score-drawing" = "@school/theme"
+"score-team" = "@school/theme"
+"stopwatch" = "@school/theme"
+"stopwatch-drawing" = "@school/theme"
+"timer" = "@school/theme"
+"timer-after" = "@school/theme"
+"timer-drawing" = "@school/theme"
+"traffic-light" = "@school/theme"
+"traffic-light-drawing" = "@school/theme"

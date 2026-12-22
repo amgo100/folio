@@ -184,8 +184,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                             cx.block(part);
                         }
                         TextFlow::Paragraph(index) if own => {
-                            let paragraph = &cx.collected.paragraphs[*index];
-                            cx.paragraph(paragraph);
+                            cx.text(*index);
                         }
                         _ => {}
                     }
@@ -292,7 +291,7 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> Option<Export
     if class == Some(ExportClass::Grid) {
         // A table's look is its grid's: the element's own frame and fill
         // around it are not written.
-        let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+        let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
         let sides = [
             &boxed.border.top,
             &boxed.border.left,
@@ -351,6 +350,10 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
     let props = cx.props;
     let mut dashed = None;
     for (i, block) in cx.enclosing.iter().enumerate().rev() {
+        // A run-in element's box is an inline element's.
+        if block.run_in.is_some() {
+            continue;
+        }
         // A table's cell, and an element exported as a table or a
         // picture, stand on their own: no frame around them reaches in.
         if block.table.is_some() {
@@ -377,13 +380,31 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         // A rounded element in a text box of its own, which draws its
         // frame and fill, or in a table with them drawn behind it
         // ([`super::rounded`]).
-        if cx.framing.contains(&element.location) || cx.behind.contains(&element.location) {
+        // A part inside a cell of an element written as a table of its
+        // header and body, such as a header row's `box(..)`, draws its own
+        // frame and fill there (#1689), rounded element or not; the
+        // header's are its cell's.
+        let in_cell = block.part.is_some()
+            && !std::ptr::eq(*block, *element)
+            && !is_header(block, element.span)
+            && matches!(
+                cx.mapping(&element.location),
+                Some(Mapping::Template(ExportClass::HeaderBody))
+            );
+        if !in_cell
+            && (cx.framing.contains(&element.location) || cx.behind.contains(&element.location))
+        {
             break;
         }
-        if !framed_as_block(cx, element) {
+        // A `box` beside the grids and slots of a template that is more
+        // than one block frames its own paragraphs, as an exam question's
+        // total stands over a rule (D-1343-1).
+        let own_box = matches!(cx.mapping(&element.location), Some(Mapping::Template(_)))
+            && block.part.as_ref().is_some_and(|p| p.as_str() == "box");
+        if !framed_as_block(cx, element) && !in_cell && !own_box {
             continue;
         }
-        let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+        let boxed = BlockBox::for_office(&block.style, props, block.span);
         let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
             stroke.as_ref().map(|stroke| {
                 let folio_component::Paint::Solid(color) = &stroke.paint;
@@ -547,8 +568,7 @@ pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
     fn framed_inside(cx: &Cx<'_>, block: &TextBlock) -> bool {
         block.children.iter().any(|child| match child {
             TextFlow::Block(inner) => {
-                let boxed =
-                    BlockBox::of(&inner.style, cx.props, inner.span, Abs::zero(), Abs::zero());
+                let boxed = BlockBox::for_office(&inner.style, cx.props, inner.span);
                 let sides = &boxed.border;
                 boxed.background.is_some()
                     || sides.top.is_some()
@@ -613,9 +633,8 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Block(part) if header.is_some_and(|h| std::ptr::eq(h, part)) => {}
             TextFlow::Block(part) => cx.block(part),
             TextFlow::Paragraph(index) => {
-                let paragraph = &cx.collected.paragraphs[*index];
-                cx.render.floats.next = Some(*index);
-                cx.paragraph(paragraph);
+                cx.render.floats.next = Some(cx.run_ins.laid(*index).0);
+                cx.text(*index);
                 cx.render.floats.next = None;
             }
         }
@@ -677,7 +696,7 @@ const MAX_LINE: u32 = 31_680;
 /// below it, spaced as the rule is.
 fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     let props = cx.props;
-    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let boxed = BlockBox::for_office(&block.style, props, block.span);
     let Some(stroke) = [&boxed.border.top, &boxed.border.bottom]
         .into_iter()
         .find_map(|s| s.as_ref())
@@ -757,8 +776,9 @@ pub(super) fn picture<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     notes(cx, block);
 }
 
-/// Writes the footnotes anchored in the paragraphs of a block, which a
-/// picture of the block leaves out.
+/// Writes the footnotes anchored in the paragraphs of a block, and the
+/// blocks it holds that stand in the margin (SPEC §7.6), which a picture of
+/// the block leaves out.
 fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     for child in &block.children {
         match child {
@@ -766,7 +786,12 @@ fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 let paragraph = &cx.collected.paragraphs[*index];
                 super::notes::after_paragraph(cx, paragraph);
             }
-            TextFlow::Block(child) => notes(cx, child),
+            TextFlow::Block(child) => {
+                // Beside the picture, which stands before it.
+                if !super::notes::beside(cx, child, true) {
+                    notes(cx, child);
+                }
+            }
         }
     }
 }

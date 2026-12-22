@@ -1,0 +1,29 @@
+# Structured mark schemes, as some exam boards write them: a list of
+# marking points, each with a number, a type and its marks, in alternative
+# routes, any few of a longer list, or levels of response.
+[package]
+name = "@school/scheme"
+version = "1.0.0"
+folio-component = "1"
+edition = "2027"
+style = "scheme.fsty"
+uses = ["exam"]
+
+[words.any-from]
+en = "Any"
+
+# The points of an answer are worth the marks of its part.
+[lints.points-sum]
+element = ["exam.question", "exam.part"]
+function = "check-points"
+
+[insert.points]
+label = "insert-points"
+call = '''
+#points[
+  #point(type: "method")[Uses the right formula.]
+  #point(type: "accuracy")[Gives the value with its unit.]
+]'''
+
+[words.insert-points]
+en = "Marking points"

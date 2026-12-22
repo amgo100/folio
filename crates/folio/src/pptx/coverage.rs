@@ -296,7 +296,7 @@ fn provenance_of(slide: &DeckSlide, target: Target) -> Option<ProvenanceId> {
             _ => None,
         },
         // A backdrop's group, behind the placeholders.
-        Target::Behind(_) | Target::Title | Target::Body => None,
+        Target::Behind(_) | Target::Title | Target::Body | Target::Area(_) => None,
     }
 }
 
@@ -306,6 +306,8 @@ fn part_name(part: Part, names: &HashMap<Location, String>) -> String {
         Part::Title => "the title".to_owned(),
         Part::Body => "the body".to_owned(),
         Part::Paragraph(n) => format!("paragraph {} of the body", n + 1),
+        Part::Area => "the text of an area".to_owned(),
+        Part::AreaParagraph(n) => format!("paragraph {} of an area", n + 1),
         Part::Picture(n) => format!("picture {}", n + 1),
         Part::Shape(at) => match at.and_then(|at| names.get(&at)) {
             Some(name) => format!("a shape of `{name}`"),

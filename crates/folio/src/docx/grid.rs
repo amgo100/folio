@@ -228,7 +228,7 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
     }
     let (mode, align) = match cx.enclosing.last() {
         Some(block) => {
-            let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+            let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
             (boxed.grid_snap, boxed.grid_align)
         }
         None => (GridSnap::Auto, GridAlign::Below),

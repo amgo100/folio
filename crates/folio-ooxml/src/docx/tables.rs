@@ -149,12 +149,27 @@ pub struct CellFormat {
     pub shading: Option<Option<Rgb>>,
     /// Its margins (padding).
     pub margins: Option<Margins>,
+    /// Where its content stands in a cell taller than it: `None` at the
+    /// top.
+    pub align: Option<CellAlign>,
+}
+
+/// Where a cell's content stands in a cell taller than it (`w:vAlign`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum CellAlign {
+    /// In the middle.
+    Center,
+    /// At the foot.
+    Bottom,
 }
 
 impl CellFormat {
     /// Whether it says nothing beyond the style.
     pub fn is_empty(&self) -> bool {
-        self.borders.is_none() && self.shading.is_none() && self.margins.is_none()
+        self.borders.is_none()
+            && self.shading.is_none()
+            && self.margins.is_none()
+            && self.align.is_none()
     }
 }
 
@@ -415,6 +430,13 @@ impl Table {
                 }
                 if let Some(margins) = &cell.format.margins {
                     margins.write(w, "w:tcMar");
+                }
+                if let Some(align) = cell.format.align {
+                    let val = match align {
+                        CellAlign::Center => "center",
+                        CellAlign::Bottom => "bottom",
+                    };
+                    w.empty("w:vAlign", &[("w:val", val)]);
                 }
                 w.end("w:tcPr");
                 let content: &[Block] = match cell.merge {

@@ -24,6 +24,7 @@ use super::rules::{StateRule, cascade};
 use super::selector::{Needs, NodeName, NodeView, Role};
 use super::tree::{Child, StyledNode, cell_columns, plain_view, styled_with_steps, styles};
 use crate::db::{Build, Db};
+use crate::layout::BlockBox;
 use crate::model::document;
 
 /// The elements a build's state rules match, in document order.
@@ -47,16 +48,37 @@ pub struct ElementStates {
     pub location: Location,
     /// The state rules that match it, lowest priority first.
     pub rules: EcoVec<StateRule>,
+    /// The elements its fallback made that state rules match, in document
+    /// order: each is in the element's states with it (SPEC §10.5), as a
+    /// timer's arc is.
+    pub parts: EcoVec<PartStates>,
     /// The element, and the elements it holds, in document order: what a
     /// change of its states can repaint.
     pub holds: EcoVec<Location>,
 }
 
+/// An element that a dynamic element's fallback made and state rules match,
+/// with the rules.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PartStates {
+    /// The part.
+    pub location: Location,
+    /// The state rules that match it, lowest priority first.
+    pub rules: EcoVec<StateRule>,
+}
+
 impl ElementStates {
+    /// The rules on its states: its own, then its parts'.
+    fn all_rules(&self) -> impl Iterator<Item = &StateRule> {
+        self.rules
+            .iter()
+            .chain(self.parts.iter().flat_map(|part| part.rules.iter()))
+    }
+
     /// The sets of states its rules name, each in the order of the names,
     /// the sets in order too.
     pub fn sets(&self) -> Vec<EcoVec<Name>> {
-        let mut named: Vec<EcoVec<Name>> = self.rules.iter().map(|r| sorted(&r.states)).collect();
+        let mut named: Vec<EcoVec<Name>> = self.all_rules().map(|r| sorted(&r.states)).collect();
         named.sort();
         named.dedup();
         named
@@ -67,8 +89,7 @@ impl ElementStates {
     /// in the order of their names. Empty where no rule applies.
     pub fn active(&self, states: &[&str]) -> EcoVec<Name> {
         let mut names: Vec<Name> = self
-            .rules
-            .iter()
+            .all_rules()
             .filter(|rule| rule.states.iter().all(|s| states.contains(&s.as_str())))
             .flat_map(|rule| rule.states.iter().cloned())
             .collect();
@@ -91,6 +112,10 @@ pub struct StateStyle {
     /// Those of them whose text colour the states change: each with the
     /// paint of its text before and in them.
     pub recolored: EcoVec<(Location, Paint, Paint)>,
+    /// Those of them whose box the states paint anew, its background, its
+    /// borders' colour or its corners: each with its box before and in
+    /// them.
+    pub reboxed: EcoVec<(Location, BlockBox, BlockBox)>,
 }
 
 impl StateStyle {
@@ -132,26 +157,56 @@ pub fn state_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<StateStyles>> {
         build.version(db).clone(),
     )
     .as_ref()?;
-    let (matched, order) = match_rules(db, build, &rules, &doc.root);
-    let wanted: HashSet<Location> = order.iter().copied().collect();
+    // With what graphic generators drew, as the cascade matched it, whose
+    // elements are among a dynamic element's parts.
+    let root = base.document.as_deref().unwrap_or(&doc.root);
+    let (matched, order) = match_rules(db, build, &rules, root);
+    let owners = owners(db, build, root);
+    let rules_of = |location: &Location| -> EcoVec<StateRule> {
+        let mut found: Vec<StateRule> = matched[location]
+            .iter()
+            .map(|&r| rules[r].clone())
+            .collect();
+        found.sort_by_key(|rule| rule.rule.priority);
+        found.into_iter().collect()
+    };
+    // A part's rules are its dynamic element's to apply.
+    let mut parts: HashMap<Location, EcoVec<PartStates>> = HashMap::new();
+    let mut elements = Vec::new();
+    for location in &order {
+        match owners.get(location) {
+            Some(owner) => {
+                if !elements.contains(owner) {
+                    elements.push(*owner);
+                }
+                parts.entry(*owner).or_default().push(PartStates {
+                    location: *location,
+                    rules: rules_of(location),
+                });
+            }
+            None if !elements.contains(location) => elements.push(*location),
+            None => {}
+        }
+    }
+    let wanted: HashSet<Location> = elements.iter().copied().collect();
     let mut nodes = HashMap::new();
     find_nodes(&base.root, &wanted, &mut nodes);
 
-    let elements = order
+    let elements = elements
         .into_iter()
         .map(|location| {
-            let mut found: Vec<StateRule> = matched[&location]
-                .iter()
-                .map(|&r| rules[r].clone())
-                .collect();
-            found.sort_by_key(|rule| rule.rule.priority);
             let mut holds = EcoVec::new();
             if let Some(node) = nodes.get(&location) {
                 elements_of(node, &mut HashSet::new(), &mut holds);
             }
             ElementStates {
                 location,
-                rules: found.into_iter().collect(),
+                rules: if matched.contains_key(&location) {
+                    rules_of(&location)
+                } else {
+                    EcoVec::new()
+                },
+                parts: parts.remove(&location).unwrap_or_default(),
                 holds,
             }
         })
@@ -164,8 +219,10 @@ pub fn state_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<StateStyles>> {
 /// ([`ElementStates::active`] gives them for a view's): every rule whose
 /// states are among them applies, by priority, above the rules of the
 /// cascade and below the element's own declarations. The element is
-/// styled on its own, every other in no state. `None` where no rule
-/// applies, or the document could not be styled.
+/// styled with its parts, which are in its states with it, every other
+/// element in no state. In the build of a step of a deck, the step's
+/// `:step` rules style it first, those of the states above them. `None`
+/// where no rule applies, or the document could not be styled.
 ///
 /// A query of its own, keyed by the element and its states, so that a
 /// change of state that comes back to states styled before runs nothing.
@@ -176,20 +233,28 @@ pub fn state_style(
     element: Location,
     states: EcoVec<Name>,
 ) -> Option<StateStyle> {
+    let step = build.step(db);
+    let build = build.base(db);
     let matched = state_styles(db, build).as_ref()?.element(element)?;
     let names: Vec<&str> = states.iter().map(Name::as_str).collect();
-    let decls: EcoVec<super::tree::StepDecl> = matched
-        .rules
-        .iter()
-        .filter(|rule| rule.states.iter().all(|s| names.contains(&s.as_str())))
-        .flat_map(|rule| {
-            let order = rule.rule.priority.order;
-            rule.rule
-                .declarations
-                .iter()
-                .map(move |d| (Some(order), d.clone()))
-        })
-        .collect();
+    let decls: HashMap<Location, EcoVec<super::tree::StepDecl>> =
+        std::iter::once((element, &matched.rules))
+            .chain(matched.parts.iter().map(|p| (p.location, &p.rules)))
+            .filter_map(|(location, rules)| {
+                let decls: EcoVec<super::tree::StepDecl> = rules
+                    .iter()
+                    .filter(|rule| rule.states.iter().all(|s| names.contains(&s.as_str())))
+                    .flat_map(|rule| {
+                        let order = rule.rule.priority.order;
+                        rule.rule
+                            .declarations
+                            .iter()
+                            .map(move |d| (Some(order), d.clone()))
+                    })
+                    .collect();
+                (!decls.is_empty()).then_some((location, decls))
+            })
+            .collect();
     if decls.is_empty() {
         return None;
     }
@@ -198,15 +263,24 @@ pub fn state_style(
     targets.insert(element);
     let mut affected = HashSet::new();
     holding(&base.root, &targets, &mut Vec::new(), &mut affected);
-    let root = styled_with_steps(
-        db,
-        build,
-        HashMap::from([(element, decls)]),
-        &base.root,
-        affected,
-    )?;
+    // The element as the step's rules style it, and with the states' over
+    // them.
+    let stepped = step
+        .map(|step| crate::pipeline::step_decls(db, build, step))
+        .unwrap_or_default();
+    let (was, decls) = if stepped.is_empty() {
+        (None, decls)
+    } else {
+        let mut both = stepped.clone();
+        for (location, decls) in decls {
+            both.entry(location).or_default().extend(decls);
+        }
+        let was = styled_with_steps(db, build, stepped, &base.root, affected.clone())?;
+        (Some(was), both)
+    };
+    let root = styled_with_steps(db, build, decls, &base.root, affected)?;
     let mut before = HashMap::new();
-    find_nodes(&base.root, &targets, &mut before);
+    find_nodes(was.as_ref().unwrap_or(&base.root), &targets, &mut before);
     let mut after = HashMap::new();
     find_nodes(&root, &targets, &mut after);
     let (Some(was), Some(is)) = (before.get(&element), after.get(&element)) else {
@@ -231,11 +305,67 @@ pub fn state_style(
             (old != new).then_some((*location, old, new))
         })
         .collect();
+    // The boxes they paint anew: what a block draws around its content.
+    let reboxed = restyled
+        .iter()
+        .filter_map(|(location, style)| {
+            let node = before_all.get(location)?;
+            let of = |style| BlockBox::of(style, props, node.span, Abs::zero(), Abs::zero());
+            let (old, new) = (of(&node.style), of(style));
+            let same = old.background == new.background
+                && old.border == new.border
+                && old.radius == new.radius;
+            (!same).then_some((*location, old, new))
+        })
+        .collect();
     Some(StateStyle {
         states,
         restyled,
         recolored,
+        reboxed,
     })
+}
+
+/// The parts of a document's dynamic elements, each with the element whose
+/// fallback made it (SPEC §10.5): the elements it holds of its own
+/// component that have states and are not dynamic themselves.
+fn owners(
+    db: &dyn Db,
+    build: Build<'_>,
+    root: &crate::eval::Element,
+) -> HashMap<Location, Location> {
+    fn walk(
+        host: &crate::component::ComponentHost,
+        child: Child<'_>,
+        around: Option<&crate::eval::Element>,
+        out: &mut HashMap<Location, Location>,
+    ) {
+        let mut inner = around;
+        if let Child::Element(element) = child
+            && let Some(namespace) = &element.name.namespace
+            && let Some(component) = host
+                .components()
+                .find(|c| &c.manifest.namespace() == namespace)
+        {
+            let name = element.name.name.as_str();
+            if component.runtime_decl(name).is_some() {
+                inner = Some(element);
+            } else if let Some(owner) = around
+                && owner.name.namespace == element.name.namespace
+                && !component.states(name).is_empty()
+            {
+                out.insert(element.location, owner.location);
+            }
+        }
+        for child in child.nodes() {
+            walk(host, child, inner, out);
+        }
+    }
+    let mut out = HashMap::new();
+    if let Some(host) = crate::db::component_host(db, build.project(db)).as_ref() {
+        walk(host, Child::Element(root), None, &mut out);
+    }
+    out
 }
 
 /// Finds the nodes of the elements `wanted` in a styled tree: the first of
@@ -454,9 +584,11 @@ pub struct Repainted {
 /// element in no state, the fragment as laid out. It lays nothing out:
 /// state rules set paint only, so every glyph keeps its place, and a change
 /// of state reads the pages the build laid out before and runs no layout
-/// query. Only the colour of text, and of the SVG drawings that paint in
-/// it, is repainted yet; the other paint properties a state rule sets show
-/// in no output.
+/// query. The colour of text, and of the SVG drawings that paint in it, a
+/// block's background, its borders' colours and its corners are painted
+/// anew. A drawing's lines and fills are the live renderer's
+/// ([`crate::runtime::paint`]); the other paint properties a state rule
+/// sets show in no output.
 pub fn repaint(
     fragment: &Fragment,
     element: &ElementStates,
@@ -470,6 +602,11 @@ pub fn repaint(
     let cx = PaintCx {
         holds: element.holds.iter().copied().collect(),
         fills,
+        boxes: style
+            .into_iter()
+            .flat_map(|s| &s.reboxed)
+            .map(|(location, was, is)| (*location, (was, is)))
+            .collect(),
     };
     let mut area = None;
     let painted = repaint_in(
@@ -477,6 +614,7 @@ pub fn repaint(
         Location::DETACHED,
         Point::default(),
         &cx,
+        &mut Vec::new(),
         &mut area,
     );
     Repainted {
@@ -486,20 +624,26 @@ pub fn repaint(
 }
 
 /// What [`repaint`] paints: the elements in the box, and their new paint.
-struct PaintCx {
+struct PaintCx<'a> {
     holds: HashSet<Location>,
     /// The paint of each element's text before the states and in them.
     fills: HashMap<Location, (Paint, Paint)>,
+    /// The box of each block before the states and in them.
+    boxes: HashMap<Location, (&'a BlockBox, &'a BlockBox)>,
 }
 
 /// Repaints `fragment`, at `offset` in the outermost one's coordinates,
 /// inside the box of the instance `around`; `None` where nothing in it
-/// changes. Grows `area` by the boxes of what the element holds.
+/// changes. Grows `area` by the boxes of what the element holds. `boxed`
+/// holds the blocks around it whose boxes are painted anew: a group in a
+/// block's own that names the block too, as a drawing's or a template's
+/// header's does, is not its box.
 fn repaint_in(
     fragment: &Fragment,
     around: Location,
     offset: Point,
-    cx: &PaintCx,
+    cx: &PaintCx<'_>,
+    boxed: &mut Vec<Location>,
     area: &mut Option<Rect>,
 ) -> Option<Fragment> {
     let own = fragment.location();
@@ -519,8 +663,22 @@ fn repaint_in(
                 if cx.holds.contains(&inner.location()) {
                     grow(area, Rect::new(at(pos), inner.size));
                 }
-                repaint_in(inner, around, at(pos), cx, area)
-                    .map(|painted| vec![(*pos, FragmentItem::Group(painted))])
+                let location = inner.location();
+                let own_box = cx
+                    .boxes
+                    .get(&location)
+                    .filter(|_| !boxed.contains(&location))
+                    .filter(|(was, is)| crate::layout::redecorated(inner, was, is).is_some());
+                if own_box.is_some() {
+                    boxed.push(location);
+                }
+                let mut painted = repaint_in(inner, around, at(pos), cx, boxed, area);
+                if let Some((was, is)) = own_box {
+                    boxed.pop();
+                    let base = painted.as_ref().unwrap_or(inner);
+                    painted = crate::layout::redecorated(base, was, is).or(painted);
+                }
+                painted.map(|painted| vec![(*pos, FragmentItem::Group(painted))])
             }
             FragmentItem::Text(run) => {
                 for (dx, width) in held_spans(run, around, cx) {
@@ -594,7 +752,7 @@ fn glyph_location(run: &GlyphRun, i: usize, around: Location) -> Location {
 
 /// The stretches of a run whose glyphs the element holds: each with its
 /// offset from the run's origin and its width.
-fn held_spans(run: &GlyphRun, around: Location, cx: &PaintCx) -> Vec<(Abs, Abs)> {
+fn held_spans(run: &GlyphRun, around: Location, cx: &PaintCx<'_>) -> Vec<(Abs, Abs)> {
     let mut out: Vec<(Abs, Abs)> = Vec::new();
     let mut x = Abs::zero();
     let mut open = false;
@@ -643,7 +801,7 @@ fn run_box(run: &GlyphRun, at: Point, dx: Abs, width: Abs) -> Rect {
 /// Splits a glyph run where its glyphs' new paint changes: each piece with
 /// its offset from the run's origin. `None` where no glyph's paint
 /// changes.
-fn repaint_run(run: &GlyphRun, around: Location, cx: &PaintCx) -> Option<Vec<(Abs, GlyphRun)>> {
+fn repaint_run(run: &GlyphRun, around: Location, cx: &PaintCx<'_>) -> Option<Vec<(Abs, GlyphRun)>> {
     let fills: Vec<Option<&Paint>> = (0..run.glyphs.len())
         .map(|i| {
             // Only text in the element's own colour: a part, or a step,

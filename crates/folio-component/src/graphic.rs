@@ -195,6 +195,11 @@ pub struct GeneratorDecl {
     /// drawn again only when the instance's fields, children or fonts
     /// change.
     pub reads: EcoVec<QualifiedName>,
+    /// Whether a unit of `y` is as long as a unit of `x` on the page, as in
+    /// a `#draw`: the drawing is as tall as its width makes it, unless
+    /// `height` is set. `false` by default: the units are the data's, and
+    /// the drawing is two thirds as tall as it is wide.
+    pub to_scale: bool,
 }
 
 impl GeneratorDecl {
@@ -204,7 +209,14 @@ impl GeneratorDecl {
         Self {
             element,
             reads: EcoVec::new(),
+            to_scale: false,
         }
+    }
+
+    /// The same, drawn to scale: a unit is as long along `y` as along `x`.
+    pub fn to_scale(mut self) -> Self {
+        self.to_scale = true;
+        self
     }
 
     /// The same, reading the properties `names` too.

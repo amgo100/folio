@@ -109,6 +109,13 @@ export class PresentView {
     this.running = message.clock.running;
     element("clock-run").textContent = this.running ? "Pause clock" : "Run clock";
     element("blank").setAttribute("aria-pressed", String(this.blank));
+    // Why an element of a package did not answer: it stays as it was, and
+    // only the presenter is told.
+    const stuck = message.state.elements.find((e) => e.problem);
+    if (stuck?.problem) {
+      element("error").textContent = stuck.problem;
+      element("error").hidden = false;
+    }
   }
 
   /** Sizes the slides to their room, keeping the slide's shape. */

@@ -311,7 +311,7 @@ impl<'a> Cx<'a> {
             .collect();
         let step = self.over.last().map_or(Abs::zero(), |over| over.step);
         for (i, ((from, mut items), to)) in parts.into_iter().zip(ends).enumerate() {
-            trim(&mut items);
+            trim(&mut items, false);
             let above: u32 = pieces.rows[..from].iter().sum();
             for item in &items {
                 if let Item::Inline(Inline::Anchored(note)) = item {

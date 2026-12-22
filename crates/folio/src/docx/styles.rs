@@ -162,13 +162,8 @@ pub(super) fn box_format(
     props: &Properties,
     style: &ComputedStyle,
 ) -> (Option<Rgb>, Option<FrameSide>) {
-    let block = folio_core::layout::BlockBox::of(
-        style,
-        props,
-        folio_syntax::Span::detached(),
-        Abs::zero(),
-        Abs::zero(),
-    );
+    let span = folio_syntax::Span::detached();
+    let block = folio_core::layout::BlockBox::for_office(style, props, span);
     let shading = block
         .background
         .as_ref()
@@ -401,9 +396,9 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "keep-together" => KEEP_LINES,
         "baseline-shift" => VERT | LEADING,
         "break-before" => BREAK,
-        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" | "padding"
-        | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "padding-start"
-        | "padding-end" => FRAME,
+        "border" | "border-color" | "border-top" | "border-right" | "border-bottom"
+        | "border-left" | "padding" | "padding-top" | "padding-right" | "padding-bottom"
+        | "padding-left" | "padding-start" | "padding-end" => FRAME,
         "background" => SHADING,
         "text-transform" => CAPS,
         _ => 0,
@@ -778,6 +773,9 @@ pub(super) struct Flow {
     /// The named master its page is of (`break-before: page(name)` on
     /// the innermost block that names one), which a section carries.
     master: Option<EcoString>,
+    /// Whether it is in a note's text box, which starts no page and is on
+    /// no master of its own.
+    pub(super) boxed: bool,
     /// Whether the innermost block hyphenates its text, as layout does:
     /// as `hyphenate` says, or for `auto` where `justify` is on (SPEC
     /// §7.2), whatever its alignment.
@@ -836,6 +834,7 @@ pub(super) fn flow(
         edges,
         source,
         master,
+        boxed: false,
         hyphenate,
     }
 }
@@ -884,13 +883,15 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
         };
         let first = |b: &Around| ends[&b.key].0 == i;
         let last = |b: &Around| ends[&b.key].1 == i;
-        let changed = master.is_none_or(|m| *m != flow.master);
+        let changed = !flow.boxed && master.is_none_or(|m| *m != flow.master);
         let section = changed
             || flow
                 .blocks
                 .iter()
                 .any(|b| first(b) && b.starts == Starts::Section);
-        master = Some(&flow.master);
+        if !flow.boxed {
+            master = Some(&flow.master);
+        }
         // The blocks whose spaces reach it by its place: from its style's
         // block, inside the innermost cell.
         let spaced = flow.source.filter(|s| *s >= flow.from).unwrap_or(flow.from);
@@ -902,6 +903,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
             false => 0,
         };
         let page_break = !section
+            && !flow.boxed
             && flow
                 .blocks
                 .iter()

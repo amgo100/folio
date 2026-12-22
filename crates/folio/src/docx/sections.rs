@@ -33,6 +33,7 @@ use folio_component::{Abs, Value};
 use folio_core::layout::PageMaster;
 use folio_core::style::{ColumnProps, ComputedStyle, FurnitureParts, MasterStyle, Styled};
 use folio_core::text::TextBlock;
+use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::{
     Block, Border, BuiltinStyle, Columns, Field, FrameSide, Inline, PageSetup, Paragraph,
     ParagraphFormat, ParagraphStyle, Run, RunFormat, Section, SectionStart,
@@ -275,6 +276,19 @@ pub(super) struct Entered {
     set: bool,
 }
 
+impl Entered {
+    /// Of a run-in element, whose text starts at the draft `from`: it sets
+    /// its marks when it ends, and its line starts any section
+    /// ([`starts_line`]).
+    pub(super) fn at(from: usize) -> Self {
+        Self {
+            named: false,
+            from,
+            set: false,
+        }
+    }
+}
+
 /// Notes a block that starts: the master it asks for, a page it starts
 /// on, and where its drafts begin.
 pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
@@ -310,6 +324,25 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
         });
     }
     Entered { named, from, set }
+}
+
+/// Notes the section a run-in element starts (`break-before: odd-page` or
+/// `even-page`) at the draft written next, the first of its line.
+pub(super) fn starts_line(cx: &mut Cx<'_>, block: &TextBlock) {
+    let start = match block
+        .style
+        .value(cx.props, cx.props.builtin("break-before"))
+    {
+        Some(Value::Keyword(k)) if k.as_str() == "odd-page" => SectionStart::OddPage,
+        Some(Value::Keyword(k)) if k.as_str() == "even-page" => SectionStart::EvenPage,
+        _ => return,
+    };
+    cx.sections.changes.push(Change {
+        from: cx.drafts.len(),
+        master: cx.sections.stack.last().cloned(),
+        start: Some(start),
+        set: cx.sections.sets.last().map(|(c, _)| *c),
+    });
 }
 
 /// Opens the column set of a block whose `columns` asks for two or more,
@@ -450,6 +483,9 @@ pub(super) struct Made {
     /// For each section, the furniture drafts of its headers' and its
     /// footers' default, first and even kinds.
     furniture: Vec<[Option<usize>; 6]>,
+    /// For each section, the drawings its headers' default, first and even
+    /// kinds hold: its master's backdrop ([`super::backdrops`]).
+    backdrops: Vec<[Vec<Anchored>; 3]>,
     /// The first furniture draft: the body's drafts are those before it.
     first_draft: usize,
     /// The running marks' fields.
@@ -470,7 +506,11 @@ struct Plan {
 
 /// Makes the sections from what the walk recorded, with their headers and
 /// footers, and lists what Word cannot express.
-pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
+pub(super) fn make(
+    cx: &mut Cx<'_>,
+    styled: &Styled,
+    template: Option<&folio_ooxml::docx::dotx::DocxTemplate>,
+) -> Made {
     let props = &*styled.properties;
     let mut plans = plans(&cx.sections.changes);
     // A document that ends in columns ends with an empty continuous
@@ -521,12 +561,15 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
                 styled.master(name, false, false),
                 styled.master(name, false, true),
             );
-            differs(&right.header, &left.header) || differs(&right.footer, &left.footer)
+            differs(&right.header, &left.header)
+                || differs(&right.footer, &left.footer)
+                || right.backdrop != left.backdrop
         });
 
     let first_draft = cx.drafts.len();
     let mut pending = Vec::new();
     let mut furnished = Vec::with_capacity(plans.len());
+    let mut backdrops = Vec::with_capacity(plans.len());
     // The masters whose pages have been checked, so that what is left out
     // of each is reported once.
     let mut checked: Vec<Option<EcoString>> = Vec::new();
@@ -539,7 +582,9 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         let master = PageMaster::of(&right.page, props);
         // `page:first` is the build's first page: the first section's.
         let title_page = index == 0
-            && (differs(&first.header, &right.header) || differs(&first.footer, &right.footer));
+            && (differs(&first.header, &right.header)
+                || differs(&first.footer, &right.footer)
+                || first.backdrop != right.backdrop);
         let label = |prefix: &str| match name {
             Some(name) => format!("page.{name}{prefix}"),
             None => format!("page{prefix}"),
@@ -588,6 +633,30 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
             }
         }
         furnished.push(drafts);
+        // A backdrop is placed on Folio's page and written in a header of the
+        // document's own: a template that gives the page another size or
+        // margins, or the section its headers, leaves it out.
+        let kept = template.is_none_or(|template| {
+            let mut page = section.page;
+            template.set_page(&mut page);
+            page == section.page
+                && (drafts[..3].iter().any(Option::is_some) || !template.lends_headers())
+        });
+        let mut backdrop = |on: bool, style: &MasterStyle, mirrored| {
+            if !on || style.backdrop.is_none() {
+                return Vec::new();
+            }
+            if !kept {
+                super::page_backdrops::omit(cx, style);
+                return Vec::new();
+            }
+            super::page_backdrops::anchors(cx, style, mirrored)
+        };
+        backdrops.push([
+            backdrop(true, right, false),
+            backdrop(title_page, first, false),
+            backdrop(even_and_odd, left, mirrored),
+        ]);
         section.from = plan.from;
         sections.push(section);
     }
@@ -607,6 +676,10 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         )
     {
         omit(cx, "content", "page.blank");
+    }
+    // A blank page Word adds is one of the section before it.
+    if (multiple || breaks) && blank.backdrop != default.backdrop {
+        super::page_backdrops::omit(cx, blank);
     }
     if multiple || breaks {
         let (default, left) = (
@@ -633,6 +706,7 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
     Made {
         sections,
         furniture: furnished,
+        backdrops,
         first_draft,
         pending,
         mirrored,
@@ -769,7 +843,8 @@ pub(super) fn finish(
     made.sections
         .into_iter()
         .zip(made.furniture)
-        .map(|(mut section, drafts)| {
+        .zip(made.backdrops)
+        .map(|((mut section, drafts), backdrops)| {
             section.from = match blocks.get(section.from) {
                 Some(&block) if section.from < made.first_draft => block,
                 // After the body's last draft: at its end.
@@ -780,6 +855,10 @@ pub(super) fn finish(
                 set.first = paragraphs(drafts[at + 1]);
                 set.even = paragraphs(drafts[at + 2]);
             }
+            let [default, first, even] = backdrops;
+            super::page_backdrops::into_header(&mut section.headers.default, default);
+            super::page_backdrops::into_header(&mut section.headers.first, first);
+            super::page_backdrops::into_header(&mut section.headers.even, even);
             section
         })
         .collect()
@@ -1090,9 +1169,33 @@ fn write_furniture(
                     );
                     content.push(field("NUMPAGES", count));
                 }
+                // A deck section's number and count (#1638): a Word
+                // document has no slides, so they print nothing, as in a
+                // document's PDF; a handout's pages, whose slides are in
+                // sections, print them in PDF alone, which the export
+                // report lists.
+                function @ ("section-number" | "section-count") => {
+                    if has_slides(cx) {
+                        omit(cx, function, element);
+                    }
+                }
                 // The document's title and subject as Word's fields of its
                 // properties, which Folio writes from the same `#doc`;
                 // other fields as text (D-1331-1).
+                // A slide's field (D-1638-1): a Word document shows no
+                // slides, so it prints nothing, as in the PDF of a
+                // document; a handout's, whose pages show slides, are
+                // left out and reported.
+                "field" if is_slide_field(args) => {
+                    if has_slides(cx) {
+                        omit(cx, "field", element);
+                    }
+                }
+                "piece" if matches!(args.first(), Some(Value::Call(_, inner)) if is_slide_field(inner)) => {
+                    if has_slides(cx) {
+                        omit(cx, "piece", element);
+                    }
+                }
                 "field" => {
                     let Some(Value::Keyword(name)) = args.first() else {
                         continue;
@@ -1114,9 +1217,25 @@ fn write_furniture(
                     }
                 }
                 "piece" => {
-                    let (Some(Value::Str(text)), classes) = (args.first(), args.get(1)) else {
-                        continue;
+                    // Its text, or the document's field it prints.
+                    let text: EcoString = match args.first() {
+                        Some(Value::Str(text)) => text.clone(),
+                        Some(Value::Call(name, inner)) if name.as_str() == "field" => {
+                            match inner.first() {
+                                Some(Value::Keyword(name)) => {
+                                    crate::pipeline::doc_field(cx.db, cx.build, name.as_str())
+                                        .unwrap_or_default()
+                                }
+                                _ => continue,
+                            }
+                        }
+                        _ => continue,
                     };
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    let text = &text;
+                    let classes = args.get(1);
                     let classes = match classes {
                         Some(Value::Str(classes)) => classes.as_str(),
                         _ => "",
@@ -1173,6 +1292,21 @@ fn write_furniture(
     }
 }
 
+/// Whether a `field(..)` call's arguments name a field of the slide
+/// (D-1638-1).
+fn is_slide_field(args: &[Value]) -> bool {
+    matches!(args.get(1), Some(Value::Keyword(of)) if of.as_str() == "slide")
+}
+
+/// Whether the build is a handout, whose pages show slides (SPEC §10.4).
+fn has_slides(cx: &Cx<'_>) -> bool {
+    folio_core::pipeline::select(cx.db, cx.build)
+        .as_ref()
+        .is_some_and(|s| {
+            folio_core::variants::select::is_handout(&s.styled.properties, &s.styled.root)
+        })
+}
+
 /// A piece of furniture (D-1331-1): its text in a character style by the
 /// piece's export name, or else its classes, with its border around the
 /// run. Word has one border for a run's four sides and no padding above
@@ -1200,13 +1334,8 @@ fn piece_item(
         },
     };
     let element = format!("{} piece", place.element);
-    let boxed = folio_core::layout::BlockBox::of(
-        piece,
-        props,
-        folio_syntax::Span::detached(),
-        Abs::zero(),
-        Abs::zero(),
-    );
+    let boxed =
+        folio_core::layout::BlockBox::for_office(piece, props, folio_syntax::Span::detached());
     let stroke = [
         &boxed.border.left,
         &boxed.border.top,

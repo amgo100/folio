@@ -25,6 +25,7 @@ use crate::component::{ComponentHost, ComponentText, Kind, Reason, Undeclared};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval;
+use crate::layout::AlignContent;
 use crate::model::{builtin, builtins};
 use crate::pipeline::slides::{
     Area, DEFAULT_SLIDE_SIZE, Placeholder, PptxTemplate, SlideLayout, SlideMaster, SlideSheet,
@@ -1449,6 +1450,8 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     // Their items and pieces are parts only in selectors that start at
     // `page` (D-1331-1, `Compile::is_part`).
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
+    // A page's backdrop (SPEC §7.1).
+    out.extend(Name::new(super::BACKDROP_PART));
     // An axis's ticks (SPEC §9.1).
     out.extend(
         [super::TICK_PART, super::MINOR_TICK_PART]
@@ -2576,6 +2579,7 @@ impl<'a> Compiler<'a> {
                     y: folio_component::Scalar::new(p[1]),
                     width: folio_component::Scalar::new(p[2]),
                     height: folio_component::Scalar::new(p[3]),
+                    align: None,
                 }),
                 Some(_) => self.error(
                     span,
@@ -2590,11 +2594,66 @@ impl<'a> Compiler<'a> {
                 ),
             }
         }
+        for rule in layout.rules() {
+            self.area_rule(values, rule, &mut areas);
+        }
         Some(SlideLayout {
             name: layout.name().get(),
             span: layout.span(),
             areas,
         })
+    }
+
+    /// Compiles the rule of an area of a slide layout, `timer {
+    /// align-content: center; }`, into the last of `areas` of its name (SPEC
+    /// §11.3, D-1640-1): `align-content`, where the area's content stands in
+    /// it. What it holds is styled by rules on its elements.
+    fn area_rule(
+        &self,
+        values: &Values<'_>,
+        rule: ast::PlaceholderRule<'_>,
+        areas: &mut EcoVec<Area>,
+    ) {
+        let name = rule.name().get();
+        let align = crate::style::builtin_id_of("align-content");
+        let mut found = None;
+        for decl in &self.declarations(values, rule.declarations()) {
+            if decl.prop != align {
+                self.report(
+                    Diagnostic::error(
+                        decl.span,
+                        "the rule of a slide layout's area sets `align-content` only",
+                    )
+                    .with_hint(
+                        "style what stands in the area by a rule on its elements, or on \
+                         `slide`",
+                    ),
+                );
+                continue;
+            }
+            if let DeclValue::Value(declared) = &decl.value
+                && let Ok(value) = compute(declared, folio_component::Abs::pt(12.0))
+            {
+                found = AlignContent::of_value(&value);
+            }
+        }
+        match areas
+            .make_mut()
+            .iter_mut()
+            .rev()
+            .find(|area| area.name.as_str() == name.as_str())
+        {
+            Some(area) => area.align = found,
+            None => self.report(
+                Diagnostic::warning(
+                    rule.name().span(),
+                    eco_format!("the slide layout has no area `{name}`, so this rule does nothing"),
+                )
+                .with_hint(eco_format!(
+                    "give the layout the area: `{name}: area(x, y, width, height);`"
+                )),
+            ),
+        }
     }
 
     /// Warns that a declaration sets a property no stage reads yet, so it
@@ -2779,10 +2838,12 @@ impl<'a> Compiler<'a> {
         // A page stands alone: no element is its parent or child, so a
         // selector that relates it to another cannot match (SPEC §5.1),
         // but for its header and footer (`page footer`, `page:first >
-        // header`; §7.1).
+        // header`) and its backdrop and what that draws (`page backdrop
+        // shape.edge`; §7.1).
         if steps.len() > 1
             && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page))
             && !is_furniture(&steps)
+            && !super::page_backdrop::is_page_backdrop(&steps)
         {
             let message = "a page is not inside the document or around its elements, \
                            so this selector cannot match and the rule is ignored";
@@ -3348,7 +3409,10 @@ impl<'a> Compiler<'a> {
                     .map(|&(_, f)| EcoString::from(f)),
             );
         }
-        if known.contains(field) {
+        // A slide takes any field it says of itself (D-1638-1).
+        if known.contains(field)
+            || (element.namespace.is_none() && element.name.as_str() == "slide")
+        {
             return;
         }
         let mut diagnostic = Diagnostic::warning(
@@ -3576,9 +3640,64 @@ const PIECE_BOX: [&str; 14] = [
     "border-radius",
 ];
 
+/// The fields of slides that the stylesheets' headers and footers print
+/// with `field(slide.<name>)`, or that attribute tests on slides read
+/// (D-1638-1); `None` where one calls a
+/// component's furniture function, which is given every field of the slide,
+/// so that any may be read.
+pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>> {
+    fn visit(value: &Declared, out: &mut HashSet<EcoString>) -> bool {
+        match value {
+            Declared::Call(name, args) => {
+                if name.as_str() == "field"
+                    && let [Declared::Keyword(field), Declared::Keyword(of)] = args.as_slice()
+                    && of.as_str() == "slide"
+                {
+                    out.insert(field.as_str().into());
+                    return true;
+                }
+                if !folio_component::is_reserved_furniture(name.as_str())
+                    && name.as_str() != FURNITURE_PIECE
+                {
+                    return false;
+                }
+                args.iter().all(|arg| visit(arg, out))
+            }
+            Declared::List(items) => items.iter().all(|item| visit(item, out)),
+            Declared::Value(_) | Declared::Keyword(_) => true,
+        }
+    }
+    let content = super::builtin(&cascade.properties, "content");
+    let mut out = HashSet::new();
+    // What attribute tests on slides read: `slide[mode="solo"]`.
+    for rule in &cascade.rules {
+        for (_, compound) in &rule.selector.steps {
+            if matches!(&compound.name, Some(NodeName::Element(e))
+                if e.namespace.is_none() && e.name.as_str() == "slide")
+            {
+                out.extend(compound.attrs.iter().map(|a| a.field.clone()));
+            }
+        }
+    }
+    for rule in &cascade.rules {
+        if !is_furniture(&rule.selector.steps) {
+            continue;
+        }
+        for decl in &rule.declarations {
+            if decl.prop == content
+                && let DeclValue::Value(value) = &decl.value
+                && !visit(value, &mut out)
+            {
+                return None;
+            }
+        }
+    }
+    Some(out)
+}
+
 /// Whether a furniture selector's subject is a piece, which takes a box:
 /// padding, borders and a background (D-1331-1).
-fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+pub(super) fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
     is_furniture(steps)
         && steps.last().is_some_and(
             |(_, c)| matches!(&c.name, Some(NodeName::Part(name)) if name.as_str() == FURNITURE_PIECE),

@@ -647,6 +647,10 @@ struct ElementMessage {
     focused: bool,
     /// The states it is in.
     states: Vec<String>,
+    /// Why its package could not answer the last event, which the
+    /// presenter view shows: the element is as it was before (SPEC §10.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
 }
 
 /// A live region of the slide shown, as the `views` message gives it.
@@ -736,6 +740,9 @@ fn views_message(
                     .view(d.id)
                     .map(|v| v.states.iter().map(|s| s.to_string()).collect())
                     .unwrap_or_default(),
+                problem: runtime
+                    .view(d.id)
+                    .and_then(|v| v.problem.as_ref().map(ToString::to_string)),
             }
         })
         .collect();

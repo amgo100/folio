@@ -372,6 +372,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
             "presentation"
                 | "slide-role"
                 | "slide-layout"
+                | "slide-area"
                 | "slide-master"
                 | "slide-background"
                 | "reveal"
@@ -462,6 +463,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
             | "border-right"
             | "border-bottom"
             | "border-left"
+            | "border-color"
             | "border-radius"
             | "box-decoration-break" => Applies::Boxes,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
@@ -540,6 +542,9 @@ fn content_type(functions: &[Name]) -> PropertyType {
         // The document's fields and pieces in boxes (D-1331-1).
         n("field"),
         n("piece"),
+        // A deck section's number and the deck's count of them (#1638).
+        n("section-number"),
+        n("section-count"),
     ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
@@ -703,6 +708,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     for side in ["border-top", "border-right", "border-bottom", "border-left"] {
         prop(side, Any, Value::Auto, Layout);
     }
+    // D-1641-3: the colour of the borders, over the one each names; `none`
+    // draws no line and keeps the room of its thickness, so that a rule on
+    // a state brings a border out without laying anything out again.
+    prop(
+        "border-color",
+        any_of([Auto, PropertyType::None, PropertyType::Color]),
+        Value::Auto,
+        Paint,
+    );
     prop(
         "background",
         any_of([PropertyType::None, PropertyType::Color]),
@@ -758,6 +772,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
+    // SPEC §7.2 (D-1646-1): the box a block is as wide as and aligned in:
+    // its parent's content, or the body's, whatever insets lie between.
+    prop("align-box", kw(&["parent", "body"]), word("parent"), Layout);
     // SPEC §7.2 (#1633): an image's box and how the image fills it. The
     // box's width over its height (`4 / 3`), else the image's own; the
     // image filling the box stretched (`fill`), whole inside it
@@ -1056,6 +1073,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // Pads the document with pages of the `blank` master to a multiple of
     // 2 or 4 pages.
     prop("page-count-multiple", Int, Value::Int(1), Layout);
+    // Graphic primitives drawn on every page of a master behind all it
+    // shows (SPEC §7.1, D-1637-1).
+    prop("backdrop", Template, Value::None, Paint);
     // SPEC §7.5: what a page gives its floats at the top and foot of its
     // body: at most `float-area-max` of the body's height, leaving the text
     // at least `text-area-min`, and at most `max-floats-top` at the top.
@@ -1376,6 +1396,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
+    // SPEC §11.3 (D-1640-1): the area of its slide's layout an element at
+    // the top of a slide stands in, by its name (`slide_area`).
+    prop("slide-area", Any, Value::Auto, Layout);
     // SPEC §11.3 (D-1014-2): the slide's own background, read on the
     // `#slide` element, over its slide master's `background`.
     prop(
