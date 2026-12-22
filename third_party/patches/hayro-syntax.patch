@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 21:42:33.950361351 +0000
++++ b/Cargo.toml	2026-12-22 21:49:47.947968232 +0000
 @@ -48,12 +48,14 @@
      "dep:rustc-hash",
      "zune-jpeg?/std",
@@ -19,8 +19,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  ]
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 21:42:33.950629047 +0000
-@@ -0,0 +1,91 @@
++++ b/FOLIO.md	2026-12-22 21:49:47.948159173 +0000
+@@ -0,0 +1,92 @@
 +# hayro-syntax 0.7.2, patched for Folio
 +
 +This is the crates.io release of `hayro-syntax` 0.7.2
@@ -98,10 +98,11 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  the predictors no longer overflows.
 +- `src/data.rs`: an object stream is kept with its offsets, read once.
 +- `src/byte_reader.rs`, `src/reader.rs`: `Reader::scanned`, how much a
-+  reader has read, also where it then failed and was moved back; a stream's
-+  data that its length passes over is left out (`src/object/stream.rs`).
-+  Every object looked up (`src/xref.rs`) and every value of a dictionary
-+  (`src/object/dict.rs`) is charged for by it each time it is read.
++  reader has read, also where it then failed and was moved back
++  (`src/object/mod.rs`); a stream's data that its length passes over is left
++  out (`src/object/stream.rs`). Every object looked up (`src/xref.rs`),
++  every value of a dictionary (`src/object/dict.rs`) and every item of an
++  array (`src/object/array.rs`) is charged for by it each time it is read.
 +- `src/object/dict.rs`: `Dict::charge` and `Dict::limits`,
 +  with which `hayro-interpret` counts what it builds, and the steps
 +  functions take (`Limits::step`).
@@ -114,17 +115,16 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 --- a/src/byte_reader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/byte_reader.rs	2026-12-22 21:42:33.950788994 +0000
-@@ -9,19 +9,69 @@
++++ b/src/byte_reader.rs	2026-12-22 21:49:47.948582919 +0000
+@@ -9,19 +9,73 @@
      pub data: &'a [u8],
      /// The current byte-offset.
      pub offset: usize,
 +    // Folio: how many arrays and dictionaries the reader is inside.
 +    depth: u32,
-+    // Folio: how far the reader got before it was moved back, and the bytes
-+    // it passed over without reading them (see `Reader::scanned`).
-+    furthest: usize,
-+    passed: usize,
++    // Folio: with `offset`, the bytes the reader has read in all (see
++    // `Reader::scanned`).
++    moved: i64,
  }
  
  impl<'a> Reader<'a> {
@@ -136,8 +136,7 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 +            data,
 +            offset: 0,
 +            depth: 0,
-+            furthest: 0,
-+            passed: 0,
++            moved: 0,
 +        }
      }
  
@@ -149,28 +148,34 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 +            data,
 +            offset,
 +            depth: 0,
-+            furthest: 0,
-+            passed: 0,
++            moved: -(offset as i64),
 +        }
 +    }
 +
-+    /// How many bytes the reader has read since it was at `start`, also those
-+    /// it was moved back over after a failure, but not those it passed over
-+    /// (Folio).
-+    pub(crate) fn scanned(&self, start: usize) -> u64 {
-+        (self.furthest.max(self.offset))
-+            .saturating_sub(start)
-+            .saturating_sub(self.passed) as u64
++    /// How many bytes the reader has read in all: again those it was moved
++    /// back over and read again, and not those it was moved over (Folio).
++    pub(crate) fn scanned(&self) -> u64 {
++        u64::try_from(self.offset as i64 + self.moved).unwrap_or(0)
 +    }
 +
-+    /// Records that `bytes` were passed over without reading them (Folio).
++    /// Records that `bytes` it is past were not read (Folio).
 +    pub(crate) fn pass(&mut self, bytes: usize) {
-+        self.passed += bytes;
++        self.moved -= bytes as i64;
 +    }
 +
-+    /// Records that all the data was read, in a search that failed (Folio).
-+    pub(crate) fn search_failed(&mut self) {
-+        self.furthest = self.data.len();
++    /// Records that `bytes` were read by something else (Folio).
++    pub(crate) fn search(&mut self, bytes: usize) {
++        self.moved += bytes as i64;
++    }
++
++    /// Goes on from where `other`, a clone of this reader, got to; `moves`
++    /// says whether to its place as well as its count (Folio).
++    pub(crate) fn join(&mut self, other: &Self, moves: bool) {
++        let scanned = other.offset as i64 + other.moved;
++        if moves {
++            self.offset = other.offset;
++        }
++        self.moved = scanned - self.offset as i64;
 +    }
 +
 +    /// Runs `f` one array or dictionary deeper, or returns `None` when that
@@ -187,17 +192,24 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
      }
  
      /// Returns `true` if the reader has reached the end of the data.
-@@ -39,6 +89,7 @@
+@@ -33,12 +87,13 @@
+     /// Moves the reader offset to the end of the data.
+     #[inline]
+     pub fn jump_to_end(&mut self) {
+-        self.offset = self.data.len();
++        self.jump(self.data.len());
+     }
+ 
      /// Moves the reader to the specified offset.
      #[inline]
      pub fn jump(&mut self, offset: usize) {
-+        self.furthest = self.furthest.max(self.offset);
++        self.moved += self.offset as i64 - offset as i64;
          self.offset = offset;
      }
  
 diff -ruN a/src/data.rs b/src/data.rs
 --- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/data.rs	2026-12-22 21:42:33.951024331 +0000
++++ b/src/data.rs	2026-12-22 21:49:47.948784543 +0000
 @@ -1,6 +1,8 @@
 +use crate::limits::MAX_OBJECTS;
  use crate::object::ObjectIdentifier;
@@ -300,7 +312,7 @@ diff -ruN a/src/data.rs b/src/data.rs
 +}
 diff -ruN a/src/filter/ascii_85.rs b/src/filter/ascii_85.rs
 --- a/src/filter/ascii_85.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/ascii_85.rs	2026-12-22 21:42:33.951080208 +0000
++++ b/src/filter/ascii_85.rs	2026-12-22 21:49:47.948835193 +0000
 @@ -1,10 +1,21 @@
  // Keep in sync with `hayro-postscript/src/string/ascii_85.rs`.
  
@@ -372,7 +384,7 @@ diff -ruN a/src/filter/ascii_85.rs b/src/filter/ascii_85.rs
          }
 diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
 --- a/src/filter/ccitt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/ccitt.rs	2026-12-22 21:42:33.951097363 +0000
++++ b/src/filter/ccitt.rs	2026-12-22 21:49:47.948853829 +0000
 @@ -8,6 +8,18 @@
  use core::iter;
  use hayro_ccitt::{DecodeSettings, Decoder, DecoderContext, EncodingMode};
@@ -407,7 +419,7 @@ diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
          rows,
 diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
 --- a/src/filter/jbig2.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jbig2.rs	2026-12-22 21:42:33.951120217 +0000
++++ b/src/filter/jbig2.rs	2026-12-22 21:49:47.948877538 +0000
 @@ -8,6 +8,25 @@
  use alloc::vec::Vec;
  use core::iter;
@@ -449,7 +461,7 @@ diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
      // into an RGBA8 image.
 diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
 --- a/src/filter/jpx.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jpx.rs	2026-12-22 21:42:33.951146524 +0000
++++ b/src/filter/jpx.rs	2026-12-22 21:49:47.948887800 +0000
 @@ -18,6 +18,26 @@
      }
  }
@@ -491,7 +503,7 @@ diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
      let (mut data, mut alpha) = if !has_alpha {
 diff -ruN a/src/filter/lzw_flate.rs b/src/filter/lzw_flate.rs
 --- a/src/filter/lzw_flate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lzw_flate.rs	2026-12-22 21:42:33.951056810 +0000
++++ b/src/filter/lzw_flate.rs	2026-12-22 21:49:47.948809433 +0000
 @@ -7,54 +7,75 @@
  pub(crate) mod flate {
      use super::*;
@@ -795,7 +807,7 @@ diff -ruN a/src/filter/lzw_flate.rs b/src/filter/lzw_flate.rs
      
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-12-22 21:42:33.951157910 +0000
++++ b/src/filter/mod.rs	2026-12-22 21:49:47.948899737 +0000
 @@ -13,6 +13,7 @@
  mod lzw_flate;
  mod run_length;
@@ -857,7 +869,7 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
                  ccitt::decode(data, params, image_params).ok_or(DecodeFailure::ImageDecode)
 diff -ruN a/src/filter/run_length.rs b/src/filter/run_length.rs
 --- a/src/filter/run_length.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/run_length.rs	2026-12-22 21:42:33.951168034 +0000
++++ b/src/filter/run_length.rs	2026-12-22 21:49:47.948910293 +0000
 @@ -1,13 +1,28 @@
 +use crate::limits::Room;
 +use crate::object::stream::DecodeFailure;
@@ -922,7 +934,7 @@ diff -ruN a/src/filter/run_length.rs b/src/filter/run_length.rs
      }
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 21:42:33.951176938 +0000
++++ b/src/lib.rs	2026-12-22 21:49:47.948944209 +0000
 @@ -93,6 +93,7 @@
  
  pub mod content;
@@ -948,13 +960,14 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +pub const MAX_NESTING: u32 = 256;
 diff -ruN a/src/limits.rs b/src/limits.rs
 --- a/src/limits.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/limits.rs	2026-12-22 21:42:33.951509338 +0000
-@@ -0,0 +1,193 @@
++++ b/src/limits.rs	2026-12-22 21:49:47.948547433 +0000
+@@ -0,0 +1,213 @@
 +//! What reading one untrusted file may take (Folio #376, #382; see
 +//! FOLIO.md).
 +
 +use crate::object::ObjectIdentifier;
 +use crate::object::stream::DecodeFailure;
++use crate::reader::Reader;
 +use crate::sync::{Arc, HashMap, Mutex, MutexExt};
 +use alloc::vec::Vec;
 +use core::cell::Cell;
@@ -1102,6 +1115,25 @@ diff -ruN a/src/limits.rs b/src/limits.rs
 +        true
 +    }
 +
++    /// Reads with `f`, and counts what `r` read, whether `f` then failed or
++    /// not; past a limit, nothing is read.
++    pub(crate) fn read<'a, T>(
++        &self,
++        r: &mut Reader<'a>,
++        f: impl FnOnce(&mut Reader<'a>) -> Option<T>,
++    ) -> Option<T> {
++        if self.0.is_none() {
++            return f(r);
++        }
++        if self.reached().is_some() {
++            return None;
++        }
++        let before = r.scanned();
++        let value = f(r);
++        self.charge(r.scanned().saturating_sub(before));
++        value
++    }
++
 +    /// Counts `steps` of evaluating functions; `false` when that is more than
 +    /// the file may take.
 +    pub fn step(&self, steps: u64) -> bool {
@@ -1145,7 +1177,7 @@ diff -ruN a/src/limits.rs b/src/limits.rs
 +}
 diff -ruN a/src/math.rs b/src/math.rs
 --- a/src/math.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/math.rs	2026-12-22 21:42:33.951196775 +0000
++++ b/src/math.rs	2026-12-22 21:49:47.948963024 +0000
 @@ -40,11 +40,8 @@
  
  #[inline(always)]
@@ -1162,7 +1194,7 @@ diff -ruN a/src/math.rs b/src/math.rs
          let mut base = x;
 diff -ruN a/src/object/array.rs b/src/object/array.rs
 --- a/src/object/array.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/array.rs	2026-12-22 21:42:33.951233634 +0000
++++ b/src/object/array.rs	2026-12-22 21:49:47.949000674 +0000
 @@ -70,6 +70,14 @@
  
  impl Skippable for Array<'_> {
@@ -1178,32 +1210,98 @@ diff -ruN a/src/object/array.rs b/src/object/array.rs
          r.forward_tag(b"[")?;
  
          loop {
-@@ -125,12 +133,17 @@
-         self.reader.skip_white_spaces_and_comments();
+@@ -122,18 +130,41 @@
+     type Item = MaybeRef<Object<'a>>;
  
-         if !self.reader.at_end() {
+     fn next(&mut self) -> Option<Self::Item> {
+-        self.reader.skip_white_spaces_and_comments();
+-
+-        if !self.reader.at_end() {
 -            // Objects are already guaranteed to be valid.
+-            let item = self
+-                .reader
+-                .read_with_context::<MaybeRef<Object<'_>>>(&self.ctx)
+-                .unwrap();
+-            return Some(item);
+-        }
++        read_item(&mut self.reader, &self.ctx, |reader| {
 +            // Folio: an item that cannot be read ends the iteration. The
 +            // array was checked when it was skipped, but an item read on its
 +            // own can still fail (found by Folio's `image` fuzz target), and
 +            // unwrapping it panicked.
-             let item = self
-                 .reader
--                .read_with_context::<MaybeRef<Object<'_>>>(&self.ctx)
--                .unwrap();
--            return Some(item);
-+                .read_with_context::<MaybeRef<Object<'_>>>(&self.ctx);
++            let item = reader.read_with_context::<MaybeRef<Object<'_>>>(&self.ctx);
 +            if item.is_none() {
-+                self.reader.jump_to_end();
++                reader.jump_to_end();
 +            }
-+            return item;
-         }
++            item
++        })
++    }
++}
  
-         None
+-        None
++// Folio: an array's next item, read with `f`, is charged for as the value of
++// a dictionary is (`Dict::read_value`).
++fn read_item<'a, T>(
++    reader: &mut Reader<'a>,
++    ctx: &ReaderContext<'a>,
++    f: impl FnOnce(&mut Reader<'a>) -> Option<T>,
++) -> Option<T> {
++    let read = |reader: &mut Reader<'a>| {
++        reader.skip_white_spaces_and_comments();
++
++        if reader.at_end() {
++            return None;
++        }
++
++        f(reader)
++    };
++
++    if ctx.in_content_stream() {
++        read(reader)
++    } else {
++        ctx.xref().limits().read(reader, read)
+     }
+ }
+ 
+@@ -184,16 +215,14 @@
+     #[allow(clippy::should_implement_trait)]
+     /// Try reading the next item as a specific object from the array.
+     pub fn next<T: ObjectLike<'a>>(&mut self) -> Option<T> {
+-        self.reader.skip_white_spaces_and_comments();
+-
+-        if !self.reader.at_end() {
+-            return match self.reader.read_with_context::<MaybeRef<T>>(&self.ctx)? {
+-                MaybeRef::Ref(r) => self.ctx.xref().get_with::<T>(r.into(), &self.ctx),
+-                MaybeRef::NotRef(i) => Some(i),
+-            };
++        let item = read_item(&mut self.reader, &self.ctx, |reader| {
++            reader.read_with_context::<MaybeRef<T>>(&self.ctx)
++        })?;
++
++        match item {
++            MaybeRef::Ref(r) => self.ctx.xref().get_with::<T>(r.into(), &self.ctx),
++            MaybeRef::NotRef(i) => Some(i),
+         }
+-
+-        None
+     }
+ }
+ 
 diff -ruN a/src/object/dict.rs b/src/object/dict.rs
 --- a/src/object/dict.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/dict.rs	2026-12-22 21:42:33.951266813 +0000
-@@ -99,9 +99,11 @@
++++ b/src/object/dict.rs	2026-12-22 21:49:47.949050436 +0000
+@@ -83,9 +83,7 @@
+ 
+     /// Get the object reference linked to a key.
+     pub fn get_ref(&self, key: impl AsRef<[u8]>) -> Option<ObjRef> {
+-        let offset = *self.offsets()?.get(key.as_ref())?;
+-
+-        Reader::new(&self.data()[offset..]).read_with_context::<ObjRef>(self.ctx())
++        self.read_value(key.as_ref())
+     }
+ 
+     /// Returns an iterator over all keys in the dictionary.
+@@ -99,9 +97,11 @@
      pub fn entries(&self) -> impl Iterator<Item = (Name<'a>, MaybeRef<Object<'a>>)> + '_ {
          let mut sorted_keys = self.keys().collect::<Vec<_>>();
          sorted_keys.sort_by(|n1, n2| n1.as_ref().cmp(n2.as_ref()));
@@ -1218,25 +1316,28 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
          })
      }
  
-@@ -118,7 +120,33 @@
+@@ -116,9 +116,35 @@
+     where
+         T: Readable<'a>,
      {
-         let offset = *self.offsets()?.get(key.as_ref())?;
+-        let offset = *self.offsets()?.get(key.as_ref())?;
++        self.read_value(key.as_ref())
++    }
++
++    // Folio: what is read is charged for, as a value can be read any number
++    // of times. A content stream is read once each time it is decoded, which
++    // is charged for already.
++    fn read_value<T: Readable<'a>>(&self, key: &[u8]) -> Option<T> {
++        let offset = *self.offsets()?.get(key)?;
++        let mut r = Reader::new(&self.data()[offset..]);
++
++        if self.ctx().in_content_stream() {
++            return r.read_with_context::<T>(self.ctx());
++        }
  
 -        Reader::new(&self.data()[offset..]).read_with_context::<MaybeRef<T>>(self.ctx())
-+        // Folio: what is read is charged for, as a value can be read any
-+        // number of times. A content stream is read once each time it is
-+        // decoded, which is charged for already.
-+        let mut r = Reader::new(&self.data()[offset..]);
-+        if self.ctx().in_content_stream() {
-+            return r.read_with_context::<MaybeRef<T>>(self.ctx());
-+        }
-+        let limits = self.limits();
-+        if limits.reached().is_some() {
-+            return None;
-+        }
-+        let value = r.read_with_context::<MaybeRef<T>>(self.ctx());
-+        limits.charge(r.scanned(0));
-+        value
++        self.limits()
++            .read(&mut r, |r| r.read_with_context::<T>(self.ctx()))
 +    }
 +
 +    /// Counts `bytes` that a reader builds from this dictionary, or from the
@@ -1253,7 +1354,7 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
      }
  
      pub(crate) fn ctx(&self) -> &ReaderContext<'a> {
-@@ -158,6 +186,14 @@
+@@ -158,6 +184,14 @@
  
  impl Skippable for Dict<'_> {
      fn skip(r: &mut Reader<'_>, is_content_stream: bool) -> Option<()> {
@@ -1268,7 +1369,7 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
          r.forward_tag(b"<<")?;
  
          loop {
-@@ -270,6 +306,21 @@
+@@ -270,6 +304,21 @@
      r: &mut Reader<'a>,
      ctx: &ReaderContext<'a>,
      start_tag: Option<&[u8]>,
@@ -1290,9 +1391,34 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
      end_tag: &[u8],
      mut on_entry: F,
  ) -> Option<&'a [u8]>
+diff -ruN a/src/object/mod.rs b/src/object/mod.rs
+--- a/src/object/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/object/mod.rs	2026-12-22 21:49:47.949078631 +0000
+@@ -189,13 +189,19 @@
+             b'<' => match r.peek_bytes(2)? {
+                 b"<<" => {
+                     let mut cloned = r.clone();
+-                    let dict = Dict::read(&mut cloned, ctx)?;
++                    let Some(dict) = Dict::read(&mut cloned, ctx) else {
++                        // Folio: what the clone read counts.
++                        r.join(&cloned, false);
++                        return None;
++                    };
+                     cloned.skip_white_spaces_and_comments();
+ 
+                     if cloned.forward_tag(b"stream").is_some() {
++                        r.join(&cloned, false);
++
+                         Object::Stream(Stream::read(r, ctx)?)
+                     } else {
+-                        r.jump(cloned.offset());
++                        r.join(&cloned, true);
+ 
+                         Object::Dict(dict)
+                     }
 diff -ruN a/src/object/stream.rs b/src/object/stream.rs
 --- a/src/object/stream.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/stream.rs	2026-12-22 21:42:33.951380313 +0000
++++ b/src/object/stream.rs	2026-12-22 21:49:47.949187503 +0000
 @@ -2,6 +2,7 @@
  
  use crate::crypto::DecryptionTarget;
@@ -1398,20 +1524,22 @@ diff -ruN a/src/object/stream.rs b/src/object/stream.rs
  }
  
  /// An image color space.
-@@ -297,12 +356,17 @@
+@@ -295,6 +354,8 @@
+         .or_else(|| r.forward_tag(b"\r\n"))
+         .or_else(|| r.forward_tag(b"\r"))?;
      let data = r.read_bytes(length as usize)?;
-     r.skip_white_spaces();
-     r.forward_tag(b"endstream")?;
 +    // Folio: a stream's data is not read here.
 +    r.pass(data.len());
+     r.skip_white_spaces();
+     r.forward_tag(b"endstream")?;
  
-     Some(Stream::new(data, dict.clone()))
+@@ -302,7 +363,10 @@
  }
  
  fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
 -    let stream_offset = find_needle(r.tail()?, b"stream")?;
 +    let Some(stream_offset) = find_needle(r.tail()?, b"stream") else {
-+        r.search_failed();
++        r.search(r.data.len() - r.offset());
 +        return None;
 +    };
      r.read_bytes(stream_offset)?;
@@ -1423,7 +1551,7 @@ diff -ruN a/src/object/stream.rs b/src/object/stream.rs
      let tail = r.tail()?;
 -    let endstream_offset = find_needle(tail, b"endstream")?;
 +    let Some(endstream_offset) = find_needle(tail, b"endstream") else {
-+        r.search_failed();
++        r.search(r.data.len() - r.offset());
 +        return None;
 +    };
      let data_end = trim_trailing_ascii_whitespace(&tail[..endstream_offset]);
@@ -1431,7 +1559,7 @@ diff -ruN a/src/object/stream.rs b/src/object/stream.rs
  
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-22 21:42:33.951418954 +0000
++++ b/src/page.rs	2026-12-22 21:49:47.949223986 +0000
 @@ -18,6 +18,12 @@
  use alloc::vec::Vec;
  use core::ops::Deref;
@@ -1513,7 +1641,7 @@ diff -ruN a/src/page.rs b/src/page.rs
                          collected.push(b' ');
 diff -ruN a/src/pdf.rs b/src/pdf.rs
 --- a/src/pdf.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/pdf.rs	2026-12-22 21:42:33.951432062 +0000
++++ b/src/pdf.rs	2026-12-22 21:49:47.949237335 +0000
 @@ -1,6 +1,7 @@
  //! The starting point for reading PDF files.
  
@@ -1570,7 +1698,7 @@ diff -ruN a/src/pdf.rs b/src/pdf.rs
              },
 diff -ruN a/src/reader.rs b/src/reader.rs
 --- a/src/reader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/reader.rs	2026-12-22 21:42:33.951443298 +0000
++++ b/src/reader.rs	2026-12-22 21:49:47.949249583 +0000
 @@ -34,7 +34,7 @@
          let old_offset = self.offset;
  
@@ -1591,7 +1719,7 @@ diff -ruN a/src/reader.rs b/src/reader.rs
  
 diff -ruN a/src/xref.rs b/src/xref.rs
 --- a/src/xref.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/xref.rs	2026-12-22 21:42:33.951489239 +0000
++++ b/src/xref.rs	2026-12-22 21:49:47.948922377 +0000
 @@ -1,14 +1,15 @@
  //! Reading and querying the xref table of a PDF file.
  
@@ -1690,20 +1818,20 @@ diff -ruN a/src/xref.rs b/src/xref.rs
              if let Some(obj_id) = r.read::<ObjectIdentifier>(&dummy_ctx) {
                  let mut cloned = r.clone();
                  // Check that the object following it is actually valid before inserting it.
-+                let start = cloned.offset();
++                let start = cloned.scanned();
                  cloned.skip_white_spaces_and_comments();
 -                if cloned.skip::<Object<'_>>(false).is_some() {
 +                let is_object = cloned.skip::<Object<'_>>(false).is_some();
 +                // Folio: objects can be written inside a comment or another
 +                // object, and each reads on to its end.
-+                if !limits.charge(cloned.scanned(start)) {
++                if !limits.charge(cloned.scanned().saturating_sub(start)) {
 +                    break;
 +                }
 +                if is_object {
                      xref_map.insert(obj_id, EntryType::Normal(cur_pos));
                      last_obj_num = Some(obj_id);
                      dummy_ctx.set_obj_number(obj_id);
-@@ -111,10 +139,15 @@
+@@ -111,10 +139,16 @@
              // Then, try to check whether we have a dictionary, in particular a trailer
              // dictionary.
              let mut probe_reader = r.clone();
@@ -1711,19 +1839,20 @@ diff -ruN a/src/xref.rs b/src/xref.rs
 -                && let Some(probe) =
 -                    { probe_dict(&mut probe_reader, &dummy_ctx, Some(b"<<"), b">>") }
 -            {
++            let start = r.scanned();
 +            let probe = r
 +                .peek_bytes(2)
 +                .is_some_and(|b| b == b"<<")
 +                .then(|| probe_dict(&mut probe_reader, &dummy_ctx, Some(b"<<"), b">>"))
 +                .flatten();
-+            if !limits.charge(probe_reader.scanned(cur_pos)) {
++            if !limits.charge(probe_reader.scanned().saturating_sub(start)) {
 +                break;
 +            }
 +            if let Some(probe) = probe {
                  r = probe_reader;
                  if probe.has_root || probe.has_type {
                      let mut dict_reader = Reader::new(probe.data);
-@@ -130,13 +163,20 @@
+@@ -130,13 +164,22 @@
                              root_ref = last_obj_num;
                          }
  
@@ -1732,9 +1861,11 @@ diff -ruN a/src/xref.rs b/src/xref.rs
 -                            && let Some(data) = stream.decoded().ok()
 +                        // Folio: the type first, as looking for the end of a
 +                        // stream that is none reads on.
-+                        if dict.get::<Name<'_>>(TYPE).as_deref() == Some(b"ObjStm")
-+                            && let Some(stream) = old_r.read::<Stream<'_>>(&dummy_ctx)
-+                            && limits.charge(old_r.scanned(cur_pos))
++                        let stream = (dict.get::<Name<'_>>(TYPE).as_deref() == Some(b"ObjStm"))
++                            .then(|| limits.read(&mut old_r, |r| r.read::<Stream<'_>>(&dummy_ctx)))
++                            .flatten();
++
++                        if let Some(stream) = stream
 +                            && let Some(data) = stream.decoded_with(limits).ok()
                              && let Some(last_obj_num) = last_obj_num
 -                            && let Some(obj_stream) = ObjectStream::new(stream, &data, &dummy_ctx)
@@ -1749,7 +1880,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
                                  let id = ObjectIdentifier::new(*obj_num as i32, 0);
                                  // If we already found an entry for that object number that was not
                                  // inside an object stream. Somewhat arbitrary and maybe
-@@ -178,58 +218,53 @@
+@@ -178,58 +221,53 @@
      // Try to choose the right trailer dict by doing basic validation.
      let mut trailer_dict = None;
  
@@ -1765,7 +1896,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
 +            EntryType::Normal(offset) => {
 +                let mut reader = Reader::new(data.as_ref().get(*offset..)?);
 +                let root = reader.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx);
-+                limits.charge(reader.scanned(0));
++                limits.charge(reader.scanned());
 +                Some(check(&root?.get()))
 +            }
 +            EntryType::ObjStream(obj_num, idx) => {
@@ -1775,7 +1906,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
 +                };
 +                let mut reader = Reader::new(data.as_ref().get(*offset..)?);
 +                let stream = reader.read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx);
-+                limits.charge(reader.scanned(0));
++                limits.charge(reader.scanned());
 +                let stream = stream?.get();
 +                let data = stream.decoded_with(limits).ok()?;
 +                let offsets = object_offsets(&stream, &data)?;
@@ -1852,7 +1983,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          }
      }
  
-@@ -248,9 +283,10 @@
+@@ -248,9 +286,10 @@
              XRefInput::TrailerDictData(trailer_dict.as_ref().map(|d| d.data()).unwrap()),
              true,
              password,
@@ -1864,7 +1995,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
              xref_map = patched_map;
          }
      }
-@@ -280,6 +316,7 @@
+@@ -280,6 +319,7 @@
          input: XRefInput<'_>,
          repaired: bool,
          password: &[u8],
@@ -1872,7 +2003,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      ) -> Result<Self, XRefError> {
          // This is a bit hacky, but the problem is we can't read the resolved trailer dictionary
          // before we actually created the xref struct. So we first create it using dummy data
-@@ -294,6 +331,7 @@
+@@ -294,6 +334,7 @@
              metadata: Arc::new(Metadata::default()),
              trailer_data,
              password: password.to_vec(),
@@ -1880,7 +2011,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          })));
  
          // We read the trailer twice, once to determine the encryption used and then a second
-@@ -381,6 +419,14 @@
+@@ -381,6 +422,14 @@
          Ok(xref)
      }
  
@@ -1895,7 +2026,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      fn is_repaired(&self) -> bool {
          match &self.0 {
              Inner::Dummy => false,
-@@ -485,7 +531,7 @@
+@@ -485,7 +534,7 @@
          let mut locked = r.map.try_put().unwrap();
          assert!(!locked.repaired);
  
@@ -1904,7 +2035,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          locked.xref_map = xref_map;
          locked.repaired = true;
      }
-@@ -541,6 +587,11 @@
+@@ -541,6 +590,11 @@
              return None;
          };
  
@@ -1916,7 +2047,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          let locked = repr.map.try_get().unwrap();
  
          let mut r = Reader::new(repr.data.get().as_ref());
-@@ -561,17 +612,23 @@
+@@ -561,17 +615,24 @@
                  ctx.set_in_object_stream(false);
                  r.jump(offset);
  
@@ -1931,14 +2062,15 @@ diff -ruN a/src/xref.rs b/src/xref.rs
 -                        return None;
 -                    }
 -                };
++                // Folio: what is read is charged for, whether it is an object
++                // or not, as it can be read any number of times.
++                let before = r.scanned();
 +                let object = r.read_with_context::<IndirectObject<T>>(&ctx);
 +                // If there is a valid object at the offset, it's just not of the type the
 +                // caller expected, which is fine.
 +                let other =
 +                    object.is_none() && r.skip::<IndirectObject<Object<'_>>>(false).is_some();
-+                // Folio: what is read is charged for, whether it is an object
-+                // or not, as it can be read any number of times.
-+                repr.limits.charge(r.scanned(offset));
++                repr.limits.charge(r.scanned().saturating_sub(before));
 +
 +                if other {
 +                    return None;
@@ -1951,7 +2083,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  
                  // The xref table is broken, try to repair if not already repaired.
                  if self.is_repaired() {
-@@ -599,9 +656,13 @@
+@@ -599,9 +660,13 @@
                      return None;
                  }
  
@@ -1968,7 +2100,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
                  object_stream.get(index)
              }
          }
-@@ -680,6 +741,7 @@
+@@ -680,6 +745,7 @@
      decryptor: Arc<Decryptor>,
      has_ocgs: bool,
      password: Vec<u8>,
@@ -1976,7 +2108,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      trailer_data: TrailerData,
  }
  
-@@ -729,9 +791,14 @@
+@@ -729,9 +795,14 @@
      }
  }
  
@@ -1993,7 +2125,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  }
  
  /// Maximum number of allowed xref `Prev` pointers before we abort.
-@@ -742,6 +809,7 @@
+@@ -742,6 +813,7 @@
      pos: usize,
      xref_map: &mut XrefMap,
      visited: &mut BTreeSet<usize>,
@@ -2001,7 +2133,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  ) -> Option<&'a [u8]> {
      if !visited.insert(pos) {
          warn!("circular xref PREV chain detected at offset {}", pos);
-@@ -769,9 +837,9 @@
+@@ -769,9 +841,9 @@
          .read_without_context::<ObjectIdentifier>()
          .is_some()
      {
@@ -2013,7 +2145,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  }
  
-@@ -798,6 +866,7 @@
+@@ -798,6 +870,7 @@
      reader: &mut Reader<'a>,
      insert_map: &mut XrefMap,
      visited: &mut BTreeSet<usize>,
@@ -2021,7 +2153,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  ) -> Option<&'a [u8]> {
      let trailer = {
          let mut reader = reader.clone();
-@@ -812,13 +881,13 @@
+@@ -812,13 +885,13 @@
  
      if let Some(prev) = trailer.get::<i32>(PREV) {
          // First insert the entries from any previous xref tables.
@@ -2037,7 +2169,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  
      while let Some(header) = reader.read_without_context::<SubsectionHeader>() {
-@@ -851,6 +920,7 @@
+@@ -851,6 +924,7 @@
      reader: &mut Reader<'a>,
      insert_map: &mut XrefMap,
      visited: &mut BTreeSet<usize>,
@@ -2045,7 +2177,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  ) -> Option<&'a [u8]> {
      let stream = reader
          .read_with_context::<IndirectObject<Stream<'_>>>(&ReaderContext::dummy())?
-@@ -858,7 +928,7 @@
+@@ -858,7 +932,7 @@
  
      if let Some(prev) = stream.dict().get::<i32>(PREV) {
          // First insert the entries from any previous xref tables.
@@ -2054,7 +2186,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  
      let size = stream.dict().get::<u32>(SIZE)?;
-@@ -876,7 +946,13 @@
+@@ -876,7 +950,13 @@
          warn!("first field in xref stream was longer than 1");
      }
  
@@ -2069,7 +2201,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      let mut xref_reader = Reader::new(xref_data.as_ref());
  
      if let Some(arr) = stream.dict().get::<Array<'_>>(INDEX) {
-@@ -949,7 +1025,12 @@
+@@ -949,7 +1029,12 @@
              xref_reader.read_bytes(1)?[0]
          };
  
@@ -2083,7 +2215,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  
          match f_type {
              // We don't care about free objects.
-@@ -1046,31 +1127,15 @@
+@@ -1046,31 +1131,15 @@
  struct ObjectStream<'a> {
      data: &'a [u8],
      ctx: ReaderContext<'a>,
@@ -2118,20 +2250,22 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  
      fn get<T>(&self, index: u32) -> Option<T>
-@@ -1081,8 +1146,10 @@
+@@ -1080,9 +1149,11 @@
+         let offset = self.offsets.get(index as usize)?.1;
          let mut r = Reader::new(self.data);
          r.jump(offset);
-         r.skip_white_spaces_and_comments();
+-        r.skip_white_spaces_and_comments();
 -
 -        r.read_with_context::<T>(&self.ctx)
-+        let object = r.read_with_context::<T>(&self.ctx);
 +        // Folio: see `XRef::get_with`.
-+        self.ctx.xref().limits().charge(r.scanned(offset));
-+        object
++        self.ctx.xref().limits().read(&mut r, |r| {
++            r.skip_white_spaces_and_comments();
++            r.read_with_context::<T>(&self.ctx)
++        })
      }
  }
  
-@@ -1136,7 +1203,7 @@
+@@ -1136,7 +1207,7 @@
  
          let mut xref_map = FxHashMap::default();
          let xref_pos = find_last_xref_pos(pdf.as_ref()).unwrap();

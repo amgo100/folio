@@ -11,10 +11,9 @@ pub struct Reader<'a> {
     pub offset: usize,
     // Folio: how many arrays and dictionaries the reader is inside.
     depth: u32,
-    // Folio: how far the reader got before it was moved back, and the bytes
-    // it passed over without reading them (see `Reader::scanned`).
-    furthest: usize,
-    passed: usize,
+    // Folio: with `offset`, the bytes the reader has read in all (see
+    // `Reader::scanned`).
+    moved: i64,
 }
 
 impl<'a> Reader<'a> {
@@ -25,8 +24,7 @@ impl<'a> Reader<'a> {
             data,
             offset: 0,
             depth: 0,
-            furthest: 0,
-            passed: 0,
+            moved: 0,
         }
     }
 
@@ -37,28 +35,34 @@ impl<'a> Reader<'a> {
             data,
             offset,
             depth: 0,
-            furthest: 0,
-            passed: 0,
+            moved: -(offset as i64),
         }
     }
 
-    /// How many bytes the reader has read since it was at `start`, also those
-    /// it was moved back over after a failure, but not those it passed over
-    /// (Folio).
-    pub(crate) fn scanned(&self, start: usize) -> u64 {
-        (self.furthest.max(self.offset))
-            .saturating_sub(start)
-            .saturating_sub(self.passed) as u64
+    /// How many bytes the reader has read in all: again those it was moved
+    /// back over and read again, and not those it was moved over (Folio).
+    pub(crate) fn scanned(&self) -> u64 {
+        u64::try_from(self.offset as i64 + self.moved).unwrap_or(0)
     }
 
-    /// Records that `bytes` were passed over without reading them (Folio).
+    /// Records that `bytes` it is past were not read (Folio).
     pub(crate) fn pass(&mut self, bytes: usize) {
-        self.passed += bytes;
+        self.moved -= bytes as i64;
     }
 
-    /// Records that all the data was read, in a search that failed (Folio).
-    pub(crate) fn search_failed(&mut self) {
-        self.furthest = self.data.len();
+    /// Records that `bytes` were read by something else (Folio).
+    pub(crate) fn search(&mut self, bytes: usize) {
+        self.moved += bytes as i64;
+    }
+
+    /// Goes on from where `other`, a clone of this reader, got to; `moves`
+    /// says whether to its place as well as its count (Folio).
+    pub(crate) fn join(&mut self, other: &Self, moves: bool) {
+        let scanned = other.offset as i64 + other.moved;
+        if moves {
+            self.offset = other.offset;
+        }
+        self.moved = scanned - self.offset as i64;
     }
 
     /// Runs `f` one array or dictionary deeper, or returns `None` when that
@@ -83,13 +87,13 @@ impl<'a> Reader<'a> {
     /// Moves the reader offset to the end of the data.
     #[inline]
     pub fn jump_to_end(&mut self) {
-        self.offset = self.data.len();
+        self.jump(self.data.len());
     }
 
     /// Moves the reader to the specified offset.
     #[inline]
     pub fn jump(&mut self, offset: usize) {
-        self.furthest = self.furthest.max(self.offset);
+        self.moved += self.offset as i64 - offset as i64;
         self.offset = offset;
     }
 

@@ -75,10 +75,11 @@ are trusted:
   the predictors no longer overflows.
 - `src/data.rs`: an object stream is kept with its offsets, read once.
 - `src/byte_reader.rs`, `src/reader.rs`: `Reader::scanned`, how much a
-  reader has read, also where it then failed and was moved back; a stream's
-  data that its length passes over is left out (`src/object/stream.rs`).
-  Every object looked up (`src/xref.rs`) and every value of a dictionary
-  (`src/object/dict.rs`) is charged for by it each time it is read.
+  reader has read, also where it then failed and was moved back
+  (`src/object/mod.rs`); a stream's data that its length passes over is left
+  out (`src/object/stream.rs`). Every object looked up (`src/xref.rs`),
+  every value of a dictionary (`src/object/dict.rs`) and every item of an
+  array (`src/object/array.rs`) is charged for by it each time it is read.
 - `src/object/dict.rs`: `Dict::charge` and `Dict::limits`,
   with which `hayro-interpret` counts what it builds, and the steps
   functions take (`Limits::step`).

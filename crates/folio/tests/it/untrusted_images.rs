@@ -717,6 +717,32 @@ fn a_profile_chosen_often() {
     read(pdf(mark, content.as_bytes(), &[data]), "stream.pdf");
 }
 
+/// Harmless figures that are slightly broken: a stream whose length says
+/// far more than it has, drawn 500 times, and a table that is missing from a
+/// file with a long run of zeros.
+#[test]
+fn broken_figures_are_still_read() {
+    let resources = "/Resources << /XObject << /X 5 0 R >> >>";
+    let form = b"<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 5000000 >>\n\
+                 stream\n0 0 1 1 re f\nendstream"
+        .to_vec();
+    let rest = stream("", &vec![b'x'; 6_000_000]);
+    let content = "/X Do ".repeat(500);
+    read(
+        pdf(resources, content.as_bytes(), &[form, rest]),
+        "length.pdf",
+    );
+    let mut file = pdf("", b"0 0 9 9 re f", &[]);
+    let table = file.windows(5).position(|w| w == b"xref\n").unwrap();
+    let trailer = file.windows(7).position(|w| w == b"trailer").unwrap();
+    let trailer = file.split_off(trailer);
+    file.truncate(table);
+    file.extend_from_slice(b"7 ");
+    file.resize(file.len() + 100_000, 0);
+    file.extend_from_slice(&trailer);
+    read(file, "zeros.pdf");
+}
+
 /// A large object read for every operator, also as something it is not.
 #[test]
 fn objects_read_over_and_over() {
@@ -741,6 +767,9 @@ fn objects_read_over_and_over() {
     let content = "/X Do ".repeat(500_000);
     let objects = [b"<<>>".to_vec(), space.clone().into_bytes()];
     wears(pdf(page, content.as_bytes(), &objects), "unended.pdf");
+    let page = format!("/Resources << /Properties << /P 5 {space} >> >>");
+    let content = "/OC /P BDC EMC ".repeat(500_000);
+    wears(pdf(&page, content.as_bytes(), &[]), "mark.pdf");
 }
 
 /// Files without a table, whose repair read the rest of the file at every
@@ -754,6 +783,7 @@ fn repairs_that_read_over_and_over() {
         ("comments.pdf", comments),
         ("strings.pdf", strings),
         ("types.pdf", "<</Type/X>>\n".repeat(200_000)),
+        ("streams.pdf", "<</Type/ObjStm>>\n".repeat(200_000)),
         ("probes.pdf", "<< % ".repeat(500_000)),
     ] {
         let file = format!("%PDF-1.7\n{body}\n");

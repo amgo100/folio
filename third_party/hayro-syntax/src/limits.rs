@@ -3,6 +3,7 @@
 
 use crate::object::ObjectIdentifier;
 use crate::object::stream::DecodeFailure;
+use crate::reader::Reader;
 use crate::sync::{Arc, HashMap, Mutex, MutexExt};
 use alloc::vec::Vec;
 use core::cell::Cell;
@@ -148,6 +149,25 @@ impl Limits {
             return false;
         }
         true
+    }
+
+    /// Reads with `f`, and counts what `r` read, whether `f` then failed or
+    /// not; past a limit, nothing is read.
+    pub(crate) fn read<'a, T>(
+        &self,
+        r: &mut Reader<'a>,
+        f: impl FnOnce(&mut Reader<'a>) -> Option<T>,
+    ) -> Option<T> {
+        if self.0.is_none() {
+            return f(r);
+        }
+        if self.reached().is_some() {
+            return None;
+        }
+        let before = r.scanned();
+        let value = f(r);
+        self.charge(r.scanned().saturating_sub(before));
+        value
     }
 
     /// Counts `steps` of evaluating functions; `false` when that is more than

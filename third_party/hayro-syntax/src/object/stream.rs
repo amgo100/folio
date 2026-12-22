@@ -354,17 +354,17 @@ fn parse_proper<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
         .or_else(|| r.forward_tag(b"\r\n"))
         .or_else(|| r.forward_tag(b"\r"))?;
     let data = r.read_bytes(length as usize)?;
-    r.skip_white_spaces();
-    r.forward_tag(b"endstream")?;
     // Folio: a stream's data is not read here.
     r.pass(data.len());
+    r.skip_white_spaces();
+    r.forward_tag(b"endstream")?;
 
     Some(Stream::new(data, dict.clone()))
 }
 
 fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>> {
     let Some(stream_offset) = find_needle(r.tail()?, b"stream") else {
-        r.search_failed();
+        r.search(r.data.len() - r.offset());
         return None;
     };
     r.read_bytes(stream_offset)?;
@@ -377,7 +377,7 @@ fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>>
 
     let tail = r.tail()?;
     let Some(endstream_offset) = find_needle(tail, b"endstream") else {
-        r.search_failed();
+        r.search(r.data.len() - r.offset());
         return None;
     };
     let data_end = trim_trailing_ascii_whitespace(&tail[..endstream_offset]);
