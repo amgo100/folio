@@ -296,7 +296,7 @@ fn ruled_lines_are_drawn_between_paragraphs_with_the_same_rule() {
     // ones once around them all; `w:between` draws the rule of each.
     assert_eq!(
         document
-            .matches(r#"<w:between w:val="single" w:sz="4" w:space="1" w:color="000000"/>"#)
+            .matches(r#"<w:between w:val="single" w:sz="4" w:space="0" w:color="000000"/>"#)
             .count(),
         2,
         "{document}"

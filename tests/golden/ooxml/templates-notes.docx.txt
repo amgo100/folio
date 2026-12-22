@@ -207,8 +207,8 @@
           <w:p>
             <w:pPr>
               <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="3" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="3" w:val="single"/>
+                <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
+                <w:between w:color="000000" w:space="0" w:sz="3" w:val="single"/>
               </w:pBdr>
               <w:spacing w:after="100" w:before="100" w:line="20" w:lineRule="exact"/>
             </w:pPr>
@@ -468,8 +468,8 @@
           <w:p>
             <w:pPr>
               <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="3" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="3" w:val="single"/>
+                <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
+                <w:between w:color="000000" w:space="0" w:sz="3" w:val="single"/>
               </w:pBdr>
               <w:spacing w:after="100" w:before="100" w:line="20" w:lineRule="exact"/>
             </w:pPr>

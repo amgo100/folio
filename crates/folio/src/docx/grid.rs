@@ -121,7 +121,7 @@ impl Grid<'_> {
     /// Whether a section starts on a new page after the draft `last` and
     /// at or before the draft at `index`: at it, or at a draft between them
     /// that wrote no paragraph (a space of no height, a table).
-    fn starts_section(&self, last: Option<usize>, index: usize) -> bool {
+    pub(super) fn starts_section(&self, last: Option<usize>, index: usize) -> bool {
         self.starts
             .iter()
             .any(|&s| s <= index && last.is_none_or(|l| s > l))

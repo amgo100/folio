@@ -15,20 +15,16 @@ use std::ops::Range;
 use folio_component::{Abs, ExportClass, Location, Mapping, Value};
 use folio_core::layout::{BreakBefore, GridSnap, Line, SpaceHeight};
 use folio_core::style::Properties;
-use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
+use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow, TextMath};
 use folio_ooxml::docx::{Border, Inline, ParagraphBorders, ParagraphFormat, Run};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
 use super::Cx;
-use super::body::{Draft, Item, stroke_border, trim};
+use super::body::{Draft, Item, above_rule, stroke_border, trim};
 use super::grid::{Snap, SnapKind};
 use super::styles::twips;
-
-/// The greatest height Word gives a line exactly (1,584pt), in
-/// twentieths of a point.
-const MAX_LINE: u32 = 31_680;
 
 /// How much of a line rounding may take.
 const FUZZ: f64 = 1e-6;
@@ -370,7 +366,7 @@ impl<'a> Cx<'a> {
     ) {
         let Some(over) = self.over.last() else { return };
         let height = twips(over.step).saturating_mul(rows);
-        let line = (height / lines.max(1)).clamp(20, MAX_LINE);
+        let line = above_rule(height, lines, over.rule);
         // Word cuts off what does not fit a line of exact height: one with
         // a formula, which it sets a little taller than Folio may, or a
         // picture, which it sets on the baseline, grows.
@@ -556,8 +552,10 @@ pub(super) fn join(
 impl Cx<'_> {
     /// Whether Word would draw the frame of `block`, an answer over a space
     /// without lines, in pieces: it joins the frames only of paragraphs
-    /// with the same indents, and frames no table. Such a block is a
-    /// one-cell table.
+    /// with the same indents, draws that of a display formula as wide as the
+    /// column, frames no table, and draws the top of one around text below
+    /// the leading of its first line, off a grid behind it. Such a block is
+    /// a one-cell table.
     pub(super) fn frames_apart(&self, block: &TextBlock) -> bool {
         let boxed = super::body::block_box(self.props, block);
         let framed = boxed.border != Default::default() || boxed.background.is_some();
@@ -577,7 +575,12 @@ impl Cx<'_> {
             // A margin note that holds a table is no text box.
             && !self.enclosing.iter().any(|b| super::notes::is_margin_note(b))
             && super::templates::template_header(block).is_none_or(|h| h.children.is_empty())
-            && self.indents(block)
+            // Around text, Word draws a frame closer than the grid behind it,
+            // but not around the room `align-content` leaves above it.
+            && (self.indents(block)
+                || self.backgrounds.contains(&block.location)
+                    && !block.children.is_empty()
+                    && self.room_around(block).is_none_or(|(above, _)| above == 0))
     }
 
     /// Makes the column as wide as the box layout gives `block` on the page
@@ -607,19 +610,22 @@ impl Cx<'_> {
         }
     }
 
-    /// Whether anything in `block` is a table or indented.
+    /// Whether anything in `block` is a table, indented or a display
+    /// formula, `block` itself among them.
     fn indents(&self, block: &TextBlock) -> bool {
-        block.children.iter().any(|child| match child {
-            TextFlow::Paragraph(_) => false,
-            TextFlow::Block(child) => {
-                let inset = super::body::block_box(self.props, child).inset();
-                child.table.is_some()
-                    || inset.left > Abs::zero()
-                    || inset.right > Abs::zero()
-                    || super::numbering::is_item(self, child)
-                    || self.indents(child)
-            }
-        })
+        let formula = |m: &TextMath| m.display && m.location == block.location;
+        self.collected.maths.iter().any(formula)
+            || block.children.iter().any(|child| match child {
+                TextFlow::Paragraph(_) => false,
+                TextFlow::Block(child) => {
+                    let inset = super::body::block_box(self.props, child).inset();
+                    child.table.is_some()
+                        || inset.left > Abs::zero()
+                        || inset.right > Abs::zero()
+                        || super::numbering::is_item(self, child)
+                        || self.indents(child)
+                }
+            })
     }
 }
 

@@ -166,10 +166,10 @@ fn answer_space_keeps_its_ruled_lines() {
     let (parts, _) = compile(&world);
     let document = part(&parts, "word/document.xml");
     assert!(!document.contains("Because."), "{document}");
-    // 10 mm is 567 twentieths of a point.
+    // 10 mm is 567 twentieths of a point, 10 of them the rule's.
     assert_eq!(
         document
-            .matches(r#"<w:spacing w:line="567" w:lineRule="exact"/>"#)
+            .matches(r#"<w:spacing w:line="557" w:lineRule="exact"/>"#)
             .count(),
         3,
         "{document}"
