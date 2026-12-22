@@ -8,8 +8,9 @@ Folio's patch applied. Folio uses it through `[patch.crates-io]` in its root
 
 krilla writes Folio's PDFs. Its release has no page transitions, which
 Folio's slides need on the first page of each slide (Folio's SPEC §10.4,
-§11.1); Folio's SPEC §16.2 has Folio patch a vendored copy until a krilla
-release has them. Each changed place carries a comment that starts with
+§11.1), and no PDF/UA-2, which Folio writes where a project asks for it
+(SPEC §8.3, §11.1); Folio's SPEC §16.2 has Folio patch a vendored copy until
+a krilla release has them. Each changed place carries a comment that starts with
 `Folio:`.
 
 - `src/page.rs`: `PageSettings::with_transition` and `PageTransition`, with
@@ -21,6 +22,11 @@ release has them. Each changed place carries a comment that starts with
   `atan2`, whose result comes from the platform's maths library, so that
   gradients give the same PDF bytes on every platform (Folio's SPEC §2.4,
   decision D-300-1).
+
+PDF/UA-2, in the order the parts build on each other:
+
+- `src/configure/validate.rs`: the level `Accessibility::UA2`, for PDF 2.0:
+  its XMP properties and what it forbids beside what PDF/UA-1 does.
 
 The whole change is `third_party/patches/krilla.patch` in Folio's
 repository; `scripts/patch-third-party.sh` rebuilds this directory from the
