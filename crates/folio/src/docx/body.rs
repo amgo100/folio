@@ -2711,6 +2711,27 @@ pub(super) fn finish(
             at: Some(at),
         });
     }
+    // The frames that a paragraph set further in, such as the second of a
+    // list item, breaks up.
+    let sides = (drafts.iter())
+        .map(|draft| {
+            let format = &draft.format;
+            let start = format.indent_start.unwrap_or(0) - format.hanging.unwrap_or(0);
+            let end = format.indent_end.unwrap_or(0);
+            (draft.style.as_str(), (start, end))
+        })
+        .collect();
+    for frame in made.in_pieces(&sides) {
+        let at = cx.id(frame.span, frame.location);
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: match frame.borders == ParagraphBorders::default() {
+                true => "background".into(),
+                false => "border".into(),
+            },
+            element: frame.element.clone(),
+            at: Some(at),
+        });
+    }
     let mut wanted = HashSet::new();
     let mut natives = Vec::new();
     let mut laid = Vec::new();

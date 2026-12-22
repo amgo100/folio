@@ -352,6 +352,12 @@ fn space_inside_a_frame_is_inside_it_in_word() {
 
 /// The padding the export report lists as left out.
 fn lost_padding(world: &World) -> Vec<String> {
+    lost(world, "padding")
+}
+
+/// The properties starting with `prefix` the export report lists as left
+/// out.
+fn lost(world: &World, prefix: &str) -> Vec<String> {
     let key = folio::BuildKey {
         variant: Some(Name::new("notes").unwrap()),
         target: Target::Docx,
@@ -362,7 +368,7 @@ fn lost_padding(world: &World) -> Vec<String> {
         .filter_map(|item| match &item.item {
             ReportItem::Unsupported {
                 property, element, ..
-            } if property.starts_with("padding") => Some(format!("{property} {element}")),
+            } if property.starts_with(prefix) => Some(format!("{property} {element}")),
             _ => None,
         })
         .collect()
@@ -428,4 +434,14 @@ fn a_variant_says_only_the_sides_of_its_frame_that_differ() {
     for side in ["left", "bottom", "right"] {
         assert_eq!(border(style, side), None, "{style}");
     }
+}
+
+#[test]
+fn a_frame_a_deeper_paragraph_breaks_up_is_reported() {
+    // Word starts a frame at its paragraph's own indent, so the second
+    // paragraph of an item, below its text, has one of its own.
+    let list = "#outer[Text.\n\n- One\n\n  More of one.\n\n- Two\n]\n";
+    assert_eq!(lost(&world(BOX, list), "border"), ["border project.outer"]);
+    let whole = "#outer[Text.\n\n- One\n- Two\n]\n";
+    assert_eq!(lost(&world(BOX, whole), "border"), Vec::<String>::new());
 }

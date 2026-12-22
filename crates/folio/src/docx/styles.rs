@@ -901,6 +901,13 @@ pub(super) struct Unheld {
     pub(super) frame: Framed,
 }
 
+/// A frame with the noted paragraphs in it, by their numbers.
+#[derive(Debug, Clone)]
+struct Whole {
+    frame: Framed,
+    paragraphs: Vec<usize>,
+}
+
 /// The blocks around a paragraph of the body, `enclosing` outermost
 /// first, of which the one at `source` gives its style (none for
 /// `Normal`), in the Word table cell `cell` (0 outside tables) whose blocks
@@ -995,12 +1002,12 @@ impl Flow {
 ///
 /// The spaces inside a frame that its block's padding or border keeps there
 /// are the frame's ([`FrameEdges`]), which this returns for each paragraph,
-/// with the frames that do not hold theirs; only those outside it are the
-/// paragraph's.
+/// with the frames that do not hold theirs and the paragraphs of each frame;
+/// only the spaces outside it are the paragraph's.
 fn flow_into(
     paragraphs: &[ParagraphUse],
     signatures: &mut [Signature],
-) -> (Vec<FrameEdges>, Vec<Unheld>) {
+) -> (Vec<FrameEdges>, Vec<Unheld>, Vec<Whole>) {
     let mut unheld = Vec::new();
     // The first and last paragraph of each block.
     let mut ends: Ends<'_> = HashMap::new();
@@ -1157,7 +1164,7 @@ fn flow_into(
         }
     }
     cell_edges(paragraphs, signatures);
-    let edges = frame_edges(paragraphs, &ends);
+    let (edges, runs) = frame_edges(paragraphs, &ends);
     for ((used, signature), edges) in paragraphs.iter().zip(signatures).zip(&edges) {
         // An exactly sized paragraph's frame is formatted directly.
         let Some(frame) =
@@ -1170,7 +1177,7 @@ fn flow_into(
         paragraph.borders = Some(edges.around(borders, frame.fill));
         paragraph.indent_end = edges.shifted.then_some(SHIFT);
     }
-    (edges, unheld)
+    (edges, unheld, runs)
 }
 
 /// The first and last paragraph of each block, by its instance and part.
@@ -1207,8 +1214,9 @@ fn inside_frame(flow: &Flow, frame: &Framed, i: usize, ends: &Ends<'_>) -> (u32,
 /// The edges of each paragraph's frame. Word draws one frame around
 /// consecutive paragraphs that have the same borders and indents, so those
 /// of one block say the same, and of two blocks' frames that would look the
-/// same one after the other, the second is shifted (#1740).
-fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> Vec<FrameEdges> {
+/// same one after the other, the second is shifted (#1740). Also each frame
+/// with its paragraphs.
+fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>, Vec<Whole>) {
     /// Consecutive paragraphs in the frame of one block.
     struct Run<'a> {
         key: &'a (Location, Option<Name>),
@@ -1267,7 +1275,14 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> Vec<FrameEdges> 
             out[i] = runs[at].edges;
         }
     }
-    out
+    let runs = runs
+        .into_iter()
+        .map(|run| Whole {
+            frame: run.frame.clone(),
+            paragraphs: run.paragraphs,
+        })
+        .collect();
+    (out, runs)
 }
 
 /// The spaces at the edges of Word table cells, in `signatures`, as
@@ -1551,7 +1566,7 @@ impl Styles {
             .iter()
             .map(|p| p.signature.clone())
             .collect();
-        let (frames, unheld) = flow_into(&self.paragraphs, &mut signatures);
+        let (frames, unheld, framed) = flow_into(&self.paragraphs, &mut signatures);
         let hyphenate = hyphenation(&self.paragraphs, &mut signatures);
         self.hyphenate.set(hyphenate);
 
@@ -1880,6 +1895,7 @@ impl Styles {
             paragraph_mask: self.paragraphs.iter().map(|p| p.mask).collect(),
             frames,
             unheld,
+            framed,
             character_style: character_group
                 .iter()
                 .map(|&g| {
@@ -2049,6 +2065,8 @@ pub(super) struct Made {
     frames: Vec<FrameEdges>,
     /// The frames whose inner space stays outside them.
     pub(super) unheld: Vec<Unheld>,
+    /// Each frame with the noted paragraphs in it.
+    framed: Vec<Whole>,
     /// Each noted inline element's character style id, and the text
     /// formatting the style gives over its paragraph's.
     character_style: Vec<(String, RunFormat)>,
@@ -2102,6 +2120,21 @@ impl Made {
             .and_then(|n| n.parse::<usize>().ok())
             .and_then(|index| self.paragraph_signature.get(index))
             .map(|s| &s.paragraph)
+    }
+
+    /// The frames that Word draws in pieces, given the indents from the
+    /// start and the end at which the paragraph of each provisional id's
+    /// frame would stand: it joins paragraphs only where theirs agree.
+    pub(super) fn in_pieces(&self, sides: &HashMap<&str, (i32, i32)>) -> Vec<&Framed> {
+        (self.framed.iter())
+            .filter(|whole| {
+                let mut at = (whole.paragraphs.iter())
+                    .filter_map(|i| sides.get(format!("{PROVISIONAL}{i}").as_str()));
+                let first = at.next();
+                at.any(|sides| Some(sides) != first)
+            })
+            .map(|whole| &whole.frame)
+            .collect()
     }
 
     /// The edges of the frame of the paragraph whose draft has the style id

@@ -904,7 +904,10 @@ pub(super) fn settle(
         // Word draws the innermost frame alone, which may be that of a
         // block inside the element.
         let drawn = in_word(paragraph, styles, template, |f| f.borders).and_then(|b| b.top);
-        let framed = drawn.is_some() && drawn == raised.frame;
+        // The space inside a frame is in its border's distance from the text,
+        // too (#1740).
+        let line = |side: Option<FrameSide>| side.map(|s| s.border);
+        let framed = drawn.is_some() && line(drawn) == line(raised.frame);
         for inline in &mut paragraph.content {
             if let Inline::Anchored(anchored) = inline
                 && anchored.provenance == raised.provenance
