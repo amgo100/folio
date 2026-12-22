@@ -16,6 +16,7 @@ const FILES: &[&str] = &[
     "main.fol",
     "packages/school-scan/folio-package.toml",
     "packages/school-scan/lib.fol",
+    "styles/paper.fsty",
 ];
 
 /// The corpus project in memory, without its lockfile, with `files`
@@ -91,6 +92,19 @@ fn the_marking_file_holds_the_regions_of_the_paper() {
     let pages = json["pages"].as_array().unwrap();
     assert_eq!(pages.len(), 2, "{json:#}");
     assert_eq!(pages[0]["size"], serde_json::json!([595.28, 841.89]));
+    // The boxes the master's backdrop reserves by name, on every page, and
+    // the master's name, `none` for the default master.
+    for page in pages {
+        assert_eq!(page["master"], serde_json::Value::Null);
+        assert_eq!(
+            page["zones"],
+            serde_json::json!([
+                {"name": "frame", "rect": [28.35, 28.35, 538.58, 785.2]},
+                {"name": "page-code", "rect": [425.2, 8.5, 141.73, 17.01]},
+            ]),
+            "{json:#}"
+        );
+    }
     let regions: Vec<&serde_json::Value> = pages
         .iter()
         .flat_map(|p| p["regions"].as_array().unwrap())
@@ -254,4 +268,27 @@ fn a_check_reports_what_the_build_would() {
         "{:?}",
         checked.diagnostics
     );
+}
+
+/// A page of a named master is told its master's name, and the boxes that
+/// master's own backdrop reserves.
+#[test]
+fn a_page_is_told_its_master() {
+    let style = "page { backdrop: shape(rect((10mm, 10mm), (200mm, 287mm)), region: \"frame\"); }\n\
+                 page.answers { backdrop: shape(rect((20mm, 20mm), (190mm, 277mm)), region: \"grid\"); }\n\
+                 question { break-before: page(answers); }\n";
+    let world = world_with(None, &[("styles/paper.fsty", style)]);
+    let paper = compile(&world, "paper");
+    assert_eq!(errors(&paper), Vec::<String>::new());
+    let json = marking(&paper);
+    let pages = json["pages"].as_array().unwrap();
+    let masters: Vec<&serde_json::Value> = pages.iter().map(|p| &p["master"]).collect();
+    assert_eq!(masters.first(), Some(&&serde_json::Value::Null), "{json:#}");
+    assert_eq!(
+        masters.last(),
+        Some(&&serde_json::json!("answers")),
+        "{json:#}"
+    );
+    let last = pages.last().unwrap();
+    assert_eq!(last["zones"][0]["name"], "grid", "{json:#}");
 }

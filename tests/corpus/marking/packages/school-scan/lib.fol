@@ -36,6 +36,13 @@
   pages: build.pages.map(page => (
     index: page.index,
     size: (page.width, page.height),
+    master: page.master,
+    // The boxes the page's backdrop reserves by name: the scan frame and
+    // the page code.
+    zones: page.regions.map(zone => (
+      name: zone.name,
+      rect: (zone.x, zone.y, zone.width, zone.height),
+    )),
     regions: page.instances.map(region),
   )),
 )
