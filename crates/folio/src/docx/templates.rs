@@ -756,8 +756,9 @@ pub(super) fn picture<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     notes(cx, block);
 }
 
-/// Writes the footnotes anchored in the paragraphs of a block, which a
-/// picture of the block leaves out.
+/// Writes the footnotes anchored in the paragraphs of a block, and the
+/// blocks it holds that stand in the margin (SPEC §7.6), which a picture of
+/// the block leaves out.
 fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     for child in &block.children {
         match child {
@@ -765,7 +766,12 @@ fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 let paragraph = &cx.collected.paragraphs[*index];
                 super::notes::after_paragraph(cx, paragraph);
             }
-            TextFlow::Block(child) => notes(cx, child),
+            TextFlow::Block(child) => {
+                // Beside the picture, which stands before it.
+                if !super::notes::beside(cx, child, true) {
+                    notes(cx, child);
+                }
+            }
         }
     }
 }

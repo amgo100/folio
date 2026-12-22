@@ -1,12 +1,12 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 595.28 × 841.89, 1 page(s)
-page 1 595.28 × 841.89, 6 line(s)
+page 1 595.28 × 841.89, 8 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 23.52..284.77
-    box (0.00, 0.00) 481.89 × 291.53 main.fol:1:2 baselines 23.52..284.77
+    box (0.00, 0.00) 481.89 × 287.96 main.fol:1:2 baselines 23.52..284.77
       box (0.00, 0.00) 481.89 × 32.28 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
         text (0.00, 23.52) NewCM10-Bold 17.60 w 46.02 5 glyph(s) fill #3a3f47ff "Icons"
-      box (0.00, 50.76) 481.89 × 240.77 main.fol:8:2 baselines 21.02..234.00
-        box (0.00, 0.00) 481.89 × 240.77 main.fol:9:1 baselines 21.02..234.00
+      box (0.00, 50.76) 481.89 × 237.19 main.fol:8:2 baselines 21.02..234.00
+        box (0.00, 0.00) 481.89 × 237.19 main.fol:9:1 baselines 21.02..234.00
           box (0.00, 0.00) 481.89 × 29.14 main.fol:9:1 baselines 21.02..21.02 keep penalty 10000
             box (0.00, 5.62) 15.40 × 15.40 main.fol:9:4
               image (0.00, 0.00) 15.40 × 15.40 SVG f38b1b5d961c71ca main.fol:9:4
@@ -37,9 +37,9 @@ page 1 595.28 × 841.89, 6 line(s)
                 box (14.06, 4.97) 14.67 × 11.00 main.fol:14:4
                   image (0.00, 0.00) 14.67 × 11.00 SVG dc9f62e3f4c0fdd7 main.fol:14:4
                 text (28.72, 15.97) NewCM10-Regular 11.00 w 151.75 31 glyph(s) fill #3a3f47ff " A badge keeps its own colours."
-          box (0.00, 146.49) 481.89 × 94.28 main.fol:16:2 baselines 60.27..87.51
+          box (0.00, 146.49) 481.89 × 90.70 main.fol:16:2 baselines 60.27..87.51
             box (0.00, 0.00) 481.89 × 66.04 main.fol:17:4 baselines 60.27..60.27
               box (212.60, 3.58) 56.69 × 56.69 main.fol:17:4
                 image (0.00, 0.00) 56.69 × 56.69 SVG 3ce9b217590e9ecd main.fol:17:4
-            box (0.00, 71.54) 481.89 × 22.74 main.fol:16:2 baselines 15.97..15.97
+            box (0.00, 71.54) 481.89 × 19.16 main.fol:16:2 baselines 15.97..15.97
               text (121.38, 15.97) NewCM10-Regular 11.00 w 239.13 50 glyph(s) fill #2e7d32ff "The clock icon drawn large, in the figure’s colour."
