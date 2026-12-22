@@ -3600,6 +3600,14 @@ impl Builder<'_> {
             let inner = std::mem::replace(&mut self.over, outer);
             if let (Some(outer), Some(inner)) = (&mut self.over, inner) {
                 outer.take(&inner);
+                let depth = self.stack.len();
+                for item in &mut self.items[before..] {
+                    if let Some(at) = &mut item.over
+                        && item.stack[depth..].iter().all(|(b, _)| b.lines().is_none())
+                    {
+                        at.within = Some(outer.height - inner.height);
+                    }
+                }
                 // With nothing set in it, the block has yet to open.
                 if self.items.len() == before {
                     outer.height = outside.unwrap_or_default();
@@ -3730,11 +3738,15 @@ impl Builder<'_> {
             return none;
         }
         leaves[0].before.parts.push(Part::Lead(above));
-        if !nested {
-            for (i, item) in leaves.iter_mut().enumerate() {
-                if let Some(at) = &mut item.over {
-                    at.shift(above, i == 0);
-                }
+        for (i, item) in leaves.iter_mut().enumerate() {
+            let own = item.stack[depth..].iter().all(|(b, _)| b.lines().is_none());
+            match &mut item.over {
+                Some(at) if !nested => at.shift(above, i == 0),
+                Some(Over {
+                    within: Some(within),
+                    ..
+                }) if own => *within += above,
+                _ => {}
             }
         }
         over.shift(leaves.len(), above, !nested);
@@ -4643,6 +4655,9 @@ impl Builder<'_> {
                     before.forced = true;
                     before.parity = parity.or(before.parity);
                 }
+                // Such as below the content over the space it is left of.
+                let before = &mut self.items.last_mut().expect("a leaf was added").before;
+                before.penalty += blank.penalty;
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;

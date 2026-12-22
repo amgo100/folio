@@ -645,6 +645,13 @@ fn an_overlaid_answer_that_meets_a_wrap_float_is_cleared_below_it() {
         "{xml}"
     );
     assert!(!of("").contains(CLEAR));
+    // A table that asks to stand beside the float does so over its space.
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n#grid(column-tracks: (1fr, 1fr))[\n| length | metre |\n]\n";
+    let style = "figure { placement: wrap; }\n\
+                 grid { display: overlay; min-height: 40mm; wrap-clear: none; }\n";
+    let xml = compile(&world(style, text)).0;
+    assert!(!xml.contains(CLEAR), "{xml}");
 }
 
 /// A table that meets a `wrap` float has the paragraph of the break before

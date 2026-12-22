@@ -1281,3 +1281,76 @@ fn an_answer_that_breaks_after_a_sized_block_keeps_the_rules_above_the_break() {
         }
     }
 }
+
+#[test]
+fn the_rules_around_an_answer_in_an_answer_go_on_across_a_page() {
+    let style = "figure.answer { rule-lines: 80; rule-spacing: 8mm; rule-breakable: true; }\n\
+                 figure.box { display: overlay; rule-lines: 110; rule-spacing: 5mm; \
+                 rule-breakable: true; padding: 6pt 0pt 0pt 0pt; }\n";
+    let text = "Question.\n\n#figure(class: \"answer\")[First.\n\n\
+                #figure(class: \"box\")[Second.]\n\nThird.]\n\nAfter.\n";
+    let (_, key) = paper_and_key(style, text);
+    // The rules of the outer answer, then those of the inner, on two pages
+    // the inner one fills.
+    let rules = |page: usize| {
+        let all: Vec<f64> = page_shapes(&key.pages[page])
+            .iter()
+            .map(|(p, _)| p.y.to_pt())
+            .collect();
+        let inner = all.windows(2).position(|w| w[1] < w[0]).unwrap() + 1;
+        (all[..inner].to_vec(), all.len() - inner)
+    };
+    let ((second, lines), (third, _)) = (rules(1), rules(2));
+    let (step, height) = (Abs::mm(8.0).to_pt(), Abs::mm(5.0).to_pt() * lines as f64);
+    let steps = (third[0] + height - second[0]) / step;
+    assert!((steps - steps.round()).abs() < 1e-6, "{second:?} {third:?}");
+    assert!(second.len() > 15 && third.len() > 15);
+}
+
+#[test]
+fn a_finished_answer_in_a_row_that_goes_on_has_no_more_rules() {
+    let text = format!(
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell(class: \"answer\")[First.] \
+         #cell[{}]\n]\n",
+        prose(700)
+    );
+    let shapes = |answer: &str| -> usize {
+        let style = format!("grid {{ row-breakable: true; }}\ncell.answer {{ {answer} }}\n");
+        let key = pages(&world(&style, &text));
+        assert!(key.pages.len() > 2);
+        key.pages.iter().map(|p| page_shapes(p).len()).sum()
+    };
+    // Besides the rules of the table itself.
+    let table = shapes("");
+    let answer = shapes("display: overlay; rule-lines: 5; rule-breakable: true;");
+    assert_eq!(answer - table, 5);
+}
+
+#[test]
+fn a_page_break_below_an_answers_text_costs_what_it_does_in_its_space() {
+    // A space two slices high, which a page with room for one leaves whole
+    // to the next.
+    let mut moved = 0;
+    for words in (150..260).step_by(3) {
+        let text = format!(
+            "{}\n\n#figure(class: \"space\")[Nine.]\n\nAfter.\n",
+            prose(words)
+        );
+        let of = |display: &str| {
+            let style = format!(
+                "figure.space {{ space-height: 60pt; rule-spacing: 30pt; \
+                 space-breakable: true; display: {display}; }}\n"
+            );
+            let pages = pages(&world(&style, &text)).pages;
+            (pages.len(), page_baselines(pages.last().unwrap()))
+        };
+        let ((n, paper), (m, key)) = (of("space"), of("overlay"));
+        assert_eq!(n, m, "{words}");
+        assert!(
+            close(*paper.last().unwrap(), *key.last().unwrap()),
+            "{words}"
+        );
+        moved += usize::from(n == 2 && key.len() == 2);
+    }
+    assert!(moved > 5);
+}

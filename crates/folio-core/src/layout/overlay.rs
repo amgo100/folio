@@ -209,7 +209,11 @@ impl Overlay {
         let from = std::mem::replace(&mut self.drawn, end);
         self.height = end;
         self.ends.push(end);
-        Over { from, top }
+        Over {
+            from,
+            top,
+            within: None,
+        }
     }
 
     /// Notes that its last `leaves` leaves stand `by` lower than they were
@@ -257,6 +261,9 @@ pub(super) struct Over {
     from: Abs,
     /// Where it starts itself.
     top: Abs,
+    /// How far below the top of the content of the next block around that
+    /// one that lies over lines too the content of that one starts.
+    pub(super) within: Option<Abs>,
 }
 
 impl Over {
@@ -284,6 +291,12 @@ impl Over {
         lines
             .take(super::MAX_RULE_LINES)
             .map(move |line| step * line as f64 - self.top)
+    }
+
+    /// How far below the leaf's top the content starts of the block around
+    /// the one it lies over the lines of, which lies over lines too.
+    pub(super) fn around(self) -> Option<Abs> {
+        Some(-self.top - self.within?)
     }
 
     /// How far below the leaf's top the first line is that the part of it

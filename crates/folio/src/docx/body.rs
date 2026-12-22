@@ -247,16 +247,17 @@ impl<'a> Cx<'a> {
     /// Whether layout clears a block below a `wrap` float that meets it,
     /// as the page builder decides (SPEC §7.7).
     fn clears_wraps(&self, block: &TextBlock) -> bool {
-        // What lies over a space has the space's width.
-        if block_box(self.props, block).overlay {
-            return true;
-        }
         let clearing = block.element.namespace.is_none()
             && matches!(
                 block.element.name.as_str(),
                 "heading" | "raw" | "grid" | "math"
             )
             || block.table.is_some();
+        // The lines of what lies over a space are as wide as the space.
+        let whole = clearing && !matches!(block.element.name.as_str(), "heading" | "raw");
+        if !whole && block_box(self.props, block).overlay {
+            return true;
+        }
         clearing
             && !matches!(
                 block

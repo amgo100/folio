@@ -219,20 +219,21 @@ impl Assembler {
             && let Some(grid) = block.lines()
             && let Some(stroke) = block.rules.as_ref().and_then(|r| r.stroke.as_ref())
         {
-            let inside = if open.continued {
-                Abs::zero()
-            } else {
-                block.inset().top
-            };
             let (x, width) = block.content();
             let width = (width + self.widen).max(Abs::zero());
-            let mut line = open.next_rule.unwrap_or(top + inside + grid.step);
-            while (line - y).to_pt() <= 1e-6 && open.rules.len() < MAX_RULE_LINES {
+            // Without a leaf on the page, such as in a cell that finished on
+            // an earlier one, a block that started before it has none.
+            let first = (!open.continued).then(|| top + block.inset().top + grid.step);
+            let mut next = open.next_rule.or(first);
+            while let Some(line) = next
+                && (line - y).to_pt() <= 1e-6
+                && open.rules.len() < MAX_RULE_LINES
+            {
                 open.rules.push((
                     Point::new(x, line - stroke.thickness / 2.0),
                     rule(block, stroke, width),
                 ));
-                line += grid.step;
+                next = Some(line + grid.step);
             }
         }
         // The outermost block that reaches into the margin column keeps
@@ -291,17 +292,6 @@ impl Assembler {
         let (Some(at), Some(over)) = (item.over, over) else {
             return;
         };
-        let widen = self.widen;
-        let Some(open) = self.open.get_mut(over) else {
-            return;
-        };
-        let block = &open.block;
-        let Some((grid, stroke)) = block
-            .lines()
-            .zip(block.rules.as_ref().and_then(|r| r.stroke.as_ref()))
-        else {
-            return;
-        };
         // Where the leaf's part starts, and where the part before it ends:
         // the leading between two lines is the lower one's.
         let (start, before) = match (&leaf.line, &leaf.piece) {
@@ -320,7 +310,27 @@ impl Assembler {
         // starts on a line.
         let rest = match &leaf.piece {
             Some(piece) => !piece.fresh,
-            None => leaf.container.is_some() && open.continued && y <= open.top,
+            None => {
+                leaf.container.is_some()
+                    && self
+                        .open
+                        .get(over)
+                        .is_some_and(|o| o.continued && y <= o.top)
+            }
+        };
+        if !rest && let Some(around) = at.around() {
+            self.rules_around(&item.stack[..over], y - start + around);
+        }
+        let widen = self.widen;
+        let Some(open) = self.open.get_mut(over) else {
+            return;
+        };
+        let block = &open.block;
+        let Some((grid, stroke)) = block
+            .lines()
+            .zip(block.rules.as_ref().and_then(|r| r.stroke.as_ref()))
+        else {
+            return;
         };
         let at = if rest { Over::default() } else { at };
         let (x, width) = block.content();
@@ -334,6 +344,24 @@ impl Assembler {
             }
             open.rules
                 .push((Point::new(x, y), rule(block, stroke, width)));
+        }
+    }
+
+    /// Notes where the ruled lines go on, on a page it continues on, of the
+    /// innermost of the blocks `stack` that lies over lines and whose
+    /// content starts at `top`: a leaf over the lines of a block in it says
+    /// so before any of its own does.
+    fn rules_around(&mut self, stack: &[(Arc<BlockBox>, Location)], top: Abs) {
+        let around = stack.iter().rposition(|(b, _)| b.lines().is_some());
+        let Some(open) = around.and_then(|i| self.open.get_mut(i)) else {
+            return;
+        };
+        if let Some(grid) = open.block.lines()
+            && open.continued
+            && open.next_rule.is_none()
+        {
+            let above = (open.top - top).to_pt() / grid.step.to_pt();
+            open.next_rule = Some(top + grid.step * ((above + 1e-6).floor().max(0.0) + 1.0));
         }
     }
 
