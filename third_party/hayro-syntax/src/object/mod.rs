@@ -189,13 +189,19 @@ impl<'a> Readable<'a> for Object<'a> {
             b'<' => match r.peek_bytes(2)? {
                 b"<<" => {
                     let mut cloned = r.clone();
-                    let dict = Dict::read(&mut cloned, ctx)?;
+                    let Some(dict) = Dict::read(&mut cloned, ctx) else {
+                        // Folio: what the clone read counts.
+                        r.join(&cloned, false);
+                        return None;
+                    };
                     cloned.skip_white_spaces_and_comments();
 
                     if cloned.forward_tag(b"stream").is_some() {
+                        r.join(&cloned, false);
+
                         Object::Stream(Stream::read(r, ctx)?)
                     } else {
-                        r.jump(cloned.offset());
+                        r.join(&cloned, true);
 
                         Object::Dict(dict)
                     }
