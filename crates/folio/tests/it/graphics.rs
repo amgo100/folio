@@ -2619,6 +2619,19 @@ fn a_cell_s_grid_lies_over_its_box_in_powerpoint() {
 
     let stepped = deck(&format!("{style}cell:step(2) {{ background: #ffeeaa; }}\n"));
     assert!(stepped.contains("FFEEAA"), "{stepped}");
+    // The rule below a header row lies over its cells' colour, which is the
+    // theme's where the stylesheet maps it.
+    let header = text.replace("fr))[", "fr), header-rows: 1)[");
+    let style = "$accent: #1f5fa8;\n@export theme { accent1: $accent; }\n\
+                 grid { pptx-grid: shapes; header-rule: 1pt solid #445566; }\n\
+                 cell { background: $accent; background-grid: 2mm; }\n";
+    let (ruled, _) = office(&world(style, &header), Target::Pptx);
+    let rule = ruled.find("445566").expect(&ruled);
+    assert!(ruled.rfind("cell background") < Some(rule), "{ruled}");
+    let fill = &ruled[ruled.find("cell background").expect(&ruled)..];
+    let fill = &fill[..fill.find("</p:sp>").expect(fill)];
+    assert!(fill.contains(r#"schemeClr val="accent1""#), "{fill}");
+
     // The words stay as they are when a step gives their cell a colour.
     let plain = "grid { pptx-grid: shapes; }\n\
                  cell { border: 1pt solid #112233; background-grid: 2mm; }\n\

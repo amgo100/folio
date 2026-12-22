@@ -23,7 +23,7 @@
 
 use crate::omml::{self, Math};
 use crate::provenance::ProvenanceId;
-use crate::theme::Rgb;
+use crate::theme::{ColorSlot, Rgb};
 use crate::xml::XmlWriter;
 
 /// The namespace of Word 2010's groups of shapes (`wpg:`).
@@ -161,20 +161,27 @@ pub struct Shape {
     pub provenance: ProvenanceId,
 }
 
-/// A colour with its alpha, as DrawingML's `srgbClr` with `alpha` writes
-/// it.
+/// A colour with its alpha, as DrawingML's `srgbClr` or `schemeClr` with
+/// `alpha` writes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgba {
     /// The colour.
     pub rgb: Rgb,
     /// Its opacity, from 0 (transparent) to 255 (opaque).
     pub alpha: u8,
+    /// The slot of the theme it is written as, which a theme change
+    /// restyles; `None` for the fixed colour.
+    pub slot: Option<ColorSlot>,
 }
 
 impl Rgba {
     /// An opaque colour.
     pub fn opaque(rgb: Rgb) -> Self {
-        Self { rgb, alpha: 255 }
+        Self {
+            rgb,
+            alpha: 255,
+            slot: None,
+        }
     }
 }
 
@@ -1396,17 +1403,22 @@ fn write_xfrm(w: &mut XmlWriter, attrs: &[(&str, &str)], at: Pt, size: Pt) {
     w.end("a:xfrm");
 }
 
-/// Writes a colour: `a:srgbClr`, with its alpha where it is not opaque.
+/// Writes a colour: `a:schemeClr` for a slot of the theme, else
+/// `a:srgbClr`, with its alpha where it is not opaque.
 fn write_color(w: &mut XmlWriter, color: Rgba) {
     let hex = color.rgb.hex();
+    let (name, value) = match color.slot {
+        Some(slot) => ("a:schemeClr", slot.reference()),
+        None => ("a:srgbClr", hex.as_str()),
+    };
     if color.alpha == 255 {
-        w.empty("a:srgbClr", &[("val", &hex)]);
+        w.empty(name, &[("val", value)]);
     } else {
         // In thousandths of a percent.
         let alpha = (u32::from(color.alpha) * 100_000 + 127) / 255;
-        w.start("a:srgbClr", &[("val", &hex)]);
+        w.start(name, &[("val", value)]);
         w.empty("a:alpha", &[("val", &alpha.to_string())]);
-        w.end("a:srgbClr");
+        w.end(name);
     }
 }
 
@@ -1504,6 +1516,7 @@ mod tests {
             color: Rgba {
                 rgb: Rgb(0x25, 0x63, 0xEB),
                 alpha: 128,
+                slot: None,
             },
             width: 12_700,
             dash: vec![50_800, 25_400],

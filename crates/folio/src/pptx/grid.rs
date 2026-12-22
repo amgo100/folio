@@ -748,9 +748,17 @@ impl<'a> Cx<'a> {
         };
         let mut cells = group(name, together);
         cells.draws_grid = !split_grid;
-        cells.rule = rule;
+        // The rule below the headers lies over what their backdrops fill.
+        let mut over = group(name, Vec::new());
+        match backdrops.is_empty() {
+            true => cells.rule = rule,
+            false => over.rule = rule,
+        }
         free.push(put(cells, block.location));
         free.extend(backdrops);
+        if over.rule.is_some() {
+            free.push(put(over, block.location));
+        }
         if !texts.is_empty() {
             free.push(put(group(name, texts), block.location));
         }

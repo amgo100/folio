@@ -195,6 +195,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         row_cells: None,
         in_cell: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
+        slots: Default::default(),
         owners: None,
         columns: None,
         owner_columns: Vec::new(),
@@ -336,6 +337,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         theme.set_font(FontSlot::Minor, minor);
     }
     let mapped = mapped_slots(exported);
+    cx.slots = mapped.clone().into();
     for (slot, rgb) in &mapped {
         theme.set_color(*slot, *rgb);
     }
@@ -3799,6 +3801,8 @@ struct Cx<'a> {
     in_cell: bool,
     /// The colour of the slides, which translucent fills show over.
     under: Rgb,
+    /// The slots of the theme that `@export theme` maps, with their colours.
+    slots: std::rc::Rc<[(ColorSlot, Rgb)]>,
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
@@ -4315,6 +4319,8 @@ struct Backdrop {
     /// element written as grouped shapes, which lies over it, has none.
     /// `None` where the panel of a grid or a cell below it has the colour.
     fill: Option<Rgb>,
+    /// The slots `@export theme` maps, as which its box is written.
+    slots: std::rc::Rc<[(ColorSlot, Rgb)]>,
     /// The corners of its grid that a cell with none of its own follows.
     corners: Option<grid::Corners>,
 }
@@ -4361,11 +4367,17 @@ impl Backdrop {
         if resolved.is_none() && under.is_empty() && !boxed {
             return None;
         }
+        let scheme = |color: &mut folio_ooxml::shapes::Rgba| {
+            let slot = self.slots.iter().find(|(_, c)| *c == color.rgb);
+            color.slot = slot.map(|(slot, _)| *slot);
+        };
         let mark = |shape: &folio_component::Shape, part: &str| {
             let at = |p: folio_component::Point| (emu(p.x), emu(p.y));
             let name = format!("{} {part}", self.name);
-            crate::office_shapes::mark_shape(shape, name, self.id, &at)
-                .map(folio_ooxml::shapes::Item::Shape)
+            let mut shape = crate::office_shapes::mark_shape(shape, name, self.id, &at)?;
+            shape.fill.iter_mut().for_each(scheme);
+            shape.line.iter_mut().for_each(|l| scheme(&mut l.color));
+            Some(folio_ooxml::shapes::Item::Shape(shape))
         };
         under.splice(0..0, fill.and_then(|s| mark(&s, "background")));
         under.extend(borders.iter().filter_map(|s| mark(s, "border")));
@@ -5817,6 +5829,7 @@ impl<'a> Cx<'a> {
                 Abs::zero(),
             )),
             fill,
+            slots: self.slots.clone(),
             corners: None,
         })
     }

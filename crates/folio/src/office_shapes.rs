@@ -437,6 +437,7 @@ pub(crate) fn rgba(paint: &Paint) -> Rgba {
     Rgba {
         rgb: Rgb(r, g, b),
         alpha: a,
+        slot: None,
     }
 }
 

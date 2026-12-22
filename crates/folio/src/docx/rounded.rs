@@ -100,14 +100,7 @@ fn outline(boxed: &BlockBox) -> Result<Option<&Stroke>, ()> {
 fn look_of(boxed: &BlockBox, size: Size, line: Option<&Stroke>) -> BoxLook {
     let inset = boxed.inset();
     BoxLook {
-        fill: boxed
-            .background
-            .as_ref()
-            .map(crate::office_shapes::rgba)
-            .map(|c| folio_ooxml::shapes::Rgba {
-                rgb: c.rgb,
-                alpha: c.alpha,
-            }),
+        fill: boxed.background.as_ref().map(crate::office_shapes::rgba),
         line: line.map(crate::office_shapes::stroke_line),
         radii: boxed
             .radii(size, true, true)
