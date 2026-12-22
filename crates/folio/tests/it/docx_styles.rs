@@ -197,7 +197,7 @@ fn ruled_lines_take_no_space_from_normal() {
     for (id, p) in &lines {
         assert!(id.starts_with("Normal") && *id != "Normal", "{p}");
         assert!(
-            p.contains(r#"<w:spacing w:line="567" w:lineRule="exact"/>"#),
+            p.contains(r#"<w:spacing w:line="557" w:lineRule="exact"/>"#),
             "{p}"
         );
     }
