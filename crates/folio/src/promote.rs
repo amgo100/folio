@@ -516,10 +516,7 @@ fn promote_found(
 pub(crate) fn is_repeated(call: &LinkedNode<'_>) -> bool {
     let mut node = call.parent();
     while let Some(n) = node {
-        if matches!(
-            n.kind(),
-            SyntaxKind::ForLoop | SyntaxKind::WhileLoop | SyntaxKind::Closure
-        ) {
+        if n.kind() != SyntaxKind::LetBinding && folio_edit::repeats(n) {
             return true;
         }
         node = n.parent();

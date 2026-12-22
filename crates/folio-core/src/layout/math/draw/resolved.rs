@@ -118,6 +118,8 @@ pub enum MarkRole {
     Symbol,
     /// An axis's tick marks.
     Ticks,
+    /// The lines of a level of graph paper, counted from 1, the finest.
+    Grid(usize),
 }
 
 /// Where a primitive comes from.
@@ -172,6 +174,15 @@ pub enum ResolvedKind {
         /// then its minor ticks where they are shown (its part
         /// `minor-tick`, hidden by default).
         ticks: EcoVec<ResolvedTick>,
+    },
+    /// Graph paper between two opposite corners as its call gives them; its
+    /// lines, which reach the second as nearly as whole squares do, are its
+    /// marks, one for each level.
+    GridPaper {
+        /// The corner its lines are counted from.
+        from: Point,
+        /// The corner across it.
+        to: Point,
     },
 }
 

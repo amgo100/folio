@@ -157,6 +157,9 @@ pub enum BoxGeometry<L> {
     },
     /// An arrow through points.
     Arrow(EcoVec<BoxPoint<L>>),
+    /// The grid that fills a block's box (`background-grid`, SPEC §7.2),
+    /// which no template writes.
+    Grid,
     /// A group, which holds the primitives after it.
     Group,
 }
@@ -2844,6 +2847,7 @@ fn absolute(
             smooth: *smooth,
         },
         BoxGeometry::Arrow(ps) => BoxGeometry::Arrow(points(ps)),
+        BoxGeometry::Grid => BoxGeometry::Grid,
         BoxGeometry::Group => BoxGeometry::Group,
     }
 }

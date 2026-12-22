@@ -408,6 +408,9 @@ pub(super) fn lay(
         container_floats: None,
         column_breaks: false,
         until: None,
+        align: None,
+        area_tops: EcoVec::new(),
+        area_grid: None,
     };
     let (out, ..) = layout_page(&request);
     // The space before its first block's box, which parts it from the note

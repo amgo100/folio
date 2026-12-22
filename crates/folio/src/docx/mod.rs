@@ -240,6 +240,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     cx.block(&collected.root);
     fields::finish(&mut cx);
 
+    // Between the passes over the whole body too.
+    db.unwind_if_revision_cancelled();
     let made = sections::make(&mut cx, styled);
     let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
@@ -669,6 +671,18 @@ impl Cx<'_> {
             self.provenance.push((span, location));
         }
         ProvenanceId(self.provenance.len() as u32 - 1)
+    }
+
+    /// Reports an image `contain` fits whole as written without the room
+    /// its box leaves around it (#1633): Word's picture is the image at its
+    /// fitted size, so `object-position` and the box's own height are not
+    /// kept.
+    fn report_fitted(&mut self, at: ProvenanceId) {
+        self.omitted.push(folio_ooxml::docx::Omitted {
+            property: "object-fit".into(),
+            element: "image".into(),
+            at: Some(at),
+        });
     }
 
     /// Warns once a build, at `span`.

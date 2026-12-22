@@ -18,9 +18,10 @@
 //!
 //! It compares every output file and the diagnostics of every build byte
 //! for byte. Then it compares the SHA-256 digests of the outputs with the
-//! ones recorded in `tests/determinism/digests.txt` by the last bless, so
-//! that running the test on another machine or operating system compares
-//! it with the one that recorded them.
+//! ones recorded in `tests/determinism/digests` by the last bless, so that
+//! running the test on another machine or operating system compares it with
+//! the one that recorded them. Each project has a file of its own, so that
+//! branches which add or change different projects do not conflict.
 //!
 //! That is the full test, which `scripts/check.sh --full` runs
 //! (`FOLIO_TEST_FULL=1`), with the two children at the same time. The
@@ -33,18 +34,19 @@
 //! (`scripts/bless.sh` does), so that both children agree before their
 //! digests are recorded. After a change meant to alter the
 //! output, run `FOLIO_BLESS=1 FOLIO_TEST_FULL=1 cargo test -p folio --test
-//! determinism` and commit the new digests. The file has the format of `sha256sum`, so
-//! outputs written with `FOLIO_DETERMINISM_KEEP=<dir>` can be checked with
-//! `sha256sum -c` from that directory.
+//! determinism` and commit the new digests. The files have the format of
+//! `sha256sum`, so outputs written with `FOLIO_DETERMINISM_KEEP=<dir>` can
+//! be checked with `cat <digests>/*.txt | sha256sum -c` from that
+//! directory.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-use folio::{BuildMode, World};
+use folio::{BuildMode, Target, World};
 use sha2::{Digest, Sha256};
 
 /// The directory a child process writes its outputs to; set only in the
@@ -71,9 +73,10 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-/// The recorded digests of the corpus outputs.
-fn digests_file() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/determinism/digests.txt")
+/// The directory of the recorded digests of the corpus outputs, a file
+/// `<project>.txt` for each project.
+fn digests_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/determinism/digests")
 }
 
 /// The corpus projects, by name, in order.
@@ -181,10 +184,24 @@ fn file_name(project: &str, build: &folio::BuildKey) -> String {
     format!("{name}.{}", build.target.as_str())
 }
 
-/// Writes a build's output, if it has one, and its diagnostics as JSON.
-fn write_build(out: &Path, name: &str, world: &World, compiled: &folio::Compiled) {
+/// Writes a build's output and its diagnostics as JSON. Every build but a
+/// live one, which writes no file, must have an output: one that stopped
+/// giving any would otherwise drop out of the digests at the next bless.
+fn write_build(
+    out: &Path,
+    project: &str,
+    build: &folio::BuildKey,
+    world: &World,
+    compiled: &folio::Compiled,
+) {
+    let name = file_name(project, build);
+    assert!(
+        compiled.output.is_some() || build.target == Target::Live,
+        "{name} has no output: {}",
+        folio::diag::to_json(world, &compiled.diagnostics)
+    );
     if let Some(bytes) = &compiled.output {
-        fs::write(out.join(name), &bytes[..]).unwrap();
+        fs::write(out.join(&name), &bytes[..]).unwrap();
     }
     let json = folio::diag::to_json(world, &compiled.diagnostics);
     fs::write(out.join(format!("{name}.diagnostics.json")), json).unwrap();
@@ -206,8 +223,7 @@ fn build_corpus(out: &Path, strategy: &str) {
                         build.version.as_ref(),
                     )
                     .unwrap();
-                    let name = file_name(&project, &build);
-                    write_build(out, &name, &world, &compiled);
+                    write_build(out, &project, &build, &world, &compiled);
                 }
             }
             SHARED => {
@@ -223,16 +239,14 @@ fn build_corpus(out: &Path, strategy: &str) {
                 world.set_source(&entry, text).unwrap();
                 for output in folio::compile_versioned_builds(&world, world.versioned_builds()) {
                     let compiled = output.result.unwrap();
-                    let name = file_name(&project, &output.build);
-                    write_build(out, &name, &world, &compiled);
+                    write_build(out, &project, &output.build, &world, &compiled);
                 }
             }
             PARALLEL => {
                 let world = world(&dir, &sources);
                 for output in folio::compile_versioned_builds(&world, world.versioned_builds()) {
                     let compiled = output.result.unwrap();
-                    let name = file_name(&project, &output.build);
-                    write_build(out, &name, &world, &compiled);
+                    write_build(out, &project, &output.build, &world, &compiled);
                 }
             }
             _ => panic!("unknown strategy {strategy}"),
@@ -308,25 +322,40 @@ fn first_difference(a: &[u8], b: &[u8]) -> String {
 }
 
 /// The SHA-256 digests of the output files (not the diagnostics), in the
-/// format of `sha256sum`.
-fn digests(files: &BTreeMap<String, Vec<u8>>) -> String {
-    let mut out = String::new();
+/// format of `sha256sum`, by project: the part of an output's name before
+/// its variant or extension ([`file_name`]).
+fn digests(files: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
+    let mut projects: BTreeMap<String, String> = BTreeMap::new();
     for (name, bytes) in files {
         if name.ends_with(".diagnostics.json") {
             continue;
         }
+        let (project, _) = name.split_once(['-', '.']).unwrap();
+        let out = projects.entry(project.to_owned()).or_default();
         for byte in Sha256::digest(bytes) {
             write!(out, "{byte:02x}").unwrap();
         }
         writeln!(out, "  {name}").unwrap();
     }
-    out
+    projects
+}
+
+/// The digests recorded in a directory, by project.
+fn recorded_digests(dir: &Path) -> BTreeMap<String, String> {
+    fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .map(|p| {
+            let project = p.file_stem().unwrap().to_str().unwrap().to_owned();
+            (project, fs::read_to_string(&p).unwrap())
+        })
+        .collect()
 }
 
 /// The whole corpus, every variant and target, builds to the same bytes in
 /// processes that differ in strategy, threads, hash seeds, time zone,
 /// locale, `SOURCE_DATE_EPOCH` and working directory, and to the bytes
-/// recorded in `tests/determinism/digests.txt`. Per PR, one process builds
+/// recorded in `tests/determinism/digests`. Per PR, one process builds
 /// it, and its bytes are compared with the recorded ones.
 #[test]
 fn corpus_is_byte_identical() {
@@ -409,21 +438,39 @@ fn corpus_is_byte_identical() {
     }
 
     let actual = digests(&a);
-    let path = digests_file();
+    let dir = digests_dir();
     if env::var_os("FOLIO_BLESS").is_some() {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, &actual).unwrap();
+        // A project that is gone, or builds nothing now, leaves no file.
+        fs::create_dir_all(&dir).unwrap();
+        for project in recorded_digests(&dir).keys() {
+            if !actual.contains_key(project) {
+                fs::remove_file(dir.join(format!("{project}.txt"))).unwrap();
+            }
+        }
+        for (project, text) in &actual {
+            fs::write(dir.join(format!("{project}.txt")), text).unwrap();
+        }
         return;
     }
-    let recorded = fs::read_to_string(&path).unwrap_or_default();
+    let recorded = recorded_digests(&dir);
+    let projects: BTreeSet<&String> = recorded.keys().chain(actual.keys()).collect();
+    let none = String::new();
+    let mut differ = String::new();
+    for project in projects {
+        let was = recorded.get(project).unwrap_or(&none);
+        let now = actual.get(project).unwrap_or(&none);
+        if was != now {
+            write!(differ, "\n{project}.txt, recorded:\n{was}now:\n{now}").unwrap();
+        }
+    }
     assert!(
-        recorded == actual,
+        differ.is_empty(),
         "the corpus outputs differ from the digests recorded in {}.\n\
          If the change to the output is intended, run\n  \
          FOLIO_BLESS=1 FOLIO_TEST_FULL=1 cargo test -p folio --test determinism\n\
          and commit the new digests. If it is not, this machine gives other \
          bytes than the one that recorded them, which is a determinism bug.\n\
-         recorded:\n{recorded}\nnow:\n{actual}",
-        path.display()
+         {differ}",
+        dir.display()
     );
 }
