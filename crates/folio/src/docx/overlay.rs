@@ -629,39 +629,20 @@ impl Cx<'_> {
     }
 }
 
-/// The spaces that the box of `block` holds above its first line and below
-/// its last, where its padding or borders keep them inside: Word sets the
-/// first above the frame, unless it is `drawn` around the paragraphs, and
-/// [`join`] drops the last.
-pub(super) fn edge_spaces(props: &Properties, block: &TextBlock, drawn: bool) -> Abs {
-    let inset = super::body::block_box(props, block).inset();
-    let edge = |start: bool| {
-        let (mut space, mut at) = (Abs::zero(), block);
-        while let Some(TextFlow::Block(child)) = match start {
-            true => at.children.first(),
-            false => at.children.last(),
-        } {
-            let boxed = super::body::block_box(props, child);
-            let (own, inset) = match start {
-                true => (boxed.space_before, boxed.inset().top),
-                false => (boxed.space_after, boxed.inset().bottom),
-            };
-            space = space.max(own);
-            if inset > Abs::zero() {
-                break;
-            }
-            at = child;
+/// The space that the box of `block` holds below its last line, where its
+/// padding or border keeps it inside, which [`join`] drops.
+pub(super) fn edge_space(props: &Properties, block: &TextBlock) -> Abs {
+    if super::body::block_box(props, block).inset().bottom <= Abs::zero() {
+        return Abs::zero();
+    }
+    let (mut space, mut at) = (Abs::zero(), block);
+    while let Some(TextFlow::Block(child)) = at.children.last() {
+        let boxed = super::body::block_box(props, child);
+        space = space.max(boxed.space_after);
+        if boxed.inset().bottom > Abs::zero() {
+            break;
         }
-        space
-    };
-    let held = |inset: Abs, start: bool| match inset > Abs::zero() {
-        true => edge(start),
-        false => Abs::zero(),
-    };
-    let above = if drawn {
-        Abs::zero()
-    } else {
-        held(inset.top, true)
-    };
-    above + held(inset.bottom, false)
+        at = child;
+    }
+    space
 }
