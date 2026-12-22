@@ -839,3 +839,59 @@ fn a_deeper_paragraphs_first_line_keeps_its_indent_in_a_frame() {
     let stop = format!("<w:tab w:val=\"left\" w:pos=\"{}\"/>", left + 240);
     assert!(p.contains(&stop), "{p}");
 }
+
+#[test]
+fn a_narrow_frames_deeper_first_line_moves_with_it() {
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n]\n";
+    let world = world(
+        &format!(
+            "list {{ padding-start: 20pt; }}\nparagraph {{ indent: 12pt; }}\n{BOX}\
+             outer {{ width: 200pt; align: end; }}\n"
+        ),
+        text,
+    );
+    let (document, styles) = compile(&world);
+    let (p, _) = paragraph(&document, &styles, "More of one.");
+    let left = number(p, "w:left");
+    assert!(left > 1000, "{p}");
+    let stop = format!("<w:tab w:val=\"left\" w:pos=\"{}\"/>", left + 240);
+    assert!(p.contains(&stop), "{p}");
+}
+
+#[test]
+fn a_wide_picture_leaves_room_for_the_first_lines_indent() {
+    let width = |indent: &str| {
+        let mut world = world(
+            &format!("doc {{ indent: {indent}; }}\n"),
+            "#image(\"wide.svg\", alt: \"Wide\")\n",
+        );
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000"><rect width="4000" height="1000"/></svg>"#;
+        world.set_file("wide.svg", svg.to_vec()).unwrap();
+        number(&compile(&world).0, " cx")
+    };
+    assert_eq!(width("0pt") - width("12pt"), 12 * 12_700);
+}
+
+#[test]
+fn only_the_first_line_over_ruled_ones_is_moved() {
+    let words = "alpha beta gamma delta epsilon zeta eta theta ".repeat(8);
+    let answer = "outer { display: overlay; rule-lines: 8; rule-spacing: 8mm; }\n";
+    for (indent, first) in [
+        ("12pt", "w:firstLine=\"240\""),
+        ("-12pt", "w:hanging=\"240\""),
+    ] {
+        let world = world(
+            &format!("{answer}outer {{ indent: {indent}; }}\n"),
+            &format!("#outer[Start {words}]\n"),
+        );
+        let (document, _) = compile(&world);
+        let lines: Vec<&str> = (document.split("<w:p>"))
+            .filter(|p| p.contains("alpha") || p.contains("eta"))
+            .collect();
+        assert!(lines.len() > 2, "{document}");
+        assert!(lines[0].contains(first), "{}", lines[0]);
+        for line in &lines[1..] {
+            assert!(line.contains("w:firstLine=\"0\""), "{line}");
+        }
+    }
+}

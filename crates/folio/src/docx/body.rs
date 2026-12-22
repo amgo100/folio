@@ -1295,7 +1295,7 @@ impl<'a> Cx<'a> {
                 .unwrap_or(0),
         };
         // Of a paragraph for each of its lines, only the first is set so.
-        if pieces.is_some() && first > 0 {
+        if pieces.is_some() && first != 0 && format.hanging.is_none() {
             format.first_line = Some(first);
         }
         // Text further in than its frame, such as the second paragraph of
@@ -1700,19 +1700,23 @@ impl<'a> Cx<'a> {
                             let indent =
                                 styles::points(format.indent_start.unwrap_or(0).max(0) as u32);
                             let line = (self.width - indent).max(Abs::zero());
+                            let first = styles::first_line(self.props, &paragraph.style)
+                                .filter(|_| paragraph.hang.is_none())
+                                .and_then(|first| u32::try_from(first).ok())
+                                .map_or(Abs::zero(), styles::points);
                             // In an inline box, the box's shading and border
                             // behind the picture too, as an icon on a tag has
                             // them (SPEC §7.2, #1642).
                             let mut boxed = RunFormat::default();
                             let at = object.at..object.at + folio_text::OBJECT.len_utf8();
                             self.inline_boxes(paragraph, at, &mut boxed);
-                            match self.render.picture(image, line, provenance) {
+                            match self.render.picture(image, line, first, provenance) {
                                 Some(picture) => {
                                     // A picture `contain` makes smaller than its
                                     // box: Word keeps no room around it (#1633).
                                     let fitted = crate::office_shapes::picture_clip(
                                         image,
-                                        folio_core::layout::image_size(image, line, Abs::zero()),
+                                        folio_core::layout::image_size(image, line, first),
                                     )
                                     .offset
                                     .is_some();
@@ -4267,7 +4271,11 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
                 continue;
             };
             // A list inside the box indents its items from the box's side.
-            draft.format.indent_start = Some(start + (base[index].unwrap_or(0) - outer).max(0));
+            let moved = start + (base[index].unwrap_or(0) - outer).max(0);
+            let from = draft.format.indent_start.replace(moved).unwrap_or(0);
+            if let Some(at) = &mut draft.format.text_tab {
+                *at += moved - from;
+            }
             draft.format.indent_end = Some(end);
         }
         cx.direct.push(folio_ooxml::docx::Direct {

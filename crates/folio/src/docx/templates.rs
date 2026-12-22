@@ -169,7 +169,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                 };
                 let provenance = cx.id(owner.span, owner.location);
                 let line = cx.width;
-                if let Some(picture) = cx.render.picture(&image, line, provenance) {
+                if let Some(picture) = cx.render.picture(&image, line, Abs::zero(), provenance) {
                     let style = paragraph_style(cx, owner);
                     cx.drafts.push(Draft {
                         style,
