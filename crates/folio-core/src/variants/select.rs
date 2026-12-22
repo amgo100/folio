@@ -34,6 +34,10 @@
 //!   variant would show it with `display: block`, for layout to measure in
 //!   a discarded layout ([`Space::measure`]). An inline element has no
 //!   block to keep, so both leave its content out, with a warning.
+//! - **Nodes of a render template** (D-880-1): what a block the template
+//!   makes places is withheld alike where the block is shown as a space or
+//!   a placeholder ([`crate::style::Expansion::withheld`]): it is taken out
+//!   of both trees, and a space measures the block with what it places.
 //!
 //! Select copies only what changes: an element whose subtree it leaves as
 //! it is keeps its content shared with the document tree, and a document
@@ -52,7 +56,8 @@ use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
 use crate::project::Manifest;
 use crate::style::{
-    MINOR_TICK_PART, NOTE_PART, NodeName, PropId, Properties, StyledNode, TICK_PART, VECTOR_PART,
+    ComputedStyle, Expansion, MINOR_TICK_PART, NOTE_PART, NodeName, Placement, PropId, Properties,
+    StyledNode, TICK_PART, TemplateBlock, VECTOR_PART, placements, spaces_in,
 };
 
 /// What Select made of a document.
@@ -80,6 +85,24 @@ pub struct Selection {
     /// which is left out, as only blocks keep their space. Whoever selects
     /// for a build reports them ([`crate::diag::report_shown`]).
     pub spaceless: EcoVec<Diagnostic>,
+    /// The text that is no element's content which render templates place
+    /// in nodes that show none of it, and the plain fields that only those
+    /// show, by instance: what the leak check looks for (D-880-1).
+    pub withheld: EcoVec<WithheldText>,
+}
+
+/// Text that the nodes of an instance's render template withhold
+/// ([`Selection::withheld`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct WithheldText {
+    /// The instance.
+    pub location: Location,
+    /// Where it is written.
+    pub span: Span,
+    /// The text, node by node.
+    pub text: EcoVec<EcoString>,
+    /// The plain fields that no other node of the template shows.
+    pub fields: EcoVec<Name>,
 }
 
 impl Selection {
@@ -124,7 +147,10 @@ pub enum SpaceKind {
 pub struct Space {
     /// The element instance.
     pub location: Location,
-    /// For a part, its name; `None` for the element itself.
+    /// For a part, its name, and for a block that a render template makes
+    /// that of its kind, `location` then being the block's own
+    /// ([`crate::style::NodeSpace::location`]); `None` for the element
+    /// itself.
     pub part: Option<Name>,
     /// What keeps its space.
     pub kind: SpaceKind,
@@ -144,6 +170,23 @@ pub enum Measure {
     Element(Element, StyledNode),
     /// The content of a part, with the part's styled node.
     Part(Content, StyledNode),
+    /// A block of an element's render template.
+    Node(Box<MeasuredNode>),
+}
+
+/// A block of a render template that layout measures, with the element
+/// holding only what the block places.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct MeasuredNode {
+    /// The element.
+    pub element: Element,
+    /// Its styled node.
+    pub node: StyledNode,
+    /// The block.
+    pub block: TemplateBlock,
+    /// The fields of content of the element that stand after the first the
+    /// block places: Resolve counts the block's content before theirs.
+    pub before: EcoVec<EcoString>,
 }
 
 /// Selects what a variant shows of a document (SPEC §6.2, §6.3): `root` is
@@ -406,6 +449,8 @@ struct Select<'a> {
     replaced: EcoVec<Location>,
     /// Warnings of inline content whose space nothing keeps, so far.
     spaceless: EcoVec<Diagnostic>,
+    /// The text that nodes of templates withhold, so far.
+    withheld: EcoVec<WithheldText>,
 }
 
 impl<'a> Select<'a> {
@@ -438,6 +483,7 @@ impl<'a> Select<'a> {
             ghosts,
             ghosted: EcoVec::new(),
             replaced: EcoVec::new(),
+            withheld: EcoVec::new(),
         }
     }
 
@@ -448,6 +494,7 @@ impl<'a> Select<'a> {
         let ghosts = self.ghosted;
         let replaced = self.replaced;
         let spaceless = self.spaceless;
+        let withheld = self.withheld;
         match out {
             Out::Same => Selection {
                 root: None,
@@ -456,6 +503,7 @@ impl<'a> Select<'a> {
                 ghosts,
                 replaced,
                 spaceless,
+                withheld,
             },
             // A variant that hides the whole document shows an empty one.
             Out::Removed => {
@@ -481,6 +529,7 @@ impl<'a> Select<'a> {
                     ghosts,
                     replaced,
                     spaceless,
+                    withheld,
                 }
             }
             Out::Changed(changed) => {
@@ -492,6 +541,7 @@ impl<'a> Select<'a> {
                     ghosts,
                     replaced,
                     spaceless,
+                    withheld,
                 }
             }
         }
@@ -538,7 +588,7 @@ impl<'a> Select<'a> {
             self.warn_inline(kind, node);
             return Out::Removed;
         }
-        let measure = if self.measures(kind, node) {
+        let measure = if self.measures(kind, &node.style) {
             match self.kept(element, node, only) {
                 Out::Same => Some(Measure::Element(element.clone(), node.clone())),
                 Out::Changed(changed) => {
@@ -565,11 +615,11 @@ impl<'a> Select<'a> {
     /// Whether layout measures the content of a space (SPEC §6.3): that of
     /// `hidden`, and that of `space` whose height is the answer's,
     /// as it has no `rule-lines` and `space-height: auto`.
-    fn measures(&self, kind: SpaceKind, node: &StyledNode) -> bool {
+    fn measures(&self, kind: SpaceKind, style: &ComputedStyle) -> bool {
         match kind {
             SpaceKind::Hidden | SpaceKind::Measure => true,
             SpaceKind::Sized => {
-                let value = |name: &str| node.style.value(self.props, self.props.builtin(name));
+                let value = |name: &str| style.value(self.props, self.props.builtin(name));
                 let lines = matches!(value("rule-lines"), Some(Style::Int(n)) if *n > 0);
                 let auto = matches!(value("space-height"), None | Some(Style::Auto));
                 !lines && auto
@@ -590,9 +640,140 @@ impl<'a> Select<'a> {
             let outer = std::mem::replace(&mut self.grid, grid);
             let out = self.kept_inner(element, node, only);
             self.grid = outer;
-            return out;
+            return self.withhold(element, node, out);
         }
-        self.kept_inner(element, node, only)
+        let out = self.kept_inner(element, node, only);
+        self.withhold(element, node, out)
+    }
+
+    /// Takes what the nodes of an element's render template withhold
+    /// (SPEC §6.3, D-880-1) out of `out`, the element as Select made it,
+    /// and records the space of each block that keeps one.
+    fn withhold(&mut self, element: &Element, node: &StyledNode, out: Out) -> Out {
+        for expansion in [&node.template, &node.trailer].into_iter().flatten() {
+            let Some(withheld) = &expansion.withheld else {
+                continue;
+            };
+            for (name, kind) in &withheld.spaceless {
+                self.warn_node_in_line(name, *kind, node);
+            }
+            if !withheld.text.is_empty() || !withheld.fields.is_empty() {
+                self.withheld.push(WithheldText {
+                    location: element.location,
+                    span: element.span,
+                    text: withheld.text.clone(),
+                    fields: withheld.fields.clone(),
+                });
+            }
+        }
+        let Some(expansion) = node.template.as_ref().filter(|t| t.withheld.is_some()) else {
+            return out;
+        };
+        let (full, full_node) = match out {
+            Out::Removed => return Out::Removed,
+            Out::Same => (element.clone(), node.clone()),
+            Out::Changed(changed) => *changed,
+        };
+        let shown = expansion.shown_placements();
+        let mut all = shown.clone();
+        all.extend(
+            expansion
+                .withheld
+                .iter()
+                .flat_map(|w| w.replaced.iter().cloned()),
+        );
+        fn held(blocks: &[TemplateBlock], all: &mut Vec<Placement>) {
+            for block in blocks {
+                placements(&block.children, all);
+                let mut inner = Vec::new();
+                spaces_in(&block.children, &mut inner);
+                held(&inner, all);
+            }
+        }
+        let blocks = expansion.spaces();
+        held(&blocks, &mut all);
+        for block in blocks {
+            self.node_space(&full, &full_node, block, &all);
+        }
+        let (element, mut node) = holding(&full, &full_node, &shown, &all, true);
+        node.template = Some(std::sync::Arc::new(Expansion::emptied(expansion)));
+        Out::Changed(Box::new((element, node)))
+    }
+
+    /// Records the space of a block that the render template of `element`
+    /// makes, after those of the blocks inside it where it measures them.
+    /// `all` is everything the template places.
+    fn node_space(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        mut block: TemplateBlock,
+        all: &[Placement],
+    ) {
+        let Some(space) = block.space else {
+            return;
+        };
+        let measure = self.measures(space.kind, &block.style).then(|| {
+            let mut own = Vec::new();
+            placements(&block.children, &mut own);
+            let mut inner = Vec::new();
+            spaces_in(&block.children, &mut inner);
+            for inner in inner {
+                self.node_space(element, node, inner, all);
+            }
+            let contents = || {
+                element
+                    .fields
+                    .iter()
+                    .filter(|(_, value)| matches!(value, Value::Content(_)))
+                    .map(|(key, _)| key)
+            };
+            let first = contents().position(|key| own.iter().any(|(n, _)| n.as_str() == key));
+            let before =
+                first.map_or_else(EcoVec::new, |i| contents().skip(i + 1).cloned().collect());
+            let (element, node) = holding(element, node, &own, all, false);
+            for child in block.children.make_mut() {
+                empty_spaces(child);
+            }
+            Measure::Node(Box::new(MeasuredNode {
+                element,
+                node: StyledNode {
+                    template: None,
+                    trailer: None,
+                    ..node
+                },
+                block: block.clone(),
+                before,
+            }))
+        });
+        self.spaces.push(Space {
+            location: space.location(element.location),
+            part: Name::new(block.kind.part()),
+            kind: space.kind,
+            measure,
+        });
+    }
+
+    /// Warns, once per build and mode, that a node which an element's
+    /// render template makes in a line is left out where a display mode
+    /// asks for its space, which only blocks keep.
+    fn warn_node_in_line(&mut self, name: &str, kind: SpaceKind, node: &StyledNode) {
+        let (key, mode) = match kind {
+            SpaceKind::Sized => ("node-space", "`display: space` makes space"),
+            _ => ("node-hidden", "`hidden` keeps the space"),
+        };
+        if self.warned.insert(key) {
+            self.spaceless.push(
+                Diagnostic::warning(
+                    node.span,
+                    eco_format!(
+                        "{mode} of blocks only, so the `{name}` that the template of this \
+                         element makes in a line is left out and takes no space"
+                    ),
+                )
+                .with_hint("hide a block around it, or leave it out with `display: none`"),
+            );
+        }
     }
 
     /// [`Self::kept`], the region's mode set.
@@ -770,12 +951,12 @@ impl<'a> Select<'a> {
             }
             // A part of a block keeps its block, as an element does.
             Shown::Space(kind) if is_block(owner) => {
-                let measure =
-                    self.measures(kind, node)
-                        .then(|| match self.kept_part(content, node, only) {
-                            Some((content, node)) => Measure::Part(content, node),
-                            None => Measure::Part(content.clone(), node.clone()),
-                        });
+                let measure = self.measures(kind, &node.style).then(|| {
+                    match self.kept_part(content, node, only) {
+                        Some((content, node)) => Measure::Part(content, node),
+                        None => Measure::Part(content.clone(), node.clone()),
+                    }
+                });
                 self.spaces.push(Space {
                     location: owner.location,
                     part: Name::new(key),
@@ -1170,6 +1351,185 @@ pub(crate) fn is_block(element: &Element) -> bool {
         && !(element.name.namespace.is_none() && element.name.name.as_str() == "doc")
 }
 
+/// Empties the blocks in a piece whose space a render template keeps.
+fn empty_spaces(piece: &mut crate::style::Piece) {
+    if let crate::style::Piece::Block(block) = piece {
+        if block.space.is_some() {
+            block.children = EcoVec::new();
+        } else {
+            block.children.make_mut().iter_mut().for_each(empty_spaces);
+        }
+    }
+}
+
+/// An element shown with a render template, holding of its content only
+/// what `keep` places of `all` that the template places, with its styled
+/// node. Content nothing places (that of a part whose space stands after
+/// the body, and scoped rules) stays in the element itself, `own`, and is in
+/// no block of the template.
+fn holding(
+    element: &Element,
+    node: &StyledNode,
+    keep: &[Placement],
+    all: &[Placement],
+    own: bool,
+) -> (Element, StyledNode) {
+    let mut fields = element.fields.clone();
+    let mut edits = Edits::default();
+    for (key, value) in element.fields.iter() {
+        let Value::Content(content) = value else {
+            continue;
+        };
+        let of = |placements: &[Placement]| -> Vec<Placement> {
+            let named = placements
+                .iter()
+                .filter(|(n, _)| n.as_str() == key.as_str());
+            named.cloned().collect()
+        };
+        let mine = of(keep);
+        let others: Vec<Placement> = of(all).into_iter().filter(|p| !mine.contains(p)).collect();
+        if others.is_empty() && (own || !mine.is_empty()) {
+            continue;
+        }
+        let elements = |placements: &[Placement]| -> Vec<QualifiedName> {
+            let named = placements.iter().filter_map(|(_, only)| only.clone());
+            named.collect()
+        };
+        // A whole slot leaves out only the instances placed elsewhere; what
+        // `slot(s, element)` places is those instances alone (D-478-1).
+        let (names, retain) = match mine.iter().any(|(_, only)| only.is_none()) {
+            true => (elements(&others), false),
+            false => (elements(&mine), true),
+        };
+        let part = Name::new(key).filter(|_| key != BODY).and_then(|name| {
+            let mut kids = StyledChildren::new(node);
+            kids.part(&name)
+        });
+        let host = if key == BODY { Some(node) } else { part };
+        let mut inner = Edits::default();
+        let new = match host {
+            Some(host) => sift(content, host, &names, retain, &mut inner),
+            None => Some(Content::new()),
+        };
+        if key == BODY {
+            edits.removed.extend(inner.removed);
+            edits.replaced.extend(inner.replaced);
+        } else if mine.is_empty() {
+            edits.parts.insert(key.clone(), None);
+            fields.remove(key);
+            continue;
+        } else if let Some(part) = part {
+            edits.parts.insert(key.clone(), Some(inner.apply(part)));
+        }
+        if let Some(new) = new {
+            fields.insert(key.clone(), Value::Content(new));
+        }
+    }
+    let element = Element {
+        fields,
+        ..element.clone()
+    };
+    let node = edits.apply(node);
+    (element, node)
+}
+
+/// Content without the instances of `names` at any depth, or with
+/// `retain`, only those, in the elements that hold them, as `slot(s,
+/// element)` takes them from the slot (D-478-1): not those inside an
+/// element whose own template places them. `None` where it stays as it is.
+/// What goes from the children of `host` is noted in `edits`.
+fn sift(
+    content: &Content,
+    host: &StyledNode,
+    names: &[QualifiedName],
+    retain: bool,
+    edits: &mut Edits,
+) -> Option<Content> {
+    let mut kids = StyledChildren::new(host);
+    let mut changed = false;
+    let mut out = Vec::with_capacity(content.nodes().len());
+    for child in content.nodes() {
+        let Node::Element(element) = child else {
+            match child {
+                Node::Rule(_) => out.push(child.clone()),
+                _ if retain => changed = true,
+                _ => out.push(child.clone()),
+            }
+            continue;
+        };
+        let Some(node) = kids.element(element) else {
+            // No stage shows an element without a node.
+            match retain {
+                true => changed = true,
+                false => out.push(child.clone()),
+            }
+            continue;
+        };
+        if names.contains(&element.name) {
+            if retain {
+                out.push(child.clone());
+            } else {
+                edits.removed.insert(element.location);
+                changed = true;
+            }
+            continue;
+        }
+        let names: Vec<QualifiedName> = names
+            .iter()
+            .filter(|name| !crate::text::takes(node, name))
+            .cloned()
+            .collect();
+        let mut fields = None;
+        let mut inner = Edits::default();
+        let mut holds = false;
+        for (key, value) in element.fields.iter() {
+            let Value::Content(content) = value else {
+                continue;
+            };
+            let mut part_kids = StyledChildren::new(node);
+            let part = Name::new(key)
+                .filter(|_| key != BODY)
+                .and_then(|name| part_kids.part(&name));
+            let Some(host) = (if key == BODY { Some(node) } else { part }) else {
+                continue;
+            };
+            let mut part_edits = Edits::default();
+            let new = sift(content, host, &names, retain, &mut part_edits);
+            let left = new.as_ref().unwrap_or(content);
+            holds |= left.nodes().iter().any(|n| matches!(n, Node::Element(_)));
+            if key == BODY {
+                inner.removed.extend(part_edits.removed);
+                inner.replaced.extend(part_edits.replaced);
+            } else if new.is_some() {
+                inner
+                    .parts
+                    .insert(key.clone(), Some(part_edits.apply(host)));
+            }
+            if let Some(new) = new {
+                fields
+                    .get_or_insert_with(|| element.fields.clone())
+                    .insert(key.clone(), Value::Content(new));
+            }
+        }
+        if retain && !holds {
+            edits.removed.insert(element.location);
+            changed = true;
+            continue;
+        }
+        let Some(fields) = fields else {
+            out.push(child.clone());
+            continue;
+        };
+        changed = true;
+        edits.replaced.insert(element.location, inner.apply(node));
+        out.push(Node::Element(Element {
+            fields,
+            ..element.clone()
+        }));
+    }
+    changed.then(|| tidy(out))
+}
+
 /// Whether the document model made an element to hold content: a
 /// paragraph, a list or a section made from a heading, not one written
 /// with `#section[..]` (SPEC §4.2).
@@ -1271,7 +1631,7 @@ fn call_forms(
 /// (`units.unit-form`), in `style`: the value that chooses a maths call's
 /// form (SPEC §8.4, D-1647-1).
 pub(crate) fn keyword_of(
-    style: &crate::style::ComputedStyle,
+    style: &ComputedStyle,
     props: &Properties,
     property: &str,
 ) -> Option<EcoString> {

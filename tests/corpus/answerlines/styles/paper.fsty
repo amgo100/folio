@@ -1,0 +1,23 @@
+// The pupil's copy. A cell shown as a space keeps its line, a hidden node
+// only its room, and a placeholder says that something goes there.
+answerline cell:nth-col(3) {
+  display: space;
+}
+
+check box {
+  display: space;
+  rule-lines: 2;
+  rule-spacing: 7mm;
+}
+
+method header {
+  display: hidden;
+}
+
+complete cell:nth-col(2) {
+  display: placeholder("…………");
+}
+
+complete.open cell:nth-col(2) {
+  display: hidden;
+}

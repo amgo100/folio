@@ -1443,7 +1443,15 @@ impl Walk<'_> {
             kept || role == crate::text::LayoutRole::Float || element.kind == ElementKind::Float;
         self.in_float += usize::from(float);
         self.held += usize::from(holds);
+        // What a block of its template measures is counted before the
+        // fields after it (D-880-1).
+        let mut kept = self.kept_nodes(element.location, node);
         for (child, child_node) in styled_children(element, node) {
+            let field = match child {
+                Child::Element(_) => folio_component::BODY,
+                Child::Part(name, _) => name,
+            };
+            self.measured_nodes(&mut kept, Some(field));
             match child {
                 Child::Element(child) => self.element(child, child_node),
                 Child::Part(name, content) => {
@@ -1461,6 +1469,7 @@ impl Walk<'_> {
                 }
             }
         }
+        self.measured_nodes(&mut kept, None);
         self.in_float -= usize::from(float);
         self.held -= usize::from(holds);
         self.measured(element.location, None);
@@ -1468,6 +1477,47 @@ impl Walk<'_> {
             self.lists.pop();
         }
         self.close_scopes(scoped);
+    }
+
+    /// The blocks of an element's render template that keep a space and
+    /// measure what they place, by the location and part of each.
+    fn kept_nodes(&self, element: Location, node: &StyledNode) -> Vec<(Location, Option<Name>)> {
+        let Some(expansion) = node.template.as_ref().filter(|t| t.withheld.is_some()) else {
+            return Vec::new();
+        };
+        self.kept_blocks(element, &expansion.spaces())
+    }
+
+    fn kept_blocks(
+        &self,
+        element: Location,
+        blocks: &[crate::style::TemplateBlock],
+    ) -> Vec<(Location, Option<Name>)> {
+        let key = |block: &crate::style::TemplateBlock| {
+            let at = block.space?.location(element);
+            Some((at, Name::new(block.kind.part())))
+        };
+        let keys = blocks.iter().filter_map(key);
+        keys.filter(|key| self.spaces.contains_key(key)).collect()
+    }
+
+    /// Resolves what the blocks `kept` measure that comes before the field
+    /// `field` of their element, or all that is left with `None`, and takes
+    /// them off `kept`.
+    fn measured_nodes(&mut self, kept: &mut Vec<(Location, Option<Name>)>, field: Option<&str>) {
+        let due = |key: &(Location, Option<Name>)| {
+            let Some(Measure::Node(node)) = self.spaces.get(key).and_then(|s| s.measure.as_ref())
+            else {
+                return true;
+            };
+            field.is_none_or(|field| node.before.iter().any(|f| f == field))
+        };
+        let (now, later) = std::mem::take(kept).into_iter().partition(due);
+        *kept = later;
+        let now: Vec<_> = now;
+        for (location, part) in now {
+            self.measured(location, part);
+        }
     }
 
     /// Resolves the content that the space of an element instance, or of
@@ -1504,10 +1554,28 @@ impl Walk<'_> {
         let measuring = std::mem::replace(&mut self.measuring, true);
         // The space's own element was counted where it stands; only what
         // it held is walked.
-        let (content, node): (Vec<&Element>, &StyledNode) = match measure {
-            Measure::Element(shown, node) => {
+        let whole = match measure {
+            Measure::Element(shown, node) => Some((shown, node)),
+            Measure::Node(measured) => Some((&measured.element, &measured.node)),
+            Measure::Part(..) => None,
+        };
+        let (content, node): (Vec<&Element>, &StyledNode) = match (measure, whole) {
+            (_, Some((shown, node))) => {
+                let mut kept = match measure {
+                    Measure::Node(measured) => {
+                        let mut inner = Vec::new();
+                        crate::style::spaces_in(&measured.block.children, &mut inner);
+                        self.kept_blocks(shown.location, &inner)
+                    }
+                    _ => self.kept_nodes(shown.location, node),
+                };
                 let children = styled_children(shown, node);
                 for (child, child_node) in children {
+                    let field = match child {
+                        Child::Element(_) => folio_component::BODY,
+                        Child::Part(name, _) => name,
+                    };
+                    self.measured_nodes(&mut kept, Some(field));
                     match child {
                         Child::Element(child) => self.element(child, child_node),
                         Child::Part(name, content) => {
@@ -1521,9 +1589,11 @@ impl Walk<'_> {
                         }
                     }
                 }
+                self.measured_nodes(&mut kept, None);
                 (Vec::new(), node)
             }
-            Measure::Part(content, node) => (content_elements(content).collect(), node),
+            (Measure::Part(content, node), _) => (content_elements(content).collect(), node),
+            _ => return,
         };
         let mut kids = StyledChildren::new(node);
         for child in content {
