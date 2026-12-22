@@ -578,3 +578,61 @@ fn the_text_of_a_grid_as_shapes_stands_on_layouts_baselines() {
     let slide = slides(&world).remove(0);
     close(first_baseline(&slide, "One"), baseline(&world, "One"));
 }
+
+#[test]
+fn text_a_template_writes_in_a_header_and_a_body_does_not_share_a_line() {
+    let styles = "render card { header: \"Heading\"; body: \"Lead\" slot(body); }\n";
+    let world = world(styles, "  = Title\n\n  #card[Inside]\n");
+    let slide = slides(&world).remove(0);
+    let (heading, lead) = (
+        first_baseline(&slide, "Heading"),
+        first_baseline(&slide, "Lead"),
+    );
+    assert!(lead > heading + 13.2, "{lead} is on {heading}");
+}
+
+/// Checks that `word` in `above`, before a display formula, stands on
+/// layout's baseline, where PowerPoint sets text
+/// `word` `size` points large, with objects reaching `raised` above it.
+fn stands_around_a_formula(styles: &str, above: &str, word: &str, size: f64, raised: f64) {
+    let text = format!("  = Title\n\n  {above}\n\n  $ a / b = c $\n\n  Below\n");
+    let world = world(styles, &text);
+    let slide = slides(&world).remove(0);
+    let share = size / 11.0;
+    let top = first_baseline(&slide, word) - DROP;
+    close(top + raised + DROP * share, baseline(&world, word));
+}
+
+#[test]
+fn a_line_is_measured_by_its_largest_text() {
+    // PowerPoint spaces a line by the largest text on it.
+    let styles = "strong { font-size: 24pt; }\n";
+    stands_around_a_formula(styles, "*Above*", "Above", 24.0, 0.0);
+}
+
+#[test]
+fn a_formula_that_starts_a_line_does_not_measure_its_text() {
+    stands_around_a_formula("", "$x^2$ Above", "Above", 11.0, 0.0);
+}
+
+#[test]
+fn a_formula_in_a_line_does_not_count_as_another() {
+    // The room before the text after a display is from the foot of the one
+    // line above it, which the formula in it makes taller.
+    let room = |above: &str| {
+        let text = format!("  = Title\n\n  {above}\n\n  $ a / b = c $\n\n  Below\n");
+        let world = world("", &text);
+        let slide = slides(&world).remove(0);
+        let room = space_before(shape(&slide, "Below"), "Below").expect("the formula's room");
+        f64::from(room) / 100.0
+    };
+    let plain = room("Above");
+    for formula in ["$integral_a^b x$", "$(a/b)/(c/d)$", "$x_(a/b)$"] {
+        let with = room(&format!("Above {formula}"));
+        // The line's extra height is the line's, not the room's.
+        assert!(
+            (with - plain).abs() < 0.3,
+            "{formula}: {with} is not {plain}"
+        );
+    }
+}

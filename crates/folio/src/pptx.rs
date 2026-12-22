@@ -1285,17 +1285,34 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     Some(Value::Length(l)) => *l,
                     _ => Abs::zero(),
                 };
-                let first = lines.paragraphs.get(*index)?.lines.first()?;
+                let lines = &lines.paragraphs.get(*index)?.lines;
                 let (size, leading) = (length("font-size"), length("leading"));
                 let paragraph = text.paragraphs.get(*index)?;
                 let input = folio_core::layout::input(paragraph, props, cx.render.fonts);
-                // Its text at its own size, on the line, not raised.
-                let own = input
-                    .segments
-                    .iter()
-                    .find(|s| s.size == size && s.shift == Abs::zero())
-                    .map(|s| (s.ascent, s.descent));
-                Some((*owner, LineSet::of(first, own, size, leading, scale)?))
+                // Its text on the line, not raised, and no objects, which
+                // have no face.
+                let texts = || {
+                    let ranges = paragraph.shaped.paragraph.segments.iter();
+                    let segments = paragraph.segments.iter().zip(&input.segments);
+                    ranges
+                        .zip(segments)
+                        .filter(|(_, (s, m))| s.face.is_some() && m.shift == Abs::zero())
+                        .map(|(t, (_, m))| (&t.range, TextLine::of(m.size, m.ascent, m.descent)))
+                };
+                // The largest text on a line is what PowerPoint spaces it by.
+                let on = |line: &folio_core::layout::Line| {
+                    texts()
+                        .filter(|(range, _)| {
+                            range.start < line.content_end && range.end > line.range.start
+                        })
+                        .map(|(_, text)| text)
+                        .reduce(|a, b| if b.size > a.size { b } else { a })
+                };
+                let own = texts()
+                    .map(|(_, text)| text)
+                    .find(|t| t.size == size.to_pt());
+                let set = LineSet::of(lines, on, own, size, leading, scale)?;
+                Some((*owner, set))
             };
             cx.first_paragraphs.iter().filter_map(set).collect()
         })
@@ -2948,9 +2965,13 @@ impl Grouped {
             let (_, top, _) = measured.on_first_line(owner)?;
             Some((top as f64 * scale.1).round() as i64)
         };
-        // Text that `align-content` moves in its box PowerPoint moves too.
+        // Text that `align-content` moves in its box PowerPoint moves too,
+        // and text the element's template writes in both its header and its
+        // body has only the header's line measured.
+        let shared = self.header.as_ref().and_then(|header| header.owner);
         if self.body.0.anchor.is_none() {
-            self.top = self.owners.first().copied().and_then(top);
+            let owner = self.owners.first().copied();
+            self.top = owner.filter(|o| shared != Some(*o)).and_then(top);
         }
         if let Some(header) = &mut self.header {
             header.top = header.owner.and_then(top);
@@ -2983,11 +3004,46 @@ struct LineSet {
     size: f64,
     /// How many times the size of layout's the slide is, down it.
     scale: f64,
-    /// The ascent and the height of a line of its text alone, in points.
-    text: (f64, f64),
-    /// How far above its text's ascent its first line reaches, for a tall
-    /// object in it, in points.
+    /// The text of its first line, and that of the lines after it.
+    first: TextLine,
+    rest: TextLine,
+    /// How far above its text's ascent its first line reaches, and below
+    /// its text's descent its last, for a tall object in it, in points.
     raised: f64,
+    lowered: f64,
+}
+
+/// A line of text alone, of one size, in points.
+#[derive(Debug, Clone, Copy)]
+struct TextLine {
+    /// The font size.
+    size: f64,
+    /// How far it reaches above its baseline and below it.
+    ascent: f64,
+    descent: f64,
+}
+
+impl TextLine {
+    fn of(size: Abs, ascent: Abs, descent: Abs) -> Self {
+        Self {
+            size: size.to_pt(),
+            ascent: ascent.to_pt(),
+            descent: descent.to_pt(),
+        }
+    }
+
+    fn height(&self) -> f64 {
+        self.ascent + self.descent
+    }
+
+    /// Its height in PowerPoint's own single spacing, 1.2 times the font's
+    /// size, and how far below its top its baseline is there: the font's
+    /// ascent and descent share it. In points of layout's page, on a slide
+    /// `scale` times its size.
+    fn single(&self, scale: f64) -> (f64, f64) {
+        let single = 1.2 * self.size / scale;
+        (single, single * self.ascent / self.height())
+    }
 }
 
 /// The share of an exact line spacing above the baseline in PowerPoint, in
@@ -2995,28 +3051,35 @@ struct LineSet {
 const EXACT_DROP: f64 = 0.75;
 
 impl LineSet {
-    /// The lines of a paragraph set at `size`, of which `line` is the
-    /// first and `text` the ascent and descent of its text, on a slide
-    /// `scale` times the size of layout's.
+    /// The lines of a paragraph set at `size`, on a slide `scale` times the
+    /// size of layout's: `on` gives the text of a line, where it has any,
+    /// and `own` is the text at the paragraph's own size.
     fn of(
-        line: &folio_core::layout::Line,
-        text: Option<(Abs, Abs)>,
+        lines: &[folio_core::layout::Line],
+        on: impl Fn(&folio_core::layout::Line) -> Option<TextLine>,
+        own: Option<TextLine>,
         size: Abs,
         leading: Abs,
         scale: (f64, f64),
     ) -> Option<Self> {
+        let (line, last) = (lines.first()?, lines.last()?);
         let tall = (line.ascent + line.descent).to_pt();
         let pitch = tall + leading.to_pt();
-        let (ascent, descent) = text
-            .filter(|(ascent, descent)| *ascent + *descent > Abs::zero())
-            .unwrap_or((line.ascent, line.descent));
+        let plain = |text: &TextLine| text.height() > 0.0;
+        let first = on(line)
+            .or(own)
+            .filter(plain)
+            .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent));
+        let ending = on(last).or(own).filter(plain).unwrap_or(first);
         (pitch > 0.0 && tall > 0.0).then(|| Self {
             pitch,
             ascent: line.ascent.to_pt() / tall,
             size: size.to_pt(),
             scale: scale.1,
-            text: (ascent.to_pt(), (ascent + descent).to_pt()),
-            raised: (line.ascent - ascent).to_pt().max(0.0),
+            first,
+            rest: own.filter(plain).unwrap_or(first),
+            raised: (line.ascent.to_pt() - first.ascent).max(0.0),
+            lowered: (last.descent.to_pt() - ending.descent).max(0.0),
         })
     }
 
@@ -3024,16 +3087,7 @@ impl LineSet {
     /// PowerPoint's is, for both to have one baseline, in EMU of layout's
     /// page.
     fn lower(&self) -> i64 {
-        emu(Abs::pt(self.text.0 - self.single().1))
-    }
-
-    /// The height of a line in PowerPoint's own single spacing, 1.2 times
-    /// the font's size, and how far below its top its baseline is: the
-    /// font's ascent and descent share it. In points of layout's page.
-    fn single(&self) -> (f64, f64) {
-        let (ascent, tall) = self.text;
-        let single = 1.2 * self.size / self.scale;
-        (single, single * ascent / tall)
+        emu(Abs::pt(self.first.ascent - self.first.single(self.scale).1))
     }
 
     /// From one line's baseline to the next's, in points, where the last
@@ -3145,15 +3199,23 @@ impl Measured<'_> {
     fn on_first_line(&self, owner: Location) -> Option<(usize, i64, i64)> {
         let set = self.line_sets.get(&owner)?;
         let first = self.extents.first_lines.get(&owner)?;
-        let (single, drop) = set.single();
+        let (single, drop) = set.first.single(set.scale);
+        let (after, _) = set.rest.single(set.scale);
         let points = |pt: f64| emu(Abs::pt(pt));
-        let more = first.lines.saturating_sub(1) as f64;
+        let more = first.lines.saturating_sub(1);
         let leading = self.leadings.get(&owner).copied().unwrap_or(0);
-        // What tall objects add to the lines after the first.
-        let evenly = points(more * set.text.1) + more as i64 * leading;
-        let taller = (first.reach - evenly).max(0);
+        // What tall objects and larger text add to the lines after the first.
+        let evenly = match more {
+            0 => 0,
+            _ => {
+                let (from, to) = (set.first.descent, set.rest.ascent);
+                let between = (more - 1) as f64 * set.rest.height();
+                points(from + between + to) + more as i64 * leading
+            }
+        };
+        let taller = (first.reach - evenly).max(0) + points(set.lowered);
         let top = first.baseline - points(set.raised + drop);
-        let foot = first.baseline + points(single - drop + more * single) + taller;
+        let foot = first.baseline + points(single - drop + more as f64 * after) + taller;
         Some((first.page, top, foot))
     }
 
@@ -9039,30 +9101,49 @@ struct FirstLine {
 
 /// How many lines a fragment's own text has: a run is on the line of
 /// another within half the size of the larger, as a raised or lowered one
-/// is, and a line may hold only an image or a formula.
+/// is, and an image or a formula is on the line whose baseline its box
+/// holds. A line may hold only images and formulas.
 fn line_count(fragment: &Fragment) -> usize {
-    let mut runs: Vec<(f64, f64)> = fragment
-        .items
-        .iter()
-        .filter_map(|(at, item)| match item {
-            FragmentItem::Text(run) => Some((at.y.to_pt(), run.size.to_pt())),
-            // Images stand on the baseline, and formulas have one.
-            FragmentItem::Image(image) => Some(((at.y + image.size.height).to_pt(), 0.0)),
-            FragmentItem::Group(group) => Some(((at.y + group.first_baseline).to_pt(), 0.0)),
-            _ => None,
-        })
-        .collect();
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    let mut objects: Vec<(f64, f64)> = Vec::new();
+    for (at, item) in &fragment.items {
+        let height = match item {
+            FragmentItem::Text(run) => {
+                runs.push((at.y.to_pt(), run.size.to_pt()));
+                continue;
+            }
+            FragmentItem::Image(image) => image.size.height,
+            FragmentItem::Group(group) => group.size.height,
+            _ => continue,
+        };
+        objects.push((at.y.to_pt(), (at.y + height).to_pt()));
+    }
     // The largest first, whose baselines are their lines'.
     runs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
-    let largest = runs.first().map_or(0.0, |(_, size)| *size);
     let mut lines: Vec<(f64, f64)> = Vec::new();
     for (y, size) in runs {
-        let size = if size > 0.0 { size } else { largest };
         if !lines.iter().any(|(line, s)| (line - y).abs() < 0.5 * s) {
             lines.push((y, size));
         }
     }
-    lines.len()
+    // An image stands on the baseline.
+    let slack = 0.01;
+    objects.retain(|(top, foot)| {
+        !lines
+            .iter()
+            .any(|(line, _)| top - slack < *line && *line < foot + slack)
+    });
+    // Those of lines without text, which overlap where they share one.
+    objects.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut alone = 0;
+    let mut reached = f64::NEG_INFINITY;
+    for (top, foot) in objects {
+        if top >= reached - slack {
+            alone += 1;
+        }
+        reached = reached.max(foot);
+    }
+    lines.len() + alone
 }
 
 /// Where the first line of a fragment's own text starts, whose first

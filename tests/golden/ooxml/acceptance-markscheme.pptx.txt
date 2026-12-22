@@ -10234,7 +10234,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="4592"/>
+                    <a:spcPts val="5356"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
@@ -10812,7 +10812,7 @@
               <a:p>
                 <a:pPr indent="0" marL="0">
                   <a:spcBef>
-                    <a:spcPts val="4592"/>
+                    <a:spcPts val="5356"/>
                   </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
