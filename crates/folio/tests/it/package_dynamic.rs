@@ -778,7 +778,11 @@ fn a_text_in_a_line_shows_its_static_state() {
     let texts = |world: &World| {
         [Target::Pdf, Target::Docx].map(|target| {
             let compiled = folio::compile(world, target, Some(&variant)).unwrap();
-            assert!(!compiled.diagnostics.iter().any(|d| d.is_error()), "{:?}", compiled.diagnostics);
+            assert!(
+                !compiled.diagnostics.iter().any(|d| d.is_error()),
+                "{:?}",
+                compiled.diagnostics
+            );
             let output = compiled.output.expect("an output");
             let text = match target {
                 Target::Pdf => folio_pdf::extract_text(&output).unwrap().pages.join(" "),
