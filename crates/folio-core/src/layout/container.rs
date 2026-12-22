@@ -5,13 +5,14 @@
 
 use std::sync::Arc;
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Value};
 use folio_syntax::Span;
 
 use super::flow::Flow;
+use super::master::BreakBefore;
 use crate::component::ComponentHost;
-use crate::style::{ComputedStyle, PropId, Properties};
+use crate::style::{ComputedStyle, PropId, Properties, Styled};
 
 /// The layout containers of the components in use, each with the property
 /// that opens it (SPEC §3.2).
@@ -20,6 +21,8 @@ pub(crate) struct Containers {
     list: Vec<Host>,
     /// The build's properties, which containers read values of.
     props: Option<Arc<Properties>>,
+    /// The named page masters whose page opens one for the body (#1120).
+    masters: EcoVec<EcoString>,
 }
 
 /// A container in use.
@@ -37,7 +40,8 @@ struct Host {
 impl Containers {
     /// The containers the components in use declare whose trigger the
     /// build's properties know.
-    pub(crate) fn new(host: Option<&ComponentHost>, props: &Arc<Properties>) -> Self {
+    pub(crate) fn new(host: Option<&ComponentHost>, styled: &Styled) -> Self {
+        let props = &styled.properties;
         let mut list = Vec::new();
         for component in host.into_iter().flat_map(ComponentHost::components) {
             let namespace = component.manifest.namespace();
@@ -54,10 +58,26 @@ impl Containers {
                 });
             }
         }
-        Self {
+        let mut containers = Self {
             list,
             props: Some(props.clone()),
+            masters: EcoVec::new(),
+        };
+        // A later page's style, on the right, as the page builder reads it.
+        for name in styled.masters.iter().filter_map(|m| m.name.as_ref()) {
+            let page = &styled.master(Some(name), false, false).page;
+            if !containers.masters.contains(name) && containers.find(page, props).is_some() {
+                containers.masters.push(name.clone());
+            }
         }
+        containers
+    }
+
+    /// Whether a block that breaks as `before` starts the pages of a named
+    /// master whose page opens a container, which the block's content is
+    /// then laid out in (#1120).
+    pub(super) fn opens_on(&self, before: &BreakBefore) -> bool {
+        matches!(before, BreakBefore::Named(name) if self.masters.contains(name))
     }
 
     /// The container an element with `style` opens, with the computed
@@ -71,6 +91,11 @@ impl Containers {
             (*value != initial_at(&host.initial, size) && *value != Value::None)
                 .then(|| (i, value.clone()))
         })
+    }
+
+    /// Whether an element with `style` opens a container.
+    pub(crate) fn opened_by(&self, style: &ComputedStyle, props: &Properties) -> bool {
+        self.find(style, props).is_some()
     }
 
     /// How many containers the components in use declare.

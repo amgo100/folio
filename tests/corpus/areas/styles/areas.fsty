@@ -1,0 +1,86 @@
+// A layout with areas of its own around the title and the text, and one of
+// the usual areas whose slides flow.
+slide-master "Areas" {
+  slide-size: 16:9;
+  title {
+    font: "Source Sans 3";
+    font-size: 30pt;
+  }
+  body {
+    font: "Source Serif 4";
+    font-size: 20pt;
+  }
+}
+
+slide-layout "Task" {
+  kicker: area(6%, 5%, 60%, 6%);
+  title: area(6%, 12%, 60%, 12%);
+  body: area(6%, 28%, 56%, 56%);
+  aside: area(66%, 28%, 28%, 56%);
+  clock: area(72%, 5%, 22%, 19%);
+  foot: area(6%, 88%, 88%, 8%);
+  clock {
+    align-content: center;
+  }
+  foot {
+    align-content: end;
+  }
+}
+
+slide-layout "Text" {
+  title: area(6%, 12%, 88%, 12%);
+  body: area(6%, 28%, 88%, 64%);
+}
+
+slide {
+  slide-layout: "Task";
+}
+
+slide.text {
+  slide-layout: "Text";
+}
+
+slide.middle {
+  align-content: center;
+}
+
+heading {
+  slide-role: title;
+  space-before: 0pt;
+  space-after: 0pt;
+}
+
+kicker {
+  slide-area: kicker;
+  font-size: 14pt;
+  font-weight: bold;
+}
+
+clock {
+  slide-area: clock;
+  align: center;
+  font-size: 28pt;
+  background: #e8eef7;
+  padding: 4mm;
+}
+
+aside {
+  slide-area: aside;
+  background: #f4f1ea;
+  padding: 4mm;
+  font-size: 16pt;
+}
+
+source {
+  slide-area: foot;
+  font-size: 12pt;
+}
+
+figure {
+  space-before: 0pt;
+  space-after: 0pt;
+}
+
+figure.sketch {
+  slide-area: aside;
+}

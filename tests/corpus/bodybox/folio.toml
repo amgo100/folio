@@ -1,0 +1,16 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/sheet.fsty"]
+
+# Blocks aligned in the body's width (`align-box: body`, SPEC §7.2, #1646):
+# a figure in a part of a question, centred on the page's text width and not
+# on the part's, beside the same figure centred in the part; one with a
+# width; one in a table's cell; and one in a column.
+[variants.sheet]
+targets = ["pdf", "docx"]
+
+[components]
+multicol = {}

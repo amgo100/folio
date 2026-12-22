@@ -12,7 +12,7 @@ and how to update expected output. Every check runs from the scripts in
 | `tests/golden/layout/` | Layout golden files: `<project>-<variant>.<target>.txt` for each corpus build that goes through layout, a text dump of its pages and fragments, and `<project>-<variant>.<target>-<page>.png` for each of its pages, drawn by `folio-render`; `boxes.pdf.*` for a document with fixed-size object boxes; `footnotes.pdf.*` for a document with footnotes numbered per page, one of them continued; `columns.pdf.*` for a document set partly in the prototype column container's columns on a baseline grid, with notes under its columns. |
 | `crates/folio-testkit/` | The test infrastructure as a crate: corpus loading, golden-file checks and dumps, the fuzz harnesses, the reference document generator, the benchmarks. |
 | `crates/folio-testkit/benches/compile.rs` | The instruction-count benchmarks of the regression gate. |
-| `crates/folio/tests/determinism/digests.txt` | The SHA-256 digests of the corpus outputs (SPEC §2.4). |
+| `crates/folio/tests/determinism/digests/` | The SHA-256 digests of the corpus outputs (SPEC §2.4), one file per project. |
 | `crates/folio-text/tests/golden/` | Shaped paragraphs, golden files of the shaping stage. |
 | `crates/folio-component-*/tests/golden/` | Each first-party component's own golden files (#118): `<sample>-<variant>.pdf.txt`, the pages of the sample its conformance suite builds (`tests/it/suite.rs`), checked by `tests/it/golden.rs`. |
 | `crates/folio-syntax/tests/corpus/` | The parser's own corpus of `.fol` and `.fsty` files (round trips and incremental reparsing). |
@@ -71,7 +71,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 | After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
 | After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
 | When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
-| At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the digests of `digests.txt` on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
+| At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the recorded digests on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
 
 ### Hosted CI
 
@@ -119,7 +119,7 @@ sets) runs them as before:
 
 | Test | Per PR | In full |
 | --- | --- | --- |
-| `cargo test -p folio --test determinism` | One child process with the varied threads, time zone, locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds builds every build of each project in parallel on one world, once; its outputs are compared with `digests.txt`. | Two child processes, at the same time: each build in a fresh world, one thread, in reverse order; and every build of a project in parallel on one world after an edit and its revert, with the varied environment. Their outputs and diagnostics are compared byte for byte, then with `digests.txt`. |
+| `cargo test -p folio --test determinism` | One child process with the varied threads, time zone, locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds builds every build of each project in parallel on one world, once; its outputs are compared with the recorded digests. | Two child processes, at the same time: each build in a fresh world, one thread, in reverse order; and every build of a project in parallel on one world after an edit and its revert, with the varied environment. Their outputs and diagnostics are compared byte for byte, then with `digests.txt`. |
 | `cargo test -p folio-testkit --test it differential::` | 4 random sequences of edits, side by side. | 12 sequences. `FOLIO_DIFFERENTIAL_CASES` overrides both. |
 
 Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
@@ -329,9 +329,9 @@ done
 ```
 
 The command line names a project's outputs after its entry file
-(`main.pdf`, `main-exam.pdf`), the digests file after the project
-(`figures.pdf`, `exam-exam.pdf`); each digest must appear in
-`crates/folio/tests/determinism/digests.txt`.
+(`main.pdf`, `main-exam.pdf`), the digest files after the project
+(`figures.pdf`, `exam-exam.pdf`); each digest must appear in the
+project's file in `crates/folio/tests/determinism/digests/`.
 
 ## The acceptance exam
 

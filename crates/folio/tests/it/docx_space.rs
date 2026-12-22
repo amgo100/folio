@@ -1170,3 +1170,21 @@ fn a_framed_answer_over_ruled_lines_breaks_as_its_rules_do() {
         assert_eq!(body.contains("<w:cantSplit/>"), whole, "{document}");
     }
 }
+
+#[test]
+fn an_answer_centred_in_its_space_keeps_the_space_once() {
+    let text = "Find it.\n\n#section(class: \"answer\")[It is 4.]\n\nAfter.\n";
+    let style = "} section.answer { display: overlay; min-height: 60mm; align-content: center;";
+    let (_, key) = paper_and_key(style, text);
+    let (document, _) = compile(&key);
+    let kept = heights(&paragraphs(&document));
+    // 60mm less the line, in two halves.
+    assert_eq!(kept.len(), 2, "{document}");
+    assert!(kept[0].abs_diff(kept[1]) <= 2, "{kept:?}");
+    let total: u32 = kept.iter().sum();
+    assert!((2_900..3_402).contains(&total), "{kept:?}");
+    let (_, key) = paper_and_key(&format!("{style} border: 1pt solid #000000;"), text);
+    let (document, _) = compile(&key);
+    let kept = heights(&paragraphs(&document));
+    assert!(kept.iter().sum::<u32>() < 3_402, "{kept:?} {document}");
+}

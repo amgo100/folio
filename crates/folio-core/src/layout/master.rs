@@ -414,6 +414,12 @@ pub struct BlockBox {
     /// than in the flow, in a layout container's region or a block that
     /// reaches into the margin column (#1649).
     pub fit: Option<Fit>,
+    /// Whether it stands in the body's box and not in its parent's content
+    /// (`align-box: body`, D-1646-1), and is placed again with that.
+    pub in_body: bool,
+    /// Whether its content is that box for the blocks inside it, as a
+    /// float's is; the outermost block of a flow's always is.
+    pub frames: bool,
 }
 
 /// How `width` sized a block's border box in its parent's content, kept
@@ -491,8 +497,13 @@ pub enum AlignContent {
 impl AlignContent {
     /// The value of `align-content` in `style`; `None` for `auto`.
     pub fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
-        match style.value(props, super::builtin(props, "align-content")) {
-            Some(Value::Keyword(k)) => match k.as_str() {
+        Self::of_value(style.value(props, super::builtin(props, "align-content"))?)
+    }
+
+    /// What a value of `align-content` says; `None` for `auto`.
+    pub fn of_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Keyword(k) => match k.as_str() {
                 "start" => Some(Self::Start),
                 "center" => Some(Self::Center),
                 "end" => Some(Self::End),
@@ -781,6 +792,8 @@ impl BlockBox {
             // ([`crate::layout::flow`]).
             backdrop: None,
             fit: None,
+            in_body: false,
+            frames: false,
             extend: match value("extend") {
                 Some(Value::Keyword(k)) => match k.as_str() {
                     "outer" => Extend::Outer,
@@ -847,26 +860,35 @@ impl BlockBox {
     /// The box of a block inside this one: its border box spans this
     /// one's content width.
     pub fn child(&self, style: &ComputedStyle, props: &Properties, span: Span) -> Arc<Self> {
-        let inset = self.inset();
-        let width = (self.width - inset.left - inset.right).max(Abs::pt(1.0));
-        Arc::new(Self::of(style, props, span, self.x + inset.left, width))
+        Self::within(self.content(), style, props, span)
     }
 
-    /// The box of a block inside this one whose `width` sizes it (SPEC
+    /// The box of a block in the width `at`, a content box's: where it
+    /// starts, from the left of the body, and how wide it is.
+    pub(super) fn within(
+        at: (Abs, Abs),
+        style: &ComputedStyle,
+        props: &Properties,
+        span: Span,
+    ) -> Arc<Self> {
+        Arc::new(Self::of(style, props, span, at.0, at.1))
+    }
+
+    /// The box of a block in the width `at`, whose `width` sizes it (SPEC
     /// §7.2, D-1632-1): its border box as wide as `width` asks, at most
-    /// this one's content width and at least a point, placed in that width
+    /// that width and at least a point, placed in it
     /// by its `align`. `fit` gives the width of its widest line with its
     /// padding and borders, its max-content width, in a width `available`
     /// wide, for `fit-content`; it is called for that alone.
-    pub(super) fn fitted_child(
-        &self,
+    pub(super) fn fitted_within(
+        at: (Abs, Abs),
         style: &ComputedStyle,
         props: &Properties,
         span: Span,
         asked: BlockWidth,
         fit: impl FnOnce(Abs) -> Abs,
     ) -> Arc<Self> {
-        let (x, available) = self.content();
+        let (x, available) = at;
         let asked = match asked {
             BlockWidth::Fit => FitWidth::Content(fit(available)),
             BlockWidth::Length(length) => FitWidth::Length(length),
@@ -1349,6 +1371,8 @@ mod tests {
             grid_align: GridAlign::Below,
             backdrop: None,
             fit: None,
+            in_body: false,
+            frames: false,
         };
         let size = Size::new(Abs::pt(100.0), Abs::pt(20.0));
         assert_eq!(pill.radii(size, true, true), [10.0; 4]);

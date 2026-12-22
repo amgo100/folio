@@ -36,6 +36,10 @@ pub enum DirectReason {
     /// which does not follow edits in Office: letters in `lowercase`
     /// (D-1339-1), a slide count (D-1330-1).
     FixedText,
+    /// Office has no property for it, so the file holds the place or the
+    /// space Folio's layout gives, which does not follow edits in Office:
+    /// content placed in a taller box (`align-content`, D-1634-2).
+    FixedPlace,
 }
 
 /// What a style of the mapping report styles.

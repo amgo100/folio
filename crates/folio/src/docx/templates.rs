@@ -184,8 +184,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                             cx.block(part);
                         }
                         TextFlow::Paragraph(index) if own => {
-                            let paragraph = &cx.collected.paragraphs[*index];
-                            cx.paragraph(paragraph);
+                            cx.text(*index);
                         }
                         _ => {}
                     }
@@ -351,6 +350,10 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
     let props = cx.props;
     let mut dashed = None;
     for (i, block) in cx.enclosing.iter().enumerate().rev() {
+        // A run-in element's box is an inline element's.
+        if block.run_in.is_some() {
+            continue;
+        }
         // A table's cell, and an element exported as a table or a
         // picture, stand on their own: no frame around them reaches in.
         if block.table.is_some() {
@@ -377,10 +380,23 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         // A rounded element in a text box of its own, which draws its
         // frame and fill, or in a table with them drawn behind it
         // ([`super::rounded`]).
-        if cx.framing.contains(&element.location) || cx.behind.contains(&element.location) {
+        // A part inside a cell of an element written as a table of its
+        // header and body, such as a header row's `box(..)`, draws its own
+        // frame and fill there (#1689), rounded element or not; the
+        // header's are its cell's.
+        let in_cell = block.part.is_some()
+            && !std::ptr::eq(*block, *element)
+            && !is_header(block, element.span)
+            && matches!(
+                cx.mapping(&element.location),
+                Some(Mapping::Template(ExportClass::HeaderBody))
+            );
+        if !in_cell
+            && (cx.framing.contains(&element.location) || cx.behind.contains(&element.location))
+        {
             break;
         }
-        if !framed_as_block(cx, element) {
+        if !framed_as_block(cx, element) && !in_cell {
             continue;
         }
         let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
@@ -613,9 +629,8 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Block(part) if header.is_some_and(|h| std::ptr::eq(h, part)) => {}
             TextFlow::Block(part) => cx.block(part),
             TextFlow::Paragraph(index) => {
-                let paragraph = &cx.collected.paragraphs[*index];
-                cx.render.floats.next = Some(*index);
-                cx.paragraph(paragraph);
+                cx.render.floats.next = Some(cx.run_ins.laid(*index).0);
+                cx.text(*index);
                 cx.render.floats.next = None;
             }
         }

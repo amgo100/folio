@@ -65,6 +65,7 @@ mod notes;
 mod numbering;
 mod overlay;
 mod rounded;
+mod run_in;
 mod sections;
 mod styles;
 mod tables;
@@ -106,6 +107,9 @@ pub(crate) struct Made {
 pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let styled = step_styled(db, build)?;
     let collected = collect_text(db, build).as_ref()?;
+    // Run-in elements in paragraphs of their own again.
+    let (split, parts) = run_in::split(collected).unzip();
+    let collected = split.as_ref().unwrap_or(collected);
     let root = selected_root(db, build)?;
     let props = &*styled.properties;
 
@@ -224,6 +228,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         comments: comments::State::new(db, build),
         grid: grid::Grid::default(),
         paragraph_at: None,
+        run_ins: run_in::State::new(parts.unwrap_or_default()),
         backdrops: Vec::new(),
         backgrounds: Default::default(),
         framing: Default::default(),
@@ -231,6 +236,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         behind: Default::default(),
         fitted: Vec::new(),
         unfitted: Vec::new(),
+        in_body: Vec::new(),
         tabs: Vec::new(),
         framed_mid: Default::default(),
         pictures: Vec::new(),
@@ -619,6 +625,8 @@ struct Cx<'a> {
     grid: grid::Grid<'a>,
     /// The paragraph of the text stage written next, by index.
     paragraph_at: Option<usize>,
+    /// The run-in elements and the paragraphs they run in to.
+    run_ins: run_in::State<'a>,
     /// The elements with backdrops the walk wrote, which [`body::finish`]
     /// anchors behind their text ([`backdrop`]).
     backdrops: Vec<backdrop::Decorated<'a>>,
@@ -642,6 +650,9 @@ struct Cx<'a> {
     /// The drafts of notes and floats, which leave the flow of the blocks
     /// around them and are not narrowed with them ([`body::fit`]).
     unfitted: Vec<std::ops::Range<usize>>,
+    /// The drafts of each block that stands in the body's box (`align-box:
+    /// body`, D-1646-1), which no sized block around it narrows.
+    in_body: Vec<std::ops::Range<usize>>,
     /// The headers that `width` makes narrower than their element, a tab,
     /// by the element, the header and the table that frames them, whose
     /// header row is cut to the tab's width ([`tables::fit_tabs`]).
