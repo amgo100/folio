@@ -86,7 +86,9 @@ pub fn add_place(
     }
     let NewNote { callee, in_project } = note;
     // Where an empty note's call reads as itself, taking nothing after it,
-    // and a project's own note is bound to its name.
+    // and the name stands for that note: a project's own is a variable, and
+    // a variable of the file hides any other.
+    let first = callee.split('.').next().unwrap_or(callee);
     let (stop, at) = anchor_in(
         world,
         handles,
@@ -95,7 +97,13 @@ pub fn add_place(
         page,
         point,
         |_, source, at| {
-            if in_project && !scope::binding(world, source, at, callee).is_some_and(|b| b.element) {
+            let bound = scope::binding(world, source, at, first);
+            let named = match &bound {
+                Some(scope::Binding::Element { name, .. }) => in_project && name == callee,
+                Some(_) => false,
+                None => !in_project,
+            };
+            if !named {
                 return false;
             }
             let text = source.text();
@@ -135,6 +143,17 @@ pub fn anchor(
     anchor_in(files, handles, caret, frame, page, point, |_, _, _| true)
 }
 
+/// The calls a note is not anchored inside: the footnotes and margin notes,
+/// but not a note that page `page` shows in its body, where its stylesheet
+/// sets it as a block (`placement: here`, SPEC §7.5).
+fn note_spans(handles: &Handles, frame: &Frame, page: usize) -> HashSet<Span> {
+    handles.note_spans(|on, rect| {
+        let middle = rect.origin.x + rect.size.width / 2.0;
+        let body = frame.body;
+        on == page && body.origin.x <= middle && middle <= body.origin.x + body.size.width
+    })
+}
+
 /// [`anchor`] among the places `accept` takes (a file, its source and a
 /// byte in it).
 fn anchor_in(
@@ -146,7 +165,7 @@ fn anchor_in(
     point: Point,
     accept: impl Fn(FileId, &Source, usize) -> bool,
 ) -> Option<(usize, usize)> {
-    let notes = handles.note_spans();
+    let notes = note_spans(handles, frame, page);
     let mut lines = caret.line_ends(page, frame.body);
     let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
     // Nearest down the page, then across it, so that of lines level with
@@ -207,7 +226,8 @@ pub fn move_place(
     let span = handles.span(element);
     let id = span.id().ok_or(NoteError::NotANote)?;
     let source = Files::source(world, id).ok_or(NoteError::NotANote)?;
-    let moved = embedded(&source, span, &handles.note_spans()).ok_or(NoteError::NotANote)?;
+    let moved =
+        embedded(&source, span, &note_spans(handles, frame, page)).ok_or(NoteError::NotANote)?;
     let path = Files::path(world, id).ok_or(NoteError::NotANote)?;
     let text = source.text();
     let remove = removal(text, &moved);

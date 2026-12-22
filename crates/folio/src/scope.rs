@@ -6,20 +6,24 @@
 
 use std::collections::HashSet;
 
+use ecow::EcoString;
 use folio_core::project::ProjectPath;
 use folio_syntax::ast;
 use folio_syntax::{LinkedNode, Source, SyntaxKind};
 
 use crate::World;
 
-/// The binding a name stands for at a place.
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub(crate) struct Binding {
-    /// Where the binding ends in the file: the name holds from there.
-    pub end: usize,
-    /// Whether it is an element's declaration (`#element`), or the import
-    /// of one under its own or another name.
-    pub element: bool,
+/// What a name stands for at a place, the same however many imports lead
+/// there. Paths are project paths of content files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Binding {
+    /// The element a file declares by a name (`#element`).
+    Element { path: EcoString, name: EcoString },
+    /// A file imported as a module.
+    Module(EcoString),
+    /// Any other binding, by the file it is in and where it ends there: a
+    /// `#let`, or an import that cannot be followed, as a package's.
+    Other { path: EcoString, end: usize },
 }
 
 /// The binding of `name` at byte `at` of `source`: the last before it whose
@@ -34,16 +38,13 @@ fn binding_in(
     source: &Source,
     at: usize,
     name: &str,
-    seen: &mut HashSet<String>,
+    seen: &mut HashSet<EcoString>,
 ) -> Option<Binding> {
     let path = crate::diag::Files::path(world, source.id())?;
     let mut last = None;
     walk(&LinkedNode::new(source.root()), at, &mut |node| {
-        if let Some(element) = binds(world, &path, node, name, seen) {
-            last = Some(Binding {
-                end: node.range().end,
-                element,
-            });
+        if let Some(found) = binds(world, source, &path, node, name, seen) {
+            last = Some(found);
         }
     });
     last
@@ -75,80 +76,95 @@ fn walk(node: &LinkedNode<'_>, at: usize, visit: &mut impl FnMut(&LinkedNode<'_>
     }
 }
 
-/// Whether a `#let`, `#element` or `#import` of the file at `path` binds
-/// `name`, and if so whether to an element's declaration.
+/// What a `#let`, `#element` or `#import` of `source`, the file at `path`,
+/// binds `name` to, if it does.
 fn binds(
     world: &World,
-    path: &str,
+    source: &Source,
+    path: &EcoString,
     node: &LinkedNode<'_>,
     name: &str,
-    seen: &mut HashSet<String>,
-) -> Option<bool> {
+    seen: &mut HashSet<EcoString>,
+) -> Option<Binding> {
+    let other = || Binding::Other {
+        path: path.clone(),
+        end: node.range().end,
+    };
     if let Some(decl) = node.cast::<ast::ElementDecl<'_>>() {
-        return (decl.name().get() == name).then_some(true);
+        return (decl.name().get() == name).then(|| Binding::Element {
+            path: path.clone(),
+            name: name.into(),
+        });
     }
     if let Some(binding) = node.cast::<ast::LetBinding<'_>>() {
         let named = binding.kind().bindings().iter().any(|i| i.get() == name);
-        return named.then_some(false);
+        return named.then(other);
     }
     let import = node.cast::<ast::ModuleImport<'_>>()?;
-    let listed = match import.imports() {
-        Some(ast::Imports::Items(items)) => {
-            let item = items.iter().find(|i| i.bound_name().get() == name);
-            item.map(|item| {
-                item.path().iter().count() == 1
-                    && exported(world, path, import, item.original_name().get(), seen)
-                        .flatten()
-                        .is_some_and(|b| b.element)
-            })
+    let module = match import.new_name() {
+        Some(renamed) => renamed.get() == name,
+        None => import.imports().is_none() && import.bare_name().is_ok_and(|n| n == name),
+    };
+    // The file it reads, where that is one of the project's.
+    let file = |seen: &mut HashSet<EcoString>| match import.source() {
+        ast::Expr::Str(text) if !text.get().starts_with('@') => {
+            let target = ProjectPath::new(path)?.join(text.get().as_str())?;
+            Some(EcoString::from(target.as_str()))
         }
-        Some(ast::Imports::Wildcard) => match exported(world, path, import, name, seen) {
-            Some(found) => found.map(|b| b.element),
-            // A module that is not a file of the project may hold any name.
-            None => Some(false),
-        },
+        ast::Expr::Ident(ident) => {
+            match binding_in(world, source, node.range().start, ident.get(), seen)? {
+                Binding::Module(path) => Some(path),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let listed = match import.imports() {
+        Some(ast::Imports::Items(items)) => items
+            .iter()
+            .find(|i| i.bound_name().get() == name)
+            .map(|item| {
+                (item.path().iter().count() == 1)
+                    .then(|| file(seen))
+                    .flatten()
+                    .and_then(|file| exported(world, &file, item.original_name().get(), seen))
+                    .flatten()
+                    .unwrap_or_else(other)
+            }),
+        Some(ast::Imports::Wildcard) => {
+            match file(seen).and_then(|file| exported(world, &file, name, seen)) {
+                Some(found) => found,
+                // A module that is not a file of the project may hold any name.
+                None => Some(other()),
+            }
+        }
         None => None,
     };
-    listed.or_else(|| {
-        let module = match import.new_name() {
-            Some(renamed) => renamed.get() == name,
-            None => import.imports().is_none() && import.bare_name().is_ok_and(|n| n == name),
-        };
-        module.then_some(false)
-    })
+    listed.or_else(|| module.then(|| file(seen).map_or_else(other, Binding::Module)))
 }
 
-/// What `name` is bound to at the end of the file an import reads: `None`
-/// where that is not a content file of the project, `Some(None)` where the
-/// file binds no such name.
+/// What `name` is bound to at the end of the content file at `path`:
+/// `None` where the project has no such file, `Some(None)` where the file
+/// binds no such name.
 fn exported(
     world: &World,
-    path: &str,
-    import: ast::ModuleImport<'_>,
+    path: &EcoString,
     name: &str,
-    seen: &mut HashSet<String>,
+    seen: &mut HashSet<EcoString>,
 ) -> Option<Option<Binding>> {
-    let ast::Expr::Str(text) = import.source() else {
-        return None;
-    };
-    let text = text.get();
-    if text.starts_with('@') {
-        return None;
-    }
-    let target = ProjectPath::new(path)?.join(text.as_str())?;
-    let source = world.source(target.as_str())?;
+    let source = world.source(path)?;
     // Files that import each other bind nothing through the circle.
-    if !seen.insert(target.as_str().to_owned()) {
+    if !seen.insert(path.clone()) {
         return Some(None);
     }
     let found = binding_in(world, &source, source.text().len(), name, seen);
-    seen.remove(target.as_str());
+    seen.remove(path);
     Some(found)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::binding;
+    use super::{Binding, binding};
     use crate::World;
 
     const MANIFEST: &str =
@@ -175,7 +191,10 @@ mod tests {
         let source = world.source("main.fol").unwrap();
         main.match_indices('^')
             .enumerate()
-            .map(|(i, (at, _))| binding(&world, &source, at - i, "hint").map(|b| b.element))
+            .map(|(i, (at, _))| {
+                binding(&world, &source, at - i, "hint")
+                    .map(|b| matches!(b, Binding::Element { name, .. } if name == "hint"))
+            })
             .collect()
     }
 
@@ -207,5 +226,29 @@ mod tests {
             at_marks("#import \"notes.fol\": other as hint\n\nOne^\n"),
             [Some(false)]
         );
+        // By the module's name, and an element of another name.
+        let module = "#import \"notes.fol\"\n\nOne^\n\n#import notes: *\n\nTwo^\n";
+        assert_eq!(at_marks(module), [None, element]);
+        assert_eq!(
+            at_marks(
+                "#element tip() { kind: block }\n\n#import \"main.fol\": tip as hint\n\nOne^\n"
+            ),
+            [Some(false)]
+        );
+    }
+
+    #[test]
+    fn imports_of_one_declaration_are_one_binding() {
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source("notes.fol", "#element hint() { kind: note }\n")
+            .unwrap();
+        let main = "#import \"notes.fol\": hint\n\nOne\n\n#import \"notes.fol\"\n\n#import notes: *\n\nTwo\n";
+        world.set_source("main.fol", main).unwrap();
+        let source = world.source("main.fol").unwrap();
+        let at = |word: &str, name: &str| binding(&world, &source, main.find(word).unwrap(), name);
+        assert!(at("One", "hint").is_some());
+        assert_eq!(at("One", "hint"), at("Two", "hint"));
+        assert_eq!(at("Two", "sidenote"), None);
     }
 }

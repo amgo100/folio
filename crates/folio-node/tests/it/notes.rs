@@ -243,3 +243,32 @@ fn a_declared_note_stays_where_its_name_is_bound() {
         assert_eq!(add.map(|d| d.path), taken.then(|| "chapter.fol".into()));
     }
 }
+
+/// A declared note set in the text (`placement: here`) is a block there: a
+/// sidenote inside it is dragged to another of its lines (#1614).
+#[test]
+fn a_note_in_a_declared_note_set_in_the_text_is_moved() {
+    let mut host = project();
+    let main = "#element tip() {\n  kind: note\n  body: blocks\n}\n\nOpening line.\n\n\
+                #tip[\n  First tip line.\n\n  Second tip line.#sidenote[Aside.]\n]\n";
+    host.set_source("main.fol", main).unwrap();
+    host.set_source(
+        "main.fsty",
+        "page { page-size: A5; margin-outer: 45mm; margin-column: outer, width 34mm, gap 5mm; }\n\
+         tip { placement: here; }\n",
+    )
+    .unwrap();
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let top = pages.margin_column(0).expect("a margin column")["y"]
+        .as_f64()
+        .unwrap();
+    let element = (0..)
+        .find(|&i| pages.element(i).expect("the sidenote").name == "sidenote")
+        .unwrap();
+    let moved = host
+        .move_note(&pages, element, 0, 0.0, top)
+        .unwrap()
+        .expect("a move");
+    let text = apply(&mut host, &moved.ops);
+    assert!(text.contains("First tip line.#sidenote[Aside.]"), "{text}");
+}

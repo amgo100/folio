@@ -119,7 +119,7 @@ for (const inText of [false, true]) {
       const main = readFileSync(disk, "utf8").replace("#sidenote[A short note", "#hint[A short note");
       hinted.setSource(path, `#element hint() {\n  kind: note\n  body: inline\n}\n\n${main}`);
     } else if (path.endsWith(".fsty")) {
-      hinted.setSource(path, readFileSync(disk, "utf8") + (inText ? "\nhint { placement: here; }\n" : ""));
+      hinted.setSource(path, readFileSync(disk, "utf8") + (inText ? "\nhint { placement: here; extend: outer; }\n" : ""));
     } else if (path.endsWith(".fol")) hinted.setSource(path, readFileSync(disk, "utf8"));
     else hinted.setFile(path, readFileSync(disk));
   }

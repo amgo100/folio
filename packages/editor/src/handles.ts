@@ -257,7 +257,7 @@ export class BlockHandles {
     // is a declared note that its stylesheet sets in the text dragged.
     const note = this.note;
     const margin = note?.page === hovered.page ? this.margins.get(note.page)?.rect : null;
-    if (note && margin && (!note.box || overlap(note.box, margin))) {
+    if (note && margin && (!note.box || centred(note.box, margin))) {
       // A margin note: dragged onto the body, anchored where it lands; a
       // block inside it also moves among its blocks while in the margin.
       this.noteRef = note.ref;
@@ -636,9 +636,10 @@ export function describe(target: FloatTarget): string {
   return target.set.map(([p, v]) => `${p}: ${v ?? "auto"}`).join("; ");
 }
 
-/** Whether two boxes share an area. */
-function overlap(a: Rect, b: Rect): boolean {
-  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** Whether the middle of a box, across the page, is within a column: a block of the text that reaches into the margin is not. */
+function centred(box: Rect, column: Rect): boolean {
+  const middle = box.x + box.width / 2;
+  return middle >= column.x && middle <= column.x + column.width;
 }
 
 function union(rects: Rect[]): Rect {

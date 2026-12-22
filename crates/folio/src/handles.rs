@@ -266,12 +266,24 @@ impl Handles {
     }
 
     /// The spans of the elements of kind `note`, footnotes and margin
-    /// notes: the calls a note may not be anchored inside (#1614).
-    pub fn note_spans(&self) -> std::collections::HashSet<Span> {
+    /// notes: the calls a note may not be anchored inside (#1614). Those a
+    /// page shows a box of in the text, as `in_text` tells by the page and
+    /// the box, are left out.
+    pub fn note_spans(
+        &self,
+        in_text: impl Fn(usize, Rect) -> bool,
+    ) -> std::collections::HashSet<Span> {
+        let shown: std::collections::HashSet<usize> = self
+            .boxes
+            .iter()
+            .filter(|b| self.items[b.element].margin_note && in_text(b.page, b.rect))
+            .map(|b| b.element)
+            .collect();
         self.items
             .iter()
-            .filter(|item| item.note)
-            .map(|item| item.span)
+            .enumerate()
+            .filter(|(i, item)| item.note && !shown.contains(i))
+            .map(|(_, item)| item.span)
             .collect()
     }
 
