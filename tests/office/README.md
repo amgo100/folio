@@ -334,6 +334,7 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 - **Word joins the frames of consecutive paragraphs** whose borders, their distances from the text and their indents are the same. A right indent 1 twip larger on the second keeps the two apart, for rules at one side, whole boxes and fills without a border alike.
 - **A different `w:space` on one paragraph splits a box**, so every paragraph of an element says the same.
 - **Restyling:** a style based on a framed one that changes only `w:ind` takes the new borders and fill of the one it is based on; one that writes only some sides in `w:pBdr` takes the others from there, and keeps its own.
+- **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
 - **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
 
 ## Notes for the writers

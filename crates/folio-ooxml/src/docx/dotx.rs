@@ -859,7 +859,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
                 return true;
             }
             let base = own.iter().find(|s| s.id == id);
-            let Some(base) = base.and_then(|s| s.based_on.as_deref()) else {
+            let Some(base) = base.and_then(base_or_normal) else {
                 break;
             };
             id = base;
@@ -1107,6 +1107,13 @@ fn resolve_own(own: &[ParagraphStyle], docx: &Docx, id: &str) -> (RunFormat, Par
     )
 }
 
+/// The style that one of the document's paragraph styles is based on:
+/// `Normal` where it names none.
+fn base_or_normal(style: &ParagraphStyle) -> Option<&str> {
+    let normal = style.kind == StyleKind::Paragraph && style.id != "Normal";
+    (style.based_on.as_deref()).or_else(|| normal.then_some("Normal"))
+}
+
 /// The indent from the end that the style `id` of the document's has as
 /// written, its frame's side included, and the one it has once those of its
 /// bases that `reused` finds in the template are the template's: a style
@@ -1122,7 +1129,7 @@ fn ends(
         return (0, 0);
     };
     let format = &style.paragraph;
-    let base = match &style.based_on {
+    let base = match base_or_normal(style) {
         Some(base) if depth < 64 => ends(own, base, reused, depth + 1),
         _ => (0, 0),
     };

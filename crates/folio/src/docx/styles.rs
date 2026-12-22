@@ -1128,7 +1128,6 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
             let around = flow.blocks.iter().take(frame.block + 1).skip(flow.from);
             if above > 0 {
                 let (_, rest) = widened(frame.borders.top, frame.fill, above);
-                held[i].above = above - rest;
                 let outside = around.clone().filter(|b| first(b)).map(|b| b.space_before);
                 paragraph.space_before = Some(outside.max().unwrap_or(0).max(rest));
                 if rest > 0 {
@@ -1138,7 +1137,6 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
             }
             if below > 0 {
                 let (_, rest) = widened(frame.borders.bottom, frame.fill, below);
-                held[i].below = below - rest;
                 let outside = around.filter(|b| last(b)).map(|b| b.space_after);
                 paragraph.space_after = Some(outside.max().unwrap_or(0).max(rest));
                 if rest > 0 {
@@ -1198,6 +1196,13 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frame
     }
     cell_edges(paragraphs, signatures);
     let (edges, runs) = frame_edges(paragraphs, &ends);
+    for Whole { frame, paragraphs } in &runs {
+        if let (Some(&first), Some(&last)) = (paragraphs.first(), paragraphs.last()) {
+            let (above, below) = (edges[first].above, edges[last].below);
+            held[first].above = above - widened(frame.borders.top, frame.fill, above).1;
+            held[last].below = below - widened(frame.borders.bottom, frame.fill, below).1;
+        }
+    }
     for ((used, signature), edges) in paragraphs.iter().zip(signatures).zip(&edges) {
         // An exactly sized paragraph's frame is formatted directly.
         let Some(frame) =
