@@ -738,8 +738,8 @@ fn style_walk(
             .collect();
         walker.compute(None, &matched, &EcoVec::new())
     };
-    // The masters the rules name, `page:not(.landscape)` too, and `blank`, which pads the document
-    // (SPEC §7.1).
+    // The masters the rules name, `page:not(.landscape)` too, and `blank`,
+    // which pads the document (SPEC §7.1).
     let mut names: BTreeSet<EcoString> = cascade
         .rules
         .iter()
