@@ -597,6 +597,11 @@ pub struct DeckSlide {
     /// text boxes of their own, in front of everything else and never
     /// animated, present from the slide's first click.
     pub furniture: Vec<FurnitureBox>,
+    /// Its own frame (SPEC §7.1, #1638), where it is not the frame its
+    /// master or layout draws, as a slide in a deck section draws its
+    /// progress: drawn behind everything, with the master's and layout's
+    /// shapes hidden (`showMasterSp="0"`). `None` shows theirs.
+    pub frame: Option<Vec<FrameShape>>,
 }
 
 /// A text box of a slide's furniture (#1638): a header's or footer's line,
@@ -638,6 +643,7 @@ impl DeckSlide {
             advance: None,
             footer: None,
             furniture: Vec::new(),
+            frame: None,
         }
     }
 
@@ -702,6 +708,9 @@ impl DeckSlide {
         }
         for furniture in &mut self.furniture {
             body(&mut furniture.body, f);
+        }
+        for shape in self.frame.iter_mut().flatten() {
+            shape.drawing.provenances_mut(f);
         }
     }
 }
@@ -2467,7 +2476,11 @@ impl Deck {
                 .and_then(|(t, l)| template_ph(t, l, kind, nth))
         };
         let mut w = XmlWriter::new();
-        start_part(&mut w, "p:sld", &[]);
+        let hides: &[(&str, &str)] = match slide.frame {
+            Some(_) => &[("showMasterSp", "0")],
+            None => &[],
+        };
+        start_part(&mut w, "p:sld", hides);
         w.start("p:cSld", &[]);
         // Its own background, which PowerPoint shows over the master's.
         if let Some(color) = slide.background {
@@ -2485,6 +2498,20 @@ impl Deck {
             id += 1;
             id - 1
         };
+        // Its own frame, behind all, never animated (#1638).
+        if let Some(frames) = &slide.frame {
+            let first = next_id();
+            for shape in frames {
+                for _ in 0..crate::shapes::id_count(&shape.drawing) {
+                    next_id();
+                }
+            }
+            // One more for each shape but the last, as `write_frames` counts.
+            for _ in 1..frames.len() {
+                next_id();
+            }
+            self.write_frames(&mut w, frames, first, &mut cx.log);
+        }
         // The id and kind of each shape an effect may play on (SPEC §10.4).
         let mut animated: Vec<(effects::Target, u32, effects::Built)> = Vec::new();
         // Backdrops behind the placeholders that hold their text.

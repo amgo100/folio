@@ -1150,6 +1150,7 @@ impl super::Page {
             rebroken: EcoVec::new(),
             regions: EcoVec::new(),
             furniture: EcoVec::new(),
+            frame: None,
         }
     }
 }

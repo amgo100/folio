@@ -25,6 +25,7 @@ pub(super) fn frames(
     layouts: &[Layout],
     scale: (f64, f64),
     on_template: bool,
+    ids: &mut Ids,
 ) -> Vec<MasterFrames> {
     let styles = folio_core::style::slide_masters(cx.db, cx.render.build);
     if styles.iter().all(|style| style.frame.is_none()) {
@@ -40,7 +41,6 @@ pub(super) fn frames(
             .map(Some)
             .collect(),
     };
-    let mut ids = HashMap::new();
     let mut out = Vec::new();
     for &master in masters {
         let named = |layout: Option<usize>| {
@@ -67,7 +67,7 @@ pub(super) fn frames(
                 continue;
             };
             differs = differs.or_else(|| named(layout).find(|s| s.frame != style.frame));
-            made.push(shapes(cx, style, scale, &mut ids));
+            made.push(shapes(cx, style, scale, ids));
         }
         if let Some(style) = differs {
             omit(cx, style, sheet, master);
@@ -93,14 +93,30 @@ fn shapes(
     cx: &mut Cx<'_>,
     style: &MasterStyle,
     scale: (f64, f64),
-    ids: &mut HashMap<(folio_syntax::Span, folio_component::Location), ProvenanceId>,
+    ids: &mut Ids,
 ) -> Vec<FrameShape> {
     let Some(frame) = &style.frame else {
         return Vec::new();
     };
     let master = PageMaster::of(&style.page, cx.props);
+    frame_shapes(cx, frame, &master, scale, ids)
+}
+
+/// The provenance id of each node a frame draws, so that the frames of
+/// two layouts, or of a slide and its layout, compare equal where they
+/// draw the same.
+pub(super) type Ids = HashMap<(folio_syntax::Span, folio_component::Location), ProvenanceId>;
+
+/// A frame of pages of `master` as shapes, back to front.
+fn frame_shapes(
+    cx: &mut Cx<'_>,
+    frame: &std::sync::Arc<folio_core::style::PageFrame>,
+    master: &PageMaster,
+    scale: (f64, f64),
+    ids: &mut Ids,
+) -> Vec<FrameShape> {
     let (db, build) = (cx.db, cx.render.build);
-    let pieces = crate::office_frames::pieces(db, build, frame, &master, &mut |span, location| {
+    let pieces = crate::office_frames::pieces(db, build, frame, master, &mut |span, location| {
         *ids.entry((span, location))
             .or_insert_with(|| cx.id(span, location))
     });
@@ -141,4 +157,54 @@ fn omit(cx: &mut Cx<'_>, style: &MasterStyle, sheet: &SlideSheet, master: Option
     cx.render
         .unsupported
         .push(("frame", "slide-master".to_owned(), provenance));
+}
+
+/// Gives each slide of `fitted` whose page in `pages` draws another frame
+/// than its PowerPoint master or layout, `written`, the frame of its own
+/// (#1638): a slide in a deck section drawing its progress, or one whose
+/// tokens colour its frame. `groups` holds the slides each source slide
+/// made, by its index in `slides`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn slide_frames(
+    cx: &mut Cx<'_>,
+    pages: &folio_core::layout::Pages,
+    slides: &folio_core::pipeline::slides::Slides,
+    fitted: &mut [folio_ooxml::deck::DeckSlide],
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+    written: &[MasterFrames],
+    scale: (f64, f64),
+    ids: &mut Ids,
+) {
+    if pages.pages.iter().all(|page| page.frame.is_none()) {
+        return;
+    }
+    let starts = folio_core::layout::slide_starts(pages, slides);
+    for (group, range, _) in groups {
+        let Some(page) = starts
+            .get(*group)
+            .copied()
+            .flatten()
+            .and_then(|p| pages.pages.get(p))
+        else {
+            continue;
+        };
+        let own = match &page.frame {
+            Some(frame) => frame_shapes(cx, frame, &page.master, scale, ids),
+            None => Vec::new(),
+        };
+        for slide in fitted.get_mut(range.clone()).into_iter().flatten() {
+            let theirs = written.get(slide.master).map_or(&[][..], |frames| {
+                match frames.master.is_empty() {
+                    true => frames
+                        .layouts
+                        .get(slide.layout)
+                        .map_or(&[][..], Vec::as_slice),
+                    false => &frames.master,
+                }
+            });
+            if own.as_slice() != theirs {
+                slide.frame = Some(own.clone());
+            }
+        }
+    }
 }

@@ -470,3 +470,73 @@ fn a_package_s_frame_draws_a_deck_s_progress() {
     assert_eq!(widths(&pages[2]), [6.0, 4.0]);
     assert_eq!(widths(&pages[3]), [4.0, 6.0]);
 }
+
+/// In PowerPoint, a slide whose frame draws its deck section's progress
+/// has a frame of its own, the master's shapes hidden (#1638): each slide
+/// marks its own section.
+#[test]
+fn a_deck_s_progress_is_each_slide_s_own_frame_in_powerpoint() {
+    let lib = "#let marks(page) = {\n\
+        let out = ()\n\
+        for (i, title) in page.sections.enumerate() {\n\
+          let class = if page.section == i + 1 { \"current\" } else { \"mark\" }\n\
+          out.push((shape: circle((10 + 10 * i, 10), 2 + int(page.section == i + 1)), class: class))\n\
+        }\n\
+        out\n\
+      }";
+    let mut world = World::builder()
+        .build(
+            &format!(
+                "{}\n[components]\n\"@school/scan\" = {{ path = \"scan\" }}\n",
+                MANIFEST.replace("targets = [\"pdf\"]", "targets = [\"pptx\"]")
+            ),
+            None,
+        )
+        .unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n\
+             page { frame: scan.marks(); }\npage frame shape.current { fill: #c03020; }\n",
+        )
+        .unwrap();
+    world
+        .set_file(
+            "scan/folio-package.toml",
+            b"[package]\nname = \"@school/scan\"\nversion = \"1.0.0\"\nfolio-component = \"1\"\n\
+              edition = \"2027\"\n\n[frames.marks]\nfunction = \"marks\"\n"
+                .to_vec(),
+        )
+        .unwrap();
+    world.set_source("scan/lib.fol", lib).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#slide[Opening.]\n\n= Forces\n\n#slide[One.]\n\n= Energy\n\n#slide[Three.]\n",
+        )
+        .unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, variant("a").as_ref()).unwrap();
+    let bytes = compiled.output.expect("a deck");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        use std::io::Read;
+        let mut out = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
+        out
+    };
+    let slides: Vec<String> = (1..=3)
+        .map(|n| read(&format!("ppt/slides/slide{n}.xml")))
+        .collect();
+    for slide in &slides {
+        assert!(slide.contains("showMasterSp=\"0\""), "{slide}");
+    }
+    // Before the first section no mark is current; then the first is.
+    assert!(!slides[0].contains("C03020"), "{}", slides[0]);
+    assert!(slides[1].contains("C03020"), "{}", slides[1]);
+    assert!(slides[2].contains("C03020"), "{}", slides[2]);
+    assert_ne!(slides[1], slides[2]);
+}

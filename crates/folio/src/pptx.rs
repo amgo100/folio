@@ -1295,11 +1295,38 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let masters: Vec<Option<usize>> = std::iter::once(deck_master)
         .chain(others.iter().map(|(name, _)| sheet.named(name)))
         .collect();
-    let frames = frames::frames(&mut cx, sheet, &masters, &layouts, scale, on_template);
+    let mut frame_ids = frames::Ids::new();
+    let frames = frames::frames(
+        &mut cx,
+        sheet,
+        &masters,
+        &layouts,
+        scale,
+        on_template,
+        &mut frame_ids,
+    );
+    // The slides whose frames are not their masters' (#1638).
+    if !on_template {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        if let Some(pages) = folio_core::layout::pages(db, pass).as_ref() {
+            frames::slide_frames(
+                &mut cx,
+                pages,
+                &slides,
+                &mut deck_slides,
+                &groups,
+                &frames,
+                scale,
+                &mut frame_ids,
+            );
+        }
+    }
     let mut frame_text = Vec::new();
     for shape in frames
         .iter()
         .flat_map(|f| f.master.iter().chain(f.layouts.iter().flatten()))
+        .chain(deck_slides.iter().flat_map(|s| s.frame.iter().flatten()))
     {
         crate::docx::embed::labels(&shape.drawing.items, &mut frame_text);
     }
@@ -2323,6 +2350,7 @@ fn split(
             advance: _,
             footer,
             furniture,
+            frame,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -2344,6 +2372,7 @@ fn split(
             slide.master = master;
             slide.footer = footer.clone();
             slide.furniture = furniture.clone();
+            slide.frame = frame.clone();
             if k == 0 {
                 slide.transition = transition;
                 slide.pictures = pictures.clone();

@@ -366,6 +366,11 @@ pub struct Page {
     /// (#1638): what PowerPoint writes as text boxes of each slide. Not
     /// part of the page's content hash, which its fragment gives.
     pub furniture: EcoVec<super::FurniturePart>,
+    /// The frame its master draws (SPEC §7.1), as the style stage computed
+    /// it for the page's master: what PowerPoint writes on a slide whose
+    /// frame is not its PowerPoint master's (#1638). Not part of the
+    /// page's content hash, which its fragment gives.
+    pub frame: Option<Arc<crate::style::PageFrame>>,
 }
 
 /// A line of a build's text.
@@ -3260,6 +3265,7 @@ fn build_pages(
                 rebroken: EcoVec::new(),
                 regions: reserved,
                 furniture,
+                frame: style.frame.clone(),
             });
             // The page after it may have another master, and so another
             // flow.
@@ -3610,6 +3616,7 @@ fn build_pages(
             regions: reserved,
             master: page_master,
             furniture,
+            frame: style.frame.clone(),
         });
         if !out.slices.is_empty() {
             sliced.push((pages.len() - 1, out.slices.clone()));
@@ -3721,6 +3728,7 @@ fn build_pages(
             rebroken: EcoVec::new(),
             regions: reserved,
             furniture,
+            frame: style.frame.clone(),
         });
     }
     // The furniture that waited for the count, mixed into its page's hash.

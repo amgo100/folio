@@ -157,6 +157,7 @@ fn strip(pages: &Pages) -> Pages {
             rebroken: p.rebroken.clone(),
             regions: p.regions.clone(),
             furniture: p.furniture.clone(),
+            frame: p.frame.clone(),
         })
         .collect();
     out
