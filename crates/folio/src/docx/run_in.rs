@@ -542,6 +542,7 @@ pub(super) fn join(
         same!(keep_next, false);
         same!(keep_lines, false);
         same!(align, Align::Start);
+        same!(first_line, 0);
         same!(hyphenate, true);
         same!(line, LineHeight::AtLeast(0));
         if let Some(line) = value(next, next_own, |f| f.line_exact) {

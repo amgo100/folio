@@ -1099,10 +1099,15 @@ impl<'a> Cx<'a> {
         // Its lines at least as high as Folio sets them.
         let height = styles::line_height(props, style, self.faces);
         let line = Some(height.at_least());
+        let first_line = match text {
+            true => styles::first_line(props, style),
+            false => None,
+        };
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
             let format = ParagraphFormat {
                 line,
+                first_line,
                 ..ParagraphFormat::default()
             };
             let signature = Signature::new(&run, &format, &self.defaults);
@@ -1118,6 +1123,7 @@ impl<'a> Cx<'a> {
                 .last()
                 .and_then(|b| styles::paragraph_format(props, &b.style).align),
             line,
+            first_line,
             ..ParagraphFormat::default()
         };
         // The frame and fill of a template of block properties only
@@ -1282,7 +1288,16 @@ impl<'a> Cx<'a> {
         if start.tabbed {
             place.hang(&mut format);
         }
-        let first = -format.hanging.unwrap_or(0);
+        let first = match format.hanging {
+            Some(gutter) => -gutter,
+            None => (noted.as_ref())
+                .and_then(|(_, signature, ..)| signature.paragraph.first_line)
+                .unwrap_or(0),
+        };
+        // Of a paragraph for each of its lines, only the first is set so.
+        if pieces.is_some() && first > 0 {
+            format.first_line = Some(first);
+        }
         // Text further in than its frame, such as the second paragraph of
         // a list item, starts at the frame's edge too; what goes on after a
         // run-in element does not start the line.
@@ -4306,6 +4321,9 @@ fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
     format.space_before = format.space_before.or(direct.space_before);
     format.space_after = format.space_after.or(direct.space_after);
     format.align = format.align.or(direct.align);
+    if format.hanging.is_none() {
+        format.first_line = format.first_line.or(direct.first_line);
+    }
     if format.borders.is_none() {
         format.borders = direct.borders;
         format.borders_base = direct.borders_base.clone();

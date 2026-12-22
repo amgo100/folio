@@ -785,3 +785,57 @@ fn dashed_and_dotted_borders_are_words_own() {
         assert!(lost(&world, property).is_empty(), "{property}");
     }
 }
+
+#[test]
+fn a_first_line_further_in_is_its_styles() {
+    // D-1773-1: in the style where a rule sets it, on the paragraph where
+    // content does; `Normal` itself, which pictures and rules take, has
+    // none.
+    let text = "= Title\n\nFirst.\n\nSecond.\n\n#outer[Boxed.\n\nMore boxed.]\n\n\
+                #inner[Named.]\n\n#inner[Named too.]\n\n#inner(override: (indent: 0pt))[Flush.]\n";
+    let world = world(
+        &format!(
+            "doc {{ indent: 12pt; }}\nheading, heading + paragraph {{ indent: 0pt; }}\n\
+             inner {{ export-name: \"Note\"; }}\n{BOX}"
+        ),
+        text,
+    );
+    let (document, styles) = compile(&world);
+    let normal = styles.find("w:styleId=\"Normal\"").unwrap();
+    let normal = &styles[normal..normal + styles[normal..].find("</w:style>").unwrap()];
+    assert_eq!(number(normal, "w:firstLine"), 0, "{normal}");
+    for (text, want) in [
+        ("First.", 0),
+        ("Second.", 240),
+        ("Boxed.", 240),
+        ("More boxed.", 240),
+        ("Named.", 240),
+        ("Named too.", 240),
+    ] {
+        let (p, style) = paragraph(&document, &styles, text);
+        assert!(!p.contains("w:firstLine"), "{p}");
+        assert_eq!(number(style, "w:firstLine"), want, "{style}");
+    }
+    let (p, style) = paragraph(&document, &styles, "Flush.");
+    assert!(style.contains("w:firstLine=\"240\""), "{style}");
+    assert!(p.contains("w:firstLine=\"0\""), "{p}");
+}
+
+#[test]
+fn a_deeper_paragraphs_first_line_keeps_its_indent_in_a_frame() {
+    // Word stops the first tab at the indent of the lines below, and the
+    // second at the first line's own place.
+    let text = "#outer[Text.\n\n- One\n\n  More of one.\n]\n";
+    let world = world(
+        &format!("list {{ padding-start: 20pt; }}\nparagraph {{ indent: 12pt; }}\n{BOX}"),
+        text,
+    );
+    assert_eq!(lost(&world, "border"), Vec::<String>::new());
+    let (document, styles) = compile(&world);
+    let (p, _) = paragraph(&document, &styles, "More of one.");
+    let left = number(p, "w:left");
+    assert_eq!(number(p, "w:hanging"), 400, "{p}");
+    assert_eq!(leading_tabs(p), 2, "{p}");
+    let stop = format!("<w:tab w:val=\"left\" w:pos=\"{}\"/>", left + 240);
+    assert!(p.contains(&stop), "{p}");
+}

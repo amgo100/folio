@@ -225,6 +225,19 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
     }
 }
 
+/// How much further in than the others the first line of a paragraph in a
+/// computed style starts (`indent`), in twentieths of a point (D-1773-1).
+/// None where it starts with them.
+pub(super) fn first_line(props: &Properties, style: &ComputedStyle) -> Option<i32> {
+    match style.value(props, props.builtin("indent")) {
+        Some(Value::Length(indent)) => {
+            let twips = (indent.to_pt() * 20.0).round().clamp(-31_680.0, 31_680.0) as i32;
+            Some(twips).filter(|t| *t != 0)
+        }
+        _ => None,
+    }
+}
+
 /// The height of a line of text, in twentieths of a point.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TextLine {
@@ -424,6 +437,7 @@ const SHADING: Mask = 1 << 13;
 const HYPHENATE: Mask = 1 << 14;
 const LEADING: Mask = 1 << 15;
 const CAPS: Mask = 1 << 16;
+const FIRST_LINE: Mask = 1 << 17;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -438,6 +452,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "space-before" => SPACE_BEFORE,
         "space-after" => SPACE_AFTER,
         "align" => ALIGN,
+        "indent" => FIRST_LINE,
         "justify" => ALIGN | HYPHENATE,
         "hyphenate" => HYPHENATE,
         "keep-with-next" => KEEP_NEXT,
@@ -498,6 +513,9 @@ impl Signature {
         }
         if mask & ALIGN != 0 {
             p.align = f.align;
+        }
+        if mask & FIRST_LINE != 0 {
+            p.first_line = f.first_line;
         }
         if mask & KEEP_NEXT != 0 {
             p.keep_next = f.keep_next;
@@ -587,6 +605,7 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
                 .or(defaults.paragraph.align)
                 .unwrap_or(Align::Start),
         ),
+        first_line: Some(paragraph.first_line.unwrap_or(0)),
         outline_level: paragraph.outline_level,
         hyphenate: paragraph.hyphenate,
         line: paragraph.line.or(defaults.paragraph.line),
@@ -666,6 +685,7 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         space_before: differs(&mine.space_before, &base.space_before),
         space_after: differs(&mine.space_after, &base.space_after),
         align: differs(&mine.align, &base.align),
+        first_line: differs(&mine.first_line, &base.first_line),
         outline_level: (level(mine) != level(base)).then_some(level(mine)),
         hyphenate: differs(&mine.hyphenate, &base.hyphenate),
         line: differs(&mine.line, &base.line),
@@ -745,6 +765,7 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         ),
         (paragraph.space_after.is_some(), "space-after", SPACE_AFTER),
         (paragraph.align.is_some(), "align", ALIGN),
+        (paragraph.first_line.is_some(), "indent", FIRST_LINE),
         (paragraph.keep_next.is_some(), "keep-with-next", KEEP_NEXT),
         (paragraph.keep_lines.is_some(), "keep-together", KEEP_LINES),
         (paragraph.page_break_before.is_some(), "break-before", BREAK),
@@ -1911,12 +1932,14 @@ impl Styles {
                 });
             // `Normal` is never framed: what is written in it as such
             // (pictures, rules, the paragraph after a table) would take
-            // the frame, so framed paragraphs are its variants.
+            // the frame, so framed paragraphs are its variants, and so are
+            // those whose first line starts further in (D-1773-1).
             let (mut main, main_item) = main;
             if *source == StyleSource::Builtin(BuiltinStyle::Normal) {
                 main.paragraph.borders = Some(ParagraphBorders::default());
                 main.paragraph.shading = Some(None);
                 main.paragraph.indent_end = None;
+                main.paragraph.first_line = Some(0);
                 if let Some(LineHeight::Multiple(_)) = main.paragraph.line {
                     main.paragraph.line = defaults.paragraph.line;
                 }

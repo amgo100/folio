@@ -431,6 +431,10 @@ pub struct ParagraphFormat {
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
     pub hanging: Option<i32>,
+    /// How much further in the first line starts than the others, or
+    /// further out where negative, in twentieths of a point.
+    /// [`Self::hanging`] wins where both are set.
+    pub first_line: Option<i32>,
     /// A tab stop for a label that starts with a tab, in twentieths of a
     /// point from the start of the first line: Word measures a tab in a
     /// label from there, not from the margin as it does others (#1741,
@@ -500,6 +504,7 @@ impl ParagraphFormat {
                 self.indent_start.is_some() || self.hanging.is_some(),
                 "padding-start",
             ),
+            (self.first_line.is_some(), "indent"),
             (self.indent_end.is_some(), "width"),
             (self.align.is_some(), "align"),
             (self.border_bottom.is_some(), "border-bottom"),
@@ -659,10 +664,16 @@ impl ParagraphFormat {
             Some(over) => Some(end.unwrap_or(0) - over.min(31_680) as i32),
             None => end,
         };
-        if start.is_some() || end.is_some() || self.hanging.is_some() {
+        // Word takes a first line further in and one that hangs as one
+        // setting: the paragraph's stands in for its style's.
+        let first = match (self.hanging, self.first_line) {
+            (Some(hanging), _) => Some(("w:hanging", hanging.to_string())),
+            (None, Some(first)) if first < 0 => Some(("w:hanging", (-first).to_string())),
+            (None, first) => first.map(|v| ("w:firstLine", v.to_string())),
+        };
+        if start.is_some() || end.is_some() || first.is_some() {
             let left = start.map(|v| v.to_string());
             let right = end.map(|v| v.to_string());
-            let hanging = self.hanging.map(|v| v.to_string());
             let mut attrs: Vec<(&str, &str)> = Vec::new();
             if let Some(left) = &left {
                 attrs.push(("w:left", left));
@@ -670,8 +681,8 @@ impl ParagraphFormat {
             if let Some(right) = &right {
                 attrs.push(("w:right", right));
             }
-            if let Some(hanging) = &hanging {
-                attrs.push(("w:hanging", hanging));
+            if let Some((name, first)) = &first {
+                attrs.push((name, first));
             }
             w.empty("w:ind", &attrs);
         }
