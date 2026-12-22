@@ -2257,3 +2257,48 @@ fn disc_numbers_follow_the_numbering_group() {
         assert!(text.matches('3').count() >= 2, "{variant}: {text:?}");
     }
 }
+
+/// The equation of a fit on a gridded plot stands on the paper, beside its
+/// line, with no warning, where it stands without them (SPEC §9.3,
+/// D-1230-1).
+#[test]
+fn labels_stand_on_a_plot_s_gridlines() {
+    let text = "#plot(x: (0, 4, \"t\", \"s\"), y: (0, 8, \"v\", \"m s^-1\"), alt: \"a fit\")[\n  \
+                #series(name: \"v\", data: ((x: 0, y: 0.1), (x: 1, y: 2), (x: 2, y: 3.9), (x: 4, y: 8)), \
+                x: \"x\", y: \"y\")\n  #fit(of: \"v\", model: \"linear\")\n]\n";
+    let style = "plot { width: 90mm; } plot gridline { display: block; } \
+                 fit { show-equation: true; }";
+    let crowded = |world: &World| {
+        diagnostics(world)
+            .iter()
+            .filter(|d| d.message.contains("overlaps the drawing"))
+            .count()
+    };
+    let gridded = world(style, text);
+    assert_eq!(crowded(&gridded), 0, "{:?}", diagnostics(&gridded));
+    // Where the equation stands is where it stands with no gridlines: they
+    // move no label.
+    let plain = world(&style.replace("display: block", "display: none"), text);
+    assert_eq!(drawn(&gridded).1, drawn(&plain).1);
+}
+
+/// `label-avoid: none` lets a label stand on a primitive's lines, and
+/// `auto` on graph paper keeps labels off it.
+#[test]
+fn label_avoid_says_which_lines_labels_clear() {
+    let text = "#draw(unit: 1cm)[\n  #group(class: \"grid\")[#for i in range(0, 9) [\n    \
+                #path((0, i / 4), (4, i / 4))\n  ]]\n  #label((2, 1))[here]\n]\n";
+    let overlaps = |style: &str, text: &str| {
+        diagnostics(&world(style, text))
+            .iter()
+            .any(|d| d.message.contains("overlaps the drawing"))
+    };
+    assert!(overlaps("", text));
+    assert!(!overlaps(".grid { label-avoid: none; }", text));
+    let paper = "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 2))\n  #label((2, 1))[here]\n]\n";
+    assert!(!overlaps("draw { grid-levels: 2mm; }", paper));
+    assert!(overlaps(
+        "draw { grid-levels: 2mm; } grid-paper { label-avoid: auto; }",
+        paper
+    ));
+}

@@ -214,6 +214,7 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `label-position` | `auto`, `start`, `middle`, `end`, or a ratio of the line's length: where along it a label stands. `auto` is the end of a line and a shape's middle | `auto` | yes | yes |
 | `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
 | `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
+| `label-avoid` | `auto` for labels and legends to keep clear of a primitive's lines, `none` to let them stand on them, as the default stylesheets do for graph paper and a plot's gridlines | `auto` | yes | yes |
 | `tick-length` | A length: how far an axis's tick reaches on each side of it, set on its parts `axis > tick` and `axis > minor-tick` (minor ticks 1pt, and hidden, by default) | `2pt` | yes | yes |
 | `grid-levels` | The levels of graph paper (`#grid-paper`, and the paper under a plot), finest first: each a distance between lines and, optionally, their width, colour and dash style, such as `2mm 0.3pt #c4c4c4, 10mm 0.6pt #808080`; or `none` | `5mm` | yes | yes |
 | `legend-position` | `auto` (the corner whose block meets the least of the drawing's lines), `top-left`, `top-right`, `bottom-left`, `bottom-right`: the corner of the drawing a legend (`group(legend: true)`) stands in, inside the box its axes enclose where it has axes, set on the legend's group | `auto` | yes | yes |

@@ -2267,8 +2267,6 @@ fn draw_item(
                         }
                         for (i, (path, level)) in paths.into_iter().zip(levels).enumerate() {
                             if !path.elements().is_empty() {
-                                // Labels do not avoid it: it is the paper,
-                                // not the drawing (SPEC §9.3).
                                 push(
                                     MarkRole::Grid(i + 1),
                                     Mark {
@@ -2276,7 +2274,7 @@ fn draw_item(
                                         fill: None,
                                         line: line_of(&level.look),
                                     },
-                                    false,
+                                    true,
                                 );
                             }
                         }
@@ -2296,6 +2294,13 @@ fn draw_item(
                 (outline, None, -1.0, Kind::GridPaper(from, to))
             }
         };
+    // Labels keep clear of none of a primitive's lines where it says they
+    // may stand on them, as on graph paper (`label-avoid`, SPEC §9.3).
+    if !look.avoid {
+        for (_, avoid, _) in &mut marks {
+            *avoid = false;
+        }
+    }
     let worked = |marks| Worked { kind, style, marks };
     let Some(DrawLabel {
         paragraph,
@@ -2606,6 +2611,7 @@ mod tests {
             head: HeadSpec::Auto(None),
             tail: HeadSpec::None,
             tick_length: Abs::pt(2.0),
+            avoid: true,
         }
     }
 
