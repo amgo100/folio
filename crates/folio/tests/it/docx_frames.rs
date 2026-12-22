@@ -657,6 +657,20 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
         border(formula, "left").is_none_or(|b| b.contains("nil")),
         "{formula}"
     );
+    // Half the leading of the text above it, and the whole border and padding
+    // below the formula, which has none.
+    let after = |text: &str, leading: &str, of: &str| {
+        let rules = format!("doc {{ leading: {leading}; }}\n{FILLED}");
+        let (document, styles) = compile(&world(&rules, text));
+        let (own, style) = paragraph(&document, &styles, of);
+        said(own, style, "after")
+    };
+    let text = "#outer[One.\n\n$ a = b $]\n";
+    assert_eq!(after(text, "4pt", "<m:oMathPara"), 200 + 140);
+    // And the other way round.
+    let text = "#outer[$ a = b $\n\nOne.]\n";
+    assert_eq!(after(text, "0pt", "One."), 200 + 140);
+    assert!(after(text, "8pt", "One.") < 200 + 140);
 }
 
 #[test]

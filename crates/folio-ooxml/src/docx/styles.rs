@@ -499,6 +499,11 @@ pub struct ParagraphFormat {
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
     pub hanging: Option<i32>,
+    /// A tab stop for a label that starts with a tab, in twentieths of a
+    /// point from the start of the first line: Word measures a tab in a
+    /// label from there, not from the margin as it does others (#1741,
+    /// `tests/office`), so a frame's side does not move it.
+    pub label_tab: Option<i32>,
     /// Alignment.
     pub align: Option<Align>,
     /// A line below, such as an answer line's; a frame's bottom side,
@@ -663,15 +668,20 @@ impl ParagraphFormat {
                 &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill)],
             );
         }
-        if let Some(at) = self.end_tab {
+        if self.end_tab.is_some() || self.label_tab.is_some() {
             w.start("w:tabs", &[]);
-            let at = at.to_string();
-            let mut attrs = vec![("w:val", "right")];
-            if self.end_tab_dots {
-                attrs.push(("w:leader", "dot"));
+            if let Some(at) = self.label_tab {
+                w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
             }
-            attrs.push(("w:pos", &at));
-            w.empty("w:tab", &attrs);
+            if let Some(at) = self.end_tab {
+                let at = at.to_string();
+                let mut attrs = vec![("w:val", "right")];
+                if self.end_tab_dots {
+                    attrs.push(("w:leader", "dot"));
+                }
+                attrs.push(("w:pos", &at));
+                w.empty("w:tab", &attrs);
+            }
             w.end("w:tabs");
         }
         if let Some(hyphenate) = self.hyphenate {

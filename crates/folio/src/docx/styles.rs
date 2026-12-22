@@ -886,11 +886,11 @@ pub(super) struct FrameEdges {
     /// as Word draws one frame only around paragraphs with the same.
     above: u32,
     below: u32,
-    /// How much of the space at its foot, its padding's included, stands at
-    /// its top instead, in twentieths of a point and whole points: Word sets
-    /// what a line has beyond its text below it, Folio half of it above
-    /// (D-1763-1).
+    /// How much more stands at its top and how much less at its foot, in
+    /// twentieths of a point and whole points: Word sets what a line has
+    /// beyond its text below it, Folio half of it above (D-1763-1).
     raised: u32,
+    lowered: u32,
     /// Whether it stands [`SHIFT`] further in from the end than the frame
     /// before it, which looks the same: Word would join the two.
     shifted: bool,
@@ -942,27 +942,41 @@ impl FrameEdges {
         ParagraphBorders {
             top: widened(borders.top, fill, self.above + self.raised, most).0,
             bottom: bottom.map(|side| FrameSide {
-                space: side.space.saturating_sub(self.raised / 20),
+                space: side.space.saturating_sub(self.lowered / 20),
                 ..side
             }),
             ..borders
         }
     }
 
-    /// With `half` of what its lines have beyond their text moved from its
-    /// foot to its top, as far as both sides of `frame` take it.
-    fn raise(&mut self, frame: &Framed, half: u32) {
-        let around = Self { raised: 0, ..*self }.around(frame.borders, frame.fill);
+    /// With `half` of what the lines of its first and of its last text have
+    /// beyond the text moved from its foot to its top, as far as both sides
+    /// of `frame` take it. Where a formula or a picture, which has none,
+    /// stands at one of them, that side stays as it is.
+    fn raise(&mut self, frame: &Framed, half: (u32, u32)) {
+        let plain = Self {
+            raised: 0,
+            lowered: 0,
+            ..*self
+        };
+        let around = plain.around(frame.borders, frame.fill);
         let Some(bottom) = around.bottom else {
             return;
         };
-        let points = ((half + 10) / 20).min(bottom.space);
-        // A side that a fill alone makes stands as far as its padding.
-        let top = around.top.map_or(0, |side| side.space);
-        let points = points.min(frame.borders.most_space().saturating_sub(top));
-        if around.top.is_some() || frame.fill.is_some() {
-            self.raised = points * 20;
+        if around.top.is_none() && frame.fill.is_none() {
+            return;
         }
+        let points = |half: u32| (half + 10) / 20;
+        // A side that a fill alone makes stands as far as its padding.
+        let most = frame.borders.most_space();
+        let room = most.saturating_sub(around.top.map_or(0, |side| side.space));
+        let top = points(half.0).min(room);
+        let foot = points(half.1).min(bottom.space);
+        (self.raised, self.lowered) = match (half.0, half.1) {
+            (0, _) => (0, foot * 20),
+            (_, 0) => (top * 20, 0),
+            _ => (top.min(foot) * 20, top.min(foot) * 20),
+        };
     }
 
     /// Gives a paragraph whose frame is formatted directly, as an exactly
@@ -1437,14 +1451,16 @@ fn frame_edges(paragraphs: &[ParagraphUse], ends: &Ends<'_>) -> (Vec<FrameEdges>
         }
     }
     for run in &mut runs {
-        let extra = |at: Option<&usize>| {
-            let flow = at.and_then(|&i| paragraphs[i].flow.as_ref());
-            flow.map_or(0, |f| f.extra)
+        // Past kept space and ruled lines, which hold no text: what the
+        // line before or after them has beyond its text is at the edge.
+        let half = |at: Option<usize>| {
+            let flow = at.and_then(|i| paragraphs[i].flow.as_ref());
+            flow.map_or(0, |f| f.extra / 2)
         };
-        // The greater of the two, so that a frame that starts or ends with a
-        // formula or a picture, which has none, looks as the others do.
-        let extra = extra(run.paragraphs.first()).max(extra(run.paragraphs.last()));
-        run.edges.raise(run.frame, extra / 2);
+        let mut lines = (run.paragraphs.iter().copied()).filter(|&i| !paragraphs[i].exact);
+        let first = lines.next();
+        let last = lines.next_back().or(first);
+        run.edges.raise(run.frame, (half(first), half(last)));
     }
     let mut out = vec![FrameEdges::default(); paragraphs.len()];
     for at in 0..runs.len() {
