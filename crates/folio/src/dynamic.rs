@@ -378,11 +378,12 @@ struct Walk<'a> {
 }
 
 /// The lines of a block's text on its box, in points: how far it reaches
-/// along them, and their baselines.
+/// along them, and their baselines, each with the reach of the largest run
+/// on it, whose baseline it is.
 #[derive(Default)]
 struct Lines {
     x: Option<(f64, f64)>,
-    baselines: Vec<f64>,
+    baselines: Vec<(f64, f64)>,
 }
 
 impl Lines {
@@ -393,8 +394,12 @@ impl Lines {
         let (a, b) = self.x.unwrap_or((x0, x1));
         self.x = Some((a.min(x0), b.max(x1)));
         let y = y.to_pt();
-        if !self.baselines.iter().any(|b| (b - y).abs() < reach) {
-            self.baselines.push(y);
+        // A raised run at the line's start comes before the line's own.
+        let on = |(b, r): &&mut (f64, f64)| (*b - y).abs() < reach.max(*r);
+        match self.baselines.iter_mut().find(on) {
+            Some(line) if reach > line.1 => *line = (y, reach),
+            Some(_) => {}
+            None => self.baselines.push((y, reach)),
         }
     }
 }
@@ -500,7 +505,7 @@ impl Walk<'_> {
                     align: text.align,
                     turns: 0,
                     baseline: match lines.baselines.as_slice() {
-                        [line] => emu(Abs::pt(*line)) - y - top,
+                        [(line, _)] => emu(Abs::pt(*line)) - y - top,
                         _ => 0,
                     },
                     provenance: *id,

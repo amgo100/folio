@@ -361,10 +361,11 @@ pub(super) fn settle(
                 (x(left - whole.x), x(whole.x + whole.width - right))
             });
             if text.lined {
-                let inside = text.sides.map_or(pad(cell.at)[0], |(left, _)| left);
-                let left = (whole.x as f64 * scale.0).round() as i64 + inside;
-                // A cell's text has no columns of its own.
-                hang_items(&mut text.body, &text.owners, (left, 0), measured, scale);
+                let own = pad(cell.at);
+                let (left, right) = text.sides.unwrap_or((own[0], own[2]));
+                let x = |v: i64| (v as f64 * scale.0).round() as i64;
+                let across = (x(whole.x) + left, x(whole.width) - left - right);
+                hang_items(&mut text.body, &text.owners, across, measured, scale);
             }
             let mut reached = None;
             for (k, (i, owner, top, bottom)) in blocks.iter().enumerate() {

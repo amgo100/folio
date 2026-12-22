@@ -2424,11 +2424,12 @@ impl LineSet {
     }
 
     /// From one line's baseline to the next's, in points, where the last
-    /// is `reach` below the first.
-    fn pitch(&self, reach: f64) -> f64 {
-        match (reach / self.pitch).round() {
-            between if between >= 1.0 => reach / between,
-            _ => self.pitch,
+    /// of `lines` is `reach` below the first: alike, as PowerPoint sets
+    /// them, where a tall object in one spaces them unevenly in layout.
+    fn pitch(&self, reach: f64, lines: usize) -> f64 {
+        match lines {
+            0 | 1 => self.pitch,
+            _ => reach / (lines - 1) as f64,
         }
     }
 
@@ -2456,7 +2457,7 @@ impl Measured<'_> {
         let set = self.line_sets.get(&owner)?;
         let first = self.extents.first_lines.get(&owner)?;
         let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
-        Some((set.pitch(reach), first, set))
+        Some((set.pitch(reach, first.lines), first, set))
     }
 
     /// The exact line spacing of a block's text on a slide, in hundredths
@@ -2490,22 +2491,24 @@ impl Measured<'_> {
         let boxes: Vec<(i64, i64)> = owners
             .iter()
             .filter_map(|o| self.extents.get(o)?.first())
-            .map(|(_, f)| (x(f.x), x(f.width)))
+            .map(|(_, f)| (x(f.x), x(f.x + f.width)))
             .collect();
         let left = boxes.iter().map(|(left, _)| *left).min()?;
-        let widest = boxes.iter().map(|(_, width)| *width).max()?;
-        // The next column's start tells how wide a column is.
-        let next = boxes
-            .iter()
-            .map(|(l, _)| *l)
-            .filter(|l| *l >= left + widest);
+        // The first column's right edge and the next's, which no indent
+        // moves, tell how wide a column is.
+        let (first, _) = boxes.iter().min_by_key(|(left, _)| *left)?;
+        let own = boxes.iter().filter(|(l, _)| l == first).map(|(_, r)| *r);
+        let right = own.max()?;
+        let in_first = boxes.iter().filter(|(l, _)| *l < right).map(|(_, r)| *r);
+        let right = in_first.max().unwrap_or(right);
+        let next = boxes.iter().filter(|(l, _)| *l >= right).map(|(_, r)| *r);
         let width = next
             .min()
-            .map_or(widest, |next| next - left - columns.space)
-            .max(widest);
+            .map_or(right - left, |next| next - right - columns.space)
+            .max(right - left);
         let count = i64::from(columns.count.max(1));
         let set = width * count + columns.space * (count - 1);
-        Some((left - (width - widest), set))
+        Some((right - width, set))
     }
 
     /// Where the text of a block starts on a page whose box of it is
@@ -6672,6 +6675,9 @@ impl<'a> Cx<'a> {
                                 self.block(part, base, fonts, depth, body, free, lists);
                             }
                             TextFlow::Paragraph(index) if own => {
+                                self.first_paragraphs
+                                    .entry(owner.location)
+                                    .or_insert((*index, owner));
                                 let paragraph = &self.collected.paragraphs[*index];
                                 let runs = self.runs(paragraph, base, fonts, None, free);
                                 let math = std::mem::take(&mut self.inline_math);
@@ -7846,9 +7852,34 @@ struct FirstLine {
     baseline: i64,
     /// How far below it the last baseline of its text on that page is.
     reach: i64,
+    /// How many lines the text has there.
+    lines: usize,
     /// Where its marker starts and where what follows the marker does,
     /// from the page's left, in an item whose marker PowerPoint sets.
     marker: Option<(i64, i64)>,
+}
+
+/// How many lines a fragment's own text has: a run is on the line of
+/// another within half the size of the larger, as a raised or lowered one
+/// is.
+fn line_count(fragment: &Fragment) -> usize {
+    let mut runs: Vec<(f64, f64)> = fragment
+        .items
+        .iter()
+        .filter_map(|(at, item)| match item {
+            FragmentItem::Text(run) => Some((at.y.to_pt(), run.size.to_pt())),
+            _ => None,
+        })
+        .collect();
+    // The largest first, whose baselines are their lines'.
+    runs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    let mut lines: Vec<(f64, f64)> = Vec::new();
+    for (y, size) in runs {
+        if !lines.iter().any(|(line, s)| (line - y).abs() < 0.5 * s) {
+            lines.push((y, size));
+        }
+    }
+    lines.len()
 }
 
 /// Where the first line of a fragment's own text starts, whose first
@@ -7941,6 +7972,7 @@ fn boxes(
                         page,
                         baseline: emu(origin.y + fragment.first_baseline),
                         reach: emu(fragment.last_baseline - fragment.first_baseline),
+                        lines: line_count(fragment),
                         marker: marker.map(|(a, b)| (emu(origin.x + a), emu(origin.x + b))),
                     }
                 });

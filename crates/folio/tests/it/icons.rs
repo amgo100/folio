@@ -417,3 +417,23 @@ fn list_items_in_columns_on_a_slide_are_indented_in_their_column() {
     let spread = margins.iter().max().unwrap() - margins.iter().min().unwrap();
     assert!(spread < 1_000, "{margins:?} {slide}");
 }
+
+#[test]
+fn a_tall_icon_in_a_line_does_not_change_how_many_lines_a_slide_counts() {
+    let words = "words that go on and on across the whole slide ".repeat(8);
+    let spacing = |icon: &str| -> i64 {
+        let parts = office(
+            &format!("#slide[\n#icon(\"clock.svg\") {words}\n]\n"),
+            icon,
+            "deck",
+            Target::Pptx,
+        );
+        let slide = text_of(&parts, "ppt/slides/slide1.xml");
+        let spacing = slide.split("<a:lnSpc><a:spcPts val=\"").nth(1).unwrap();
+        spacing[..spacing.find('"').unwrap()].parse().unwrap()
+    };
+    // A first line twice as tall moves no line after it, so its lines stand
+    // as far apart as without it.
+    let (plain, tall) = (spacing(""), spacing("icon { height: 2.5em; }\n"));
+    assert!((plain - tall).abs() <= 1, "{plain} {tall}");
+}

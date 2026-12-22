@@ -867,7 +867,12 @@ impl shapes::Host for WordHost<'_, '_> {
             // taller line (twentieths of a point, 635 EMU each). A label
             // that is not centred itself is a shape's own text.
             let own = label.align != shapes::TextAlign::Center;
-            let line = label.word_line(own) / 635;
+            // One with a formula, taller than its text, keeps all of its
+            // box, as Word cuts what is taller than an exact line.
+            let line = match label.has_math() {
+                true => label.height,
+                false => label.word_line(own),
+            } / 635;
             paragraph.format.line_exact = u32::try_from(line).ok().filter(|h| *h > 0);
         }
         // A label's paragraph holds runs and formulas only, which cannot
