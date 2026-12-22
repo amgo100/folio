@@ -378,16 +378,16 @@ impl Value {
 
     /// The number of bytes a value takes, as the memory limit counts them
     /// (SPEC §4.4): the length of a string, and a fixed size per item of an
-    /// array ([`ITEM`]) or of a dictionary or arguments ([`NODE`]). Items
-    /// are not counted recursively, because they are shared rather than
-    /// copied. Content counts what placing it costs
-    /// ([`Content::placed_size`]), since joining content places it.
+    /// array ([`ITEM`]) or of a dictionary, content sequence or arguments
+    /// ([`NODE`]). Items are not counted recursively, because they are
+    /// shared rather than copied; what they hold counts where markup places
+    /// them ([`Value::placed_size`]).
     pub(crate) fn shallow_size(&self) -> u64 {
         let (len, size) = match self {
             Self::Str(s) => return s.len() as u64,
             Self::Array(a) | Self::Call(_, a) => (a.len(), ITEM),
             Self::Dict(d) => (d.len(), NODE),
-            Self::Content(c) => return c.placed_size(),
+            Self::Content(c) => (c.len(), NODE),
             Self::Args(a) => (a.items.len(), NODE),
             _ => (1, ITEM),
         };
