@@ -35,7 +35,7 @@ pub(crate) use self::de::suggest;
 pub use self::lock::{Binding, Bindings, LockedFont, LockedPackage, Lockfile};
 pub use self::manifest::{
     ComponentDecl, ComponentSource, Components, Formatting, FormattingMode, Insertion, Leaks,
-    Manifest, NumberingGroup, Output, OutputPattern, Project, Variant,
+    Manifest, NumberingGroup, Output, OutputPattern, PdfStandard, Project, Variant,
 };
 pub use self::package::{
     DEFAULT_ENTRY, PACKAGE_MANIFEST, PackageAggregate, PackageLint, PackageManifest,

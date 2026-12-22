@@ -948,6 +948,7 @@ dependencies = [
  "folio-component",
  "folio-draw",
  "folio-fonts",
+ "folio-math",
  "gif",
  "hayro-svg",
  "krilla",

@@ -34,21 +34,29 @@
 //! it where that holds text, such as a paragraph or a table's cell, else in
 //! a `P` of their own right after it (#658).
 //!
+//! For PDF/UA-2 the elements that destinations lead to have ids, a
+//! footnote's `Reference` and its note name each other, and a formula with
+//! MathML ([`Tag::math`]) holds a `math` element whose tokens hold its
+//! glyphs, each found by its source and text ([`Tagger::math`]).
+//!
 //! A heading is `H1` to `H6` by the sections around it, so levels never
 //! skip, as PDF/UA-1 asks (§7.4.2), whatever levels the source wrote.
 
 use std::collections::HashMap;
-use std::num::NonZeroU16;
+use std::num::{NonZeroU16, NonZeroU64};
 
 use ecow::EcoString;
 use folio_component::{Abs, Location, SourceRef};
+use folio_math::mathml::{Body, Element, plain};
 use krilla::destination::XyzDestination;
+use krilla::embed::{AssociationKind, EmbeddedFile, MimeType};
 use krilla::outline::{Outline, OutlineNode};
 use krilla::tagging::{
-    Identifier, ListNumbering, Node, TableHeaderScope, Tag as KTag, TagGroup, TagKind, TagTree,
+    Identifier, ListNumbering, Node, NoteType, TableHeaderScope, Tag as KTag, TagGroup, TagId,
+    TagKind, TagTree,
 };
 
-use crate::{ListKind, Role, Tag, pt};
+use crate::{Destination, ListKind, Role, Tag, pt};
 
 /// Builds the structure tree as the pages are drawn.
 pub(crate) struct Tagger<'a> {
@@ -93,12 +101,63 @@ pub(crate) struct Tagger<'a> {
     /// float's own last, by its location, so that a float's box finds its
     /// way down the tree without searching it.
     float_paths: HashMap<Location, Vec<&'a Tag>>,
+    /// What PDF/UA-2 asks for besides, or `None` for PDF/UA-1.
+    named: Option<Named<'a>>,
+}
+
+/// What the tagger notes for PDF/UA-2: the elements that others name, and
+/// the tokens of the formulas.
+#[derive(Default)]
+struct Named<'a> {
+    /// The document's destinations.
+    destinations: &'a [Destination],
+    /// The node of the first box of each element instance that a
+    /// destination is at, and of its first glyphs.
+    arrived: HashMap<Location, (Option<usize>, Option<usize>)>,
+    /// The node that the first content of each page is in.
+    first: HashMap<usize, usize>,
+    /// The nodes that hold a marker of a footnote's anchor, in order, each
+    /// with the footnote.
+    references: Vec<(Location, usize)>,
+    /// The tokens of each formula with MathML, by its node.
+    formulas: HashMap<usize, Tokens>,
+}
+
+/// The tokens of a formula's MathML, in document order, as its glyphs are
+/// drawn.
+#[derive(Default)]
+struct Tokens {
+    /// The pieces of each source not drawn yet: the token, and the text its
+    /// glyph run shows, or `None` for a line.
+    waiting: HashMap<SourceRef, Vec<(usize, Option<EcoString>)>>,
+    /// The content of each token.
+    content: Vec<Vec<Identifier>>,
+    /// The piece drawn last: its source, text, place across the page and
+    /// token. A tall delimiter's parts, one above the other, are one token's.
+    last: Option<(SourceRef, EcoString, f32, usize)>,
+}
+
+/// What a glyph run or a line drawn in a formula is.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(crate) enum InMath {
+    /// It is in no formula with MathML.
+    No,
+    /// Content of a token of the formula, by its number.
+    Token(usize),
+    /// What shows the formula's structure and is no character of it, such
+    /// as a radical sign: an artifact, as the MathML says it.
+    Structure,
 }
 
 /// What the tagger gives: the tag tree, the headings for the outline, and
 /// the nodes PDF/UA-1 does not allow as they are.
 pub(crate) struct Finished {
     pub(crate) tree: TagTree,
+    /// For PDF/UA-2, the element of each destination, by its index in
+    /// [`Navigation::destinations`](crate::Navigation::destinations).
+    pub(crate) destinations: HashMap<usize, TagId>,
+    /// For PDF/UA-2, the element that the first content of each page is in.
+    pub(crate) pages: HashMap<usize, TagId>,
     pub(crate) headings: Vec<Heading>,
     pub(crate) missing: Missing,
 }
@@ -117,8 +176,19 @@ pub(crate) struct Missing {
     pub(crate) misplaced: Vec<SourceRef>,
 }
 
-/// A heading for the outline: its level, text, page and top.
-pub(crate) type Heading = (u16, EcoString, usize, f32);
+/// A heading for the outline.
+#[derive(Debug, Clone)]
+pub(crate) struct Heading {
+    pub(crate) level: u16,
+    pub(crate) text: EcoString,
+    pub(crate) page: usize,
+    /// Its top on the page.
+    pub(crate) top: f32,
+    /// Its node.
+    node: usize,
+    /// For PDF/UA-2, its structure element, once the tree is made.
+    element: Option<TagId>,
+}
 
 /// A node of the tree being written.
 struct Out<'a> {
@@ -163,6 +233,16 @@ struct Out<'a> {
     /// Whether it or a node inside it holds content, so that it is in the
     /// tree written.
     shows: bool,
+    /// The id it is written with, where another element, a destination or
+    /// the outline names it.
+    id: Option<TagId>,
+    /// The ids of the elements it refers to.
+    refs: Vec<TagId>,
+    /// For PDF/UA-2, the source of the element it is or is in, by which
+    /// [`misnested`] names it.
+    source: Option<NonZeroU64>,
+    /// The content of the tokens of its MathML, for a formula that has it.
+    tokens: Option<Vec<Vec<Identifier>>>,
 }
 
 /// What a node written is.
@@ -196,7 +276,9 @@ impl<'a> Tagger<'a> {
     /// The node above the document's.
     pub(crate) const TOP: usize = 0;
 
-    pub(crate) fn new(root: &'a Tag) -> Self {
+    /// A tagger for a document of the structure `root`, for PDF/UA-2 with
+    /// its `destinations`, or `None` for PDF/UA-1.
+    pub(crate) fn new(root: &'a Tag, destinations: Option<&'a [Destination]>) -> Self {
         let mut tagger = Self {
             nodes: Vec::new(),
             page: 0,
@@ -212,6 +294,15 @@ impl<'a> Tagger<'a> {
             reference: None,
             anchors: HashMap::new(),
             float_paths: HashMap::new(),
+            named: destinations.map(|destinations| Named {
+                destinations,
+                arrived: destinations
+                    .iter()
+                    .filter(|d| !d.location.source.is_detached())
+                    .map(|d| (d.location, (None, None)))
+                    .collect(),
+                ..Named::default()
+            }),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
             if tag.foot {
@@ -273,8 +364,68 @@ impl<'a> Tagger<'a> {
             top: None,
             parent,
             shows: false,
+            id: None,
+            refs: Vec::new(),
+            source: None,
+            tokens: None,
         });
-        self.nodes.len() - 1
+        let node = self.nodes.len() - 1;
+        if let Some(named) = &mut self.named
+            && let Kind::Input(tag) = kind
+            && let Some(math) = &tag.math
+        {
+            named.formulas.insert(node, Tokens::new(math));
+        }
+        node
+    }
+
+    /// Whether [`Self::arrive`] needs to know of glyphs.
+    pub(crate) fn awaits(&self) -> bool {
+        self.named.as_ref().is_some_and(|n| !n.arrived.is_empty())
+    }
+
+    /// Notes that a box of the element instance at `location`, or without
+    /// `boxed` a glyph of it, is drawn in `node`, for the destinations at
+    /// it.
+    pub(crate) fn arrive(&mut self, location: Location, node: usize, boxed: bool) {
+        if let Some(named) = &mut self.named
+            && let Some((first_box, first_glyph)) = named.arrived.get_mut(&location)
+        {
+            let slot = if boxed { first_box } else { first_glyph };
+            slot.get_or_insert(node);
+        }
+    }
+
+    /// What a glyph run that shows `text`, or a line without, is in the
+    /// formula `node`: it names `source` and is drawn at `x` from the left.
+    /// The first token not drawn yet that has it takes it.
+    pub(crate) fn math(
+        &mut self,
+        node: usize,
+        source: SourceRef,
+        text: Option<&str>,
+        x: f32,
+    ) -> InMath {
+        let Some(tokens) = self.named.as_mut().and_then(|n| n.formulas.get_mut(&node)) else {
+            return InMath::No;
+        };
+        let text = text.map(plain);
+        if let (Some((last, shown, at, token)), Some(text)) = (&tokens.last, &text)
+            && *last == source
+            && shown == text
+            && *at == x
+        {
+            return InMath::Token(*token);
+        }
+        let found = tokens.waiting.get_mut(&source).and_then(|waiting| {
+            let at = waiting.iter().position(|(_, t)| *t == text)?;
+            Some(waiting.remove(at).0)
+        });
+        let Some(token) = found else {
+            return InMath::Structure;
+        };
+        tokens.last = text.map(|text| (source, text, x, token));
+        InMath::Token(token)
     }
 
     /// Starts a page.
@@ -582,7 +733,7 @@ impl<'a> Tagger<'a> {
     /// [`Self::marked_items`], to the item's `Lbl` (SPEC §11.1).
     pub(crate) fn marker(&mut self, item: usize, id: Identifier) {
         let label = self.list_label(item);
-        self.content(label, id, None, None);
+        self.content(label, id, None, None, None);
     }
 
     /// The `Lbl` of the list item `item`, opened before its `LBody`.
@@ -829,10 +980,14 @@ impl<'a> Tagger<'a> {
         id: Identifier,
         link: Option<usize>,
         anchor: Option<Location>,
+        token: Option<usize>,
     ) {
         let target = self.text_target(node);
         self.note_heading(target);
         self.note_figure(target);
+        if let Some(named) = &mut self.named {
+            named.first.entry(self.page).or_insert(target);
+        }
         if link.is_none()
             && let Some(anchor) = anchor
         {
@@ -844,6 +999,7 @@ impl<'a> Tagger<'a> {
                     self.nodes[target].kids.push(Kid::Node(r));
                     self.reference = Some((anchor, r));
                     self.anchors.insert(anchor, r);
+                    self.refer(anchor, r);
                     r
                 }
             };
@@ -851,7 +1007,7 @@ impl<'a> Tagger<'a> {
             return;
         }
         let Some(link) = link else {
-            self.nodes[target].kids.push(Kid::Content(id));
+            self.hold(target, id, token);
             return;
         };
         if self.links.len() <= link {
@@ -868,7 +1024,7 @@ impl<'a> Tagger<'a> {
                     self.adopt(link, out);
                 }
             }
-            self.nodes[target].kids.push(Kid::Content(id));
+            self.hold(target, id, token);
             return;
         }
         // The run's `Link` takes its text while nothing but footnotes, which
@@ -879,6 +1035,30 @@ impl<'a> Tagger<'a> {
             _ => self.link_node(link, target),
         };
         self.nodes[out].kids.push(Kid::Content(id));
+        if let Some(anchor) = anchor {
+            self.refer(anchor, out);
+        }
+    }
+
+    /// Adds content to `target`, or to a token of its MathML.
+    fn hold(&mut self, target: usize, id: Identifier, token: Option<usize>) {
+        let tokens = self
+            .named
+            .as_mut()
+            .and_then(|n| n.formulas.get_mut(&target));
+        match (token, tokens) {
+            (Some(token), Some(tokens)) => tokens.content[token].push(id),
+            _ => self.nodes[target].kids.push(Kid::Content(id)),
+        }
+    }
+
+    /// Notes that `node` holds a marker of the footnote's anchor.
+    fn refer(&mut self, footnote: Location, node: usize) {
+        if let Some(named) = &mut self.named
+            && !named.references.contains(&(footnote, node))
+        {
+            named.references.push((footnote, node));
+        }
     }
 
     /// Whether `out` is the last kid of `parent` but footnotes' notes.
@@ -1028,7 +1208,14 @@ impl<'a> Tagger<'a> {
                 match (tag.text.as_ref().filter(|t| !t.is_empty()), out.top) {
                     (Some(text), Some((page, y))) => {
                         let level = out.sections.clamp(1, 6);
-                        self.headings.push((level, text.clone(), page, y));
+                        self.headings.push(Heading {
+                            level,
+                            text: text.clone(),
+                            page,
+                            top: y,
+                            node,
+                            element: None,
+                        });
                     }
                     _ => self.untitled.push(tag.source),
                 }
@@ -1088,8 +1275,10 @@ impl<'a> Tagger<'a> {
 
     /// The tag tree, in the document's language, the headings for the
     /// outline, and what PDF/UA-1 does not allow in it.
-    pub(crate) fn finish(self, lang: Option<&str>) -> Finished {
+    pub(crate) fn finish(mut self, lang: Option<&str>) -> Finished {
         let mut tree = TagTree::new().with_lang(lang.map(String::from));
+        let ua2 = self.named.is_some();
+        let (destinations, pages) = self.name();
         let mut taken: Vec<Option<Out<'a>>> = self.nodes.into_iter().map(Some).collect();
         let mut misplaced = Vec::new();
         let top = Place::Other;
@@ -1122,8 +1311,13 @@ impl<'a> Tagger<'a> {
                 }
             }
         }
+        if ua2 {
+            misnested(&tree, &mut misplaced);
+        }
         Finished {
             tree,
+            destinations,
+            pages,
             headings: self.headings,
             missing: Missing {
                 untitled: self.untitled,
@@ -1131,6 +1325,273 @@ impl<'a> Tagger<'a> {
                 misplaced,
             },
         }
+    }
+}
+
+impl<'a> Tagger<'a> {
+    /// For PDF/UA-2, gives ids to the elements that destinations and
+    /// headings lead to, makes footnotes and their references name each
+    /// other, and hands the formulas the content of their tokens. Returns
+    /// the element of each destination and of the first content of each
+    /// page.
+    fn name(&mut self) -> (HashMap<usize, TagId>, HashMap<usize, TagId>) {
+        let Some(mut named) = self.named.take() else {
+            return Default::default();
+        };
+        // A node comes after the one it was made in, if not after the `Link`
+        // that took it in.
+        for node in 0..self.nodes.len() {
+            let own = source_of(&self.nodes[node].kind).and_then(|s| NonZeroU64::new(s.0));
+            let around = self.nodes[node].parent.and_then(|p| self.nodes[p].source);
+            self.nodes[node].source = own.or(around);
+        }
+        for (node, tokens) in named.formulas.drain() {
+            self.nodes[node].tokens = Some(tokens.content);
+        }
+        let mut headings = std::mem::take(&mut self.headings);
+        for heading in &mut headings {
+            heading.element = Some(self.identify(heading.node));
+        }
+        self.headings = headings;
+        for &(footnote, reference) in &named.references {
+            let Some(&note) = self.notes.get(&footnote) else {
+                continue;
+            };
+            if self.nodes[note].shows {
+                let (from, to) = (self.identify(reference), self.identify(note));
+                self.nodes[reference].refs.push(to);
+                self.nodes[note].refs.push(from);
+            }
+        }
+        let pages: HashMap<usize, TagId> = named
+            .first
+            .iter()
+            .map(|(&page, &node)| (page, self.identify(node)))
+            .collect();
+        // The first content of the document, for a destination whose element
+        // shows none, nor any around it.
+        let first = named.first.keys().min().and_then(|page| pages.get(page));
+        let mut destinations = HashMap::new();
+        for (i, destination) in named.destinations.iter().enumerate() {
+            let arrived = named.arrived.get(&destination.location);
+            let node = arrived.and_then(|&(boxed, glyph)| boxed.or(glyph));
+            let element = node
+                .and_then(|node| self.shown(node))
+                .map(|node| self.identify(node))
+                .or_else(|| first.cloned());
+            destinations.extend(element.map(|element| (i, element)));
+        }
+        (destinations, pages)
+    }
+
+    /// The innermost node of the tree written that `node` is, or is in.
+    fn shown(&self, node: usize) -> Option<usize> {
+        let mut at = Some(node);
+        while let Some(n) = at {
+            let out = &self.nodes[n];
+            // The document's own element has no node of its own.
+            let written = match out.kind {
+                Kind::Top => false,
+                Kind::Input(tag) => tag.role != Role::Document,
+                _ => true,
+            };
+            if written && out.shows {
+                return Some(n);
+            }
+            at = out.parent;
+        }
+        None
+    }
+
+    /// The id of a node of the tree written.
+    fn identify(&mut self, node: usize) -> TagId {
+        self.nodes[node]
+            .id
+            .get_or_insert_with(|| TagId::from(format!("e{node}").into_bytes()))
+            .clone()
+    }
+}
+
+impl Tokens {
+    fn new(root: &Element) -> Self {
+        fn walk(element: &Element, tokens: &mut Tokens) {
+            match &element.body {
+                Body::Elements(children) => {
+                    children.iter().for_each(|child| walk(child, tokens));
+                }
+                Body::Token(token) => {
+                    let index = tokens.content.len();
+                    tokens.content.push(Vec::new());
+                    for piece in &token.drawn {
+                        let source = match piece.span.is_detached() {
+                            true => SourceRef::DETACHED,
+                            false => SourceRef(piece.span.into_raw().get()),
+                        };
+                        let text = piece.text.as_deref().map(plain);
+                        let waiting = tokens.waiting.entry(source).or_default();
+                        waiting.push((index, text));
+                    }
+                }
+            }
+        }
+        let mut tokens = Self::default();
+        walk(root, &mut tokens);
+        tokens
+    }
+}
+
+/// Notes the elements that stand where PDF 2.0 does not allow them (ISO/TS
+/// 32005, which PDF/UA-2 asks to be followed), beside those [`check`]
+/// finds: each at its source. A `Div` is looked through, as what it holds
+/// stands in the element around it, too.
+fn misnested(tree: &TagTree, misplaced: &mut Vec<SourceRef>) {
+    fn note(tag: &TagKind, misplaced: &mut Vec<SourceRef>) {
+        let source = tag
+            .location()
+            .map_or(SourceRef::DETACHED, |l| SourceRef(l.get()));
+        if !misplaced.contains(&source) {
+            misplaced.push(source);
+        }
+    }
+    /// The elements in `nodes`, or `None` for content, with those in a
+    /// `Div` in its place.
+    fn flat<'t>(nodes: &'t [Node], out: &mut Vec<Option<&'t TagGroup>>) {
+        for node in nodes {
+            match node {
+                Node::Group(group) if matches!(group.tag, TagKind::Div(_)) => {
+                    flat(&group.children, out);
+                }
+                Node::Group(group) => out.push(Some(group)),
+                Node::Leaf(_) => out.push(None),
+            }
+        }
+    }
+    fn walk(parent: Option<&TagKind>, nodes: &[Node], misplaced: &mut Vec<SourceRef>) {
+        // What holds text alone holds no `Div` either.
+        for node in nodes {
+            if let Node::Group(group) = node
+                && matches!(group.tag, TagKind::Div(_))
+                && parent.is_some_and(is_inline)
+            {
+                note(&group.tag, misplaced);
+            }
+        }
+        let mut kids = Vec::new();
+        flat(nodes, &mut kids);
+        let last = kids.len().saturating_sub(1);
+        for (i, group) in kids.iter().enumerate() {
+            let Some(group) = group else { continue };
+            // A caption is the first or the last of its element, alone.
+            let caption =
+                |g: &Option<&TagGroup>| g.is_some_and(|g| matches!(g.tag, TagKind::Caption(_)));
+            let misplaced_caption = caption(&kids[i])
+                && ((i != 0 && i != last) || kids.iter().filter(|g| caption(g)).count() > 1);
+            if misplaced_caption || !allows(parent, &group.tag) {
+                note(&group.tag, misplaced);
+            }
+            // MathML has rules of its own, which `folio_math` keeps.
+            if !matches!(group.tag, TagKind::MathML(_)) {
+                walk(Some(&group.tag), &group.children, misplaced);
+            }
+        }
+    }
+    walk(None, &tree.children, misplaced);
+}
+
+/// Whether an element holds text and what stands in a line of it.
+fn is_inline(tag: &TagKind) -> bool {
+    matches!(
+        tag,
+        TagKind::P(_) | TagKind::Hn(_) | TagKind::Lbl(_) | TagKind::Reference(_)
+    )
+}
+
+/// Whether ISO/TS 32005 allows a `child` in a `parent`, or without one in
+/// the document, of the elements Folio writes. [`check`] knows the parts of
+/// tables and lists.
+fn allows(parent: Option<&TagKind>, child: &TagKind) -> bool {
+    use TagKind as T;
+    let Some(parent) = parent else {
+        return !matches!(child, T::Caption(_) | T::Lbl(_) | T::Reference(_));
+    };
+    let block = matches!(
+        child,
+        T::Caption(_) | T::Hn(_) | T::P(_) | T::Section(_) | T::Title(_)
+    );
+    match parent {
+        T::Section(_) => !matches!(child, T::Reference(_)),
+        T::P(_) => !block,
+        T::Hn(_) => {
+            !matches!(child, T::L(_) | T::Table(_)) && (!block || matches!(child, T::Section(_)))
+        }
+        T::Lbl(_) => !block && !matches!(child, T::L(_) | T::Table(_) | T::Lbl(_)),
+        T::Code(_) => {
+            !block
+                && !matches!(
+                    child,
+                    T::L(_) | T::Table(_) | T::Lbl(_) | T::Code(_) | T::Figure(_) | T::Formula(_)
+                )
+        }
+        T::Reference(_) => {
+            !block
+                && !matches!(
+                    child,
+                    T::L(_) | T::Table(_) | T::Code(_) | T::Formula(_) | T::Reference(_)
+                )
+        }
+        T::TH(_) | T::TD(_) | T::Caption(_) => !matches!(child, T::Caption(_) | T::Title(_)),
+        T::LBody(_) => !matches!(child, T::Lbl(_) | T::Title(_)),
+        T::Note(_) => !matches!(child, T::Hn(_) | T::Title(_)),
+        T::Figure(_) => !matches!(child, T::Title(_)),
+        T::Formula(_) => !matches!(child, T::Section(_) | T::Title(_)),
+        T::Title(_) => !matches!(child, T::Hn(_) | T::Section(_) | T::Title(_)),
+        T::Link(_) => !matches!(child, T::Link(_)),
+        _ => true,
+    }
+}
+
+/// The structure element of an element of MathML, with those it holds. Each
+/// token takes the next of `content`, and has its characters as its actual
+/// text: its glyphs are of a mathematical alphabet, or the parts of one
+/// character. An element without content stays, as the place of an element
+/// among its siblings says what it is.
+fn math_group(element: &Element, content: &mut impl Iterator<Item = Vec<Identifier>>) -> TagGroup {
+    let attributes: Vec<(String, String)> = element
+        .attributes
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect();
+    let tag = KTag::MathML(element.name.to_string())
+        .with_attributes((!attributes.is_empty()).then_some(attributes));
+    match &element.body {
+        Body::Elements(children) => {
+            let children = children
+                .iter()
+                .map(|child| math_group(child, content).into())
+                .collect();
+            TagGroup::with_children(tag, children)
+        }
+        Body::Token(token) => {
+            let content = content.next().unwrap_or_default();
+            TagGroup::with_children(
+                tag.with_actual_text(Some(token.text.to_string())),
+                content.into_iter().map(Node::Leaf).collect(),
+            )
+        }
+    }
+}
+
+/// The MathML of a formula as a file associated with its element.
+fn math_file(xml: String) -> EmbeddedFile {
+    EmbeddedFile {
+        path: "formula.mml".into(),
+        mime_type: MimeType::new("application/mathml+xml"),
+        description: Some("The formula in MathML".into()),
+        association_kind: AssociationKind::Supplement,
+        data: xml.into_bytes().into(),
+        modification_date: None,
+        compress: None,
+        location: None,
     }
 }
 
@@ -1324,7 +1785,11 @@ fn group(
         return None;
     }
     let cell = parent.0 == Place::Cell;
-    let tag: TagKind = match out.kind {
+    let math = match (out.kind, out.tokens) {
+        (Kind::Input(tag), Some(tokens)) if out.shows => tag.math.as_ref().zip(Some(tokens)),
+        _ => None,
+    };
+    let mut tag: TagKind = match out.kind {
         Kind::Top => KTag::Div.into(),
         Kind::Text => KTag::P.into(),
         Kind::ListBody => KTag::LBody.into(),
@@ -1334,7 +1799,7 @@ fn group(
         Kind::Input(tag) => match tag.role {
             Role::Document | Role::Group => KTag::Div.into(),
             Role::Title => KTag::Title.into(),
-            Role::Section => KTag::Section.into(),
+            Role::Section | Role::Captioned => KTag::Section.into(),
             Role::Heading => {
                 let level = NonZeroU16::new(out.sections.clamp(1, 6)).expect("at least one");
                 let title = tag.text.as_ref().map(|t| t.to_string());
@@ -1344,13 +1809,19 @@ fn group(
             Role::List(kind) => KTag::L(match kind {
                 ListKind::Bulleted => ListNumbering::Disc,
                 ListKind::Numbered => ListNumbering::Decimal,
-                ListKind::Terms => ListNumbering::None,
+                ListKind::Terms => ListNumbering::Description,
             })
             .into(),
             Role::ListItem => KTag::LI.into(),
             Role::Label => KTag::Lbl.into(),
             Role::Caption => KTag::Caption.into(),
-            Role::Note => KTag::Note.into(),
+            Role::Note => KTag::Note
+                .with_note_type(Some(if tag.foot {
+                    NoteType::Footnote
+                } else {
+                    NoteType::None
+                }))
+                .into(),
             Role::Code => KTag::Code.into(),
             Role::Formula => KTag::Formula(tag.text.as_ref().map(|t| t.to_string())).into(),
             Role::Figure => KTag::Figure(tag.text.as_ref().map(|t| t.to_string())).into(),
@@ -1366,45 +1837,79 @@ fn group(
                 .into(),
         },
     };
-    let children: Vec<Node> = out
+    if out.id.is_some() {
+        tag.set_id(out.id);
+    }
+    if out.source.is_some() {
+        tag.set_location(out.source);
+    }
+    let mut children: Vec<Node> = out
         .kids
         .into_iter()
         .filter_map(|kid| kid_node(kid, parent, nodes, misplaced))
         .collect();
-    (cell || !children.is_empty()).then(|| TagGroup::with_children(tag, children))
+    let mut files = Vec::new();
+    if let Some((math, tokens)) = math {
+        children.insert(0, math_group(math, &mut tokens.into_iter()).into());
+        files.push(math_file(math.to_xml()));
+    }
+    (cell || !children.is_empty()).then(|| {
+        TagGroup::with_children(tag, children)
+            .with_refs(out.refs)
+            .with_files(files)
+    })
 }
 
 /// The outline: a bookmark for each heading, nested by level, and one for
 /// each of `groups` before the headings on its pages, which it holds: a
 /// heading is a level deeper for each group whose pages hold its page.
-pub(crate) fn outline(headings: Vec<Heading>, groups: &[crate::BookmarkGroup]) -> Outline {
+pub(crate) fn outline(
+    headings: Vec<Heading>,
+    groups: &[crate::BookmarkGroup],
+    pages: &HashMap<usize, TagId>,
+) -> Outline {
     // The groups, each before the first heading on or after its first
     // page, then the headings, each as deep as the groups that hold it.
     let mut groups: Vec<&crate::BookmarkGroup> =
         groups.iter().filter(|g| !g.pages.is_empty()).collect();
     groups.sort_by_key(|g| (g.pages.start, g.level));
+    // The bookmark of a group: at the top of its first page, whose first
+    // content, or else that of the first page after it with any, is its
+    // element.
+    let bookmark = |group: &crate::BookmarkGroup| {
+        let page = group.pages.start;
+        let shown = |after: bool| {
+            pages
+                .keys()
+                .copied()
+                .filter(|&p| (p >= page) == after)
+                .min_by_key(|&p| p.abs_diff(page))
+        };
+        Heading {
+            level: group.level.max(1),
+            text: group.title.clone(),
+            page,
+            top: 0.0,
+            node: Tagger::TOP,
+            element: shown(true)
+                .or_else(|| shown(false))
+                .and_then(|p| pages.get(&p).cloned()),
+        }
+    };
     let mut marks: Vec<Heading> = Vec::with_capacity(headings.len() + groups.len());
     let mut waiting = groups.iter().peekable();
-    for (level, text, page, y) in headings {
+    for mut heading in headings {
+        let page = heading.page;
         while let Some(group) = waiting.next_if(|g| g.pages.start <= page) {
-            marks.push((
-                group.level.max(1),
-                group.title.clone(),
-                group.pages.start,
-                0.0,
-            ));
+            marks.push(bookmark(group));
         }
         let held = groups.iter().filter(|g| g.pages.contains(&page)).count();
-        let level = level.saturating_add(u16::try_from(held).unwrap_or(u16::MAX));
-        marks.push((level, text, page, y));
+        let held = u16::try_from(held).unwrap_or(u16::MAX);
+        heading.level = heading.level.saturating_add(held);
+        marks.push(heading);
     }
     for group in waiting {
-        marks.push((
-            group.level.max(1),
-            group.title.clone(),
-            group.pages.start,
-            0.0,
-        ));
+        marks.push(bookmark(group));
     }
     let headings = marks;
     let mut outline = Outline::new();
@@ -1417,12 +1922,18 @@ pub(crate) fn outline(headings: Vec<Heading>, groups: &[crate::BookmarkGroup]) -
             None => outline.push_child(node),
         }
     };
-    for (level, text, page, y) in headings {
+    for heading in headings {
+        let level = heading.level;
         while open.last().is_some_and(|(l, _)| *l >= level) {
             close(&mut open, &mut outline);
         }
-        let destination = XyzDestination::new(page, krilla::geom::Point::from_xy(0.0, y));
-        open.push((level, OutlineNode::new(text.to_string(), destination)));
+        let destination =
+            XyzDestination::new(heading.page, krilla::geom::Point::from_xy(0.0, heading.top))
+                .with_element(heading.element);
+        open.push((
+            level,
+            OutlineNode::new(heading.text.to_string(), destination),
+        ));
     }
     while !open.is_empty() {
         close(&mut open, &mut outline);

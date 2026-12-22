@@ -85,11 +85,41 @@ use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{self, Fill, Stroke, StrokeDash};
 use krilla::surface::Surface;
-use krilla::tagging::{ArtifactType, ContentTag, Identifier, SpanTag};
+use krilla::tagging::{ArtifactType, ContentTag, Identifier, SpanTag, TagId};
 use krilla::text::{GlyphId, KrillaGlyph};
 use krilla::{Data, SerializeSettings};
 
-use self::tags::Tagger;
+use self::tags::{InMath, Tagger};
+
+/// The accessibility standard a PDF is written for (SPEC §11.1): a document
+/// that meets it claims it, and one that does not says why
+/// ([`Preflight`]).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum Standard {
+    /// PDF/UA-1 (ISO 14289-1), as PDF 1.7.
+    #[default]
+    Ua1,
+    /// PDF/UA-2 (ISO 14289-2), as PDF 2.0, with formulas as MathML.
+    Ua2,
+}
+
+impl Standard {
+    /// Its name in messages.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ua1 => "PDF/UA-1",
+            Self::Ua2 => "PDF/UA-2",
+        }
+    }
+
+    /// The version of PDF it is written in, and krilla's level of it.
+    fn to_krilla(self) -> (PdfVersion, Accessibility) {
+        match self {
+            Self::Ua1 => (PdfVersion::Pdf17, Accessibility::UA1),
+            Self::Ua2 => (PdfVersion::Pdf20, Accessibility::UA2),
+        }
+    }
+}
 
 /// What the PDF writer writes: a build's pages, in order, the fonts their
 /// glyph runs name, the document's structure and its metadata.
@@ -110,6 +140,8 @@ pub struct Document<'a> {
     pub navigation: &'a Navigation,
     /// The fonts that text in its SVG images is set in.
     pub svg_fonts: &'a SvgFonts,
+    /// The standard it is written for.
+    pub standard: Standard,
 }
 
 impl Debug for Document<'_> {
@@ -120,6 +152,7 @@ impl Debug for Document<'_> {
             .field("info", &self.info)
             .field("navigation", &self.navigation)
             .field("svg_fonts", &self.svg_fonts)
+            .field("standard", &self.standard)
             .finish_non_exhaustive()
     }
 }
@@ -545,6 +578,10 @@ pub struct Tag {
     /// cell around a block that stands for one (SPEC §7.4): the boxes of
     /// the nodes it holds are found through it.
     pub boxless: bool,
+    /// A formula as MathML, which PDF/UA-2 holds as structure elements and
+    /// as a file associated with the `Formula`. Without it a formula has
+    /// only its [`Self::text`].
+    pub math: Option<Arc<folio_math::mathml::Element>>,
 }
 
 impl Tag {
@@ -560,6 +597,7 @@ impl Tag {
             foot: false,
             float: false,
             boxless: false,
+            math: None,
         }
     }
 }
@@ -603,6 +641,10 @@ pub enum Role {
     /// Anything else (`Div`): an element without a standard meaning, such
     /// as most components' elements.
     Group,
+    /// A group with a caption, such as a figure's (`Sect`): PDF 2.0 has a
+    /// caption first or last in an element of its own, which a `Div` is
+    /// not. It gives headings no level.
+    Captioned,
     /// A table (`Table`): a grid (SPEC §7.4), whose children are its rows.
     Table,
     /// A row of a table (`TR`), a node without a box ([`Tag::boxless`]).
@@ -640,7 +682,7 @@ pub enum ListKind {
 pub struct Written {
     /// The file.
     pub bytes: Vec<u8>,
-    /// Whether the file claims PDF/UA-1.
+    /// Whether the file claims its document's [`Standard`].
     pub pdf_ua: bool,
     /// Problems that did not stop the writer: content it left out, and why
     /// a document with a title does not claim PDF/UA-1.
@@ -791,7 +833,10 @@ pub fn preflight_with_images(
     if !missing.undescribed.is_empty() {
         errors.push(ValidationError::MissingAltText(None));
     }
-    let why = reasons(&errors, &missing, &names);
+    if document.standard == Standard::Ua2 && document.info.lang.is_none() {
+        errors.push(ValidationError::NoDocumentLanguage);
+    }
+    let why = reasons(&errors, &missing, &names, document.standard);
     // Whether the file claims PDF/UA-1 does not depend on its images: a
     // figure that cannot be drawn is left out of the content, not the
     // structure. It decides how PDF figures are drawn (embedded, or
@@ -940,7 +985,7 @@ pub fn write_checked_with(
             // A failure the check did not foresee: the document is written
             // again, without the claim, which draws PDF figures otherwise.
             let errors: Vec<_> = errors.into_iter().map(|(error, _)| error).collect();
-            let why = reasons(&errors, &first.missing, &first.names);
+            let why = reasons(&errors, &first.missing, &first.names, document.standard);
             warnings = with_images(
                 &checked.walked,
                 &checked.met,
@@ -975,6 +1020,7 @@ fn reasons(
     errors: &[ValidationError],
     missing: &tags::Missing,
     names: &[(krilla::text::Font, EcoString)],
+    standard: Standard,
 ) -> Vec<Warning> {
     let mut why = Vec::new();
     for error in errors {
@@ -983,14 +1029,14 @@ fn reasons(
             ValidationError::MissingHeadingTitle if !missing.untitled.is_empty() => missing
                 .untitled
                 .iter()
-                .map(|&source| untitled_heading(source))
+                .map(|&source| untitled_heading(source, standard))
                 .collect(),
             ValidationError::MissingAltText(_) if !missing.undescribed.is_empty() => missing
                 .undescribed
                 .iter()
-                .map(|&source| undescribed_figure(source))
+                .map(|&source| undescribed_figure(source, standard))
                 .collect(),
-            _ => vec![not_ua(error, names)],
+            _ => vec![not_ua(error, names, standard)],
         };
         for warning in found {
             if !why.contains(&warning) {
@@ -1001,7 +1047,7 @@ fn reasons(
     // krilla's validator does not check where elements stand: the tagger
     // does.
     for &source in &missing.misplaced {
-        let warning = misplaced_element(source);
+        let warning = misplaced_element(source, standard);
         if !why.contains(&warning) {
             why.push(warning);
         }
@@ -1053,13 +1099,14 @@ fn render_checked(
 ) -> Rendered {
     #[cfg(test)]
     RENDERS.with(|renders| renders.set(renders.get() + 1));
-    let mut builder = ConfigurationBuilder::new().with_version(PdfVersion::Pdf17);
+    let (version, level) = document.standard.to_krilla();
+    let mut builder = ConfigurationBuilder::new().with_version(version);
     if ua {
-        builder = builder.set_validator(Validator::Ua(Accessibility::UA1));
+        builder = builder.set_validator(Validator::Ua(level));
     }
     let configuration = builder
         .finish()
-        .expect("PDF/UA-1 is a valid configuration of PDF 1.7");
+        .expect("each level is a valid configuration of its version");
     let settings = SerializeSettings {
         configuration,
         enable_tagging: true,
@@ -1070,6 +1117,18 @@ fn render_checked(
     let mut pdf = krilla::Document::new_with(settings);
     let mut writer = Writer::new(document, false);
     writer.ua = ua;
+    // A link is drawn before the element it leads to is known: until then
+    // its destination names one by an id of its own.
+    let own_id = |index: usize| TagId::from(format!("d{index}").into_bytes());
+    if document.standard == Standard::Ua2 {
+        for (i, destination) in document.navigation.destinations.iter().enumerate() {
+            if let Some(place) = writer.links.places.get_mut(&destination.name)
+                && place.element().is_none()
+            {
+                *place = place.clone().with_element(Some(own_id(i)));
+            }
+        }
+    }
     let labels = page_labels(document);
     let transitions: HashMap<usize, Transition> =
         document.navigation.transitions.iter().copied().collect();
@@ -1106,29 +1165,43 @@ fn render_checked(
         kpage.finish();
     }
     check();
-    for destination in &document.navigation.destinations {
-        if let Some(place) = writer.links.places.get(&destination.name) {
-            // The names are the labels, which are unique.
-            let named = NamedDestination::new(destination.name.to_string(), place.clone());
-            let _ = pdf.register_named_destination(named);
-        }
-    }
     // The warnings are the check's, which walked the same pages.
     let Writer {
         tagger,
         names,
+        links,
         #[cfg(test)]
         warnings,
         ..
     } = writer;
     let tags::Finished {
         tree,
+        destinations,
+        pages,
         headings,
         missing,
     } = tagger.finish(document.info.lang.as_deref());
+    for destination in &document.navigation.destinations {
+        if let Some(place) = links.places.get(&destination.name) {
+            let mut place = place.clone();
+            // A document without any content has no element to lead to.
+            if destinations.is_empty() {
+                place = place.with_element(None);
+            }
+            // The names are the labels, which are unique.
+            let named = NamedDestination::new(destination.name.to_string(), place);
+            let _ = pdf.register_named_destination(named);
+        }
+    }
+    let tree = tree.with_aliases(
+        destinations
+            .into_iter()
+            .map(|(i, element)| (own_id(i), element))
+            .collect(),
+    );
     inspect(&tree, &headings);
     pdf.set_tag_tree(tree);
-    let outline = tags::outline(headings, &document.navigation.groups);
+    let outline = tags::outline(headings, &document.navigation.groups, &pages);
     pdf.set_outline(outline);
     pdf.set_metadata(metadata(&document.info));
     Rendered {
@@ -1637,6 +1710,8 @@ struct Dry {
     /// Whether to check the glyphs: only for a document with a title,
     /// which alone can claim PDF/UA-1.
     glyphs: bool,
+    /// Whether text of a private use area is an error, as for PDF/UA-2.
+    private: bool,
     /// Glyphs that are their font's `.notdef`, in the order drawn.
     notdef: Vec<ValidationError>,
     /// Glyphs whose text, where each is first shown, is not a valid
@@ -1697,6 +1772,11 @@ impl Dry {
                 None if text.is_empty() => {
                     ValidationError::NoCodepointMapping(font.clone(), gid, location)
                 }
+                None if self.private
+                    && let Some(c) = text.chars().rev().find(|&c| is_private(c)) =>
+                {
+                    ValidationError::UnicodePrivateArea(font.clone(), gid, c, location)
+                }
                 None => continue,
             };
             if self.seen.insert(error.clone()) {
@@ -1704,6 +1784,12 @@ impl Dry {
             }
         }
     }
+}
+
+/// Whether a character is of a private use area, which stands for nothing
+/// that others know.
+fn is_private(c: char) -> bool {
+    matches!(c as u32, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x10_0000..=0x10_FFFD)
 }
 
 impl<'a> Writer<'a> {
@@ -1715,7 +1801,11 @@ impl<'a> Writer<'a> {
             svg_fonts: document.svg_fonts,
             loaded: HashMap::new(),
             names: Vec::new(),
-            tagger: Tagger::new(document.structure),
+            tagger: Tagger::new(
+                document.structure,
+                (document.standard == Standard::Ua2)
+                    .then_some(document.navigation.destinations.as_slice()),
+            ),
             warnings: Vec::new(),
             last: None,
             // The check finds nothing in links: it leaves them out.
@@ -1723,6 +1813,7 @@ impl<'a> Writer<'a> {
             extents: HashMap::new(),
             dry: dry.then(|| Dry {
                 glyphs: document.info.title.is_some(),
+                private: document.standard == Standard::Ua2,
                 ..Dry::default()
             }),
             ua: false,
@@ -1751,6 +1842,8 @@ struct Piece {
     anchor: Option<Location>,
     /// The list item whose marker the glyphs are, as a node of the tagger.
     marker: Option<usize>,
+    /// The token of a formula's MathML that the glyphs are.
+    token: Option<usize>,
 }
 
 /// A drawing of a glyph run: the run's address and where it is drawn. A
@@ -1943,6 +2036,13 @@ impl Writer<'_> {
     /// Draws an item at `at` within a box of `node`.
     fn item(&mut self, surface: &mut Surface<'_>, item: &FragmentItem, at: Point, node: usize) {
         let baseline = self.box_baseline.take();
+        if self.in_artifact == 0 {
+            match item {
+                FragmentItem::Image(image) => self.tagger.arrive(image.location, node, true),
+                FragmentItem::Object(object) => self.tagger.arrive(object.location, node, true),
+                _ => {}
+            }
+        }
         match item {
             // A copy, such as a table's header rows set again (SPEC §7.4),
             // is an artifact: in no structure node, so the structure holds
@@ -1956,6 +2056,7 @@ impl Writer<'_> {
             FragmentItem::Group(group) => {
                 let leading = self.tagger.leading();
                 let child = self.tagger.enter(node, group.location(), at.y);
+                self.tagger.arrive(group.location(), child, true);
                 // A float's box in a region of the page, beside the
                 // document's, is one placed out of the flow.
                 if node == Tagger::TOP && child != node && self.tagger.is_float(child) {
@@ -2033,7 +2134,21 @@ impl Writer<'_> {
                     draw_shape(surface, shape, at);
                 }
                 surface.end_tagged();
-                self.tagger.content(node, id, None, None);
+                self.tagger.content(node, id, None, None, None);
+            }
+            // A line that is a token of a formula, such as an overline.
+            FragmentItem::Shape { shape, source, .. }
+                if self.in_artifact == 0
+                    && let InMath::Token(token) =
+                        self.tagger.math(node, *source, None, pt(at.x)) =>
+            {
+                self.tagger.advance();
+                let id = surface.start_tagged(ContentTag::Other);
+                if self.dry.is_none() {
+                    draw_shape(surface, shape, at);
+                }
+                surface.end_tagged();
+                self.tagger.content(node, id, None, None, Some(token));
             }
             FragmentItem::Shape { .. } if self.dry.is_some() => {}
             FragmentItem::Shape { shape, .. } => {
@@ -2097,7 +2212,7 @@ impl Writer<'_> {
             ));
             surface.end_tagged();
             if !artifact {
-                self.tagger.content(node, id, None, None);
+                self.tagger.content(node, id, None, None, None);
             }
             return;
         }
@@ -2152,7 +2267,7 @@ impl Writer<'_> {
                     },
                 );
             }
-            self.tagger.content(node, id, link, None);
+            self.tagger.content(node, id, link, None, None);
         }
     }
 
@@ -2207,6 +2322,7 @@ impl Writer<'_> {
                     link: None,
                     anchor: None,
                     marker: None,
+                    token: None,
                 });
             }
         } else {
@@ -2261,7 +2377,36 @@ impl Writer<'_> {
                         link,
                         anchor,
                         marker,
+                        token: None,
                     }),
+                }
+            }
+        }
+        // A run of a formula is of one node of it, which is one token of its
+        // MathML, or shows its structure and is an artifact.
+        let mut artifact = self.in_artifact > 0;
+        if !artifact {
+            let source = run.glyphs.first().map(|g| g.source.0);
+            let source = source.unwrap_or(SourceRef::DETACHED);
+            match self.tagger.math(node, source, Some(&run.text), pt(at.x)) {
+                InMath::No => {}
+                InMath::Token(token) => {
+                    pieces
+                        .iter_mut()
+                        .for_each(|piece| piece.token = Some(token));
+                }
+                InMath::Structure => artifact = true,
+            }
+            if self.tagger.awaits() {
+                if run.instances.is_empty() {
+                    self.tagger.arrive(self.box_location, node, false);
+                }
+                for &(_, location) in run.instances.iter() {
+                    let location = match location {
+                        Location::DETACHED => self.box_location,
+                        location => location,
+                    };
+                    self.tagger.arrive(location, node, false);
                 }
             }
         }
@@ -2274,7 +2419,7 @@ impl Writer<'_> {
                 let last_resort = name(&font, &self.names) == "LastResort";
                 dry.run(run, &font, last_resort);
             }
-            if self.in_artifact > 0 {
+            if artifact {
                 return;
             }
             for piece in pieces {
@@ -2318,7 +2463,6 @@ impl Writer<'_> {
                 })
                 .collect();
             let width: f32 = glyphs.iter().map(|g| g.x_advance * size).sum();
-            let artifact = self.in_artifact > 0;
             let tag = if artifact {
                 ContentTag::Artifact(krilla::tagging::Artifact::with_kind(ArtifactType::Layout))
             } else {
@@ -2365,7 +2509,9 @@ impl Writer<'_> {
     fn piece_content(&mut self, node: usize, id: Identifier, piece: &Piece) {
         match piece.marker {
             Some(item) => self.tagger.marker(item, id),
-            None => self.tagger.content(node, id, piece.link, piece.anchor),
+            None => self
+                .tagger
+                .content(node, id, piece.link, piece.anchor, piece.token),
         }
     }
 
@@ -2546,42 +2692,56 @@ fn name(font: &krilla::text::Font, names: &[(krilla::text::Font, EcoString)]) ->
         .map_or_else(|| "?".into(), |(_, name)| name.clone())
 }
 
+/// The message that says why a PDF does not claim its standard.
+fn unclaimed(standard: Standard, why: &str) -> EcoString {
+    let name = standard.name();
+    eco(format!("the PDF does not claim {name}, because {why}"))
+}
+
 /// The warning for a heading without text, which PDF/UA-1 does not allow.
-fn untitled_heading(source: SourceRef) -> Warning {
+fn untitled_heading(source: SourceRef, standard: Standard) -> Warning {
     Warning {
         source,
-        message: "the PDF does not claim PDF/UA-1, because this heading has no text".into(),
+        message: unclaimed(standard, "this heading has no text"),
         hint: Some("write the heading's text, or remove the heading".into()),
     }
 }
 
 /// The warning for an element that stands where PDF does not allow it,
 /// such as a paragraph in a table's row, which PDF/UA-1 does not allow.
-fn misplaced_element(source: SourceRef) -> Warning {
+fn misplaced_element(source: SourceRef, standard: Standard) -> Warning {
     Warning {
         source,
-        message: "the PDF does not claim PDF/UA-1, because Folio cannot tag this content where \
-                  PDF/UA-1 allows it"
-            .into(),
+        message: unclaimed(
+            standard,
+            &format!(
+                "Folio cannot tag this content where {} allows it",
+                standard.name()
+            ),
+        ),
         hint: Some("the PDF is still tagged, as fully as Folio can tag it".into()),
     }
 }
 
 /// The warning for an image without a description, which PDF/UA-1 does
 /// not allow.
-fn undescribed_figure(source: SourceRef) -> Warning {
+fn undescribed_figure(source: SourceRef, standard: Standard) -> Warning {
     Warning {
         source,
-        message: "the PDF does not claim PDF/UA-1, because this image has no alt text".into(),
+        message: unclaimed(standard, "this image has no alt text"),
         hint: Some("describe what it shows with `alt: \"..\"`".into()),
     }
 }
 
 /// Why a document is not PDF/UA-1, as a warning.
-fn not_ua(error: &ValidationError, names: &[(krilla::text::Font, EcoString)]) -> Warning {
+fn not_ua(
+    error: &ValidationError,
+    names: &[(krilla::text::Font, EcoString)],
+    standard: Standard,
+) -> Warning {
     let warning = |source: SourceRef, what: &str, hint: Option<&str>| Warning {
         source,
-        message: eco(format!("the PDF does not claim PDF/UA-1, because {what}")),
+        message: unclaimed(standard, what),
         hint: hint.map(EcoString::from),
     };
     match error {
@@ -2617,6 +2777,25 @@ fn not_ua(error: &ValidationError, names: &[(krilla::text::Font, EcoString)]) ->
                 *c as u32
             ),
             Some("remove the character"),
+        ),
+        ValidationError::UnicodePrivateArea(_, _, c, location) => warning(
+            source(*location),
+            &format!(
+                "this text has the character U+{:04X} of a private use area, which stands for \
+                 nothing a reader knows",
+                *c as u32
+            ),
+            Some("write the character it stands for"),
+        ),
+        ValidationError::NoDocumentLanguage => warning(
+            SourceRef::DETACHED,
+            "the document has no language",
+            Some("give the project one with `lang` in `folio.toml`"),
+        ),
+        ValidationError::MissingStructureDestination => warning(
+            SourceRef::DETACHED,
+            "a link or a bookmark leads to no content",
+            None,
         ),
         ValidationError::RestrictedLicense(font) => warning(
             SourceRef::DETACHED,
@@ -2767,6 +2946,7 @@ mod preflight_tests {
             },
             navigation: &Navigation::default(),
             svg_fonts: &NO_SVG_FONTS,
+            standard: Standard::Ua1,
         };
         let checked = preflight(&document);
         // What the validator finds, as the writer found it before the

@@ -153,6 +153,7 @@ fn document<'a>(pages: &'a [Fragment], structure: &'a Tag) -> Document<'a> {
         info: info(Some("Forces and motion")),
         navigation: &NO_NAVIGATION,
         svg_fonts: &NO_SVG_FONTS,
+        standard: Standard::Ua1,
     }
 }
 
@@ -165,7 +166,7 @@ fn tagged(document: &Document<'_>) -> (String, Vec<(u16, String, usize)>) {
         describe(&tree.children, 0, &mut out);
         headings = found
             .iter()
-            .map(|(level, text, page, _)| (*level, text.to_string(), *page))
+            .map(|h| (h.level, h.text.to_string(), h.page))
             .collect();
     });
     assert!(rendered.result.is_ok(), "{:?}", rendered.result.err());

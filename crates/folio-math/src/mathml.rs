@@ -305,8 +305,7 @@ impl Writer<'_> {
             Node::Binom(binom) => {
                 let upper = self.row(&binom.upper, alphabet);
                 let lower = self.row(&binom.lower, alphabet);
-                let stack =
-                    Element::new("mfrac", vec![upper, lower]).with("linethickness", "0");
+                let stack = Element::new("mfrac", vec![upper, lower]).with("linethickness", "0");
                 fenced(Some('('), vec![stack], Some(')'), binom.span)
             }
             Node::Attach(attach) => self.attach(attach, alphabet),
@@ -314,7 +313,12 @@ impl Writer<'_> {
                 let base = operator(nary.op, nary.span);
                 let sub = nary.sub.as_ref().map(|row| self.row(row, alphabet));
                 let sup = nary.sup.as_ref().map(|row| self.row(row, alphabet));
-                scripts(base, sub, sup, !crate::layout::scripts::is_integral(nary.op))
+                scripts(
+                    base,
+                    sub,
+                    sup,
+                    !crate::layout::scripts::is_integral(nary.op),
+                )
             }
             Node::Root(root) => match &root.index {
                 None => Element::new("msqrt", vec![self.row(&root.radicand, alphabet)]),
@@ -356,10 +360,8 @@ impl Writer<'_> {
             }
             Node::Decoration(decoration) => self.decoration(decoration, alphabet),
             Node::Styled(styled) => self.row(&styled.body, Some(Alphabet::of(styled.variant))),
-            Node::Boxed(boxed) => {
-                Element::new("menclose", vec![self.row(&boxed.body, alphabet)])
-                    .with("notation", "box")
-            }
+            Node::Boxed(boxed) => Element::new("menclose", vec![self.row(&boxed.body, alphabet)])
+                .with("notation", "box"),
             Node::Cancel(cancel) => {
                 let notation = match cancel.stroke {
                     CancelStroke::Up => "updiagonalstrike",
@@ -370,11 +372,9 @@ impl Writer<'_> {
                     .with("notation", notation)
             }
             Node::Limits(limits) => self.row(&limits.body, alphabet),
-            Node::Middle(atom) => Element::token(
-                "mo",
-                atom.text.clone(),
-                vec![glyphs(&atom.text, atom.span)],
-            ),
+            Node::Middle(atom) => {
+                Element::token("mo", atom.text.clone(), vec![glyphs(&atom.text, atom.span)])
+            }
             // What a phantom holds is not seen.
             Node::Phantom(_) | Node::AlignPoint(_) => return,
             // These stand for their bodies' nodes, which `nodes` reads.
@@ -477,8 +477,7 @@ impl Writer<'_> {
                 _ => ColumnAlign::Left,
             })
             .collect();
-        self.table(&rows, &align, None)
-            .with("displaystyle", "true")
+        self.table(&rows, &align, None).with("displaystyle", "true")
     }
 
     /// Rows of cells as a table, its columns aligned as `align` says, the

@@ -12,6 +12,7 @@ publish.workspace = true
 folio-component.workspace = true
 folio-fonts.workspace = true
 folio-draw.workspace = true
+folio-math.workspace = true
 ecow.workspace = true
 krilla.workspace = true
 krilla-svg.workspace = true
