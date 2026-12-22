@@ -744,6 +744,8 @@ pub(super) struct SegmentPaint {
     pub fill: Paint,
     /// How far its glyphs are raised above the baseline.
     pub shift: Abs,
+    /// How wide it is set where it is a horizontal space (SPEC §4.2).
+    pub gap: Option<Abs>,
     /// The hyphens its lines need, inserted ones (`-`) and the explicit
     /// ones Polish repeats: each with its glyphs in the segment's font, in
     /// font units of the units per em they come with.
@@ -6013,6 +6015,7 @@ impl Builder<'_> {
                 tracking: metrics.tracking,
                 fill: fill(&seg.style, self.props),
                 shift: metrics.shift,
+                gap: metrics.gap,
                 hyphens: EcoVec::new(),
             })
             .collect();
@@ -6459,6 +6462,7 @@ pub(super) fn set_alone(
             tracking: m.tracking,
             fill: fill(&seg.style, props),
             shift: m.shift,
+            gap: m.gap,
             hyphens: EcoVec::new(),
         })
         .collect();

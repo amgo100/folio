@@ -76,6 +76,10 @@ pub struct SegmentMetrics {
     /// How far its text is raised above the baseline (`baseline-shift`),
     /// or lowered where it is negative. `ascent` and `descent` include it.
     pub shift: Abs,
+    /// How wide the segment is set where it is a horizontal space (SPEC
+    /// §4.2): one space character, without tracking, that no line
+    /// stretches or shrinks.
+    pub gap: Option<Abs>,
 }
 
 /// The size of an inline object (SPEC §7.2): content that is not text,
@@ -403,6 +407,17 @@ impl Prepared {
                 advance[i] += input.segments[segment].tracking.to_pt();
             }
         }
+        // A horizontal space is as wide as it says, tracking or not.
+        let mut gaps = vec![];
+        for (s, metrics) in segments.iter().zip(&input.segments) {
+            if let Some(gap) = metrics.gap
+                && !s.range.is_empty()
+            {
+                advance[s.range.clone()].fill(0.0);
+                advance[s.range.start] = gap.to_pt();
+                gaps.push(s.range.start);
+            }
+        }
         // An inline element's box takes the width of its padding and
         // border with its first character and its last (SPEC §7.2).
         for b in &input.boxes {
@@ -455,7 +470,8 @@ impl Prepared {
                 chars.next();
                 // The space after hanging markers neither stretches nor
                 // shrinks.
-                if is_interword(c) && i >= fixed {
+                // Nor does a horizontal space.
+                if is_interword(c) && i >= fixed && gaps.binary_search(&i).is_err() {
                     running.stretch += advance[i] * STRETCH;
                     running.shrink += advance[i] * SHRINK;
                 }

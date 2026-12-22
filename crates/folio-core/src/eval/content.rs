@@ -626,6 +626,9 @@ impl Element {
     }
 }
 
+/// The name of the element of a horizontal space, `#h(18pt)` (SPEC §4.2).
+pub(crate) const HSPACE: &str = "h";
+
 /// The name of the element a number a script shows in markup becomes
 /// (SPEC §4.4, D-575-2), which the text stage writes in the language of
 /// its text.

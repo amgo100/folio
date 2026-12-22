@@ -694,6 +694,7 @@ fn input_with<'a>(
                     ascent: (size * ascent + shift).max(Abs::zero()),
                     descent: (size * descent - shift).max(Abs::zero()),
                     shift,
+                    gap: s.gap,
                 }
             })
             .collect(),
