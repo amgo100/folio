@@ -197,16 +197,17 @@
 // Whether a page is in Polish; else its furniture is in English.
 #let polish(page) = page.lang.split("-").first().upper() == "PL"
 
-// `turn-over()`: *Turn over* on every right-hand page but the last.
-#let turn-over(page) = if not page.left and not page.last {
+// `turn-over()`: *Turn over* on every right-hand page but the last, and
+// never on a slide, which has no page to turn.
+#let turn-over(page) = if not page.deck and not page.left and not page.last {
   if polish(page) { "Proszę odwrócić kartkę" } else { "Turn over" }
 } else { none }
 
 // `continuation-note()`: *Question N continues on the next page* on a page
-// that a question breaks.
+// that a question breaks, but not on a slide.
 #let continuation-note(page) = {
   let questions = page.marks.filter(m => m.element == "exam.question")
-  if questions.len() == 0 {
+  if page.deck or questions.len() == 0 {
     none
   } else {
     let question = questions.rev().first()

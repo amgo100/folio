@@ -63,6 +63,7 @@ mod grid;
 mod math;
 mod notes;
 mod numbering;
+mod page_backdrops;
 mod rounded;
 mod sections;
 mod styles;
@@ -242,7 +243,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     // Between the passes over the whole body too.
     db.unwind_if_revision_cancelled();
-    let made = sections::make(&mut cx, styled);
+    let made = sections::make(&mut cx, styled, template.as_ref());
     let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);

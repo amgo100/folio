@@ -49,6 +49,9 @@
 //! on = "on"
 //! draw = "draw"
 //!
+//! [backdrops.margin-marks]          # see `package_backdrops`
+//! function = "margin-marks"
+//!
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
 //!
@@ -133,6 +136,9 @@ pub struct PackageManifest {
     /// `[dynamic.<element>]`: its elements that change in a live
     /// presentation (SPEC §10.5, D-1641-1).
     pub dynamic: Vec<super::PackageDynamic>,
+    /// `[backdrops.<name>]`: the functions page masters call in `backdrop`
+    /// (D-1637-3).
+    pub backdrops: Vec<super::PackageBackdrop>,
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
@@ -224,6 +230,7 @@ impl PackageManifest {
                 "templates",
                 "computed",
                 "dynamic",
+                "backdrops",
                 "furniture",
                 "mappings",
                 "outputs",
@@ -299,6 +306,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[dynamic]`".into()))
             .map(|table| super::package_dynamic::read_dynamic(&mut cx, &table))
             .unwrap_or_default();
+        let backdrops = root
+            .get("backdrops")
+            .and_then(|v| v.table(&mut cx, "`[backdrops]`".into()))
+            .map(|table| super::package_backdrops::read_backdrops(&mut cx, &table))
+            .unwrap_or_default();
         let furniture = root
             .get("furniture")
             .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
@@ -332,6 +344,7 @@ impl PackageManifest {
             manifest.templates = templates;
             manifest.computed = computed;
             manifest.dynamic = dynamic;
+            manifest.backdrops = backdrops;
             manifest.furniture = furniture;
             manifest.mappings = mappings;
             manifest.outputs = outputs;
@@ -413,6 +426,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         templates: Vec::new(),
         computed: Vec::new(),
         dynamic: Vec::new(),
+        backdrops: Vec::new(),
         furniture: Vec::new(),
         mappings: Vec::new(),
         outputs: Vec::new(),

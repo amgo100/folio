@@ -36,8 +36,8 @@ use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
 use crate::style::{BoxGeometry, BoxLen, BoxPoint};
 use crate::text::{
-    Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt, LegendCorner, Look,
-    Text, TextBackdrop, TextDrawing, TextParagraph,
+    BackdropItem, Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt,
+    LegendCorner, Look, Text, TextBackdrop, TextDrawing, TextParagraph,
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
@@ -245,16 +245,19 @@ pub fn resolve_backdrop(
     backdrop: &TextBackdrop,
     size: folio_component::Size,
 ) -> Option<(ResolvedDrawing, Point)> {
+    let whole = folio_component::Rect::new(Point::zero(), size);
+    resolve_placed(backdrop.items.iter().map(|item| (item, whole)), size)
+}
+
+/// Primitives, each placed in a box of its own (`y` down from the top of
+/// the box of `size`, a page or a block's border box), as one drawing over
+/// that box and where its origin lies from the box's top-left corner
+/// ([`resolve_backdrop`]).
+pub(in crate::layout) fn resolve_placed<'i>(
+    items: impl Iterator<Item = (&'i BackdropItem, folio_component::Rect)>,
+    size: folio_component::Size,
+) -> Option<(ResolvedDrawing, Point)> {
     let (w, h) = (size.width.to_pt(), size.height.to_pt());
-    let len = |l: &BoxLen<Abs>, side: f64| l.ratio.get() * side + l.length.to_pt();
-    let point = |(x, y): &BoxPoint<Abs>| {
-        (
-            folio_component::Scalar::new(len(x, w)),
-            folio_component::Scalar::new(len(y, h)),
-        )
-    };
-    let points = |ps: &EcoVec<BoxPoint<Abs>>| ps.iter().map(point).collect::<EcoVec<_>>();
-    let zero = folio_component::Scalar::ZERO;
     // Every primitive within this much of the box on each side keeps the
     // drawing within `MAX_SIDE`, with room for strokes and arrow heads.
     let (mx, my) = (
@@ -272,62 +275,25 @@ pub fn resolve_backdrop(
             x - rx >= -mx && x + rx <= w + mx && y - ry >= -my && y + ry <= h + my
         })
     };
-    let items: EcoVec<DrawItem> = backdrop
-        .items
-        .iter()
-        .filter_map(|item| {
+    let items: EcoVec<DrawItem> = items
+        .filter_map(|(item, within_box)| {
             let kind = match &item.geometry {
-                BoxGeometry::Rect(a, b) => DrawKind::Shape {
-                    geometry: "rect".into(),
-                    points: EcoVec::from([point(a), point(b)]),
-                    radii: (zero, zero),
-                },
-                BoxGeometry::Circle(c, r) => {
-                    let r = folio_component::Scalar::new(len(r, w.min(h)).max(0.0));
-                    DrawKind::Shape {
-                        geometry: "circle".into(),
-                        points: EcoVec::from([point(c)]),
-                        radii: (r, r),
-                    }
-                }
-                BoxGeometry::Ellipse(c, rx, ry) => DrawKind::Shape {
-                    geometry: "ellipse".into(),
-                    points: EcoVec::from([point(c)]),
-                    radii: (
-                        folio_component::Scalar::new(len(rx, w).max(0.0)),
-                        folio_component::Scalar::new(len(ry, h).max(0.0)),
-                    ),
-                },
-                BoxGeometry::Polygon(ps) => DrawKind::Shape {
-                    geometry: "polygon".into(),
-                    points: points(ps),
-                    radii: (zero, zero),
-                },
-                BoxGeometry::Polyline(ps) => DrawKind::Shape {
-                    geometry: "polyline".into(),
-                    points: points(ps),
-                    radii: (zero, zero),
-                },
-                BoxGeometry::Path {
-                    points: ps,
-                    closed,
-                    smooth,
-                } => DrawKind::Path {
-                    points: points(ps),
-                    closed: *closed,
-                    smooth: *smooth,
-                },
-                BoxGeometry::Arrow(ps) => DrawKind::Arrow { points: points(ps) },
                 BoxGeometry::Grid => DrawKind::GridPaper {
                     // From the box's top-left corner.
                     points: EcoVec::from([
-                        (zero, folio_component::Scalar::new(h)),
-                        (folio_component::Scalar::new(w), zero),
+                        (
+                            folio_component::Scalar::ZERO,
+                            folio_component::Scalar::new(h),
+                        ),
+                        (
+                            folio_component::Scalar::new(w),
+                            folio_component::Scalar::ZERO,
+                        ),
                     ]),
                     levels: item.levels.clone(),
                     fill: true,
                 },
-                BoxGeometry::Group => return None,
+                geometry => placed_kind(geometry, within_box, size.height)?,
             };
             // Left out where it would make the drawing too large to draw
             // at all (the text stage warns of such primitives).
@@ -372,6 +338,82 @@ pub fn resolve_backdrop(
     // The drawing's `(0, 0)` at the box's foot, on its left edge.
     let origin = Point::new(-resolved.offset.x, size.height - resolved.offset.y);
     Some((resolved, origin))
+}
+
+/// A primitive's geometry with its ratios and lengths of the box `of`
+/// resolved, in points from the bottom left corner of a page or box
+/// `height` tall whose top left corner `of` is placed from, `y` up; `None`
+/// for a label or a group, which draw nothing of their own, and a block's
+/// grid, which needs its levels.
+pub(in crate::layout) fn placed_kind(
+    geometry: &BoxGeometry<Abs>,
+    of: folio_component::Rect,
+    height: Abs,
+) -> Option<DrawKind> {
+    let (w, h) = (of.size.width.to_pt(), of.size.height.to_pt());
+    let left = of.origin.x.to_pt();
+    let foot = (height - of.origin.y - of.size.height).to_pt();
+    let len = |l: &BoxLen<Abs>, side: f64| l.ratio.get() * side + l.length.to_pt();
+    let point = |(x, y): &BoxPoint<Abs>| {
+        (
+            folio_component::Scalar::new(left + len(x, w)),
+            folio_component::Scalar::new(foot + len(y, h)),
+        )
+    };
+    let points = |ps: &EcoVec<BoxPoint<Abs>>| ps.iter().map(point).collect::<EcoVec<_>>();
+    let zero = folio_component::Scalar::ZERO;
+    Some(match geometry {
+        BoxGeometry::Rect(a, b) => DrawKind::Shape {
+            geometry: "rect".into(),
+            points: EcoVec::from([point(a), point(b)]),
+            radii: (zero, zero),
+        },
+        BoxGeometry::RoundedRect(a, b, r) => {
+            let r = folio_component::Scalar::new(len(r, w.min(h)).max(0.0));
+            DrawKind::Shape {
+                geometry: "rounded-rect".into(),
+                points: EcoVec::from([point(a), point(b)]),
+                radii: (r, r),
+            }
+        }
+        BoxGeometry::Circle(c, r) => {
+            let r = folio_component::Scalar::new(len(r, w.min(h)).max(0.0));
+            DrawKind::Shape {
+                geometry: "circle".into(),
+                points: EcoVec::from([point(c)]),
+                radii: (r, r),
+            }
+        }
+        BoxGeometry::Ellipse(c, rx, ry) => DrawKind::Shape {
+            geometry: "ellipse".into(),
+            points: EcoVec::from([point(c)]),
+            radii: (
+                folio_component::Scalar::new(len(rx, w).max(0.0)),
+                folio_component::Scalar::new(len(ry, h).max(0.0)),
+            ),
+        },
+        BoxGeometry::Polygon(ps) => DrawKind::Shape {
+            geometry: "polygon".into(),
+            points: points(ps),
+            radii: (zero, zero),
+        },
+        BoxGeometry::Polyline(ps) => DrawKind::Shape {
+            geometry: "polyline".into(),
+            points: points(ps),
+            radii: (zero, zero),
+        },
+        BoxGeometry::Path {
+            points: ps,
+            closed,
+            smooth,
+        } => DrawKind::Path {
+            points: points(ps),
+            closed: *closed,
+            smooth: *smooth,
+        },
+        BoxGeometry::Arrow(ps) => DrawKind::Arrow { points: points(ps) },
+        BoxGeometry::Label(_) | BoxGeometry::Grid | BoxGeometry::Group => return None,
+    })
 }
 
 /// What a block's backdrop draws in a box of `size`, as
@@ -1019,7 +1061,7 @@ pub(in crate::layout) fn shown_spans(
 
 /// A drawing's fragments, from the drawing resolved: each visible
 /// primitive's marks in order, then its labels, drawn above the baseline.
-fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
+pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
     let mut items: EcoVec<(Point, FragmentItem)> = EcoVec::new();
     for item in resolved.items.iter().filter(|i| !i.hidden) {
         for shape in &item.marks {
@@ -2094,6 +2136,7 @@ fn draw_item(
                 let pts = to_points(points);
                 let geometry = match (geometry.as_str(), pts.as_slice()) {
                     ("rect", [a, b]) => Geometry::Rect(*a, *b),
+                    ("rounded-rect", [a, b]) => Geometry::RoundedRect(*a, *b, radii.0.get()),
                     ("circle", [c]) => Geometry::Circle(*c, radii.0.get()),
                     ("ellipse", [c]) => Geometry::Ellipse(*c, radii.0.get(), radii.1.get()),
                     ("polygon", _) => Geometry::Polygon(pts),
@@ -2103,6 +2146,14 @@ fn draw_item(
                     Geometry::Rect(a, b) => {
                         PageGeometry::Rect(frame.point(a.x, a.y), frame.point(b.x, b.y))
                     }
+                    // Its corners: what draws it as a shape of its own takes
+                    // the outline (`office_shapes`), which has them round.
+                    Geometry::RoundedRect(a, b, _) => PageGeometry::Polygon(on_page(&[
+                        *a,
+                        folio_draw::Point::new(b.x, a.y),
+                        *b,
+                        folio_draw::Point::new(a.x, b.y),
+                    ])),
                     Geometry::Circle(c, r) => {
                         PageGeometry::Circle(frame.point(c.x, c.y), r * frame.unit_x)
                     }

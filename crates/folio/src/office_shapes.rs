@@ -102,6 +102,7 @@ pub(crate) fn drawing(
                         width: emu(label.size.width),
                         height: emu(label.size.height),
                         pieces,
+                        turns: 0,
                         provenance,
                     };
                     // A label in the middle of its rectangle, circle or

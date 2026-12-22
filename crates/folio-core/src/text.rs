@@ -87,6 +87,10 @@ pub use folio_text::Cache;
 
 mod draw;
 pub(crate) use self::draw::{GENERATED_WIDTH_CM, look, primitive_kind};
+mod page_backdrop;
+
+pub(crate) use self::page_backdrop::{PageBackdropKey, text_page_backdrop};
+pub use self::page_backdrop::{TextPageBackdrop, TextPageBackdropItem, TextPageBackdropLabel};
 
 pub use self::draw::{
     BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,

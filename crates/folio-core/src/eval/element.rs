@@ -187,6 +187,29 @@ impl Vm<'_> {
                 } else {
                     fields.insert(key, value);
                 }
+            } else if is_builtin(name, "slide") {
+                // What a slide says of itself (D-1638-1): any named field
+                // of plain data or content, which its header, footer and
+                // packages' furniture read (`field(slide.eyebrow)`), but
+                // one a letter or two from a field a slide has is a typo.
+                let known: Vec<&str> = schema
+                    .fields
+                    .iter()
+                    .map(|f| f.name.as_str())
+                    .chain(UNIVERSAL_FIELDS.iter().copied())
+                    .collect();
+                if let Some(close) = typo_of(&field, &known) {
+                    return Err(EvalError::new(
+                        arg_span,
+                        eco_format!("`{name}` has no field `{field}`"),
+                    )
+                    .with_hint(eco_format!(
+                        "did you mean `{close}`? A slide's own fields, which its furniture \
+                         prints, are named apart from those it has"
+                    ))
+                    .into());
+                }
+                fields.insert(key, slide_field(name, &field, value, arg_span)?);
             } else if is_builtin(name, STYLED) {
                 // The fields of `styled` are style properties (SPEC §4.2,
                 // §5.4, D-341-3): stored as given, and checked against
@@ -1015,6 +1038,123 @@ fn check_steps(steps: &str) -> StrResult<()> {
              `\"2-\"` or `\"1,3-4\"`"
         ))
     }
+}
+
+/// The name among `known` that `word` is a typo of: one letter wrong,
+/// missing, added or two swapped in a word of five letters or more, so
+/// that a slide's own short fields (`mode`) are not taken for others.
+fn typo_of<'k>(word: &str, known: &[&'k str]) -> Option<&'k str> {
+    let a: Vec<char> = word.chars().collect();
+    if a.len() < 5 {
+        return None;
+    }
+    known.iter().copied().find(|candidate| {
+        let b: Vec<char> = candidate.chars().collect();
+        if a == b {
+            return false;
+        }
+        match a.len().abs_diff(b.len()) {
+            0 => {
+                let diff: Vec<usize> = (0..a.len()).filter(|&i| a[i] != b[i]).collect();
+                diff.len() == 1
+                    || (diff.len() == 2
+                        && diff[1] == diff[0] + 1
+                        && a[diff[0]] == b[diff[1]]
+                        && a[diff[1]] == b[diff[0]])
+            }
+            1 => {
+                let (long, short) = if a.len() > b.len() {
+                    (&a, &b)
+                } else {
+                    (&b, &a)
+                };
+                (0..long.len()).any(|skip| {
+                    long.iter()
+                        .enumerate()
+                        .filter(|&(i, _)| i != skip)
+                        .map(|(_, c)| c)
+                        .eq(short.iter())
+                })
+            }
+            _ => false,
+        }
+    })
+}
+
+/// A named field of a `#slide` (D-1638-1): content, text, a number, a
+/// boolean, or an array of them; anything else is an error.
+fn slide_field(
+    element: &QualifiedName,
+    field: &str,
+    value: Value,
+    span: Span,
+) -> Result<Value, EvalError> {
+    fn plain(value: &Value) -> bool {
+        matches!(
+            value,
+            Value::None
+                | Value::Content(_)
+                | Value::Str(_)
+                | Value::Int(_)
+                | Value::Float(_)
+                | Value::Bool(_)
+        )
+    }
+    let fits = match &value {
+        Value::Array(items) => items.iter().all(plain),
+        other => plain(other),
+    };
+    // Content is text alone: furniture prints it as text in every variant,
+    // so nothing in it may be shown in one variant and hidden in another,
+    // as an answer, a variant's content or an element a variant's rule
+    // hides would be (SPEC §6.4).
+    let contents = match &value {
+        Value::Array(items) => items.iter().collect::<Vec<_>>(),
+        other => vec![other],
+    };
+    for item in contents {
+        if let Value::Content(content) = item
+            && let Some(name) = not_text(content)
+        {
+            return Err(field_error(
+                element,
+                field,
+                eco_format!(
+                    "a slide's field holds text, not {name}: furniture prints it in every \
+                     variant, so it cannot hide a part of it"
+                ),
+                span,
+            ));
+        }
+    }
+    if fits {
+        Ok(value)
+    } else {
+        Err(field_error(
+            element,
+            field,
+            eco_format!(
+                "a slide's field holds content, text, a number, a boolean or an array of \
+                 them, not {}",
+                a_type(value.type_name())
+            ),
+            span,
+        ))
+    }
+}
+
+/// The first thing in `content` that is not text or a number or date a
+/// script shows: an element by its name, or a paragraph break, a slot or a
+/// scoped rule.
+fn not_text(content: &Content) -> Option<EcoString> {
+    content.nodes().iter().find_map(|node| match node {
+        Node::Text { .. } | Node::Space(_) | Node::Linebreak(_) | Node::Quote { .. } => None,
+        Node::Element(element) if super::content::is_script_value(element) => None,
+        Node::Element(element) => Some(eco_format!("`{}`", element.name)),
+        Node::Parbreak(_) => Some("a paragraph break".into()),
+        Node::Slot(slot) => Some(eco_format!("the slot `{}`", slot.name)),
+        Node::Rule(_) => Some("a scoped rule".into()),
+    })
 }
 
 fn field_error(element: &QualifiedName, field: &str, message: EcoString, span: Span) -> EvalError {

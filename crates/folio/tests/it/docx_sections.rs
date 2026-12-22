@@ -659,3 +659,29 @@ fn left_and_right_items_keep_their_own_looks() {
     assert!(!right.contains("CC0000"), "{right}");
     assert!(left.contains("CC0000"), "{left}");
 }
+
+/// A Word handout, whose pages show slides, leaves out the deck's section
+/// number and a slide's fields, and the export report lists them
+/// (D-1638-1, D-1638-2).
+#[test]
+fn a_handout_leaves_out_deck_furniture() {
+    let world = world(
+        "doc { presentation: handout; }\n\
+         page footer { content: \"Part \" section-number() \" \" field(slide.eyebrow); }\n",
+        "= Forces\n\n#slide(eyebrow: [Worked example])[Alpha.]\n",
+    );
+    let (_, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("error")),
+        "{messages:?}"
+    );
+    let report = report(&world);
+    for property in ["section-number", "field"] {
+        assert!(
+            report
+                .iter()
+                .any(|(kind, p, _)| *kind == "omitted" && p == property),
+            "{property}: {report:?}"
+        );
+    }
+}

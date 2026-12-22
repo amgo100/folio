@@ -1,0 +1,32 @@
+#let markers = toml("markers.toml")
+
+// A corner bracket in a square plate whose corner `(x, y)` is the page's
+// own, `dx` and `dy` the way into the page from it.
+#let corner(x, y, dx, dy) = {
+  let c = markers.corner
+  let at = (x + dx * c.inset, y + dy * c.inset)
+  let far = (at.at(0) + dx * c.size, at.at(1) + dy * c.size)
+  (
+    (shape: rect(at, far), class: "plate"),
+    (path: (
+      (at.at(0) + dx, at.at(1) + dy * (1 + c.arm)),
+      (at.at(0) + dx, at.at(1) + dy),
+      (at.at(0) + dx * (1 + c.arm), at.at(1) + dy),
+    ), class: "bracket"),
+  )
+}
+
+#let margin-marks(page) = {
+  let (w, h) = (page.width, page.height)
+  let f = markers.frame
+  let code = markers.code
+  (
+    (shape: rect((f.inset, f.inset), (w - f.inset, h - f.inset)), radius: f.radius,
+      class: "scan", region: "scan-frame"),
+    (label: markers.note.text, at: (f.inset, h / 2), rotate: 90deg, class: "edge"),
+    (label: markers.note.text, at: (w - f.inset, h / 2), rotate: 270deg, class: "edge"),
+    corner(0, 0, 1, 1), corner(w, 0, -1, 1), corner(0, h, 1, -1), corner(w, h, -1, -1),
+    (shape: rect((w / 2 - code.width / 2, code.foot), (w / 2 + code.width / 2, code.foot + code.height)),
+      class: "plate code", region: "page-code"),
+  )
+}

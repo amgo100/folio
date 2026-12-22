@@ -1657,6 +1657,23 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             first.transition = transition;
         }
     }
+    // Each slide's page furniture, as Folio sets it (SPEC §7.8, #1638).
+    let furniture_text = {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        match folio_core::layout::pages(db, pass).as_ref() {
+            Some(pages) => furniture::apply(
+                &mut cx,
+                pages,
+                &slides,
+                &mut deck_slides,
+                &groups,
+                scale,
+                &fonts,
+            ),
+            None => Vec::new(),
+        }
+    };
     // The overflow check of live regions (SPEC §10.6).
     if build.sample(db).is_none() {
         folio_core::live::check_overflow(db, build);
@@ -1664,14 +1681,79 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     let language = lang(db, build, styled, props);
     // The master's footer (SPEC §11.3).
-    let footer = master_decl
+    let (footer, slide_footers) = master_decl
         .filter(|_| template.is_none())
         .map(|m| footer(db, build, m, deck_slides.len()))
         .unwrap_or_default();
+    // A footer that reads its slide is each slide's own (#1638).
+    if let Some(each) = &slide_footers {
+        for (group, range, _) in &groups {
+            let Some(own) = each.get(*group) else {
+                continue;
+            };
+            for slide in deck_slides.get_mut(range.clone()).into_iter().flatten() {
+                slide.footer = Some(own.clone());
+            }
+        }
+    }
     // The footer's text, in the theme's body font, and the master's
     // slide-number prompt, which the deck's fonts take too (#1075).
+    // The graphics of the masters' backdrops (SPEC §7.1, D-1637-4), and the
+    // faces their labels need.
+    let deck_master = sheet.deck_master(
+        styled
+            .root
+            .style
+            .value(props, props.builtin("slide-master")),
+    );
+    let masters: Vec<Option<usize>> = std::iter::once(deck_master)
+        .chain(others.iter().map(|(name, _)| sheet.named(name)))
+        .collect();
+    let mut backdrop_ids = backdrops::Ids::new();
+    let backdrops = backdrops::backdrops(
+        &mut cx,
+        sheet,
+        &masters,
+        &layouts,
+        scale,
+        on_template,
+        &mut backdrop_ids,
+    );
+    // The slides whose backdrops are not their masters' (#1638).
+    if !on_template {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        if let Some(pages) = folio_core::layout::pages(db, pass).as_ref() {
+            backdrops::slide_backdrops(
+                &mut cx,
+                pages,
+                &slides,
+                &mut deck_slides,
+                &groups,
+                &backdrops,
+                scale,
+                &mut backdrop_ids,
+            );
+        }
+    }
+    let mut backdrop_text = Vec::new();
+    for shape in backdrops
+        .iter()
+        .flat_map(|f| f.master.iter().chain(f.layouts.iter().flatten()))
+        .chain(deck_slides.iter().flat_map(|s| s.backdrop.iter().flatten()))
+    {
+        crate::docx::embed::labels(&shape.drawing.items, &mut backdrop_text);
+    }
     let footer_text = notes_font.as_deref().and_then(|family| {
-        let text = footer_text(&footer)?;
+        // The deck's, and each slide's own (#1638).
+        let text: String = std::iter::once(&footer)
+            .chain(slide_footers.iter().flatten())
+            .filter_map(|pieces| footer_text(pieces))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text.is_empty() {
+            return None;
+        }
         Some(crate::docx::embed::Extra {
             family: family.to_owned(),
             bold: false,
@@ -1703,7 +1785,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 db,
                 build,
                 &slides,
-                cx.stepped.iter().chain(&footer_text),
+                cx.stepped
+                    .iter()
+                    .chain(&footer_text)
+                    .chain(&backdrop_text)
+                    .chain(&furniture_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
             placed: std::mem::take(&mut cx.render.placed),
@@ -1716,6 +1802,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             grids: std::mem::take(&mut cx.grids),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
+            backdrops,
         },
         provenance: cx.provenance,
         groups,
@@ -1853,12 +1940,66 @@ fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
 /// and the deck's `slide_count` as text (`page-count()`, D-1330-1).
 /// `content: none`, or no footer, gives none; anything else is left out
 /// with a warning.
+/// A piece of the master's footer, which may read its slide (#1638).
+enum FooterPart {
+    /// The same on every slide.
+    Fixed(FooterPiece),
+    /// A field of the slide (`field(slide.name)`, D-1638-1).
+    Slide(EcoString),
+    /// The number of the slide's outermost deck section
+    /// (`section-number()`, D-1638-2).
+    Section,
+}
+
+/// The master's footer (SPEC §11.3): the deck's, and where it reads its
+/// slide, each slide's by its index among the build's slides.
 fn footer(
     db: &dyn Db,
     build: Build<'_>,
     master: &SlideMaster,
     slide_count: usize,
-) -> Vec<FooterPiece> {
+) -> (Vec<FooterPiece>, Option<Vec<Vec<FooterPiece>>>) {
+    let parts = footer_parts(db, build, master, slide_count);
+    let fixed = |parts: &[FooterPart],
+                 slide: Option<(Option<usize>, &folio_core::layout::SlideFields)>| {
+        let mut out: Vec<FooterPiece> = Vec::new();
+        for part in parts {
+            match (part, slide) {
+                (FooterPart::Fixed(piece), _) => out.push(piece.clone()),
+                (FooterPart::Slide(name), Some((_, fields))) => {
+                    if let Some((_, text)) = fields.iter().find(|(n, _)| n == name) {
+                        out.push(FooterPiece::Field(text.to_string()));
+                    }
+                }
+                (FooterPart::Section, Some((Some(section), _))) => {
+                    out.push(FooterPiece::Text(section.to_string()));
+                }
+                _ => {}
+            }
+        }
+        out
+    };
+    let deck = fixed(&parts, None);
+    if parts.iter().all(|p| matches!(p, FooterPart::Fixed(_))) {
+        return (deck, None);
+    }
+    let Some(read) = folio_core::layout::slide_furniture(db, build) else {
+        return (deck, None);
+    };
+    let slides = read
+        .slides
+        .iter()
+        .map(|(section, fields)| fixed(&parts, Some((*section, fields))))
+        .collect();
+    (deck, Some(slides))
+}
+
+fn footer_parts(
+    db: &dyn Db,
+    build: Build<'_>,
+    master: &SlideMaster,
+    slide_count: usize,
+) -> Vec<FooterPart> {
     use folio_syntax::ast::{self, AstNode};
     let Some(rule) = master
         .placeholder("footer")
@@ -1899,7 +2040,8 @@ fn footer(
         warn(
             span,
             "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)`, \
-             `slide-number()` and `page-count()`, so this is left out of it",
+             `field(slide.<name>)`, `slide-number()`, `page-count()`, `section-number()` and \
+             `section-count()`, so this is left out of it",
         );
     };
     let mut groups = content.groups().into_iter();
@@ -1913,7 +2055,9 @@ fn footer(
     }
     for expr in first {
         match expr {
-            ast::Expr::Str(text) => out.push(FooterPiece::Text(text.get().to_string())),
+            ast::Expr::Str(text) => {
+                out.push(FooterPart::Fixed(FooterPiece::Text(text.get().to_string())))
+            }
             ast::Expr::FuncCall(call) => {
                 let name = match call.callee() {
                     ast::Expr::Ident(ident) => ident.get().clone(),
@@ -1926,10 +2070,12 @@ fn footer(
                     // PowerPoint's slide-number placeholder holds one
                     // number (#1067).
                     "slide-number" | "page-number"
-                        if out.iter().any(|p| matches!(p, FooterPiece::SlideNumber)) =>
+                        if out
+                            .iter()
+                            .any(|p| matches!(p, FooterPart::Fixed(FooterPiece::SlideNumber))) =>
                     {
                         // The words that went with it go with it.
-                        while matches!(out.last(), Some(FooterPiece::Text(_))) {
+                        while matches!(out.last(), Some(FooterPart::Fixed(FooterPiece::Text(_)))) {
                             out.pop();
                         }
                         warn(
@@ -1939,23 +2085,46 @@ fn footer(
                              left out of it",
                         );
                     }
-                    "slide-number" | "page-number" => out.push(FooterPiece::SlideNumber),
+                    "slide-number" | "page-number" => {
+                        out.push(FooterPart::Fixed(FooterPiece::SlideNumber))
+                    }
+                    "section-number" => out.push(FooterPart::Section),
+                    // The deck's outermost sections, the same on every
+                    // slide (D-1638-2).
+                    "section-count" => {
+                        let count = folio_core::layout::slide_furniture(db, build)
+                            .map_or(0, |read| read.sections.len());
+                        if count > 0 {
+                            out.push(FooterPart::Fixed(FooterPiece::Text(count.to_string())));
+                        }
+                    }
                     // PowerPoint has no field for the slide count, so it is
                     // written as text (D-1330-1).
-                    "page-count" => out.push(FooterPiece::Count(slide_count.to_string())),
+                    "page-count" => out.push(FooterPart::Fixed(FooterPiece::Count(
+                        slide_count.to_string(),
+                    ))),
                     "field" => {
                         let field = call.args().items().next().and_then(|arg| match arg {
                             ast::Arg::Pos(ast::Expr::FieldAccess(access)) => {
                                 match access.target() {
-                                    ast::Expr::Ident(of) if of.get() == "doc" => {
-                                        Some(access.field().get().clone())
+                                    ast::Expr::Ident(of)
+                                        if matches!(of.get().as_str(), "doc" | "slide") =>
+                                    {
+                                        Some((of.get().clone(), access.field().get().clone()))
                                     }
                                     _ => None,
                                 }
                             }
                             _ => None,
                         });
-                        let value = match field.as_deref() {
+                        // A slide's field, on each slide (D-1638-1).
+                        if let Some((of, name)) = &field
+                            && of == "slide"
+                        {
+                            out.push(FooterPart::Slide(name.clone()));
+                            continue;
+                        }
+                        let value = match field.as_ref().map(|(_, name)| name.as_str()) {
                             Some("title") => &title,
                             Some("subject") => &subject,
                             _ => {
@@ -1964,7 +2133,9 @@ fn footer(
                             }
                         };
                         match value {
-                            Some(text) => out.push(FooterPiece::Field(text.to_string())),
+                            Some(text) => {
+                                out.push(FooterPart::Fixed(FooterPiece::Field(text.to_string())))
+                            }
                             None => warn(
                                 expr.span(),
                                 "the document gives no such field (`#doc(title: ..)`, \
@@ -3019,6 +3190,9 @@ fn split(
             motions: _,
             flipbooks: _,
             advance: _,
+            footer,
+            furniture,
+            backdrop,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -3039,6 +3213,9 @@ fn split(
             slide.notes = notes.clone();
             slide.background = background;
             slide.master = master;
+            slide.footer = footer.clone();
+            slide.furniture = furniture.clone();
+            slide.backdrop = backdrop.clone();
             if k == 0 {
                 slide.transition = transition;
                 slide.areas = areas.clone();
@@ -3504,6 +3681,7 @@ fn one_slide(collected: &Collected) -> Slides {
             transition: None,
             master: None,
             background: None,
+            scope: None,
         }]
         .into_iter()
         .collect(),
@@ -7860,8 +8038,10 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
+mod backdrops;
 pub(crate) mod coverage;
 mod flipbook;
+mod furniture;
 mod grid;
 mod motion;
 mod native;

@@ -1,0 +1,17 @@
+# Where the scanner looks, in millimetres.
+[corner]
+inset = 8
+size = 7
+arm = 5
+
+[code]
+width = 40
+height = 12
+foot = 8
+
+[frame]
+inset = 17
+radius = 2
+
+[note]
+text = "Do not write outside the frame"
