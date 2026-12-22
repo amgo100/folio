@@ -911,7 +911,10 @@ fn a_table_in_an_answer_keeps_its_rows_together() {
     let text = "#figure(class: \"answer\")[#grid[\n| a | b |\n| c | d |\n| e | f |\n]]\n\nAfter.\n";
     let rows = |align: &str| {
         let (paper, key) = paper_and_key(
-            &format!("figure.answer {{ rule-lines: 8; }}\ngrid {{ grid-snap-align: {align}; }}\n"),
+            &format!(
+                "figure.answer {{ rule-lines: 8; }}\n\
+                 grid {{ grid-snap: block; grid-snap-align: {align}; }}\n"
+            ),
             text,
         );
         assert_same_end(&paper, &key);
@@ -1121,7 +1124,7 @@ fn a_breakable_space_in_an_answer_breaks_over_its_lines() {
     // as many as the inner space and the text around it take.
     let total: usize = rules.iter().sum();
     let expected = (250.0_f64 / 8.0).ceil() as usize + 2;
-    assert!(total >= expected && total <= expected + 2, "{rules:?}");
+    assert!(total + 1 >= expected && total <= expected + 1, "{rules:?}");
     assert!(rules[0] > 15 && rules[1] > 5, "{rules:?}");
 }
 
@@ -1154,4 +1157,94 @@ fn a_table_in_an_answer_sets_its_cells_on_the_lines() {
             "{line:?} {rules:?} {lines:?}"
         );
     }
+}
+
+/// The baselines of the answer on the key's first page, and the paper's
+/// rules there, of a document with a table in its answer.
+fn table_lines(style: &str, words: usize) -> (Vec<Abs>, Vec<Abs>) {
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[First.\n\n#grid[\n| Mass | {} |\n| Speed | Slow |\n]\n\nLast.]\n\nAfter.\n",
+        prose(words)
+    );
+    let (paper, key) = paper_and_key(
+        &format!(
+            "figure.answer {{ rule-lines: 8; rule-spacing: 8mm; }}\ncell {{ padding: 1mm; }}\n{style}"
+        ),
+        &text,
+    );
+    let rules = page_shapes(&paper.pages[0])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    let lines = page_baselines(&key.pages[0]);
+    (lines[1..lines.len() - 1].to_vec(), rules)
+}
+
+#[test]
+fn a_table_in_an_answer_stays_on_the_lines_however_it_aligns() {
+    // The grid keeps its rules above and below; whatever `grid-snap-align`
+    // asks, its cells' lines stand on the answer's (#1679).
+    for align in ["below", "centre", "above"] {
+        let (answer, rules) = table_lines(&format!("grid {{ grid-snap-align: {align}; }}\n"), 12);
+        let gap = rules[0] - answer[0];
+        for line in &answer {
+            assert!(
+                rules.iter().any(|r| close(*r - *line, gap)),
+                "{align} {line:?} {rules:?} {answer:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_table_that_does_not_snap_keeps_its_own_spacing_in_an_answer() {
+    // `grid-snap: none` keeps the lines of its cells at their own leading.
+    let (answer, rules) = table_lines("grid { grid-snap: none; }\n", 40);
+    let gap = rules[0] - answer[0];
+    assert!(
+        !answer
+            .iter()
+            .all(|line| rules.iter().any(|r| close(*r - *line, gap))),
+        "{answer:?} {rules:?}"
+    );
+}
+
+#[test]
+fn a_ruled_space_in_a_cell_of_an_answer_draws_its_own_lines() {
+    let text = "Question.\n\n#figure(class: \"answer\")[First.\n\n#grid[\n| Mass | #figure(class: \"inner\")[Heavy.] |\n]\n\nLast.]\n\nAfter.\n";
+    let style = "figure.answer { rule-lines: 8; rule-spacing: 8mm; }\n\
+                 figure.inner { rule-lines: 3; rule-spacing: 6mm; display: overlay; }\n\
+                 grid { border-top: none; border-bottom: none; }\n";
+    let (paper, key) = paper_and_key(style, text);
+    let (paper, key) = (page_shapes(&paper.pages[0]), page_shapes(&key.pages[0]));
+    // The paper's rules and the inner space's, narrower, in its cell.
+    let narrow = key.iter().filter(|(_, w)| *w < Abs::mm(100.0)).count();
+    assert!(narrow >= 3, "{paper:?} {key:?}");
+    assert!(key.len() >= paper.len() + 3, "{paper:?} {key:?}");
+}
+
+#[test]
+fn a_sized_block_that_asks_to_extend_keeps_its_width_in_an_answer() {
+    // Inside an answer `extend` widens nothing, and the block still takes
+    // the width it asks for (#1679).
+    let style = "page { margin-column: outer, width 30mm, gap 5mm; }\n\
+                 .wide { extend: outer; width: 50%; }\n\
+                 figure.answer { rule-lines: 12; rule-spacing: 8mm; }\n";
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"wide\")[{}]]\n\nAfter.\n",
+        prose(20)
+    );
+    let narrow = pages(&world(&format!("{ANSWER}{style}{KEY}"), &text));
+    let full = pages(&world(
+        &format!("{ANSWER}{style}.wide {{ width: auto; }}\n{KEY}"),
+        &text,
+    ));
+    // Half as wide, it takes more of the lines.
+    let count = |p: &Pages| page_baselines(&p.pages[0]).len();
+    assert!(
+        count(&narrow) > count(&full) + 1,
+        "{} {}",
+        count(&narrow),
+        count(&full)
+    );
 }

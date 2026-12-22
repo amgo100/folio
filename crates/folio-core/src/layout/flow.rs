@@ -1361,6 +1361,7 @@ impl Flow {
             clears: Vec::new(),
             over: None,
             sized: 0,
+            unextended: false,
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -2312,6 +2313,13 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
     }
 }
 
+/// Whether a grid that `snap` snaps sets its cells on the lines of a
+/// space it lies over, each band ending on one (SPEC §6.3, #1679), rather
+/// than standing among them as a block.
+fn on_lines(snap: GridSnap) -> bool {
+    matches!(snap, GridSnap::Auto | GridSnap::Lines | GridSnap::Rows)
+}
+
 /// The blank leaves of answer space that may break across pages (SPEC
 /// §6.3): `height` in slices `spacing` tall, but no taller than the body,
 /// `body`, the last what is left, where a break that leaves fewer than two
@@ -2356,6 +2364,19 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
         leaves,
         ..Blanks::default()
     }
+}
+
+/// A breakable space without ruled lines over the lines of an outer space
+/// (SPEC §6.3, #1679): what its content leaves empty is set as blank lines
+/// of the outer space once the content is set on them.
+#[derive(Copy, Clone)]
+struct Unfilled {
+    /// How tall the space is.
+    full: Abs,
+    /// How far apart the outer space's lines are.
+    step: Abs,
+    /// The most a page holds of it.
+    room: Abs,
 }
 
 /// The blank leaves of a hidden block (SPEC §6.3), with what lies above
@@ -2520,6 +2541,11 @@ struct Builder<'a> {
     /// gives them, which a layout container's child flow keeps as wide as
     /// its region ([`Builder::child_box`]).
     sized: usize,
+    /// Whether what the builder sets lies inside content over its space
+    /// (`display: overlay`, SPEC §6.3) whose box is not on its stack: a
+    /// cell's or a child flow's, or the content measured for the space,
+    /// where `extend` widens no block as over the space ([`Builder::child_box`]).
+    unextended: bool,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -3098,6 +3124,7 @@ impl Builder<'_> {
             clears: Vec::new(),
             over: None,
             sized: 0,
+            unextended: false,
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -3267,6 +3294,7 @@ impl Builder<'_> {
             clears: Vec::new(),
             over: None,
             sized: 0,
+            unextended: false,
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -3366,7 +3394,7 @@ impl Builder<'_> {
         let (boxed, space) = self.space(block, boxed);
         // Hidden content brings its own spaces.
         let boxed = self.unspaced(boxed);
-        let (boxed, rest) = self.overlaid(block, boxed);
+        let (boxed, rest, unfilled) = self.overlaid(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         let sized = asked_width(block, self.props, &self.text.pictures).is_some();
         self.sized += usize::from(sized);
@@ -3480,6 +3508,13 @@ impl Builder<'_> {
         if boxed.overlay {
             self.strip_foot(&boxed);
         }
+        // Over the lines of an outer space, what a breakable space leaves
+        // empty is what its content, set on those lines, has not reached.
+        let rest = rest.or_else(|| {
+            let unfilled = unfilled?;
+            let left = unfilled.full - (self.reached()? - inside?);
+            (left.to_pt() > 1e-6).then(|| slices(left, unfilled.step, unfilled.room))
+        });
         self.floats = floats;
         // A display's formula comes before its ruled lines, or before what
         // is left of its space.
@@ -3573,7 +3608,13 @@ impl Builder<'_> {
                 }
             }
         }
-        self.align(before);
+        // A grid whose bands end on the lines is placed among them already.
+        let banded = matches!(block.table, Some(TableRole::Grid { .. }))
+            && self.over.is_some()
+            && on_lines(boxed.grid_snap);
+        if !banded {
+            self.align(before);
+        }
         self.stack.pop();
         self.sized -= usize::from(sized);
         self.clears.pop();
@@ -3640,9 +3681,14 @@ impl Builder<'_> {
     fn grid(&mut self, block: &TextBlock, boxed: &BlockBox, layout: &GridLayout) {
         let (x, _) = boxed.content();
         // Over the lines of a space, its cells' lines are those lines, and
-        // each band is whole lines tall (#1679): the cells of the first band
-        // start where the grid does, those of the others on a line.
-        let over = self.reached().zip(self.over.clone());
+        // each band ends on one (#1679): the cells of the first band start
+        // where the grid does, those of the others on a line. A grid that
+        // `grid-snap` keeps at its own spacing, or snaps as a block, is
+        // placed among the lines as a whole.
+        let over = self
+            .reached()
+            .zip(self.over.clone())
+            .filter(|_| on_lines(boxed.grid_snap));
         let first_band = bands(layout).first().map_or(0, |&(_, end)| end + 1);
         let mut nested: Vec<CellOrigins> = Vec::new();
         let cells: Vec<(Place, Flow)> = block
@@ -3897,6 +3943,7 @@ impl Builder<'_> {
             clears: Vec::new(),
             over,
             sized: 0,
+            unextended: self.over_space(),
         };
         match child {
             TextFlow::Block(b) => {
@@ -3919,10 +3966,13 @@ impl Builder<'_> {
             }
         }
         let end = builder.boundary(None);
-        // Over the lines of a space, the band draws them, behind its cells.
+        // Over the lines of a space, the band draws them, behind its cells;
+        // a space inside a cell draws its own.
         if builder.over.is_some() {
             for item in &mut builder.items {
-                item.over = None;
+                if !item.stack.iter().any(|(b, _)| b.overlay) {
+                    item.over = None;
+                }
             }
         }
         let mut flow = Flow {
@@ -4066,6 +4116,7 @@ impl Builder<'_> {
             clears: Vec::new(),
             over: None,
             sized: self.sized,
+            unextended: self.over_space(),
         };
         let content = self
             .shared
@@ -4399,8 +4450,9 @@ impl Builder<'_> {
     /// margin column, and the content's lines are those the paper counts
     /// (#1679).
     fn child_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
-        let boxed = self.own_box(parent, child);
-        if boxed.extend != Extend::None && self.stack.iter().any(|(b, _)| b.overlay) {
+        let overlaid = self.over_space();
+        let boxed = self.own_box(parent, child, overlaid);
+        if boxed.extend != Extend::None && overlaid {
             return Arc::new(BlockBox {
                 extend: Extend::None,
                 ..(*boxed).clone()
@@ -4409,16 +4461,23 @@ impl Builder<'_> {
         boxed
     }
 
+    /// Whether what the builder sets now lies inside content over its
+    /// space (`display: overlay`, SPEC §6.3).
+    fn over_space(&self) -> bool {
+        self.unextended || self.stack.iter().any(|(b, _)| b.overlay)
+    }
+
     /// The box of `child` in `parent`, as [`Builder::child_box`] makes it,
-    /// with its `extend`.
-    fn own_box(&self, parent: &BlockBox, child: &TextBlock) -> Arc<BlockBox> {
+    /// with its `extend`, which sizes no block by `width` unless it is
+    /// `overlaid`, where `extend` widens nothing.
+    fn own_box(&self, parent: &BlockBox, child: &TextBlock, overlaid: bool) -> Arc<BlockBox> {
         let plain = || parent.child(&child.style, self.props, child.span);
         let extended = self.stack.iter().any(|(b, _)| b.extend != Extend::None);
         if self.columns || extended {
             return plain();
         }
         let own = plain();
-        if own.extend != Extend::None {
+        if own.extend != Extend::None && !overlaid {
             return own;
         }
         child_box(parent, child, self.props, &self.text.pictures, |b, w| {
@@ -4477,7 +4536,8 @@ impl Builder<'_> {
     /// the box of `block` itself.
     fn measure(&self, block: &TextBlock, width: Abs, bare: Bare) -> Flow {
         let discarded = RefCell::new(Vec::new());
-        let builder = Builder {
+        let unextended = self.over_space();
+        let mut builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
             text: self.text,
@@ -4517,8 +4577,10 @@ impl Builder<'_> {
             clears: Vec::new(),
             over: None,
             sized: self.sized,
+            unextended,
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
+        builder.unextended |= root.overlay;
         match bare {
             Bare::MinHeight => {
                 root.min_height = Abs::zero();
@@ -4668,11 +4730,16 @@ impl Builder<'_> {
     /// the space alone would be, and as whole. With it, the slices of a
     /// space that may break, without ruled lines, that its content leaves
     /// empty below it.
-    fn overlaid(&self, block: &TextBlock, boxed: Arc<BlockBox>) -> (Arc<BlockBox>, Option<Blanks>) {
+    fn overlaid(
+        &self,
+        block: &TextBlock,
+        boxed: Arc<BlockBox>,
+    ) -> (Arc<BlockBox>, Option<Blanks>, Option<Unfilled>) {
         if !boxed.overlay {
-            return (boxed, None);
+            return (boxed, None, None);
         }
         let mut rest = None;
+        let mut unfilled = None;
         let breakable = matches!(
             block
                 .style
@@ -4689,14 +4756,23 @@ impl Builder<'_> {
                 // those, and so is what it leaves empty: a page may break
                 // between any two of them (#1679).
                 if breakable {
-                    let left = full - self.content_height(block, &sized);
-                    if left.to_pt() > 1e-6 {
-                        let spacing = match &self.over {
-                            Some(outer) => outer.step(),
-                            None => length(&block.style, self.props, "rule-spacing"),
+                    let room = self.room(Some(&sized));
+                    match &self.over {
+                        Some(outer) => {
+                            unfilled = Some(Unfilled {
+                                full,
+                                step: outer.step().max(Abs::pt(1.0)),
+                                room,
+                            });
                         }
-                        .max(Abs::pt(1.0));
-                        rest = Some(slices(left, spacing, self.room(Some(&sized))));
+                        None => {
+                            let left = full - self.content_height(block, &sized);
+                            if left.to_pt() > 1e-6 {
+                                let spacing = length(&block.style, self.props, "rule-spacing")
+                                    .max(Abs::pt(1.0));
+                                rest = Some(slices(left, spacing, room));
+                            }
+                        }
                     }
                     sized.min_height = Abs::zero();
                 } else {
@@ -4705,7 +4781,7 @@ impl Builder<'_> {
                 }
             }
         }
-        (self.shared.block(Arc::new(sized), self.now), rest)
+        (self.shared.block(Arc::new(sized), self.now), rest, unfilled)
     }
 
     /// How tall the content of `block`, whose box is `boxed`, is set on one
