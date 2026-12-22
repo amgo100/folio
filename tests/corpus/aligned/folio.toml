@@ -1,0 +1,13 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/aligned.fsty"]
+
+# SPEC §7.2, §7.4, §11.3: `align-content` (#1634) on slides, centred
+# between the title and the foot of the layout's body by the deck's
+# master, each step where the last one stands, on blocks with a
+# `min-height`, and on the cells of a table, one of them over two rows.
+[variants.slides]
+targets = ["pdf", "pptx", "docx"]

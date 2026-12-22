@@ -41,7 +41,9 @@ use folio_core::pipeline::steps::{ControlKind, Effect as Named, StepControl};
 use folio_ooxml::deck::effects::{Animated, Animation, Class, Effect, Preset, Target};
 use folio_ooxml::deck::plan::{self, Action, Kind, Object, Seen, Step, Supports};
 use folio_ooxml::deck::transition::Transition;
-use folio_ooxml::deck::{Color, DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody};
+use folio_ooxml::deck::{
+    AreaText, Color, DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody,
+};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::SplitReason;
 
@@ -79,12 +81,24 @@ pub(super) struct Made {
     pub slide: DeckSlide,
     /// The block each body paragraph is the content of.
     pub owners: Vec<Location>,
+    /// The area of each of its [`DeckSlide::areas`], by its place among
+    /// the slide's areas, with the block each of its paragraphs is the
+    /// content of.
+    pub areas: Vec<(usize, Vec<Location>)>,
     /// The elements of its shapes.
     pub placed: Placed,
     /// The alerts the step emphasises.
     pub alerted: Vec<Location>,
     /// The step of the Folio slide it shows, from 1.
     pub step: u32,
+}
+
+impl Made {
+    /// The block paragraph `n` of an area is the content of.
+    fn owner(&self, area: usize, n: usize) -> Option<Location> {
+        let (_, owners) = self.areas.iter().find(|(key, _)| *key == area)?;
+        owners.get(n).copied()
+    }
 }
 
 /// What the effects of a slide's elements are: the controls that hide and
@@ -111,6 +125,10 @@ enum Key {
     Body,
     /// A body paragraph, by its place in the body.
     Paragraph(usize),
+    /// The text of an area, by its place among the slide's areas.
+    Area(usize),
+    /// A paragraph of an area, by its area and its place in it.
+    AreaParagraph(usize, usize),
     /// A picture in a placeholder, by its order.
     Picture(usize),
     /// A shape, by its element and the order of the element's shapes.
@@ -255,6 +273,10 @@ pub(crate) enum Part {
     Body,
     /// A paragraph of the body, by its place, from 0.
     Paragraph(usize),
+    /// The text of an area of the layout.
+    Area,
+    /// A paragraph of an area, by its place, from 0.
+    AreaParagraph(usize),
     /// A picture in a placeholder, by its order, from 0.
     Picture(usize),
     /// A shape of an element, where the writer knows which.
@@ -267,6 +289,8 @@ impl Part {
             Key::Title => Self::Title,
             Key::Body => Self::Body,
             Key::Paragraph(n) => Self::Paragraph(n),
+            Key::Area(_) => Self::Area,
+            Key::AreaParagraph(_, n) => Self::AreaParagraph(n),
             Key::Picture(n) => Self::Picture(n),
             Key::Shape(at, _) | Key::Behind(at, _) => Self::Shape(at),
         }
@@ -420,12 +444,22 @@ fn describe(
             None,
         );
     }
-    if let Some(body) = &slide.body {
+    // The body and the areas' texts, each with its paragraphs.
+    let nowhere = Vec::new();
+    let body = slide.body.as_ref().map(|body| {
         let frame = slide.body_frame.unwrap_or(PLACED);
-        // The body's own settings are its look: a change of them is a
+        (None, body, frame, &made.owners)
+    });
+    let areas = slide.areas.iter().enumerate().map(|(n, area)| {
+        let (key, owners) = made.areas.get(n).map_or((n, &nowhere), |(k, o)| (*k, o));
+        (Some(key), &area.body, area.frame, owners)
+    });
+    for (area, body, frame, owners) in body.into_iter().chain(areas) {
+        let whole = area.map_or(Key::Body, Key::Area);
+        // The text's own settings are its look: a change of them is a
         // change of the whole placeholder.
         put(
-            Key::Body,
+            whole,
             Kind::Shape,
             frame,
             (true, false),
@@ -443,7 +477,7 @@ fn describe(
                 y: n as i64,
                 ..PLACED
             };
-            let (emphasis, mask) = match made.owners.get(n) {
+            let (emphasis, mask) = match owners.get(n) {
                 Some(owner) => emphasis_of(*owner, &look, made, controls),
                 None => (None, None),
             };
@@ -451,8 +485,11 @@ fn describe(
                 unpaint(&mut look, mask);
             }
             put(
-                Key::Paragraph(n),
-                Kind::Paragraph(Key::Body),
+                match area {
+                    Some(area) => Key::AreaParagraph(area, n),
+                    None => Key::Paragraph(n),
+                },
+                Kind::Paragraph(whole),
                 frame,
                 (shown, partial),
                 Look::Paragraph(look),
@@ -722,17 +759,14 @@ fn joined(
     slide.title = source(Key::Title).and_then(|n| made[n].slide.title.clone());
     // The body: its settings from the first step that has one, each place
     // its paragraph from the step that shows it first, in view.
-    let places = made
-        .iter()
-        .filter_map(|m| m.slide.body.as_ref().map(|b| b.paragraphs.len()))
-        .max();
-    slide.body = places.and_then(|places| {
-        let mut body = made.iter().find_map(|m| m.slide.body.clone())?;
+    let text_of = |texts: &[Option<&TextBody>], key: &dyn Fn(usize) -> Key| {
+        let places = texts.iter().flatten().map(|b| b.paragraphs.len()).max()?;
+        let mut body = (*texts.iter().flatten().next()?).clone();
         body.paragraphs = (0..places)
             .filter_map(|n| {
-                let at = source(Key::Paragraph(n))?;
-                let paragraph = made[at].slide.body.as_ref()?.paragraphs.get(n)?;
-                let shown = steps[at].get(&Key::Paragraph(n)).is_some_and(|s| s.shown);
+                let at = source(key(n))?;
+                let paragraph = texts[at]?.paragraphs.get(n)?;
+                let shown = steps[at].get(&key(n)).is_some_and(|s| s.shown);
                 Some(if shown {
                     in_view(paragraph)
                 } else {
@@ -741,7 +775,37 @@ fn joined(
             })
             .collect();
         Some(body)
-    });
+    };
+    let bodies: Vec<_> = made.iter().map(|m| m.slide.body.as_ref()).collect();
+    slide.body = text_of(&bodies, &Key::Paragraph);
+    // The areas' texts likewise, in the order of the areas.
+    let mut areas: Vec<usize> = made
+        .iter()
+        .flat_map(|m| m.areas.iter().map(|(key, _)| *key))
+        .collect();
+    areas.sort_unstable();
+    areas.dedup();
+    slide.areas.clear();
+    // Each area's index in the slide's texts.
+    let mut area_at: HashMap<usize, usize> = HashMap::new();
+    for key in areas {
+        let texts: Vec<_> = made
+            .iter()
+            .map(|m| {
+                let n = m.areas.iter().position(|(k, _)| *k == key)?;
+                m.slide.areas.get(n)
+            })
+            .collect();
+        let bodies: Vec<_> = texts.iter().map(|t| t.map(|t| &t.body)).collect();
+        let body = text_of(&bodies, &|n| Key::AreaParagraph(key, n));
+        if let (Some(body), Some(area)) = (body, texts.iter().flatten().next()) {
+            area_at.insert(key, slide.areas.len());
+            slide.areas.push(AreaText {
+                body,
+                ..(*area).clone()
+            });
+        }
+    }
     let pictures = made
         .iter()
         .map(|m| m.slide.pictures.len())
@@ -753,15 +817,23 @@ fn joined(
             made[at].slide.pictures.get(n).cloned()
         })
         .collect();
-    // The shapes, in the order the steps first hold them.
+    // The shapes, back to front: each that a step is the first to hold just
+    // above what is below it on that step's slide.
     let mut order: Vec<Key> = Vec::new();
-    for step in steps {
-        let mut keys: Vec<Key> = step.keys().copied().collect();
-        keys.sort_by_key(|k| place_of(k, step));
-        for key in keys {
-            if matches!(key, Key::Shape(..) | Key::Behind(..)) && !order.contains(&key) {
-                order.push(key);
-            }
+    for (step, made) in steps.iter().zip(made) {
+        // Back to front, as the step's slide has them.
+        let behind = keyed(&made.slide.behind, &made.placed.behind, true);
+        let shapes = keyed(&made.slide.shapes, &made.placed.shapes, false);
+        let keys = behind.into_iter().chain(shapes).map(|(key, _)| key);
+        let mut above = 0;
+        for key in keys.filter(|key| step.contains_key(key)) {
+            above = match order.iter().position(|k| *k == key) {
+                Some(at) => at + 1,
+                None => {
+                    order.insert(above, key);
+                    above + 1
+                }
+            };
         }
     }
     // A shape as one step has it.
@@ -829,6 +901,8 @@ fn joined(
             Key::Title => (Target::Title, None),
             Key::Body => (Target::Body, None),
             Key::Paragraph(p) => (Target::Body, Some(p as u32)),
+            Key::Area(area) => (Target::Area(*area_at.get(&area)?), None),
+            Key::AreaParagraph(area, p) => (Target::Area(*area_at.get(&area)?), Some(p as u32)),
             Key::Picture(p) => (Target::Picture(p), None),
             Key::Shape(..) => (Target::Shape(*current.get(&key)?), None),
             Key::Behind(..) => (Target::Behind(*behind.get(&key)?), None),
@@ -906,6 +980,7 @@ fn joined(
                             };
                             let element = match *key {
                                 Key::Paragraph(p) => made[at].owners.get(p).copied(),
+                                Key::AreaParagraph(area, p) => made[at].owner(area, p),
                                 Key::Shape(owner, _) | Key::Behind(owner, _) => owner,
                                 _ => None,
                             };
@@ -933,6 +1008,7 @@ fn joined(
                     // unless the click plays that emphasis already.
                     let element = match key {
                         Key::Paragraph(p) => made[n + 1].owners.get(p).copied(),
+                        Key::AreaParagraph(area, p) => made[n + 1].owner(area, p),
                         Key::Shape(owner, _) | Key::Behind(owner, _) => owner,
                         _ => None,
                     };
@@ -980,15 +1056,6 @@ fn emphasis(from: Option<Emph>, to: Option<Emph>) -> Option<Effect> {
                 duration,
             })
         }
-    }
-}
-
-/// The order of a shape among a step's shapes, behind ones first.
-fn place_of(key: &Key, step: &Step<Key, Look, Emph>) -> (u8, i64, i64) {
-    let frame = step.get(key).map_or(PLACED, |s| s.frame);
-    match key {
-        Key::Behind(..) => (0, frame.y, frame.x),
-        _ => (1, frame.y, frame.x),
     }
 }
 
@@ -1227,6 +1294,7 @@ mod tests {
         let made = |alerted: Vec<Location>| Made {
             slide: DeckSlide::new(0),
             owners: vec![inner],
+            areas: Vec::new(),
             placed: Placed::default(),
             alerted,
             step: 1,

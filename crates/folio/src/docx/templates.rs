@@ -380,10 +380,23 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         // A rounded element in a text box of its own, which draws its
         // frame and fill, or in a table with them drawn behind it
         // ([`super::rounded`]).
-        if cx.framing.contains(&element.location) || cx.behind.contains(&element.location) {
+        // A part inside a cell of an element written as a table of its
+        // header and body, such as a header row's `box(..)`, draws its own
+        // frame and fill there (#1689), rounded element or not; the
+        // header's are its cell's.
+        let in_cell = block.part.is_some()
+            && !std::ptr::eq(*block, *element)
+            && !is_header(block, element.span)
+            && matches!(
+                cx.mapping(&element.location),
+                Some(Mapping::Template(ExportClass::HeaderBody))
+            );
+        if !in_cell
+            && (cx.framing.contains(&element.location) || cx.behind.contains(&element.location))
+        {
             break;
         }
-        if !framed_as_block(cx, element) {
+        if !framed_as_block(cx, element) && !in_cell {
             continue;
         }
         let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
@@ -502,11 +515,16 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         if paragraph.format.borders.is_some() {
             return;
         }
-        let Some(indent) = &mut paragraph.format.indent_start else {
+        let Some(borders) = frame(&styles, &paragraph.style) else {
             return;
         };
-        if let Some(borders) = frame(&styles, &paragraph.style) {
-            *indent += borders.inset().0;
+        let (left, right) = borders.inset();
+        if let Some(indent) = &mut paragraph.format.indent_start {
+            *indent += left;
+        }
+        // A fitted block's indent from the end (D-1632-1).
+        if let Some(indent) = &mut paragraph.format.indent_end {
+            *indent += right;
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);

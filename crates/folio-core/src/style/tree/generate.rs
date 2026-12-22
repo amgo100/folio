@@ -18,7 +18,7 @@
 //! ([`Styled::document`]) is what Select reads.
 
 use super::*;
-use crate::eval::{DrawInputs, DrawKey, Drawn, Shown, drawing, instance_children};
+use crate::eval::{DRAWN_UNIT, DrawInputs, DrawKey, Drawn, Shown, drawing, instance_children};
 use crate::style::PropId;
 
 /// A generated instance of the document tree, with its node of the first
@@ -98,7 +98,7 @@ pub(super) fn apply_into(
     // without what generators draw, by the locations of their generated
     // instances.
     let others = other_trees(db, build);
-    let mut bodies: HashMap<Location, Content> = HashMap::new();
+    let mut bodies: HashMap<Location, DrawnBody> = HashMap::new();
     let mut generated = EcoVec::new();
     for site in &sites {
         let Some(registered) = host.generator(&site.element.name) else {
@@ -224,7 +224,7 @@ pub(super) fn apply_into(
             None,
         );
         let body = match drawing(db, key) {
-            Drawn::Body(body) => Some(body.clone()),
+            Drawn::Body(body, unit) => Some((body.clone(), unit.clone())),
             Drawn::Nothing => None,
             // A function the generator samples reads the variant: drawn
             // for the build's variant and version alone.
@@ -239,7 +239,7 @@ pub(super) fn apply_into(
                     mode,
                 );
                 match drawing(db, key) {
-                    Drawn::Body(body) => Some(body.clone()),
+                    Drawn::Body(body, unit) => Some((body.clone(), unit.clone())),
                     _ => None,
                 }
             }
@@ -261,7 +261,7 @@ pub(super) fn apply_into(
     let mut originals: HashMap<Location, &Element> = HashMap::new();
     let mut affected: HashSet<Location> = HashSet::new();
     for site in &sites {
-        if let Some(body) = bodies.get(&site.element.location) {
+        if let Some((body, _)) = bodies.get(&site.element.location) {
             originals.insert(site.element.location, site.element);
             affected.extend(site.path.iter().copied());
             affected.insert(site.element.location);
@@ -574,18 +574,25 @@ pub(super) fn locations_in(content: &Content, out: &mut HashSet<Location>) {
     }
 }
 
+/// What a generated instance's drawing gives it: its body, and the scale
+/// it is drawn to where the generator gives one ([`DRAWN_UNIT`]).
+pub(super) type DrawnBody = (Content, Option<Value>);
+
 /// `element` with each generated instance's body replaced by its drawing,
 /// copying only the elements on the way to one (`affected`).
 pub(super) fn join(
     element: &Element,
-    drawn: &HashMap<Location, Content>,
+    drawn: &HashMap<Location, DrawnBody>,
     affected: &HashSet<Location>,
 ) -> Element {
-    if let Some(body) = drawn.get(&element.location) {
+    if let Some((body, unit)) = drawn.get(&element.location) {
         let mut element = element.clone();
         element
             .fields
             .insert(BODY.into(), Value::Content(body.clone()));
+        if let Some(unit) = unit {
+            element.fields.insert(DRAWN_UNIT.into(), unit.clone());
+        }
         return element;
     }
     let mut element = element.clone();

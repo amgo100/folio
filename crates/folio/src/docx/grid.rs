@@ -434,7 +434,7 @@ fn pictures(paragraph: &Paragraph) -> Option<u32> {
         .content
         .iter()
         .map(|inline| match inline {
-            Inline::Picture(picture) => {
+            Inline::Picture(picture) | Inline::FormattedPicture(picture, _) => {
                 Some(u32::try_from(picture.height.max(0) / EMU_PER_TWIP).unwrap_or(MAX_LINE))
             }
             // A bookmark around them (#108).

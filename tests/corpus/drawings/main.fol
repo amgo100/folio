@@ -1,5 +1,10 @@
 #doc(title: [Forces and Motion], subject: "A-level Physics, drawings in notes")
 
+#element working() {
+  kind: block
+  body: blocks
+}
+
 = Free-body diagrams
 
 A block rests on a table, and two forces act on it: its weight $W$, which the Earth exerts, and the normal reaction $R$ of the table. In equilibrium they are equal and opposite, as @fig:fbd shows.
@@ -53,3 +58,18 @@ The slope of each piece is the acceleration, and a smooth curve through measured
   #shape(circle((5.5, 1), 0.3), class: "marker", label: [fit])
 ]
 ]
+
+= Graph paper
+
+Answers are drawn on graph paper, 2 mm squares with heavier lines every 10 mm and 20 mm. The far edges take the line that falls there: here a 10 mm line at the right and a 2 mm line at the top.
+
+#draw(unit: 1cm, class: "paper", alt: "Graph paper 9 centimetres wide and 4.6 tall, with axes from its bottom-left corner and a curve.")[
+  #grid-paper((0, 0), (9, 4.6))
+  #axis((0, 0), (9, 0), step: 2, label: [$t$ / #unit("s")])
+  #axis((0, 0), (0, 4.6), step: 2, label: [$x$ / #unit("m")])
+  #path((0, 0), (2, 0.4), (4, 1.6), (6, 3.6), smooth: true, class: "data")
+]
+
+Working goes on squares, the space's background, which reach its sides.
+
+#working[The gradient of the curve at 4 s, from a tangent drawn there.]

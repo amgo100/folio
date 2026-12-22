@@ -112,6 +112,22 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
         .collect()
 }
 
+/// What [`marked_text`] writes at an edge of an inline box (SPEC §7.2,
+/// #1631): an empty formula's marks, so that `tests/pdf/corpus.py` takes
+/// any white space there or none. A box's padding and border at its side
+/// are a gap in the line, which `pdftotext` reads as a space by its width
+/// where no space is written, as before a comma after a pill.
+const BOX_EDGE: &str = "\u{FDD0}\u{FDD1}";
+
+/// Whether an inline box of a paragraph starts or ends at byte `at` of
+/// its text.
+fn box_edge(paragraph: &folio_core::text::TextParagraph, at: usize) -> bool {
+    paragraph
+        .boxes
+        .iter()
+        .any(|b| !b.range.is_empty() && (b.range.start == at || b.range.end == at))
+}
+
 /// Where the text of a drawn formula starts in [`marked_text`].
 const MATH_START: char = '\u{FDD0}';
 /// Where the text of a drawn formula ends in [`marked_text`].
@@ -948,6 +964,9 @@ impl Expected<'_> {
                 line.clear();
                 page = next;
             }
+            if box_edge(paragraph, at) {
+                line.push_str(BOX_EDGE);
+            }
             match c {
                 '\u{FFFC}' => {
                     let chunk = objects
@@ -1007,6 +1026,9 @@ impl Expected<'_> {
                 for location in floats.clone() {
                     self.placed_float(&location);
                 }
+            }
+            if box_edge(paragraph, at) {
+                line.push_str(BOX_EDGE);
             }
             match c {
                 '\u{FFFC}' => {
@@ -2744,6 +2766,35 @@ fn a_hidden_table_reaches_no_pdf() {
     let markscheme = Name::new("markscheme").unwrap();
     let (pdf, _) = build_variant(&world, Some(&markscheme));
     assert!(structure_tree(&pdf).contains("Table"));
+}
+
+/// An empty cell of a table keeps its node, so that the rows have as many
+/// columns as each other, as PDF/UA-1 asks (ISO 14289-1, 7.2; #1708); a
+/// table that shows nothing at all has none.
+#[test]
+fn an_empty_cell_keeps_its_node() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n[variants.notes]\ntargets = [\"pdf\"]\n";
+    let notes = Name::new("notes").unwrap();
+    let tree = |body: &str| {
+        let mut world = World::new(manifest).unwrap();
+        world
+            .set_source("main.fol", &format!("#doc(title: [Marks])\n\n{body}\n"))
+            .unwrap();
+        let (pdf, _) = build_variant(&world, Some(&notes));
+        assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+        structure_tree(&pdf)
+    };
+
+    let shown = tree(
+        "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  | Q | M | A |\n  |---|---|---|\n  | 1 | | |\n  | | | |\n]",
+    );
+    assert_eq!(shown.matches("Table").count(), 1, "{shown}");
+    assert_eq!(shown.matches("TR").count(), 3, "{shown}");
+    assert_eq!(shown.matches("TH").count(), 3, "{shown}");
+    assert_eq!(shown.matches("TD").count(), 6, "{shown}");
+
+    let blank = tree("Some text.\n\n#grid(column-tracks: (1fr, 1fr))[\n  | | |\n  | | |\n]");
+    assert!(!blank.contains("Table"), "{blank}");
 }
 
 /// A deck's step pages keep the structure of each slide whole and in

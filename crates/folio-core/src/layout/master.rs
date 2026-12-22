@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, Color, Dash, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
+    Abs, Color, Dash, GridLevel, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
 };
 use folio_syntax::Span;
 
@@ -40,6 +40,11 @@ pub struct PageMaster {
     /// slide's background (SPEC §11.3), which only the masters of slides
     /// have ([`crate::style::MasterStyle::background`]).
     pub background: Option<Color>,
+    /// The top and the foot of the `body` area of a slide's layout, from
+    /// the top of the page's body, between which `align-content` places
+    /// the slide's content (SPEC §11.3): the whole body where it is `None`
+    /// ([`crate::style::MasterStyle::body_area`]).
+    pub body_area: Option<(Abs, Abs)>,
 }
 
 /// A master's baseline grid (SPEC §7.3): `baseline-grid` and
@@ -245,6 +250,7 @@ impl PageMaster {
                 _ => None,
             },
             background: None,
+            body_area: None,
         };
         (master, clamped)
     }
@@ -377,9 +383,19 @@ pub struct BlockBox {
     /// The height its content box has at least (`min-height`): a block
     /// whose content is shorter grows at its foot (SPEC §6.3).
     pub min_height: Abs,
+    /// Where its content stands in a box taller than it (`align-content`,
+    /// SPEC §7.2).
+    pub align_content: AlignContent,
     /// The ruled lines set after its content, as answer space has them
     /// (SPEC §6.3), if any.
     pub rules: Option<Rules>,
+    /// Whether its content lies over the space that stands for it
+    /// (`display: overlay`, SPEC §6.3, D-1327-1): its ruled lines are drawn
+    /// behind its content, not after it.
+    pub overlay: bool,
+    /// How far apart the lines of the finest level of its
+    /// `background-grid` are (SPEC §7.2), if it has one.
+    pub squares: Option<Abs>,
     /// The margin column its extent takes in besides the body (`extend`,
     /// SPEC §7.1): the page builder widens it, and the blocks inside it,
     /// on each page whose master has a margin column on that side.
@@ -393,6 +409,121 @@ pub struct BlockBox {
     /// Its template's backdrop (SPEC §5.3), drawn in each slice's border
     /// box after its background and borders, behind its content.
     pub backdrop: Option<Arc<crate::text::TextBackdrop>>,
+    /// How `width` sized it (SPEC §7.2, D-1632-1), where it did: what
+    /// places it again where its parent's content is wider or narrower
+    /// than in the flow, in a layout container's region or a block that
+    /// reaches into the margin column (#1649).
+    pub fit: Option<Fit>,
+}
+
+/// How `width` sized a block's border box in its parent's content, kept
+/// so that the block can be placed again in another width
+/// ([`Fit::place`], #1649).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Fit {
+    /// What `width` asks for.
+    asked: FitWidth,
+    /// Where its parent's content starts in the flow, from the left of
+    /// the body.
+    pub parent_x: Abs,
+    /// How wide its parent's content is in the flow.
+    pub available: Abs,
+    /// Where `align` places it in the free width: 0 at the start, 1 at
+    /// the end, ½ in the centre, from the left.
+    at: FitAt,
+}
+
+/// What `width` asks for, as [`Fit`] keeps it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+enum FitWidth {
+    /// Its max-content width, with its padding and borders, measured in
+    /// the flow.
+    Content(Abs),
+    /// A length.
+    Length(Abs),
+    /// A part of the width there is, as the bits of the `f64`.
+    Part(u64),
+}
+
+/// Where `align` places a sized block in the width left beside it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+enum FitAt {
+    Left,
+    Centre,
+    Right,
+}
+
+impl Fit {
+    /// Where its border box starts, from the left of the body, and how
+    /// wide it is, in a parent whose content starts at `parent_x` and is
+    /// `available` wide: as wide as `width` asks there, at most the width
+    /// there is and at least a point, placed by `align`.
+    pub fn place(&self, parent_x: Abs, available: Abs) -> (Abs, Abs) {
+        let width = match self.asked {
+            FitWidth::Content(width) | FitWidth::Length(width) => width,
+            FitWidth::Part(bits) => available * f64::from_bits(bits),
+        }
+        .min(available)
+        .max(Abs::pt(1.0));
+        let free = available - width;
+        let offset = match self.at {
+            FitAt::Left => Abs::zero(),
+            FitAt::Centre => free * 0.5,
+            FitAt::Right => free,
+        };
+        (parent_x + offset, width)
+    }
+}
+
+/// Where a block's content stands in a box taller than it
+/// (`align-content`, SPEC §7.2, D-1634-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum AlignContent {
+    /// At its top (`start`, and `auto`).
+    #[default]
+    Start,
+    /// Half of the height left above it and half below (`center`).
+    Center,
+    /// At its foot (`end`).
+    End,
+}
+
+impl AlignContent {
+    /// The value of `align-content` in `style`; `None` for `auto`.
+    pub fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
+        Self::of_value(style.value(props, super::builtin(props, "align-content"))?)
+    }
+
+    /// What a value of `align-content` says; `None` for `auto`.
+    pub fn of_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Keyword(k) => match k.as_str() {
+                "start" => Some(Self::Start),
+                "center" => Some(Self::Center),
+                "end" => Some(Self::End),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Its keyword.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+        }
+    }
+
+    /// The part of the height left that goes above the content.
+    pub fn above(self, left: Abs) -> Abs {
+        match self {
+            Self::Start => Abs::zero(),
+            Self::Center => left / 2.0,
+            Self::End => left,
+        }
+    }
 }
 
 /// How a block's lines meet the page's baseline grid (`grid-snap`, SPEC
@@ -540,6 +671,29 @@ impl BlockBox {
         }
     }
 
+    /// The lines of the space its content lies over (`display: overlay`,
+    /// SPEC §6.3), as a baseline grid from the top of its content: its
+    /// ruled lines, or, without any, those of the finest level of its
+    /// `background-grid`, which are counted from the top of its border box.
+    /// `None` where it lies over none.
+    pub(super) fn lines(&self) -> Option<BaselineGrid> {
+        if !self.overlay {
+            return None;
+        }
+        if let Some(rules) = &self.rules {
+            return Some(BaselineGrid {
+                step: rules.spacing,
+                offset: Abs::zero(),
+            });
+        }
+        let step = self.squares?;
+        let above = self.inset().top.to_pt();
+        Some(BaselineGrid {
+            step,
+            offset: Abs::pt((-above).rem_euclid(step.to_pt())),
+        })
+    }
+
     /// The box of a style, with no span and no width: what
     /// [`Self::of`] keeps with the style. It reads built-in properties
     /// only, as [`ComputedStyle::derived`] requires, and nothing of where
@@ -598,7 +752,15 @@ impl BlockBox {
                 _ => BreakBefore::Auto,
             },
             min_height: length(style, props, "min-height").max(Abs::zero()),
+            align_content: AlignContent::of(style, props).unwrap_or_default(),
             rules: Rules::of(style, props),
+            overlay: matches!(
+                value("display"),
+                Some(Value::Keyword(k)) if k.as_str() == "overlay"
+            ),
+            squares: value("background-grid")
+                .and_then(|v| GridLevel::list(v).ok())
+                .and_then(|levels| levels.first().map(|level| level.spacing)),
             grid_snap: match value("grid-snap") {
                 Some(Value::None) => GridSnap::None,
                 Some(Value::Keyword(k)) if k.as_str() == "lines" => GridSnap::Lines,
@@ -623,6 +785,7 @@ impl BlockBox {
             // A template's, which no style alone gives
             // ([`crate::layout::flow`]).
             backdrop: None,
+            fit: None,
             extend: match value("extend") {
                 Some(Value::Keyword(k)) => match k.as_str() {
                     "outer" => Extend::Outer,
@@ -633,6 +796,14 @@ impl BlockBox {
                 _ => Extend::None,
             },
         }
+    }
+
+    /// Whether it is the box of a slide (SPEC §11.3): of the block that
+    /// asks for the page master the Sequence stage makes for it
+    /// ([`crate::pipeline::slides::master_name`]). The boxes around a slide
+    /// ask for it too, so a slide's is the innermost.
+    pub fn is_slide(&self) -> bool {
+        matches!(&self.break_before, BreakBefore::Named(name) if name.starts_with("_slide-"))
     }
 
     /// The radii of the corners of a slice of its border box `size` large
@@ -701,28 +872,56 @@ impl BlockBox {
         fit: impl FnOnce(Abs) -> Abs,
     ) -> Arc<Self> {
         let (x, available) = self.content();
-        let width = match asked {
-            BlockWidth::Fit => fit(available),
-            BlockWidth::Length(length) => length,
-            BlockWidth::Part(part) => available * part,
-        }
-        .min(available)
-        .max(Abs::pt(1.0));
+        let asked = match asked {
+            BlockWidth::Fit => FitWidth::Content(fit(available)),
+            BlockWidth::Length(length) => FitWidth::Length(length),
+            BlockWidth::Part(part) => FitWidth::Part(part.to_bits()),
+        };
         let value = |name: &str| style.value(props, super::builtin(props, name));
         let rtl = matches!(value("lang"), Some(Value::Str(tag))
             if folio_text::Lang::new(tag).is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl));
-        let free = available - width;
-        let at_end = match value("align") {
-            Some(Value::Keyword(k)) if k.as_str() == "center" => None,
-            Some(Value::Keyword(k)) if k.as_str() == "end" => Some(!rtl),
-            _ => Some(rtl),
+        let at = match value("align") {
+            Some(Value::Keyword(k)) if k.as_str() == "center" => FitAt::Centre,
+            Some(Value::Keyword(k)) if k.as_str() == "end" => {
+                if rtl {
+                    FitAt::Left
+                } else {
+                    FitAt::Right
+                }
+            }
+            _ if rtl => FitAt::Right,
+            _ => FitAt::Left,
         };
-        let offset = match at_end {
-            None => free * 0.5,
-            Some(true) => free,
-            Some(false) => Abs::zero(),
+        let fit = Fit {
+            asked,
+            parent_x: x,
+            available,
+            at,
         };
-        Arc::new(Self::of(style, props, span, x + offset, width))
+        let (x, width) = fit.place(x, available);
+        Arc::new(Self {
+            fit: Some(fit),
+            ..Self::of(style, props, span, x, width)
+        })
+    }
+
+    /// It on a page where its parent's content starts `dx` further right
+    /// and is `dw` wider than in the flow (#1649): a block that `width`
+    /// sizes placed again in that content as `Fit::place` places it,
+    /// any other moved and widened with it.
+    pub fn moved(self: &Arc<Self>, dx: Abs, dw: Abs) -> Arc<Self> {
+        if dx == Abs::zero() && dw == Abs::zero() {
+            return self.clone();
+        }
+        let (x, width) = match &self.fit {
+            Some(fit) => fit.place(fit.parent_x + dx, fit.available + dw),
+            None => (self.x + dx, self.width + dw),
+        };
+        Arc::new(Self {
+            x,
+            width,
+            ..(**self).clone()
+        })
     }
 
     /// Where its content starts, from the left of the body, and how wide
@@ -934,10 +1133,6 @@ fn gutter(mut sides: Sides<Abs>, gutter: Option<Abs>) -> Sides<Abs> {
     sides
 }
 
-/// A border from its value: a thickness, a style keyword (`solid`,
-/// `dashed`, `dotted`, `none`) and a colour, in any order and each
-/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
-/// colour or style alone is a point thick. `None` for no border.
 /// The word of a keyword or string.
 fn item_word(value: &Value) -> &str {
     match value {
@@ -947,7 +1142,11 @@ fn item_word(value: &Value) -> &str {
     }
 }
 
-pub(super) fn stroke(value: &Value) -> Option<Stroke> {
+/// A border from its value: a thickness, a style keyword (`solid`,
+/// `dashed`, `dotted`, `none`) and a colour, in any order and each
+/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
+/// colour or style alone is a point thick. `None` for no border.
+pub fn stroke(value: &Value) -> Option<Stroke> {
     let items: &[Value] = match value {
         Value::Array(items) => items,
         Value::None | Value::Auto => return None,
@@ -1017,6 +1216,7 @@ mod tests {
             grid: None,
             note_grid: None,
             background: None,
+            body_area: None,
         }
     }
 
@@ -1145,11 +1345,15 @@ mod tests {
             breakable: true,
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),
+            align_content: AlignContent::Start,
             rules: None,
+            overlay: false,
+            squares: None,
             extend: Extend::None,
             grid_snap: GridSnap::Auto,
             grid_align: GridAlign::Below,
             backdrop: None,
+            fit: None,
         };
         let size = Size::new(Abs::pt(100.0), Abs::pt(20.0));
         assert_eq!(pill.radii(size, true, true), [10.0; 4]);
