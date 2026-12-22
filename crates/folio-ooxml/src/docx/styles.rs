@@ -14,6 +14,8 @@ use crate::ns;
 use crate::theme::{ColorSlot, Rgb};
 use crate::xml::XmlWriter;
 
+use super::tables::LineStyle;
+
 /// A font a run is set in: a theme font, which a theme change in Word
 /// restyles, or a family by name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -248,7 +250,7 @@ impl RunFormat {
             w.empty(
                 "w:bdr",
                 &[
-                    ("w:val", "single"),
+                    ("w:val", side.border.style.val()),
                     ("w:sz", &width),
                     ("w:space", &space),
                     ("w:color", &side.border.color.hex()),
@@ -334,6 +336,8 @@ pub struct Border {
     pub width: u32,
     /// Its colour.
     pub color: Rgb,
+    /// Its style.
+    pub style: LineStyle,
 }
 
 /// A side of a paragraph's frame: its border and the space between it and
@@ -453,11 +457,19 @@ pub struct ParagraphFormat {
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
     pub hanging: Option<i32>,
+    /// How much further in the first line starts than the others, or
+    /// further out where negative, in twentieths of a point.
+    /// [`Self::hanging`] wins where both are set.
+    pub first_line: Option<i32>,
     /// A tab stop for a label that starts with a tab, in twentieths of a
     /// point from the start of the first line: Word measures a tab in a
     /// label from there, not from the margin as it does others (#1741,
     /// `tests/office`), so a frame's side does not move it.
     pub label_tab: Option<i32>,
+    /// A tab stop for text that starts with a tab, in twentieths of a point
+    /// from where [`Self::indent_start`] counts, a frame's side moving it
+    /// as it moves the indent.
+    pub text_tab: Option<i32>,
     /// Alignment.
     pub align: Option<Align>,
     /// A line below, such as an answer line's; a frame's bottom side,
@@ -518,6 +530,7 @@ impl ParagraphFormat {
                 self.indent_start.is_some() || self.hanging.is_some(),
                 "padding-start",
             ),
+            (self.first_line.is_some(), "indent"),
             (self.indent_end.is_some(), "width"),
             (self.align.is_some(), "align"),
             (self.border_bottom.is_some(), "border-bottom"),
@@ -576,7 +589,7 @@ impl ParagraphFormat {
                     Some(side) => w.empty(
                         name,
                         &[
-                            ("w:val", "single"),
+                            ("w:val", side.border.style.val()),
                             ("w:sz", &side.border.width.clamp(2, 96).to_string()),
                             ("w:space", &side.space.min(31).to_string()),
                             ("w:color", &side.border.color.hex()),
@@ -594,7 +607,7 @@ impl ParagraphFormat {
                 w.empty(
                     "w:between",
                     &[
-                        ("w:val", "single"),
+                        ("w:val", rule.border.style.val()),
                         ("w:sz", &rule.border.width.clamp(2, 96).to_string()),
                         ("w:space", &rule.between.min(31).to_string()),
                         ("w:color", &rule.border.color.hex()),
@@ -610,9 +623,13 @@ impl ParagraphFormat {
                 &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill)],
             );
         }
-        if self.end_tab.is_some() || self.label_tab.is_some() {
+        if self.end_tab.is_some() || self.label_tab.is_some() || self.text_tab.is_some() {
             w.start("w:tabs", &[]);
             if let Some(at) = self.label_tab {
+                w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
+            }
+            if let Some(at) = self.text_tab {
+                let at = at + self.borders.map_or(0, |b| b.inset().0);
                 w.empty("w:tab", &[("w:val", "left"), ("w:pos", &at.to_string())]);
             }
             if let Some(at) = self.end_tab {
@@ -671,10 +688,16 @@ impl ParagraphFormat {
             Some(over) => Some(end.unwrap_or(0) - over.min(31_680) as i32),
             None => end,
         };
-        if start.is_some() || end.is_some() || self.hanging.is_some() {
+        // Word takes a first line further in and one that hangs as one
+        // setting: the paragraph's stands in for its style's.
+        let first = match (self.hanging, self.first_line) {
+            (Some(hanging), _) => Some(("w:hanging", hanging.to_string())),
+            (None, Some(first)) if first < 0 => Some(("w:hanging", (-first).to_string())),
+            (None, first) => first.map(|v| ("w:firstLine", v.to_string())),
+        };
+        if start.is_some() || end.is_some() || first.is_some() {
             let left = start.map(|v| v.to_string());
             let right = end.map(|v| v.to_string());
-            let hanging = self.hanging.map(|v| v.to_string());
             let mut attrs: Vec<(&str, &str)> = Vec::new();
             if let Some(left) = &left {
                 attrs.push(("w:left", left));
@@ -682,8 +705,8 @@ impl ParagraphFormat {
             if let Some(right) = &right {
                 attrs.push(("w:right", right));
             }
-            if let Some(hanging) = &hanging {
-                attrs.push(("w:hanging", hanging));
+            if let Some((name, first)) = &first {
+                attrs.push((name, first));
             }
             w.empty("w:ind", &attrs);
         }

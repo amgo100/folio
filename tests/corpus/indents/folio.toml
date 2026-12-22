@@ -1,0 +1,13 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/indents.fsty"]
+
+# Text further in than what is around it: first-line indents (`indent`,
+# D-1773-1), and in framed boxes the second paragraph and the formula of a
+# list item, which stay in the box's one frame in Word (D-1759-1). The
+# boxes' borders are dashed and dotted (D-1761-1).
+[variants.notes]
+targets = ["pdf", "docx"]
