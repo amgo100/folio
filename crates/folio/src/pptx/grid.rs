@@ -347,7 +347,7 @@ pub(super) fn settle(
                         (None, Some((_, top, foot))) if alone => (top, foot, true),
                         (None, Some((_, top, _))) => (top, f.y + f.height, false),
                         (None, None) => {
-                            let top = measured.text_top(*owner, page, inside, &laid);
+                            let top = measured.text_top(&text.owners, *owner, page, inside, &laid);
                             (top, f.y + f.height, false)
                         }
                     };
