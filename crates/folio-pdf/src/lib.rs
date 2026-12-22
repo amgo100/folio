@@ -1209,11 +1209,11 @@ fn render_checked(
     } = tagger.finish(document.info.lang.as_deref(), &|name| {
         links.places.get(name).map(|&(page, _)| page)
     });
-    for destination in &document.navigation.destinations {
+    for (i, destination) in document.navigation.destinations.iter().enumerate() {
         if let Some((_, place)) = links.places.get(&destination.name) {
             let mut place = place.clone();
             // A document without any content has no element to lead to.
-            if destinations.is_empty() {
+            if !destinations.contains_key(&i) {
                 place = place.with_element(None);
             }
             // The names are the labels, which are unique.

@@ -483,6 +483,9 @@ impl<'a> Tagger<'a> {
         let Some(token) = token else {
             // A formula may show nothing else: a root over a blank.
             self.note_heading(node);
+            if let Some(named) = &mut self.named {
+                named.first.entry(self.page).or_insert(node);
+            }
             return InMath::Structure;
         };
         InMath::Token(token)

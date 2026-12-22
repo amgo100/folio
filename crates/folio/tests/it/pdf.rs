@@ -1396,6 +1396,20 @@ fn a_root_over_a_blank_is_a_formula() {
          $:tex \\frac{\\phantom{x}}{\\phantom{y}} $\n",
     );
     assert_eq!(formulas_in_mathml(&pdf), 2);
+    // Alone in a document, it is where a label on nothing visible leads.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[output]\npdf-standard = \"ua-2\"\n";
+    let mut world = World::new(manifest).unwrap();
+    let main = "#figure[\n  $:tex \\sqrt{\\phantom{x}}$\n] <f>\n\n\
+                #figure[\n  $:tex \\phantom{x}$\n] <g>\n";
+    world.set_source("main.fol", main).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert_eq!(
+        diagnostics.len(),
+        1,
+        "only that it has no title: {diagnostics:#?}"
+    );
+    assert_eq!(String::from_utf8_lossy(&pdf).matches("/SD[").count(), 2);
 }
 
 /// A link whose whole text is a formula of blanks, which shows only lines
