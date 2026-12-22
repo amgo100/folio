@@ -921,9 +921,17 @@ fn overworks(bytes: Vec<u8>) {
 #[test]
 fn a_filter_over_a_wide_region_is_drawn() {
     read(WIDE_FILTER.to_vec(), "wide.svg");
-    let wider = String::from_utf8(WIDE_FILTER.to_vec()).unwrap();
-    let wider = wider.replace("-450", "-49950").replace("1000", "100000");
-    read(wider.into_bytes(), "wider.svg");
+    for (from, size) in [("-450", "1000"), ("-49950", "100000")] {
+        let wider = String::from_utf8(WIDE_FILTER.to_vec()).unwrap();
+        let wider = wider
+            .replace(r#"x="-450" y="20""#, &format!(r#"x="{from}" y="{from}""#))
+            .replace(
+                r#"width="1000" height="50""#,
+                &format!(r#"width="{size}" height="{size}""#),
+            );
+        assert!(wider.matches(size).count() == 2);
+        read(wider.into_bytes(), "wider.svg");
+    }
     read(filtered(r#"<feMorphology radius="45"/>"#), "spread.svg");
 }
 
@@ -976,6 +984,12 @@ fn filters_that_took_long_for_each_pixel() {
             );
             read(filtered(&noise), "noise.svg");
         }
+    }
+    for odd in [
+        r#"<feTurbulence baseFrequency="0.1" seed="-1e10"/>"#,
+        r#"<feMorphology radius="3e9"/>"#,
+    ] {
+        read(filtered(odd), "odd.svg");
     }
     let kernel = "1 ".repeat(100_000);
     let wrap = format!(

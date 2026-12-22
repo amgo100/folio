@@ -261,6 +261,13 @@ impl Walk {
         self.passes(layer, 2.0);
         self.children(group, ts, Some(layer));
         for filter in group.filters() {
+            // `render` keeps the whole region of a filter with a tile.
+            let mut layer = layer;
+            if has_tile(filter)
+                && let Some(region) = filter.rect().transform(ts)
+            {
+                layer = Layer::new(region.width(), region.height());
+            }
             for primitive in filter.primitives() {
                 if self.over() {
                     return;
@@ -387,6 +394,12 @@ impl Walk {
             }
         }
     }
+}
+
+/// Whether a filter repeats a tile, which may lie outside its layer.
+pub(crate) fn has_tile(filter: &usvg::filter::Filter) -> bool {
+    let mut primitives = filter.primitives().iter();
+    primitives.any(|primitive| matches!(primitive.kind(), Kind::Tile(_)))
 }
 
 /// How many passes over its layer a filter primitive takes, as measured.

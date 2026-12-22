@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 22:47:24.919235858 +0000
++++ b/Cargo.toml	2026-12-22 23:09:27.897225449 +0000
 @@ -73,6 +73,11 @@
  name = "minimal"
  path = "examples/minimal.rs"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 22:47:24.919307495 +0000
-@@ -0,0 +1,45 @@
++++ b/FOLIO.md	2026-12-22 23:09:27.897464565 +0000
+@@ -0,0 +1,48 @@
 +# resvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `resvg` 0.47.0
@@ -51,11 +51,14 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  on its radius, with the same result: rows first, then columns, each with
 +  a sliding window (#377).
 +- `src/filter/mod.rs`: a filter's region is cut to its layer, which was
-+  cut to the canvas, so that no primitive makes a larger image (#377).
++  cut to the canvas, so that no primitive makes a larger image, unless it
++  repeats a tile; the primitives that need images of one size get them
++  (#377).
 +- `src/filter/turbulence.rs`, `src/filter/convolve_matrix.rs`,
 +  `src/filter/mod.rs`: `feTurbulence` adds up at most 16 octaves, as the
 +  rest are too weak to show, and its integers wrap at frequencies past
-+  their range rather than panic in a debug build; a kernel that wraps
++  their range rather than panic in a debug build, as do its seed and the
++  radius of `feMorphology`; a kernel that wraps
 +  around the image finds its pixel in one step (#377).
 +- `Cargo.toml`: depends on `libm`.
 +
@@ -64,7 +67,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
 --- a/src/filter/color_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/color_matrix.rs	2026-12-22 22:47:24.920495772 +0000
++++ b/src/filter/color_matrix.rs	2026-12-22 23:09:27.899021685 +0000
 @@ -53,8 +53,9 @@
          }
          ColorMatrix::HueRotate(angle) => {
@@ -79,7 +82,7 @@ diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
                  0.715 - 0.715 * a1 - 0.715 * a2,
 diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
 --- a/src/filter/component_transfer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/component_transfer.rs	2026-12-22 22:47:24.920507061 +0000
++++ b/src/filter/component_transfer.rs	2026-12-22 23:09:27.899033247 +0000
 @@ -65,7 +65,7 @@
              amplitude,
              exponent,
@@ -91,7 +94,7 @@ diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
      (f32_bound(0.0, c, 1.0) * 255.0) as u8
 diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
 --- a/src/filter/convolve_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/convolve_matrix.rs	2026-12-22 22:47:24.920529480 +0000
++++ b/src/filter/convolve_matrix.rs	2026-12-22 23:09:27.899058002 +0000
 @@ -45,15 +45,10 @@
                          ty = bound(0, ty, height_max);
                      }
@@ -114,7 +117,7 @@ diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
  
 diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
 --- a/src/filter/iir_blur.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/iir_blur.rs	2026-12-22 22:47:24.920554524 +0000
++++ b/src/filter/iir_blur.rs	2026-12-22 23:09:27.899080407 +0000
 @@ -135,8 +135,11 @@
          (1.0, 1.0)
      };
@@ -131,7 +134,7 @@ diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
  
 diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
 --- a/src/filter/lighting.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lighting.rs	2026-12-22 22:47:24.920568791 +0000
++++ b/src/filter/lighting.rs	2026-12-22 23:09:27.899093791 +0000
 @@ -197,7 +197,7 @@
              if fe.specular_exponent().approx_eq_ulps(&1.0, 4) {
                  n_dot_h
@@ -184,7 +187,7 @@ diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
              Color::new_rgb(
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-12-22 22:47:24.920587901 +0000
++++ b/src/filter/mod.rs	2026-12-22 23:09:27.899111484 +0000
 @@ -241,15 +241,16 @@
  #[inline]
  fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
@@ -206,7 +209,7 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
      }
  }
  
-@@ -359,11 +360,21 @@
+@@ -359,11 +360,23 @@
      ts: usvg::Transform,
      source: &mut tiny_skia::Pixmap,
  ) -> Result<Image, Error> {
@@ -218,9 +221,11 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
          .ok_or(Error::InvalidRegion)?;
 +    // Folio: a region larger than the layer, but for rounding, is one whose
 +    // layer was cut to the canvas; the primitives that draw a region from
-+    // nothing are cut with it (#377).
-+    if region.width() > source.width().saturating_add(2)
-+        || region.height() > source.height().saturating_add(2)
++    // nothing are cut with it (#377). Not with a tile, which may lie outside
++    // the layer: `work` counts the whole region of such a filter.
++    let cuts = !crate::work::has_tile(filter);
++    if cuts && region.width() > source.width().saturating_add(2)
++        || cuts && region.height() > source.height().saturating_add(2)
 +    {
 +        let layer = IntRect::from_xywh(0, 0, source.width(), source.height())
 +            .ok_or(Error::InvalidRegion)?;
@@ -229,9 +234,84 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
  
      let mut results: Vec<FilterResult> = Vec::new();
  
+@@ -556,6 +569,26 @@
+     }
+ }
+ 
++// Folio: an image of the size of the filter's region. The source has the
++// size of its layer, which another filter of the group can make larger, and
++// some primitives panic on images of two sizes (#377).
++fn sized(image: tiny_skia::Pixmap, region: IntRect) -> Result<tiny_skia::Pixmap, Error> {
++    if (image.width(), image.height()) == (region.width(), region.height()) {
++        return Ok(image);
++    }
++    let mut out = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
++    let (from, to) = (image.width() as usize * 4, region.width() as usize * 4);
++    let row = from.min(to);
++    for (from, to) in image
++        .data()
++        .chunks_exact(from)
++        .zip(out.data_mut().chunks_exact_mut(to))
++    {
++        to[..row].copy_from_slice(&from[..row]);
++    }
++    Ok(out)
++}
++
+ trait PixmapToImageRef<'a> {
+     fn as_image_ref(&'a self) -> ImageRef<'a>;
+     fn as_image_ref_mut(&'a mut self) -> ImageRefMut<'a>;
+@@ -736,8 +769,8 @@
+     let mut pixmap = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
+ 
+     if let Operator::Arithmetic { k1, k2, k3, k4 } = fe.operator() {
+-        let pixmap1 = input1.take()?;
+-        let pixmap2 = input2.take()?;
++        let pixmap1 = sized(input1.take()?, region)?;
++        let pixmap2 = sized(input2.take()?, region)?;
+ 
+         composite::arithmetic(
+             k1,
+@@ -956,8 +989,8 @@
+     input1: Image,
+     input2: Image,
+ ) -> Result<Image, Error> {
+-    let pixmap1 = input1.into_color_space(cs)?.take()?;
+-    let pixmap2 = input2.into_color_space(cs)?.take()?;
++    let pixmap1 = sized(input1.into_color_space(cs)?.take()?, region)?;
++    let pixmap2 = sized(input2.into_color_space(cs)?.take()?, region)?;
+ 
+     let mut pixmap = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
+ 
+@@ -1021,10 +1054,11 @@
+ 
+     let light_source = transform_light_source(fe.light_source(), region, ts);
+ 
++    let input = sized(input.take()?, region)?;
+     lighting::diffuse_lighting(
+         fe,
+         light_source,
+-        input.as_ref().as_image_ref(),
++        input.as_image_ref(),
+         pixmap.as_image_ref_mut(),
+     );
+ 
+@@ -1042,10 +1076,11 @@
+ 
+     let light_source = transform_light_source(fe.light_source(), region, ts);
+ 
++    let input = sized(input.take()?, region)?;
+     lighting::specular_lighting(
+         fe,
+         light_source,
+-        input.as_ref().as_image_ref(),
++        input.as_image_ref(),
+         pixmap.as_image_ref_mut(),
+     );
+ 
 diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
 --- a/src/filter/morphology.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/morphology.rs	2026-12-22 22:47:24.920613363 +0000
++++ b/src/filter/morphology.rs	2026-12-22 23:09:27.899439035 +0000
 @@ -1,6 +1,8 @@
  // Copyright 2020 the Resvg Authors
  // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -241,7 +321,7 @@ diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
  use super::ImageRefMut;
  use rgb::RGBA8;
  use usvg::filter::MorphologyOperator;
-@@ -11,7 +13,7 @@
+@@ -11,63 +13,141 @@
  ///
  /// # Allocations
  ///
@@ -249,8 +329,11 @@ diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
 +/// This method will allocate a line of the `src` image and four queues.
  pub fn apply(operator: MorphologyOperator, rx: f32, ry: f32, src: ImageRefMut) {
      // No point in making matrix larger than image.
-     let columns = std::cmp::min(rx.ceil() as u32 * 2, src.width);
-@@ -19,55 +21,132 @@
+-    let columns = std::cmp::min(rx.ceil() as u32 * 2, src.width);
+-    let rows = std::cmp::min(ry.ceil() as u32 * 2, src.height);
++    // Folio: saturating, as a radius can be any number (#377).
++    let columns = std::cmp::min((rx.ceil() as u32).saturating_mul(2), src.width);
++    let rows = std::cmp::min((ry.ceil() as u32).saturating_mul(2), src.height);
      let target_x = (columns as f32 / 2.0).floor() as u32;
      let target_y = (rows as f32 / 2.0).floor() as u32;
  
@@ -426,8 +509,18 @@ diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
  }
 diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
 --- a/src/filter/turbulence.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/turbulence.rs	2026-12-22 22:47:24.920627776 +0000
-@@ -198,7 +198,9 @@
++++ b/src/filter/turbulence.rs	2026-12-22 23:09:27.899454970 +0000
+@@ -95,7 +95,8 @@
+     let mut gradient = vec![vec![vec![0.0; 2]; B_LEN]; 4];
+ 
+     if seed <= 0 {
+-        seed = -seed % (RAND_M - 1) + 1;
++        // Folio: the least integer has no opposite; its remainder does (#377).
++        seed = -(seed % (RAND_M - 1)) + 1;
+     }
+ 
+     if seed > RAND_M - 1 {
+@@ -198,7 +199,9 @@
      x *= base_freq_x;
      y *= base_freq_y;
      let mut ratio = 1.0;
@@ -438,7 +531,7 @@ diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
          if fractal_sum {
              sum += noise2(color_channel, x, y, lattice_selector, gradient, stitch) / ratio;
          } else {
-@@ -211,10 +213,10 @@
+@@ -211,10 +214,10 @@
          if let Some(ref mut stitch) = stitch {
              // Update stitch values. Subtracting PerlinN before the multiplication and
              // adding it afterward simplifies to subtracting it once.
@@ -453,7 +546,7 @@ diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
          }
      }
  
-@@ -231,31 +233,33 @@
+@@ -231,31 +234,33 @@
  ) -> f64 {
      let t = x + PERLIN_N as f64;
      let mut bx0 = t as i32;
@@ -495,7 +588,7 @@ diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
  
 diff -ruN a/src/image.rs b/src/image.rs
 --- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/image.rs	2026-12-22 22:47:24.920654801 +0000
++++ b/src/image.rs	2026-12-22 23:09:27.899484337 +0000
 @@ -59,6 +59,27 @@
      use std::io::Cursor;
      use usvg::ImageRendering;
@@ -619,7 +712,7 @@ diff -ruN a/src/image.rs b/src/image.rs
  
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 22:47:24.920671469 +0000
++++ b/src/lib.rs	2026-12-22 23:09:27.899500913 +0000
 @@ -24,6 +24,10 @@
  mod mask;
  mod path;
@@ -633,8 +726,8 @@ diff -ruN a/src/lib.rs b/src/lib.rs
  ///
 diff -ruN a/src/work.rs b/src/work.rs
 --- a/src/work.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/work.rs	2026-12-22 22:47:24.920839590 +0000
-@@ -0,0 +1,418 @@
++++ b/src/work.rs	2026-12-22 23:09:27.899722155 +0000
+@@ -0,0 +1,431 @@
 +// Folio: this file is Folio's own (Folio's SPEC §14.3, #377).
 +
 +//! How much work the filters of a drawing take to rasterise, from the tree
@@ -898,6 +991,13 @@ diff -ruN a/src/work.rs b/src/work.rs
 +        self.passes(layer, 2.0);
 +        self.children(group, ts, Some(layer));
 +        for filter in group.filters() {
++            // `render` keeps the whole region of a filter with a tile.
++            let mut layer = layer;
++            if has_tile(filter)
++                && let Some(region) = filter.rect().transform(ts)
++            {
++                layer = Layer::new(region.width(), region.height());
++            }
 +            for primitive in filter.primitives() {
 +                if self.over() {
 +                    return;
@@ -1024,6 +1124,12 @@ diff -ruN a/src/work.rs b/src/work.rs
 +            }
 +        }
 +    }
++}
++
++/// Whether a filter repeats a tile, which may lie outside its layer.
++pub(crate) fn has_tile(filter: &usvg::filter::Filter) -> bool {
++    let mut primitives = filter.primitives().iter();
++    primitives.any(|primitive| matches!(primitive.kind(), Kind::Tile(_)))
 +}
 +
 +/// How many passes over its layer a filter primitive takes, as measured.

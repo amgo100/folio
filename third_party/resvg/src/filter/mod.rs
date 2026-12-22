@@ -367,9 +367,11 @@ fn apply_inner(
         .ok_or(Error::InvalidRegion)?;
     // Folio: a region larger than the layer, but for rounding, is one whose
     // layer was cut to the canvas; the primitives that draw a region from
-    // nothing are cut with it (#377).
-    if region.width() > source.width().saturating_add(2)
-        || region.height() > source.height().saturating_add(2)
+    // nothing are cut with it (#377). Not with a tile, which may lie outside
+    // the layer: `work` counts the whole region of such a filter.
+    let cuts = !crate::work::has_tile(filter);
+    if cuts && region.width() > source.width().saturating_add(2)
+        || cuts && region.height() > source.height().saturating_add(2)
     {
         let layer = IntRect::from_xywh(0, 0, source.width(), source.height())
             .ok_or(Error::InvalidRegion)?;
@@ -567,6 +569,26 @@ fn get_input(
     }
 }
 
+// Folio: an image of the size of the filter's region. The source has the
+// size of its layer, which another filter of the group can make larger, and
+// some primitives panic on images of two sizes (#377).
+fn sized(image: tiny_skia::Pixmap, region: IntRect) -> Result<tiny_skia::Pixmap, Error> {
+    if (image.width(), image.height()) == (region.width(), region.height()) {
+        return Ok(image);
+    }
+    let mut out = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
+    let (from, to) = (image.width() as usize * 4, region.width() as usize * 4);
+    let row = from.min(to);
+    for (from, to) in image
+        .data()
+        .chunks_exact(from)
+        .zip(out.data_mut().chunks_exact_mut(to))
+    {
+        to[..row].copy_from_slice(&from[..row]);
+    }
+    Ok(out)
+}
+
 trait PixmapToImageRef<'a> {
     fn as_image_ref(&'a self) -> ImageRef<'a>;
     fn as_image_ref_mut(&'a mut self) -> ImageRefMut<'a>;
@@ -747,8 +769,8 @@ fn apply_composite(
     let mut pixmap = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
 
     if let Operator::Arithmetic { k1, k2, k3, k4 } = fe.operator() {
-        let pixmap1 = input1.take()?;
-        let pixmap2 = input2.take()?;
+        let pixmap1 = sized(input1.take()?, region)?;
+        let pixmap2 = sized(input2.take()?, region)?;
 
         composite::arithmetic(
             k1,
@@ -967,8 +989,8 @@ fn apply_displacement_map(
     input1: Image,
     input2: Image,
 ) -> Result<Image, Error> {
-    let pixmap1 = input1.into_color_space(cs)?.take()?;
-    let pixmap2 = input2.into_color_space(cs)?.take()?;
+    let pixmap1 = sized(input1.into_color_space(cs)?.take()?, region)?;
+    let pixmap2 = sized(input2.into_color_space(cs)?.take()?, region)?;
 
     let mut pixmap = tiny_skia::Pixmap::try_create(region.width(), region.height())?;
 
@@ -1032,10 +1054,11 @@ fn apply_diffuse_lighting(
 
     let light_source = transform_light_source(fe.light_source(), region, ts);
 
+    let input = sized(input.take()?, region)?;
     lighting::diffuse_lighting(
         fe,
         light_source,
-        input.as_ref().as_image_ref(),
+        input.as_image_ref(),
         pixmap.as_image_ref_mut(),
     );
 
@@ -1053,10 +1076,11 @@ fn apply_specular_lighting(
 
     let light_source = transform_light_source(fe.light_source(), region, ts);
 
+    let input = sized(input.take()?, region)?;
     lighting::specular_lighting(
         fe,
         light_source,
-        input.as_ref().as_image_ref(),
+        input.as_image_ref(),
         pixmap.as_image_ref_mut(),
     );
 

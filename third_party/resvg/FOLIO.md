@@ -32,11 +32,14 @@ carries a comment that starts with `Folio:`.
   on its radius, with the same result: rows first, then columns, each with
   a sliding window (#377).
 - `src/filter/mod.rs`: a filter's region is cut to its layer, which was
-  cut to the canvas, so that no primitive makes a larger image (#377).
+  cut to the canvas, so that no primitive makes a larger image, unless it
+  repeats a tile; the primitives that need images of one size get them
+  (#377).
 - `src/filter/turbulence.rs`, `src/filter/convolve_matrix.rs`,
   `src/filter/mod.rs`: `feTurbulence` adds up at most 16 octaves, as the
   rest are too weak to show, and its integers wrap at frequencies past
-  their range rather than panic in a debug build; a kernel that wraps
+  their range rather than panic in a debug build, as do its seed and the
+  radius of `feMorphology`; a kernel that wraps
   around the image finds its pixel in one step (#377).
 - `Cargo.toml`: depends on `libm`.
 

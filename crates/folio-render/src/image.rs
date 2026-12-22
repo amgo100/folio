@@ -700,6 +700,52 @@ mod tests {
         }
     }
 
+    /// A tile that lies outside the canvas is still repeated over it, and
+    /// two filters of one group with regions of two sizes are drawn, with
+    /// primitives that need images of one size (#377).
+    #[test]
+    fn tiles_and_filters_of_two_sizes_are_drawn() {
+        let drawn = |defs: &str, filters: &str| {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{defs}<path d="M0 0h50v50H0z" fill="#f00" style="filter:{filters}"/></svg>"##
+            );
+            let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+            let decoded = decode(&image, None).unwrap();
+            let mut drawn = tiny_skia::Pixmap::new(100, 100).unwrap();
+            super::draw(&mut drawn, &decoded, (0.0, 0.0, 100.0, 100.0));
+            drawn.pixel(25, 25).unwrap().alpha()
+        };
+        let filter = |id: &str, region: &str, primitives: &str| {
+            format!(
+                r#"<filter id="{id}" filterUnits="userSpaceOnUse" {region}>{primitives}</filter>"#
+            )
+        };
+        let tile = filter(
+            "t",
+            r#"x="-450" y="-450" width="1000" height="1000""#,
+            r#"<feFlood x="-450" y="-450" width="20" height="20"/><feTile/>"#,
+        );
+        assert_eq!(drawn(&tile, "url(#t)"), 255);
+
+        let large = filter(
+            "a",
+            r#"x="0" y="0" width="100" height="100""#,
+            r#"<feOffset dx="1"/>"#,
+        );
+        for primitives in [
+            r#"<feFlood result="x"/><feComposite operator="arithmetic" in="SourceGraphic" in2="x" k2="1"/>"#,
+            r#"<feFlood result="x"/><feDisplacementMap in="SourceGraphic" in2="x" scale="1"/>"#,
+            r#"<feDiffuseLighting><feDistantLight elevation="60"/></feDiffuseLighting>"#,
+        ] {
+            let small = filter("b", r#"x="0" y="0" width="50" height="50""#, primitives);
+            assert_eq!(
+                drawn(&format!("{large}{small}"), "url(#a) url(#b)"),
+                255,
+                "{primitives}"
+            );
+        }
+    }
+
     /// A drawing whose filters would take too much work at the size it is
     /// drawn at is drawn with fewer pixels, over the same box (#377).
     #[test]
