@@ -753,15 +753,23 @@ fn joined(
             made[at].slide.pictures.get(n).cloned()
         })
         .collect();
-    // The shapes, in the order the steps first hold them.
+    // The shapes, back to front: each that a step is the first to hold just
+    // above what is below it on that step's slide.
     let mut order: Vec<Key> = Vec::new();
-    for step in steps {
-        let mut keys: Vec<Key> = step.keys().copied().collect();
-        keys.sort_by_key(|k| place_of(k, step));
-        for key in keys {
-            if matches!(key, Key::Shape(..) | Key::Behind(..)) && !order.contains(&key) {
-                order.push(key);
-            }
+    for (step, made) in steps.iter().zip(made) {
+        // Back to front, as the step's slide has them.
+        let behind = keyed(&made.slide.behind, &made.placed.behind, true);
+        let shapes = keyed(&made.slide.shapes, &made.placed.shapes, false);
+        let keys = behind.into_iter().chain(shapes).map(|(key, _)| key);
+        let mut above = 0;
+        for key in keys.filter(|key| step.contains_key(key)) {
+            above = match order.iter().position(|k| *k == key) {
+                Some(at) => at + 1,
+                None => {
+                    order.insert(above, key);
+                    above + 1
+                }
+            };
         }
     }
     // A shape as one step has it.
@@ -980,15 +988,6 @@ fn emphasis(from: Option<Emph>, to: Option<Emph>) -> Option<Effect> {
                 duration,
             })
         }
-    }
-}
-
-/// The order of a shape among a step's shapes, behind ones first.
-fn place_of(key: &Key, step: &Step<Key, Look, Emph>) -> (u8, i64, i64) {
-    let frame = step.get(key).map_or(PLACED, |s| s.frame);
-    match key {
-        Key::Behind(..) => (0, frame.y, frame.x),
-        _ => (1, frame.y, frame.x),
     }
 }
 

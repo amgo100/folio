@@ -63,6 +63,7 @@ mod grid;
 mod math;
 mod notes;
 mod numbering;
+mod overlay;
 mod rounded;
 mod sections;
 mod styles;
@@ -228,15 +229,22 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         framing: Default::default(),
         boxes: Default::default(),
         behind: Default::default(),
+        fitted: Vec::new(),
+        unfitted: Vec::new(),
+        tabs: Vec::new(),
         framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
+        over: Vec::new(),
+        fixed_lines: Vec::new(),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
     cx.block(&collected.root);
     fields::finish(&mut cx);
 
+    // Between the passes over the whole body too.
+    db.unwind_if_revision_cancelled();
     let made = sections::make(&mut cx, styled);
     let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
@@ -263,6 +271,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         omitted: std::mem::take(&mut cx.omitted),
         pictures: std::mem::take(&mut cx.pictures),
         from_pages: std::mem::take(&mut cx.from_pages),
+        fixed_lines: std::mem::take(&mut cx.fixed_lines),
         template,
         hyphenate: cx.styles.hyphenate(),
         ..Docx::default()
@@ -625,6 +634,18 @@ struct Cx<'a> {
     /// The rounded blocks whose corners are drawn behind their text, in a
     /// one-cell table without borders or fill ([`rounded`]).
     behind: HashSet<Location>,
+    /// The blocks that `width` makes narrower than their column, with the
+    /// drafts of their paragraphs, which are indented to the box layout
+    /// gives them ([`body::fit`]), inner blocks before the blocks around
+    /// them (D-1632-1).
+    fitted: Vec<body::Fitted>,
+    /// The drafts of notes and floats, which leave the flow of the blocks
+    /// around them and are not narrowed with them ([`body::fit`]).
+    unfitted: Vec<std::ops::Range<usize>>,
+    /// The headers that `width` makes narrower than their element, a tab,
+    /// by the element, the header and the table that frames them, whose
+    /// header row is cut to the tab's width ([`tables::fit_tabs`]).
+    tabs: Vec<(Location, Location, usize)>,
     /// Where the body of each rounded block written with its header in a
     /// box of its own starts, by draft ([`rounded`]).
     framed_mid: HashMap<Location, usize>,
@@ -634,6 +655,11 @@ struct Cx<'a> {
     /// The decorated blocks whose frames are placed from Folio's pages,
     /// for the export report (D-1241-1).
     from_pages: Vec<(String, ProvenanceId)>,
+    /// The open blocks whose content is written over their ruled lines,
+    /// innermost last ([`overlay`]).
+    over: Vec<overlay::Over<'a>>,
+    /// The elements so written, whose lines do not wrap in Word.
+    fixed_lines: Vec<(String, ProvenanceId)>,
 }
 
 impl Cx<'_> {

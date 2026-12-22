@@ -84,6 +84,25 @@ impl Containers {
         host.component.layout_container(host.name.as_str())
     }
 
+    /// Whether container `index` sets a block of `style` across its
+    /// columns rather than in one, by the property its declaration names
+    /// for that (`OfficeColumns::span`, SPEC §3.2), at the keyword `all`.
+    pub(super) fn spans(&self, index: usize, style: &ComputedStyle) -> bool {
+        let Some(host) = self.list.get(index) else {
+            return false;
+        };
+        let span = host
+            .component
+            .declarations
+            .containers
+            .iter()
+            .find(|d| d.name == host.name)
+            .and_then(|d| d.office_columns.as_ref())
+            .and_then(|c| c.span.clone());
+        span.and_then(|name| self.value_of(index, style, name.as_str()))
+            .is_some_and(|v| matches!(&v, Value::Keyword(k) if k.as_str() == "all"))
+    }
+
     /// The qualified name of container `index`, for diagnostics.
     pub(super) fn name(&self, index: usize) -> String {
         self.list.get(index).map_or_else(String::new, |host| {
@@ -237,6 +256,11 @@ pub(super) struct ContainerLeaf {
     pub body: Abs,
     /// How tall the child flow is, unbroken, as one column.
     pub height: Abs,
+    /// The lines of the space it lies over (`display: overlay`, SPEC §6.3).
+    pub over: Option<super::overlay::SetOver>,
+    /// Over such lines, how tall the container sets the whole of it in one
+    /// region, which the lines left empty below it are counted by.
+    pub alone: Option<Abs>,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -311,6 +335,7 @@ impl ContainerLeaf {
             || self.width != other.width
             || self.body != other.body
             || self.style != other.style
+            || self.over != other.over
         {
             return false;
         }
@@ -396,6 +421,8 @@ impl ContainerLeaf {
             width,
             body,
             height,
+            over: None,
+            alone: None,
         }
     }
 }

@@ -882,6 +882,102 @@
         <w:ind w:left="90" w:right="90"/>
       </w:pPr>
     </w:p>
+    <w:p>
+      <w:pPr>
+        <w:keepNext/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A trolley of mass </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.50 kg</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is pulled by a force of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.0 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Calculate its acceleration, and state one assumption you make.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
     <w:sectPr>
       <w:pgSz w:h="11906" w:w="8391"/>
       <w:pgMar w:bottom="850" w:footer="293" w:gutter="0" w:header="293" w:left="850" w:right="850" w:top="850"/>

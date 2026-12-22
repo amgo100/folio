@@ -499,11 +499,16 @@ pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
         if paragraph.format.borders.is_some() {
             return;
         }
-        let Some(indent) = &mut paragraph.format.indent_start else {
+        let Some(borders) = frame(&styles, &paragraph.style) else {
             return;
         };
-        if let Some(borders) = frame(&styles, &paragraph.style) {
-            *indent += borders.inset().0;
+        let (left, right) = borders.inset();
+        if let Some(indent) = &mut paragraph.format.indent_start {
+            *indent += left;
+        }
+        // A fitted block's indent from the end (D-1632-1).
+        if let Some(indent) = &mut paragraph.format.indent_end {
+            *indent += right;
         }
     };
     folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);
@@ -619,7 +624,7 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
 
 /// Whether a template's layout (a `row` or `grid`) of the element made
 /// by `span` stands in a cell of another of its layouts, below `block`.
-fn nested(block: &TextBlock, span: Span, inside: bool) -> bool {
+pub(super) fn nested(block: &TextBlock, span: Span, inside: bool) -> bool {
     block.children.iter().any(|child| match child {
         TextFlow::Block(part) if part.span == span && part.part.is_some() => {
             let layout = matches!(part.table, Some(TableRole::Grid { .. }));

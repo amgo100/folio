@@ -54,8 +54,23 @@ Rules inside `@variant markscheme { … }` apply only to that variant.
 | `none` | Nothing, and no space |
 | `hidden` | Empty space as tall as the content would be |
 | `space` | Ruled lines (`rule-lines: n`) or an empty box as tall as the content |
+| `overlay` | The space of `space`, with the content over it, on its ruled lines or its `background-grid` |
 | `placeholder("text")` | The text in place of the content |
 | `block`, `inline` | The content |
+
+`overlay` makes a key that looks like the paper filled in: each line of the
+answer stands on a ruled line, the lines left over stay empty, and the pages
+break where the paper's do. Write `figure.answer { display: overlay; }` in the
+key's `@variant` block, with a `color` for the answers if you like.
+
+A formula taller than a line takes as many lines as it needs, with the rules
+behind it. `grid-snap-align: centre` on it centres it in them, and an answer
+too long for its space adds lines.
+
+In Word, each line of the answer is a paragraph of its own with its ruled line
+under it, and the empty lines follow, so the key has the paper's line count.
+The words do not wrap again if you edit them in Word: change the source and
+build again instead. `folio build --report export` lists these answers.
 
 The [stylesheets](stylesheets.md) page explains rules and selectors.
 

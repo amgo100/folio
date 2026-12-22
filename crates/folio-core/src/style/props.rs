@@ -741,6 +741,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // (SPEC §7.8): `auto` for headings and sections alone.
     prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
+    // `margin`: the trailer hangs past the end of its line, outside the
+    // width the text is set in (D-1343-1).
+    prop(
+        "trailer-position",
+        kw(&["inside", "margin"]),
+        word("inside"),
+        Layout,
+    );
     // SPEC §7.2: an image's or drawing's width, and a block's border box
     // (D-1632-1): `fit-content` as wide as its widest line, up to the
     // width there is, a length, a ratio or a number of that width.
@@ -792,6 +800,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // one page unless `rule-breakable: true` lets a page break fall between
     // two of them.
     prop("min-height", Length, pt(0.0), Layout);
+    // SPEC §7.2 (D-1634-1): where content stands in a box taller than it:
+    // a block with a `min-height`, a cell in its row, a slide's body.
+    // `auto` is `start`, and on a slide what `doc` says.
+    prop(
+        "align-content",
+        kw(&["auto", "start", "center", "end"]),
+        word("auto"),
+        Layout,
+    );
     prop(
         "rule-lines",
         any_of([PropertyType::None, Int]),
@@ -876,7 +893,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             Auto,
             // `none` is the literal of the expression language.
             PropertyType::None,
-            kw(&["block", "inline", "run-in", "hidden", "space"]),
+            kw(&["block", "inline", "run-in", "hidden", "space", "overlay"]),
             // SPEC §6.3: `placeholder("Solution in the mark scheme")`.
             PropertyType::Call(EcoVec::from([n("placeholder")])),
         ]),
@@ -1452,6 +1469,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "docx-note",
         kw(&["text-box", "footnote"]),
         Value::Keyword(n("text-box")),
+        Paint,
+    );
+
+    // SPEC §11.3, #1639: what a grid becomes in PowerPoint: a table, a
+    // shape for each cell where layout sets it, or as its cells need.
+    prop(
+        "pptx-grid",
+        any_of([Auto, kw(&["table", "shapes"])]),
+        Value::Auto,
         Paint,
     );
 

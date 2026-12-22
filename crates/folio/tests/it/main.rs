@@ -9,6 +9,7 @@
 
 mod affordance;
 mod aggregates;
+mod align_content;
 mod animate;
 mod answer_space;
 mod base_style;
@@ -73,6 +74,7 @@ mod handouts;
 mod hanging_markers;
 mod hidden_footnotes;
 mod hover;
+mod icons;
 mod images;
 mod importers;
 mod inapplicable;
@@ -123,6 +125,7 @@ mod plot_steps;
 mod portable;
 mod pptx;
 mod pptx_flipbook;
+mod pptx_grid;
 mod pptx_template;
 mod promote;
 mod quantities;

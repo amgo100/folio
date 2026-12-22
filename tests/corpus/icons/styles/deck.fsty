@@ -1,0 +1,2 @@
+// The deck shows the document's title on no slide of its own (#1687).
+doc > title { display: none; }
