@@ -141,6 +141,7 @@ use crate::configure::validate::VersionedFeature;
 use crate::configure::{PdfVersion, ValidationError};
 use crate::error::{KrillaError, KrillaResult};
 use crate::geom::Rect;
+use crate::interchange::embed::EmbeddedFile;
 use crate::page::page_root_transform;
 use crate::serialize::SerializeContext;
 
@@ -771,6 +772,11 @@ pub struct TagGroup {
     /// which PDF/UA-2 asks to name each other. They are only written in
     /// PDF 2.0.
     pub refs: Vec<TagId>,
+    /// Folio: the files associated with it (`/AF`), such as the MathML of a
+    /// formula. They are written once where several groups have the same
+    /// file, are not listed among the document's embedded files, and are
+    /// only written in PDF 2.0.
+    pub files: Vec<EmbeddedFile>,
 }
 
 impl TagGroup {
@@ -780,6 +786,7 @@ impl TagGroup {
             tag: tag.into(),
             children: vec![],
             refs: vec![],
+            files: vec![],
         }
     }
 
@@ -789,7 +796,14 @@ impl TagGroup {
             tag: tag.into(),
             children,
             refs: vec![],
+            files: vec![],
         }
+    }
+
+    /// Folio: set the files associated with it ([`Self::files`]).
+    pub fn with_files(mut self, files: Vec<EmbeddedFile>) -> Self {
+        self.files = files;
+        self
     }
 
     /// Folio: set the ids of the tag groups it refers to ([`Self::refs`]).
@@ -912,6 +926,16 @@ impl TagGroup {
         // `validate`.
         if pdf_version >= PdfVersion::Pdf20 && !self.refs.is_empty() {
             struct_elem.refs(self.refs.iter().filter_map(|id| sc.tag_ref(id)));
+        }
+
+        // Folio: the files associated with it.
+        if pdf_version >= PdfVersion::Pdf20 && !self.files.is_empty() {
+            let refs: Vec<_> = self
+                .files
+                .iter()
+                .map(|file| sc.register_associated_file(file.clone()))
+                .collect();
+            struct_elem.insert(Name(b"AF")).array().items(refs);
         }
 
         let mut attributes = LazyCell::new(|| struct_elem.attributes());

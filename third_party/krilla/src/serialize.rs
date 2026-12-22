@@ -466,6 +466,8 @@ impl SerializeContext {
         // because page serialization will update the annotation refs of the page infos,
         // and when serializing the parent tree map we need to know the refs of the annotations
         self.serialize_tag_tree(&mut chunk_container)?;
+        // Folio: the files of tag groups are known once those are written.
+        self.serialize_associated_files(&mut chunk_container);
 
         // Create the final PDF.
         let pdf = chunk_container.finish(&mut self)?;
@@ -568,6 +570,14 @@ impl SerializeContext {
     /// Folio: the ref of the tag group with an id, if the tag tree has one.
     pub(crate) fn tag_ref(&self, id: &TagId) -> Option<Ref> {
         self.global_objects.tag_refs.get(id).copied()
+    }
+
+    /// Folio: the ref of a file associated with a tag group, which is
+    /// written after the tag tree.
+    pub(crate) fn register_associated_file(&mut self, file: EmbeddedFile) -> Ref {
+        self.register_cached(file, |sc, file, root_ref| {
+            sc.global_objects.associated_files.push((root_ref, file));
+        })
     }
 
     pub(crate) fn register_named_destination(&mut self, nd: NamedDestination) -> Option<Ref> {
@@ -830,6 +840,13 @@ impl SerializeContext {
         }
 
         Ok(())
+    }
+
+    /// Folio: the files associated with tag groups.
+    fn serialize_associated_files(&mut self, chunk_container: &mut ChunkContainer) {
+        for (ref_, file) in self.global_objects.associated_files.take() {
+            file.serialize(self, chunk_container, ref_);
+        }
     }
 
     fn serialize_tag_tree(&mut self, chunk_container: &mut ChunkContainer) -> KrillaResult<()> {
@@ -1112,6 +1129,8 @@ pub(crate) struct GlobalObjects {
     tag_tree: MaybeTaken<Option<TagTree>>,
     /// Folio: the refs of the tag groups with ids.
     tag_refs: HashMap<TagId, Ref>,
+    /// Folio: the files associated with tag groups.
+    associated_files: MaybeTaken<Vec<(Ref, EmbeddedFile)>>,
     /// Stores the association of the names of embedded files to their refs,
     /// for the catalog dictionary.
     pub(crate) embedded_files: MaybeTaken<BTreeMap<String, Ref>>,
@@ -1131,6 +1150,7 @@ impl GlobalObjects {
         assert!(self.struct_parents.is_taken());
         assert!(self.outline.is_taken());
         assert!(self.tag_tree.is_taken());
+        assert!(self.associated_files.is_taken());
         assert!(self.embedded_files.is_taken());
         #[cfg(feature = "pdf")]
         assert!(self.pdf_ctx.is_taken());

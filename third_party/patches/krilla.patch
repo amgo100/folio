@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 20:26:24.748704618 +0000
++++ b/Cargo.toml	2026-12-22 20:26:40.476275557 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 20:26:24.748755715 +0000
-@@ -0,0 +1,42 @@
++++ b/FOLIO.md	2026-12-22 20:26:40.476292764 +0000
+@@ -0,0 +1,46 @@
 +# krilla 0.8.2, patched for Folio
 +
 +This is the crates.io release of `krilla` 0.8.2
@@ -54,14 +54,32 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  that refer to others (`TagGroup::with_refs`). `generated.rs` comes from
 +  `generate.toml` through the `codegen` tool of krilla's repository at its
 +  tag `krilla-v0.8.2`. A PDF of version 1.7 or below is written as before.
++- `src/interchange/tagging/mod.rs`, `src/serialize.rs`,
++  `src/chunk_container.rs`: files associated with an element
++  (`TagGroup::with_files`), such as the MathML of a formula, written once
++  each and not listed among the document's embedded files.
 +
 +The whole change is `third_party/patches/krilla.patch` in Folio's
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 +release and the patch, and `third_party/README.md` says how to move to a new
 +release.
+diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
+--- a/src/chunk_container.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/chunk_container.rs	2026-12-22 20:26:40.476463650 +0000
+@@ -291,7 +291,9 @@
+ 
+             let settings = sc.serialize_settings();
+             let validators = settings.validators();
+-            let write_embedded_files = self.non_stream.embedded_files.len() != 0
++            // Folio: the files embedded in the document, not those of tag
++            // groups, which are in the same chunk.
++            let write_embedded_files = !embedded_files.is_empty()
+                 || validators.requires_embedded_files_when_empty();
+ 
+             if !named_destinations.is_empty() || write_embedded_files {
 diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
 --- a/src/configure/validate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/configure/validate.rs	2026-12-22 20:26:24.749686613 +0000
++++ b/src/configure/validate.rs	2026-12-22 20:26:40.476573805 +0000
 @@ -1088,13 +1088,33 @@
      ///
      /// [`TagKind`]: crate::interchange::tagging::TagKind
@@ -167,9 +185,26 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
          }
      }
  }
+diff -ruN a/src/data.rs b/src/data.rs
+--- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/data.rs	2026-12-22 20:26:40.476629021 +0000
+@@ -12,6 +12,13 @@
+     }
+ }
+ 
++// Folio: two pieces of data are equal by their bytes, for `EmbeddedFile`.
++impl PartialEq for Data {
++    fn eq(&self, other: &Self) -> bool {
++        self.as_ref() == other.as_ref()
++    }
++}
++
+ impl Hash for Data {
+     fn hash<H: Hasher>(&self, state: &mut H) {
+         self.as_ref().hash(state);
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-22 20:26:24.749969439 +0000
++++ b/src/graphics/shading_function.rs	2026-12-22 20:26:40.476772565 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -181,9 +216,31 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
  
      (
          Transform::from_rotate_at(angle, start.x, start.y),
+diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
+--- a/src/interchange/embed.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interchange/embed.rs	2026-12-22 20:26:40.476963320 +0000
+@@ -29,7 +29,8 @@
+ }
+ 
+ /// An embedded file.
+-#[derive(Debug, Clone, Hash)]
++// Folio: `PartialEq`, as a `TagGroup` holds files.
++#[derive(Debug, Clone, Hash, PartialEq)]
+ pub struct EmbeddedFile {
+     /// The name of the embedded file.
+     pub path: String,
+@@ -165,7 +166,7 @@
+ }
+ 
+ /// A mime type.
+-#[derive(Debug, Clone, Hash)]
++#[derive(Debug, Clone, Hash, PartialEq)]
+ pub struct MimeType(String);
+ 
+ impl MimeType {
 diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
 --- a/src/interchange/tagging/fmt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:26:24.750287753 +0000
++++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:26:40.477020443 +0000
 @@ -7,7 +7,7 @@
  use crate::tagging::{
      Attr, BBox, BlockAlign, BorderStyle, ColumnDimensions, GlyphOrientationVertical, Identifier,
@@ -251,7 +308,7 @@ diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
  impl Output for TableHeaderScope {
 diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/generate.toml
 --- a/src/interchange/tagging/generate.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generate.toml	2026-12-22 20:26:24.750358046 +0000
++++ b/src/interchange/tagging/generate.toml	2026-12-22 20:26:40.477039734 +0000
 @@ -235,8 +235,11 @@
  # A foot- or endnote, potentially referred to from within the text.
  #
@@ -296,7 +353,7 @@ diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/gene
  Numbering = { type = "ListNumbering", accessor = "Copy" }
 diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/generated.rs
 --- a/src/interchange/tagging/generated.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generated.rs	2026-12-22 20:26:24.750373547 +0000
++++ b/src/interchange/tagging/generated.rs	2026-12-22 20:26:40.477051404 +0000
 @@ -83,6 +83,8 @@
      /// A foot- or endnote, potentially referred to from within the text.
      ///
@@ -648,8 +705,16 @@ diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/gener
          fn unwrap_placement(&self) -> Placement {
 diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 --- a/src/interchange/tagging/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/mod.rs	2026-12-22 20:26:24.750430671 +0000
-@@ -557,6 +557,11 @@
++++ b/src/interchange/tagging/mod.rs	2026-12-22 20:26:40.477103577 +0000
+@@ -141,6 +141,7 @@
+ use crate::configure::{PdfVersion, ValidationError};
+ use crate::error::{KrillaError, KrillaResult};
+ use crate::geom::Rect;
++use crate::interchange::embed::EmbeddedFile;
+ use crate::page::page_root_transform;
+ use crate::serialize::SerializeContext;
+ 
+@@ -557,6 +558,11 @@
              Self::TFoot(_) => write_kind_compat(sc, struct_elem, StructRole2::TFoot),
              Self::Span(_) => write_kind_compat(sc, struct_elem, StructRole2::Span),
              Self::InlineQuote(_) => write_kind_1_7(struct_elem, StructRole::Quote),
@@ -661,7 +726,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
              Self::Note(_) => write_kind_1_7(struct_elem, StructRole::Note),
              Self::Reference(_) => write_kind_1_7(struct_elem, StructRole::Reference),
              Self::BibEntry(_) => write_kind_1_7(struct_elem, StructRole::BibEntry),
-@@ -570,7 +575,19 @@
+@@ -570,7 +576,19 @@
              // Custom structure roles that are registered in the `RoleMap`.
              Self::Datetime(_) => write_kind_custom(sc, struct_elem, Name(b"Datetime")),
              Self::Terms(_) => write_kind_custom(sc, struct_elem, Name(b"Terms")),
@@ -681,7 +746,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
              // PDF 2.0 structure roles that are conditionally registered.
              Self::Hn(tag) => {
                  let role2 = StructRole2::Heading(tag.level());
-@@ -647,6 +664,7 @@
+@@ -647,6 +665,7 @@
              Self::Title(_) => PdfVersion::Pdf14,
              Self::Strong(_) => PdfVersion::Pdf14,
              Self::Em(_) => PdfVersion::Pdf14,
@@ -689,7 +754,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          }
      }
  
-@@ -748,6 +766,11 @@
+@@ -748,6 +767,16 @@
      pub tag: TagKind,
      /// The children of the tag group.
      pub children: Vec<Node>,
@@ -698,25 +763,38 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 +    /// which PDF/UA-2 asks to name each other. They are only written in
 +    /// PDF 2.0.
 +    pub refs: Vec<TagId>,
++    /// Folio: the files associated with it (`/AF`), such as the MathML of a
++    /// formula. They are written once where several groups have the same
++    /// file, are not listed among the document's embedded files, and are
++    /// only written in PDF 2.0.
++    pub files: Vec<EmbeddedFile>,
  }
  
  impl TagGroup {
-@@ -756,6 +779,7 @@
+@@ -756,6 +785,8 @@
          Self {
              tag: tag.into(),
              children: vec![],
 +            refs: vec![],
++            files: vec![],
          }
      }
  
-@@ -764,9 +788,16 @@
+@@ -764,9 +795,23 @@
          Self {
              tag: tag.into(),
              children,
 +            refs: vec![],
++            files: vec![],
          }
      }
  
++    /// Folio: set the files associated with it ([`Self::files`]).
++    pub fn with_files(mut self, files: Vec<EmbeddedFile>) -> Self {
++        self.files = files;
++        self
++    }
++
 +    /// Folio: set the ids of the tag groups it refers to ([`Self::refs`]).
 +    pub fn with_refs(mut self, refs: Vec<TagId>) -> Self {
 +        self.refs = refs;
@@ -726,7 +804,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
      /// Append a new child to the tag group.
      pub fn push(&mut self, child: impl Into<Node>) {
          self.children.push(child.into())
-@@ -781,7 +812,12 @@
+@@ -781,7 +826,12 @@
          note_id: &mut u32,
          struct_elems: &mut Chunk,
      ) -> KrillaResult<Reference> {
@@ -740,7 +818,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          let mut children_refs = vec![];
  
          for child in &self.children {
-@@ -866,12 +902,33 @@
+@@ -866,12 +916,43 @@
                  }
  
                  // Not really an attribute
@@ -755,6 +833,16 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 +        // `validate`.
 +        if pdf_version >= PdfVersion::Pdf20 && !self.refs.is_empty() {
 +            struct_elem.refs(self.refs.iter().filter_map(|id| sc.tag_ref(id)));
++        }
++
++        // Folio: the files associated with it.
++        if pdf_version >= PdfVersion::Pdf20 && !self.files.is_empty() {
++            let refs: Vec<_> = self
++                .files
++                .iter()
++                .map(|file| sc.register_associated_file(file.clone()))
++                .collect();
++            struct_elem.insert(Name(b"AF")).array().items(refs);
 +        }
 +
          let mut attributes = LazyCell::new(|| struct_elem.attributes());
@@ -775,7 +863,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          // Lazily initialize the list attributes to avoid an empty array.
          let mut list_attributes = LazyCell::new(|| attributes.push().list());
          for attr in tag.attrs.iter() {
-@@ -880,7 +937,7 @@
+@@ -880,7 +961,7 @@
              };
              match attr {
                  ListAttr::Numbering(numbering) => {
@@ -784,7 +872,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
                  }
              }
          }
-@@ -1103,6 +1160,12 @@
+@@ -1103,6 +1184,12 @@
              }
          }
  
@@ -797,7 +885,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          for child in self.children.iter() {
              if let Node::Group(group) = child {
                  group.validate(id_tree)?;
-@@ -1110,6 +1173,18 @@
+@@ -1110,6 +1197,18 @@
          }
          Ok(())
      }
@@ -816,7 +904,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
  }
  
  /// A tag tree.
-@@ -1162,6 +1237,11 @@
+@@ -1162,6 +1261,11 @@
          id_tree_map: &mut BTreeMap<TagId, Ref>,
          struct_tree_ref: Ref,
      ) -> KrillaResult<Ref> {
@@ -828,7 +916,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
          let root_ref = sc.new_ref();
          let mut struct_elems = sc.new_chunk();
  
-@@ -1188,7 +1268,9 @@
+@@ -1188,7 +1292,9 @@
          }
  
          let mut struct_elem = struct_elems.indirect(root_ref).start::<StructElement>();
@@ -841,7 +929,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
              if sc.serialize_settings().pdf_version() >= PdfVersion::Pdf14 {
 diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
 --- a/src/interchange/tagging/tag.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/tag.rs	2026-12-22 20:26:24.750453763 +0000
++++ b/src/interchange/tagging/tag.rs	2026-12-22 20:26:40.477127065 +0000
 @@ -3,6 +3,7 @@
  
  use smallvec::SmallVec;
@@ -915,7 +1003,7 @@ diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
  #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-22 20:26:24.750489807 +0000
++++ b/src/page.rs	2026-12-22 20:26:40.477158051 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -1082,7 +1170,7 @@ diff -ruN a/src/page.rs b/src/page.rs
          }
 diff -ruN a/src/serialize.rs b/src/serialize.rs
 --- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/serialize.rs	2026-12-22 20:26:24.749708967 +0000
++++ b/src/serialize.rs	2026-12-22 20:26:40.476593419 +0000
 @@ -24,7 +24,7 @@
  use crate::interactive::destination::{NamedDestination, XyzDestination};
  use crate::interchange::embed::EmbeddedFile;
@@ -1100,7 +1188,16 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
          };
  
          let chunk_settings = Settings {
-@@ -544,6 +545,31 @@
+@@ -465,6 +466,8 @@
+         // because page serialization will update the annotation refs of the page infos,
+         // and when serializing the parent tree map we need to know the refs of the annotations
+         self.serialize_tag_tree(&mut chunk_container)?;
++        // Folio: the files of tag groups are known once those are written.
++        self.serialize_associated_files(&mut chunk_container);
+ 
+         // Create the final PDF.
+         let pdf = chunk_container.finish(&mut self)?;
+@@ -544,6 +547,39 @@
          }
      }
  
@@ -1129,10 +1226,32 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
 +        self.global_objects.tag_refs.get(id).copied()
 +    }
 +
++    /// Folio: the ref of a file associated with a tag group, which is
++    /// written after the tag tree.
++    pub(crate) fn register_associated_file(&mut self, file: EmbeddedFile) -> Ref {
++        self.register_cached(file, |sc, file, root_ref| {
++            sc.global_objects.associated_files.push((root_ref, file));
++        })
++    }
++
      pub(crate) fn register_named_destination(&mut self, nd: NamedDestination) -> Option<Ref> {
          if let Some((dest_ref, existing)) =
              self.global_objects.named_destinations.get(nd.name.as_ref())
-@@ -850,7 +876,12 @@
+@@ -806,6 +842,13 @@
+         Ok(())
+     }
+ 
++    /// Folio: the files associated with tag groups.
++    fn serialize_associated_files(&mut self, chunk_container: &mut ChunkContainer) {
++        for (ref_, file) in self.global_objects.associated_files.take() {
++            file.serialize(self, chunk_container, ref_);
++        }
++    }
++
+     fn serialize_tag_tree(&mut self, chunk_container: &mut ChunkContainer) -> KrillaResult<()> {
+         let tag_tree = self.global_objects.tag_tree.take();
+         let struct_parents = self.global_objects.struct_parents.take();
+@@ -850,7 +893,12 @@
                  // PDF 2.0 standard structure namespace
                  namespaces.item(self.pdf2_ns.ssn_ref);
                  let mut ns_chunk = self.new_chunk();
@@ -1146,7 +1265,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
                  sub_chunks.push(ns_chunk);
  
                  // Custom krilla namspace
-@@ -866,6 +897,17 @@
+@@ -866,6 +914,17 @@
  
                  ns.finish();
                  sub_chunks.push(ns_chunk);
@@ -1164,7 +1283,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
              }
              tree.children().item(document_ref);
  
-@@ -1037,10 +1079,12 @@
+@@ -1037,10 +1096,12 @@
  }
  
  pub(crate) struct Pdf2Namespaces {
@@ -1178,12 +1297,22 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
  }
  
  #[derive(Default)]
-@@ -1066,6 +1110,8 @@
+@@ -1066,6 +1127,10 @@
      outline: MaybeTaken<Option<Outline>>,
      /// Stores the tag tree.
      tag_tree: MaybeTaken<Option<TagTree>>,
 +    /// Folio: the refs of the tag groups with ids.
 +    tag_refs: HashMap<TagId, Ref>,
++    /// Folio: the files associated with tag groups.
++    associated_files: MaybeTaken<Vec<(Ref, EmbeddedFile)>>,
      /// Stores the association of the names of embedded files to their refs,
      /// for the catalog dictionary.
      pub(crate) embedded_files: MaybeTaken<BTreeMap<String, Ref>>,
+@@ -1085,6 +1150,7 @@
+         assert!(self.struct_parents.is_taken());
+         assert!(self.outline.is_taken());
+         assert!(self.tag_tree.is_taken());
++        assert!(self.associated_files.is_taken());
+         assert!(self.embedded_files.is_taken());
+         #[cfg(feature = "pdf")]
+         assert!(self.pdf_ctx.is_taken());

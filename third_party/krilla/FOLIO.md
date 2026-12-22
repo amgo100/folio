@@ -35,6 +35,10 @@ PDF/UA-2, in the order the parts build on each other:
   that refer to others (`TagGroup::with_refs`). `generated.rs` comes from
   `generate.toml` through the `codegen` tool of krilla's repository at its
   tag `krilla-v0.8.2`. A PDF of version 1.7 or below is written as before.
+- `src/interchange/tagging/mod.rs`, `src/serialize.rs`,
+  `src/chunk_container.rs`: files associated with an element
+  (`TagGroup::with_files`), such as the MathML of a formula, written once
+  each and not listed among the document's embedded files.
 
 The whole change is `third_party/patches/krilla.patch` in Folio's
 repository; `scripts/patch-third-party.sh` rebuilds this directory from the
