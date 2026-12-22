@@ -63,7 +63,7 @@ export class BlockHandles {
   /** The width a resize would give it, while its grip is dragged. */
   resizing: { page: number; ref: InstanceRef; box: Rect; width: number } | null = null;
   /** The margin note the hovered block is, or is inside (`own` where it is the note), whose drag onto the body anchors it again. */
-  note: { page: number; ref: InstanceRef; own: boolean } | null = null;
+  note: { page: number; ref: InstanceRef; own: boolean; /** A declared note's box, which tells whether it stands in the margin. */ box: Rect | null } | null = null;
   /** The columns of the grid the hovered block is in, whose edges between columns are dragged. */
   columns: { page: number; table: TableColumns } | null = null;
   /** The edge of a grid's columns being dragged, and where it would go. */
@@ -135,8 +135,6 @@ export class BlockHandles {
     if (seq !== this.seq || this.dragged !== null) return;
     this.overlays.clear();
     if (overlay) this.overlays.set(page, overlay);
-    // The block, or the nearest element around it, that is a float: an
-    // image or a caption inside a figure drags the figure's placement.
     const handles = (overlay?.marks ?? []).filter((m): m is SnapMark => m.kind === "handle");
     const own = handles.find((m) => m.handle === "block");
     this.resizable = own && RESIZABLE.has(own.element) && this.core.resizeObject
@@ -146,8 +144,13 @@ export class BlockHandles {
     // The block, or the nearest element around it, that is a margin note:
     // a paragraph inside a note drags the note onto the body, and among
     // the note's blocks while in the margin.
+    // A mark's box: all its element's boxes on the page, together.
+    const boxOf = (m: SnapMark) => union(handles.filter((h) => h.span.source === m.span.source
+      && h.span.instance === m.span.instance && (h.handle === "block" || h.handle === "breadcrumb")).map((h) => h.rect));
     const noted = own ? [own, ...around].find((m) => notes.has(m.element)) : undefined;
-    this.note = noted && this.core.moveNote ? { page, ref: noted.span, own: noted === own } : null;
+    this.note = noted && this.core.moveNote
+      ? { page, ref: noted.span, own: noted === own, box: NOTES.has(noted.element) ? null : boxOf(noted) }
+      : null;
     if (this.core.tableColumns && this.core.resizeColumn) {
       let table: TableColumns | null = null;
       try {
@@ -158,6 +161,8 @@ export class BlockHandles {
       if (seq !== this.seq || this.dragged !== null) return;
       this.columns = table && table.edges.length > 2 ? { page, table } : null;
     }
+    // The block, or the nearest element around it, that is a float: an
+    // image or a caption inside a figure drags the figure's placement.
     if (own && this.core.floatTargets) {
       for (const [i, m] of [own, ...around].entries()) {
         let targets: FloatTarget[] = [];
@@ -168,10 +173,7 @@ export class BlockHandles {
         }
         if (seq !== this.seq || this.dragged !== null) return;
         if (targets.length > 0) {
-          // Its box: all its marks' boxes on the page, together.
-          const same = handles.filter((h) => h.span.source === m.span.source && h.span.instance === m.span.instance
-            && (h.handle === "block" || h.handle === "breadcrumb"));
-          this.float = { page, ref: m.span, targets, box: union(same.map((h) => h.rect)), own: i === 0 };
+          this.float = { page, ref: m.span, targets, box: boxOf(m), own: i === 0 };
           break;
         }
       }
@@ -251,9 +253,11 @@ export class BlockHandles {
     this.draggedRef = grip.span;
     this.dragged = hovered.element;
     // Only where the core answered the page's margin column: a core
-    // without margin notes drags the note as any block or float.
+    // without margin notes drags the note as any block or float, and so
+    // is a declared note that its stylesheet sets in the text dragged.
     const note = this.note;
-    if (note && note.page === hovered.page && this.margins.get(note.page)?.rect) {
+    const margin = note?.page === hovered.page ? this.margins.get(note.page)?.rect : null;
+    if (note && margin && (!note.box || overlap(note.box, margin))) {
       // A margin note: dragged onto the body, anchored where it lands; a
       // block inside it also moves among its blocks while in the margin.
       this.noteRef = note.ref;
@@ -630,6 +634,11 @@ export function resizeRect(box: Rect): Rect {
 /** How a float target reads beside its mark: the declarations it sets. */
 export function describe(target: FloatTarget): string {
   return target.set.map(([p, v]) => `${p}: ${v ?? "auto"}`).join("; ");
+}
+
+/** Whether two boxes share an area. */
+function overlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
 function union(rects: Rect[]): Rect {

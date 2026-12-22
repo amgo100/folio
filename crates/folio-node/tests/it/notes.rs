@@ -186,3 +186,60 @@ fn a_note_the_project_declares_is_added_and_moved_as_a_sidenote() {
     assert!(at < text.find("\n\nSecond").unwrap(), "{text}");
     assert!(text.contains("Fourth paragraph. With words"), "{text}");
 }
+
+/// A declared note is a variable (#1614): added and moved only where its
+/// name stands for its declaration, after it and in files that import it.
+#[test]
+fn a_declared_note_stays_where_its_name_is_bound() {
+    let hint = "#element hint() {\n  kind: note\n  body: inline\n}\n";
+    let main = format!("Opening line.\n\n{hint}\nSecond line.\n\nThird line.#hint[A hint.]\n");
+    let mut host = project();
+    host.set_source("main.fol", &main).unwrap();
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let margin = pages.margin_column(0).expect("a margin column");
+    let x = margin["x"].as_f64().unwrap() + 5.0;
+    let top = margin["y"].as_f64().unwrap() + 1.0;
+    let after = |ops: &serde_json::Value, i: usize, key: &str| {
+        let op = &ops[i];
+        op[key]
+            .as_u64()
+            .or_else(|| op["range"]["start"].as_u64())
+            .unwrap() as usize
+    };
+    // Beside the opening line, above the declaration: the next line.
+    let second = main.find("Second line.").unwrap() + "Second line.".len() - 1;
+    let add = host
+        .add_note(&pages, 0, x, top, "hint")
+        .unwrap()
+        .expect("a note");
+    assert!(after(&add.ops, 0, "at") >= second, "{}", add.ops);
+    let sidenote = host
+        .add_note(&pages, 0, x, top, "sidenote")
+        .unwrap()
+        .expect("a note");
+    assert!(after(&sidenote.ops, 0, "at") < main.find("#element").unwrap());
+    let element = (0..)
+        .find(|&i| pages.element(i).expect("the hint").name == "project.hint")
+        .unwrap();
+    let moved = host
+        .move_note(&pages, element, 0, 0.0, top)
+        .unwrap()
+        .expect("a move");
+    assert!(after(&moved.ops, 1, "at") >= second, "{}", moved.ops);
+
+    // A chapter that does not import the note takes none; one that does, does.
+    for (import, taken) in [("", false), ("#import \"notes.fol\": *\n\n", true)] {
+        let mut host = project();
+        host.set_source("notes.fol", hint).unwrap();
+        host.set_source("chapter.fol", &format!("{import}Chapter text.\n"))
+            .unwrap();
+        host.set_source(
+            "main.fol",
+            "#import \"notes.fol\": hint\n#include \"chapter.fol\"\n",
+        )
+        .unwrap();
+        let pages = host.pages("pdf", None, None).expect("laid out");
+        let add = host.add_note(&pages, 0, x, top, "hint").unwrap();
+        assert_eq!(add.map(|d| d.path), taken.then(|| "chapter.fol".into()));
+    }
+}

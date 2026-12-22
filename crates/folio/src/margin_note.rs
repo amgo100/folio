@@ -24,6 +24,7 @@ use crate::caret::CaretMap;
 use crate::diag::Files;
 use crate::float_drag::Frame;
 use crate::handles::Handles;
+use crate::{World, scope};
 
 /// Why a note cannot be added or anchored where asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,33 +56,48 @@ impl std::fmt::Display for NoteError {
 
 impl std::error::Error for NoteError {}
 
+/// A note to add ([`add_place`]).
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub struct NewNote<'a> {
+    /// The name a call of it writes: `sidenote`, `hint`, `school.recall`.
+    pub callee: &'a str,
+    /// Whether a content file of the project declares it (`#element`), so
+    /// that the name is bound only after the declaration or an import of
+    /// it (#1614).
+    pub in_project: bool,
+}
+
 /// Where a click at `point` of page `page` in its margin column adds a
-/// note, an empty call of `callee` (`sidenote`, or a declared note as a
-/// call writes it): the file and byte at the end of the body line nearest
-/// the point down the page, where the note's call is inserted.
-#[allow(clippy::too_many_arguments)]
+/// note, an empty call of `note`: the file and byte at the end of the body
+/// line nearest the point down the page where the call names that note,
+/// which is where the note's call is inserted.
 pub fn add_place(
-    files: &dyn Files,
+    world: &World,
     handles: &Handles,
     caret: &CaretMap,
     frame: &Frame,
     page: usize,
     point: Point,
-    callee: &str,
+    note: NewNote<'_>,
 ) -> Result<(EcoString, usize), NoteError> {
     let margin = frame.margin.ok_or(NoteError::NotInMargin)?;
     if !contains(margin, point) {
         return Err(NoteError::NotInMargin);
     }
-    // Where an empty note's call reads as itself, taking nothing after it.
+    let NewNote { callee, in_project } = note;
+    // Where an empty note's call reads as itself, taking nothing after it,
+    // and a project's own note is bound to its name.
     let (stop, at) = anchor_in(
-        files,
+        world,
         handles,
         caret,
         frame,
         page,
         point,
         |_, source, at| {
+            if in_project && !scope::binding(world, source, at, callee).is_some_and(|b| b.element) {
+                return false;
+            }
             let text = source.text();
             let call = format!("#{callee}[]");
             let call = call.as_str();
@@ -177,7 +193,7 @@ pub struct NoteMove {
 /// same conditions, where its call reads as itself. A drop where it
 /// already stands is [`NoteError::InsideItself`].
 pub fn move_place(
-    files: &dyn Files,
+    world: &World,
     handles: &Handles,
     caret: &CaretMap,
     frame: &Frame,
@@ -190,9 +206,9 @@ pub fn move_place(
     }
     let span = handles.span(element);
     let id = span.id().ok_or(NoteError::NotANote)?;
-    let source = files.source(id).ok_or(NoteError::NotANote)?;
+    let source = Files::source(world, id).ok_or(NoteError::NotANote)?;
     let moved = embedded(&source, span, &handles.note_spans()).ok_or(NoteError::NotANote)?;
-    let path = files.path(id).ok_or(NoteError::NotANote)?;
+    let path = Files::path(world, id).ok_or(NoteError::NotANote)?;
     let text = source.text();
     let remove = removal(text, &moved);
     // Lines of its own file only, under the same conditions, so that a
@@ -201,9 +217,16 @@ pub fn move_place(
     // passes it over.
     let call = source.find(span).ok_or(NoteError::NotANote)?;
     let own = gates(&call);
+    // A note the project declares is a variable, so its call is written
+    // only where the name it starts with is bound to the same thing.
+    let name = call
+        .leftmost_leaf()
+        .map(|leaf| leaf.get().leaf_text().clone())
+        .unwrap_or_default();
+    let bound = scope::binding(world, &source, moved.start, &name);
     let had = errors(&source);
     let (stop, to) = anchor_in(
-        files,
+        world,
         handles,
         caret,
         frame,
@@ -214,6 +237,7 @@ pub fn move_place(
                 return false;
             }
             gates_at(other, at).is_some_and(|g| g == own)
+                && scope::binding(world, other, at, &name) == bound
                 && (stands_at(text, &moved, &remove, at)
                     || moves_whole(text, had, &moved, &remove, at))
         },

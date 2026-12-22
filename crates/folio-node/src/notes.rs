@@ -5,7 +5,7 @@
 //! as one transaction.
 
 use folio::inspect::BodyShape;
-use folio::margin_note::{self, NoteError};
+use folio::margin_note::{self, NewNote, NoteError};
 use folio_component::ElementKind;
 use folio_component::{Abs, Point};
 use serde_json::{Value, json};
@@ -86,7 +86,9 @@ impl Host {
     /// note a component or the project declares, by the name a call
     /// writes) anchored at the end of the body line beside the click, as
     /// `{ path, ops }` with one `insertElement`. `None` where the click is
-    /// not in a margin column or no body text is beside it. Pages of an
+    /// not in a margin column or no body text a call of the note can
+    /// follow is on the page (a note the project declares is named only
+    /// after its declaration or an import of it). Pages of an
     /// earlier revision are refused.
     pub fn add_note(
         &self,
@@ -97,12 +99,16 @@ impl Host {
         kind: &str,
     ) -> HostResult<Option<Drop>> {
         self.current(pages)?;
-        if !ADDED.contains(&kind) && !self.declares_margin_note(kind) {
+        let in_project = if ADDED.contains(&kind) {
+            false
+        } else if let Some(in_project) = self.declares_margin_note(kind) {
+            in_project
+        } else {
             return Err(HostError(format!(
                 "a margin note is a sidenote, a marginfigure or an element of kind `note` \
                  the project can insert empty, not `{kind}`"
             )));
-        }
+        };
         let Some(frame) = pages.frames().get(page) else {
             return Ok(None);
         };
@@ -114,7 +120,10 @@ impl Host {
             frame,
             page,
             point,
-            kind,
+            NewNote {
+                callee: kind,
+                in_project,
+            },
         ) {
             Ok((path, at)) => Ok(Some(Drop {
                 path: path.into(),
@@ -188,16 +197,20 @@ impl Host {
     /// Whether `name`, as a call writes it, is a note other than the
     /// footnote that the project can insert empty: one a component or the
     /// project declares, with no field a call must give and a body
-    /// (#1614).
-    fn declares_margin_note(&self, name: &str) -> bool {
+    /// (#1614); and if so, whether the project's own content files declare
+    /// it.
+    fn declares_margin_note(&self, name: &str) -> Option<bool> {
         // Written empty, as `#hint[]`: so with no field it must give and a
         // body of content.
-        folio::inspect::insertable(self.world()).iter().any(|e| {
-            e.name == name
-                && e.kind == ElementKind::Note
-                && e.name != "footnote"
-                && e.required.is_empty()
-                && matches!(e.body, BodyShape::Inline | BodyShape::Blocks)
-        })
+        folio::inspect::insertable(self.world())
+            .iter()
+            .find(|e| {
+                e.name == name
+                    && e.kind == ElementKind::Note
+                    && e.name != "footnote"
+                    && e.required.is_empty()
+                    && matches!(e.body, BodyShape::Inline | BodyShape::Blocks)
+            })
+            .map(|e| e.detail == "this project")
     }
 }
