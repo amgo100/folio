@@ -1218,14 +1218,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         (&mut boxes, &mut extents, &mut baselines),
         (&mut step_boxes, &mut step_extents),
         (&cx.in_text, &cx.opened),
-        |picture| {
-            let block = cx.blocks.get(&picture);
-            match block.and_then(|block| grid::alignment(props, &block.style)) {
-                Some(folio_ooxml::deck::Align::Center) => 0.5,
-                Some(folio_ooxml::deck::Align::End) => 1.0,
-                _ => 0.0,
-            }
-        },
+        (
+            |picture| {
+                let block = cx.blocks.get(&picture);
+                match block.and_then(|block| grid::alignment(props, &block.style)) {
+                    Some(folio_ooxml::deck::Align::Center) => 0.5,
+                    Some(folio_ooxml::deck::Align::End) => 1.0,
+                    _ => 0.0,
+                }
+            },
+            |text| {
+                let block = cx.blocks.get(&text);
+                block.and_then(|b| leading_of(props, b)).unwrap_or(0)
+            },
+        ),
     );
     for (location, group) in smaller {
         // Shapes' text keeps its size as they are made smaller, so a
@@ -1316,13 +1322,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let leadings: HashMap<Location, i64> = deck_slides
         .iter()
         .flat_map(|made| made.blocks().copied().chain(made.grouped_owners()))
-        .filter_map(|owner| {
-            let style = &cx.blocks.get(&owner)?.style;
-            match style.value(props, props.builtin("leading")) {
-                Some(Value::Length(l)) => Some((owner, emu(*l).max(0))),
-                _ => None,
-            }
-        })
+        .filter_map(|owner| Some((owner, leading_of(props, cx.blocks.get(&owner)?)?)))
         .collect();
     // Where the text of each block stands in its box.
     let insides: HashMap<Location, Inside> = deck_slides
@@ -1338,6 +1338,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         })
         .collect();
     let inner = inner_extents(&extents, &baselines, &insides);
+    // Where the content of each page but the first starts.
+    let mut tops: HashMap<usize, i64> = HashMap::new();
+    for (page, f) in extents.values().flatten().filter(|(page, _)| *page > 0) {
+        let top = tops.entry(*page).or_insert(f.y);
+        *top = f.y.min(*top);
+    }
     let step_inner: HashMap<(usize, u32), Extents> = step_extents
         .iter()
         .map(|(at, (extents, lines))| (*at, inner_extents(extents, lines, &insides)))
@@ -1404,6 +1410,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         extents: &inner,
         opened: &cx.opened,
         tighter: &tighter,
+        leadings: &leadings,
+        tops: &tops,
+        lined: false,
         keep_room: true,
         spaces: (!on_template).then_some(&spaces),
         boxed_in: &cx.boxed_in,
@@ -1468,6 +1477,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // And the number of each step, and its areas' texts.
         let mut numbers = Vec::new();
         let mut step_parts: Vec<Vec<Part>> = Vec::new();
+        let mut any_lined = false;
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -1483,6 +1493,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 step,
                 ..
             } = made;
+            any_lined |= lined;
             // A box layout sets on a later page of the slide has no place on
             // the one slide PowerPoint has.
             let at = step_extents.get(&(group, step)).map_or(&extents, |s| &s.0);
@@ -1749,7 +1760,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             kept,
             fitting,
             span,
-            measured,
+            Measured {
+                lined: any_lined,
+                ..measured
+            },
             &mut fitted,
         );
         // The first part of a split slide keeps its boxes but for those of
@@ -2587,6 +2601,14 @@ impl Fitting {
     }
 }
 
+/// The leading of a block's lines, in EMU.
+fn leading_of(props: &Properties, block: &TextBlock) -> Option<i64> {
+    match block.style.value(props, props.builtin("leading")) {
+        Some(Value::Length(l)) => Some(emu(*l).max(0)),
+        _ => None,
+    }
+}
+
 /// Every box of the settled layout pass, with its page.
 #[derive(Clone, Copy)]
 struct Measured<'a> {
@@ -2597,6 +2619,15 @@ struct Measured<'a> {
     /// The share of its height in Folio's layout that each block's text
     /// takes in PowerPoint, by its lines' spacing.
     tighter: &'a HashMap<Location, f64>,
+    /// The leading of each block's lines, half of which layout sets above
+    /// its first.
+    leadings: &'a HashMap<Location, i64>,
+    /// Where the content of each page but the first starts: layout leaves
+    /// out half the leading above a line there.
+    tops: &'a HashMap<usize, i64>,
+    /// Whether the text's lines have layout's spacing, half the leading
+    /// above the first with it.
+    lined: bool,
     /// Whether fitting counts the room paragraphs keep for what layout
     /// sets between them ([`Self::gaps`]).
     keep_room: bool,
@@ -2761,6 +2792,32 @@ impl Grouped {
 }
 
 impl Measured<'_> {
+    /// The part of a block's leading that layout sets above its first line
+    /// and PowerPoint does not, its text starting at `top` on `page`.
+    fn half_leading(&self, owner: &Location, page: usize, top: i64) -> i64 {
+        if self.lined || self.tops.get(&page).is_some_and(|first| top <= *first) {
+            return 0;
+        }
+        self.leadings.get(owner).map_or(0, |leading| leading / 2)
+    }
+
+    /// Where a text starts, on its first page, beside what is laid out
+    /// (`laid`): the page, the top of its first block's text, and what of
+    /// that block's leading stands above its line there.
+    fn start(
+        &self,
+        owners: &[Location],
+        laid: &[(Location, usize, Frame)],
+    ) -> Option<(usize, i64, i64)> {
+        let boxes = |l: &Location| self.extents.get(l).map_or(&[][..], |e| e.as_slice());
+        owners
+            .iter()
+            .flat_map(|o| boxes(o).iter().map(move |(p, f)| (*o, *p, *f)))
+            .map(|(owner, page, f)| (page, self.text_top(owner, page, f, laid), owner))
+            .min_by_key(|(page, top, _)| (*page, *top))
+            .map(|(page, top, owner)| (page, top, self.half_leading(&owner, page, top)))
+    }
+
     /// Where the text of a block starts on a page whose box of it is
     /// `frame`: at its top, or below what is laid out at its top and opens
     /// it, such as the picture of a figure whose caption is its text.
@@ -2888,14 +2945,15 @@ impl Measured<'_> {
             let height = (end - top - laid_within(&laid, page, *top, end)).max(0);
             let height = (height as f64 * self.tighter.get(owner).copied().unwrap_or(1.0)) as i64;
             let space = self.spaces.and_then(|s| s.get(owner)).copied();
+            let line = top + self.half_leading(owner, page, *top);
             let Some(at) = reached else {
-                reached = Some(top + height);
+                reached = Some(line + height);
                 continue;
             };
             let (_, _, before_top, _) = runs[k - 1];
-            if laid_within(&laid, page, before_top, *top) > TEXT_SLACK && *top > at {
-                out[*i] = Some((page, at, *top, before_top));
-                reached = Some(top + height);
+            if laid_within(&laid, page, before_top, *top) > TEXT_SLACK && line > at {
+                out[*i] = Some((page, at, line, before_top));
+                reached = Some(line + height);
             } else {
                 reached = Some(at + space.unwrap_or(0) + height);
             }
@@ -3084,6 +3142,10 @@ impl Seat<'_> {
         pitches: &HashMap<Location, u32>,
     ) -> Lift {
         let owners = self.owners;
+        let measured = Measured {
+            lined: self.lined,
+            ..measured
+        };
         let lift = body_at_text(
             frame,
             owners,
@@ -3233,7 +3295,6 @@ fn body_at_text(
     aligned: Option<(i64, bool)>,
     least: i64,
 ) -> Lift {
-    let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
     let laid = measured.laid(owners, laid);
     let lined = sides.is_some();
     let (moved, alone) = aligned.unwrap_or_default();
@@ -3243,12 +3304,7 @@ fn body_at_text(
     // The top of the text, on the first page it is on: below what is laid
     // out at the top of its block, such as the picture of a figure whose
     // caption is the text.
-    let top_of_text = owners
-        .iter()
-        .flat_map(|o| boxes(o).iter().map(move |(p, f)| (*o, *p, *f)))
-        .map(|(owner, page, f)| (page, measured.text_top(owner, page, f, &laid)))
-        .min();
-    let Some((page, top)) = top_of_text else {
+    let Some((page, top, above)) = measured.start(owners, &laid) else {
         return Lift::Nothing;
     };
     // Layout's positions on the slide, as `boxes` scales them.
@@ -3265,6 +3321,9 @@ fn body_at_text(
         })
         .map(|(_, f)| y(f.y + f.height))
         .max();
+    // Its first line is below half its leading, which PowerPoint leaves out
+    // but where the lines have layout's spacing.
+    let top = top + above;
     // The placeholder's text starts its inset below its top.
     let at = foot.map_or(y(top) - INSET_Y, |foot| foot.max(y(top) - INSET_Y));
     let at = at.max(0);
@@ -3351,14 +3410,20 @@ fn room(frame: Frame, fitting: Fitting) -> i64 {
 
 /// Where each paragraph of a text starts and how tall it is
 /// ([`Measured::measure`]) in a frame: text set in a narrower one than
-/// layout's takes more lines, in proportion.
+/// layout's takes more lines, in proportion. One `lifted` to where layout
+/// sets its first line does without the leading above it.
 fn measure_in(
     frame: Frame,
+    lifted: bool,
     (owners, elsewhere): (&[Location], &[Location]),
     measured: Measured<'_>,
 ) -> (Vec<i64>, i64) {
     let width = (frame.width - 2 * INSET_X).max(1);
     let (mut starts, mut total, laid_width) = measured.measure(owners, elsewhere);
+    if lifted && let Some((.., above)) = measured.start(owners, &measured.laid(owners, elsewhere)) {
+        starts.iter_mut().for_each(|s| *s = (*s - above).max(0));
+        total = (total - above).max(0);
+    }
     if laid_width > width {
         let ratio = laid_width as f64 / width as f64;
         let widen = |h: i64| (h as f64 * ratio).ceil() as i64;
@@ -3384,7 +3449,12 @@ fn fit_area(
     let mut keeps = false;
     for &(at, n) in texts {
         let (text, part) = (&steps[at].0.areas[n], &parts[at][n]);
-        let (_, needed) = measure_in(text.frame, (&part.owners, &part.elsewhere), measured);
+        let measured = Measured {
+            lined: part.lined,
+            ..measured
+        };
+        let of = (&part.owners[..], &part.elsewhere[..]);
+        let (_, needed) = measure_in(text.frame, text.moved, of, measured);
         // What its paragraphs keep between them for what layout sets there
         // does not shrink.
         let kept: i64 = text
@@ -3492,7 +3562,8 @@ fn fit(
             if owners.len() != body.paragraphs.len() {
                 return None;
             }
-            Some(measure_in(frame, (owners, elsewhere), measured))
+            let lifted = slide.body_frame.is_some();
+            Some(measure_in(frame, lifted, (owners, elsewhere), measured))
         })
         .collect();
     let needed = |i: usize| measures[i].as_ref().map_or(0, |m| m.1);

@@ -1564,6 +1564,18 @@ fn write_paragraphs(
     for paragraph in paragraphs {
         w.start("a:p", &[]);
         write_paragraph_props(w, paragraph, own);
+        // PowerPoint sets a formula alone in its paragraph as a display,
+        // larger and without the space above the paragraph; text beside it,
+        // which shows nothing, keeps it inline as layout sets it.
+        let inline = paragraph.math.iter().any(|m| !m.math.display);
+        if inline && !fallback && paragraph.runs.iter().all(|r| r.text.is_empty()) {
+            let run = DeckRun {
+                text: "\u{200B}".into(),
+                style: paragraph.math[0].style.clone(),
+                provenance: paragraph.math[0].math.provenance,
+            };
+            write_run(w, &run, language);
+        }
         let mut maths = paragraph.math.iter().peekable();
         for (i, run) in paragraph.runs.iter().enumerate() {
             while let Some(math) = maths.next_if(|m| m.at <= i) {

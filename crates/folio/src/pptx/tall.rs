@@ -23,8 +23,8 @@ const JOIN: i64 = 152_400;
 
 /// Sets the slides that overflow their page, and have pictures, on one page
 /// each, a smaller picture keeping its alignment: `before` gives the share of
-/// the width it loses that is before it. Gives the pictures it made smaller,
-/// with their slides.
+/// the width it loses that is before it, and `leading` the leading of a
+/// block's lines. Gives the pictures it made smaller, with their slides.
 pub(super) fn fit_pictures(
     drafts: &[Draft],
     scale: (f64, f64),
@@ -34,7 +34,7 @@ pub(super) fn fit_pictures(
         &HashSet<Location>,
         &HashMap<Location, [Option<Location>; 2]>,
     ),
-    before: impl Fn(Location) -> f64,
+    (before, leading): (impl Fn(Location) -> f64, impl Fn(Location) -> i64),
 ) -> Vec<(Location, usize)> {
     let mut out = Vec::new();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
@@ -81,6 +81,7 @@ pub(super) fn fit_pictures(
         let of = Of {
             all: &all,
             before: &before,
+            leading: &leading,
             opened,
             texts: &texts,
             end,
@@ -137,6 +138,7 @@ pub(super) fn fit_pictures(
 struct Of<'a> {
     all: &'a HashSet<Location>,
     before: &'a dyn Fn(Location) -> f64,
+    leading: &'a dyn Fn(Location) -> i64,
     /// The blocks whose text the picture that opens them stands above.
     opened: &'a HashMap<Location, [Option<Location>; 2]>,
     /// The blocks of its text.
@@ -227,13 +229,20 @@ impl<'a> Fold<'a> {
         let start = of
             .texts
             .iter()
-            .filter_map(|l| boxes(l).first())
-            .map(|(page, f)| (*page, f.y))
+            .filter_map(|l| {
+                let (page, f) = boxes(l).first()?;
+                // Below half its leading, where PowerPoint's first line is,
+                // which layout leaves out at the top of a page but the first.
+                let opens = *page > 0 && ends.get(page).is_some_and(|(top, _)| f.y <= *top);
+                Some((*page, f.y, if opens { 0 } else { (of.leading)(*l) / 2 }))
+            })
             .min()
-            .filter(|(page, _)| Some(page) == ends.keys().next())
-            .map_or(0, |(_, y)| y);
-        // A point is left for what rounding adds.
-        let mut room = (of.end - start - INSET_Y - 12_700).max(0) as f64 * (1.0 - of.margin);
+            .filter(|(page, ..)| Some(page) == ends.keys().next());
+        let (start, above) = start.map_or((0, 0), |(_, y, above)| (y, above));
+        // A point is left for what rounding adds. The text does without the
+        // half leading too.
+        let mut room =
+            (of.end - start - above - INSET_Y - 12_700).max(0) as f64 * (1.0 - of.margin);
         // As the text is measured in its placeholder ([`measure_in`]).
         let widest = of.texts.iter().flat_map(boxes).map(|(_, f)| f.width).max();
         if let Some(widest) = widest.filter(|w| *w > of.width) {
@@ -242,7 +251,7 @@ impl<'a> Fold<'a> {
         // Only what overflows the page is made to fit.
         let reached = reached.unwrap_or(0);
         let overflows = pages.len() > 1 || reached > of.end + TEXT_SLACK;
-        let over = reached - (start + room as i64);
+        let over = reached - (start + above + room as i64);
         let place = |(page, f): &(usize, Frame)| {
             let y = f.y + pages[page];
             (y, y + f.height)

@@ -394,3 +394,45 @@ fn a_step_of_long_text_leaves_the_picture_of_another_to_be_fitted() {
     let [_, top, _, height] = frame(picture);
     assert!(top + height <= 300.0, "{top} + {height}");
 }
+
+#[test]
+fn a_formula_alone_in_its_paragraph_stays_inline() {
+    let slide = slides(&world("", "  = Title\n\n  Above\n\n  $a / b$\n"));
+    let choice = slide[0].split("<mc:Fallback>").next().unwrap();
+    let paragraph = choice.split("<a:p>").last().unwrap();
+    // PowerPoint sets one with nothing beside it as a display, without the
+    // space above it.
+    assert!(paragraph.contains("<a:t>\u{200B}</a:t>"), "{paragraph}");
+    assert!(
+        !slide[0]
+            .split("<mc:Fallback>")
+            .nth(1)
+            .unwrap()
+            .contains('\u{200B}')
+    );
+}
+
+#[test]
+fn text_beside_a_table_starts_where_layout_starts_its_line() {
+    // The first line is below half its leading, 4pt of 8pt.
+    let top = |leading: &str| {
+        let style = format!("paragraph {{ leading: {leading}; }}\n");
+        let slide = slides(&world(&style, &format!("  = Title\n\n  Above\n\n{TABLE}"))).remove(0);
+        frame(shape(&slide, "Above"))[1]
+    };
+    let lower = top("16pt") - top("8pt");
+    assert!((3.5..4.5).contains(&lower), "{lower}");
+}
+
+#[test]
+fn text_that_opens_a_page_starts_at_its_top() {
+    // Layout leaves the leading out above the first line of a page.
+    let top = |leading: &str| {
+        let style = format!("paragraph {{ leading: {leading}; }}\n");
+        let body = format!("  = Title\n\n  Text\n]\n#slide[\n  Above\n\n{TABLE}");
+        let slide = slides(&world(&style, &body)).remove(1);
+        frame(shape(&slide, "Above"))[1]
+    };
+    let lower = top("16pt") - top("8pt");
+    assert!(lower.abs() < 0.1, "{lower}");
+}
