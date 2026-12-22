@@ -112,7 +112,7 @@ pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Radius, Region, Rules, Sides,
+    Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;

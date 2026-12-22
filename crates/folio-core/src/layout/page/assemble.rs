@@ -48,6 +48,11 @@ pub(in crate::layout) struct Slice {
     /// Where among the items of the slice's fragment the backdrop goes:
     /// after its background and borders, before its content.
     pub(in crate::layout) index: usize,
+    /// Where the block's own grid goes: after its background, below its
+    /// borders.
+    pub(in crate::layout) below: usize,
+    /// The radii of the slice's corners, which the grid keeps inside.
+    pub(in crate::layout) radii: [Abs; 4],
 }
 
 /// A page's body assembled: its fragment, how tall its content is, the
@@ -219,6 +224,8 @@ impl Assembler {
                 starts,
                 ends,
                 index: fragment.items.len(),
+                below: usize::from(block.background.is_some()),
+                radii: block.radii(size, starts, ends).map(Abs::pt),
             });
         }
         let origin = Point::new(block.x, top);
@@ -1052,12 +1059,33 @@ pub(super) fn decorate(
         square(fragment, block, starts, ends);
     }
     // Its template's backdrop, fitted to this slice, behind its content
-    // (SPEC §5.3).
+    // (SPEC §5.3), and its own grid between its background, the first item
+    // where it has one, and its borders (SPEC §7.2).
     if let Some(backdrop) = block.backdrop.as_ref().filter(|_| backdrop) {
-        for (at, item) in super::super::math::backdrop(backdrop, size) {
+        let (grid, drawn) = backdrop.layers();
+        if let Some(grid) = grid {
+            let below = usize::from(block.background.is_some());
+            insert(
+                fragment,
+                below,
+                super::super::math::background_grid(&grid, size, radii),
+            );
+        }
+        for (at, item) in drawn
+            .iter()
+            .flat_map(|drawn| super::super::math::backdrop(drawn, size))
+        {
             fragment.push(at, item);
         }
     }
+}
+
+/// Inserts `items` among a fragment's own, from its item `at` on.
+pub(super) fn insert(fragment: &mut Fragment, at: usize, items: Vec<(Point, FragmentItem)>) {
+    let at = at.min(fragment.items.len());
+    let mut all: Vec<(Point, FragmentItem)> = fragment.items.iter().cloned().collect();
+    all.splice(at..at, items);
+    fragment.items = all.into_iter().collect();
 }
 
 /// Draws a block's background and borders with square corners.
