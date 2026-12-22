@@ -388,6 +388,10 @@ pub fn splice(
         };
         b.range = edge(b.range.start)?..edge(b.range.end)?;
     }
+    let hung_from = paragraph
+        .hung_from
+        .map(|t| if t >= range.end { moved(t) } else { t })
+        .filter(|&t| crate::text::hangs(&shaped, t));
     Some(TextParagraph {
         shaped,
         style: paragraph.style.clone(),
@@ -400,9 +404,7 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
-        hung_from: paragraph
-            .hung_from
-            .map(|t| if t >= range.end { moved(t) } else { t }),
+        hung_from,
         boxes,
         // The markers come before any text typed: an edit leaves them.
         hang: paragraph.hang,

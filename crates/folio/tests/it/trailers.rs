@@ -190,3 +190,54 @@ fn right_to_left_text_hangs_nothing() {
     world.set_source("main.fsty", &sheet).unwrap();
     assert_eq!(line(&world), inside);
 }
+
+/// A text that ends right to left keeps its trailer too, which the line's
+/// order would set before that end.
+#[test]
+fn text_that_ends_right_to_left_hangs_nothing() {
+    let mut world = world("#figure(class: \"t\")[Translate \u{5e9}\u{5dc}\u{5d5}\u{5dd}]\n");
+    let inside = page_runs(&world);
+    let sheet = format!("{SHEET}.t {{ trailer-position: margin; }}\n");
+    world.set_source("main.fsty", &sheet).unwrap();
+    assert_eq!(page_runs(&world), inside);
+}
+
+/// Beside a float on the right, a trailer still hangs in the margin.
+#[test]
+fn a_trailer_hangs_past_a_float_beside_its_text() {
+    let mut world = world(
+        "#figure(class: \"w\")[Beside.]\n\n#figure(class: \"t\")[Short text.]\n\n\
+         Text after it, long enough to stand beside the float as well.\n",
+    );
+    let sheet = format!(
+        "{SHEET}figure {{ placement: here; }}\n.w {{ placement: wrap; side: right; width: 40mm; \
+         min-height: 30mm; }}\n.t {{ trailer-position: margin; }}\n"
+    );
+    world.set_source("main.fsty", &sheet).unwrap();
+    let runs = page_runs(&world);
+    let (at, ..) = runs.iter().find(|(_, t, _)| t.contains("[2]")).unwrap();
+    let right = Abs::mm(148.0 - 15.0) + Abs::pt(11.0);
+    assert!((at.x - right).to_pt().abs() < 0.5, "{runs:?}");
+}
+
+/// The marks stay on the line of a text that ends in a formula too wide
+/// for it.
+#[test]
+fn a_trailer_stays_on_a_line_that_a_formula_overfills() {
+    let formula = "a + ".repeat(60);
+    let mut world = world(&format!("#figure(class: \"t\")[Show $\"{formula}b\"$]\n"));
+    let sheet = format!("{SHEET}.t {{ trailer-position: margin; }}\n");
+    world.set_source("main.fsty", &sheet).unwrap();
+    let lines = |world: &World| {
+        let lines = folio::lines(world, Target::Pdf, None).unwrap().unwrap();
+        lines.paragraphs[0].lines.len()
+    };
+    let hung = lines(&world);
+    world
+        .set_source(
+            "main.fsty",
+            &SHEET.replace(".t { trailer", ".none { trailer"),
+        )
+        .unwrap();
+    assert_eq!(hung, lines(&world));
+}
