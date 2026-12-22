@@ -7,13 +7,15 @@
 //!
 //! - **Elements** ([`schemas`]): `plot(x:, y:, alt:)`, whose axes take a
 //!   range and optionally a quantity and its unit (`x: (0, 4, "t", "s")`),
+//!   and `square:`, which draws it to the scale of graph paper, a square
+//!   of its coarsest level worth so much along each axis;
 //!   `series(fn:, domain:)` for a function and `series(data:, x:, y:)` for
 //!   rows of data such as `csv(..)` reads, with `errors:` and `xerrors:`
 //!   naming the columns of each point's errors, `kind: "bar"` for bars at
 //!   numbers or categories, side by side or stacked, and
 //!   `kind: "histogram"` for a histogram of a column, by counts or
 //!   frequency densities; and the wrappers the
-//!   generator makes: `gridline` round the lines of graph paper, `point`
+//!   generator makes: `gridline` round the lines at its ticks, `point`
 //!   round each data point, which carries its symbol, and `errorbar` round
 //!   each error bar.
 //! - **A generator** ([`draw`]): a plot's axes with ticks at round
@@ -22,7 +24,8 @@
 //!   more densely where it bends at the resolution of print, its line
 //!   broken where the function jumps or is undefined.
 //! - **A default stylesheet** (`src/plot.fsty`): series in a palette of
-//!   colours, axes in ink, gridlines hidden until a rule shows them.
+//!   colours, axes in ink, gridlines and graph paper (`grid-paper`)
+//!   hidden until a rule shows them.
 //!
 //! Every part is a graphic primitive inside its element (a series' line
 //! inside its `series`, a gridline inside a `gridline`), so stylesheet
@@ -71,6 +74,9 @@ pub const SHOW_EQUATION: &str = "show-equation";
 /// The property that places a plot's axes: `left-bottom`, `box` or
 /// `crossing`, a property the plot reads in the Style stage (D-1139-2 = C).
 pub const AXIS_STYLE: &str = "axis-style";
+/// The core's property that gives graph paper its levels, whose coarsest
+/// a plot's `square` counts in (D-1337-2).
+pub const GRID_LEVELS: &str = "grid-levels";
 /// The property that joins an axis title's quantity and unit: `slash`
 /// (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`).
 pub const AXIS_TITLE_FORM: &str = "axis-title-form";
@@ -125,7 +131,7 @@ impl Component for Plot {
             ),
         ]);
         declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT)).reading(
-            [SHOW_EQUATION, AXIS_STYLE, AXIS_TITLE_FORM]
+            [SHOW_EQUATION, AXIS_STYLE, AXIS_TITLE_FORM, GRID_LEVELS]
                 .map(|p| QualifiedName::new(p).expect("a property name")),
         )]);
         // A series' rows are picked from the project's data files (#160).
@@ -154,6 +160,10 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         // unit)`; `auto` for a range from the data.
         optional("x", FieldType::Any),
         optional("y", FieldType::Any),
+        // What a square of the coarsest level of its `grid-levels` is worth
+        // along x and y: the plot is drawn to that scale, whatever `width` says,
+        // its ranges whole squares with a tick at each (D-1337-2).
+        optional("square", FieldType::Array(Box::new(FieldType::Number))),
         optional("alt", FieldType::Str),
     ]);
     plot.body = Body::Content(ContentKind::Blocks);

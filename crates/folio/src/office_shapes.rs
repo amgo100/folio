@@ -191,11 +191,7 @@ fn primitive(
                 .as_ref()
                 .map(|d| d.array.iter().map(|a| emu(*a)).collect())
                 .unwrap_or_default(),
-            cap: match stroke.cap {
-                LineCap::Butt => Cap::Butt,
-                LineCap::Round => Cap::Round,
-                LineCap::Square => Cap::Square,
-            },
+            cap: cap(stroke.cap),
             join: match stroke.join {
                 LineJoin::Miter => Join::Miter,
                 LineJoin::Round => Join::Round,
@@ -260,19 +256,36 @@ fn primitive(
             provenance,
         }));
     }
-    // Hatching, symbols and ticks, each a shape of the marks it draws.
+    // Hatching, symbols, ticks and the levels of graph paper, each a shape
+    // of the marks it draws.
     for (mark, role) in marks() {
         let suffix = match role {
             MarkRole::Hatch => "hatching",
             MarkRole::Symbol => "symbol",
             MarkRole::Ticks => "ticks",
+            MarkRole::Grid(level) => &format!("level {level}"),
             MarkRole::Fill | MarkRole::Line | MarkRole::Head | MarkRole::Tail => continue,
         };
-        if let Some(shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {
+        if let Some(mut shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {
+            // Its dots are zero lengths that their round caps make.
+            if let (MarkRole::Grid(_), Some(line), Some(stroke)) =
+                (role, &mut shape.line, &mark.stroke)
+            {
+                line.cap = cap(stroke.cap);
+            }
             out.push(Item::Shape(shape));
         }
     }
     out
+}
+
+/// The shape of a line's open ends, as the shapes writer names it.
+fn cap(cap: LineCap) -> Cap {
+    match cap {
+        LineCap::Butt => Cap::Butt,
+        LineCap::Round => Cap::Round,
+        LineCap::Square => Cap::Square,
+    }
 }
 
 /// A preset by two opposite corners.

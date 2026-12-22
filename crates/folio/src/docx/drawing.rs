@@ -12,6 +12,8 @@ use folio_component::{
 };
 use folio_core::db::{Build, Db};
 use folio_core::text::TextImage;
+
+use crate::pptx::vector;
 use folio_ooxml::content::{EMU_PER_PT, Picture};
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
@@ -155,7 +157,8 @@ impl<'a> Render<'a> {
                         Location::DETACHED,
                     )),
                 ));
-                self.svg_of(&fragment, None)?
+                let exported = self.svg_of(&fragment, None)?;
+                vector(exported, &loaded.image)
             }
         };
         Some(Picture {
@@ -433,6 +436,22 @@ pub(super) fn float_kind(
     block: &folio_core::text::TextBlock,
 ) -> Option<FloatKind> {
     if !block.float || super::notes::is_margin_note(block) {
+        return None;
+    }
+    // Content over a space, and what is in it, stays where it is written
+    // (`display: overlay`, SPEC §6.3).
+    let overlaid = |b: &folio_core::text::TextBlock| {
+        matches!(
+            b.style.value(cx.props, cx.props.builtin("display")),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "overlay"
+        )
+    };
+    // Where `block` encloses what is written, those around it alone.
+    let mut around = cx
+        .enclosing
+        .iter()
+        .take_while(|b| !std::ptr::eq(**b, block));
+    if overlaid(block) || around.any(|b| overlaid(b)) {
         return None;
     }
     FloatKind::of(cx.props, &block.style)
