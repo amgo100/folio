@@ -301,13 +301,12 @@ fn check_deck(
             }
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
-        // The slide's own furniture (#1638), as Folio sets it on its page.
-        bodies.extend(slide.furniture.iter().map(|f| (&f.body, true)));
-        // Its own footer, which reads the slide's fields (#1638).
+        // Its own footer's words, which the stylesheet gives (#1638): not
+        // the fields it reads, as a Word header's fields are not counted.
+        // The slide's furniture boxes, whose runs hold the stylesheet's
+        // words and fields' results alike, are not counted either.
         for piece in slide.footer.iter().flatten() {
-            if let folio_ooxml::deck::FooterPiece::Text(text)
-            | folio_ooxml::deck::FooterPiece::Field(text) = piece
-            {
+            if let folio_ooxml::deck::FooterPiece::Text(text) = piece {
                 found.drawn.push_str(text);
                 found.drawn.push(GAP);
             }
