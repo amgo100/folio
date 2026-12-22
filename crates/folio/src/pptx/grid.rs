@@ -746,6 +746,12 @@ impl<'a> Cx<'a> {
                 })
                 .collect(),
         };
+        // What stands over backdrops goes by its first and last cells, not
+        // by the grid: the planner counts the shapes of an element, and the
+        // grid's boxes are a shape only on steps that give them something
+        // to draw.
+        let ends = together.first().zip(together.last());
+        let (first, last) = ends.map_or((block.location, block.location), |(a, b)| (a.at, b.at));
         let mut cells = group(name, together);
         cells.draws_grid = !split_grid;
         // The rule below the headers lies over what their backdrops fill.
@@ -757,10 +763,10 @@ impl<'a> Cx<'a> {
         free.push(put(cells, block.location));
         free.extend(backdrops);
         if over.rule.is_some() {
-            free.push(put(over, block.location));
+            free.push(put(over, first));
         }
         if !texts.is_empty() {
-            free.push(put(group(name, texts), block.location));
+            free.push(put(group(name, texts), last));
         }
         free.extend(contents);
     }

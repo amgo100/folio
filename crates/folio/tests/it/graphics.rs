@@ -2598,7 +2598,8 @@ fn label_avoid_says_which_lines_labels_clear() {
 fn a_cell_s_grid_lies_over_its_box_in_powerpoint() {
     let text = "#slide[\n= Paper\n\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[One] #cell[Two]\n  \
                 #cell[Three] #cell[Four]\n]\n\n#pause\n\nWords.\n]\n";
-    let deck = |style: &str| office(&world(style, text), Target::Pptx).0;
+    let deck_of = |style: &str, text: &str| office(&world(style, text), Target::Pptx).0;
+    let deck = |style: &str| deck_of(style, text);
     let style = "grid { pptx-grid: shapes; border-radius: 6mm; }\n\
                  cell { background: #ff000080; border: 1pt solid #112233; \
                  background-grid: 2mm; }\n";
@@ -2625,12 +2626,25 @@ fn a_cell_s_grid_lies_over_its_box_in_powerpoint() {
     let style = "$accent: #1f5fa8;\n@export theme { accent1: $accent; }\n\
                  grid { pptx-grid: shapes; header-rule: 1pt solid #445566; }\n\
                  cell { background: $accent; background-grid: 2mm; }\n";
-    let (ruled, _) = office(&world(style, &header), Target::Pptx);
+    let ruled = deck_of(style, &header);
     let rule = ruled.find("445566").expect(&ruled);
     assert!(ruled.rfind("cell background") < Some(rule), "{ruled}");
     let fill = &ruled[ruled.find("cell background").expect(&ruled)..];
     let fill = &fill[..fill.find("</p:sp>").expect(fill)];
     assert!(fill.contains(r#"schemeClr val="accent1""#), "{fill}");
+
+    // A step that colours the grid's box, which draws nothing before it,
+    // changes neither the rule nor the words.
+    let stepped = deck_of(
+        &format!(
+            "{style}grid {{ border-top: none; border-bottom: none; }}\ngrid:step(2) {{ background: #eeeeee; }}\n"
+        ),
+        &header,
+    );
+    let filled = stepped.find("EEEEEE").expect(&stepped);
+    assert!(Some(filled) < stepped.find("cell background"), "{stepped}");
+    assert_eq!(stepped.matches("445566").count(), 1, "{stepped}");
+    assert_eq!(stepped.matches("<a:t>One</a:t>").count(), 1, "{stepped}");
 
     // The words stay as they are when a step gives their cell a colour.
     let plain = "grid { pptx-grid: shapes; }\n\
