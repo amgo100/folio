@@ -3635,9 +3635,9 @@ impl<'a> Vm<'a> {
 /// The key of a call or an import in [`Calls`]: a 128-bit hash of what
 /// makes it, so that two calls collide with a vanishing chance.
 fn call_key(parts: &impl std::hash::Hash) -> u128 {
-    use std::hash::{DefaultHasher, Hasher};
+    use std::hash::Hasher;
     let half = |salt: u8| {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = crate::hash::keyed();
         hasher.write_u8(salt);
         parts.hash(&mut hasher);
         hasher.finish()
