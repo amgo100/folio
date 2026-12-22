@@ -68,8 +68,8 @@ use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{
-    Abs, FillRule, FontId, Fragment, FragmentItem, GlyphRun, ImageBox, LineCap, LineJoin, Location,
-    Paint, PathItem, Point, Shape, SourceRef,
+    Abs, Em, FillRule, FontId, Fragment, FragmentItem, GlyphRun, ImageBox, LineCap, LineJoin,
+    Location, Paint, PathItem, Point, Shape, SourceRef,
 };
 use folio_fonts::Font;
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
@@ -2403,6 +2403,7 @@ impl Writer<'_> {
             let piece = MathRun {
                 source,
                 text: run.text.clone(),
+                part: run.glyphs.iter().all(|g| g.x_advance == Em::zero()),
                 size: run.size,
                 at,
             };

@@ -1248,7 +1248,8 @@ fn formulas_in_mathml(pdf: &[u8]) -> usize {
             }
             "math" => maths += 1,
             "mi" | "mn" | "mo" | "mtext" => {
-                assert!(element.contains("/K"), "an empty token: {element}");
+                let holds = element.contains("/K") && !element.contains("/K[]");
+                assert!(holds, "an empty token: {element}");
                 assert!(element.contains("/ActualText"), "{element}");
             }
             _ => {}
@@ -1299,6 +1300,31 @@ fn built_as_ua_2(main: &str) -> Vec<u8> {
     pdf
 }
 
+/// A project that asks for a standard by name is told when a document
+/// without a title does not meet it; by default a title is optional and
+/// nothing is said.
+#[test]
+fn an_untitled_document_says_so_where_the_standard_is_asked_for() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n";
+    for (output, warnings) in [
+        ("", 0),
+        ("[output]\npdf-standard = \"ua-1\"\n", 1),
+        ("[output]\npdf-standard = \"ua-2\"\n", 1),
+    ] {
+        let mut world = World::new(&format!("{manifest}{output}")).unwrap();
+        world.set_source("main.fol", "A ball falls.\n").unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert_eq!(diagnostics.len(), warnings, "{diagnostics:#?}");
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.message.contains("has no title"))
+        );
+        assert!(!String::from_utf8_lossy(&pdf).contains("pdfuaid:part"));
+    }
+}
+
 /// PDF 2.0 has no blocks in a `P`, so a figure anchored in a paragraph's
 /// text follows the paragraph, whose text keeps its formulas in their
 /// places.
@@ -1324,11 +1350,12 @@ fn a_figure_anchored_in_text_follows_its_paragraph() {
 fn repeated_symbols_and_tall_delimiters_keep_their_tokens() {
     let pdf = built_as_ua_2(
         "#doc(title: [Fractions])\n\n#let a = $x$\n\n$ #a / #a $\n\n\
+         $:tex \\bar{\\bar{x}} + \\begin{pmatrix} 7 & 8 \\\\ 8 & 7 \\end{pmatrix} $\n\n\
          #let bar = $abs(mat(1; 2; 3; 4; 5; 6))$\n\n$ #bar + #bar $\n\n\
          $ (mat(1; 2; 3; 4; 5; 6; 7)) quad lr([mat(1; 2; 3; 4; 5; 6; 7)]) quad \
          cases(1, 2, 3, 4, 5, 6, 7) $\n",
     );
-    assert_eq!(formulas_in_mathml(&pdf), 3);
+    assert_eq!(formulas_in_mathml(&pdf), 4);
 }
 
 /// The notes use every structure role that the built-in elements map to.

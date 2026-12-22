@@ -2093,27 +2093,26 @@ fn writes_pdf_ua_2() {
 /// A paragraph with the formula `x = 2`, as math layout draws it, and its
 /// MathML.
 fn formula() -> (Vec<Fragment>, Tag) {
-    use folio_math::mathml::{Body, Drawn, Element, Token};
-    let token = |name: &'static str, text: &str, source: u64| Element {
-        name,
-        attributes: Vec::new(),
-        body: Body::Token(Token {
-            text: text.into(),
-            drawn: vec![Drawn {
-                span: folio_syntax::Span::from_raw(source.try_into().unwrap()),
-                text: Some(text.into()),
-            }],
+    let atom = |text: &str, source: u64| folio_math::Atom {
+        text: text.into(),
+        class: folio_math::MathClass::Normal,
+        span: folio_syntax::Span::from_raw(source.try_into().unwrap()),
+    };
+    let row = folio_math::Row::new([
+        folio_math::Node::Ident(atom("x", 14)),
+        folio_math::Node::Symbol(folio_math::Atom {
+            class: folio_math::MathClass::Relation,
+            ..atom("=", 15)
         }),
-    };
-    let math = Element {
-        name: "math",
-        attributes: Vec::new(),
-        body: Body::Elements(vec![
-            token("mi", "x", 14),
-            token("mo", "=", 15),
-            token("mn", "2", 16),
-        ]),
-    };
+        folio_math::Node::Number(atom("2", 16)),
+    ]);
+    let math = folio_math::Formula::row(row, folio_syntax::Span::detached())
+        .mathml(
+            &folio_math::NumberFormat::POINT,
+            folio_math::layout::VectorStyle::BoldUpright,
+            false,
+        )
+        .unwrap();
     let formula = Tag {
         text: Some("x = 2".into()),
         math: Some(Arc::new(math)),

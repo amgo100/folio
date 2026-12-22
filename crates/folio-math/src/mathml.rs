@@ -49,6 +49,9 @@ pub struct Element {
     pub attributes: Vec<(&'static str, EcoString)>,
     /// What it holds.
     pub body: Body,
+    /// For an `mtable`, whether math layout draws it column by column, as
+    /// it does a matrix, not row by row.
+    by_column: bool,
 }
 
 /// What an element of MathML holds.
@@ -67,6 +70,10 @@ pub struct Token {
     pub text: EcoString,
     /// What math layout draws of it, in order.
     pub drawn: Vec<Drawn>,
+    /// Whether it is an accent, a brace or a line over or under a body. Any
+    /// other may be drawn as parts one above the other, as a tall delimiter
+    /// is; one of these grows only across.
+    pub mark: bool,
 }
 
 /// A piece that math layout draws of a token.
@@ -85,6 +92,7 @@ impl Element {
             name,
             attributes: Vec::new(),
             body: Body::Elements(children),
+            by_column: false,
         }
     }
 
@@ -95,8 +103,72 @@ impl Element {
             body: Body::Token(Token {
                 text: text.into(),
                 drawn,
+                mark: false,
             }),
+            by_column: false,
         }
+    }
+
+    /// A token over or under a body ([`Token::mark`]).
+    fn mark(text: impl Into<EcoString>, drawn: Drawn) -> Self {
+        let mut mark = Self::token("mo", text, vec![drawn]);
+        if let Body::Token(token) = &mut mark.body {
+            token.mark = true;
+        }
+        mark
+    }
+
+    /// Its tokens in the order math layout draws them, each with its number
+    /// in document order: a superscript before a subscript, the index of a
+    /// root before what is under it, and a matrix column by column.
+    pub fn drawing_order(&self) -> Vec<(usize, &Token)> {
+        self.order(&mut 0)
+    }
+
+    fn order(&self, next: &mut usize) -> Vec<(usize, &Token)> {
+        let children = match &self.body {
+            Body::Elements(children) => children,
+            Body::Token(token) => {
+                *next += 1;
+                return vec![(*next - 1, token)];
+            }
+        };
+        if self.by_column {
+            let mut rows: Vec<_> = children
+                .iter()
+                .map(|row| match &row.body {
+                    Body::Elements(cells) => cells.iter().map(|cell| cell.order(next)).collect(),
+                    Body::Token(_) => Vec::new(),
+                })
+                .map(Vec::into_iter)
+                .collect();
+            let mut out = Vec::new();
+            loop {
+                let column: Vec<_> = rows.iter_mut().filter_map(Iterator::next).collect();
+                if column.is_empty() {
+                    return out;
+                }
+                out.extend(column.into_iter().flatten());
+            }
+        }
+        let mut parts: Vec<_> = children.iter().map(|child| child.order(next)).collect();
+        match self.name {
+            "msubsup" | "munderover" => parts.swap(1, 2),
+            "mroot" => parts.swap(0, 1),
+            // Pairs of a subscript and a superscript, after the base and
+            // after `mprescripts`.
+            "mmultiscripts" => {
+                let pre = children.iter().position(|c| c.name == "mprescripts");
+                let pre = pre.unwrap_or(children.len());
+                for start in [1, pre + 1] {
+                    if start + 1 < parts.len() && start != pre {
+                        parts.swap(start, start + 1);
+                    }
+                }
+            }
+            _ => {}
+        }
+        parts.into_iter().flatten().collect()
     }
 
     fn with(mut self, name: &'static str, value: impl Into<EcoString>) -> Self {
@@ -332,13 +404,13 @@ impl Writer<'_> {
                 fenced(delimited.open, body, delimited.close, delimited.span)
             }
             Node::Matrix(matrix) => {
-                let table = self.table(&matrix.rows, &matrix.align, alphabet);
+                let table = self.table(&matrix.rows, &matrix.align, alphabet, true);
                 fenced(matrix.open, vec![table], matrix.close, matrix.span)
             }
             Node::Cases(cases) => {
                 let rows = cases.cases.iter().map(|case| case.cells());
                 let rows: Vec<Vec<Row>> = rows.collect();
-                let table = self.table(&rows, &[ColumnAlign::Left], alphabet);
+                let table = self.table(&rows, &[ColumnAlign::Left], alphabet, false);
                 fenced(Some('{'), vec![table], None, cases.span)
             }
             Node::Accent(accent) => {
@@ -418,6 +490,11 @@ impl Writer<'_> {
         }
         let none = || Element::new("none", Vec::new());
         let mut children = vec![base];
+        // Limits stand over and under the base with its scripts.
+        let (limits, (sub, sup)) = match limits {
+            true => ((sub, sup), (None, None)),
+            false => ((None, None), (sub, sup)),
+        };
         if sub.is_some() || sup.is_some() {
             children.push(sub.unwrap_or_else(none));
             children.push(sup.unwrap_or_else(none));
@@ -425,7 +502,12 @@ impl Writer<'_> {
         children.push(Element::new("mprescripts", Vec::new()));
         children.push(pre_sub.unwrap_or_else(none));
         children.push(pre_sup.unwrap_or_else(none));
-        Element::new("mmultiscripts", children)
+        scripts(
+            Element::new("mmultiscripts", children),
+            limits.0,
+            limits.1,
+            true,
+        )
     }
 
     /// A line, brace or bracket over or under a body, with its annotation
@@ -449,7 +531,7 @@ impl Writer<'_> {
             span: decoration.span,
             text: (!line).then(|| text.clone()),
         };
-        let mark = Element::token("mo", text, vec![drawn]).with("stretchy", "true");
+        let mark = Element::mark(text, drawn).with("stretchy", "true");
         let over = decoration.kind.is_over();
         let name = if over { "mover" } else { "munder" };
         let accent = if over { "accent" } else { "accentunder" };
@@ -477,16 +559,19 @@ impl Writer<'_> {
                 _ => ColumnAlign::Left,
             })
             .collect();
-        self.table(&rows, &align, None).with("displaystyle", "true")
+        self.table(&rows, &align, None, false)
+            .with("displaystyle", "true")
     }
 
     /// Rows of cells as a table, its columns aligned as `align` says, the
-    /// last of which goes for those after it.
+    /// last of which goes for those after it; `by_column` as
+    /// [`Element::by_column`].
     fn table(
         &mut self,
         rows: &[Vec<Row>],
         align: &[ColumnAlign],
         alphabet: Option<Alphabet>,
+        by_column: bool,
     ) -> Element {
         let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
         let mut trs = Vec::with_capacity(rows.len());
@@ -510,7 +595,8 @@ impl Writer<'_> {
             tds.resize_with(columns, || Element::new("mtd", Vec::new()));
             trs.push(Element::new("mtr", tds));
         }
-        let table = Element::new("mtable", trs);
+        let mut table = Element::new("mtable", trs);
+        table.by_column = by_column;
         if align.iter().all(|a| *a == ColumnAlign::Center) {
             return table;
         }
@@ -681,7 +767,7 @@ fn accented(base: Element, accent: char, span: Span) -> Element {
         c => c,
     };
     let text: EcoString = accent.into();
-    let mark = Element::token("mo", mark, vec![glyphs(&text, span)]);
+    let mark = Element::mark(mark, glyphs(&text, span));
     if crate::layout::accent::is_bottom(accent) {
         Element::new("munder", vec![base, mark]).with("accentunder", "true")
     } else {

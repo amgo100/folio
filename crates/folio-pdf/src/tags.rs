@@ -125,15 +125,18 @@ struct Named<'a> {
     formulas: HashMap<usize, Tokens>,
 }
 
-/// The tokens of a formula's MathML, in document order, as its glyphs are
-/// drawn.
+/// The tokens of a formula's MathML, as its glyphs are drawn. They are
+/// numbered in document order.
 #[derive(Default)]
 struct Tokens {
-    /// The pieces of each source not drawn yet: the token, and the text its
-    /// glyph run shows, or `None` for a line.
+    /// The pieces of each source not drawn yet, in the order math layout
+    /// draws them: the token, and the text its glyph run shows, or `None`
+    /// for a line.
     waiting: HashMap<SourceRef, Vec<(usize, Option<EcoString>)>>,
     /// The content of each token.
     content: Vec<Vec<Identifier>>,
+    /// Whether each is an accent, or what else grows only across.
+    marks: Vec<bool>,
     /// The glyph run drawn last, and its token.
     last: Option<(MathRun, usize)>,
 }
@@ -145,6 +148,9 @@ pub(crate) struct MathRun {
     pub(crate) source: SourceRef,
     /// The text it shows.
     pub(crate) text: EcoString,
+    /// Whether it has no advance, as the parts of a tall delimiter have
+    /// none.
+    pub(crate) part: bool,
     /// Its font size.
     pub(crate) size: Abs,
     /// Its place on the page.
@@ -156,7 +162,9 @@ impl MathRun {
     /// `last`: the same text of the same node in the same size, straight
     /// above or below it.
     fn stacks_on(&self, last: &Self) -> bool {
-        self.source == last.source
+        self.part
+            && last.part
+            && self.source == last.source
             && self.text == last.text
             && self.size == last.size
             && self.at.x == last.at.x
@@ -428,8 +436,7 @@ impl<'a> Tagger<'a> {
     /// What a glyph run, or a line of `source`, is in the formula `node`:
     /// the first token not drawn yet that has it takes it. A tall
     /// delimiter's parts are one token's: math layout draws them one after
-    /// the other from its foot up, while what it draws of the same node
-    /// twice, as the same symbol in both parts of a fraction, goes down.
+    /// the other from its foot up, each without an advance.
     pub(crate) fn math(&mut self, node: usize, source: SourceRef, run: Option<MathRun>) -> InMath {
         let Some(tokens) = self.named.as_mut().and_then(|n| n.formulas.get_mut(&node)) else {
             return InMath::No;
@@ -437,7 +444,9 @@ impl<'a> Tagger<'a> {
         let text = run.as_ref().map(|run| plain(&run.text));
         let part_of = |upward: bool| match (&tokens.last, &run) {
             (Some((last, token)), Some(run))
-                if run.stacks_on(last) && (!upward || run.at.y < last.at.y) =>
+                if run.stacks_on(last)
+                    && !tokens.marks[*token]
+                    && (!upward || run.at.y < last.at.y) =>
             {
                 Some(*token)
             }
@@ -1452,28 +1461,22 @@ impl<'a> Tagger<'a> {
 
 impl Tokens {
     fn new(root: &Element) -> Self {
-        fn walk(element: &Element, tokens: &mut Tokens) {
-            match &element.body {
-                Body::Elements(children) => {
-                    children.iter().for_each(|child| walk(child, tokens));
-                }
-                Body::Token(token) => {
-                    let index = tokens.content.len();
-                    tokens.content.push(Vec::new());
-                    for piece in &token.drawn {
-                        let source = match piece.span.is_detached() {
-                            true => SourceRef::DETACHED,
-                            false => SourceRef(piece.span.into_raw().get()),
-                        };
-                        let text = piece.text.as_deref().map(plain);
-                        let waiting = tokens.waiting.entry(source).or_default();
-                        waiting.push((index, text));
-                    }
-                }
+        let mut tokens = Self::default();
+        let drawn = root.drawing_order();
+        tokens.content.resize_with(drawn.len(), Vec::new);
+        tokens.marks.resize(drawn.len(), false);
+        for (index, token) in drawn {
+            tokens.marks[index] = token.mark;
+            for piece in &token.drawn {
+                let source = match piece.span.is_detached() {
+                    true => SourceRef::DETACHED,
+                    false => SourceRef(piece.span.into_raw().get()),
+                };
+                let text = piece.text.as_deref().map(plain);
+                let waiting = tokens.waiting.entry(source).or_default();
+                waiting.push((index, text));
             }
         }
-        let mut tokens = Self::default();
-        walk(root, &mut tokens);
         tokens
     }
 }

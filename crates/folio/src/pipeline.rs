@@ -285,6 +285,23 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
                      styled as you wish, to claim {name}"
                 )),
             );
+        } else if let asked = project.manifest(db).output.pdf_standard.span
+            && !asked.is_detached()
+        {
+            // A title is optional, so a document without one says nothing,
+            // unless the project asks for the standard by name (D-162-1).
+            let name = standard.name();
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    asked,
+                    eco_format!(
+                        "the PDF does not claim {name}, because the document has no title, and \
+                         {name} asks for one"
+                    ),
+                )
+                .with_hint("give it one with `#doc(title: [..])`"),
+            );
         }
     }
     let subject = plain("subject").and_then(clean);
