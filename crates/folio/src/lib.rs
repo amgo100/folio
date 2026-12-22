@@ -75,6 +75,7 @@ pub mod promote;
 pub mod query;
 pub mod regions;
 pub mod rename;
+mod scope;
 pub mod served;
 pub mod span_map;
 pub mod spell;
@@ -1907,7 +1908,7 @@ fn catch<T>(world: &World, f: impl FnOnce() -> T) -> Result<T, Cancelled> {
         Err(payload) => match payload.downcast::<salsa::Cancelled>() {
             Ok(cancelled) => match *cancelled {
                 salsa::Cancelled::PropagatedPanic => {
-                    let message = propagated_panic(world)?;
+                    let message = propagated_panic(world);
                     panic!("{message}")
                 }
                 _ => Err(Cancelled),
@@ -1920,14 +1921,8 @@ fn catch<T>(world: &World, f: impl FnOnce() -> T) -> Result<T, Cancelled> {
     }
 }
 
-/// Whether an edit has cancelled the world's revision.
-///
-/// A query that an edit stops on one thread gives up its claim as if it
-/// had panicked, so the queries on other threads that wait for it see a
-/// panic on another thread: this tells the two apart. The edit waits for
-/// this handle, so the revision stays cancelled while it is asked. A real
-/// panic that an edit happens to follow is taken for a cancellation; the
-/// next compilation meets it again.
+/// Whether an edit has cancelled the world's revision. The edit waits for
+/// this handle, so the revision stays cancelled while it is asked.
 fn cancelled_by_edit(world: &World) -> bool {
     salsa::Cancelled::catch(AssertUnwindSafe(|| {
         salsa::Database::unwind_if_revision_cancelled(world.db())
@@ -1943,7 +1938,7 @@ fn isolate<T>(world: &World, f: impl FnOnce() -> T) -> Result<Result<T, EcoStrin
         Ok(value) => Ok(Ok(value)),
         Err(payload) => match payload.downcast::<salsa::Cancelled>() {
             Ok(cancelled) => match *cancelled {
-                salsa::Cancelled::PropagatedPanic => Ok(Err(propagated_panic(world)?)),
+                salsa::Cancelled::PropagatedPanic => Ok(Err(propagated_panic(world))),
                 _ => Err(Cancelled),
             },
             Err(payload) => {
@@ -1973,32 +1968,28 @@ const PANIC_WAIT: Duration = Duration::from_secs(2);
 /// What a query that this thread waited for and that panicked said: salsa
 /// gives the waiting thread no payload, so it is the first panic recorded
 /// in the current revision ([`record_panic`]), when there is one in time,
-/// or else a message that says only that a query panicked. Fails when an
-/// edit has cancelled the revision, since a query that an edit stopped
-/// gives up its claim as a panicking one does ([`cancelled_by_edit`]).
-fn propagated_panic(world: &World) -> Result<EcoString, Cancelled> {
+/// or else a message that says only that a query panicked. A query that an
+/// edit stopped tells the queries waiting for it that it was cancelled
+/// (the patched salsa of `third_party/salsa`, D-486-1), so they see the
+/// edit's cancellation themselves and never come here: this is always a
+/// panic, an edit pending or not.
+fn propagated_panic(world: &World) -> EcoString {
     const UNKNOWN: &str = "a query panicked earlier or on another thread";
     let Some(kept) = world.kept() else {
-        return if cancelled_by_edit(world) {
-            Err(Cancelled)
-        } else {
-            Ok(UNKNOWN.into())
-        };
+        return UNKNOWN.into();
     };
     let revision = salsa::plumbing::current_revision(world.db());
-    // In slices, so that an edit that waits for this handle waits little.
+    // In slices, so that an edit that waits for this handle waits little:
+    // once one is pending, the record is taken if it is there already.
     const SLICE: Duration = Duration::from_millis(10);
     let mut waited = Duration::ZERO;
     loop {
-        if cancelled_by_edit(world) {
-            return Err(Cancelled);
-        }
         if let Some(message) = kept.panic_of(revision, SLICE) {
-            return Ok(message);
+            return message;
         }
         waited += SLICE;
-        if waited >= PANIC_WAIT {
-            return Ok(UNKNOWN.into());
+        if waited >= PANIC_WAIT || cancelled_by_edit(world) {
+            return UNKNOWN.into();
         }
     }
 }

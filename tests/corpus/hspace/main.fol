@@ -1,0 +1,30 @@
+#doc(title: "Horizontal space")
+
+#element given() { body: blocks }
+#element term() {
+  kind: inline
+  body: inline
+}
+
+#outline(heading)
+
+= Motion#h(24pt)in a straight line
+
+#given[
+  *Given* #h(18pt) $u = qty(12, "m s^-1")$ #h(18pt) $a = qty(-9.81, "m s^-2")$ #h(18pt) $t = qty(1.5, "s")$ #h(18pt) $m = qty(0.45, "kg")$
+
+  *Find* #h(2em) $v$ #h(2em) $s$
+]
+
+A line of justified text keeps a gap of 30 points #h(30pt) as it is, and
+stretches only the spaces between its words to reach the margin on the
+right of the page.
+
+A line that ends at a gap drops it, so that the next line of the text #h(60pt)
+starts at the margin. Words that belong together stay on one line: Name
+#h(40pt, breakable: false) Class, and what follows them goes on.
+
+#h(18pt) This line starts with a gap. \
+#h(36pt) So does this one, which starts after a line break.
+
+A #term[boxed#h(12pt)gap] and one #h(12pt) #term[beside] a box.
