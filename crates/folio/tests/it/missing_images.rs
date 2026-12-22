@@ -183,6 +183,20 @@ fn a_character_no_font_has_is_no_error_in_it() {
 }
 
 #[test]
+fn an_indented_document_leaves_the_words_centred() {
+    // How far into the box its words start.
+    let inset = |sheet: &str| {
+        let drawn = drawn(&world(BALL, sheet));
+        drawn.text[0].1.x - drawn.boxes[0].0.x
+    };
+    let (plain, indented) = (inset(""), inset("doc { indent: 1.5em; }\n"));
+    assert!(
+        (plain - indented).to_pt().abs() < 0.01,
+        "{plain:?} {indented:?}"
+    );
+}
+
+#[test]
 fn a_stylesheet_can_hide_the_box() {
     let world = world(BALL, "image > placeholder { display: none; }\n");
     assert_eq!(

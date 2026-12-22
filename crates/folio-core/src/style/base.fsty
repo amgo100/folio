@@ -55,7 +55,7 @@ icon { height: 1em; }
 image > placeholder {
   border: 0.75pt dashed; border-color: #6b6b6b; padding: 0.6em; aspect-ratio: 3 / 2;
   color: #4d4d4d; font-size: 0.85em; font-weight: normal; font-style: normal; align: center;
-  justify: false; leading: 0.5em;
+  justify: false; leading: 0.5em; indent: 0pt; baseline-shift: 0pt;
 }
 
 // Tables (SPEC §7.4, decision D-62-2): light rules, as books set them:
