@@ -520,7 +520,11 @@ impl Prepared {
 
         // Hung text stays on the line it hangs from.
         if let Some(from) = hung_from {
-            candidates.retain(|c| c.offset <= from || c.offset >= len);
+            candidates.retain(|c| {
+                c.offset < from
+                    || c.offset >= len
+                    || c.offset == from && c.kind == BreakKind::Mandatory
+            });
         }
 
         // An object that binds to the text it touches keeps it on its line.

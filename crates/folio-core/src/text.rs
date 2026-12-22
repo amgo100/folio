@@ -563,6 +563,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         .iter()
         .zip(shaped)
         .map(|(p, shaped)| TextParagraph {
+            hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style.clone(),
             span: p.span,
@@ -572,7 +573,6 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             objects: p.objects.clone(),
             notes: p.notes.clone(),
             trailer: p.trailer,
-            hung_from: p.hung_from,
             boxes: p.boxes.clone(),
             hang: p.hang,
         })
@@ -586,6 +586,18 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         spaces: collected.spaces.clone(),
         pictures: collected.pictures.clone(),
     })
+}
+
+/// Whether text that starts at `from` can hang past the end of its line
+/// (`trailer-position: margin`): only after text that runs left to right,
+/// since the line's order puts it before a right-to-left end.
+pub(crate) fn hangs(shaped: &folio_text::Shaped, from: usize) -> bool {
+    let before = shaped.items.partition_point(|item| item.range.start < from);
+    let level = match before.checked_sub(1).and_then(|i| shaped.items.get(i)) {
+        Some(item) => item.level.max(shaped.level),
+        None => shaped.level,
+    };
+    shaped.level.is_multiple_of(2) && level.is_multiple_of(2)
 }
 
 /// The paragraphs of a build before shaping, with the blocks that hold them.
@@ -785,6 +797,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         .into_iter()
         .zip(shaped)
         .map(|(p, shaped)| TextParagraph {
+            hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style,
             span: p.span,
@@ -794,7 +807,6 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             objects: p.objects,
             notes: p.notes,
             trailer: p.trailer,
-            hung_from: p.hung_from,
             boxes: p.boxes,
             hang: p.hang,
         })
@@ -2253,7 +2265,7 @@ impl Collector<'_> {
                 .map(|(at, pause)| (base + start + at, *pause)),
         );
         // A paragraph that ends with two trailers sets the first flush,
-        // and the second after it.
+        // and the second after it; one after a hung one hangs with it.
         paragraph.trailer = paragraph.trailer.or(flush.then_some(base + start));
         paragraph.hung_from = paragraph.hung_from.or(hung.then_some(base));
     }

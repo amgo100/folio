@@ -5187,6 +5187,12 @@ impl<'a> Cx<'a> {
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
                             .collect();
+                        // A hung trailer in a paragraph of its own starts
+                        // with the gap that keeps it off the text.
+                        let piece = match paragraph.hung_from {
+                            Some(0) if from == 0 => piece.trim_start_matches('\u{2003}').to_owned(),
+                            _ => piece,
+                        };
                         if piece.is_empty() {
                             continue;
                         }
