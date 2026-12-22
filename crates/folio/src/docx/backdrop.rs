@@ -359,12 +359,10 @@ pub(super) fn anchor(
         // several spaces has a paragraph for each, between which Word's
         // pages can break: its box is one only where Folio's is.
         let room = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Space { .. }));
-        let whole_room = drafts
+        let rooms = drafts
             .get(range.clone())
-            .filter(|kept| {
-                !kept.is_empty() && kept.iter().all(room) && (kept.len() == 1 || laid.len() == 1)
-            })
-            .map(|_| range.start);
+            .is_some_and(|kept| !kept.is_empty() && kept.iter().all(room));
+        let whole_room = (rooms && (range.len() == 1 || laid.len() == 1)).then_some(range.start);
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
@@ -374,11 +372,19 @@ pub(super) fn anchor(
                 .get(range.start)
                 .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
         // A draft a slice can be anchored at: a paragraph of text, not a
-        // table's mark nor a space `hidden` or `space` keeps.
+        // table's mark nor a space `hidden` or `space` keeps, unless the
+        // block holds nothing else.
         let anchorable = |d: &Draft| {
             !d.items
                 .iter()
-                .any(|i| matches!(i, Item::Table(_) | Item::Space { .. }))
+                .any(|i| matches!(i, Item::Table(_)) || !rooms && matches!(i, Item::Space { .. }))
+        };
+        // The element whose space a draft keeps.
+        let space = |d: &Draft| {
+            d.items.iter().find_map(|i| match i {
+                Item::Space { location, .. } => Some(*location),
+                _ => None,
+            })
         };
         // Each slice after the first is anchored after the one before.
         let mut after = range.start;
@@ -430,6 +436,12 @@ pub(super) fn anchor(
             let draft = match k {
                 0 => whole_room
                     .or_else(|| (range.start..range.end).find(|&d| anchorable(&drafts[d]))),
+                // The first space the slice before does not hold too.
+                _ if rooms => (after + 1..range.end).find(|&d| {
+                    space(&drafts[d]).is_some_and(|l| {
+                        top_of(slice, l).is_some() && top_of(laid[k - 1].2, l).is_none()
+                    })
+                }),
                 _ => (after..range.end).find(|&d| {
                     d > after
                         && anchorable(&drafts[d])
@@ -463,10 +475,12 @@ pub(super) fn anchor(
             // the group must reach up over (#1241).
             let below = match k {
                 0 => Abs::zero(),
-                _ => paragraphs
-                    .get(&draft)
-                    .and_then(|&p| cx.collected.paragraphs.get(p))
-                    .and_then(|p| top_of(slice, p.location))
+                _ => space(&drafts[draft])
+                    .or_else(|| {
+                        let p = cx.collected.paragraphs.get(*paragraphs.get(&draft)?)?;
+                        Some(p.location)
+                    })
+                    .and_then(|l| top_of(slice, l))
                     .unwrap_or(Abs::zero()),
             };
             // The backdrop resolved for the slice: fitted to the slice with

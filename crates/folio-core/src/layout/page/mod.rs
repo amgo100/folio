@@ -3634,14 +3634,12 @@ fn insert_into(
     items: Vec<(Point, FragmentItem)>,
 ) -> bool {
     let depth = match fragment.location() == slice.location {
-        true if depth == 0 => {
-            let found = fragment.size == slice.size;
-            if found {
-                assemble::insert(fragment, index, items);
-            }
-            return found;
+        true if depth == 0 && fragment.size == slice.size => {
+            assemble::insert(fragment, index, items);
+            return true;
         }
-        true => depth - 1,
+        // Past the page's and its body's, which are the root's too.
+        true => depth.saturating_sub(1),
         false => depth,
     };
     let holds = |(_, item): &(Point, FragmentItem)| match item {
@@ -3662,8 +3660,8 @@ fn insert_into(
 /// `depth` more boxes of the same instance.
 fn contains(fragment: &Fragment, slice: &assemble::Slice, depth: usize) -> bool {
     let depth = match fragment.location() == slice.location {
-        true if depth == 0 => return fragment.size == slice.size,
-        true => depth - 1,
+        true if depth == 0 && fragment.size == slice.size => return true,
+        true => depth.saturating_sub(1),
         false => depth,
     };
     fragment.items.iter().any(|(_, item)| match item {

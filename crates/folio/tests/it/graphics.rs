@@ -2134,6 +2134,9 @@ fn a_part_s_grid_goes_on_across_pages_in_its_own_box() {
     for (alone, both) in part.iter().zip(&both) {
         assert_eq!(both, &[alone[0], alone[0]]);
     }
+    // The whole document's, inside the page's own boxes.
+    let root = of("doc { background-grid: 5mm; }");
+    assert!(root.iter().all(|g| g.len() == 1), "{root:?}");
 }
 
 #[test]
@@ -2443,6 +2446,23 @@ fn a_tall_answer_space_has_its_grid_from_its_top_in_word() {
     let (word, _) = office(&world(style, &two), Target::Docx);
     assert_eq!(word.matches("<wpg:wgp>").count(), 2, "{word}");
     assert!(!word.contains("<w:keepNext"), "{word}");
+
+    // A block that holds only spaces, across pages: a group on each, at the
+    // first space of its page.
+    let style = "sheet { background-grid: 5mm; } \
+                 working { display: space; space-height: 100mm; }";
+    let text = WORKING.replace("#working[Words.]", "")
+        + "#element sheet() {\n  kind: block\n  body: blocks\n}\n\n#sheet["
+        + &"#working[Words.]\n\n".repeat(4)
+        + "]\n";
+    let w = world(style, &text);
+    let pages = folio::pages(&w, Target::Docx, None).unwrap().unwrap();
+    let (word, messages) = office(&w, Target::Docx);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(pages.pages.len() > 1);
+    let grids = heights(&word, "grid-paper level 1");
+    assert_eq!(grids.len(), pages.pages.len(), "{word}");
+    assert!(grids.iter().all(|h| *h < 800.0), "{grids:?}");
 }
 
 /// The grid of a rounded block lies over its background and below its
