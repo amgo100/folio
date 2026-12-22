@@ -12,6 +12,7 @@
 //! entry = "lib.fol"            # default
 //! style = "house.fsty"         # optional
 //! formatting = "local"         # default; or "strict"
+//! uses = ["exam"]              # optional; components it builds on
 //!
 //! [properties.accent-bar]
 //! type = "color"
@@ -69,11 +70,13 @@
 //! ```
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, Color, Effect, Em, PropertyType, Ratio, SUPPORTED_INTERFACES, Scalar};
+use folio_component::{
+    Abs, Color, Effect, Em, PropertyType, QualifiedName, Ratio, SUPPORTED_INTERFACES, Scalar,
+};
 use folio_syntax::FileId;
 
 use super::de::{Cx, Invalid, Table, list};
-use super::values::{Edition, Lang, parse_component_name, parse_name};
+use super::values::{Edition, Lang, parse_component_name, parse_name, parse_qualified_name};
 use super::{ComponentName, FormattingMode, Name, ProjectError, ProjectPath, Spanned};
 
 /// The file name of a package's manifest, in the package's directory.
@@ -106,6 +109,10 @@ pub struct PackageManifest {
     /// `package.formatting`: whether the package relies on local overrides
     /// (SPEC §5.5).
     pub formatting: Spanned<FormattingMode>,
+    /// `package.uses`: the components it builds on, whose elements its
+    /// lints and counters may name, qualified (`exam.part`; D-1338-1). The
+    /// project declares them too.
+    pub uses: Vec<Spanned<ComponentName>>,
     /// `[properties.<name>]`, in the order written.
     pub properties: Vec<PackageProperty>,
     /// `[words.<key>]`, in the order written.
@@ -183,9 +190,10 @@ pub struct PackageWords {
 pub struct PackageLint {
     /// Its name: the code is the package's namespace, a dot, and the name.
     pub name: Spanned<Name>,
-    /// `element`: the package's elements whose instances it checks, one
-    /// name or a list of them (D-1588-2).
-    pub elements: Vec<Spanned<Name>>,
+    /// `element`: the elements whose instances it checks, one name or a
+    /// list of them (D-1588-2): the package's own, unqualified, or those of
+    /// a component it uses, qualified (`exam.part`; D-1338-1).
+    pub elements: Vec<Spanned<QualifiedName>>,
     /// `reads`: the fields it reads; every field when `None`.
     pub reads: Option<Vec<Spanned<Name>>>,
     /// `function`: the function of the package's entry file that it calls
@@ -366,6 +374,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             "entry",
             "style",
             "formatting",
+            "uses",
         ],
     );
     let name = table
@@ -403,6 +412,10 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         }),
         None => Some(Spanned::detached(FormattingMode::Local)),
     };
+    let uses = table
+        .get("uses")
+        .map(|v| v.parse_list(cx, parse_component_name))
+        .unwrap_or_default();
     Some(PackageManifest {
         name: name?,
         version: version?,
@@ -414,6 +427,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
             None => None,
         },
         formatting: formatting?,
+        uses,
         properties: Vec::new(),
         words: Vec::new(),
         lints: Vec::new(),
@@ -749,8 +763,8 @@ fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
         // One element, or several that the same check applies to
         // (D-1588-2).
         let elements = entry.require(cx, "element").map(|v| match v.is_array() {
-            true => v.parse_list(cx, parse_name),
-            false => v.parse(cx, parse_name).into_iter().collect(),
+            true => v.parse_list(cx, parse_qualified_name),
+            false => v.parse(cx, parse_qualified_name).into_iter().collect(),
         });
         let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
         let function = entry

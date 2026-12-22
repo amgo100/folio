@@ -1527,3 +1527,160 @@ fn an_element_takes_fields_by_position() {
         diagnostics(&world)
     );
 }
+
+/// A world whose package uses the exam component (D-1338-1): its lint
+/// checks exam parts against the points in them, counted within the part.
+fn with_uses(uses: &str, lint: &str, components: &str) -> World {
+    let package = PACKAGE
+        .replace(
+            "style = \"house.fsty\"",
+            &format!("style = \"house.fsty\"\n{uses}"),
+        )
+        .replace(
+            "[lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\n\
+             function = \"check-callout\"",
+            &format!("[lints.points]\n{lint}\nfunction = \"check-points\""),
+        );
+    let lib = format!(
+        "{LIB}\n#element point(marks: int = 1) {{\n  kind: block\n  body: blocks\n  \
+         counter: scoped(exam.part)\n  ref-key: \"point\"\n  words: (en: \"MP\")\n}}\n\
+         #let check-points(it) = {{\n  \
+         let points = it.body.filter(p => p.element == \"point\")\n  \
+         let sum = points.fold(0, (sum, p) => sum + p.at(\"marks\", default: 1))\n  \
+         if it.element == \"exam.part\" and it.marks != sum {{\n    \
+         (message: \"points give \" + str(sum) + \" of \" + str(it.marks), field: \"marks\",\n     \
+         related: points.map(p => (at: p, message: \"a point\")))\n  }}\n}}\n"
+    );
+    world_with(
+        components,
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            (
+                "main.fol",
+                "#exam.question[\n  A.\n  #exam.part(marks: 3)[\n    B.\n    \
+                 #house.point(marks: 2)[C.]\n    #house.point[D.] <two>\n  ]\n  \
+                 #exam.part(marks: 3)[\n    B.\n    #house.point[E.] <one>\n  ]\n]\n\n\
+                 See @two and @one.\n",
+            ),
+        ],
+    )
+}
+
+const POINTS: &str = "element = \"exam.part\"";
+
+#[test]
+fn a_package_that_uses_a_component_names_its_elements() {
+    let world = with_uses("uses = [\"exam\"]", POINTS, "exam = {}\n");
+    let found = compile(&world, Target::Pdf);
+    let lints: Vec<&Diagnostic> = found
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("house.points"))
+        .collect();
+    assert_eq!(lints.len(), 1, "{found:?}");
+    assert_eq!(lints[0].message, "points give 1 of 3 (field `marks`)");
+    assert_eq!(lints[0].related.len(), 1);
+    assert!(
+        !found.iter().any(|d| d.severity == Severity::Error),
+        "{found:?}"
+    );
+    // The points count again in the next part.
+    let text = all_text(&world);
+    assert!(text.contains("See MP\u{a0}2 and MP\u{a0}1."), "{text}");
+}
+
+#[test]
+fn what_a_package_uses_is_checked() {
+    let error = |uses: &str, lint: &str, components: &str, message: &str, hint: &str| {
+        let found = compile(&with_uses(uses, lint, components), Target::Pdf);
+        assert!(
+            found.iter().any(|d| d.severity == Severity::Error
+                && d.message.contains(message)
+                && (hint.is_empty() || d.hints.iter().any(|h| h.contains(hint)))),
+            "{message}: {found:?}"
+        );
+    };
+    let exam = "exam = {}\n";
+    let uses = "uses = [\"exam\"]";
+    error(
+        uses,
+        POINTS,
+        "",
+        "it uses `exam`, which the project does not declare",
+        "`exam = {}`",
+    );
+    let not_used = "`exam.part` is not an element of this package";
+    error("", POINTS, exam, not_used, "uses = [\"exam\"]");
+    // The counter's scope too, where the lint names only its own elements.
+    error("", "element = \"point\"", exam, not_used, "");
+    error(
+        uses,
+        "element = \"exam.nothing\"",
+        exam,
+        "component `exam` has no element `nothing`",
+        "",
+    );
+    error(
+        uses,
+        &format!("{POINTS}\nreads = [\"tone\"]"),
+        exam,
+        "`exam.part` has no field `tone`",
+        "",
+    );
+    error(
+        "uses = [\"@school/house\"]",
+        "element = \"point\"",
+        exam,
+        "a package cannot use itself",
+        "",
+    );
+}
+
+#[test]
+fn a_wrong_name_in_a_counter_is_reported_where_it_is() {
+    let world = with_uses("uses = [\"exam\"]", POINTS, "exam = {}\n");
+    let lib = world.source("house/lib.fol").unwrap().text().to_owned();
+    let mut world = world;
+    world
+        .set_source(
+            "house/lib.fol",
+            &lib.replace("scoped(exam.part)", "scoped(exam.prat)"),
+        )
+        .unwrap();
+    let found = located(&world);
+    assert!(
+        found.iter().any(|(place, message)| place == "house/lib.fol"
+            && message.contains("component `exam` has no element `prat`")),
+        "{found:?}"
+    );
+}
+
+/// A package may hold nothing but checks of a component's elements.
+#[test]
+fn a_package_without_elements_lints_those_it_uses() {
+    let package = "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
+                   folio-component = \"1\"\nedition = \"2027\"\nuses = [\"exam\"]\n\n\
+                   [lints.odd-marks]\nelement = \"exam.part\"\nfunction = \"check\"\n";
+    let world = world_with(
+        "exam = {}\n",
+        &[
+            ("house/folio-package.toml", package),
+            (
+                "house/lib.fol",
+                "#let check(it) = if calc.odd(it.marks) { \"odd marks\" }\n",
+            ),
+            ("styles/main.fsty", ""),
+            (
+                "main.fol",
+                "#exam.question[\n  #exam.part(marks: 3)[A.]\n  #exam.part(marks: 2)[B.]\n]\n",
+            ),
+        ],
+    );
+    let found = compile(&world, Target::Pdf);
+    let lints: Vec<&str> = found
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("house.odd-marks"))
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(lints, ["odd marks"], "{found:?}");
+}

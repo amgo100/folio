@@ -3099,6 +3099,32 @@ fn a_footer_s_slide_count_is_text_beside_the_number() {
     );
 }
 
+/// A trailer that hangs in the margin on a page stays in the placeholder
+/// on a slide, listed in the export report: in a paragraph of its own, it
+/// starts at the paragraph's start (D-1343-1).
+#[test]
+fn a_hung_trailer_stays_on_its_slide() {
+    let world = world(
+        ".t { trailer: align-end(\"(2)\"); trailer-position: margin; }",
+        &explicit("== Marks\n\n#section(class: \"t\")[- An item.]\n"),
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>(2)</a:t>"), "{slide}");
+    assert!(!slide.contains("\u{2003}(2)"), "{slide}");
+    let key = folio::BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let left_out = reports[0].items.iter().filter(|item| {
+        matches!(&item.item, folio::ReportItem::Unsupported { property, .. }
+            if property == "trailer-position")
+    });
+    assert_eq!(left_out.count(), 1);
+}
+
 /// A slide's page furniture is a text box of the slide's own, named after
 /// its part, with the slide's fields as Folio sets them, and a footer that
 /// shows the slide's number alone is PowerPoint's field (#1638).

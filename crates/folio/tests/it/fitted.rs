@@ -613,6 +613,57 @@ fn word_leaves_notes_and_keeps_lists_in_a_fitted_block() {
     assert!(left > 3855, "{ind}");
 }
 
+/// A template row's `box(..)` draws its background in Office files as in
+/// PDF (#1689): in Word its paragraph is shaded, in PowerPoint a filled
+/// shape of the box's width stands in the element's group with the box's
+/// text set in it.
+#[test]
+fn office_files_draw_a_template_rows_box() {
+    let style = "render card { header: row(box(strong(field(label))), field(label)); body: slot(); }\n\
+                 card box { width: fit-content; background: #1f5fa8; color: #ffffff; padding: 1mm 3mm; }\n";
+    let word = document(style, "#card[Momentum is conserved.]\n");
+    let docx = folio::compile(
+        &world(style, "#card[Momentum is conserved.]\n"),
+        Target::Docx,
+        None,
+    )
+    .unwrap();
+    let styles = zip_part(&docx.output.expect("a DOCX file"), "word/styles.xml");
+    assert!(
+        word.contains(r#"w:fill="1F5FA8""#) || styles.contains(r#"w:fill="1F5FA8""#),
+        "{word}\n{styles}"
+    );
+    // A rounded card too, whose box Word draws behind it or as a text box.
+    let rounded = format!("{style}card {{ border: 1pt solid #1f5fa8; border-radius: 2mm; }}\n");
+    let docx = folio::compile(
+        &world(&rounded, "#card[Momentum is conserved.]\n"),
+        Target::Docx,
+        None,
+    )
+    .unwrap();
+    let bytes = docx.output.expect("a DOCX file");
+    let body = zip_part(&bytes, "word/document.xml");
+    let styles = zip_part(&bytes, "word/styles.xml");
+    assert!(
+        body.contains(r#"w:fill="1F5FA8""#) || styles.contains(r#"w:fill="1F5FA8""#),
+        "{body}\n{styles}"
+    );
+    let pptx = folio::compile(
+        &world(style, "#card[Momentum is conserved.]\n"),
+        Target::Pptx,
+        None,
+    )
+    .unwrap();
+    let slide = zip_part(&pptx.output.expect("a PPTX file"), "ppt/slides/slide1.xml");
+    let fill = slide
+        .find(r#"<a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:ln>"#)
+        .expect("the box's shape");
+    // The box's text in the shape after it, not on one line with the rest.
+    let after = &slide[fill..];
+    let text = after.find("Key idea").expect("the box's text");
+    assert!(!after[text..].starts_with("Key idea Key idea"), "{slide}");
+}
+
 #[test]
 fn the_rules_an_answer_in_a_column_lies_over_are_as_wide_as_the_column() {
     let style = format!("{COLUMNS}figure {{ display: overlay; rule-lines: 4; }}\n");

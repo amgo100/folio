@@ -326,6 +326,8 @@ impl<'a> Gathered<'a> {
         };
         let props = &*styled.properties;
         let measured = Measured::of(text);
+        // PowerPoint hyphenates nothing.
+        let hyphens = matches!(scope, Scope::All);
         let within = match scope {
             Scope::All => None,
             Scope::Document => {
@@ -346,11 +348,11 @@ impl<'a> Gathered<'a> {
         for (_, paragraph) in written {
             // An edit stops the walk between paragraphs (SPEC §2.3).
             db.unwind_if_revision_cancelled();
-            self.paragraph(props, paragraph);
+            self.paragraph(props, paragraph, hyphens);
         }
     }
 
-    fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph) {
+    fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph, hyphens: bool) {
         let string = paragraph.paragraph.text.as_str();
         for (segment, info) in paragraph.paragraph.segments.iter().zip(&paragraph.segments) {
             if !matches!(segment.kind, SegmentKind::Text { .. }) {
@@ -392,6 +394,12 @@ impl<'a> Gathered<'a> {
                     segment.lang.as_ref(),
                     |c, _| chars.push(c),
                 );
+            }
+            // A word broken at a line's end has a hyphen, written by Folio
+            // over ruled lines or set by Word.
+            let breaks = chars.contains(&'\u{ad}') || super::styles::hyphenates(props, &info.style);
+            if hyphens && breaks {
+                chars.push('-');
             }
             match family.faces.iter_mut().find(|(f, ..)| *f == face) {
                 Some((_, set, _)) => set.extend(chars),

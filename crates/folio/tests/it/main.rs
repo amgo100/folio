@@ -9,6 +9,7 @@
 
 mod affordance;
 mod aggregates;
+mod align_box;
 mod align_content;
 mod animate;
 mod answer_space;
@@ -43,6 +44,7 @@ mod docx_math;
 mod docx_notes;
 mod docx_numbering;
 mod docx_outline;
+mod docx_run_in;
 mod docx_sections;
 mod docx_space;
 mod docx_styles;

@@ -61,7 +61,9 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, BODY, ElementKind, Location, Name, QualifiedName, Target, Value};
+use folio_component::{
+    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Target, Value,
+};
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
@@ -2449,10 +2451,6 @@ impl Collector<'_> {
         if !self.asks_run_in(node) {
             return false;
         }
-        // Word sets it in a paragraph of its own, in the element's style.
-        if self.build.target(self.db) == Target::Docx {
-            return false;
-        }
         // The first element after it that shows something and does not run
         // in itself.
         let next = elements[i + 1..].iter().find(|(e, n)| {
@@ -2541,6 +2539,16 @@ impl Collector<'_> {
             crate::layout::BreakBefore::Named(_)
         ) {
             return Some("only a block starts the pages of a named master");
+        }
+        // What its component writes for Word or PowerPoint itself, or a
+        // picture of it, stands in the element's place.
+        if let Some(mappings) = crate::mapping::target_mappings(self.db, self.build)
+            && let Some(Mapping::Component | Mapping::Picture | Mapping::Placeholder) =
+                mappings.get(&element.location)
+        {
+            return Some(
+                "its component writes it for this target itself, or it is a picture there",
+            );
         }
         // A slide's title goes to the title's place, not to a paragraph
         // (SPEC §11.3).
@@ -2666,7 +2674,7 @@ impl Collector<'_> {
         }
         let separator = out.text.len();
         let taken = (separator > start).then(|| {
-            if crate::layout::draws_box(style, self.props) {
+            if crate::layout::paints_box(style, self.props) {
                 out.boxes.push(TextBox {
                     range: start..separator,
                     span: element.span,

@@ -11,7 +11,8 @@ use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::{
-    Align, Block, Border, Inline, Paragraph, ParagraphFormat, Run, RunFormat, VertAlign,
+    Align, Block, Border, Inline, Paragraph, ParagraphBorders, ParagraphFormat, Run, RunFormat,
+    VertAlign,
 };
 use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
@@ -71,6 +72,9 @@ pub(super) enum Item {
         location: Location,
         part: Option<folio_component::Name>,
     },
+    /// Where a line of a paragraph over ruled lines starts, by its index
+    /// ([`super::overlay`]), until the paragraph is written.
+    Line(usize),
     /// Where a table stands, by its index in [`super::tables`]'s drafts:
     /// the drafts after it, to its end, are its cells'.
     Table(usize),
@@ -102,6 +106,23 @@ pub(super) struct Draft {
     pub(super) items: Vec<Item>,
 }
 
+/// Whether a trailer that hangs in the margin (`trailer-position: margin`,
+/// SPEC §5.1) has room beside what is written now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hang {
+    /// The page's margin beside the body.
+    Page,
+    /// A table's cell of content this wide, in twentieths of a point, at
+    /// the end of a table whose last column grows by what hangs in it:
+    /// a cell cuts off what reaches past it.
+    Cell(u32),
+    /// None: another cell, or a text box.
+    Never,
+}
+
+/// The cell or text box around another, for [`Cx::leave_cell`].
+pub(super) type Around = ((usize, usize, styles::CellEdges), Hang);
+
 /// The greatest height Word gives a line exactly (1,584pt), in
 /// twentieths of a point.
 const MAX_LINE: u32 = 31_680;
@@ -109,6 +130,12 @@ const MAX_LINE: u32 = 31_680;
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
+        // A run-in element is written with the paragraph it runs in to
+        // ([`super::run_in::write`]).
+        if block.run_in.is_some() {
+            self.run_ins.queue.push(block);
+            return;
+        }
         // An edit stops the writer between blocks (SPEC §2.3).
         self.db.unwind_if_revision_cancelled();
         let ends = super::notes::ends_parent(self, block);
@@ -117,6 +144,14 @@ impl<'a> Cx<'a> {
         }
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
+        // One aligned in the body's box leaves the indents of the lists
+        // around it (D-1646-1).
+        let depth = self.depth;
+        let in_body = folio_core::layout::in_body(block, self.props);
+        let aside = self.in_body.len();
+        if in_body {
+            self.depth = 0;
+        }
         // The list indent the block's box stands in already.
         let outer = super::numbering::indent(self.depth);
         super::numbering::enter(self, block);
@@ -146,6 +181,7 @@ impl<'a> Cx<'a> {
             self.kept(above, true);
         }
         self.block_inner(block);
+        self.depth = depth;
         if let Some((_, below)) = room {
             self.keep_room(block, below);
         }
@@ -187,7 +223,11 @@ impl<'a> Cx<'a> {
                 element: block.element.to_string(),
                 cell,
                 outer,
+                aside: self.in_body[aside..].to_vec(),
             });
+        }
+        if in_body {
+            self.in_body.push(start..self.drafts.len());
         }
         // What leaves the flow is not narrowed with the blocks around it.
         if block.float
@@ -207,18 +247,52 @@ impl<'a> Cx<'a> {
         super::sections::leave(self, block, entered);
     }
 
+    /// Whether a block sets a `width` of its own.
+    fn narrowed(&self, block: &TextBlock) -> bool {
+        !matches!(
+            block.style.value(self.props, self.props.builtin("width")),
+            None | Some(Value::Auto)
+        )
+    }
+
+    /// Writes the paragraph of the text stage at `index`, in the flow of
+    /// the block written now.
+    fn indexed(&mut self, index: usize) {
+        let (laid, _) = self.run_ins.laid(index);
+        self.render.floats.next = Some(laid);
+        self.text(index);
+        self.render.floats.next = None;
+    }
+
+    /// Writes the paragraph of the text stage at `index`, after the
+    /// elements that run in to it.
+    pub(super) fn text(&mut self, index: usize) {
+        super::run_in::write(self, index);
+        let (laid, from) = self.run_ins.laid(index);
+        self.paragraph_at = Some(laid);
+        self.run_ins.continues = from > 0;
+        self.paragraph(&self.collected.paragraphs[index]);
+        self.run_ins.continues = false;
+    }
+
     /// Whether `width` sizes a block's box (D-1632-1) in the body's flow,
     /// where Word's paragraph indents can narrow its paragraphs to it: not
     /// in a note, a float or a rounded block's text box or table, which
     /// their own writers place from layout ([`super::rounded`]), nor a
     /// framed element's tab, whose cell is cut to it ([`super::tables::fit_tabs`]).
     fn fits(&self, block: &TextBlock) -> bool {
-        let asked = !matches!(
-            block.style.value(self.props, self.props.builtin("width")),
-            None | Some(Value::Auto)
-        );
-        asked
-            && !self.collected.pictures.contains(&block.location)
+        self.narrowed(block) && self.in_flow(block) && !self.enclosing.iter().any(|b| b.float)
+    }
+
+    /// Whether a block stands in the body's own flow, not in a table's cell.
+    pub(super) fn in_body(&self, block: &TextBlock) -> bool {
+        self.in_flow(block) && self.cell.1 == 0
+    }
+
+    /// Whether a block stands in the body's flow or a cell in it, where
+    /// Word's indents are from the sides layout measures from.
+    fn in_flow(&self, block: &TextBlock) -> bool {
+        !self.collected.pictures.contains(&block.location)
             && !self.note_style
             && !super::notes::is_margin_note(block)
             // Word's indents are from a column's sides, not the body's.
@@ -229,7 +303,6 @@ impl<'a> Cx<'a> {
                 !self.boxes.contains_key(&b.location)
                     && !self.behind.contains(&b.location)
                     && drawing::out_of_flow(self, b).is_none()
-                    && !b.float
             })
     }
 
@@ -384,10 +457,27 @@ impl<'a> Cx<'a> {
                 self.render.floats.open -= 1;
                 return;
             }
+            if !self.framing.contains(&block.location) && self.frames_apart(block) {
+                self.framing.insert(block.location);
+                let outer = self.width;
+                let table = self.tables.count();
+                let indent = self.frame_box(block);
+                // What a table's cell keeps in it, a margin note too, whose
+                // place Word would measure from the cell.
+                self.render.floats.open += 1;
+                super::tables::framed(self, block, None);
+                self.render.floats.open -= 1;
+                super::tables::indent(self, table, indent);
+                self.width = outer;
+                return;
+            }
         }
         let start = self.drafts.len();
+        let hang = self.hang;
         if float.is_some() {
             self.render.floats.open += 1;
+            // A text box cuts off what reaches past it.
+            self.hang = Hang::Never;
         }
         // The generic export of a render template (SPEC §5.3), where it is
         // not the element's text, in place of what the block holds; a
@@ -427,15 +517,14 @@ impl<'a> Cx<'a> {
             Some(_) => &[][..],
             None => &block.children[..],
         };
+        // Content over the ruled lines of its space ([`super::overlay`]).
+        let over = exported.is_none() && self.open_over(block);
+        if over {
+            self.answer(block);
+        }
         for child in children {
             match child {
-                TextFlow::Paragraph(index) => {
-                    let paragraph = &self.collected.paragraphs[*index];
-                    self.render.floats.next = Some(*index);
-                    self.paragraph_at = Some(*index);
-                    self.paragraph(paragraph);
-                    self.render.floats.next = None;
-                }
+                TextFlow::Paragraph(index) => self.indexed(*index),
                 TextFlow::Block(child) => self.block(child),
             }
         }
@@ -453,20 +542,44 @@ impl<'a> Cx<'a> {
                 .iter()
                 .find(|m| m.display && m.location == block.location)
         {
+            self.display_gap(math.location);
+            let first = self.drafts.len();
             self.display_math(math, block);
+            self.display_over(math.location, first);
         }
         // A sized block's ruled lines after its content, or the box of one
         // with nothing to set (SPEC §6.3).
         // A picture of the element shows them already.
-        if exported != Some(super::templates::Exported::Picture) {
-            self.sized(block, start);
+        if over {
+            self.close_over(block, start);
+        } else if match exported {
+            None => true,
+            Some(super::templates::Exported::Picture) => false,
+            // In its table already ([`super::tables::framed`]).
+            Some(super::templates::Exported::Table) => {
+                !block_box(self.props, block).overlay || self.framing.contains(&block.location)
+            }
+        } {
+            // What content over a space without lines leaves of it is the
+            // room its `align-content` places around it.
+            let boxed = block_box(self.props, block);
+            match room {
+                // Its lines stand below the room above them.
+                Some(_) if boxed.overlay && boxed.rules.is_some() => {
+                    self.sized(block, content, false);
+                }
+                Some(_) if boxed.overlay => {}
+                _ => self.sized(block, start, false),
+            }
         }
         if let Some((above, below)) = room {
             self.drop_edges(content, above > 0, below > 0);
             self.keep_room(block, below);
+            self.join_room(block, start);
         }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
+            self.hang = hang;
             let end = self.drafts.len();
             if end > start {
                 let space =
@@ -517,16 +630,11 @@ impl<'a> Cx<'a> {
         if kind == SpaceKind::Sized && self.ruled_lines(block, true) {
             return;
         }
-        let props = self.props;
         let (borders, shading, frame) = match kind {
             SpaceKind::Sized => self.frame(block),
             _ => (None, None, 0),
         };
-        let breakable = kind != SpaceKind::Sized
-            || matches!(
-                block.style.value(props, props.builtin("space-breakable")),
-                Some(Value::Bool(true))
-            );
+        let breakable = kind != SpaceKind::Sized || self.space_breakable(block);
         let flow = self.body_flow();
         let style = self.styles.exact_paragraph(&self.defaults, flow);
         // Its height is known once layout has laid the build out
@@ -569,7 +677,26 @@ impl<'a> Cx<'a> {
         let Some(rules) = block_box(self.props, block).rules else {
             return false;
         };
-        let lines = rules.count;
+        let breakable = rules.breakable || answer && self.space_breakable(block);
+        self.empty_lines(block, rules.count as u32, breakable);
+        true
+    }
+
+    /// Whether the space of `block` may break across pages
+    /// (`space-breakable`).
+    pub(super) fn space_breakable(&self, block: &TextBlock) -> bool {
+        let property = self.props.builtin("space-breakable");
+        matches!(
+            block.style.value(self.props, property),
+            Some(Value::Bool(true))
+        )
+    }
+
+    /// Writes `lines` empty ruled lines of `block`.
+    pub(super) fn empty_lines(&mut self, block: &TextBlock, lines: u32, breakable: bool) {
+        let Some(rules) = block_box(self.props, block).rules else {
+            return;
+        };
         let rule = rules.stroke.as_ref().map(stroke_border);
         if rules.stroke.as_ref().is_some_and(|s| s.dash.is_some()) {
             let at = self.id(block.span, block.location);
@@ -579,13 +706,6 @@ impl<'a> Cx<'a> {
                 at: Some(at),
             });
         }
-        let props = self.props;
-        let breakable = rules.breakable
-            || (answer
-                && matches!(
-                    block.style.value(props, props.builtin("space-breakable")),
-                    Some(Value::Bool(true))
-                ));
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
         let provenance = self.id(block.span, block.location);
         for i in 0..lines {
@@ -619,19 +739,11 @@ impl<'a> Cx<'a> {
             DirectReason::NoStyleEquivalent,
             provenance,
         );
-        true
     }
 
     /// A block's frame ([`frame_of`]), with a dashed side reported as
     /// drawn solid.
-    fn frame(
-        &mut self,
-        block: &TextBlock,
-    ) -> (
-        Option<folio_ooxml::docx::ParagraphBorders>,
-        Option<Option<Rgb>>,
-        u32,
-    ) {
+    fn frame(&mut self, block: &TextBlock) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
         let (borders, shading, added, dashed) = frame_of(self.props, block);
         if dashed {
             let at = self.id(block.span, block.location);
@@ -646,54 +758,64 @@ impl<'a> Cx<'a> {
 
     /// What a sized block (SPEC §6.3) adds after the drafts it wrote from
     /// `start`: its ruled lines; or, where it wrote nothing, an empty box
-    /// of its `min-height`, framed as its box is.
-    fn sized(&mut self, block: &TextBlock, start: usize) {
+    /// of its `min-height`, framed as its box is, unless a `table` it stands
+    /// in is its frame.
+    pub(super) fn sized(&mut self, block: &TextBlock, start: usize, table: bool) {
         let props = self.props;
         let boxed = block_box(props, block);
-        let space = match block.style.value(props, props.builtin("space-height")) {
-            Some(Value::Length(l)) if boxed.overlay => *l,
-            _ => Abs::zero(),
+        let content = self.drafts.len() > start;
+        // What layout leaves empty of the space that content lies over.
+        let space = match boxed.overlay && boxed.rules.is_none() {
+            true => self.space_under(block).map(|s| s.height),
+            false => None,
         };
-        // What `display: overlay` shows is set without the space under it.
-        let lost = match &boxed.rules {
-            Some(_) => Some("rule-lines"),
-            None => (space > Abs::zero()).then_some("space-height"),
-        };
-        if boxed.overlay
-            && self.drafts.len() > start
-            && let Some(property) = lost
-        {
+        // What stands over ruled lines is set without them where layout
+        // has no lines of its own for it.
+        if boxed.overlay && boxed.rules.is_some() && content {
             let at = self.id(block.span, block.location);
             self.omitted.push(folio_ooxml::docx::Omitted {
-                property: property.into(),
+                property: "rule-lines".into(),
                 element: block.element.to_string(),
                 at: Some(at),
             });
             return;
         }
-        if boxed.overlay
-            && self.drafts.len() == start
-            && (lost.is_some() || boxed.min_height > Abs::zero())
-        {
+        if boxed.overlay && !content && boxed.rules.is_some() {
             self.answer(block);
         }
-        if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {
+        if self.ruled_lines(block, boxed.overlay) || content && space.is_none() {
             return;
         }
-        let height = boxed.min_height.max(space);
-        if height <= Abs::zero() {
+        // A rounded box, and one written as a table, is drawn around its
+        // content.
+        let drawn = table
+            || self.framing.contains(&block.location)
+            || self.behind.contains(&block.location);
+        let height = match space {
+            Some(left) if content => left + super::overlay::edge_spaces(props, block, drawn),
+            Some(space) => space,
+            None => boxed.min_height,
+        };
+        // What rounding leaves below content is no space.
+        let rest = match content {
+            true => height.to_pt() >= 1.0,
+            false => height > Abs::zero(),
+        };
+        if !rest && !content {
             return;
         }
-        let (borders, shading, frame) = self.frame(block);
+        if boxed.overlay && !content {
+            self.answer(block);
+        }
+        let (mut borders, mut shading, frame) = match table || drawn && content {
+            true => (None, None, 0),
+            false => self.frame(block),
+        };
         let provenance = self.id(block.span, block.location);
         // No taller than the page, as layout sets it, or, where it may
         // break, in slices of `rule-spacing` as layout divides it, of which
         // there are a thousand at most.
-        let breakable = (space > Abs::zero() || boxed.overlay)
-            && matches!(
-                block.style.value(props, props.builtin("space-breakable")),
-                Some(Value::Bool(true))
-            );
+        let breakable = (space.is_some() || boxed.overlay) && self.space_breakable(block);
         // Not clamped as `twips` clamps, since it may take several pages.
         let mut left = (height.to_pt() * 20.0)
             .round()
@@ -704,6 +826,40 @@ impl<'a> Cx<'a> {
             _ => page,
         }
         .clamp(20, MAX_LINE);
+        if content {
+            let body = self.body_drafts(start);
+            let framed = super::overlay::join(&mut self.drafts, &body, rest, borders, shading);
+            if !breakable {
+                super::tables::keep_with_next(self, &body, rest);
+            }
+            if !framed {
+                // The rest of the space is no box of its own.
+                let missing = [
+                    ("border", borders.take().is_some()),
+                    ("background", shading.take().flatten().is_some()),
+                ];
+                for (property, _) in missing.into_iter().filter(|(_, m)| *m) {
+                    self.omitted.push(folio_ooxml::docx::Omitted {
+                        property: property.into(),
+                        element: block.element.to_string(),
+                        at: Some(provenance),
+                    });
+                }
+            }
+            if !rest {
+                if framed && let Some(&last) = body.last() {
+                    super::grid::grow(self, last, frame);
+                }
+                return;
+            }
+        }
+        // What stands above an empty box that a table keeps apart from it
+        // has no frame.
+        let frame = if borders.is_some() || !content {
+            frame
+        } else {
+            0
+        };
         loop {
             let line = left.min(slice);
             left -= line;
@@ -736,7 +892,7 @@ impl<'a> Cx<'a> {
             }
         }
         self.report_direct(
-            match space > boxed.min_height {
+            match space.is_some() {
                 true => "space-height",
                 false => "min-height",
             },
@@ -756,7 +912,10 @@ impl<'a> Cx<'a> {
             return None;
         }
         let boxed = block_box(self.props, block);
-        if boxed.min_height <= Abs::zero() || boxed.align_content == AlignContent::Start {
+        // Content over a space has the space's height for one.
+        if boxed.min_height <= Abs::zero() && !boxed.overlay
+            || boxed.align_content == AlignContent::Start
+        {
             return None;
         }
         // The last layout pass of the page-number fixpoint, which lays the
@@ -851,6 +1010,26 @@ impl<'a> Cx<'a> {
         self.report_direct("align-content", block, DirectReason::FixedPlace, provenance);
     }
 
+    /// Frames the content of `block` and the room around it, the drafts
+    /// from `start` on, as one where it lies over a space without lines
+    /// (`display: overlay`, SPEC §6.3), and keeps it whole unless the space
+    /// may break.
+    fn join_room(&mut self, block: &TextBlock, start: usize) {
+        let boxed = block_box(self.props, block);
+        if !boxed.overlay || boxed.rules.is_some() {
+            return;
+        }
+        let body = self.body_drafts(start);
+        let drawn = self.framing.contains(&block.location) || self.behind.contains(&block.location);
+        if !drawn {
+            let (borders, shading, _) = self.frame(block);
+            super::overlay::join(&mut self.drafts, &body, false, borders, shading);
+        }
+        if !self.space_breakable(block) {
+            super::tables::keep_with_next(self, &body, false);
+        }
+    }
+
     /// Notes direct formatting of a property on a block's element.
     pub(super) fn report_direct(
         &mut self,
@@ -879,8 +1058,8 @@ impl<'a> Cx<'a> {
     /// The style of a paragraph of text in the computed style `style`,
     /// written now, as [`Self::style_of`] gives a paragraph's.
     fn style_for(&mut self, style: &ComputedStyle) -> (Option<Noted>, Mask) {
-        let mask = self
-            .enclosing
+        let around = super::run_in::around(&self.enclosing);
+        let mask = around
             .iter()
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
@@ -897,14 +1076,9 @@ impl<'a> Cx<'a> {
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((source, signature, None, None)), mask);
         }
-        let found = self
-            .enclosing
-            .iter()
-            .enumerate()
-            .rev()
-            .find_map(|(i, block)| {
-                styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
-            });
+        let found = around.iter().enumerate().rev().find_map(|(i, block)| {
+            styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
+        });
         // Alignment is inherited: the innermost block's is the paragraph's.
         let mut format = ParagraphFormat {
             align: self
@@ -917,13 +1091,13 @@ impl<'a> Cx<'a> {
         // The frame and fill of a template of block properties only
         // (SPEC §5.3).
         super::templates::frame(self, &mut format);
-        let Some((source, block, at)) = found else {
+        let Some((source, block, above)) = found else {
             let flow = self.flow(None);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
         };
-        let ancestor = self.enclosing[..at].iter().rev().find_map(|outer| {
+        let ancestor = around[..above].iter().rev().find_map(|outer| {
             styles::block_style(props, outer, &self.headings).filter(|s| *s != source)
         });
         // A heading is a level of the outline whatever its style is named,
@@ -944,7 +1118,8 @@ impl<'a> Cx<'a> {
         // What a `TOC \o` field would collect (#108).
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
-        let flow = self.flow(Some(at));
+        let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
+        let flow = self.flow(at);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
@@ -966,19 +1141,20 @@ impl<'a> Cx<'a> {
     /// from now on and the spaces at whose edges meet what is around them
     /// as `edges` says, and returns the cell it is in, for
     /// [`Self::leave_cell`].
-    pub(super) fn enter_cell(
-        &mut self,
-        edges: styles::CellEdges,
-    ) -> (usize, usize, styles::CellEdges) {
+    pub(super) fn enter_cell(&mut self, edges: styles::CellEdges) -> Around {
         self.cells += 1;
         self.render.cells.push(self.drafts.len());
-        std::mem::replace(&mut self.cell, (self.enclosing.len(), self.cells, edges))
+        let cell = (self.enclosing.len(), self.cells, edges);
+        (
+            std::mem::replace(&mut self.cell, cell),
+            std::mem::replace(&mut self.hang, Hang::Never),
+        )
     }
 
     /// Ends a Word table cell, back in the cell `around`.
-    pub(super) fn leave_cell(&mut self, around: (usize, usize, styles::CellEdges)) {
+    pub(super) fn leave_cell(&mut self, around: Around) {
         self.render.cells.pop();
-        self.cell = around;
+        (self.cell, self.hang) = around;
     }
 
     /// Notes where a table starts, and returns the id of its mark's
@@ -1034,13 +1210,35 @@ impl<'a> Cx<'a> {
             format.indent_start = Some((twips(left) as i32).max(gutter));
             format.hanging = Some(gutter);
         }
+        let mut pieces = self.pieces(paragraph);
+        if let (Some(pieces), Some((_, signature, _, _))) = (&mut pieces, &noted) {
+            pieces.whole = signature.paragraph.outline_level.is_some();
+        }
         let context = RunContext {
             paragraph,
             mask,
             exported: noted.is_some(),
             start: &start,
+            pieces: pieces.as_ref(),
         };
         let mut items = self.runs(&context, &mut format);
+        if paragraph.hung_from.is_some()
+            && let Some(tab) = format.end_tab
+        {
+            // Word's right indent moves a frame, and lines set by their
+            // end, with it; a narrowed block's ends where its box does.
+            let plain = noted.as_ref().is_none_or(|(_, signature, ..)| {
+                signature.paragraph.borders.unwrap_or_default() == ParagraphBorders::default()
+                    && signature.paragraph.shading.flatten().is_none()
+                    && !matches!(signature.paragraph.align, Some(Align::Center | Align::End))
+            });
+            let mut inside = self.enclosing.iter().skip(self.cell.0);
+            let place = match plain && !inside.any(|b| self.narrowed(b)) {
+                true => self.hanging(),
+                false => Hang::Never,
+            };
+            self.hang(at, tab, place, &mut format);
+        }
         // A list item's paragraph is written, its label all it shows.
         let written = !items.is_empty() || start.numbered;
         // References as fields, and the bookmarks they name (#108).
@@ -1074,6 +1272,14 @@ impl<'a> Cx<'a> {
                     provenance,
                 );
             }
+            if format.overhang.is_some() {
+                self.report_direct(
+                    "trailer-position",
+                    block,
+                    DirectReason::NoStyleEquivalent,
+                    provenance,
+                );
+            }
             if format.end_tab.is_some() {
                 self.report_direct(
                     "align-end",
@@ -1092,6 +1298,26 @@ impl<'a> Cx<'a> {
                     .paragraphs
                     .insert(self.drafts.len(), index);
             }
+            // Its lines over those of its block's space (SPEC §6.3).
+            if let Some(pieces) = &pieces {
+                // Word sets the last line of a paragraph as it falls, which
+                // each is.
+                if pieces.starts().next().is_some()
+                    && styles::paragraph_format(self.props, &paragraph.style).align
+                        == Some(Align::Justify)
+                    && let Some(block) = self.enclosing.last()
+                {
+                    self.omitted.push(folio_ooxml::docx::Omitted {
+                        property: "justify".into(),
+                        element: block.element.to_string(),
+                        at: Some(provenance),
+                    });
+                }
+                let size = styles::font_size(self.props, &paragraph.style);
+                self.write_lines(pieces, &style, &format, items, size, provenance);
+                super::notes::after_paragraph(self, paragraph);
+                return;
+            }
             // Its lines on the page's baseline grid (SPEC §7.3).
             if let Some(index) = at
                 && super::grid::paragraph(self, index, &mut format)
@@ -1104,13 +1330,17 @@ impl<'a> Cx<'a> {
                     provenance,
                 );
             }
+            super::run_in::written(self);
             self.drafts.push(Draft {
                 style,
                 format,
                 items,
             });
         }
-        super::notes::after_paragraph(self, paragraph);
+        // Nothing stands between a run-in element and its paragraph.
+        for paragraph in super::run_in::notes(self, paragraph) {
+            super::notes::after_paragraph(self, paragraph);
+        }
     }
 
     /// A drawing with `export-as: native`: the provenance of its
@@ -1169,6 +1399,7 @@ impl<'a> Cx<'a> {
             mask: 0,
             exported: false,
             start: &start,
+            pieces: None,
         };
         let mut format = ParagraphFormat::default();
         // A label's runs carry no comments: Word gets the drawing's shapes.
@@ -1233,6 +1464,55 @@ impl<'a> Cx<'a> {
         Some(pieces)
     }
 
+    /// Where a trailer may hang now: nowhere in a cell of another
+    /// table, a text box or a footnote.
+    pub(super) fn hanging(&self) -> Hang {
+        match self.note_style {
+            true => Hang::Never,
+            false => self.hang,
+        }
+    }
+
+    /// Hangs the trailer of the paragraph of the text stage at `index`
+    /// past the end of its lines, at `tab` from the margin (`trailer-position:
+    /// margin`, D-1343-1): a tab stop as far in the margin as the trailer
+    /// ends in Folio's layout, and a right indent that reaches it. Where
+    /// `place` is [`Hang::Never`], as in a cell inside a table, a text box,
+    /// or a paragraph with a frame or a `width`, or centred or set at the
+    /// end, the trailer stands at the end of the line, and the report says
+    /// so.
+    fn hang(&mut self, index: Option<usize>, tab: u32, place: Hang, format: &mut ParagraphFormat) {
+        let room = match place {
+            // A page's or a column's width, which the tab is set from.
+            Hang::Page => Some(twips(self.width).min(self.page.text_width())),
+            Hang::Cell(width) => Some(width),
+            Hang::Never => None,
+        };
+        match index.zip(room) {
+            Some((index, room)) => {
+                let settled = folio_core::pipeline::settle(self.db, self.build).clone();
+                let pass = self.build.pass_of(self.db, settled);
+                // Right-to-left text hangs nothing in Folio's layout either.
+                if let Some(hung) = folio_core::layout::hung_width(self.db, pass, index) {
+                    let end = tab + twips(hung);
+                    format.end_tab = Some(end);
+                    format.overhang = Some(end.saturating_sub(room));
+                }
+            }
+            None => {
+                let Some(block) = self.enclosing.last().copied() else {
+                    return;
+                };
+                let at = self.id(block.span, block.location);
+                self.omitted.push(folio_ooxml::docx::Omitted {
+                    property: "trailer-position".into(),
+                    element: block.element.to_string(),
+                    at: Some(at),
+                });
+            }
+        }
+    }
+
     /// The runs of a paragraph, each with its complete formatting, which
     /// the styles made later turn into direct formatting; images are
     /// pictures, inline formulas Office Math.
@@ -1241,6 +1521,16 @@ impl<'a> Cx<'a> {
         let text = paragraph.paragraph.text.as_str();
         let mut items: Vec<Item> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
+        // Where its lines start, of a paragraph written line by line, that
+        // are still to come; and whether the next one starts with a hyphen.
+        let mut starts = context.pieces.into_iter().flat_map(|p| p.starts());
+        let mut starts = (1..).zip(&mut starts).peekable();
+        let lines: Vec<usize> = context
+            .pieces
+            .into_iter()
+            .flat_map(|p| p.starts().map(|(at, ..)| at))
+            .collect();
+        let mut repeated = false;
         // Footnote anchors, raised.
         let anchors: Vec<std::ops::Range<usize>> =
             paragraph.notes.iter().map(|a| a.range.clone()).collect();
@@ -1258,6 +1548,14 @@ impl<'a> Cx<'a> {
                         .iter()
                         .filter(|o| o.at >= range.start && o.at < range.end)
                     {
+                        while let Some((line, (_, hyphen, _))) =
+                            starts.next_if(|(_, (at, ..))| *at <= object.at)
+                        {
+                            if hyphen {
+                                super::overlay::hyphenate(&mut items);
+                            }
+                            items.push(Item::Line(line));
+                        }
                         // A note's anchor without a marker (#110).
                         if let Some(anchor) =
                             paragraph.notes.iter().find(|a| a.range.start == object.at)
@@ -1339,6 +1637,14 @@ impl<'a> Cx<'a> {
                             && !seen_math.contains(&chunk.formula)
                         {
                             seen_math.push(chunk.formula);
+                            // A formula is written whole, though it may
+                            // take several lines.
+                            let last = paragraph
+                                .objects
+                                .iter()
+                                .rfind(|o| o.math.is_some_and(|m| m.formula == chunk.formula))
+                                .map_or(object.at, |o| o.at);
+                            while starts.next_if(|(_, (at, ..))| *at <= last).is_some() {}
                             // The comments on the formula or inside it.
                             let covering = self.comments.covering_node(object.span);
                             let provenance = self.id(object.span, object.location);
@@ -1425,10 +1731,20 @@ impl<'a> Cx<'a> {
                     if let Some((field, _)) = &start.field {
                         cuts.extend([field.start, field.end].into_iter().filter(|a| inside(*a)));
                     }
+                    cuts.extend(lines.iter().copied().filter(|a| inside(*a)));
                     cuts.sort_unstable();
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        while let Some((line, (_, hyphen, repeats))) =
+                            starts.next_if(|(_, (at, ..))| *at <= from)
+                        {
+                            if hyphen {
+                                super::overlay::hyphenate(&mut items);
+                            }
+                            items.push(Item::Line(line));
+                            repeated = repeats;
+                        }
                         if to <= start.skip {
                             continue;
                         }
@@ -1480,8 +1796,15 @@ impl<'a> Cx<'a> {
                         {
                             piece = before.to_owned();
                         }
+                        // The line's end is its paragraph's.
+                        if context.pieces.is_some_and(|p| !p.whole) {
+                            piece.retain(|c| c != '\n');
+                        }
                         if piece.is_empty() {
                             continue;
+                        }
+                        if std::mem::take(&mut repeated) {
+                            piece.insert(0, '-');
                         }
                         let source = paragraph
                             .sources
@@ -1543,7 +1866,11 @@ impl<'a> Cx<'a> {
                 }
             }
         }
-        trim(&mut items);
+        // The separator of a run-in element starts what goes on after it,
+        // and may be all there is.
+        if !self.run_ins.separates() {
+            trim(&mut items, self.run_ins.continues);
+        }
         items
     }
 
@@ -2053,8 +2380,9 @@ impl<'a> Cx<'a> {
 }
 
 /// A paragraph does not start or end with spaces, and one that only
-/// spaces are left of is no paragraph.
-fn trim(items: &mut Vec<Item>) {
+/// spaces are left of is no paragraph. One that `continues` the line of a
+/// run-in element starts with the element's separator.
+pub(super) fn trim(items: &mut Vec<Item>, continues: bool) {
     let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
     // A comment's marks hold no text: what is at the edges is looked for
     // past them (SPEC §12.5).
@@ -2068,23 +2396,27 @@ fn trim(items: &mut Vec<Item>) {
         )
     };
     if items.iter().all(|i| blank(i) || mark(i)) {
-        items.clear();
+        if !continues {
+            items.clear();
+        }
         return;
     }
-    loop {
-        let first = items.iter().position(|i| !mark(i));
-        match first {
-            Some(at) if blank(&items[at]) => {
-                items.remove(at);
+    if !continues {
+        loop {
+            let first = items.iter().position(|i| !mark(i));
+            match first {
+                Some(at) if blank(&items[at]) => {
+                    items.remove(at);
+                }
+                _ => break,
             }
-            _ => break,
         }
-    }
-    if let Some(Item::Inline(Inline::Run(first)) | Item::Styled { run: first, .. }) =
-        items.iter_mut().find(|i| !mark(i))
-    {
-        let trimmed = first.text.trim_start_matches(' ').to_owned();
-        first.text = trimmed;
+        if let Some(Item::Inline(Inline::Run(first)) | Item::Styled { run: first, .. }) =
+            items.iter_mut().find(|i| !mark(i))
+        {
+            let trimmed = first.text.trim_start_matches(' ').to_owned();
+            first.text = trimmed;
+        }
     }
     loop {
         let last = items.iter().rposition(|i| !mark(i));
@@ -2110,12 +2442,7 @@ fn trim(items: &mut Vec<Item>) {
 fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
-) -> (
-    Option<folio_ooxml::docx::ParagraphBorders>,
-    Option<Option<Rgb>>,
-    u32,
-    bool,
-) {
+) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32, bool) {
     let boxed = block_box(props, block);
     let fill = boxed.background.as_ref().map(|paint| {
         let folio_component::Paint::Solid(color) = paint;
@@ -2130,7 +2457,7 @@ fn frame_of(
         }),
         None => super::templates::padding_side(fill, padding),
     };
-    let borders = folio_ooxml::docx::ParagraphBorders {
+    let borders = ParagraphBorders {
         top: side(&boxed.border.top, boxed.padding.top),
         left: side(&boxed.border.left, boxed.padding.left),
         bottom: side(&boxed.border.bottom, boxed.padding.bottom),
@@ -2142,7 +2469,7 @@ fn frame_of(
         side.map_or(0, |s| s.space * 20 + s.border.width * 20 / 8)
     };
     let added = height(&borders.top) + height(&borders.bottom);
-    let borders = (borders != folio_ooxml::docx::ParagraphBorders::default()).then_some(borders);
+    let borders = (borders != ParagraphBorders::default()).then_some(borders);
     // A paragraph's border is a solid line.
     let dashed = [
         &boxed.border.top,
@@ -2156,7 +2483,7 @@ fn frame_of(
 }
 
 /// A block's box as layout reads it from its computed style.
-fn block_box(
+pub(super) fn block_box(
     props: &folio_core::style::Properties,
     block: &TextBlock,
 ) -> folio_core::layout::BlockBox {
@@ -2216,12 +2543,14 @@ pub(super) fn finish(
     let made = cx.styles.make(&cx.defaults);
     let mut wanted = HashSet::new();
     let mut natives = Vec::new();
+    let mut laid = Vec::new();
     let mut spaces = false;
     let mut slides = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
         match item {
             Item::Laid { location, .. } => {
                 wanted.insert(*location);
+                laid.push(*location);
             }
             Item::Native(native) => {
                 wanted.insert(native.location);
@@ -2229,7 +2558,7 @@ pub(super) fn finish(
             }
             Item::Space { .. } => spaces = true,
             Item::Slide { .. } => slides = true,
-            Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
+            Item::Inline(_) | Item::Styled { .. } | Item::Table(_) | Item::Line(_) => {}
         }
     }
     // The last layout pass of the page-number fixpoint, which lays the
@@ -2264,8 +2593,11 @@ pub(super) fn finish(
         false => None,
         true => folio_core::layout::lines(cx.db, pass()).as_ref(),
     };
-    // The drawings written as shapes, as the same layout pass resolved
-    // them (SPEC §9.4).
+    // A drawing that a template sets in a line has no box of its own on the
+    // page: its picture is of the drawing itself.
+    natives.extend(laid.into_iter().filter(|l| !boxes.contains_key(l)));
+    // The drawings written as shapes, and those, as the same layout pass
+    // resolved them (SPEC §9.4).
     let resolved: HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>> =
         match natives.is_empty() {
             true => HashMap::new(),
@@ -2327,6 +2659,8 @@ pub(super) fn finish(
     // layout breaks is kept by its last cell alone, as Word keeps a table
     // whole by its rows and would move a long one to a page of its own.
     let mut kept: Option<(usize, bool)> = None;
+    // The run-in elements before the draft, whose lines it goes on.
+    let mut heads: Vec<(usize, super::run_in::Head, ParagraphFormat)> = Vec::new();
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -2392,7 +2726,7 @@ pub(super) fn finish(
         for item in draft.items {
             match item {
                 Item::Inline(inline) => paragraph.content.push(inline),
-                Item::Table(_) => {}
+                Item::Table(_) | Item::Line(_) => {}
                 Item::Styled {
                     run,
                     math,
@@ -2450,8 +2784,10 @@ pub(super) fn finish(
                     provenance,
                     cropped,
                 } => {
+                    let own = resolved.get(&location).map(|r| drawn(r));
                     let picture = boxes
                         .get(&location)
+                        .or(own.as_ref())
                         .map(|f| match cropped {
                             true => drawing::crop_width(f),
                             false => f.clone(),
@@ -2504,11 +2840,7 @@ pub(super) fn finish(
                     // Its picture, of its box as layout laid the page out,
                     // or of the drawing itself where the page holds no box
                     // of its own, such as a template's drawing.
-                    let own = resolved.get(&location).map(|r| {
-                        let mut fragment = Fragment::new(r.size);
-                        fragment.items.extend(folio_core::layout::drawing_items(r));
-                        fragment
-                    });
+                    let own = resolved.get(&location).map(|r| drawn(r));
                     let picture = boxes
                         .get(&location)
                         .or(own.as_ref())
@@ -2627,15 +2959,21 @@ pub(super) fn finish(
                 first.format.page_break_before = Some(true);
             }
             // Reported with the paragraph's text ([`Cx::paragraph`]), or as
-            // the ruled lines and kept space it is.
-            if gridded {
-                padder.pad(
-                    &grid,
-                    index,
-                    &mut first,
-                    made.own_paragraph(&draft_style),
-                    space_height,
-                );
+            // the ruled lines and kept space it is. A run-in element's
+            // lines are the paragraph's it runs in to.
+            let own = made.own_paragraph(&draft_style);
+            let running = cx.run_ins.heads.remove(&index);
+            if running.is_none() && !heads.is_empty() {
+                super::run_in::above(&mut first, own, &heads, &mut blocks);
+            }
+            if gridded && running.is_none() {
+                padder.pad(&grid, index, &mut first, own, space_height);
+            }
+            if let Some(head) = running {
+                heads.push((index, head, own.cloned().unwrap_or_default()));
+            } else if !heads.is_empty() {
+                super::run_in::join(cx, &mut blocks, &heads, &mut first.format, own);
+                heads.clear();
             }
             match (split, body.first_mut()) {
                 (Some(_), Some(Block::Paragraph(piece))) => {
@@ -2646,6 +2984,10 @@ pub(super) fn finish(
                 _ => paragraph = first,
             }
             body.push(Block::Paragraph(paragraph));
+        }
+        // Only the draft right after them goes on their line.
+        if mark.is_some() {
+            heads.clear();
         }
         // A table that starts a page: an empty paragraph as low as Word
         // sets one breaks the page before it, as Word may not break before
@@ -2663,6 +3005,7 @@ pub(super) fn finish(
                     paragraph.format.keep_next = Some(true);
                 }
             }
+            super::run_in::keep(&mut blocks);
         }
         blocks.push((mark, body));
     }
@@ -2681,6 +3024,14 @@ pub(super) fn finish(
         made.styles,
         table_styles,
     )
+}
+
+/// A drawing as layout resolved it, in a box of its own.
+fn drawn(drawing: &folio_core::layout::resolved::ResolvedDrawing) -> Fragment {
+    let mut fragment = Fragment::new(drawing.size);
+    let items = folio_core::layout::drawing_items(drawing);
+    fragment.items.extend(items);
+    fragment
 }
 
 /// Keeps the text before each answer space of the body with it (#1072):
@@ -2744,6 +3095,7 @@ fn keep_with_answers(
         if let Some(Block::Paragraph(paragraph)) = blocks[draft].1.last_mut() {
             paragraph.format.keep_next = Some(true);
         }
+        super::run_in::keep(&mut blocks[..draft]);
         cx.direct.push(folio_ooxml::docx::Direct {
             property: "keep-with-next".to_owned(),
             element: "answer".to_owned(),
@@ -3341,6 +3693,9 @@ pub(super) struct Fitted {
     /// The list indent its box stands in already, which its paragraphs'
     /// own list indents count too.
     outer: i32,
+    /// The drafts of the blocks in it that stand in the body's box
+    /// (D-1646-1), which its box does not narrow.
+    aside: Vec<std::ops::Range<usize>>,
 }
 
 /// Indents the paragraphs of each block that `width` makes narrower than
@@ -3368,6 +3723,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
         element,
         cell,
         outer,
+        aside,
     } in fitted.iter().rev()
     {
         let Some(place) = places.get(location) else {
@@ -3396,7 +3752,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             continue;
         }
         for index in range.clone() {
-            if unfitted.iter().any(|r| r.contains(&index)) {
+            if unfitted.iter().chain(aside).any(|r| r.contains(&index)) {
                 continue;
             }
             let Some(draft) = drafts.get_mut(index) else {
@@ -3433,6 +3789,8 @@ pub(super) struct RunContext<'p> {
     exported: bool,
     /// What the paragraph's start becomes ([`super::numbering::start`]).
     start: &'p super::numbering::Start,
+    /// The lines it is written in, over ruled lines ([`super::overlay`]).
+    pieces: Option<&'p super::overlay::Pieces<'p>>,
 }
 
 /// Adds to a paragraph's direct formatting what its style lacks, where

@@ -140,6 +140,18 @@ pub enum ReportItem {
         /// Where the first was met with a known source.
         first: Option<ProvenanceId>,
     },
+    /// A block over the ruled lines of its answer space (`display:
+    /// overlay`, SPEC §6.3), which a Word file holds as a paragraph for
+    /// each of its lines: its words do not wrap from one to the next once
+    /// they are edited in Word. One per element, with how many blocks.
+    FixedLines {
+        /// The element.
+        element: String,
+        /// How many blocks of it.
+        count: u32,
+        /// Where the first was met with a known source.
+        first: Option<ProvenanceId>,
+    },
     /// A grid a PowerPoint file holds as shapes, a text box for each cell
     /// where Folio's layout sets it, not as a table (SPEC §11.3, #1639).
     /// One per grid.
@@ -500,6 +512,16 @@ impl ExportReport {
         });
     }
 
+    /// Reports a block whose lines do not wrap in Word
+    /// ([`ReportItem::FixedLines`]), counted per element.
+    pub fn fixed_lines(&mut self, element: &str, at: Option<ProvenanceId>) {
+        self.counted(8, element, at, |element, first| ReportItem::FixedLines {
+            element,
+            count: 1,
+            first,
+        });
+    }
+
     /// Reports an inline box drawn as a shape where Folio's layout sets
     /// it ([`ReportItem::Placed`]), counted per element.
     pub fn placed(&mut self, element: &str, at: Option<ProvenanceId>) {
@@ -533,6 +555,7 @@ impl ExportReport {
         match self.index.get(&key) {
             Some(&i) => {
                 if let ReportItem::FromPages { count, first, .. }
+                | ReportItem::FixedLines { count, first, .. }
                 | ReportItem::Placed { count, first, .. }
                 | ReportItem::OverText { count, first, .. } = &mut self.items[i]
                 {

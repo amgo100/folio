@@ -70,6 +70,9 @@ pub struct RunFormat {
     pub shading: Option<Rgb>,
     /// All capitals (`w:caps`): the text as written, shown in capitals.
     pub caps: Option<bool>,
+    /// Space added after every character, in twentieths of a point
+    /// (`w:spacing`): negative for text set tighter.
+    pub tracking: Option<i32>,
     /// The border around the text (`w:bdr`), with the space between it and
     /// the text in points: the border of the inline element's box it is
     /// in, or of a piece of page furniture (D-1331-1). Word draws one
@@ -96,6 +99,7 @@ impl RunFormat {
             shading: self.shading.or(base.shading),
             border: self.border.or(base.border),
             caps: self.caps.or(base.caps),
+            tracking: self.tracking.or(base.tracking),
         }
     }
 
@@ -125,6 +129,7 @@ impl RunFormat {
             shading: differs(&self.shading, &base.shading),
             border: differs(&self.border, &base.border),
             caps: flag(self.caps, base.caps),
+            tracking: differs(&self.tracking, &base.tracking),
         }
     }
 
@@ -158,6 +163,9 @@ impl RunFormat {
         }
         if self.caps.is_some() {
             out.push("text-transform");
+        }
+        if self.tracking.is_some() {
+            out.push("tracking");
         }
         out
     }
@@ -205,6 +213,9 @@ impl RunFormat {
                 &[("w:val", &rgb.hex()), ("w:themeColor", theme_color(slot))],
             ),
             None => {}
+        }
+        if let Some(tracking) = self.tracking {
+            w.empty("w:spacing", &[("w:val", &tracking.to_string())]);
         }
         if let Some(size) = self.size {
             let size = size.to_string();
@@ -402,6 +413,11 @@ pub struct ParagraphFormat {
     /// Dot leaders before [`ParagraphFormat::end_tab`], as Word's
     /// contents entries have before their page numbers.
     pub end_tab_dots: bool,
+    /// How far past the end of its lines, in twentieths of a point, text
+    /// after the tab reaches that hangs in the margin (`trailer-position:
+    /// margin`, SPEC §5.1): a negative right indent, which lets the tab
+    /// stop at [`ParagraphFormat::end_tab`] stand there.
+    pub overhang: Option<u32>,
     /// The outline level, from 0, that makes a heading show in Word's
     /// navigation pane; 9 is body text, which a style based on a heading's
     /// says.
@@ -444,6 +460,7 @@ impl ParagraphFormat {
             (self.borders.is_some(), "border"),
             (self.shading.is_some(), "background"),
             (self.end_tab.is_some(), "align-end"),
+            (self.overhang.is_some(), "trailer-position"),
             (self.numbering.is_some(), "numbering"),
             (self.hyphenate.is_some(), "hyphenate"),
         ];
@@ -574,6 +591,10 @@ impl ParagraphFormat {
                 )
             }
             None => (self.indent_start, self.indent_end),
+        };
+        let end = match self.overhang {
+            Some(over) => Some(end.unwrap_or(0) - over.min(31_680) as i32),
+            None => end,
         };
         if start.is_some() || end.is_some() || self.hanging.is_some() {
             let left = start.map(|v| v.to_string());
