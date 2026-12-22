@@ -659,8 +659,8 @@ pub(super) fn assemble(
                 .lines
                 .iter()
                 .copied()
-                .filter(|l| l.baseline >= to)
-                .min_by(|a, b| a.baseline.to_pt().total_cmp(&b.baseline.to_pt())),
+                .filter(|l| l.place().to_pt() >= to.to_pt() - 1e-6)
+                .min_by(|a, b| a.place().to_pt().total_cmp(&b.place().to_pt())),
         })
         .collect();
     let slices = asm.slices.unwrap_or_default();
@@ -770,7 +770,7 @@ pub(super) fn lay_with(
         if run.is_main() {
             let sought = run.page.sought;
             asm.sought = sought.is_some_and(|(from, to)| (from..to).contains(&leaf.item));
-            beside(run, k, y, false, asm);
+            beside(run, k, end, y, false, asm);
         }
         if let Some(piece) = &leaf.piece {
             // A read of a band is drawn once its last part on the page is
@@ -797,7 +797,7 @@ pub(super) fn lay_with(
                 // A note moved past a keepout may stand level with a
                 // table's top, as with a line (SPEC §7.6).
                 if asm.extent.is_some() {
-                    asm.lines.push(Level::flat(top));
+                    asm.lines.push(level_of(run, k, end, top));
                 }
                 draw_rule(piece, top, asm);
                 asm.shift_since(mark, shift);
@@ -823,7 +823,7 @@ pub(super) fn lay_with(
                 .map_or(Abs::zero(), |block| block.content().0);
             let fragment = &laid.fragment;
             if fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero() {
-                asm.level(level_of(run, k, y));
+                asm.level(level_of(run, k, end, y));
                 asm.baseline(y + fragment.last_baseline);
             }
             // The sidenotes anchored in its child flow, set in the margin
@@ -849,7 +849,7 @@ pub(super) fn lay_with(
             for (pos, run) in runs {
                 asm.add(pos, run);
             }
-            let level = level_of(run, k, y);
+            let level = level_of(run, k, end, y);
             asm.line(level);
             // The sidenotes anchored in the line, set in the margin column
             // beside it (SPEC §7.6).
@@ -910,19 +910,19 @@ pub(super) fn lay_with(
             }
             match object.baselines {
                 Some((first, last)) => {
-                    asm.level(level_of(run, k, y));
+                    asm.level(level_of(run, k, end, y));
                     if last != first {
                         asm.baseline(y + last);
                     }
                 }
                 // An empty box, or blank lines, set no baseline.
                 None if object.content.as_ref().is_some_and(|c| c.is_empty()) => {}
-                None => asm.level(level_of(run, k, y)),
+                None => asm.level(level_of(run, k, end, y)),
             }
         }
         if run.is_main() {
             let y = if leaf.piece.is_some() { top_of_read } else { y };
-            beside(run, k, y, true, asm);
+            beside(run, k, end, y, true, asm);
         }
         after(k, asm);
         y += leaf.height();
@@ -941,7 +941,7 @@ pub(super) fn lay_with(
 /// written before its flow's leaf where it starts it, or, for those
 /// `after`, those that end their parent's content after it where it ends
 /// it.
-fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
+fn beside(run: &Run<'_>, k: usize, end: usize, y: Abs, after: bool, asm: &mut Assembler) {
     let leaf = &run.leaves[k];
     let items = &run.flow.items;
     let written = if after {
@@ -968,35 +968,37 @@ fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
         &items[leaf.item].beside
     };
     for b in written.iter().filter(|b| b.after == after) {
-        asm.margin.push((b.note.clone(), level_of(run, k, y)));
+        asm.margin.push((b.note.clone(), level_of(run, k, end, y)));
     }
 }
 
-/// The heights of leaf `k` of `run`, whose top is at `y`, that a note
-/// beside it is level with (SPEC §7.1): those of its line of text, or, of
-/// another leaf, its top, its middle, and its first baseline or else its
-/// foot.
-fn level_of(run: &Run<'_>, k: usize, y: Abs) -> Level {
+/// The heights of leaf `k` of the first `end` of `run`, whose top, or that
+/// of its read of a band, is at `y`, that a note beside it is level with
+/// (SPEC §7.1): those of its line of text, or, of another leaf, its top,
+/// its middle, and its first baseline or else its foot.
+fn level_of(run: &Run<'_>, k: usize, end: usize, y: Abs) -> Level {
     let leaf = &run.leaves[k];
     if let Some((paragraph, line)) = &leaf.line
         && let Leaf::Paragraph(info) = &run.flow.items[leaf.item].leaf
     {
         return Level::line(info, &paragraph.layout, *line, y);
     }
-    let height = leaf.height();
-    let first = match (&leaf.container, &leaf.object) {
-        (Some(laid), _) => laid.fragment.first_baseline,
-        (_, Some(object)) => match object.baselines {
-            Some((first, _)) => first,
-            None => object.size.height,
-        },
-        _ => height,
-    };
-    Level {
-        top: y,
-        middle: y + height / 2.0,
-        baseline: y + first,
+    // A read of a band may be several leaves, each a part of it.
+    if let Some(piece) = &leaf.piece {
+        let height = run.leaves[piece.read..end]
+            .iter()
+            .take_while(|l| l.piece.as_ref().is_some_and(|p| p.read == piece.read))
+            .fold(Abs::zero(), |sum, l| sum + l.height());
+        return Level::boxed(y, height, None);
     }
+    let first = match (&leaf.container, &leaf.object) {
+        // Without a line of text, both its baselines are zero.
+        (Some(laid), _) => Some(laid.fragment.first_baseline)
+            .filter(|&first| first != Abs::zero() || laid.fragment.last_baseline != first),
+        (_, Some(object)) => object.baselines.map(|(first, _)| first),
+        _ => None,
+    };
+    Level::boxed(y, leaf.height(), first)
 }
 
 /// Draws the cells of a read of a band through `piece`, its last part on

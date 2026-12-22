@@ -523,6 +523,9 @@ pub(super) struct Level {
     pub middle: Abs,
     /// The baseline.
     pub baseline: Abs,
+    /// Whether it has a line of text; else a note whose `align-point` is
+    /// `auto` stands by its top.
+    pub text: bool,
 }
 
 impl Level {
@@ -532,6 +535,7 @@ impl Level {
             top: y,
             middle: y,
             baseline: y,
+            text: true,
         }
     }
 
@@ -544,13 +548,38 @@ impl Level {
     ) -> Self {
         let line = &layout.lines[line];
         let baseline = y + line.ascent;
-        let (cap_height, x_height) =
-            text_heights(&info.shaped.paragraph.segments, &info.metrics, &line.range);
-        Self {
-            top: baseline - cap_height,
-            middle: baseline - x_height / 2.0,
-            baseline,
+        let range = line.range.start..line.content_end;
+        let segments = &info.shaped.paragraph.segments;
+        match text_heights(segments, &info.metrics, &range) {
+            Some((cap_height, x_height)) => Self {
+                top: baseline - cap_height,
+                middle: baseline - x_height / 2.0,
+                baseline,
+                text: true,
+            },
+            // A picture's line: its baseline is the picture's foot.
+            None => Self {
+                baseline,
+                ..Self::boxed(y, line.ascent + line.descent, None)
+            },
         }
+    }
+
+    /// A leaf that is not a line of text, `height` tall from `y`: its first
+    /// baseline is `first` below its top, or else its foot.
+    pub(super) fn boxed(y: Abs, height: Abs, first: Option<Abs>) -> Self {
+        Self {
+            top: y,
+            middle: y + height / 2.0,
+            baseline: y + first.unwrap_or(height),
+            text: first.is_some(),
+        }
+    }
+
+    /// Where it counts as standing: its baseline, or its top where it has
+    /// no line of text.
+    pub(super) fn place(self) -> Abs {
+        if self.text { self.baseline } else { self.top }
     }
 
     /// The same heights `y` lower.
@@ -559,6 +588,7 @@ impl Level {
             top: y + self.top,
             middle: y + self.middle,
             baseline: y + self.baseline,
+            text: self.text,
         }
     }
 

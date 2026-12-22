@@ -1011,8 +1011,8 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                     Diagnostic::warning(
                         *span,
                         eco_format!(
-                            "this element has no part `{part}`, which its `align-point` names, \
-                             so it stands by its own first baseline"
+                            "this element has no part `{part}` in a block of its own, which its \
+                             `align-point` names, so it stands by its first baseline"
                         ),
                     )
                     .with_code(codes::ALIGN_POINT)

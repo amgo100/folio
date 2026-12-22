@@ -808,35 +808,28 @@ fn extent(segments: &[Segment], metrics: &[SegmentMetrics], range: Range<usize>)
     (ascent, descent)
 }
 
-/// How tall the capitals and the "x" of the text of a line are, both of the
-/// tallest of its segments: its objects, such as a tall
-/// formula, and text raised or lowered beside it do not count, unless it
-/// holds nothing else.
+/// How tall the capitals and the "x" of the text in a range are: those of
+/// the tallest of its segments, raised or lowered text counted only where
+/// there is no other. `None` where it holds only objects, such as a picture.
 pub(super) fn text_heights(
     segments: &[Segment],
     metrics: &[SegmentMetrics],
     range: &Range<usize>,
-) -> (Abs, Abs) {
+) -> Option<(Abs, Abs)> {
     let mut tallest: Option<&SegmentMetrics> = None;
     for (segment, m) in segments.iter().zip(metrics) {
         let overlaps = segment.range.start < range.end && range.start < segment.range.end;
         if overlaps
             && !matches!(segment.kind, SegmentKind::Object)
-            && m.shift == Abs::zero()
-            && tallest.is_none_or(|t| m.ascent > t.ascent)
+            && tallest.is_none_or(|t| {
+                let level = |m: &SegmentMetrics| m.shift == Abs::zero();
+                (level(m), m.ascent) > (level(t), t.ascent)
+            })
         {
             tallest = Some(m);
         }
     }
-    match tallest {
-        Some(m) => (m.cap_height, m.x_height),
-        None => {
-            let i = segments
-                .partition_point(|s| s.range.end <= range.start)
-                .min(segments.len() - 1);
-            (metrics[i].cap_height, metrics[i].x_height)
-        }
-    }
+    tallest.map(|m| (m.cap_height, m.x_height))
 }
 
 /// Where the content of a line that ends at a break ends: before a forced

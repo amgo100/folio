@@ -89,7 +89,11 @@ impl Laid {
     /// Where its top stands for its alignment point to be level with
     /// `line`.
     fn beside(&self, line: Level) -> Abs {
-        let point = (self.note.margin).map_or(AlignPoint::Auto, |m| m.point);
+        let point = match self.note.margin.map(|m| m.point) {
+            Some(AlignPoint::Auto) | None if !line.text => AlignPoint::Top,
+            Some(point) => point,
+            None => AlignPoint::Auto,
+        };
         line.at(point) - self.point(point)
     }
 }
@@ -173,7 +177,7 @@ pub(super) fn place(
         laid.bleed = bleed;
         let top = at.unwrap_or_else(|| laid.beside(*line).max(Abs::zero()));
         let raise = note.margin.map_or(Abs::zero(), |m| m.max_raise);
-        wanted.push((laid, top, raise, Some(line.baseline)));
+        wanted.push((laid, top, raise, Some(line.place())));
     }
     let mut out = MarginPage {
         group: None,
