@@ -175,11 +175,9 @@ pub(super) fn renote(cx: &mut Cx<'_>, snap: Snap) {
     }
 }
 
-/// Has the draft written last end the block that those before it are parts
-/// of.
-pub(super) fn end_parts(cx: &mut Cx<'_>) {
-    if let Some(last) = cx.drafts.len().checked_sub(1)
-        && let Some(snap) = cx.grid.snaps.get_mut(&last)
+/// Has the draft `last` end the block that those before it are parts of.
+pub(super) fn end_parts(cx: &mut Cx<'_>, last: usize) {
+    if let Some(snap) = cx.grid.snaps.get_mut(&last)
         && snap.kind == SnapKind::Part
     {
         snap.kind = SnapKind::Block(GridAlign::Below);

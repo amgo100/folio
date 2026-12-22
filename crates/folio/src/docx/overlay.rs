@@ -55,6 +55,8 @@ pub(super) struct Over<'a> {
     next: usize,
     /// How many lines the drafts so far take.
     taken: u32,
+    /// How many of [`SpaceHeight::over`] have their rules below them.
+    ruled: usize,
 }
 
 /// The lines a paragraph is written in.
@@ -63,6 +65,9 @@ pub(super) struct Pieces<'a> {
     /// The ruled lines each takes.
     rows: Vec<u32>,
     width: Abs,
+    /// Whether they are written as one paragraph, with a rule below the
+    /// last: a heading's, of which Word lists every paragraph.
+    pub(super) whole: bool,
 }
 
 impl Pieces<'_> {
@@ -70,7 +75,8 @@ impl Pieces<'_> {
     /// whether the line before it ends with a hyphen that is not in the
     /// text, and it starts with one.
     pub(super) fn starts(&self) -> impl Iterator<Item = (usize, bool, bool)> + '_ {
-        self.lines
+        let lines = if self.whole { &[][..] } else { self.lines };
+        lines
             .windows(2)
             .map(|pair| (pair[1].range.start, pair[0].hyphen, pair[1].repeated_hyphen))
     }
@@ -127,6 +133,7 @@ impl<'a> Cx<'a> {
             breakable,
             next: 0,
             taken: 0,
+            ruled: 0,
         });
         true
     }
@@ -187,7 +194,9 @@ impl<'a> Cx<'a> {
             return None;
         }
         over.taken = taken;
+        over.ruled += 1;
         Some(Pieces {
+            whole: false,
             lines: &layout.lines,
             rows,
             width: laid.width,
@@ -272,14 +281,18 @@ impl<'a> Cx<'a> {
         let height = twips(over.step).saturating_mul(rows);
         let line = (height / lines.max(1)).clamp(20, MAX_LINE);
         // Word cuts off what does not fit a line of exact height: one with
-        // a formula, which it sets a little taller than Folio may, grows.
-        let formula = |item: &Item| {
-            matches!(
-                item,
-                Item::Styled { math: Some(_), .. } | Item::Inline(Inline::Math(_))
-            )
+        // a formula, which it sets a little taller than Folio may, or a
+        // picture, which it sets on the baseline, grows.
+        let tall = |item: &Item| match item {
+            Item::Styled { math, .. } => math.is_some(),
+            Item::Inline(inline) => matches!(
+                inline,
+                Inline::Math(_) | Inline::Picture(_) | Inline::Drawing(_)
+            ),
+            Item::Laid { .. } | Item::Native(_) | Item::Slide { .. } => true,
+            _ => false,
         };
-        match items.iter().any(formula) {
+        match items.iter().any(tall) {
             true => format.line_at_least = Some(line),
             false => format.line_exact = Some(line),
         }
@@ -309,6 +322,14 @@ impl<'a> Cx<'a> {
         let Some(over) = self.over.last_mut() else {
             return;
         };
+        over.ruled += 1;
+        // What is above it and has no rules, such as a table, takes lines
+        // too.
+        if let Some(above) = over.next.checked_sub(2) {
+            let end = over.space.over[above].end;
+            let lines = (end.to_pt() / over.step.to_pt() - REACH).ceil().max(0.0);
+            over.taken = over.taken.max(lines as u32);
+        }
         // Up to the line the text after it stands on, or those left empty,
         // though it may reach a little below the one before.
         let line = |l: &Line| l.ascent + l.descent;
@@ -348,20 +369,40 @@ impl<'a> Cx<'a> {
         let Some(over) = self.over.pop() else { return };
         let left = whole(over.space.height, over.step);
         self.empty_lines(block, left, over.breakable);
-        let written = &mut self.drafts[start..];
-        if let Some(first) = written.first_mut()
+        let written = self.body_drafts(start);
+        if let Some(first) = self.drafts.get_mut(start)
             && first.format.space_before == Some(0)
         {
             // The block's own space above it.
             first.format.space_before = None;
         }
-        if let Some(last) = written.last_mut() {
-            last.format.keep_next = last.format.keep_next.filter(|_| over.breakable);
+        if let Some(&last) = written.last() {
+            let format = &mut self.drafts[last].format;
+            format.keep_next = format.keep_next.filter(|_| over.breakable);
+            // And below it, where no empty line has it.
+            format.space_after = format.space_after.filter(|s| *s != 0);
+            super::grid::end_parts(self, last);
         }
-        super::grid::end_parts(self);
         let provenance = self.id(block.span, block.location);
-        self.fixed_lines
-            .push((block.element.to_string(), provenance));
+        let element = block.element.to_string();
+        if over.ruled < over.space.over.len() {
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: "rule-lines".into(),
+                element: element.clone(),
+                at: Some(provenance),
+            });
+        }
+        if over.ruled > 0 {
+            self.fixed_lines.push((element, provenance));
+        }
+    }
+
+    /// The drafts from `start` on, but for those of the notes anchored in
+    /// them, which leave the body.
+    pub(super) fn body_drafts(&self, start: usize) -> Vec<usize> {
+        (start..self.drafts.len())
+            .filter(|i| !self.notes.holds(*i))
+            .collect()
     }
 }
 
@@ -382,29 +423,32 @@ pub(super) fn hyphenate(items: &mut [Item]) {
     }
 }
 
-/// Has the space left below `drafts`, the content over it, follow the last
-/// of them in one frame, kept with them all where the space is `whole`.
+/// Has the space left below the drafts at `body`, the content over it,
+/// follow the last of them in one frame, kept with them all where the space
+/// is `whole`. Returns whether they are framed: Word frames no table.
 pub(super) fn join(
     drafts: &mut [Draft],
+    body: &[usize],
     whole: bool,
     borders: Option<ParagraphBorders>,
     shading: Option<Option<Rgb>>,
-) {
-    if let Some(last) = drafts.last_mut() {
-        last.format.space_after = Some(0);
+) -> bool {
+    if let Some(&last) = body.last() {
+        drafts[last].format.space_after = Some(0);
     }
-    // Word breaks a table by its rows, and frames no table.
     let table = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Table(_)));
-    if drafts.iter().any(table) {
-        return;
+    if body.iter().any(|&i| table(&drafts[i])) {
+        return false;
     }
-    for draft in drafts {
+    for &i in body {
+        let draft = &mut drafts[i];
         if whole {
             draft.format.keep_next = Some(true);
         }
         draft.format.borders = draft.format.borders.or(borders);
         draft.format.shading = draft.format.shading.or(shading);
     }
+    true
 }
 
 /// The spaces that the box of `block` holds above its first line and below

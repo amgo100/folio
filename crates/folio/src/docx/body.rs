@@ -576,7 +576,7 @@ impl<'a> Cx<'a> {
             });
             return;
         }
-        if boxed.overlay && !content {
+        if boxed.overlay && !content && boxed.rules.is_some() {
             self.answer(block);
         }
         if self.ruled_lines(block, boxed.overlay) || content && space.is_none() {
@@ -590,7 +590,10 @@ impl<'a> Cx<'a> {
         if height.to_pt() < 1.0 {
             return;
         }
-        let (borders, shading, frame) = self.frame(block);
+        if boxed.overlay && !content {
+            self.answer(block);
+        }
+        let (mut borders, mut shading, frame) = self.frame(block);
         let provenance = self.id(block.span, block.location);
         // No taller than the page, as layout sets it, or, where it may
         // break, in slices of `rule-spacing` as layout divides it, of which
@@ -607,8 +610,23 @@ impl<'a> Cx<'a> {
         }
         .clamp(20, MAX_LINE);
         if content {
-            let drafts = &mut self.drafts[start..];
-            super::overlay::join(drafts, !breakable, borders, shading);
+            let body = self.body_drafts(start);
+            let framed =
+                super::overlay::join(&mut self.drafts, &body, !breakable, borders, shading);
+            if !framed {
+                // The rest of the space is no box of its own.
+                let missing = [
+                    ("border", borders.take().is_some()),
+                    ("background", shading.take().flatten().is_some()),
+                ];
+                for (property, _) in missing.into_iter().filter(|(_, m)| *m) {
+                    self.omitted.push(folio_ooxml::docx::Omitted {
+                        property: property.into(),
+                        element: block.element.to_string(),
+                        at: Some(provenance),
+                    });
+                }
+            }
         }
         loop {
             let line = left.min(slice);
@@ -833,7 +851,10 @@ impl<'a> Cx<'a> {
             format.indent_start = Some((twips(left) as i32).max(gutter));
             format.hanging = Some(gutter);
         }
-        let pieces = self.pieces(paragraph);
+        let mut pieces = self.pieces(paragraph);
+        if let (Some(pieces), Some((_, signature, _, _))) = (&mut pieces, &noted) {
+            pieces.whole = signature.paragraph.outline_level.is_some();
+        }
         let context = RunContext {
             paragraph,
             mask,

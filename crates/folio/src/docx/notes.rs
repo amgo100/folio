@@ -52,6 +52,13 @@ pub(super) struct State {
 }
 
 impl State {
+    /// Whether the draft at `index` is a note's written so far, which
+    /// [`take`] takes out of the body.
+    pub(super) fn holds(&self, index: usize) -> bool {
+        let mut notes = self.footnotes.iter().chain(&self.boxes);
+        notes.any(|n| n.drafts.contains(&index))
+    }
+
     /// The drafts of the notes written as text boxes in the margin, where
     /// a drawing is its picture, as Word nests no text box in another:
     /// those planned as boxes less those whose drafts hold a table, which

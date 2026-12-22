@@ -4807,7 +4807,12 @@ impl Builder<'_> {
                 end: *end,
             }),
         });
-        let lying = lying.collect();
+        // The lines of a layout container's content are broken again at the
+        // width of its regions, so these are not the pages' (#1679).
+        let lying = match self.columns {
+            true => EcoVec::new(),
+            false => lying.collect(),
+        };
         let (mut taken, rest) = over.lines(top);
         if rest > Abs::zero() {
             self.leaf(blank(rules.spacing - rest), Origin::Empty);

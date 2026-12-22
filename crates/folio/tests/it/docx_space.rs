@@ -13,7 +13,8 @@ use folio::{BuildKey, Name, ReportItem, Target, World};
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.paper]\ntargets = [\"docx\"]\n";
+                    [variants.paper]\ntargets = [\"docx\"]\n\n\
+                    [components]\nmulticol = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -31,6 +32,11 @@ fn world(styles: &str, text: &str) -> World {
 
 /// The document part of the compiled file, and the build's diagnostics.
 fn compile(world: &World) -> (String, Vec<String>) {
+    compile_part(world, "word/document.xml")
+}
+
+/// The part `name` of the compiled file, and the build's diagnostics.
+fn compile_part(world: &World, name: &str) -> (String, Vec<String>) {
     let variant = Name::new("paper").unwrap();
     let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
     let messages = compiled
@@ -40,7 +46,7 @@ fn compile(world: &World) -> (String, Vec<String>) {
         .collect();
     let bytes = compiled.output.expect("a DOCX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
-    let mut file = archive.by_name("word/document.xml").unwrap();
+    let mut file = archive.by_name(name).unwrap();
     let mut text = String::new();
     file.read_to_string(&mut text).unwrap();
     (text, messages)
@@ -493,7 +499,7 @@ fn a_word_broken_between_ruled_lines_has_its_hyphen() {
     let text: Vec<&str> = lines.iter().map(|(_, t)| t.as_str()).collect();
     assert!(text.iter().any(|t| t.ends_with('-')), "{text:?}");
     assert_eq!(
-        text.concat().replace('-', "").replace(' ', ""),
+        text.concat().replace(['-', ' '], ""),
         "Internationalisationofmeasurementsnotwithstanding,electromagnetism\
          incontrovertiblydemonstratesinterrelationships."
     );
@@ -621,4 +627,123 @@ fn an_answer_space_in_a_float_keeps_nothing_with_it() {
             .unwrap();
         assert!(!before.contains("<w:keepNext/>"), "{display} {before}");
     }
+}
+
+/// What the export report of `world`'s Word file says of ruled lines:
+/// whether any are left out, and whether any text is fixed to them.
+fn reported(world: &World) -> (Vec<String>, bool) {
+    let key = BuildKey {
+        variant: Some(Name::new("paper").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    let items = reports[0].items.iter();
+    let omitted = items.clone().filter_map(|item| match &item.item {
+        ReportItem::Unsupported { property, .. } => Some(property.to_string()),
+        _ => None,
+    });
+    let fixed = items
+        .clone()
+        .any(|item| matches!(&item.item, ReportItem::FixedLines { .. }));
+    (omitted.collect(), fixed)
+}
+
+#[test]
+fn a_full_overlaid_answer_keeps_the_space_after_it() {
+    let text = "Find it.\n\n#figure(class: \"answer\")[It is 4.#footnote[To 1 s.f.]]\n\nAfter.\n";
+    let (paper, key) = paper_and_key("rule-lines: 1; space-after: 12pt;", text);
+    assert_eq!(ruled(&key).len(), ruled(&paper).len());
+    let (document, _) = compile(&key);
+    let line = paragraph_with(&document, "It is 4.");
+    assert!(!line.contains("w:after=\"0\""), "{line}");
+    assert!(!line.contains("<w:keepNext/>"), "{line}");
+}
+
+#[test]
+fn a_formula_below_a_table_over_ruled_lines_takes_its_own_lines() {
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n| c | d |\n| e | f |\n]";
+    let body = format!("#figure(class: \"answer\")[{table}\n\n$ a = F / m $]");
+    let (_, key) = paper_and_key("rule-lines: 12;", &format!("Find it.\n\n{body}\n"));
+    let lines = ruled(&key);
+    let (formula, empty) = (lines[0].0, lines[1].0);
+    // Not the lines of the table above it too.
+    assert!(formula <= 3 * empty, "{lines:?}");
+    // There are no rules behind the table.
+    let (omitted, fixed) = reported(&key);
+    assert!(omitted.contains(&"rule-lines".to_owned()), "{omitted:?}");
+    assert!(fixed);
+}
+
+#[test]
+fn a_table_alone_over_ruled_lines_fixes_no_text() {
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{table}]\n");
+    let (_, key) = paper_and_key("rule-lines: 4;", &text);
+    let (omitted, fixed) = reported(&key);
+    assert!(omitted.contains(&"rule-lines".to_owned()), "{omitted:?}");
+    assert!(!fixed);
+}
+
+#[test]
+fn a_drawing_over_ruled_lines_is_not_cut_off() {
+    let body = "#draw(alt: \"A square\")[#shape(rect((0, 0), (2, 2)))]";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[See {body} here.]\n");
+    let (_, key) = paper_and_key("rule-lines: 8;", &text);
+    let (document, _) = compile(&key);
+    let line = paragraph_with(&document, "<w:drawing>");
+    assert!(line.contains("w:lineRule=\"atLeast\""), "{line}");
+}
+
+#[test]
+fn a_table_in_a_boxed_answer_leaves_no_box_below_it() {
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{table}]\n");
+    let (_, key) = paper_and_key("space-height: 60mm; border: 1pt solid #000000;", &text);
+    let (document, _) = compile(&key);
+    let paragraphs = paragraphs(&document);
+    assert_eq!(heights(&paragraphs).len(), 1, "{document}");
+    assert!(!paragraphs.iter().any(|p| p.contains("<w:pBdr>")));
+    let (omitted, _) = reported(&key);
+    assert!(omitted.contains(&"border".to_owned()), "{omitted:?}");
+}
+
+#[test]
+fn an_overlaid_answer_without_space_ties_nothing() {
+    let (_, key) = paper_and_key("", "Before it.\n\n#figure(class: \"answer\")[]\n\nAfter.\n");
+    let (document, _) = compile(&key);
+    let before = paragraph_with(&document, "Before it.");
+    assert!(!before.contains("<w:keepNext/>"), "{before}");
+}
+
+#[test]
+fn an_answer_in_columns_is_written_as_text() {
+    let text =
+        format!("#section(class: \"two\")[\n= Notes\n\n#figure(class: \"answer\")[{PROSE}]\n]\n");
+    let (_, key) = paper_and_key("rule-lines: 6; } .two { columns: 2;", &text);
+    assert_eq!(ruled(&key), []);
+    let (omitted, fixed) = reported(&key);
+    assert!(omitted.contains(&"rule-lines".to_owned()), "{omitted:?}");
+    assert!(!fixed);
+}
+
+#[test]
+fn a_footnote_in_a_boxed_answer_has_no_box() {
+    let text = "Find it.\n\n#figure(class: \"answer\")[It is 4.#footnote[To 1 s.f.]]\n";
+    let (_, key) = paper_and_key("space-height: 60mm; border: 1pt solid #000000;", text);
+    let (notes, _) = compile_part(&key, "word/footnotes.xml");
+    assert!(
+        notes.contains("To 1") && !notes.contains("<w:pBdr>"),
+        "{notes}"
+    );
+}
+
+#[test]
+fn a_heading_over_ruled_lines_is_one_paragraph() {
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[= {PROSE}\n\nText.]\n");
+    let (paper, key) = paper_and_key("rule-lines: 12;", &text);
+    let (document, _) = compile(&key);
+    let headings = document.matches("<w:pStyle w:val=\"Heading1\"/>").count();
+    assert_eq!(headings, 1, "{document}");
+    assert!(ruled(&paper).len() > ruled(&key).len());
 }
