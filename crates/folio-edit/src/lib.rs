@@ -62,7 +62,7 @@ pub use self::labels::is_label;
 pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;
 pub use self::schema::Schemas;
-pub use self::transaction::{Transaction, may_be_content};
+pub use self::transaction::{Transaction, given_by_name, may_be_content};
 
 /// Whether what is written in a node of the source may be shown more than
 /// once: a loop, a function, a binding, or a list set for each instance of

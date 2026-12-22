@@ -567,3 +567,38 @@ fn a_nested_table_s_spaces_stay_in_its_cell() {
     let (next, _) = paragraph_with(&document, "Next cell.");
     assert_eq!(spaces(&styles, next).0, 0, "{styles}");
 }
+
+/// A scoped rule limited by a switch is direct formatting, listed in the
+/// export report, as one that names the variant is (SPEC §5.4, §6.1).
+#[test]
+fn a_scoped_rule_for_a_switch_is_direct_formatting() {
+    let build = |scope: &str| {
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
+                        [switches]\naudience = [\"student\", \"teacher\"]\n\n\
+                        [variants.notes]\ntargets = [\"docx\"]\naudience = \"teacher\"\n";
+        let mut world = World::new(manifest).unwrap();
+        let text = format!(
+            "One plain paragraph.\n\nAnother.\n\n\
+             #section[#rule {scope} paragraph {{ align: end; indent: 9pt; }}\n\nMoved.]\n"
+        );
+        world.set_source("main.fol", &text).unwrap();
+        let (document, styles, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        let key = folio::BuildKey {
+            variant: Name::new("notes"),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let overrides = format!("{reports:?}").matches("ContentOverride").count();
+        (document, styles, overrides)
+    };
+    let named = build("@variant notes");
+    assert!(named.2 > 0, "the report lists the rule's formatting");
+    assert_eq!(build("@variant[audience=teacher]"), named);
+    assert_eq!(build("@target docx @variant[audience=teacher]"), named);
+    let other = build("@variant[audience=student]");
+    assert_eq!(other.2, 0);
+    assert_ne!(other.0, named.0);
+}

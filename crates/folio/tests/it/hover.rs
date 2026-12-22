@@ -60,6 +60,42 @@ fn a_token_shows_its_values() {
     );
 }
 
+const SWITCHES: &str = "[switches]\naudience = [\"student\", \"teacher\"]\n\
+                        answers = [\"none\", \"appendix\"]\n\n[variants.handout]\ntargets = [\"pdf\"]\n\n\
+                        [variants.key]\ntargets = [\"pdf\"]\naudience = \"teacher\"\n";
+
+/// A switch shows its values and the variants that have each, wherever it is
+/// named (SPEC §6.1).
+#[test]
+fn a_switch_shows_its_values() {
+    let mut world = World::new(&format!("{MANIFEST}\n{SWITCHES}")).unwrap();
+    let expected = "`audience`: a switch of the project's variants\n\n\
+                    - `student`, the default: `handout`\n- `teacher`: `key`";
+    for (path, text) in [
+        ("main.fol", "#in-variant(audience: \"teacher\")[a]\n"),
+        ("main.fol", "#if switch.audience == \"teacher\" [a]\n"),
+        (
+            "main.fol",
+            "#rule @variant[audience=teacher] heading { color: red; }\n",
+        ),
+        (
+            "s.fsty",
+            "@variant[audience=teacher] { heading { color: red; } }\n",
+        ),
+    ] {
+        world.set_source(path, text).unwrap();
+        let at = text.find("audience").unwrap() + 2;
+        let found = hover::hover(&world, path, at).unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(&text[found.range.clone()], "audience");
+        assert_eq!(found.text, expected, "{text}");
+    }
+    // The element's page lists the project's switches.
+    let text = "#in-variant(\"key\")[a]\n";
+    world.set_source("main.fol", text).unwrap();
+    let page = hover::hover(&world, "main.fol", 3).unwrap().text;
+    assert!(page.contains("`audience`"), "{page}");
+}
+
 /// An element's name in a `:not(..)` shows its schema, as elsewhere in a
 /// selector (#1342).
 #[test]

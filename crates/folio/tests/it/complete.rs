@@ -121,3 +121,72 @@ fn a_hash_in_a_link_completes_nothing() {
         );
     }
 }
+
+const SWITCHES: &str = "[switches]\naudience = [\"student\", \"teacher\"]\n\
+                        answers = [\"none\", \"appendix\"]\n\n[variants.handout]\ntargets = [\"pdf\"]\n\n\
+                        [variants.key]\ntargets = [\"pdf\"]\naudience = \"teacher\"\n";
+
+/// Variants, switches and their values, wherever a condition names them
+/// (SPEC §6.1): content, scripts, stylesheets and scoped rules.
+#[test]
+fn conditions_complete() {
+    let mut world = World::new(&format!("{MANIFEST}\n{SWITCHES}")).unwrap();
+    let mut found = |path: &str, text: &str, after: &str| {
+        world
+            .set_source(path, &format!("{text}{after}"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        complete::complete(&world, path, text.len())
+            .map(|c| c.items.into_iter().map(|i| i.insert.to_string()).collect())
+            .unwrap_or_default()
+    };
+    let mut content = |text: &str, after: &str| -> Vec<String> { found("main.fol", text, after) };
+    assert_eq!(content("#in-variant(aud", ")[a]"), ["audience: "]);
+    assert_eq!(
+        content("#in-variant(audience: \"", "\")[a]"),
+        ["student", "teacher"]
+    );
+    assert_eq!(
+        content("#except-variant(audience: (\"student\", \"t", "\"))[a]"),
+        ["teacher"]
+    );
+    assert_eq!(content("#in-variant(\"", "\")[a]"), ["handout", "key"]);
+    assert_eq!(content("#in-variant(\"key\", \"h", "\")[a]"), ["handout"]);
+    assert_eq!(
+        content("#if switch.", " == \"none\" [a]"),
+        ["switch.audience", "switch.answers"]
+    );
+    assert_eq!(content("#switch.an", ""), ["switch.answers"]);
+    assert_eq!(
+        content("#if switch.answers == \"", "\" [a]"),
+        ["none", "appendix"]
+    );
+    assert_eq!(content("#if variant == \"k", "\" [a]"), ["key"]);
+    // Not after the string, in text, nor in another string.
+    assert!(content("#in-variant(\"key\"", ")[a]").is_empty());
+    assert!(content("#if variant == \"key\"", " [a]").is_empty());
+    assert!(content("The @variant ", "").is_empty());
+    assert!(
+        content("See @variant-table. #figure(caption: [a], ", ")[b]")
+            .contains(&"placement: ".to_owned())
+    );
+    assert!(content("Flip the switch.", "").is_empty());
+    assert!(content("#let a = \"", "\"").is_empty());
+    assert_eq!(
+        content("#rule @variant[aud", "=teacher] heading { color: red; }"),
+        ["audience="]
+    );
+
+    assert_eq!(
+        content("#rule @variant[audience=\"", "\"] heading { color: red; }"),
+        ["student", "teacher"]
+    );
+
+    let mut sheet = |text: &str| -> Vec<String> { found("s.fsty", text, "") };
+    assert_eq!(sheet("@variant "), ["handout", "key"]);
+    assert_eq!(sheet("@variant["), ["audience=", "answers="]);
+    assert_eq!(sheet("@variant[audience="), ["student", "teacher"]);
+    assert_eq!(sheet("@variant key, [answers=ap"), ["appendix"]);
+    assert!(sheet("heading[level=").is_empty());
+    assert!(sheet("// rules for @variant\nfig").contains(&"figure".to_owned()));
+    assert!(sheet("@variant[audience=teacher] { fig").contains(&"figure".to_owned()));
+}
