@@ -497,7 +497,7 @@ fn an_answer_over_ruled_lines_is_a_paragraph_for_each_line() {
 
 #[test]
 fn a_formula_over_a_ruled_line_stands_clear_of_the_rule() {
-    let text = "#figure(class: \"answer\")[Plain words.\n\nSpeed $v = s / t$ here.\n\n\
+    let text = "#figure(class: \"answer\")[Plain words.\n\nSpeed $v = s / t$ here.#footnote[A note.]\n\n\
                 Again $v = s / t$ here.\n\n$ a = F / m $\n\nThe end.]\n";
     let (_, key) = paper_and_key("rule-lines: 10;", text);
     let (document, _) = compile(&key);

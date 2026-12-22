@@ -59,6 +59,9 @@ pub(super) struct Over<'a> {
     bare: bool,
     /// How many of [`SpaceHeight::over`] have their rules below them.
     ruled: usize,
+    /// The space between its last line of text and one that says the same
+    /// ([`Rule::between`]).
+    between: u32,
 }
 
 /// The lines a paragraph is written in.
@@ -143,6 +146,7 @@ impl<'a> Cx<'a> {
             next: 0,
             taken: 0,
             ruled: 0,
+            between: 0,
         });
         true
     }
@@ -364,7 +368,9 @@ impl<'a> Cx<'a> {
         rows: u32,
         lines: u32,
     ) {
-        let Some(over) = self.over.last() else { return };
+        let Some(over) = self.over.last_mut() else {
+            return;
+        };
         let height = twips(over.step).saturating_mul(rows);
         // Word sets a formula lower than Folio may, down to the rule: it
         // stands a point clear of it, which Word adds to the line (#1768).
@@ -377,8 +383,7 @@ impl<'a> Cx<'a> {
         let line = above_rule(height.saturating_sub(space * 20), lines, over.rule);
         // Two such lines differ in the space between them, as Word would
         // add it below the rule too between two that say the same.
-        let above = self.drafts.last().and_then(|d| d.format.border_bottom);
-        let between = space * u32::from(above.is_none_or(|r| r.between == 0));
+        let between = space.saturating_sub(over.between);
         // Word cuts off what does not fit a line of exact height: one with
         // a formula, which it sets a little taller than Folio may, or a
         // picture, which it sets on the baseline, grows.
@@ -395,6 +400,7 @@ impl<'a> Cx<'a> {
             true => format.line = Some(LineHeight::AtLeast(line)),
             false => format.line_exact = Some(line),
         }
+        over.between = between;
         format.border_bottom = over.rule.map(|border| Rule {
             border,
             space,
