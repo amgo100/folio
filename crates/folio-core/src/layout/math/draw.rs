@@ -1336,6 +1336,7 @@ fn resolve_in(
         marks: marks_area,
     };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
+    let legends_inside = !legends.is_empty() && legends.iter().all(|l| l.inside);
     let mut around_legends: Vec<(folio_draw::Point, folio_draw::Point, f64)> = Vec::new();
     for legend in &legends {
         let r = legend.rect;
@@ -1496,6 +1497,7 @@ fn resolve_in(
             ),
         ));
         let empty = ResolvedDrawing {
+            legends_inside: false,
             size: folio_component::Size::zero(),
             offset: Point::zero(),
             unit: [
@@ -1662,6 +1664,7 @@ fn resolve_in(
         });
     }
     let resolved = ResolvedDrawing {
+        legends_inside,
         size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
         offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
         unit: [
@@ -1682,6 +1685,8 @@ fn resolve_in(
 struct LaidLegend {
     legend: Arc<DrawLegend>,
     rect: folio_draw::Rect,
+    /// Whether it stands in the box the drawing's axes enclose.
+    inside: bool,
     frame: Worked,
     texts: Vec<LegendText>,
     first: usize,
@@ -1843,10 +1848,8 @@ fn legends(
         // Inside the axes where it fits there, else in a corner of the
         // marks' area, as a legend larger than the axes' box would stand
         // over an axis.
-        let area = areas
-            .axes
-            .filter(|a| w <= a.width() && h <= a.height())
-            .unwrap_or(areas.marks);
+        let axes = areas.axes.filter(|a| w <= a.width() && h <= a.height());
+        let area = axes.unwrap_or(areas.marks);
         let corner = |c: LegendCorner| {
             let (x, y) = match c {
                 LegendCorner::TopLeft => (area.x0, area.y0),
@@ -2054,6 +2057,7 @@ fn legends(
         laid.push(LaidLegend {
             legend,
             rect,
+            inside: axes.is_some(),
             frame,
             texts,
             first,

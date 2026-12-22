@@ -28,6 +28,8 @@ pub struct Refit {
     /// Its size in layout, and the warnings about it there.
     size: folio_component::Size,
     problems: Vec<Diagnostic>,
+    /// Whether its legends stand inside its axes there.
+    legends_inside: bool,
     /// Where it is written.
     pub span: folio_syntax::Span,
     /// What a step leaves out of it.
@@ -76,11 +78,18 @@ pub fn refitted(
     let props = &step_styled(db, build)?.properties;
     let mut metrics = FaceMetrics::new(fonts(db, build.project(db)));
     let cache = db.layout_cache();
-    let labels = set_labels(&own, text, props, &mut metrics, maths, cache);
+    // As layout sets them, before it has any drawing.
+    let maths = Maths {
+        formulas: maths.formulas.clone(),
+        images: maths.images.clone(),
+        drawings: Images::default(),
+    };
+    let labels = set_labels(&own, text, props, &mut metrics, &maths, cache);
     let (_, problems) = lay_cached(&own, &labels, cache);
     let first = drawing.items.first();
     Some(Refit {
         size: resolved.size,
+        legends_inside: resolved.legends_inside,
         problems,
         span: first.map_or(folio_syntax::Span::detached(), |i| i.span),
         drawing: own,
@@ -94,19 +103,44 @@ impl Refit {
     fn at(&self, db: &dyn Db, share: f64) -> (LaidImage, Vec<Diagnostic>) {
         let mut drawing = self.drawing.clone();
         drawing.unit = drawing.unit * share;
+        // Graph paper keeps to the axes and curves on it.
+        for item in drawing.items.make_mut() {
+            if let DrawKind::GridPaper { levels, .. } = &mut item.kind {
+                for level in levels.make_mut() {
+                    level.spacing = level.spacing * share;
+                }
+            }
+        }
         lay_cached(&drawing, &self.labels, db.layout_cache())
     }
 
-    /// The largest share of its size its geometry can be drawn at for the
-    /// whole drawing, `share` of its size at most, to fit a box that share
-    /// of its own: `None` where its text leaves it no room.
-    pub fn fit(&self, db: &dyn Db, share: f64) -> Option<f64> {
-        let (width, height) = (self.size.width.to_pt(), self.size.height.to_pt());
-        // How far it reaches past the box, less than nothing inside it.
+    /// How far, in points, the drawing with its geometry `at` of its size
+    /// reaches past a box `share` of its own, less than nothing inside it.
+    fn over(&self, db: &dyn Db, at: f64, share: f64) -> f64 {
+        let size = self.at(db, at).0.metrics;
+        let across = size.width.to_pt() - self.size.width.to_pt() * share;
+        across.max(size.ascent.to_pt() - self.size.height.to_pt() * share)
+    }
+
+    /// The largest share of its size, `share` at most, that the geometry of
+    /// a drawing can be drawn at on each of its steps, `steps`, for the
+    /// whole of it to fit a box `share` of its own: `None` where its text
+    /// leaves it no room, or its legend none inside its axes, where layout
+    /// has it.
+    pub fn fit(steps: &[Refit], db: &dyn Db, share: f64) -> Option<f64> {
+        let fit = Refit::within(steps, db, share)?;
+        let covers = |step: &Refit| {
+            let laid = step.at(db, fit).0.drawing;
+            step.legends_inside && laid.is_some_and(|d| !d.legends_inside)
+        };
+        (!steps.iter().any(covers)).then_some(fit)
+    }
+
+    /// [`Refit::fit`] by the size of the whole drawing alone.
+    fn within(steps: &[Refit], db: &dyn Db, share: f64) -> Option<f64> {
         let over = |at: f64| {
-            let size = self.at(db, at).0.metrics;
-            let across = size.width.to_pt() - width * share;
-            across.max(size.ascent.to_pt() - height * share)
+            let each = steps.iter().map(|step| step.over(db, at, share));
+            each.fold(f64::NEG_INFINITY, f64::max)
         };
         let whole = over(share);
         if whole <= NEAR {

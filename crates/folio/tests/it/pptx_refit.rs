@@ -181,3 +181,33 @@ fn a_drawing_with_a_wide_label_is_as_large_as_fits() {
     let width = first_width(&pictures[0]);
     assert!((36.0..40.0).contains(&width), "{width}");
 }
+
+#[test]
+fn graph_paper_is_made_smaller_with_its_drawing() {
+    let text =
+        "  = Title\n\n  Above\n\n  #draw(unit: 1cm)[#grid-paper((0, 0), (8, 8))]\n\n  Below\n";
+    let (pictures, warnings) = compiled(&world("grid-paper { grid-levels: 5mm; }\n", text));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // 16 squares each way, as at its own size.
+    let paper = pictures[0].split(" d=\"").nth(1).unwrap();
+    let lines = paper.split('"').next().unwrap().matches('M').count();
+    assert_eq!(lines, 34, "{}", pictures[0]);
+    assert!(first_width(&pictures[0]) < 195.0, "{}", pictures[0]);
+}
+
+#[test]
+fn a_drawing_whose_legend_no_longer_fits_inside_its_axes_is_scaled() {
+    let deck = |entries: usize| {
+        let entry = "      #path((1, 1), (2, 2), label: [Series])\n";
+        format!(
+            "  = Title\n\n  Above\n\n  #draw(width: 300pt)[\n    #axis((0, 0), (10, 0))\n    \
+             #axis((0, 0), (0, 8))\n    #group(legend: true)[\n{}    ]\n  ]\n\n  Below\n",
+            entry.repeat(entries)
+        )
+    };
+    let (_, warnings) = compiled(&world("", &deck(2)));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let (_, warnings) = compiled(&world("", &deck(10)));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].0, "pptx-drawing-scaled");
+}

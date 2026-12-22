@@ -84,10 +84,7 @@ pub(super) fn redraw(
                 .map(|(step, _)| refitted(db, pass, *step, drawing).filter(|_| !playing))
                 .collect();
             // Its geometry is one size on every step.
-            let fit = made.as_ref().and_then(|made| {
-                let fits = made.iter().map(|refit| refit.fit(db, share));
-                fits.reduce(|a, b| Some(a?.min(b?))).flatten()
-            });
+            let fit = made.as_ref().and_then(|made| Refit::fit(made, db, share));
             let (Some(made), Some(fit)) = (&made, fit) else {
                 let span = match &made {
                     Some(made) => made[0].span,
