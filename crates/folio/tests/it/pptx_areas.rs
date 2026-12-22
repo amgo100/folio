@@ -357,3 +357,118 @@ fn an_area_a_step_leaves_empty_keeps_powerpoints_anchor() {
         assert!(shape.contains("<p:spPr/>"), "{shape}");
     }
 }
+
+/// Where a shape's own frame puts it, in points: left, top, width and
+/// height.
+fn frame(shape: &str) -> [i64; 4] {
+    let number = |name: &str| -> i64 {
+        let at = shape.split(&format!("{name}=\"")).nth(1);
+        let at = at.unwrap_or_else(|| panic!("no {name}: {shape}"));
+        at.split('"').next().unwrap().parse::<i64>().unwrap() / 12_700
+    };
+    [
+        number("<a:off x"),
+        number(" y"),
+        number("<a:ext cx"),
+        number(" cy"),
+    ]
+}
+
+const LINE: &str = "#draw(unit: 1cm, alt: \"A line.\")[#path((0, 0), (2, 1))]";
+
+#[test]
+fn aligned_text_below_a_drawing_that_fits_is_not_shrunk() {
+    let slide = slide(
+        "slide { align-content: end; slide-overflow: error; }\n",
+        &format!("  Text\n\n  #aside[\n    {LINE}\n\n    Under\n  ]\n"),
+    );
+    let under = shape(&slide, "Under");
+    assert!(!under.contains("fontScale"), "{under}");
+    assert!(frame(under)[1] > 200, "{under}");
+}
+
+#[test]
+fn a_table_in_a_step_control_is_written_once_in_its_area() {
+    let slide = slide(
+        "grid { slide-area: aside; }\n",
+        "  Text\n\n  #uncover(\"2-\")[#grid[\n    | a | b |\n  ]]\n",
+    );
+    assert_eq!(slide.matches("<a:tbl>").count(), 1, "{slide}");
+}
+
+#[test]
+fn a_title_and_text_of_one_area_stand_as_layout_sets_them() {
+    let slide = slide(
+        "heading { slide-area: aside; }\n",
+        "  #aside[Beside]\n\n  Text\n",
+    );
+    let (title, beside) = (shape(&slide, "Title"), shape(&slide, "Beside"));
+    assert!(title.contains("anchor=\"t\""), "{title}");
+    let [x, y, _, height] = frame(title);
+    assert_eq!(x, 260);
+    assert!((70..76).contains(&y) && height < 40, "{title}");
+    assert!(frame(beside)[1] >= y + height - 8, "{beside}");
+}
+
+#[test]
+fn a_title_beside_the_body_keeps_its_frame() {
+    let styles = STYLES.replace(
+        "title: area(5%, 5%, 60%, 15%);\n  body: area(5%, 25%, 55%, 65%);",
+        "title: area(5%, 5%, 20%, 90%);\n  body: area(30%, 5%, 30%, 90%);",
+    );
+    let world = world(
+        &styles,
+        &format!("#slide[\n  = Title\n\n  {LINE}\n\n  Text\n]\n"),
+    );
+    let slides = slides(&world);
+    assert!(
+        shape(&slides[0], "Title").contains("<p:spPr/>"),
+        "{}",
+        slides[0]
+    );
+}
+
+#[test]
+fn a_title_in_another_area_stays_there_on_split_slides() {
+    let styles =
+        format!("{STYLES}heading {{ slide-area: aside; }}\nslide {{ slide-overflow: split; }}\n");
+    let paragraph = format!("  {}\n\n", "Take moments about the pivot. ".repeat(8));
+    let world = world(
+        &styles,
+        &format!("#slide[\n  = Title\n\n{}]\n", paragraph.repeat(6)),
+    );
+    let slides = slides(&world);
+    assert!(slides.len() > 1);
+    let places: Vec<_> = slides.iter().map(|s| frame(shape(s, "Title"))).collect();
+    assert_eq!(places[0], [260, 75, 120, 195]);
+    assert!(places.iter().all(|p| *p == places[0]), "{places:?}");
+}
+
+#[test]
+fn a_picture_inside_an_areas_block_is_that_areas() {
+    let mut world = world(
+        &format!("{STYLES}figure {{ slide-role: picture; }}\nslide {{ align-content: center; }}\n"),
+        "#slide[\n  = Title\n\n  Text\n\n  #aside[\n    #figure[#image(\"a.png\", alt: \"A\", width: 40pt)]\n\n    Under\n  ]\n]\n",
+    );
+    let png = include_bytes!("../../../../tests/golden/layout/areas-slides.pdf-1.png");
+    world.set_file("a.png", png.to_vec()).unwrap();
+    let slides = slides(&world);
+    let under = shape(&slides[0], "Under");
+    let picture = frame(slides[0].split("<p:pic>").nth(1).unwrap());
+    assert!(frame(under)[1] >= picture[1] + picture[3] - 5, "{under}");
+    let text = shape(&slides[0], "Text");
+    assert!(
+        text.contains("anchor=\"ctr\"") && text.contains("<p:spPr/>"),
+        "{text}"
+    );
+}
+
+#[test]
+fn text_around_a_drawing_that_fills_its_area_keeps_its_size() {
+    let tall = "#draw(unit: 1pt, alt: \"A line.\")[#path((0, 0), (0, 180))]";
+    let slide = slide(
+        "",
+        &format!("  Text\n\n  #aside[\n    Over\n\n    {tall}\n\n    Under\n  ]\n"),
+    );
+    assert!(!shape(&slide, "Under").contains("fontScale"), "{slide}");
+}
