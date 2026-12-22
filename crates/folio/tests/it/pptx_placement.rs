@@ -663,12 +663,18 @@ fn a_caption_in_a_box_stays_there() {
 #[test]
 fn a_caption_too_long_for_its_place_is_reported() {
     let words = "The box is a red one and three times as tall as it is wide";
-    let text = CAPTIONED.replace("The box", &[words; 14].join(", ")) + "\n  #pause\n\n  Last\n";
-    for (styles, code) in [
-        ("", "pptx-slide-shrunk"),
-        ("slide { slide-overflow: error; }\n", "pptx-slide-overflow"),
+    let text = CAPTIONED.replace("The box", &[words; 7].join(", ")) + "\n  #pause\n\n  Last\n";
+    let longer = CAPTIONED.replace("The box", &[words; 40].join(", "));
+    for (styles, text, code) in [
+        ("", &text, "pptx-slide-shrunk"),
+        (
+            "slide { slide-overflow: error; }\n",
+            &text,
+            "pptx-slide-overflow",
+        ),
+        ("", &longer, "pptx-slide-overflow"),
     ] {
-        let world = captioned(styles, &text);
+        let world = captioned(styles, text);
         let compiled = folio::compile(&world, Target::Pptx, Name::new("a").as_ref()).unwrap();
         let found = compiled.diagnostics.iter();
         let found =
@@ -688,4 +694,19 @@ fn a_caption_takes_fewer_lines_in_a_wider_area() {
     let slide = slides(&captioned(wide, &CAPTIONED.replace("The box", long))).remove(0);
     let (caption, _) = caption_and_picture(&slide, long);
     assert!(caption[3] < 30.0, "{caption:?}");
+}
+
+/// A caption that is only a formula stands under its picture too. One of a
+/// figure that holds other text stays in the body.
+#[test]
+fn a_formula_is_a_caption_and_other_text_is_not() {
+    let slide = slides(&captioned("", &CAPTIONED.replace("The box", "$E = m c^2$"))).remove(0);
+    let (text, formula) = slide.split_once("txBox=\"1\"").expect("a text box");
+    assert!(!text.contains("<m:oMath"), "{slide}");
+    assert!(formula.contains("<m:oMath"), "{slide}");
+
+    let beside = CAPTIONED.replace("alt: \"A box\")", "alt: \"A box\") Beside it");
+    let slide = slides(&captioned("", &beside)).remove(0);
+    assert!(!slide.contains("txBox"), "{slide}");
+    assert_eq!(slide.matches("The box").count(), 1, "{slide}");
 }

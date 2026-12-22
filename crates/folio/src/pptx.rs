@@ -842,9 +842,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         with_images.push(*location);
                     }
                     let held = holding.get(location) == Some(&true);
-                    let caption = match held {
-                        true if cx.stands_free(block) => cx.caption_of(block),
-                        true => Vec::new(),
+                    let whole = held && cx.stands_free(block);
+                    let caption = match whole {
+                        true => cx.caption_of(block),
                         false => Vec::new(),
                     };
                     if !caption.is_empty() {
@@ -852,7 +852,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     }
                     // A figure that goes to the placeholders whole leaves
                     // no room in the text.
-                    if held && (!caption.is_empty() || !holds_text(block, collected)) {
+                    if whole && (!caption.is_empty() || !holds_words(block, collected)) {
                         vacated.insert(*location);
                         vacated.extend(pictures.iter().map(|(l, _)| *l));
                     }
@@ -4754,6 +4754,19 @@ fn holds_text(block: &TextBlock, collected: &Collected) -> bool {
     })
 }
 
+/// Whether a block holds text or formulas.
+fn holds_words(block: &TextBlock, collected: &Collected) -> bool {
+    block.children.iter().any(|child| match child {
+        TextFlow::Paragraph(index) => {
+            let paragraph = &collected.paragraphs[*index];
+            let mut text = paragraph.paragraph.text.chars();
+            text.any(|c| !c.is_whitespace() && c != '\u{FFFC}')
+                || paragraph.objects.iter().any(|o| o.math.is_some())
+        }
+        TextFlow::Block(child) => holds_words(child, collected),
+    })
+}
+
 /// The deck's layouts from the stylesheets', the last definition of each
 /// name winning, in the order each name first appears, and where each
 /// name is.
@@ -5215,7 +5228,7 @@ impl Caption {
         let tall = |h: i64| (h - 2 * INSET_Y).max(0) as f64;
         let ratio = (needed > room).then(|| tall(room) / tall(needed).max(1.0));
         if fitting.overflow != Overflow::Error {
-            self.body.shrink = ratio.map(|ratio| shrinking(ratio.max(MIN_AUTO_SCALE)));
+            self.body.shrink = ratio.map(shrinking);
         }
         // A text box takes no alignment from a placeholder.
         for paragraph in &mut self.body.paragraphs {
@@ -5271,13 +5284,25 @@ impl Caption {
 /// Reports a caption that needs more than its share of its placeholder's
 /// area, of which it has `ratio`, as other text too long for its place is.
 fn report_long_caption(db: &dyn Db, ratio: f64, fitting: Fitting, span: Span) {
-    let scale = shrinking(ratio.max(MIN_AUTO_SCALE)).font_scale;
+    let shrunk = shrinking(ratio);
+    let scale = shrunk.font_scale;
+    // PowerPoint's smallest text, at its closest lines, is still too tall.
+    let lines = 1.0 - f64::from(shrunk.line_reduction) / 100_000.0;
+    let too_long = ratio < MIN_SCALE * lines;
     let diagnostic = if fitting.overflow == Overflow::Error {
         Diagnostic::error(
             span,
             "a caption on this slide does not fit under its picture in the picture placeholder",
         )
         .with_hint("shorten it, or set `slide-overflow: shrink` on the slide (SPEC §11.3)")
+        .with_code("pptx-slide-overflow")
+    } else if too_long {
+        Diagnostic::warning(
+            span,
+            "a caption on this slide does not fit under its picture in PowerPoint, even at the \
+             smallest size PowerPoint shrinks text to",
+        )
+        .with_hint("shorten it, or make the area `picture` taller in its `slide-layout`")
         .with_code("pptx-slide-overflow")
     } else if f64::from(scale) / 100_000.0 < WARN_SCALE {
         Diagnostic::warning(
@@ -7618,8 +7643,9 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// Whether no block around a figure on its slide draws a box or holds
-    /// its text in a shape of its own, which its caption would leave.
+    /// Whether no block around a figure on its slide draws a box, holds its
+    /// text in a shape of its own or is written as something else in its
+    /// place, which its caption would leave.
     fn stands_free(&self, figure: &TextBlock) -> bool {
         let mut at = self.parents.get(&figure.location).copied();
         // A tree, so the walk ends at the root; bounded all the same.
@@ -7633,6 +7659,12 @@ impl<'a> Cx<'a> {
                     || block.backdrop.is_some()
                     || self.boxed_ever(block)
                     || self.grouped_header(block).is_some()
+                    || self.shaped.contains(&here)
+                    || self.exports.is_some_and(|e| e.get(&here).is_some())
+                    || matches!(
+                        self.mappings.and_then(|m| m.get(&here)),
+                        Some(Mapping::Picture | Mapping::Placeholder)
+                    )
                 {
                     return false;
                 }
@@ -7653,8 +7685,16 @@ impl<'a> Cx<'a> {
                 TextFlow::Block(part) if part.part.is_some() => Some(part),
                 _ => None,
             })
-            .filter(|part| holds_text(part, self.collected))
+            .filter(|part| holds_words(part, self.collected))
             .collect();
+        // The figure leaves the text whole, so all its text has to be here.
+        let elsewhere = figure.children.iter().any(|child| match child {
+            TextFlow::Paragraph(index) => {
+                let mut text = self.collected.paragraphs[*index].paragraph.text.chars();
+                text.any(|c| !c.is_whitespace() && c != '\u{FFFC}')
+            }
+            TextFlow::Block(child) => child.part.is_none() && holds_words(child, self.collected),
+        });
         let plain = |part: &&TextBlock| {
             part.backdrop.is_none()
                 && self.boxed_in_style(part, &part.style).is_none()
@@ -7670,7 +7710,7 @@ impl<'a> Cx<'a> {
                         })
                 })
         };
-        match parts.iter().all(plain) {
+        match !elsewhere && parts.iter().all(plain) {
             true => parts,
             false => Vec::new(),
         }
