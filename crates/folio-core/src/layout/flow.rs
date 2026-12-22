@@ -6559,6 +6559,7 @@ impl Placeholder {
                 tracking: m.tracking,
                 fill: fill(&seg.style, props),
                 shift: m.shift,
+                gap: m.gap,
                 hyphens: EcoVec::new(),
             })
             .collect();

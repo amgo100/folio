@@ -809,8 +809,9 @@ pub(in crate::layout) fn from_bez(path: &BezPath) -> Path {
 }
 
 /// The paragraphs of the labels of a build's drawings, by index, and of the
-/// boxes that stand for missing images: they are set on lines of their own, so the lines the `lines` query breaks them
-/// into at the body's width are not reported.
+/// boxes that stand for missing images: they are set on lines of their own,
+/// so the lines the `lines` query breaks them into at the body's width are
+/// not reported.
 pub(in crate::layout) fn label_paragraphs(text: &Text) -> HashSet<usize> {
     let objects = || text.paragraphs.iter().flat_map(|p| &p.objects);
     objects()

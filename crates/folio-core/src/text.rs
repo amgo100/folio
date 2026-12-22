@@ -4425,7 +4425,6 @@ fn raw_text(element: &Element) -> Option<&str> {
     Some(text.trim_end_matches('\n'))
 }
 
-/// Whether an element is the built-in element of a name.
 /// The width over the height of a box that stands for an image whose file
 /// does not exist, where no style gives one: a photograph's.
 const BLANK_ASPECT: f64 = 1.5;
@@ -4455,6 +4454,7 @@ fn is_image(name: &QualifiedName) -> bool {
     is_builtin(name, "image") || is_builtin(name, "icon")
 }
 
+/// Whether an element is the built-in element of a name.
 fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }
