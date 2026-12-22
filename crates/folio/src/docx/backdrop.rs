@@ -362,7 +362,7 @@ pub(super) fn anchor(
         let rooms = drafts
             .get(range.clone())
             .is_some_and(|kept| !kept.is_empty() && kept.iter().all(room));
-        let whole_room = (rooms && (range.len() == 1 || laid.len() == 1)).then_some(range.start);
+        let whole_room = rooms && (range.len() == 1 || laid.len() == 1);
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
@@ -378,6 +378,17 @@ pub(super) fn anchor(
             !d.items
                 .iter()
                 .any(|i| matches!(i, Item::Table(_)) || !rooms && matches!(i, Item::Space { .. }))
+        };
+        // Whether a draft keeps room: a space of no height is no paragraph
+        // in Word, and what is anchored at it is not there either.
+        let tall = |d: &Draft| {
+            d.items.iter().any(|i| match i {
+                Item::Space { location, part } => pages
+                    .spaces
+                    .iter()
+                    .any(|s| s.location == *location && s.part == *part && s.height > Abs::zero()),
+                _ => false,
+            })
         };
         // The element whose space a draft keeps.
         let space = |d: &Draft| {
@@ -416,9 +427,9 @@ pub(super) fn anchor(
         );
         let sliced = drawn.slice
             && laid.len() > 1
-            && whole_room.is_none()
+            && !whole_room
             && stacked.height.to_pt() <= folio_core::layout::MAX_BACKDROP_STACK;
-        let joined = whole_room.is_some() && laid.len() > 1;
+        let joined = whole_room && laid.len() > 1;
         let laid = match joined {
             true => &laid[..1],
             false => &laid[..],
@@ -434,13 +445,14 @@ pub(super) fn anchor(
             above += size.height;
             // The draft the slice's group is anchored at.
             let draft = match k {
-                0 => whole_room
-                    .or_else(|| (range.start..range.end).find(|&d| anchorable(&drafts[d]))),
+                0 if rooms => (range.start..range.end).find(|&d| tall(&drafts[d])),
+                0 => (range.start..range.end).find(|&d| anchorable(&drafts[d])),
                 // The first space the slice before does not hold too.
                 _ if rooms => (after + 1..range.end).find(|&d| {
-                    space(&drafts[d]).is_some_and(|l| {
-                        top_of(slice, l).is_some() && top_of(laid[k - 1].2, l).is_none()
-                    })
+                    tall(&drafts[d])
+                        && space(&drafts[d]).is_some_and(|l| {
+                            top_of(slice, l).is_some() && top_of(laid[k - 1].2, l).is_none()
+                        })
                 }),
                 _ => (after..range.end).find(|&d| {
                     d > after
@@ -454,6 +466,10 @@ pub(super) fn anchor(
                 }),
             };
             let Some(draft) = draft else {
+                // Nothing to draw behind.
+                if size.height <= Abs::zero() {
+                    continue;
+                }
                 let message = match k {
                     0 => {
                         "this element has no paragraph in the Word file to anchor its backdrop at, \

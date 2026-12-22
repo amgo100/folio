@@ -2463,6 +2463,16 @@ fn a_tall_answer_space_has_its_grid_from_its_top_in_word() {
     let grids = heights(&word, "grid-paper level 1");
     assert_eq!(grids.len(), pages.pages.len(), "{word}");
     assert!(grids.iter().all(|h| *h < 800.0), "{grids:?}");
+
+    // At a space with room: one of no height is no paragraph.
+    let first = text.replacen("#working[", "#working(class: \"none\")[", 1);
+    let style = format!("{style} working.none {{ space-height: 0mm; }}");
+    let w = world(&style, &first);
+    let pages = folio::pages(&w, Target::Docx, None).unwrap().unwrap();
+    let (word, messages) = office(&w, Target::Docx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let grids = heights(&word, "grid-paper level 1");
+    assert_eq!(grids.len(), pages.pages.len(), "{word}");
 }
 
 /// The grid of a rounded block lies over its background and below its
