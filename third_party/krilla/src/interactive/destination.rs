@@ -164,6 +164,11 @@ impl XyzDestination {
         }))
     }
 
+    /// Folio: the structure element it names, if any.
+    pub fn element(&self) -> Option<&TagId> {
+        self.0.element.as_ref()
+    }
+
     /// Folio: whether it is written with its structure element. Without
     /// one, it is an error of PDF/UA-2.
     pub(crate) fn is_structural(&self, sc: &mut SerializeContext) -> bool {
