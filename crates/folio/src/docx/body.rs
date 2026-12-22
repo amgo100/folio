@@ -3626,9 +3626,7 @@ fn anchor_floats(
                 column,
             } => {
                 let stands = match column {
-                    Some(column) => column
-                        .offset(place.at.x, &places)
-                        .map(|x| (column.width, x)),
+                    Some(column) => column.laid(place.at.x, &places),
                     None => Some((pages.pages[place.page].master.body.size.width, place.at.x)),
                 };
                 stands.map_or((Abs::zero(), Abs::zero()), |(width, x)| {
@@ -3993,6 +3991,9 @@ pub(super) struct InColumn {
     /// side; none
     /// for a page's columns.
     set: Option<(Location, [Abs; 2])>,
+    /// That block's own columns and gap, which a set in a set has in
+    /// layout but not in Word.
+    own: Option<(u32, Abs)>,
 }
 
 impl Cx<'_> {
@@ -4006,11 +4007,30 @@ impl Cx<'_> {
                 let inset = block_box(self.props, b).inset();
                 (b.location, [inset.left, inset.right])
             }),
+            own: super::sections::set_block(self)
+                .and_then(|b| super::sections::set_columns(self.props, b))
+                .map(|c| (c.count, styles::points(c.space))),
         })
     }
 }
 
 impl InColumn {
+    /// The width of the column layout sets a box at `x`, from the body's
+    /// side, in, and how far the box is from that column's side.
+    fn laid(&self, x: Abs, places: &HashMap<Location, drawing::Place>) -> Option<(Abs, Abs)> {
+        let (Some((set, inset)), Some((count, gap))) = (&self.set, self.own) else {
+            return Some((self.width, self.offset(x, places)?));
+        };
+        let set = places.get(set)?;
+        let count = f64::from(count.max(1));
+        let inner = set.size.width - inset[0] - inset[1];
+        let width = (inner - gap * (count - 1.0)) * (1.0 / count);
+        let x = x - set.at.x - inset[0];
+        let step = (width + gap).to_pt().max(1.0);
+        let before = ((x.to_pt() + 0.5) / step).floor().max(0.0);
+        Some((width, x - Abs::pt(before * step)))
+    }
+
     /// How far `x`, from the body's side, is from the side of the column it
     /// is in; none where layout's columns are not Word's, as in a set with
     /// padding.

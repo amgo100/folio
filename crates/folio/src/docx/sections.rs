@@ -275,6 +275,14 @@ pub(super) fn set_block<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
     (cx.enclosing.iter().rev().copied()).find(|b| column_set(cx.props, &b.style).is_some())
 }
 
+/// The columns `block` asks for, where it opens a set.
+pub(super) fn set_columns(
+    props: &folio_core::style::Properties,
+    block: &TextBlock,
+) -> Option<Columns> {
+    column_set(props, &block.style).map(|(columns, _)| columns)
+}
+
 /// What [`enter`] did, for [`leave`].
 pub(super) struct Entered {
     named: bool,

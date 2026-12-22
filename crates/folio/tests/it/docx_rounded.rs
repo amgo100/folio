@@ -384,19 +384,29 @@ fn a_slice_is_not_anchored_in_a_box_it_holds() {
 /// column, not from the one beside it (#1727).
 #[test]
 fn a_box_in_a_column_is_widened_within_it() {
-    let w = world(
-        "field { background: #e8eef7; border-radius: 3pt; width: fit-content; padding: 0pt; }\n\
-         .two { columns: 2; column-gap: 6mm; }\n",
-        "#section(class: \"two\")[\n#field[Impulse is a change of momentum]\n]\n",
-    );
-    let (xml, _) = document(&w);
-    let boxed = placed(&xml).remove(0).xml;
-    let across = between(&boxed, "<wp:positionH ", "</wp:positionH>");
-    let at: f64 = between(across, "<wp:posOffset>", "<").parse().unwrap();
-    let wide: f64 = between(&boxed, "<wp:extent cx=\"", "\"").parse().unwrap();
+    // Where the box ends and how wide it is, in a set with `more`.
+    let boxed = |more: &str, text: &str| {
+        let w = world(
+            &format!(
+                "field {{ background: #e8eef7; border-radius: 3pt; width: fit-content; \
+                 padding: 0pt; }}\n.two {{ columns: 2; column-gap: 6mm; {more} }}\n"
+            ),
+            &format!("#section(class: \"two\")[\n#field[{text}]\n]\n"),
+        );
+        let (xml, _) = document(&w);
+        let boxed = placed(&xml).remove(0).xml;
+        let across = between(&boxed, "<wp:positionH ", "</wp:positionH>");
+        let at: f64 = between(across, "<wp:posOffset>", "<").parse().unwrap();
+        let wide: f64 = between(&boxed, "<wp:extent cx=\"", "\"").parse().unwrap();
+        ((at + wide) / 12_700.0, wide / 12_700.0)
+    };
     // The first of two columns of 56mm in the 118mm body.
     let column = 56.0 * 72.0 / 25.4;
-    let end = (at + wide) / 12_700.0;
+    let (end, _) = boxed("", "Impulse is a change of momentum");
     assert!(end <= column + 0.1, "{end}pt in a column of {column}pt");
     assert!(end > column - 3.0, "the text nearly fills it: {end}pt");
+    // In a set with padding, whose columns Word sets elsewhere, as well.
+    let (_, plain) = boxed("", "Impulse");
+    let (_, padded) = boxed("padding: 8pt;", "Impulse");
+    assert!((plain - padded).abs() < 0.2, "{plain}pt and {padded}pt");
 }
