@@ -257,7 +257,9 @@ $:tex \frac{1}{2} m v^2 = m g h $
 It covers the common commands of LaTeX and amsmath: fractions, roots,
 scripts, matrices, `align`, `cases`, delimiters, accents, operators and
 `\text`. An unknown command is an error that suggests the nearest known
-one. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
+one. `\displaystyle` at the start of an inline formula sets it as large as
+a display; the property `math-display: display` does so from a stylesheet,
+for LaTeX and Folio formulas alike. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
 
 ## Quantities and units
 

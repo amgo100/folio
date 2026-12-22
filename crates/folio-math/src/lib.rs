@@ -71,6 +71,7 @@ pub use unicode_math_class::MathClass;
 pub struct Formula {
     lines: EcoVec<Line>,
     depth: u32,
+    display_style: bool,
 }
 
 impl Formula {
@@ -78,7 +79,46 @@ impl Formula {
     pub fn new(lines: impl IntoIterator<Item = Line>) -> Self {
         let lines: EcoVec<Line> = lines.into_iter().collect();
         let depth = lines.iter().map(|line| line.row.depth()).max().unwrap_or(0);
-        Self { lines, depth }
+        Self {
+            lines,
+            depth,
+            display_style: false,
+        }
+    }
+
+    /// The formula, asking for display style where it is inline, or not.
+    pub fn with_display_style(mut self, display_style: bool) -> Self {
+        self.display_style = display_style;
+        self
+    }
+
+    /// Whether the formula asks to be set in display style where it is
+    /// inline, as LaTeX's `\displaystyle` does (D-1333-2). A display is
+    /// set in it anyway.
+    pub fn display_style(&self) -> bool {
+        self.display_style
+    }
+
+    /// Whether display style sets the formula visibly larger than text
+    /// style: it has a fraction, a binomial, a large operator, limits, a
+    /// matrix or cases outside its scripts.
+    pub fn differs_in_display_style(&self) -> bool {
+        fn row(row: &Row) -> bool {
+            row.nodes().iter().any(node)
+        }
+        fn node(node: &Node) -> bool {
+            match node {
+                Node::Frac(frac) if !frac.linear => true,
+                Node::Binom(_) | Node::Nary(_) | Node::Matrix(_) | Node::Cases(_) => true,
+                Node::Symbol(atom) => atom.class == MathClass::Large,
+                Node::Attach(attach) => match attach.base.single() {
+                    Some(Node::Operator(op)) => op.limits,
+                    _ => row(&attach.base),
+                },
+                node => node.rows().into_iter().any(row),
+            }
+        }
+        self.lines.iter().any(|line| row(&line.row))
     }
 
     /// The numbers scripts placed in the formula ([`Node::Script`]), in
@@ -106,6 +146,7 @@ impl Formula {
             row: line.row.with_forms(&mut choose),
             ..line.clone()
         }))
+        .with_display_style(self.display_style)
     }
 
     /// The formula with the numbers scripts placed in it replaced: `f` is
@@ -120,6 +161,7 @@ impl Formula {
             row: line.row.replace_scripts(&mut index, &mut f),
             ..line.clone()
         }))
+        .with_display_style(self.display_style)
     }
 
     /// A formula of one line, without a label.

@@ -30,8 +30,9 @@
 //!   as `<name>` does in native math.
 //!
 //! Some commands lay out what the tree leaves to layout or the stylesheet,
-//! and are read without a node: `\displaystyle` and the other style
-//! switches, `\limits` and `\nolimits`, the negative spaces (`\!`), and
+//! and are read without a node: the style switches, of which
+//! `\displaystyle` outside every argument and environment asks for the
+//! formula in display style ([`Formula::display_style`]), `\limits` and `\nolimits`, the negative spaces (`\!`), and
 //! the sizes of `\big(` and its kin, which delimit as their delimiter
 //! alone does. Anything else that is not in the tables is an error at the
 //! command, so a formula pasted from an older document says which of its
@@ -118,6 +119,7 @@ impl Locator {
             depth: 0,
             max_depth,
             label: None,
+            display_style: false,
             trace: true,
         };
         let mut locator = Self::default();
@@ -274,10 +276,11 @@ pub fn parse(src: &str, span: Span, max_depth: u32) -> TexResult<Formula> {
         depth: 0,
         max_depth,
         label: None,
+        display_style: false,
         trace: false,
     };
     let lines = parser.formula()?;
-    Ok(Formula::new(lines))
+    Ok(Formula::new(lines).with_display_style(parser.display_style))
 }
 
 /// A token of LaTeX input.
@@ -329,6 +332,10 @@ struct Ctx {
     closer: bool,
     /// Whether `]` ends it: the optional argument of `\sqrt`.
     bracket: bool,
+    /// Whether it stands in the formula itself, in groups and brackets at
+    /// most, and not in a command's argument, `\left … \right` or a cell:
+    /// where `\displaystyle` speaks for the formula.
+    outer: bool,
 }
 
 impl Ctx {
@@ -337,6 +344,7 @@ impl Ctx {
             level,
             closer: false,
             bracket: false,
+            outer: level == Level::Line,
         }
     }
 }
@@ -420,6 +428,8 @@ struct Parser<'s> {
     max_depth: u32,
     /// The label of the line being read, with where it was written.
     label: Option<(EcoString, Range<usize>)>,
+    /// Whether a `\displaystyle` asked for the formula in display style.
+    display_style: bool,
     /// Whether nodes get spans that record where they were written, for
     /// [`Locator`], instead of `span`.
     trace: bool,
@@ -1035,7 +1045,7 @@ impl<'s> Parser<'s> {
         match tok {
             Tok::Eof | Tok::Close => unreachable!("rows end there"),
             Tok::Open => {
-                let row = self.group(range)?;
+                let row = self.group(range, ctx.outer)?;
                 items.push_group(row);
             }
             Tok::Sup | Tok::Sub => self.script(tok == Tok::Sup, range, items)?,
@@ -1057,10 +1067,13 @@ impl<'s> Parser<'s> {
         Ok(())
     }
 
-    /// A group `{..}`, after its opening brace.
-    fn group(&mut self, open: Range<usize>) -> TexResult<Row> {
+    /// A group `{..}`, after its opening brace; `outer` as in [`Ctx`].
+    fn group(&mut self, open: Range<usize>, outer: bool) -> TexResult<Row> {
         self.enter(&open)?;
-        let items = self.row_items(Ctx::new(Level::Nested))?;
+        let items = self.row_items(Ctx {
+            outer,
+            ..Ctx::new(Level::Nested)
+        })?;
         let (tok, range) = self.next();
         if tok != Tok::Close {
             return Err(match tok {
@@ -1288,7 +1301,7 @@ impl<'s> Parser<'s> {
                 .with_hint("write it after the command, in braces if it is more than one character")
         };
         match tok {
-            Tok::Open => self.group(range),
+            Tok::Open => self.group(range, false),
             Tok::Char(c) if c.is_numeric() => {
                 Ok(Row::new([Node::number(c.into(), self.span_at(&range))]))
             }
@@ -1368,6 +1381,7 @@ impl<'s> Parser<'s> {
                 }
             }
             Cmd::Ignore => {}
+            Cmd::DisplayStyle => self.display_style |= ctx.outer,
             Cmd::Size => {
                 let (tok, next) = self.peek();
                 if !is_delimiter(tok) {
@@ -1827,9 +1841,11 @@ enum Cmd {
     Symbol(char),
     /// A number of quad spaces: `\qquad` is two.
     Spaces(usize),
-    /// Something the tree leaves to layout: `\displaystyle`, `\limits`,
+    /// Something the tree leaves to layout: `\textstyle`, `\limits`,
     /// `\!`.
     Ignore,
+    /// `\displaystyle`: the formula in display style.
+    DisplayStyle,
     /// A size for the delimiter that follows: `\big`, `\Bigl`.
     Size,
     /// A named operator, with whether its attachments are limits.
@@ -1935,8 +1951,9 @@ fn command(name: &str) -> Option<Cmd> {
     Some(match name {
         "quad" => Cmd::Spaces(1),
         "qquad" => Cmd::Spaces(2),
-        "!" | "negthinspace" | "negmedspace" | "negthickspace" | "displaystyle" | "textstyle"
-        | "scriptstyle" | "scriptscriptstyle" | "limits" | "nolimits" => Cmd::Ignore,
+        "!" | "negthinspace" | "negmedspace" | "negthickspace" | "textstyle" | "scriptstyle"
+        | "scriptscriptstyle" | "limits" | "nolimits" => Cmd::Ignore,
+        "displaystyle" => Cmd::DisplayStyle,
         "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" | "bigr" | "Bigr"
         | "biggr" | "Biggr" | "bigm" | "Bigm" | "biggm" | "Biggm" => Cmd::Size,
         "operatorname" => Cmd::OperatorName,
@@ -2671,6 +2688,59 @@ mod tests {
                 "\\label{a}".into()
             )
         );
+    }
+
+    #[test]
+    fn displaystyle_speaks_for_the_formula_outside_arguments() {
+        let asks = |src: &str| parse(src, Span::detached(), 64).unwrap().display_style();
+        for src in [
+            r"\displaystyle \frac{a}{b}",
+            r"{\displaystyle \frac{a}{b}}",
+            r"x = \displaystyle\sum_i x_i",
+            r"(\displaystyle \frac{a}{b})",
+            r"\begin{aligned} \displaystyle \frac{a}{b} \end{aligned}",
+        ] {
+            assert!(asks(src), "{src}");
+        }
+        for src in [
+            r"\frac{a}{b}",
+            r"\textstyle \frac{a}{b}",
+            r"\frac{\displaystyle a}{b}",
+            r"x^{\displaystyle a}",
+            r"\sqrt{\displaystyle a}",
+            r"\left( \displaystyle \frac{a}{b} \right)",
+            r"\begin{pmatrix} \displaystyle a \end{pmatrix}",
+        ] {
+            assert!(!asks(src), "{src}");
+        }
+        // It leaves no node, and lasts through a rebuilt formula.
+        let formula = parse(r"\displaystyle x", Span::detached(), 64).unwrap();
+        assert_eq!(formula.repr(), "[x]");
+        assert!(formula.with_forms(|_| None).display_style());
+        assert!(formula.replace_scripts(|_, _| None).display_style());
+    }
+
+    #[test]
+    fn some_formulas_look_the_same_in_display_style() {
+        let differs = |src: &str| {
+            parse(src, Span::detached(), 64)
+                .unwrap()
+                .differs_in_display_style()
+        };
+        for src in [
+            r"\frac{a}{b}",
+            r"\sqrt{\frac{a}{b}}",
+            r"\sum_i x",
+            r"\int f",
+            r"\lim_{x \to 0} x",
+            r"\binom{n}{k}",
+            r"\begin{pmatrix} a \end{pmatrix}",
+        ] {
+            assert!(differs(src), "{src}");
+        }
+        for src in [r"E = mc^2", r"x^{\frac{a}{b}}", r"\lim x", r"\sqrt{x}"] {
+            assert!(!differs(src), "{src}");
+        }
     }
 
     #[test]
