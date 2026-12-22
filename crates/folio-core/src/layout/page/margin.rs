@@ -9,7 +9,8 @@
 //!
 //! - **Anchoring.** A note's alignment point (`align-point`, SPEC §7.1) is
 //!   level with its partner on the anchor line: by default its first
-//!   baseline with the line's, so its top stands that far above.
+//!   baseline with the line's, so its top stands that far above, or a
+//!   margin figure's top with the top of the line's capitals.
 //! - **Collisions.** The notes are set in order, the notes moved from the
 //!   page before at the column's top. A note that would overlap the one
 //!   before is pushed down, by the larger of their spaces between. One that

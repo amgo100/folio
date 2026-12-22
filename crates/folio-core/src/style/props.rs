@@ -1013,7 +1013,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §7.1: the point of a margin note that is level with the line it
     // stands beside: an edge, the middle, its first baseline or that of a
     // part (`baseline(caption)`). `auto`: the first baseline, or the top of
-    // one that starts with a picture (D-965-1, D-965-2).
+    // a margin figure that starts with a picture (D-965-1, D-965-2).
     prop(
         "align-point",
         any_of([

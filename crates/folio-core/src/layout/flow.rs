@@ -496,8 +496,9 @@ type SoughtPart = (Location, Name, Rc<Cell<Option<(usize, usize)>>>);
 /// beside (`align-point`, SPEC §7.1, D-965-2).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) enum AlignPoint {
-    /// The first baseline, or the top of an element that starts with a
-    /// picture beside a line it stands between blocks at ([`Beside`]).
+    /// The first baseline, or, between two blocks, the top where either
+    /// side is not text ([`Beside::level`]). A margin figure that starts
+    /// with a picture has [`Top`](Self::Top) instead (D-965-1).
     Auto,
     /// The top edge.
     Top,
@@ -3669,6 +3670,9 @@ impl Builder<'_> {
             .clone()
             .map(|name| (block.location, name, found.clone()));
         let mut flow = builder.flow(block);
+        // A declared note is set as a sidenote is (#1334).
+        let figure = block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
         let point = match (asked, found.get()) {
             (_, Some((from, to))) => AlignPoint::Part(from, to),
             (Some(Value::Keyword(k)), _) => match k.as_str() {
@@ -3678,6 +3682,9 @@ impl Builder<'_> {
                 _ => AlignPoint::Baseline,
             },
             (Some(Value::Call(..)), _) => AlignPoint::Baseline,
+            // A margin figure that starts with a picture stands level by its
+            // top, not by the picture's foot (D-965-1).
+            _ if figure && !starts_plain(&flow) => AlignPoint::Top,
             _ => AlignPoint::Auto,
         };
         let no_part = part.filter(|_| found.get().is_none());
@@ -3691,9 +3698,6 @@ impl Builder<'_> {
             (Some(mark), Some(slot)) if mark.slot != slot => Some(self.reslot(&mark, slot)),
             (mark, _) => mark,
         };
-        // A declared note is set as a sidenote is (#1334).
-        let figure = block.element.namespace.is_none()
-            && matches!(block.element.name.as_str(), "marginfigure" | "figure");
         let margin = block.margin.then(|| MarginRules {
             point,
             figure,

@@ -71,7 +71,7 @@ fn note(pages: &Pages) -> (f64, f64) {
 
 /// The top of the capitals of the line whose baseline is at `baseline`:
 /// those of Source Serif 4 are 0.67 of its size tall.
-fn text_top(baseline: f64) -> f64 {
+fn cap_top(baseline: f64) -> f64 {
     baseline - 9.0 * 0.67
 }
 
@@ -104,7 +104,7 @@ fn each_value_takes_its_point_and_its_partner_on_the_line() {
     close(first, line);
     close(top, auto);
     let ((top, _), line, _) = at("top");
-    close(top, text_top(line));
+    close(top, cap_top(line));
     let ((_, foot), line, _) = at("bottom");
     close(foot, line);
     // Half of the face's x-height, 0.475 of its size, above the baseline.
@@ -141,7 +141,7 @@ fn a_figure_between_paragraphs_takes_the_line_after_it() {
     let by_default = pages(&world("", &text));
     close(
         note(&by_default).0,
-        text_top(baseline(&by_default, "Anchor")),
+        cap_top(baseline(&by_default, "Anchor")),
     );
     let by_caption = pages(&world(
         "marginfigure { align-point: baseline(caption); }\n",
@@ -158,7 +158,7 @@ fn the_top_of_a_line_is_that_of_its_text() {
     // A fraction makes the line taller, not its text.
     let text = format!("{BEFORE}Anchor $a/(b/c)$#sidenote[First words.].\n");
     let pages = pages(&world("sidenote { align-point: top; }\n", &text));
-    close(note(&pages).0, text_top(baseline(&pages, "Anchor")));
+    close(note(&pages).0, cap_top(baseline(&pages, "Anchor")));
 }
 
 #[test]
@@ -179,11 +179,11 @@ fn a_note_in_a_column_set_and_one_past_a_wide_block_keep_their_point() {
                     #element wide() { kind: block\n body: blocks }\n\n";
     let text = format!("{declared}{BEFORE}#cols[Anchor#sidenote[First words.].]\n");
     let columns = pages(&world(style, &text));
-    close(note(&columns).0, text_top(baseline(&columns, "Anchor")));
+    close(note(&columns).0, cap_top(baseline(&columns, "Anchor")));
     let text =
         format!("{declared}{BEFORE}#wide[Inside#sidenote[First words.].]\n\nAfter the block.\n");
     let past = pages(&world(style, &text));
-    close(note(&past).0, text_top(baseline(&past, "After")));
+    close(note(&past).0, cap_top(baseline(&past, "After")));
 }
 
 #[test]
@@ -201,4 +201,18 @@ fn baseline_names_one_part() {
         "{:?}",
         checked.diagnostics
     );
+}
+
+#[test]
+fn a_margin_figure_stands_level_by_its_top() {
+    // D-965-1: a picture's first baseline is its foot.
+    let text = format!("{BEFORE}Anchor#marginfigure[{PICTURE}][Caption].\n");
+    let figure = pages(&world("", &text));
+    close(note(&figure).0, cap_top(baseline(&figure, "Anchor")));
+    let foot = pages(&world("marginfigure { align-point: baseline; }\n", &text));
+    assert!(note(&foot).0 < note(&figure).0 - 30.0);
+    // One that starts with text is level by it, as a sidenote is.
+    let text = format!("{BEFORE}Anchor#marginfigure[Words first.][Caption].\n");
+    let words = pages(&world("", &text));
+    close(baseline(&words, "Words"), baseline(&words, "Anchor"));
 }

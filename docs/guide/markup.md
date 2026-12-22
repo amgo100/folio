@@ -177,8 +177,8 @@ margin column (`margin-column`, see the [property reference](properties.md))
 beside the line it is anchored on. A page without a margin column cannot set
 it, and the build stops with an error at the note.
 `#marginfigure[...][caption]` is a figure set there in the same way,
-numbered with the figures and referred to as one. `align-point` in a
-stylesheet chooses which point of a note is level with the line:
+numbered with the figures and referred to as one. The top of its picture is
+level with the line it is written in. `align-point` in a stylesheet chooses which point of a note is level with the line:
 `marginfigure { align-point: baseline(caption); }` lines figures up by their
 captions.
 
