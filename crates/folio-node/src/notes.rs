@@ -4,7 +4,9 @@
 //! (`folio::margin_note`), each answered as operations the editor makes
 //! as one transaction.
 
+use folio::inspect::BodyShape;
 use folio::margin_note::{self, NoteError};
+use folio_component::ElementKind;
 use folio_component::{Abs, Point};
 use serde_json::{Value, json};
 
@@ -12,7 +14,8 @@ use crate::drag::Drop;
 use crate::host::{Host, HostError, HostResult};
 use crate::pages::EditPages;
 
-/// The kinds of note a click in the margin adds.
+/// The built-in notes a click in the margin adds; a note a component or
+/// the project declares is added by the name a call writes (#1614).
 const ADDED: &[&str] = &["sidenote", "marginfigure"];
 
 impl EditPages {
@@ -26,6 +29,17 @@ impl EditPages {
             "width": rect.size.width.to_pt(),
             "height": rect.size.height.to_pt(),
         }))
+    }
+
+    /// The names of the margin notes on the pages (sidenotes, margin
+    /// figures and the notes a component or the project declares), as
+    /// their handles name them (`project.hint`), once each (#1614).
+    pub fn margin_notes(&self) -> Vec<String> {
+        self.handles()
+            .margin_note_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
     }
 }
 
@@ -55,7 +69,9 @@ impl Host {
                     .ok()?
                     .stop
             }
-            None => margin_note::anchor(self.world(), caret, frame, page, point)?.0,
+            None => {
+                margin_note::anchor(self.world(), pages.handles(), caret, frame, page, point)?.0
+            }
         };
         let at = caret.caret(stop)?;
         Some(json!({
@@ -66,8 +82,9 @@ impl Host {
     }
 
     /// The note a click at (`x`, `y`) points of page `page`'s margin
-    /// column adds: an empty `kind` (`sidenote` or `marginfigure`)
-    /// anchored at the end of the body line beside the click, as
+    /// column adds: an empty `kind` (`sidenote`, `marginfigure`, or a
+    /// note a component or the project declares, by the name a call
+    /// writes) anchored at the end of the body line beside the click, as
     /// `{ path, ops }` with one `insertElement`. `None` where the click is
     /// not in a margin column or no body text is beside it. Pages of an
     /// earlier revision are refused.
@@ -80,16 +97,25 @@ impl Host {
         kind: &str,
     ) -> HostResult<Option<Drop>> {
         self.current(pages)?;
-        if !ADDED.contains(&kind) {
+        if !ADDED.contains(&kind) && !self.declares_margin_note(kind) {
             return Err(HostError(format!(
-                "a margin note is a sidenote or a marginfigure, not `{kind}`"
+                "a margin note is a sidenote, a marginfigure or an element of kind `note` \
+                 the project can insert empty, not `{kind}`"
             )));
         }
         let Some(frame) = pages.frames().get(page) else {
             return Ok(None);
         };
         let point = Point::new(Abs::pt(x), Abs::pt(y));
-        match margin_note::add_place(self.world(), pages.caret_map(), frame, page, point) {
+        match margin_note::add_place(
+            self.world(),
+            pages.handles(),
+            pages.caret_map(),
+            frame,
+            page,
+            point,
+            kind,
+        ) {
             Ok((path, at)) => Ok(Some(Drop {
                 path: path.into(),
                 ops: json!([{ "op": "insertElement", "at": at, "callee": kind, "body": "" }]),
@@ -155,5 +181,23 @@ impl Host {
             ));
         }
         Ok(())
+    }
+}
+
+impl Host {
+    /// Whether `name`, as a call writes it, is a note other than the
+    /// footnote that the project can insert empty: one a component or the
+    /// project declares, with no field a call must give and a body
+    /// (#1614).
+    fn declares_margin_note(&self, name: &str) -> bool {
+        // Written empty, as `#hint[]`: so with no field it must give and a
+        // body of content.
+        folio::inspect::insertable(self.world()).iter().any(|e| {
+            e.name == name
+                && e.kind == ElementKind::Note
+                && e.name != "footnote"
+                && e.required.is_empty()
+                && matches!(e.body, BodyShape::Inline | BodyShape::Blocks)
+        })
     }
 }

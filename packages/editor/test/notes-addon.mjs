@@ -108,5 +108,36 @@ await session.undo();
 await session.settled();
 assert.equal(session.text(source), original, "one undo takes the move back");
 
+// A note the project declares (#1614): the same page with the first
+// sidenote written as a `hint`, whose handle drags it as a note.
+{
+  const hinted = new Project(text("folio.toml"), text("folio.lock"));
+  for (const [path, disk] of all) {
+    if (path === "folio.toml" || path === "folio.lock") continue;
+    if (path === source) {
+      const main = readFileSync(disk, "utf8").replace("#sidenote[A short note", "#hint[A short note");
+      hinted.setSource(path, `#element hint() {\n  kind: note\n  body: inline\n}\n\n${main}`);
+    } else if (path.endsWith(".fol") || path.endsWith(".fsty")) hinted.setSource(path, readFileSync(disk, "utf8"));
+    else hinted.setFile(path, readFileSync(disk));
+  }
+  const hintSession = new EditorSession(addonCore(hinted, new Editor()));
+  hintSession.onError = (e) => failures.push(e);
+  await hintSession.open(source);
+  const hintHandles = new BlockHandles(hintSession);
+  const hintPages = hinted.pages("pdf", null, null);
+  assert.ok(hintPages.marginNotes().includes("project.hint"), "the pages name the hint a margin note");
+  let rect = null;
+  for (let i = 0; rect === null; i++) {
+    const element = hintPages.element(i);
+    if (!element) break;
+    if (element.name !== "project.hint") continue;
+    const marks = decode(hintPages.overlay(0, { block: i })).overlay.marks;
+    rect = marks.find((m) => m.kind === "handle" && m.handle === "block")?.rect ?? null;
+  }
+  assert.ok(rect, "the hint is on the first page");
+  await hintHandles.hover(0, rect.x + rect.width / 2, rect.y + rect.height / 2);
+  assert.notEqual(hintHandles.note, null, "the hint's handle drags it as a note");
+}
+
 assert.deepEqual(failures, []);
 console.log("margin notes added and moved");

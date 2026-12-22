@@ -72,6 +72,11 @@ struct Item {
     depth: usize,
     /// Whether it is of kind `float` (SPEC §7.5).
     float: bool,
+    /// Whether it is of kind `note`: a footnote or a margin note.
+    note: bool,
+    /// Whether it is a margin note (SPEC §7.6): a sidenote, a margin
+    /// figure, or a note a component or the project declares (#1614).
+    margin_note: bool,
     /// The spans of the scoped rules written directly in its content.
     rules: Vec<Span>,
 }
@@ -147,6 +152,8 @@ impl Handles {
             children: Vec::new(),
             depth,
             float: element.kind == ElementKind::Float,
+            note: element.kind == ElementKind::Note,
+            margin_note: folio_core::text::is_margin_note(element),
             rules: Vec::new(),
         });
         if let Some(parent) = parent {
@@ -236,6 +243,36 @@ impl Handles {
     /// `placement` names (`folio::float_drag`).
     pub fn is_float(&self, element: usize) -> bool {
         self.items[element].float
+    }
+
+    /// Whether an element is a margin note (SPEC §7.6): a sidenote, a
+    /// margin figure, or an element of kind `note` a component or the
+    /// project declares, which a page view anchors again by its handle
+    /// (`folio::margin_note`, #1614).
+    pub fn is_margin_note(&self, element: usize) -> bool {
+        self.items[element].margin_note
+    }
+
+    /// The names of the margin notes among the elements, as
+    /// [`Self::name`] gives them, once each, in order (#1614).
+    pub fn margin_note_names(&self) -> Vec<&str> {
+        let names: std::collections::BTreeSet<&str> = self
+            .items
+            .iter()
+            .filter(|item| item.margin_note)
+            .map(|item| item.name.as_str())
+            .collect();
+        names.into_iter().collect()
+    }
+
+    /// The spans of the elements of kind `note`, footnotes and margin
+    /// notes: the calls a note may not be anchored inside (#1614).
+    pub fn note_spans(&self) -> std::collections::HashSet<Span> {
+        self.items
+            .iter()
+            .filter(|item| item.note)
+            .map(|item| item.span)
+            .collect()
     }
 
     /// The boxes of the elements of a name, `(page, rect)` in page order.

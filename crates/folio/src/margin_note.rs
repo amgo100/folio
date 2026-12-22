@@ -1,6 +1,7 @@
 //! Margin notes on the page (SPEC §7.6, §12.4, "Editing objects"; #150):
-//! a click in a page's margin column adds a sidenote anchored at the end
-//! of the body line beside it, and a sidenote or margin figure dragged
+//! a click in a page's margin column adds a margin note anchored at the
+//! end of the body line beside it, and a margin note (a sidenote, a margin
+//! figure, or a note a component or the project declares, #1614) dragged
 //! onto the body is anchored again where its handle is dropped.
 //!
 //! Both answer places in source: [`add_place`] the byte a new note's call
@@ -9,12 +10,13 @@
 //! ([`anchor`]), after the word that line ends in, so a note is only ever
 //! anchored after text written as it is shown, in markup.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use ecow::EcoString;
 use folio_component::{Abs, Point, Rect};
 
-use folio_syntax::{FileId, LinkedNode, Side, Source, SyntaxKind};
+use folio_syntax::{FileId, LinkedNode, Side, Source, Span, SyntaxKind};
 use icu_segmenter::WordSegmenter;
 use icu_segmenter::options::WordBreakInvariantOptions;
 
@@ -22,10 +24,6 @@ use crate::caret::CaretMap;
 use crate::diag::Files;
 use crate::float_drag::Frame;
 use crate::handles::Handles;
-
-/// The elements a margin note's handle drags: sidenotes and margin
-/// figures (SPEC §7.6).
-pub const NOTES: &[&str] = &["sidenote", "marginfigure"];
 
 /// Why a note cannot be added or anchored where asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +33,7 @@ pub enum NoteError {
     NotInMargin,
     /// The page shows no body text to anchor a note at.
     NoAnchor,
-    /// The element is not a sidenote or margin figure written in a file.
+    /// The element is not a margin note written in a file.
     NotANote,
     /// The anchor is in another file than the note's call.
     OtherFile,
@@ -48,7 +46,7 @@ impl std::fmt::Display for NoteError {
         f.write_str(match self {
             Self::NotInMargin => "the point is not in a margin column",
             Self::NoAnchor => "no body text there to anchor a note at",
-            Self::NotANote => "the element is not a sidenote or margin figure written in a file",
+            Self::NotANote => "the element is not a margin note written in a file",
             Self::OtherFile => "a note is anchored in the file its call is written in",
             Self::InsideItself => "a note cannot be anchored inside itself",
         })
@@ -58,30 +56,43 @@ impl std::fmt::Display for NoteError {
 impl std::error::Error for NoteError {}
 
 /// Where a click at `point` of page `page` in its margin column adds a
-/// note: the file and byte at the end of the body line nearest the point
-/// down the page, where the note's call is inserted.
+/// note, an empty call of `callee` (`sidenote`, or a declared note as a
+/// call writes it): the file and byte at the end of the body line nearest
+/// the point down the page, where the note's call is inserted.
+#[allow(clippy::too_many_arguments)]
 pub fn add_place(
     files: &dyn Files,
+    handles: &Handles,
     caret: &CaretMap,
     frame: &Frame,
     page: usize,
     point: Point,
+    callee: &str,
 ) -> Result<(EcoString, usize), NoteError> {
     let margin = frame.margin.ok_or(NoteError::NotInMargin)?;
     if !contains(margin, point) {
         return Err(NoteError::NotInMargin);
     }
     // Where an empty note's call reads as itself, taking nothing after it.
-    let (stop, at) = anchor_in(files, caret, frame, page, point, |_, source, at| {
-        let text = source.text();
-        let call = "#sidenote[]";
-        reads_whole(
-            &[&text[..at], call, &text[at..]].concat(),
-            errors(source),
-            at,
-            call.len(),
-        )
-    })
+    let (stop, at) = anchor_in(
+        files,
+        handles,
+        caret,
+        frame,
+        page,
+        point,
+        |_, source, at| {
+            let text = source.text();
+            let call = format!("#{callee}[]");
+            let call = call.as_str();
+            reads_whole(
+                &[&text[..at], call, &text[at..]].concat(),
+                errors(source),
+                at,
+                call.len(),
+            )
+        },
+    )
     .ok_or(NoteError::NoAnchor)?;
     let found = caret.stop(stop).ok_or(NoteError::NoAnchor)?;
     let path = caret.path(found).ok_or(NoteError::NoAnchor)?;
@@ -93,29 +104,33 @@ pub fn add_place(
 /// the byte its call goes to, after the last word that line ends in.
 ///
 /// A body line is one that stands within the page's body, of text written
-/// in markup, outside notes (`footnote`, `sidenote`, `marginfigure`) and
+/// in markup, outside notes (footnotes and margin notes, a project's own
+/// among them, as `handles` tells them, #1614) and
 /// outside loops, functions and bindings, which may show it more than once
 /// or nowhere; the nearest such line is taken.
 pub fn anchor(
     files: &dyn Files,
+    handles: &Handles,
     caret: &CaretMap,
     frame: &Frame,
     page: usize,
     point: Point,
 ) -> Option<(usize, usize)> {
-    anchor_in(files, caret, frame, page, point, |_, _, _| true)
+    anchor_in(files, handles, caret, frame, page, point, |_, _, _| true)
 }
 
 /// [`anchor`] among the places `accept` takes (a file, its source and a
 /// byte in it).
 fn anchor_in(
     files: &dyn Files,
+    handles: &Handles,
     caret: &CaretMap,
     frame: &Frame,
     page: usize,
     point: Point,
     accept: impl Fn(FileId, &Source, usize) -> bool,
 ) -> Option<(usize, usize)> {
+    let notes = handles.note_spans();
     let mut lines = caret.line_ends(page, frame.body);
     let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
     // Nearest down the page, then across it, so that of lines level with
@@ -130,7 +145,7 @@ fn anchor_in(
         let found = caret.stop(stop)?;
         let source = files.source(found.file)?;
         let at = word_end(source.text(), found.offset);
-        if !anchorable(&source, at) {
+        if !anchorable(&source, at, &notes) {
             return None;
         }
         let at = past_spans(&source, at);
@@ -170,13 +185,13 @@ pub fn move_place(
     page: usize,
     point: Point,
 ) -> Result<NoteMove, NoteError> {
-    if element >= handles.len() || !NOTES.contains(&handles.name(element)) {
+    if element >= handles.len() || !handles.is_margin_note(element) {
         return Err(NoteError::NotANote);
     }
     let span = handles.span(element);
     let id = span.id().ok_or(NoteError::NotANote)?;
     let source = files.source(id).ok_or(NoteError::NotANote)?;
-    let moved = embedded(&source, span).ok_or(NoteError::NotANote)?;
+    let moved = embedded(&source, span, &handles.note_spans()).ok_or(NoteError::NotANote)?;
     let path = files.path(id).ok_or(NoteError::NotANote)?;
     let text = source.text();
     let remove = removal(text, &moved);
@@ -187,13 +202,22 @@ pub fn move_place(
     let call = source.find(span).ok_or(NoteError::NotANote)?;
     let own = gates(&call);
     let had = errors(&source);
-    let (stop, to) = anchor_in(files, caret, frame, page, point, |file, other, at| {
-        if file != id {
-            return false;
-        }
-        gates_at(other, at).is_some_and(|g| g == own)
-            && (stands_at(text, &moved, &remove, at) || moves_whole(text, had, &moved, &remove, at))
-    })
+    let (stop, to) = anchor_in(
+        files,
+        handles,
+        caret,
+        frame,
+        page,
+        point,
+        |file, other, at| {
+            if file != id {
+                return false;
+            }
+            gates_at(other, at).is_some_and(|g| g == own)
+                && (stands_at(text, &moved, &remove, at)
+                    || moves_whole(text, had, &moved, &remove, at))
+        },
+    )
     .ok_or(NoteError::NoAnchor)?;
     if stands_at(text, &moved, &remove, to) {
         return Err(NoteError::InsideItself);
@@ -264,7 +288,7 @@ fn removal(text: &str, moved: &Range<usize>) -> Range<usize> {
 /// its `#` included), with the space and label after it where a label
 /// follows; `None` for a call in code, or in a loop, a function or a
 /// binding, whose move would change what every use shows.
-fn embedded(source: &Source, span: folio_syntax::Span) -> Option<Range<usize>> {
+fn embedded(source: &Source, span: Span, notes: &HashSet<Span>) -> Option<Range<usize>> {
     let call = source.find(span)?;
     if call.kind() != SyntaxKind::FuncCall {
         return None;
@@ -273,7 +297,7 @@ fn embedded(source: &Source, span: folio_syntax::Span) -> Option<Range<usize>> {
     if hash.kind() != SyntaxKind::Hash || hash.parent_kind() != Some(SyntaxKind::Markup) {
         return None;
     }
-    if outside_markup(&call) {
+    if outside_markup(&call, notes) {
         return None;
     }
     let mut end = call.range().end;
@@ -349,7 +373,7 @@ fn embedded_call_len(piece: &str) -> usize {
 /// Whether a note's call can be written at a byte: after text of markup,
 /// outside notes, raw text, strings, maths, loops, functions and
 /// bindings.
-fn anchorable(source: &Source, at: usize) -> bool {
+fn anchorable(source: &Source, at: usize, notes: &HashSet<Span>) -> bool {
     let root = LinkedNode::new(source.root());
     let Some(leaf) = root.leaf_at(at, Side::Before) else {
         return false;
@@ -358,7 +382,7 @@ fn anchorable(source: &Source, at: usize) -> bool {
         leaf.kind(),
         SyntaxKind::Text | SyntaxKind::SmartQuote | SyntaxKind::Shorthand | SyntaxKind::Escape
     ) && leaf.parent_kind() == Some(SyntaxKind::Markup)
-        && !outside_markup(&leaf)
+        && !outside_markup(&leaf, notes)
         && !repeated(&leaf)
 }
 
@@ -503,8 +527,10 @@ fn count_pauses(node: &LinkedNode<'_>, before: usize, count: &mut usize) {
 
 /// Whether a node stands inside something a note's call may not be
 /// written in or moved out of: a note, raw text, a string, maths, a loop,
-/// a function or a binding.
-fn outside_markup(node: &LinkedNode<'_>) -> bool {
+/// a function or a binding. A note is a call of a built-in note, or one
+/// of `notes`, the spans of the notes a build shows, which a project's
+/// own notes are among (#1614).
+fn outside_markup(node: &LinkedNode<'_>, notes: &HashSet<Span>) -> bool {
     let mut up = node.parent().cloned();
     while let Some(n) = up {
         if folio_edit::repeats(&n) {
@@ -513,12 +539,13 @@ fn outside_markup(node: &LinkedNode<'_>) -> bool {
         match n.kind() {
             SyntaxKind::Raw | SyntaxKind::Str | SyntaxKind::Equation => return true,
             SyntaxKind::FuncCall
-                if n.children().next().is_some_and(|callee| {
-                    matches!(
-                        callee.get().leaf_text().as_str(),
-                        "footnote" | "sidenote" | "marginfigure"
-                    )
-                }) =>
+                if notes.contains(&n.span())
+                    || n.children().next().is_some_and(|callee| {
+                        matches!(
+                            callee.get().leaf_text().as_str(),
+                            "footnote" | "sidenote" | "marginfigure"
+                        )
+                    }) =>
             {
                 return true;
             }
@@ -574,7 +601,9 @@ fn contains(rect: Rect, point: Point) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use folio_syntax::{LinkedNode, Side, Source};
+    use std::collections::HashSet;
+
+    use folio_syntax::{LinkedNode, Side, Source, SyntaxKind};
 
     use super::{anchorable, gates, moves_whole, word_end};
 
@@ -607,6 +636,7 @@ mod tests {
             anchorable(
                 &Source::detached(text),
                 text.find(word).unwrap() + word.len(),
+                &HashSet::new(),
             )
         };
         let text = "= Heading words\n\nPlain words.\n\n#figure(caption: [Cap words])[Body words]\n";
@@ -616,6 +646,29 @@ mod tests {
         assert!(!at(text, "Body"));
         assert!(!at("`raw words`", "raw"));
         assert!(at("called \"work\".", "\"work\""));
+    }
+
+    #[test]
+    fn no_note_goes_inside_a_note_the_build_declares() {
+        // #1614: a project's own note is known by its span, not its name.
+        let text = "Plain words #hint[Hint words] more.";
+        let source = Source::detached(text);
+        let at = |word: &str| text.find(word).unwrap() + word.len();
+        let root = LinkedNode::new(source.root());
+        let leaf = root.leaf_at(at("Hint"), Side::Before).unwrap();
+        let mut call = leaf.parent().cloned();
+        while let Some(n) = call.as_ref().filter(|n| n.kind() != SyntaxKind::FuncCall) {
+            call = n.parent().cloned();
+        }
+        let notes = HashSet::from([call.unwrap().span()]);
+        assert!(anchorable(&source, at("Hint"), &HashSet::new()));
+        assert!(!anchorable(&source, at("Hint"), &notes));
+        assert!(anchorable(&source, at("Plain"), &notes));
+        assert!(!anchorable(
+            &Source::detached("A #sidenote[side words]"),
+            16,
+            &HashSet::new()
+        ));
     }
 
     #[test]

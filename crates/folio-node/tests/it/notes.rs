@@ -135,3 +135,54 @@ fn a_dropped_note_is_anchored_where_it_lands() {
     );
     assert!(text.contains("Second paragraph. More words"), "{text}");
 }
+
+/// A note the project declares (#1614): listed among the pages' margin
+/// notes, added by its name and moved by its handle, as a sidenote is.
+#[test]
+fn a_note_the_project_declares_is_added_and_moved_as_a_sidenote() {
+    let mut host = project();
+    let main = format!(
+        "#element hint() {{\n  kind: note\n  body: inline\n}}\n\n{}\n\n\
+         Fourth paragraph.#hint[A hint.] With words after it.\n",
+        MAIN.trim_end()
+    );
+    host.set_source("main.fol", &main).expect("a source");
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    assert_eq!(pages.margin_notes(), ["project.hint", "sidenote"]);
+    let margin = pages.margin_column(0).expect("a margin column");
+    let x = margin["x"].as_f64().unwrap() + 5.0;
+    let top = margin["y"].as_f64().unwrap() + 6.0;
+    // Added by the name a call writes; an element of another kind is
+    // refused.
+    let add = host
+        .add_note(&pages, 0, x, top, "hint")
+        .unwrap()
+        .expect("a note");
+    assert_eq!(add.ops[0]["callee"], "hint");
+    assert!(host.add_note(&pages, 0, x, top, "paragraph").is_err());
+    // One a call must give a field to is not written empty.
+    let mut fielded = project();
+    let main_level =
+        main.replacen("hint()", "hint(level: int)", 1)
+            .replacen("#hint[", "#hint(level: 1)[", 1);
+    fielded.set_source("main.fol", &main_level).unwrap();
+    let shown = fielded.pages("pdf", None, None).expect("laid out");
+    assert!(fielded.add_note(&shown, 0, x, top, "hint").is_err());
+    // Moved by its handle to the first line, as a sidenote is.
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let hint = elements
+        .iter()
+        .position(|e| e.name == "project.hint")
+        .expect("the hint");
+    let moved = host
+        .move_note(&pages, hint, 0, 0.0, top)
+        .unwrap()
+        .expect("a move");
+    assert_eq!(moved.path, "main.fol");
+    let mut edited = project();
+    edited.set_source("main.fol", &main).unwrap();
+    let text = apply(&mut edited, &moved.ops);
+    let at = text.find("#hint[A hint.]").expect("the hint");
+    assert!(at < text.find("\n\nSecond").unwrap(), "{text}");
+    assert!(text.contains("Fourth paragraph. With words"), "{text}");
+}

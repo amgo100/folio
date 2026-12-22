@@ -200,10 +200,23 @@ export interface EditorCore {
    * them the editor adds and moves no margin notes on the page.
    */
   marginColumn?(page: number): NoteRect | null | Promise<NoteRect | null>;
+  /**
+   * The names of the margin notes on the pages laid out last, as handles
+   * name them (`Pages.marginNotes`, API 0.2.50, #1614): sidenotes, margin
+   * figures and the notes a component or the project declares
+   * (`project.hint`). Optional: without it only sidenotes and margin
+   * figures are dragged as notes.
+   */
+  marginNotes?(): string[] | Promise<string[]>;
   /** Where a margin note dropped at a point would be anchored, drawn as a caret at the end of the body line it would follow (`Project.noteAnchor`); with the note dragged, only where its drop would move it. */
   noteAnchor?(page: number, x: number, y: number, note?: InstanceRef): NoteCaret | null | Promise<NoteCaret | null>;
-  /** The note a click at a point of a page's margin column adds (`Project.addNote`): an `insertElement`. */
-  addNote?(page: number, x: number, y: number, kind: "sidenote" | "marginfigure"): BlockDrop | null | Promise<BlockDrop | null>;
+  /**
+   * The note a click at a point of a page's margin column adds
+   * (`Project.addNote`): an `insertElement`. `kind` is `sidenote`,
+   * `marginfigure` or, from API 0.2.50, a note a component or the project
+   * declares, by the name a call writes (`hint`).
+   */
+  addNote?(page: number, x: number, y: number, kind: string): BlockDrop | null | Promise<BlockDrop | null>;
   /** The move of the margin note `note` dropped at a point (`Project.moveNote`): its call taken out and written there. */
   moveNote?(note: InstanceRef, page: number, x: number, y: number): BlockDrop | null | Promise<BlockDrop | null>;
 }
@@ -256,8 +269,9 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
     },
     selectableAt: (page: number, x: number, y: number, anywhere: boolean) => core.selectableAt?.(page, x, y, anywhere) ?? null,
     marginColumn: (page: number) => core.marginColumn?.(page) ?? null,
+    marginNotes: () => core.marginNotes?.() ?? [],
     noteAnchor: (page: number, x: number, y: number, note?: InstanceRef) => core.noteAnchor?.(page, x, y, note) ?? null,
-    addNote: (page: number, x: number, y: number, kind: "sidenote" | "marginfigure") => core.addNote?.(page, x, y, kind) ?? null,
+    addNote: (page: number, x: number, y: number, kind: string) => core.addNote?.(page, x, y, kind) ?? null,
     moveNote: (note: InstanceRef, page: number, x: number, y: number) => core.moveNote?.(note, page, x, y) ?? null,
   });
 }
@@ -292,8 +306,9 @@ export class EditorCoreClient implements EditorCore {
   resizeColumn(grid: InstanceRef, page: number, edge: number, x: number) { return this.call<StyleChange>("resizeColumn", grid, page, edge, x); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
   marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
+  marginNotes() { return this.call<string[]>("marginNotes"); }
   noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
-  addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
+  addNote(page: number, x: number, y: number, kind: string) { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
   moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
@@ -316,6 +331,8 @@ export interface AddonPages {
   floatTargets?(page: number, element: number): FloatTarget[];
   /** A page's margin column (API 0.2.27 or later). */
   marginColumn?(page: number): NoteRect | null;
+  /** The names of the margin notes on the pages (API 0.2.50 or later, #1614). */
+  marginNotes?(): string[];
 }
 
 /**
@@ -388,7 +405,7 @@ export interface AddonColumns { element: number; span: string; x: number; y: num
  */
 export function addonHandles(project: AddonProject, pages: () => AddonPages | null):
   Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject" | "selectableAt"
-    | "marginColumn" | "noteAnchor" | "addNote" | "moveNote" | "tableColumns" | "resizeColumn"> {
+    | "marginColumn" | "marginNotes" | "noteAnchor" | "addNote" | "moveNote" | "tableColumns" | "resizeColumn"> {
   // An instance's element on the pages laid out last.
   const element = (shown: AddonPages, ref: InstanceRef): number => {
     const index = shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
@@ -448,6 +465,9 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
     },
     marginColumn(page) {
       return pages()?.marginColumn?.(page) ?? null;
+    },
+    marginNotes() {
+      return pages()?.marginNotes?.() ?? [];
     },
     noteAnchor(page, x, y, note) {
       const shown = pages();

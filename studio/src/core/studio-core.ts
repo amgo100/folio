@@ -39,6 +39,8 @@ export interface AddonPages {
   floatTargets?(page: number, element: number): unknown[];
   /** The margin column of a page (API 0.2.29, #150). */
   marginColumn?(page: number): unknown;
+  /** The names of the margin notes on the pages (API 0.2.50, #1614). */
+  marginNotes?(): string[];
   /** The parts of the pages that show bytes of a source, where a comment is drawn (API 0.2.23, #173). */
   find?(path: string, start: number, end: number): CommentArea[];
 }
@@ -1187,6 +1189,7 @@ export function windowApi(core: StudioCore, window: number): object {
     // Margin notes (#150): added by a click in the margin column, moved by
     // a drag to the body line they are anchored after.
     marginColumn: (page: number) => pages?.marginColumn?.(page) ?? null,
+    marginNotes: () => pages?.marginNotes?.() ?? [],
     noteAnchor: (page: number, x: number, y: number, ref?: { source: bigint; instance: bigint }) => {
       const shown = pages;
       if (!shown || !core.panels.noteAnchor) return null;
