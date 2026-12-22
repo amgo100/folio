@@ -44,6 +44,18 @@ struct Char {
 
 /// The characters of the first page, in the order they are drawn.
 fn chars(world: &World) -> Vec<Char> {
+    let name = folio_component::Name::new("main").unwrap();
+    let compiled = folio::compile(world, Target::Pdf, Some(&name)).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
+    set(world)
+}
+
+/// As [`chars`], whatever the build reports.
+fn set(world: &World) -> Vec<Char> {
     fn walk(fragment: &Fragment, x: f64, y: f64, out: &mut Vec<Char>) {
         for (pos, item) in &fragment.items {
             let (x, y) = (x + pos.x.to_pt(), y + pos.y.to_pt());
@@ -70,12 +82,6 @@ fn chars(world: &World) -> Vec<Char> {
         }
     }
     let name = folio_component::Name::new("main").unwrap();
-    let compiled = folio::compile(world, Target::Pdf, Some(&name)).unwrap();
-    assert!(
-        compiled.diagnostics.is_empty(),
-        "{:#?}",
-        compiled.diagnostics
-    );
     let pages = folio::pages(world, Target::Pdf, Some(&name))
         .unwrap()
         .unwrap();
@@ -201,6 +207,35 @@ fn a_space_that_starts_a_line_stays() {
 }
 
 #[test]
+fn a_space_that_starts_a_list_item_stays_beside_its_marker() {
+    // The word fits the line on its own, not beside the marker and gap.
+    let wide = "M".repeat(18);
+    let item = set(&world(
+        &format!("- #h(18pt) {wide}x"),
+        "page { page-size: (270pt, 400pt); }",
+    ));
+    let bullet = item[0];
+    let x = at(&item, 'x');
+    assert!(close(bullet.y, x.y), "{item:?}");
+}
+
+#[test]
+fn a_space_after_a_run_in_heading_keeps_its_separator() {
+    let sheet = "heading { display: run-in; font-size: 1em; run-in-separator: \". \"; }";
+    let name = folio_component::Name::new("main").unwrap();
+    for call in ["#h(18pt)", "#h(18pt, breakable: false)"] {
+        let world = world(&format!("= Inertia\n\n{call} Text"), sheet);
+        let chars = chars(&world);
+        let dot = at(&chars, '.');
+        // The separator's own space, then the gap.
+        let gap = at(&chars, 'T').left - dot.right;
+        assert!(gap > 19.0 && gap < 22.0, "{call}: {gap}");
+        let compiled = folio::compile(&world, Target::Docx, Some(&name)).unwrap();
+        assert!(compiled.output.is_some(), "{:#?}", compiled.diagnostics);
+    }
+}
+
+#[test]
 fn a_pause_and_a_box_before_it_keep_their_places() {
     let sheet = "strong { background: #dde6ff; }";
     for source in [
@@ -254,9 +289,16 @@ fn word_and_powerpoint_write_a_space() {
 
 #[test]
 fn a_heading_with_a_space_reads_with_one_in_the_contents() {
-    let source = "#outline(heading)\n\n= Mass#h(30pt)Speed\n\nText.";
-    let set: String = chars(&world(source, "")).iter().map(|c| c.c).collect();
-    assert_eq!(set.matches("Mass Speed").count(), 2, "{set}");
+    for (call, space) in [
+        ("#h(30pt)", ' '),
+        (" #h(30pt) ", ' '),
+        (" #h(30pt, breakable: false) ", '\u{a0}'),
+    ] {
+        let source = format!("#outline(heading)\n\n= Mass{call}Speed\n\nText.");
+        let set: String = chars(&world(&source, "")).iter().map(|c| c.c).collect();
+        let expected = format!("Mass{space}Speed");
+        assert_eq!(set.matches(&expected).count(), 2, "{call}: {set}");
+    }
 }
 
 #[test]

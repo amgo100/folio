@@ -1029,6 +1029,9 @@ struct Builder {
     /// Where the paragraph's own text starts, after the run-in elements
     /// before it: a quotation mark there opens (SPEC §7.2).
     fresh: usize,
+    /// Where the paragraph's own text starts, after its markers and run-in
+    /// elements: a horizontal space there starts the paragraph (SPEC §4.2).
+    starts: usize,
     /// The innermost inline element instance that text appended now is
     /// in, or [`Location::DETACHED`] for the paragraph's own element.
     within: Location,
@@ -2699,6 +2702,7 @@ impl Collector<'_> {
             }
         });
         out.fresh = out.text.len();
+        out.starts = out.fresh;
         out.within = outer;
         self.owner = owner;
         taken
@@ -3567,7 +3571,7 @@ impl Collector<'_> {
         if out
             .pieces
             .iter()
-            .any(|p| p.range.end > start && p.kind != PieceKind::Text)
+            .any(|p| p.range.end > start && !matches!(p.kind, PieceKind::Text | PieceKind::Gap(_)))
         {
             return None;
         }
@@ -3575,9 +3579,13 @@ impl Collector<'_> {
         let markers = std::mem::take(&mut self.markers);
         self.open(&node.style, element, None);
         let mut builder = Builder::default();
-        for piece in out.pieces.iter().filter(|p| p.kind == PieceKind::Text) {
+        for piece in &out.pieces {
             let from = piece.range.start.max(start);
             if from >= piece.range.end {
+                continue;
+            }
+            if let PieceKind::Gap(width) = piece.kind {
+                builder.gap(width, false, &piece.style, piece.span);
                 continue;
             }
             builder.push_part(
@@ -3696,6 +3704,10 @@ impl Collector<'_> {
                             },
                         )
                         .unwrap_or(11.0);
+                    if let Some(gap) = paragraph.segments.get(item.segment).and_then(|s| s.gap) {
+                        width += gap.to_pt();
+                        continue;
+                    }
                     let units: i64 = glyphs.iter().map(|g| i64::from(g.x_advance)).sum();
                     width += units as f64 * size / f64::from(*units_per_em);
                 }
@@ -3753,6 +3765,7 @@ impl Collector<'_> {
                 false,
             );
         }
+        builder.starts = builder.text.len();
         if let Some(gutter) = gutter
             && !builder.text.is_empty()
         {
@@ -4106,13 +4119,14 @@ impl Builder {
     /// Appends a horizontal space of a width (SPEC §4.2), of the element at
     /// `span`, in place of a space that markup gave before it.
     fn gap(&mut self, width: Abs, breakable: bool, style: &ComputedStyle, span: Span) {
-        self.trim_space();
         // A space that starts a line was put there on purpose, so no line
-        // breaks after it.
-        let starts = self.quote.is_none()
-            && (self.text.is_empty()
-                || self.text.ends_with('\u{2028}')
-                || self.hang.is_some_and(|h| h.end == self.text.len()));
+        // breaks after it, and the markers or run-in elements before it
+        // keep the space they end with.
+        let mut starts = self.quote.is_none() && self.text.len() == self.starts;
+        if !starts {
+            self.trim_space();
+            starts = self.quote.is_none() && self.text.ends_with('\u{2028}');
+        }
         let space = if breakable && !starts { ' ' } else { '\u{a0}' };
         self.flush_quote(Some(space));
         let start = self.text.len();
