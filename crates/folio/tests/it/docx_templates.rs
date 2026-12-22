@@ -232,9 +232,10 @@ fn each_template_exports_by_its_class() {
         "{framed}"
     );
     // Its padding above and below a hairline of its fill, which the
-    // shading reaches: a box as tall as Folio's, not a strip (#1074).
+    // shading reaches: a box as tall as Folio's, not a strip (#1074), with
+    // the space above its first paragraph (#1740).
     assert!(
-        framed.contains(r#"<w:top w:val="single" w:sz="2" w:space="8" w:color="E8EEF7"/>"#),
+        framed.contains(r#"<w:top w:val="single" w:sz="2" w:space="13" w:color="E8EEF7"/>"#),
         "{framed}"
     );
     assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
@@ -560,7 +561,8 @@ fn footnotes_in_a_picture_follow_it() {
 #[test]
 fn a_framed_box_frames_its_paragraphs() {
     let (document, styles, messages) = compile(&world(
-        "reply > box { border: 0.5pt solid #000000; padding: 4pt 6pt; background: #f2f2f2; }\n\
+        "paragraph { space-before: 5pt; space-after: 5pt; }\n\
+         reply > box { border: 0.5pt solid #000000; padding: 4pt 6pt; background: #f2f2f2; }\n\
          render reply { body: box(slot()); }\n",
         "#element reply() { kind: block\n body: blocks }\n\n\
          Before.\n\n#reply[First line.\n\nSecond line.]\n\nAfter.\n",
@@ -576,8 +578,16 @@ fn a_framed_box_frames_its_paragraphs() {
         .iter()
         .map(|b| paragraph_styles(b)[0])
         .collect();
-    assert_eq!(inside[0], inside[1]);
-    assert!(paragraph_styles(blocks[0]).iter().all(|s| *s != inside[0]));
+    // The same frame on both, with the space above the first and below
+    // the last inside it (#1740); the paragraphs' own spaces differ.
+    let frame = |id: &str| {
+        let style = style_of(&styles, id);
+        let start = style.find("<w:pBdr>").unwrap();
+        style[start..style.find("</w:pBdr>").unwrap()].to_owned()
+    };
+    assert_eq!(frame(inside[0]), frame(inside[1]));
+    let before = paragraph_styles(blocks[0]);
+    assert!(before.iter().all(|s| !inside.contains(s)));
     let framed = style_of(&styles, inside[0]);
     assert!(
         framed.contains(r#"<w:basedOn w:val="Normal"/>"#),
@@ -586,7 +596,7 @@ fn a_framed_box_frames_its_paragraphs() {
     for side in ["top", "bottom"] {
         assert!(
             framed.contains(&format!(
-                r#"<w:{side} w:val="single" w:sz="4" w:space="4" w:color="000000"/>"#
+                r#"<w:{side} w:val="single" w:sz="4" w:space="9" w:color="000000"/>"#
             )),
             "{framed}"
         );
@@ -606,7 +616,8 @@ fn a_framed_box_frames_its_paragraphs() {
 #[test]
 fn a_filled_box_keeps_its_padding_above_and_below() {
     let (_, styles, _) = compile(&world(
-        "reply { padding: 3mm 4mm; border-left: 1.5pt solid #1f5fa8; background: #e8eef7; \
+        "paragraph { space-before: 0pt; space-after: 0pt; }\n\
+         reply { padding: 3mm 4mm; border-left: 1.5pt solid #1f5fa8; background: #e8eef7; \
          export-name: \"Reply\"; }\n\
          render reply { body: slot(); }\n\
          aside { padding: 3mm 4mm; border-left: 1pt solid #000000; export-name: \"Aside\"; }\n\

@@ -671,7 +671,7 @@ impl<'a> Cx<'a> {
         };
         super::templates::unframed(self, Some(block));
         let breakable = kind != SpaceKind::Sized || self.space_breakable(block);
-        let flow = self.body_flow();
+        let flow = self.body_flow(self.framed_by(block, borders, shading));
         let style = self.styles.exact_paragraph(&self.defaults, flow);
         // Its height is known once layout has laid the build out
         // ([`finish`]); the frame adds to it.
@@ -747,7 +747,7 @@ impl<'a> Cx<'a> {
         let provenance = self.id(block.span, block.location);
         for i in 0..lines {
             let last = i + 1 == lines;
-            let flow = self.body_flow();
+            let flow = self.body_flow(None);
             let style = self.styles.exact_paragraph(&self.defaults, flow);
             super::grid::note(
                 self,
@@ -832,7 +832,7 @@ impl<'a> Cx<'a> {
             || self.framing.contains(&block.location)
             || self.behind.contains(&block.location);
         let height = match space {
-            Some(left) if content => left + super::overlay::edge_spaces(props, block, drawn),
+            Some(left) if content => left + super::overlay::edge_space(props, block),
             Some(space) => space,
             None => boxed.min_height,
         };
@@ -905,7 +905,7 @@ impl<'a> Cx<'a> {
             let line = left.min(slice);
             left -= line;
             let last = !breakable || left < 20;
-            let flow = self.body_flow();
+            let flow = self.body_flow(self.framed_by(block, borders, shading));
             let style = self.styles.exact_paragraph(&self.defaults, flow);
             super::grid::note(
                 self,
@@ -1001,18 +1001,18 @@ impl<'a> Cx<'a> {
             return;
         }
         let line = height.clamp(20, MAX_LINE);
-        let flow = self.body_flow();
-        let style = self.styles.exact_paragraph(&self.defaults, flow);
-        super::grid::note(
-            self,
-            super::grid::Snap::new(super::grid::SnapKind::Part, line),
-        );
         let mut format = ParagraphFormat {
             line_exact: Some(line),
             keep_next: with_next.then_some(true),
             ..ParagraphFormat::default()
         };
-        super::templates::frame(self, &mut format);
+        let frame = super::templates::frame(self, &mut format);
+        let flow = self.body_flow(frame);
+        let style = self.styles.exact_paragraph(&self.defaults, flow);
+        super::grid::note(
+            self,
+            super::grid::Snap::new(super::grid::SnapKind::Part, line),
+        );
         self.drafts.push(Draft {
             style,
             format,
@@ -1131,9 +1131,9 @@ impl<'a> Cx<'a> {
         };
         // The frame and fill of a template of block properties only
         // (SPEC §5.3).
-        super::templates::frame(self, &mut format);
+        let frame = super::templates::frame(self, &mut format);
         let Some((source, block, above)) = found else {
-            let flow = self.flow(None);
+            let flow = self.flow(None, frame);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -1160,22 +1160,35 @@ impl<'a> Cx<'a> {
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
-        let flow = self.flow(at);
+        let flow = self.flow(at, frame);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
     /// The blocks around what is written now, of which the one at
     /// `source` in [`Cx::enclosing`] gives its style.
-    fn flow(&self, source: Option<usize>) -> styles::Flow {
-        let mut flow = styles::flow(self.props, &self.enclosing, source, self.cell);
+    fn flow(&self, source: Option<usize>, frame: Option<styles::Framed>) -> styles::Flow {
+        let mut flow = styles::flow(self.props, &self.enclosing, source, self.cell, frame);
         flow.boxed = self.notes.boxing();
-        flow
+        let float = (self.frame_floor > 0).then(|| self.enclosing.get(self.frame_floor));
+        flow.out_of_flow(float.flatten().copied())
+    }
+
+    /// The frame of `block`, written now, as its `borders` and `shading`
+    /// give it directly.
+    fn framed_by(
+        &self,
+        block: &TextBlock,
+        borders: Option<ParagraphBorders>,
+        shading: Option<Option<Rgb>>,
+    ) -> Option<styles::Framed> {
+        let at = (self.enclosing.iter()).rposition(|b| std::ptr::eq(*b, block))?;
+        super::templates::framed(self, at, borders.unwrap_or_default(), shading.flatten())
     }
 
     /// The blocks around what is written now in the body, or none in a
     /// footnote, whose paragraphs are outside the body's flow.
-    fn body_flow(&self) -> Option<styles::Flow> {
-        (!self.note_style).then(|| self.flow(None))
+    fn body_flow(&self, frame: Option<styles::Framed>) -> Option<styles::Flow> {
+        (!self.note_style).then(|| self.flow(None, frame))
     }
 
     /// Starts a Word table cell, whose blocks are those `enclosing` gets
@@ -1202,7 +1215,7 @@ impl<'a> Cx<'a> {
     /// draft: the table takes the page break and spaces of the blocks
     /// around it by its place in them.
     pub(super) fn table_mark(&mut self) -> String {
-        let flow = self.body_flow();
+        let flow = self.body_flow(None);
         self.styles.table_mark(&self.defaults, flow)
     }
 
@@ -2677,6 +2690,18 @@ pub(super) fn finish(
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
     let made = cx.styles.make(&cx.defaults);
+    // The space inside a frame that Word cannot set there.
+    for styles::Unheld { top, frame } in &made.unheld {
+        let at = cx.id(frame.span, frame.location);
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: match top {
+                true => "padding-top".into(),
+                false => "padding-bottom".into(),
+            },
+            element: frame.element.clone(),
+            at: Some(at),
+        });
+    }
     let mut wanted = HashSet::new();
     let mut natives = Vec::new();
     let mut laid = Vec::new();
@@ -2845,6 +2870,8 @@ pub(super) fn finish(
         let draft_style = draft.style.clone();
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;
+        let edges = made.frame(&draft_style);
+        edges.direct(&mut format);
         merge_paragraph(&mut format, &direct);
         if let Some((element, at)) = draft.items.iter().find_map(|item| match item {
             Item::Styled { element, run, .. } => Some((element.clone(), run.provenance)),
@@ -3097,7 +3124,8 @@ pub(super) fn finish(
                 super::run_in::above(&mut first, own, &heads, &mut blocks);
             }
             if gridded && running.is_none() {
-                padder.pad(&grid, index, &mut first, own, space_height);
+                let inside = edges.spaces();
+                padder.pad(&grid, index, &mut first, own, space_height, inside);
             }
             if let Some(head) = running {
                 heads.push((index, head, own.cloned().unwrap_or_default()));
@@ -3980,7 +4008,11 @@ fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
     format.space_before = format.space_before.or(direct.space_before);
     format.space_after = format.space_after.or(direct.space_after);
     format.align = format.align.or(direct.align);
-    format.borders = format.borders.or(direct.borders);
+    if format.borders.is_none() {
+        format.borders = direct.borders;
+        format.borders_base = direct.borders_base.clone();
+    }
+    format.indent_end = format.indent_end.or(direct.indent_end);
     format.shading = format.shading.or(direct.shading);
     format.line_at_least = format.line_at_least.or(direct.line_at_least);
 }

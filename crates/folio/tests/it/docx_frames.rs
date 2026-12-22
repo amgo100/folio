@@ -88,7 +88,8 @@ fn paragraph<'a>(document: &'a str, styles: &'a str, text: &str) -> (&'a str, &'
 #[test]
 fn an_element_without_a_template_is_framed_and_filled() {
     let world = world(
-        "outer { border: 0.5pt solid #112233; padding: 5pt; background: #f3f5f8; }\n\
+        "paragraph, list, item { space-before: 0pt; space-after: 0pt; }\n\
+         outer { border: 0.5pt solid #112233; padding: 5pt; background: #f3f5f8; }\n\
          heading { border-bottom: 1pt solid #445566; }\n",
         "= Title\n\nBefore.\n\n#outer[Framed.\n\n- Item.]\n\nAfter.\n",
     );
@@ -222,4 +223,209 @@ fn a_margin_note_takes_no_frame_of_the_document() {
     assert!(!note.contains("112233"), "{note}");
     let (_, text) = paragraph(&document, &styles, "Text.");
     assert!(text.contains("112233"), "{text}");
+}
+
+/// The border side `side` of a style's definition, or none if it does not
+/// say it.
+fn border<'a>(style: &'a str, side: &str) -> Option<&'a str> {
+    let rest = style.split(&format!("<w:{side} ")).nth(1)?;
+    Some(&rest[..rest.find("/>").unwrap()])
+}
+
+/// The indent from the end that a style's definition says.
+fn end_indent(style: &str) -> Option<i32> {
+    let rest = style.split("<w:ind ").nth(1)?;
+    let rest = rest[..rest.find("/>").unwrap()]
+        .split("w:right=\"")
+        .nth(1)?;
+    Some(rest[..rest.find('"').unwrap()].parse().unwrap())
+}
+
+const BOX: &str = "outer { border: 0.5pt solid #112233; padding: 5pt; }\n";
+
+#[test]
+fn neighbouring_frames_that_look_the_same_stand_apart() {
+    let world = world(
+        BOX,
+        "#outer[One.]\n\n#outer[Two.\n\n- Item.]\n\n#outer[Three.]\n\nBetween.\n\n#outer[Four.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let style = |text| paragraph(&document, &styles, text).1;
+    // 5pt and the border's 0.5pt, and a twentieth of a point more for the
+    // second of the run, whose style is on the unshifted one's.
+    for (text, end) in [("One.", 110), ("Three.", 110), ("Four.", 110)] {
+        assert_eq!(end_indent(style(text)), Some(end), "{text}");
+    }
+    for text in ["Two.", "Item."] {
+        assert_eq!(end_indent(style(text)), Some(111), "{text}");
+    }
+    assert!(!style("Between.").contains("w:pBdr"));
+}
+
+#[test]
+fn a_shifted_frame_follows_the_style_of_the_one_before_it() {
+    let world = world(
+        &format!("{BOX}outer {{ export-name: \"Note\"; }}\n"),
+        "#outer[One.]\n\n#outer[Two.]\n\n#outer[Three.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, second) = paragraph(&document, &styles, "Two.");
+    assert!(second.contains(r#"<w:basedOn w:val="Note"/>"#), "{second}");
+    assert!(second.contains(r#"<w:ind w:right="111"/>"#), "{second}");
+    assert!(!second.contains("w:pBdr"), "{second}");
+    for text in ["One.", "Three."] {
+        let (_, style) = paragraph(&document, &styles, text);
+        assert!(style.contains(r#"w:styleId="Note""#), "{style}");
+    }
+}
+
+#[test]
+fn a_frame_beside_another_look_or_text_is_not_shifted() {
+    let world = world(
+        &format!("{BOX}inner {{ border: 1pt solid #445566; padding: 5pt; }}\n"),
+        "#outer[One.]\n\n#inner[Two.]\n\n#outer[Three.]\n\n#grid[#cell[Cell.]]\n\n#outer[Four.]\n",
+    );
+    let (document, styles) = compile(&world);
+    for (text, end) in [
+        ("One.", 110),
+        ("Two.", 120),
+        ("Three.", 110),
+        ("Four.", 110),
+    ] {
+        let (_, style) = paragraph(&document, &styles, text);
+        assert_eq!(end_indent(style), Some(end), "{text}");
+    }
+}
+
+#[test]
+fn filled_neighbours_without_a_border_stand_apart() {
+    let world = world(
+        "outer { background: #f3f5f8; }\n",
+        "#outer[One.]\n\n#outer[Two.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, first) = paragraph(&document, &styles, "One.");
+    let (_, second) = paragraph(&document, &styles, "Two.");
+    assert_ne!(end_indent(first).unwrap_or(0), 1, "{first}");
+    assert_eq!(end_indent(second), Some(1), "{second}");
+}
+
+#[test]
+fn a_shifted_narrow_frame_keeps_its_width() {
+    let world = world(
+        &format!("{BOX}outer {{ width: 50%; }}\n"),
+        "#outer[One.]\n\n#outer[Two.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let end = |text| end_indent(paragraph(&document, &styles, text).0).unwrap();
+    assert_eq!(end("Two."), end("One.") + 1);
+}
+
+#[test]
+fn space_inside_a_frame_is_inside_it_in_word() {
+    let world = world(
+        &format!(
+            "paragraph {{ space-before: 6pt; space-after: 4pt; }}\n{BOX}\
+             outer {{ space-before: 12pt; space-after: 9pt; }}\n"
+        ),
+        "Before.\n\n#outer[First.\n\nMiddle.\n\nLast.]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    for text in ["First.", "Middle.", "Last."] {
+        let (_, style) = paragraph(&document, &styles, text);
+        // The same on all, or Word draws several frames.
+        assert!(
+            border(style, "top").unwrap().contains(r#"w:space="11""#),
+            "{style}"
+        );
+        assert!(
+            border(style, "bottom").unwrap().contains(r#"w:space="9""#),
+            "{style}"
+        );
+    }
+    let (_, first) = paragraph(&document, &styles, "First.");
+    assert!(first.contains(r#"w:before="240""#), "{first}");
+    let (_, last) = paragraph(&document, &styles, "Last.");
+    assert!(last.contains(r#"w:after="180""#), "{last}");
+    assert_eq!(lost_padding(&world), Vec::<String>::new());
+}
+
+/// The padding the export report lists as left out.
+fn lost_padding(world: &World) -> Vec<String> {
+    let key = folio::BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        target: Target::Docx,
+        version: None,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    (reports[0].items.iter())
+        .filter_map(|item| match &item.item {
+            ReportItem::Unsupported {
+                property, element, ..
+            } if property.starts_with("padding") => Some(format!("{property} {element}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn space_that_collapses_through_a_frame_stays_outside() {
+    // No padding or border at the top or foot: the spaces go through the
+    // box, as in Folio's layout.
+    let world = world(
+        "paragraph { space-before: 6pt; space-after: 6pt; }\n\
+         outer { border-left: 1pt solid #112233; padding-start: 5pt; }\n",
+        "Before.\n\n#outer[Note.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, note) = paragraph(&document, &styles, "Note.");
+    assert!(border(note, "top").unwrap().contains("nil"), "{note}");
+    assert_eq!(lost_padding(&world), Vec::<String>::new());
+}
+
+#[test]
+fn space_a_frame_cannot_hold_stays_outside_and_is_reported() {
+    // Word sets a border 31pt from its text at most.
+    let high = world(
+        &format!("{BOX}paragraph {{ space-before: 40pt; space-after: 0pt; }}\n"),
+        "#outer[Text.]\n",
+    );
+    let (document, styles) = compile(&high);
+    let (_, style) = paragraph(&document, &styles, "Text.");
+    assert!(
+        border(style, "top").unwrap().contains(r#"w:space="31""#),
+        "{style}"
+    );
+    assert!(style.contains(r#"w:before="280""#), "{style}");
+    assert_eq!(lost_padding(&high), ["padding-top project.outer"]);
+
+    // Nor does a side with neither a border nor a fill hold any.
+    let open = world(
+        "paragraph { space-before: 6pt; space-after: 6pt; }\n\
+         outer { border-left: 1pt solid #112233; padding: 5pt; }\n",
+        "#outer[Text.]\n",
+    );
+    let expected = ["padding-top project.outer", "padding-bottom project.outer"];
+    assert_eq!(lost_padding(&open), expected);
+}
+
+#[test]
+fn a_variant_says_only_the_sides_of_its_frame_that_differ() {
+    let world = world(
+        &format!(
+            "paragraph {{ space-before: 4pt; space-after: 4pt; }}\n{BOX}\
+             outer {{ export-name: \"Note\"; }}\ninner {{ space-before: 10pt; }}\n"
+        ),
+        "#outer[One.]\n\nText.\n\n#outer[Two.]\n\nText.\n\n#outer[#inner[Three.]]\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, style) = paragraph(&document, &styles, "Three.");
+    assert!(style.contains(r#"<w:basedOn w:val="Note"/>"#), "{style}");
+    assert!(
+        border(style, "top").unwrap().contains(r#"w:space="15""#),
+        "{style}"
+    );
+    for side in ["left", "bottom", "right"] {
+        assert_eq!(border(style, side), None, "{style}");
+    }
 }
