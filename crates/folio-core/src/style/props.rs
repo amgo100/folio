@@ -372,6 +372,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
             "presentation"
                 | "slide-role"
                 | "slide-layout"
+                | "slide-area"
                 | "slide-master"
                 | "slide-background"
                 | "reveal"
@@ -1382,6 +1383,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
+    // SPEC §11.3 (D-1640-1): the area of its slide's layout an element at
+    // the top of a slide stands in, by its name (`slide_area`).
+    prop("slide-area", Any, Value::Auto, Layout);
     // SPEC §11.3 (D-1014-2): the slide's own background, read on the
     // `#slide` element, over its slide master's `background`.
     prop(

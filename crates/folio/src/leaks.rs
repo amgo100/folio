@@ -301,6 +301,7 @@ fn check_deck(
             }
         }
         bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
+        bodies.extend(slide.areas.iter().map(|a| (&a.body, false)));
         // Its own footer's words, which the stylesheet gives (#1638): not
         // the fields it reads, as a Word header's fields are not counted.
         // The slide's furniture boxes, whose runs hold the stylesheet's

@@ -99,7 +99,8 @@ mod set;
 pub mod typing;
 
 use crate::db::component_host;
-use container::Containers;
+pub(crate) use container::Containers;
+pub(crate) use flow::draws_no_box;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -127,7 +128,7 @@ pub use self::math::{
 };
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache,
-    PageStats, Pages, Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
+    PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
     SlideFurniture, SlideLabel, SpaceHeight, deck_pages, handout_slides, page_backdrop_pieces,
     pages, pages_through, paginate, rounded_shapes, slide_furniture, slide_starts,
     slide_step_pages,
