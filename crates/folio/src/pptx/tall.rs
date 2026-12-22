@@ -23,8 +23,8 @@ const JOIN: i64 = 152_400;
 
 /// Sets the slides that overflow their page, and have pictures, on one page
 /// each, a smaller picture keeping its alignment: `before` gives the share of
-/// the width it loses that is before it, and `leading` the leading of a
-/// block's lines. Gives the pictures it made smaller, with their slides.
+/// the width it loses that is before it, and `above` how far below a block's
+/// top its first line starts in PowerPoint, at the top of a page or not. Gives the pictures it made smaller, with their slides.
 pub(super) fn fit_pictures(
     drafts: &[Draft],
     scale: (f64, f64),
@@ -34,7 +34,7 @@ pub(super) fn fit_pictures(
         &HashSet<Location>,
         &HashMap<Location, [Option<Location>; 2]>,
     ),
-    (before, leading): (impl Fn(Location) -> f64, impl Fn(Location) -> i64),
+    (before, above): (impl Fn(Location) -> f64, impl Fn(Location, bool) -> i64),
 ) -> Vec<(Location, usize)> {
     let mut out = Vec::new();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
@@ -92,7 +92,7 @@ pub(super) fn fit_pictures(
         let of = Of {
             all: &all,
             before: &before,
-            leading: &leading,
+            above: &above,
             opened,
             texts: &texts,
             end,
@@ -148,7 +148,7 @@ pub(super) fn fit_pictures(
 struct Of<'a> {
     all: &'a HashSet<Location>,
     before: &'a dyn Fn(Location) -> f64,
-    leading: &'a dyn Fn(Location) -> i64,
+    above: &'a dyn Fn(Location, bool) -> i64,
     /// The blocks whose text the picture that opens them stands above.
     opened: &'a HashMap<Location, [Option<Location>; 2]>,
     /// The blocks of its text.
@@ -244,7 +244,7 @@ impl<'a> Fold<'a> {
                 // Below half its leading, where PowerPoint's first line is,
                 // which layout leaves out at the top of a page but the first.
                 let opens = *page > 0 && ends.get(page).is_some_and(|(top, _)| f.y <= *top);
-                Some((*page, f.y, if opens { 0 } else { (of.leading)(*l) / 2 }))
+                Some((*page, f.y, (of.above)(*l, opens)))
             })
             .min()
             .filter(|(page, ..)| Some(page) == ends.keys().next());
