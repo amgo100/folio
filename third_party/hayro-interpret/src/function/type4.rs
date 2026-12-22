@@ -40,7 +40,7 @@ impl Type4 {
     /// What an evaluation costs: a program has no loops, so it runs each
     /// operator at most once (Folio).
     pub(super) fn cost(&self) -> u64 {
-        self.len / 8
+        4 + self.len / 8
     }
 
     /// Evaluate the function with the given input.

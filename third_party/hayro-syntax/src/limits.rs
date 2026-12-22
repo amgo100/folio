@@ -19,7 +19,7 @@ pub const MAX_READ_BYTES: u64 = 2 << 30;
 /// The most steps that evaluating a file's functions may take, a step being
 /// some ten nanoseconds: enough for an image of 8,192 × 8,192 pixels in four
 /// inks, whose color each pixel takes from a table of samples.
-pub(crate) const MAX_STEPS: u64 = 1 << 31;
+pub(crate) const MAX_STEPS: u64 = 3 << 30;
 
 /// The most objects a file may have: the limit of PDF 1.7, annex C.
 pub(crate) const MAX_OBJECTS: usize = 8_388_607;

@@ -203,65 +203,48 @@ fn fallback_xref_map_inner<'a>(
     // Try to choose the right trailer dict by doing basic validation.
     let mut trailer_dict = None;
 
-    for dict in trailer_dicts {
-        // Any number of them can name one root.
-        if limits.reached().is_some() {
-            break;
-        }
+    // Folio: each root is checked once, as any number of dictionaries can
+    // name it.
+    let mut checked = FxHashMap::<ObjectIdentifier, bool>::default();
+    let check = |dict: &Dict<'_>| -> bool { dict.contains_key(PAGES) };
+    let check_ref = |id: ObjectIdentifier| -> Option<bool> {
+        let reader_at = |id: &ObjectIdentifier| match xref_map.get(id)? {
+            EntryType::Normal(offset) => Some(Reader::new(data.as_ref().get(*offset..)?)),
+            EntryType::ObjStream(..) => None,
+        };
 
-        if let Some(root_id) = dict.get_raw::<Dict<'_>>(ROOT) {
-            let check = |dict: &Dict<'_>| -> bool { dict.contains_key(PAGES) };
-
-            match root_id {
-                MaybeRef::Ref(r) => match xref_map.get(&r.into()) {
-                    Some(EntryType::Normal(offset)) => {
-                        let mut reader = Reader::new(&data.as_ref()[*offset..]);
-                        let root = reader.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx);
-                        limits.charge(reader.offset() as u64);
-
-                        if let Some(obj) = root
-                            && {
-                                let obj = obj.get();
-                                check(&obj)
-                            }
-                        {
-                            trailer_dict = Some(dict);
-                        }
-                    }
-                    Some(EntryType::ObjStream(obj_num, idx)) => {
-                        if let Some(EntryType::Normal(offset)) =
-                            xref_map.get(&ObjectIdentifier::new(*obj_num as i32, 0))
-                        {
-                            let mut reader = Reader::new(&data.as_ref()[*offset..]);
-
-                            if let Some(stream) =
-                                reader.read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx)
-                                && {
-                                    let stream = stream.get();
-                                    if let Some(data) = stream.decoded_with(limits).ok()
-                                        && let Some(offsets) = object_offsets(&stream, &data)
-                                        && let object_stream =
-                                            ObjectStream::new(&data, &offsets, &dummy_ctx)
-                                        && let Some(obj) = object_stream.get::<Dict<'_>>(*idx)
-                                    {
-                                        check(&obj)
-                                    } else {
-                                        false
-                                    }
-                                }
-                            {
-                                trailer_dict = Some(dict);
-                            }
-                        }
-                    }
-                    _ => {}
-                },
-                MaybeRef::NotRef(d) => {
-                    if check(&d) {
-                        trailer_dict = Some(dict);
-                    }
-                }
+        match xref_map.get(&id)? {
+            EntryType::Normal(_) => {
+                let obj =
+                    reader_at(&id)?.read_with_context::<IndirectObject<Dict<'_>>>(&dummy_ctx)?;
+                Some(check(&obj.get()))
             }
+            EntryType::ObjStream(obj_num, idx) => {
+                let stream = reader_at(&ObjectIdentifier::new(*obj_num as i32, 0))?
+                    .read_with_context::<IndirectObject<Stream<'_>>>(&dummy_ctx)?
+                    .get();
+                let data = stream.decoded_with(limits).ok()?;
+                let offsets = object_offsets(&stream, &data)?;
+                let object_stream = ObjectStream::new(&data, &offsets, &dummy_ctx);
+                Some(check(&object_stream.get::<Dict<'_>>(*idx)?))
+            }
+        }
+    };
+
+    for dict in trailer_dicts {
+        let valid = match dict.get_raw::<Dict<'_>>(ROOT) {
+            Some(MaybeRef::Ref(r)) => {
+                let id = r.into();
+                *checked
+                    .entry(id)
+                    .or_insert_with(|| check_ref(id).unwrap_or(false))
+            }
+            Some(MaybeRef::NotRef(d)) => check(&d),
+            None => false,
+        };
+
+        if valid {
+            trailer_dict = Some(dict);
         }
     }
 
@@ -610,6 +593,9 @@ impl XRef {
                 r.jump(offset);
 
                 if let Some(object) = r.read_with_context::<IndirectObject<T>>(&ctx) {
+                    // Folio: what surrounds an object is read with it, and
+                    // may be long.
+                    repr.limits.charge(r.offset().saturating_sub(offset) as u64);
                     if object.id() == &id {
                         return Some(object.get());
                     }
@@ -648,9 +634,11 @@ impl XRef {
                     return None;
                 }
 
-                // The stream itself is read first: that repairs a broken
+                // The stream itself is read first, once: that repairs a broken
                 // table before `data` keeps what it finds.
-                self.get_with::<Stream<'_>>(obj_stream_id, &ctx)?;
+                if !repr.data.has(obj_stream_id) {
+                    self.get_with::<Stream<'_>>(obj_stream_id, &ctx)?;
+                }
                 let (data, offsets) = repr.data.get_with(obj_stream_id, &ctx)?;
                 let object_stream = ObjectStream::new(data, offsets, &ctx);
                 object_stream.get(index)

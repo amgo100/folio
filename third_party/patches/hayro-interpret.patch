@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 21:21:13.820252510 +0000
++++ b/Cargo.toml	2026-12-22 21:26:42.676993193 +0000
 @@ -51,6 +51,11 @@
  name = "extract_images"
  path = "examples/extract_images.rs"
@@ -28,7 +28,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  version = "0.13.1"
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 21:21:13.820580180 +0000
++++ b/FOLIO.md	2026-12-22 21:26:42.677113026 +0000
 @@ -0,0 +1,91 @@
 +# hayro-interpret 0.7.0, patched for Folio
 +
@@ -103,7 +103,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  read is charged to the file's limit (`Dict::charge` of `hayro-syntax`),
 +  with the numbers it keeps (also `src/function/type2.rs`), as functions
 +  can name each other many times over, and every evaluation counts the
-+  steps it takes (`Limits::step`), up to 2^31 for a file: a sampled function's takes a step for each corner of a cell
++  steps it takes (`Limits::step`), up to 3 × 2^30 for a file: a sampled function's takes a step for each corner of a cell
 +  of its grid, two to the power of its inputs.
 +- `src/function/type4.rs`: the procedures of a calculator function nest at
 +  most `MAX_NESTING` deep, and its program is charged for.
@@ -123,7 +123,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/cache.rs b/src/cache.rs
 --- a/src/cache.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/cache.rs	2026-12-22 21:21:13.822734051 +0000
++++ b/src/cache.rs	2026-12-22 21:26:42.679564066 +0000
 @@ -4,11 +4,91 @@
  use std::any::Any;
  use std::collections::HashMap;
@@ -228,7 +228,7 @@ diff -ruN a/src/cache.rs b/src/cache.rs
      pub(crate) fn get_or_insert_with<T: Clone + Send + Sync + 'static>(
 diff -ruN a/src/color.rs b/src/color.rs
 --- a/src/color.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/color.rs	2026-12-22 21:21:13.822893673 +0000
++++ b/src/color.rs	2026-12-22 21:26:42.679586453 +0000
 @@ -85,6 +85,9 @@
      x as f32 * (1.0 / 255.0)
  }
@@ -434,7 +434,7 @@ diff -ruN a/src/color.rs b/src/color.rs
          if num_components == 0 {
 diff -ruN a/src/context.rs b/src/context.rs
 --- a/src/context.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/context.rs	2026-12-22 21:21:13.822960302 +0000
++++ b/src/context.rs	2026-12-22 21:26:42.679642743 +0000
 @@ -59,6 +59,8 @@
      pub(crate) xref: &'a XRef,
      pub(crate) ocg_state: OcgState,
@@ -486,7 +486,7 @@ diff -ruN a/src/context.rs b/src/context.rs
          true
 diff -ruN a/src/function/mod.rs b/src/function/mod.rs
 --- a/src/function/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/mod.rs	2026-12-22 21:21:13.826506894 +0000
++++ b/src/function/mod.rs	2026-12-22 21:26:42.680589626 +0000
 @@ -12,6 +12,7 @@
  use crate::function::type2::Type2;
  use crate::function::type3::Type3;
@@ -552,10 +552,10 @@ diff -ruN a/src/function/mod.rs b/src/function/mod.rs
 +        let cost = match self.0.as_ref() {
 +            FunctionType::Type0(t0) => t0.cost(),
 +            FunctionType::Type2(t2) => t2.cost(),
-+            FunctionType::Type3(_) => 0,
++            FunctionType::Type3(_) => 1,
 +            FunctionType::Type4(t4) => t4.cost(),
 +        };
-+        if !self.1.step(1 + cost) {
++        if !self.1.step(cost) {
 +            return None;
 +        }
 +
@@ -591,7 +591,7 @@ diff -ruN a/src/function/mod.rs b/src/function/mod.rs
      }
 diff -ruN a/src/function/type0.rs b/src/function/type0.rs
 --- a/src/function/type0.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type0.rs	2026-12-22 21:21:13.826312667 +0000
++++ b/src/function/type0.rs	2026-12-22 21:26:42.680513483 +0000
 @@ -1,16 +1,15 @@
 -use crate::function::{Clamper, TupleVec, Values, interpolate};
 +use crate::function::{Clamper, TupleVec, Values, interpolate, keeps};
@@ -856,7 +856,7 @@ diff -ruN a/src/function/type0.rs b/src/function/type0.rs
  }
 diff -ruN a/src/function/type2.rs b/src/function/type2.rs
 --- a/src/function/type2.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type2.rs	2026-12-22 21:21:13.826406537 +0000
++++ b/src/function/type2.rs	2026-12-22 21:26:42.680561201 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Values};
 +use crate::function::{Clamper, Values, keeps};
@@ -877,9 +877,9 @@ diff -ruN a/src/function/type2.rs b/src/function/type2.rs
          Some(Self { c0, c1, clamper, n })
      }
  
-+    /// What an evaluation costs (Folio).
++    /// What an evaluation costs: a power for each output (Folio).
 +    pub(super) fn cost(&self) -> u64 {
-+        self.c0.len() as u64
++        1 + self.c0.len() as u64 * 3
 +    }
 +
      /// Evaluate the function with the given input.
@@ -897,7 +897,7 @@ diff -ruN a/src/function/type2.rs b/src/function/type2.rs
          self.clamper.clamp_output(&mut out);
 diff -ruN a/src/function/type3.rs b/src/function/type3.rs
 --- a/src/function/type3.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type3.rs	2026-12-22 21:21:13.826455241 +0000
++++ b/src/function/type3.rs	2026-12-22 21:26:42.680577375 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Function, TupleVec, Values, interpolate};
 +use crate::function::{Clamper, Function, TupleVec, Values, interpolate, keeps};
@@ -937,7 +937,7 @@ diff -ruN a/src/function/type3.rs b/src/function/type3.rs
              functions,
 diff -ruN a/src/function/type4.rs b/src/function/type4.rs
 --- a/src/function/type4.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/function/type4.rs	2026-12-22 21:21:13.826619212 +0000
++++ b/src/function/type4.rs	2026-12-22 21:26:42.680603577 +0000
 @@ -1,4 +1,4 @@
 -use crate::function::{Clamper, Values};
 +use crate::function::{Clamper, MAX_DEPTH, Values};
@@ -976,7 +976,7 @@ diff -ruN a/src/function/type4.rs b/src/function/type4.rs
 +    /// What an evaluation costs: a program has no loops, so it runs each
 +    /// operator at most once (Folio).
 +    pub(super) fn cost(&self) -> u64 {
-+        self.len / 8
++        4 + self.len / 8
 +    }
 +
      /// Evaluate the function with the given input.
@@ -1105,7 +1105,7 @@ diff -ruN a/src/function/type4.rs b/src/function/type4.rs
          let res = type4.eval(input).unwrap();
 diff -ruN a/src/interpret/mod.rs b/src/interpret/mod.rs
 --- a/src/interpret/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interpret/mod.rs	2026-12-22 21:21:13.826705077 +0000
++++ b/src/interpret/mod.rs	2026-12-22 21:26:42.680639451 +0000
 @@ -132,6 +132,16 @@
      UnsupportedFont,
      /// An image failed to decode.
@@ -1141,7 +1141,7 @@ diff -ruN a/src/interpret/mod.rs b/src/interpret/mod.rs
              TypedInstruction::StrokeColorDeviceRgb(s) => {
 diff -ruN a/src/shading.rs b/src/shading.rs
 --- a/src/shading.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/shading.rs	2026-12-22 21:21:13.827237429 +0000
++++ b/src/shading.rs	2026-12-22 21:26:42.680821807 +0000
 @@ -186,6 +186,15 @@
                      .iter::<f32>()
                      .collect::<Vec<_>>();
@@ -1290,7 +1290,7 @@ diff -ruN a/src/shading.rs b/src/shading.rs
      let ([x_min, x_max, y_min, y_max], decode) = split_decode(decode)?;
 diff -ruN a/src/x_object.rs b/src/x_object.rs
 --- a/src/x_object.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/x_object.rs	2026-12-22 21:21:13.827617181 +0000
++++ b/src/x_object.rs	2026-12-22 21:26:42.680901912 +0000
 @@ -114,6 +114,36 @@
          return;
      }

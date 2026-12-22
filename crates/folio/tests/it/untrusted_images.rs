@@ -713,12 +713,18 @@ fn objects_read_over_and_over() {
     for (name, object) in [
         ("dict.pdf", format!("<<{space}>>")),
         ("array.pdf", format!("[{space}]")),
+        ("before.pdf", format!("{space}<<>>")),
     ] {
         wears(pdf(page, content.as_bytes(), &[object.into_bytes()]), name);
     }
     let trailers = "<</Root 1 0 R>>\n".repeat(200_000);
-    let file = format!("%PDF-1.7\n1 0 obj\n<<{space}>>\nendobj\n{trailers}");
-    cannot_be_read(&error(file.into_bytes(), "roots.pdf"), "PDF");
+    for (name, root) in [
+        ("roots.pdf", format!("<<{space}>>")),
+        ("not.pdf", format!("{space}[]")),
+    ] {
+        let file = format!("%PDF-1.7\n1 0 obj\n{root}\nendobj\n{trailers}");
+        cannot_be_read(&error(file.into_bytes(), name), "PDF");
+    }
 }
 
 /// Meshes of many colour components, and of rows of no vertices, which had

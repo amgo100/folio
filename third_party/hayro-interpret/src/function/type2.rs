@@ -28,9 +28,9 @@ impl Type2 {
         Some(Self { c0, c1, clamper, n })
     }
 
-    /// What an evaluation costs (Folio).
+    /// What an evaluation costs: a power for each output (Folio).
     pub(super) fn cost(&self) -> u64 {
-        self.c0.len() as u64
+        1 + self.c0.len() as u64 * 3
     }
 
     /// Evaluate the function with the given input.

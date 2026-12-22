@@ -81,10 +81,10 @@ impl Function {
         let cost = match self.0.as_ref() {
             FunctionType::Type0(t0) => t0.cost(),
             FunctionType::Type2(t2) => t2.cost(),
-            FunctionType::Type3(_) => 0,
+            FunctionType::Type3(_) => 1,
             FunctionType::Type4(t4) => t4.cost(),
         };
-        if !self.1.step(1 + cost) {
+        if !self.1.step(cost) {
             return None;
         }
 

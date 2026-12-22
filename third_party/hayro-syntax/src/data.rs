@@ -94,6 +94,11 @@ impl Data {
         &self.data
     }
 
+    /// Whether an object stream has been read (Folio).
+    pub(crate) fn has(&self, id: ObjectIdentifier) -> bool {
+        self.map.get().contains_key(&id)
+    }
+
     /// Get access to the data of a decoded object stream, and the numbers and
     /// offsets of its objects.
     pub(crate) fn get_with(
