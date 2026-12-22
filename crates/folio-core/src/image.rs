@@ -106,6 +106,7 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
         }
         ImageFormat::Svg => {
             let tree = usvg::Tree::from_data(&bytes, &svg_options()).map_err(|e| broken(&e))?;
+            svg_filters_fit(&tree).map_err(|e| broken(&e))?;
             svg_rasters_fit(&tree).map_err(|e| broken(&e))?;
             text = svg_has_text(&bytes);
             let size = tree.size();
@@ -202,6 +203,27 @@ fn raster_bytes(format: ImageFormat, bytes: &[u8]) -> Result<u64, String> {
     Ok((size.width as u64)
         .saturating_mul(size.height as u64)
         .saturating_mul(per_pixel))
+}
+
+/// The side, in pixels, that an SVG drawing with filters is drawn at least
+/// at: the PDF writer and the renderer draw its filters with fewer pixels
+/// where they would take more than [`resvg::MAX_FILTER_WORK`], and a
+/// drawing whose filters take more even at this size is unreadable.
+const FILTER_SIDE: f64 = 256.0;
+
+/// Checks that the filters of an SVG drawing, which every target but a
+/// vector one draws as pixels, take a bounded amount of work with its longer
+/// side at [`FILTER_SIDE`] pixels. A drawing whose masks, patterns or
+/// filters draw each other again and again fails too, so this check comes
+/// before any other walk of the tree.
+fn svg_filters_fit(tree: &usvg::Tree) -> Result<(), String> {
+    let side = f64::from(tree.size().width().max(tree.size().height()));
+    let work = resvg::TreeFilterWork::of(tree).total();
+    // Not `>`, so that work that is no number fails too.
+    if work.at(FILTER_SIDE / side) <= resvg::MAX_FILTER_WORK {
+        return Ok(());
+    }
+    Err("its filters, masks or patterns take more work to draw than Folio does; make the filter regions smaller or use fewer filters".into())
 }
 
 /// Checks the rasters an SVG drawing holds (as `data:` URLs, in it or in

@@ -1,5 +1,5 @@
-//! Untrusted figures (SPEC §14.3, #333, #376, #382): an image file that would hang the
-//! build, take more memory than the machine has or overflow the stack is
+//! Untrusted figures (SPEC §14.3, #333, #376, #377, #382): an image
+//! file that would hang the build, take more memory than the machine has or overflow the stack is
 //! an error that says the image cannot be read, given in bounded time by
 //! `folio check` and `folio build` alike. The figures are in a titled
 //! document, so that PDF figures are converted to vector paths (PDF/UA),
@@ -886,4 +886,129 @@ impl ReplaceFirst for Vec<u8> {
         self[at..at + from.len()].copy_from_slice(&to);
         self
     }
+}
+
+const WIDE_FILTER: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/wide-filter.svg");
+
+/// An SVG drawing of 100 × 100 with `defs` and `body`.
+fn svg(defs: &str, body: &str) -> Vec<u8> {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>{defs}</defs>{body}</svg>"#
+    )
+    .into_bytes()
+}
+
+/// A drawing whose filter, over all of it, is `primitives`.
+fn filtered(primitives: &str) -> Vec<u8> {
+    svg(
+        &format!(
+            r#"<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">{primitives}</filter>"#
+        ),
+        r#"<path d="M9 9h80v80H9z" filter="url(#f)"/>"#,
+    )
+}
+
+/// The error of a drawing whose filters take too much work.
+fn overworks(bytes: Vec<u8>) {
+    let message = error(bytes, "filters.svg");
+    cannot_be_read(&message, "SVG");
+    assert!(message.contains("more work to draw"), "{message}");
+}
+
+/// A blur and a spread of a region ten times as wide as the drawing
+/// (#377), and a spread whose radius grows with the pixels it is drawn at:
+/// drawn, with fewer pixels.
+#[test]
+fn a_filter_over_a_wide_region_is_drawn() {
+    read(WIDE_FILTER.to_vec(), "wide.svg");
+    read(filtered(r#"<feMorphology radius="45"/>"#), "spread.svg");
+}
+
+/// Filters of many primitives, which each kept a layer of 100 MB, and of
+/// primitives that take long for each pixel (#377).
+#[test]
+fn filters_of_much_work() {
+    overworks(filtered(
+        &r#"<feGaussianBlur stdDeviation="9"/>"#.repeat(1000),
+    ));
+    overworks(filtered(
+        r#"<feTurbulence baseFrequency="0.1" numOctaves="4000000000"/>"#,
+    ));
+    let kernel = "1 ".repeat(101 * 101);
+    overworks(filtered(&format!(
+        r#"<feConvolveMatrix order="101" kernelMatrix="{kernel}"/>"#
+    )));
+    overworks(
+        String::from_utf8(WIDE_FILTER.to_vec())
+            .unwrap()
+            .replace("-450", "-49950")
+            .replace("1000", "100000")
+            .into_bytes(),
+    );
+}
+
+/// Layers inside a filter: groups with an opacity, masks and clip paths,
+/// each as large as the drawing (#377).
+#[test]
+fn layers_inside_a_filter_count() {
+    let shape = r#"<path d="M0 0h99v99H0z"/>"#;
+    let defs = format!(
+        r#"<filter id="f"><feOffset dx="1"/></filter><mask id="m">{shape}</mask><clipPath id="c">{shape}</clipPath>"#
+    );
+    for layer in [
+        r#"opacity="0.5""#,
+        r##"mask="url(#m)""##,
+        r##"clip-path="url(#c)""##,
+    ] {
+        let group = format!("<g {layer}>{shape}</g>").repeat(2000);
+        overworks(svg(&defs, &format!(r##"<g filter="url(#f)">{group}</g>"##)));
+    }
+}
+
+/// Masks and patterns that each draw the next twice, 21 deep: millions of
+/// shapes from a few kilobytes, with a filter or without (#377). Deeper ones
+/// still take `usvg` long to read.
+#[test]
+fn masks_and_patterns_that_double() {
+    const DEPTH: usize = 21;
+    let doubled = |part: &str, by: &str| {
+        let mut defs = String::new();
+        for i in 0..DEPTH {
+            let next = format!(r##"<path d="M0 0h50v50H0z" {by}="url(#p{})"/>"##, i + 1);
+            defs.push_str(&format!(r#"<{part} id="p{i}""#));
+            if part == "mask" {
+                defs.push_str(r#" maskUnits="userSpaceOnUse" width="60" height="60""#);
+            } else {
+                defs.push_str(r#" width="60" height="60" patternUnits="userSpaceOnUse""#);
+            }
+            defs.push_str(&format!(">{next}{next}</{part}>"));
+        }
+        defs.push_str(&format!(
+            r#"<{part} id="p{DEPTH}" width="60" height="60"><path d="M0 0h50v50H0z"/></{part}>"#
+        ));
+        svg(
+            &defs,
+            &format!(r##"<path d="M0 0h50v50H0z" {by}="url(#p0)"/>"##),
+        )
+    };
+    overworks(doubled("mask", "mask"));
+    overworks(doubled("pattern", "fill"));
+}
+
+/// Drawings that people make: 200 boxes with shadows, and a figure whose
+/// every shape goes through one filter of ten primitives.
+#[test]
+fn filters_of_ordinary_drawings_are_drawn() {
+    let boxes: String = (0..200)
+        .map(|i| {
+            let (x, y) = (i % 10 * 10, i / 10 * 5);
+            format!(r##"<path d="M{x} {y}h8v4h-8z" filter="url(#s)"/>"##)
+        })
+        .collect();
+    let shadow = r##"<filter id="s"><feGaussianBlur in="SourceAlpha" stdDeviation="0.5"/><feOffset dx="0.5" dy="0.5"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>"##;
+    read(svg(shadow, &boxes), "boxes.svg");
+    read(
+        filtered(&r#"<feGaussianBlur stdDeviation="1"/><feOffset dx="0"/>"#.repeat(5)),
+        "ten.svg",
+    );
 }

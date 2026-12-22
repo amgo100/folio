@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 21:43:15.827754242 +0000
++++ b/Cargo.toml	2026-12-22 22:27:44.751200867 +0000
 @@ -40,6 +40,10 @@
  [dependencies.fontdb]
  version = "0.23.0"
@@ -14,8 +14,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  features = ["raster-images"]
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 21:43:15.827774327 +0000
-@@ -0,0 +1,34 @@
++++ b/FOLIO.md	2026-12-22 22:27:44.751362942 +0000
+@@ -0,0 +1,39 @@
 +# krilla-svg 0.8.1, patched for Folio
 +
 +This is the crates.io release of `krilla-svg` 0.8.1
@@ -46,13 +46,35 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  rather than the frame alone stretched over the screen (#775); this needs
 +  `gif`.
 +
++- `src/filter.rs`, `src/lib.rs`: filters are rasterised with fewer pixels
++  where the filters of the drawing together would take more work than
++  `resvg::MAX_FILTER_WORK`, each in proportion to its share (Folio's SPEC
++  §14.3, D-377-1).
++
 +The whole change is `third_party/patches/krilla-svg.patch` in Folio's
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 +release and the patch, and `third_party/README.md` says how to move to a new
 +release.
+diff -ruN a/src/filter.rs b/src/filter.rs
+--- a/src/filter.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/filter.rs	2026-12-22 22:27:44.751891127 +0000
+@@ -47,8 +47,12 @@
+             x_scale.min(y_scale)
+         };
+ 
++        // Folio: fewer pixels still where the filters of the drawing would
++        // together take more work than Folio allows (Folio's SPEC §14.3).
++        let max_work = process_context.filter_work.group_scale(group)? as f32;
++
+         // Take whichever is smaller.
+-        scale.min(max_scale)
++        scale.min(max_scale).min(max_work)
+     };
+ 
+     let pixmap_size = Size::from_wh(
 diff -ruN a/src/group.rs b/src/group.rs
 --- a/src/group.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/group.rs	2026-11-30 21:43:15.827871991 +0000
++++ b/src/group.rs	2026-12-22 22:27:44.751940101 +0000
 @@ -68,6 +68,13 @@
          Node::Image(i) => {
              image::render(i, surface, process_context);
@@ -69,7 +91,7 @@ diff -ruN a/src/group.rs b/src/group.rs
  }
 diff -ruN a/src/image.rs b/src/image.rs
 --- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/image.rs	2026-11-30 21:43:15.827884155 +0000
++++ b/src/image.rs	2026-12-22 22:27:44.752009122 +0000
 @@ -30,8 +30,10 @@
              let image = Image::from_png(d.clone().into(), false).ok()?;
              surface.draw_image(image, size);
@@ -176,3 +198,62 @@ diff -ruN a/src/image.rs b/src/image.rs
 +        alpha: (!opaque).then(|| alpha.into()),
 +    })
 +}
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/lib.rs	2026-12-22 22:27:44.752067640 +0000
+@@ -18,6 +18,7 @@
+ use krilla::paint::FillRule;
+ use krilla::surface::Surface;
+ use krilla::text::GlyphId;
++use resvg::TreeFilterWork;
+ use usvg::{fontdb, roxmltree, Node, Tree};
+ 
+ use crate::text::Fonts;
+@@ -88,20 +89,32 @@
+ struct ProcessContext<'a> {
+     pub(crate) fonts: Fonts<'a>,
+     svg_settings: SvgSettings,
++    // Folio: the work the drawing's filters take, which bounds the pixels
++    // each is rasterised at.
++    pub(crate) filter_work: TreeFilterWork,
+ }
+ 
+ impl<'a> ProcessContext<'a> {
+-    fn new(tree_fontdb: &'a mut Database, svg_settings: SvgSettings) -> Self {
++    fn new(
++        tree_fontdb: &'a mut Database,
++        svg_settings: SvgSettings,
++        filter_work: TreeFilterWork,
++    ) -> Self {
+         Self {
+             fonts: Fonts::new(tree_fontdb),
+             svg_settings,
++            filter_work,
+         }
+     }
+ }
+ 
+ pub(crate) fn render_tree(tree: &Tree, svg_settings: SvgSettings, surface: &mut Surface) {
+     let mut db = tree.fontdb().clone();
+-    let mut fc = ProcessContext::new(Arc::make_mut(&mut db), svg_settings);
++    let mut fc = ProcessContext::new(
++        Arc::make_mut(&mut db),
++        svg_settings,
++        TreeFilterWork::of(tree),
++    );
+     group::render(tree.root(), surface, &mut fc);
+ }
+ 
+@@ -111,7 +124,11 @@
+     svg_settings: SvgSettings,
+     surface: &mut Surface,
+ ) {
+-    let mut fc = ProcessContext::new(Arc::make_mut(&mut tree_fontdb), svg_settings);
++    let filter_work = match node {
++        Node::Group(group) => TreeFilterWork::of_group(group),
++        _ => TreeFilterWork::default(),
++    };
++    let mut fc = ProcessContext::new(Arc::make_mut(&mut tree_fontdb), svg_settings, filter_work);
+     group::render_node(node, surface, &mut fc);
+ }
+ 

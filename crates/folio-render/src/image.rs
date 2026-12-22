@@ -282,6 +282,27 @@ pub(crate) fn draw(
             let size = tree.size();
             let sx = width / size.width();
             let sy = height / size.height();
+            // Filters that would take more work than Folio allows at this
+            // size (SPEC §14.3) are drawn with fewer pixels, with the whole
+            // drawing, which is then scaled up.
+            let most = resvg::TreeFilterWork::of(tree)
+                .total()
+                .scale_within(resvg::MAX_FILTER_WORK) as f32;
+            if sx.max(sy) > most {
+                let pixels = |side: f32| ((side * most).floor() as u32).max(1);
+                let small = sk::Pixmap::new(pixels(size.width()), pixels(size.height()));
+                if let Some(mut small) = small {
+                    let (w, h) = (small.width() as f32, small.height() as f32);
+                    let fit = sk::Transform::from_scale(w / size.width(), h / size.height());
+                    resvg::render(tree, fit, &mut small.as_mut());
+                    draw(
+                        pixmap,
+                        &Decoded::Pixels(small.into()),
+                        (x, y, width, height),
+                    );
+                }
+                return;
+            }
             let transform = sk::Transform::from_row(sx, 0.0, 0.0, sy, x, y);
             resvg::render(tree, transform, &mut pixmap.as_mut());
         }
@@ -651,6 +672,29 @@ mod tests {
                 "the stored pixel ({x}, {y})"
             );
         }
+    }
+
+    /// A drawing whose filters would take too much work at the size it is
+    /// drawn at is drawn with fewer pixels, over the same box (#377).
+    #[test]
+    fn filters_of_much_work_are_drawn_with_fewer_pixels() {
+        let offsets = r#"<feOffset dx="0.001"/>"#.repeat(60);
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">{offsets}</filter><path d="M0 0h50v100H0z" fill="#f00" filter="url(#f)"/></svg>"##
+        );
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let decoded = decode(&image, None).unwrap();
+        let start = std::time::Instant::now();
+        let mut drawn = tiny_skia::Pixmap::new(3100, 3100).unwrap();
+        super::draw(&mut drawn, &decoded, (100.0, 100.0, 3000.0, 3000.0));
+        assert!(start.elapsed() < std::time::Duration::from_secs(60));
+        let red = |x, y| {
+            let p = drawn.pixel(x, y).unwrap();
+            (p.red(), p.alpha())
+        };
+        assert_eq!(red(50, 1000), (0, 0));
+        assert_eq!(red(500, 1000), (255, 255));
+        assert_eq!(red(2500, 1000), (0, 0));
     }
 
     /// A JPEG an SVG drawing embeds is drawn in page images (#766), turned

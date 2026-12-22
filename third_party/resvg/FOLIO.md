@@ -5,7 +5,7 @@ This is the crates.io release of `resvg` 0.47.0
 patch applied. Folio uses it through `[patch.crates-io]` in its root
 `Cargo.toml`. Its licence is unchanged: Apache-2.0 OR MIT (LICENSE-APACHE, LICENSE-MIT).
 
-Folio's changes make its floating-point code call the `libm` crate where it
+Most of Folio's changes make its floating-point code call the `libm` crate where it
 called std's transcendental functions, whose results come from the
 platform's maths library, so that SVG figures give the same PDF bytes on
 every platform (Folio's SPEC §2.4, decision D-300-1). Each changed place
@@ -24,6 +24,13 @@ carries a comment that starts with `Folio:`.
   format within the same pixel limit, GIF within the same memory limit
   rather than gif's default of 50 MB, and a GIF's first frame placed at its
   offset on a canvas the size of its screen rather than stretched over it.
+- `src/work.rs` (new), `src/lib.rs`: `TreeFilterWork`, the work a drawing's
+  filters take, estimated from its tree, and `MAX_FILTER_WORK`, the most
+  they may take: Folio refuses or scales down a drawing by it before
+  drawing (Folio's SPEC §14.3, D-377-1).
+- `src/filter/morphology.rs`: `feMorphology` in time that does not depend
+  on its radius, with the same result: rows first, then columns, each with
+  a sliding window (#377).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/resvg.patch` in Folio's repository;
