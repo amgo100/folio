@@ -550,6 +550,15 @@ pub struct FlowPiece {
     /// The height of the part's last line of text, from its ascent to its
     /// descent; zero where it holds none.
     pub last_line: Abs,
+    /// The leading of that line's paragraph, the space between two of its
+    /// lines, which may not be the container's own; `None` where the part
+    /// holds no text or the context does not tell. Added under interface
+    /// version 1.
+    pub last_leading: Option<Abs>,
+    /// Whether notes at the region's foot ([`LayoutCx::notes_in_regions`])
+    /// did not fit there, so that some are left out or overflow it: a taller
+    /// region holds more of them. Added under interface version 1.
+    pub notes_left: bool,
 }
 
 impl FlowPiece {
@@ -562,6 +571,8 @@ impl FlowPiece {
             empty,
             cost: 0.0,
             last_line: Abs::zero(),
+            last_leading: None,
+            notes_left: false,
         }
     }
 
@@ -570,6 +581,18 @@ impl FlowPiece {
     pub fn with_break(mut self, cost: f64, last_line: Abs) -> Self {
         self.cost = cost;
         self.last_line = last_line;
+        self
+    }
+
+    /// The part, whose last line stands in a paragraph of `leading`.
+    pub fn with_leading(mut self, leading: Option<Abs>) -> Self {
+        self.last_leading = leading;
+        self
+    }
+
+    /// The part, whose notes did not all fit where `left`.
+    pub fn with_notes_left(mut self, left: bool) -> Self {
+        self.notes_left = left;
         self
     }
 }
@@ -748,6 +771,15 @@ pub trait LayoutCx {
     fn peek(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
         let _ = (flow, from);
         None
+    }
+
+    /// Whether the layout only measures for a target that sets its own
+    /// pages, Word or PowerPoint, which writes a container as its
+    /// declaration maps it: the container then sets its content as that
+    /// target does, so that what is measured fits there. The default is
+    /// `false`. Added under interface version 1.
+    fn measures_only(&self) -> bool {
+        false
     }
 
     /// The minimum and maximum widths of `flow`'s content.

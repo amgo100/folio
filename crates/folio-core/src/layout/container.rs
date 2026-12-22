@@ -6,7 +6,9 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec};
-use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Value};
+use folio_component::{
+    Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Target, Value,
+};
 use folio_syntax::Span;
 
 use super::flow::Flow;
@@ -23,6 +25,9 @@ pub(crate) struct Containers {
     props: Option<Arc<Properties>>,
     /// The named page masters whose page opens one for the body (#1120).
     masters: EcoVec<EcoString>,
+    /// Whether the build's layout only measures: for Word and PowerPoint,
+    /// which set their own pages.
+    measures_only: bool,
 }
 
 /// A container in use.
@@ -40,7 +45,7 @@ struct Host {
 impl Containers {
     /// The containers the components in use declare whose trigger the
     /// build's properties know.
-    pub(crate) fn new(host: Option<&ComponentHost>, styled: &Styled) -> Self {
+    pub(crate) fn new(host: Option<&ComponentHost>, styled: &Styled, target: Target) -> Self {
         let props = &styled.properties;
         let mut list = Vec::new();
         for component in host.into_iter().flat_map(ComponentHost::components) {
@@ -62,6 +67,7 @@ impl Containers {
             list,
             props: Some(props.clone()),
             masters: EcoVec::new(),
+            measures_only: matches!(target, Target::Docx | Target::Pptx),
         };
         // A later page's style, on the right, as the page builder reads it.
         for name in styled.masters.iter().filter_map(|m| m.name.as_ref()) {
@@ -96,6 +102,12 @@ impl Containers {
     /// Whether an element with `style` opens a container.
     pub(crate) fn opened_by(&self, style: &ComputedStyle, props: &Properties) -> bool {
         self.find(style, props).is_some()
+    }
+
+    /// Whether the build's layout only measures
+    /// ([`LayoutCx::measures_only`](folio_component::LayoutCx::measures_only)).
+    pub(super) fn measures_only(&self) -> bool {
+        self.measures_only
     }
 
     /// How many containers the components in use declare.
@@ -286,6 +298,9 @@ pub(super) struct ContainerLeaf {
     /// Over such lines, how tall the container sets the whole of it in one
     /// region, which the lines left empty below it are counted by.
     pub alone: Option<Abs>,
+    /// Whether its build's layout only measures
+    /// ([`Containers::measures_only`]), which its container may read.
+    pub measures_only: bool,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -361,6 +376,7 @@ impl ContainerLeaf {
             || self.body != other.body
             || self.style != other.style
             || self.over != other.over
+            || self.measures_only != other.measures_only
         {
             return false;
         }
@@ -448,6 +464,7 @@ impl ContainerLeaf {
             height,
             over: None,
             alone: None,
+            measures_only: false,
         }
     }
 }

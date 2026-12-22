@@ -1454,6 +1454,129 @@ fn a_set_whose_columns_would_be_short_is_one_column() {
     }
 }
 
+/// What a short set decides by, and where it ends, in the cases that a
+/// column's height alone does not tell (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_counts_the_lines_of_its_text() {
+    let lay = |rules: &str, body: &str| {
+        let world = world_with(&set_of("bal", body), &short_sheet(rules));
+        pages(&world)
+    };
+    let columns = |rules: &str, body: &str| {
+        let [_, right] = column_lines(&lay(rules, body).pages[0]);
+        if right.is_empty() { 1 } else { 2 }
+    };
+    // Paragraphs of a leading other than the set's: their lines count.
+    let text = "wave ".repeat(120);
+    let start = |rules: &str| {
+        let page = &lay(rules, &text).pages[0];
+        let [left, right] = column_lines(page);
+        assert!(!right.is_empty());
+        left.len().max(right.len())
+    };
+    for leading in ["1pt", "14pt"] {
+        let loose = format!("paragraph {{ leading: {leading}; hyphens: none; }}\n");
+        let lines = start(&loose);
+        let at = |n: usize| {
+            let rules = format!("{loose}.bal {{ column-min-lines: {n}; }}\n");
+            lay(&rules, &text).hashes == lay(&loose, &text).hashes
+        };
+        assert!(at(lines), "{leading}: {lines} lines are enough");
+        assert!(!at(lines + 1), "{leading}: {lines} lines are too few");
+    }
+    // One column taller than a page.
+    let items: String = (0..60).map(|i| format!("Item{i}.\n\n")).collect();
+    let tight = "paragraph { space-before: 0pt; space-after: 0pt; }\n";
+    assert_eq!(columns(tight, &items), 2);
+    let short = format!("{tight}.bal {{ column-min-lines: 40; }}\n");
+    let laid = lay(&short, &items);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let mut runs = laid.pages.iter().flat_map(page_runs);
+    assert!(laid.pages.len() > 1 && runs.all(|(at, _)| at.x < half));
+    // Notes under their columns are no lines of them.
+    let noted = format!("{} Noted.#footnote[A note.]", prose(3, 60));
+    let per = "footnote-columns: per-column;";
+    let plain = format!(".bal {{ {per} }}\n");
+    let page = &lay(&plain, &noted).pages[0];
+    let text = "Noted.";
+    assert!(x_of(page, text).is_some());
+    let lines = {
+        let bare = lay("", &noted.replace("#footnote[A note.]", ""));
+        let [left, right] = column_lines(&bare.pages[0]);
+        left.len().max(right.len())
+    };
+    let short = format!(".bal {{ {per} column-min-lines: {}; }}\n", lines + 1);
+    let laid = lay(&short, &noted);
+    assert_eq!(laid.pages.len(), 1);
+    let right = page_runs(&laid.pages[0]);
+    let start = |t: &str| right.iter().find(|(_, r)| r.contains(t)).unwrap().0;
+    assert!(start("A note").x < half, "the note is under the one column");
+    // And the set ends below its note, not at the page's foot.
+    let gap = start("After").y - start("A note").y;
+    assert!(gap > Abs::zero() && gap < Abs::pt(60.0), "{gap:?}");
+}
+
+/// A short set with a figure at its foot is as tall as what it holds, and
+/// the text after it follows (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_ends_below_its_figure() {
+    let body = "One.\n\n#figure(class: \"box\")[][Its caption]\n\nTwo.";
+    let sheet = short_sheet(
+        "figure { placement: bottom; }\nfigure.box { min-height: 30mm; }\n\
+         .bal { column-min-lines: 30; }\n",
+    );
+    let laid = pages(&world_with(&set_of("bal", body), &sheet));
+    assert_eq!(laid.pages.len(), 1);
+    let runs = page_runs(&laid.pages[0]);
+    let at = |t: &str| runs.iter().find(|(_, r)| r.contains(t)).unwrap().0;
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    assert!(at("Two").x < half && at("Two").y > at("One").y);
+    assert!(at("caption").y > at("Two").y, "the figure is at the foot");
+    // The box stands as far below its caption as it is tall, 85pt.
+    let gap = at("After").y - at("caption").y;
+    assert!(gap > Abs::zero() && gap < Abs::pt(100.0), "{gap:?}");
+}
+
+/// Levelling columns breaks no paragraph that fits a line, and leaves no
+/// word alone (SPEC §13.2, D-1344-2).
+#[test]
+fn level_columns_strand_no_word() {
+    let sheet = short_sheet(
+        "page { baseline-grid: 15pt; }\n\
+         paragraph { space-before: 0pt; space-after: 0pt; justify: false; }\n",
+    );
+    let body = "Force.\n\nEnergy and momentum of a wave.\n\nMass.\n\nCharge.\n\nField.";
+    let world = world_with(&set_of("bal", body), &sheet);
+    let [left, right] = column_lines(&pages(&world).pages[0]);
+    assert_eq!((left.len(), right.len()), (3, 2));
+}
+
+/// Word and PowerPoint keep a short set's columns, and what layout measures
+/// for them stands in those columns: `column-min-lines` changes nothing
+/// there (SPEC §13.2).
+#[test]
+fn office_files_keep_a_short_sets_columns() {
+    let body = format!(
+        "{}\n\n#set(class: \"box\")[Boxed.]\n\n{}",
+        prose(1, 20),
+        prose(2, 20)
+    );
+    let build = |target, rules: &str| {
+        let sheet = short_sheet(&format!(
+            ".box {{ width: 40%; border: 1pt solid #000000; }}\n{rules}"
+        ));
+        let world = world_with(&set_of("bal", &body), &sheet);
+        // The PDF first, whose layout the world keeps.
+        pages(&world);
+        let compiled = folio::compile(&world, target, None).unwrap();
+        compiled.output.expect("a file").to_vec()
+    };
+    let short = ".bal { column-min-lines: 12; }\n";
+    for target in [Target::Docx, Target::Pptx] {
+        assert!(build(target, "") == build(target, short), "{target:?}");
+    }
+}
+
 /// A short set stays one column where a page breaks it, every segment of a
 /// set decides with the others, and a set that asks for a column break
 /// keeps its columns (SPEC §13.2, D-1344-1).

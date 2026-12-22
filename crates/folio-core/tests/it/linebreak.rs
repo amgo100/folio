@@ -178,7 +178,8 @@ fn brute_force(
     brute_force_of(p, widths, params, tolerance, hyphenate, None)
 }
 
-/// [`brute_force`], of the breaks into `lines` lines where given.
+/// [`brute_force`], of the breaks into `lines` lines where given, the last
+/// of more than a word.
 fn brute_force_of(
     p: &Breakable,
     widths: &[f64],
@@ -211,7 +212,7 @@ fn brute_force_of(
             })
             .map(|(i, _)| i)
             .collect();
-        if lines.is_some_and(|n| n != ends.len()) {
+        if lines.is_some_and(|n| n != ends.len() || lone_word(p, &ends)) {
             continue;
         }
         if let Some(d) = evaluate(p, &ends, widths, params, tolerance) {
@@ -219,6 +220,16 @@ fn brute_force_of(
         }
     }
     best
+}
+
+/// Whether the last of the lines `ends` make holds a word alone.
+fn lone_word(p: &Breakable, ends: &[usize]) -> bool {
+    let [.., before, end] = ends[..] else {
+        return true;
+    };
+    p.candidates[before + 1..end]
+        .iter()
+        .all(|c| c.kind == BreakKind::Hyphenate)
 }
 
 fn assert_well_formed(p: &Breakable, ends: &[usize]) {
@@ -295,7 +306,8 @@ proptest! {
     }
 
     /// A paragraph set a line longer has the least demerits of all breaks
-    /// into one line more, within a pass's tolerance, or none there are.
+    /// into one line more, within a pass's tolerance, that leave no
+    /// word alone on the last line, or none there are.
     #[test]
     fn a_looser_paragraph_is_the_best_of_one_line_more(
         pieces in pieces(10),
@@ -314,6 +326,7 @@ proptest! {
             (Some(ends), Some((expected, tolerance))) => {
                 assert_well_formed(&p, &ends);
                 prop_assert_eq!(ends.len(), lines);
+                prop_assert!(!lone_word(&p, &ends));
                 let d = evaluate(&p, &ends, &widths, &params, tolerance).unwrap();
                 prop_assert!((d - expected).abs() <= 1e-6 * expected.abs().max(1.0));
             }

@@ -3129,6 +3129,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         .filter(|(k, _, _)| *k < found.end)
         .map(|(_, note, e)| (note.location, floats.top + e.top))
         .collect();
+    let last = run.leaves[..found.end]
+        .iter()
+        .rev()
+        .find(|leaf| leaf.line.is_some());
     let out = PageOut {
         hash: content_hash(&fragment),
         fragment,
@@ -3169,11 +3173,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             run.boundary(found.end).penalty
         }
         .to_bits(),
-        last_line: run.leaves[..found.end]
-            .iter()
-            .rev()
-            .find(|leaf| leaf.line.is_some())
-            .map_or(Abs::zero(), |leaf| leaf.height()),
+        last_line: last.map_or(Abs::zero(), |leaf| leaf.height()),
+        last_leading: last
+            .and_then(|leaf| leaf.line.as_ref())
+            .map(|(info, _)| info.leading),
         handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
         bleeds,

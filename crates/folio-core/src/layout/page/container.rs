@@ -716,7 +716,10 @@ impl Cx<'_> {
                     .collect(),
             },
         ));
-        FlowPiece::new(fragment, next, false).with_break(f64::from_bits(out.cost), out.last_line)
+        FlowPiece::new(fragment, next, false)
+            .with_break(f64::from_bits(out.cost), out.last_line)
+            .with_leading(out.last_leading)
+            .with_notes_left(!out.queue.is_empty() || out.note_overflow.is_some())
     }
 }
 
@@ -766,7 +769,8 @@ impl LayoutCx for Cx<'_> {
             .collect();
         spaces.sort_by(|a, b| b.1.to_pt().total_cmp(&a.1.to_pt()).then(b.0.cmp(&a.0)));
         // The longest paragraphs first, whose lines have the least to
-        // stretch: those that start in the part.
+        // stretch: those that start in the part. One that fits a line stays
+        // one.
         let lines = |k: usize| match &flow.items[k].leaf {
             Leaf::Paragraph(info) if info.on_grid.is_none() => info.layout.lines.len(),
             _ => 0,
@@ -774,7 +778,7 @@ impl LayoutCx for Cx<'_> {
         let first = start.item + usize::from(start.line > 0);
         let mut paragraphs: Vec<(usize, usize)> = (first..end)
             .map(|k| (k, lines(k)))
-            .filter(|(_, lines)| *lines > 0)
+            .filter(|(_, lines)| *lines > 1)
             .collect();
         paragraphs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         let spaces = spaces.into_iter().map(|(k, _)| Taller::Space(k, by));
@@ -853,6 +857,10 @@ impl LayoutCx for Cx<'_> {
 
     fn notes_in_regions(&mut self) {
         self.in_regions = true;
+    }
+
+    fn measures_only(&self) -> bool {
+        self.leaf.measures_only
     }
 
     fn measure(&mut self, _flow: &ChildFlow) -> IntrinsicSizes {

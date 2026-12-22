@@ -449,8 +449,8 @@ pub fn break_lines(
 /// TeX's `\looseness=1`: the breaks with the least demerits of that many
 /// lines, none of them looser than total fit's second pass takes, or in a
 /// ragged paragraph, whose spaces keep their width, none of a badness above
-/// [`RAGGED_LOOSER`]; or `None` where there are none, or where `deadline`
-/// passes.
+/// [`RAGGED_LOOSER`], and none that leave a word alone on the last line; or
+/// `None` where there are none, or where `deadline` passes.
 ///
 /// # Panics
 ///
@@ -599,7 +599,7 @@ pub fn total_fit(
 }
 
 /// [`total_fit`] of lines whose badness is at most `tolerance`, into
-/// exactly `lines` lines where given.
+/// exactly `lines` lines where given, the last of them of more than a word.
 fn fit(
     paragraph: &Breakable,
     widths: &[f64],
@@ -614,6 +614,12 @@ fn fit(
     // at a candidate differ only in their demerits, unless their number is
     // asked for: then those of more lines than that are alike.
     let last_class = (widths.len() - 1).max(lines.map_or(0, |n| n + 1));
+    // The last place between two words: a last line that starts there or
+    // after it is a word alone.
+    let last_space = paragraph.candidates[..count - 1]
+        .iter()
+        .rposition(|c| c.kind != BreakKind::Hyphenate);
+    let alone = |at: Option<usize>| lines.is_some() && at.is_some() && at >= last_space;
     let mut nodes = vec![Node {
         at: None,
         lines: 0,
@@ -646,7 +652,7 @@ fn fit(
             } else {
                 measure.badness() <= tolerance
             };
-            if acceptable {
+            if acceptable && !(is_last && alone(node.at)) {
                 let d = node.demerits + demerits(&measure, end, start, node.fitness, is_last);
                 let fit = fitness(&measure, end);
                 let class = (node.lines + 1).min(last_class);

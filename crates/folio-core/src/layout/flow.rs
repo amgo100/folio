@@ -3051,6 +3051,8 @@ impl Eq for Segment {}
 /// with its index.
 #[derive(Clone, Eq, PartialEq)]
 struct SegmentKey {
+    /// Whether the build's layout only measures, which its containers read.
+    measures_only: bool,
     width: Abs,
     body: Abs,
     height: Abs,
@@ -3352,6 +3354,7 @@ impl Builder<'_> {
         self.reads(block, &mut reads);
         let text = self.text;
         SegmentKey {
+            measures_only: self.containers.measures_only(),
             width: self.width,
             body: self.body,
             height: self.height,
@@ -4951,6 +4954,7 @@ impl Builder<'_> {
             (x, width, self.width),
             height,
         );
+        leaf.measures_only = self.containers.measures_only();
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where
         // they collapse with the spaces there as they would without the

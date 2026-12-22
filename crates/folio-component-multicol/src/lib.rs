@@ -332,10 +332,6 @@ impl LayoutContainer for ColumnSet {
         resume: Option<&ContainerState>,
         cx: &mut dyn LayoutCx,
     ) -> ContainerResult {
-        if matches!(cx.value(flow, "footnote-columns"), Some(Value::Keyword(k)) if k.as_str() == "per-column")
-        {
-            cx.notes_in_regions();
-        }
         let geometry = geometry(flow, regions, &*cx);
         let width = geometry.width;
         let auto = matches!(cx.value(flow, "column-fill"), Some(Value::Auto));
@@ -363,6 +359,11 @@ impl LayoutContainer for ColumnSet {
             Some(resume) => resume.data.get(1) == Some(&1),
             None => is_short(cx, flow, geometry, regions, grid, line, weight),
         };
+        // Asked for only now: notes are no lines of the columns above them.
+        if matches!(cx.value(flow, "footnote-columns"), Some(Value::Keyword(k)) if k.as_str() == "per-column")
+        {
+            cx.notes_in_regions();
+        }
         let geometry = if short {
             geometry.one_column()
         } else {
@@ -461,11 +462,16 @@ impl LayoutContainer for ColumnSet {
             // A segment that ends in the region is balanced: always above a
             // block that spans the columns, and at the set's end unless the
             // set is filled in order.
-            if filled.ended && geometry.count > 1 && (run.before.is_some() || !auto) {
+            // A short set's one column is as short as it can be already, but
+            // where it reaches the region's foot, as one with a float or
+            // notes there does.
+            let foot = filled.fragment.size.height >= room - Abs::pt(0.5);
+            let uneven = geometry.count > 1 || (short && foot);
+            if filled.ended && uneven && (run.before.is_some() || !auto) {
                 // The segment starts on a grid line from the set's top, so the
                 // grid stands from its top as from the set's.
                 filled = balance(cx, &run, at.clone(), grid, filled, line, weight);
-                if let Some(step) = step {
+                if let Some(step) = step.filter(|_| !cx.measures_only()) {
                     filled = level(cx, &run, at.clone(), filled, step);
                 }
             }
@@ -514,12 +520,15 @@ fn is_short(
         Some(Value::Int(n)) => n.min(MAX_MIN_LINES),
         _ => 1,
     };
-    if least <= 1 || geometry.count <= 1 {
+    // Word and PowerPoint keep the columns, and so does what is measured
+    // for them.
+    if least <= 1 || geometry.count <= 1 || cx.measures_only() {
         return false;
     }
     let step = grid.map(|(step, _)| step);
     // Room for lines twice as tall as the set's own text.
-    let probe = line.estimate.max(step.unwrap_or_default()) * (2 * (least + 1)) as f64;
+    let tall = |line: Abs| line * (2 * (least + 1)) as f64;
+    let probe = tall(line.estimate.max(step.unwrap_or_default()));
     let mut at: Option<FlowPosition> = None;
     let mut any = false;
     while let Some(block) = cx.peek(flow, at.as_ref()) {
@@ -532,9 +541,22 @@ fn is_short(
             geometry,
             before: next_span(cx, flow, at.as_ref()),
         };
-        let Some(filled) = fill(cx, &run, at.clone(), probe, false).filter(|f| f.ended) else {
+        let Some(mut filled) = fill(cx, &run, at.clone(), probe, false) else {
             return false;
         };
+        // Its text's lines may be further apart than the set's own.
+        let mut room = probe;
+        let apart = tall(line.pitch(filled.last_line, filled.last_leading, step));
+        if !filled.ended && apart > probe {
+            room = apart;
+            let Some(again) = fill(cx, &run, at.clone(), room, false) else {
+                return false;
+            };
+            filled = again;
+        }
+        if !filled.ended {
+            return false;
+        }
         let filled = balance(cx, &run, at.clone(), grid, filled, line, weight);
         // How far its columns reach below their first baseline: a set on a
         // grid may stand up to a line of it below its top. Columns of `n`
@@ -547,7 +569,7 @@ fn is_short(
         // picture, counts.
         let top = (filled.fragment.first_baseline).min(last + step.unwrap_or_default());
         let below = filled.fragment.size.height - top;
-        if below >= line.pitch(last, step) * (least - 1) as f64 {
+        if below >= line.pitch(last, filled.last_leading, step) * (least - 1) as f64 {
             return false;
         }
         // One column that ends before the segment does ends at a column
@@ -556,7 +578,11 @@ fn is_short(
             geometry: geometry.one_column(),
             ..run
         };
-        let room = regions.full.max(regions.size.height);
+        // Room for all of it, which may be more than a page has: what the
+        // columns hold, one below the other, and as many times as tall
+        // where pictures grow with the width.
+        let room =
+            regions.full.max(regions.size.height) + room * (geometry.count * geometry.count) as f64;
         if !fill(cx, &one, at, room, false).is_some_and(|f| f.ended) {
             return false;
         }
@@ -631,16 +657,24 @@ struct Filled {
     /// foot).
     cost: f64,
     /// The shortest last line of text of its columns, zero where they
-    /// report none.
+    /// report none, and the leading of its paragraph where they tell.
     last_line: Abs,
+    last_leading: Option<Abs>,
     /// Where the child flow continues, or `None` where it ends.
     next: Option<FlowPosition>,
     /// Whether the segment ends in the region: the flow ends, or the block
     /// that spans the columns below it comes next.
     ended: bool,
+    /// Whether notes under its columns found no room there.
+    notes_left: bool,
 }
 
 impl Filled {
+    /// Whether the region holds the rest of the segment, with its notes.
+    fn whole(&self) -> bool {
+        self.ended && !self.notes_left
+    }
+
     /// The set's box, with a rule between each two columns that hold
     /// content, as tall as the set, when `rule` gives one.
     fn finish(&self, flow: &ChildFlow, geometry: Geometry, rule: Option<Stroke>) -> Fragment {
@@ -682,7 +716,7 @@ const EXTRA_CANDIDATES: usize = 4;
 /// the columns filled in order. With a baseline grid the height is a whole
 /// number of grid lines. A line is the distance from one of the set's
 /// lines to the next: the shortest last line of a column the core reports
-/// with the set's leading, a whole number of grid lines on a grid, or
+/// with its paragraph's leading, a whole number of grid lines on a grid, or
 /// `line.estimate` where the core reports none. Of the layouts tried that
 /// hold the rest, those within a line of the shortest are candidates;
 /// where the shortest breaks its columns at a cost, up to
@@ -718,11 +752,25 @@ fn balance(
     // grid line.
     let resolution = if step.is_some() { 1 } else { 50 };
     let mut tries = 0;
-    while high - low > resolution && tries < MAX_TRIES {
+    let evenly = low;
+    let mut lowered = low == 0;
+    while tries < MAX_TRIES {
+        if high - low <= resolution {
+            // Material spread evenly takes less than its columns add up to
+            // where one reaches the region's foot for a float or notes
+            // there: with every height tried tall enough, the search goes on
+            // below.
+            if lowered || low != evenly {
+                break;
+            }
+            lowered = true;
+            low = 0;
+            continue;
+        }
         tries += 1;
         let mid = low + (high - low) / 2;
         match fill(cx, run, at.clone(), height(mid), false) {
-            Some(filled) if filled.ended => {
+            Some(filled) if filled.whole() => {
                 high = to_units(filled.fragment.size.height).min(mid);
                 candidates.push(filled);
             }
@@ -738,13 +786,11 @@ fn balance(
     // does not stretch it, with the leading the core's heights leave out.
     let reported = candidates
         .iter()
-        .map(|c| c.last_line)
-        .filter(|l| *l > Abs::zero())
-        .fold(Abs::inf(), Abs::min);
-    let mut line = if reported.is_finite() {
-        reported + line.leading
-    } else {
-        line.estimate
+        .filter(|c| c.last_line > Abs::zero())
+        .min_by(|a, b| a.last_line.to_pt().total_cmp(&b.last_line.to_pt()));
+    let mut line = match reported {
+        Some(c) => line.pitch(c.last_line, c.last_leading, None),
+        None => line.estimate,
     };
     if let Some(step) = step {
         line = step * (line.to_pt() / step.to_pt()).ceil().max(1.0);
@@ -771,7 +817,7 @@ fn balance(
             }
             tried.push(units);
             if let Some(filled) = fill(cx, run, at.clone(), height(units), false)
-                && filled.ended
+                && filled.whole()
             {
                 candidates.push(filled);
             }
@@ -831,7 +877,7 @@ fn level(
             continue;
         };
         let (baselines, feet) = apart(&found);
-        if found.ended
+        if found.whole()
             && found.feet.len() == filled.feet.len()
             && found.cost <= filled.cost
             && baselines.to_pt() <= LEVEL
@@ -908,6 +954,8 @@ fn fill_stretched(
     let mut height_sum = Abs::zero();
     let mut cost = 0.0;
     let mut last_line = Abs::zero();
+    let mut last_leading = None;
+    let mut notes_left = false;
     let mut feet = Vec::new();
     let size = Size::new(geometry.column, height);
     for i in 0..geometry.count {
@@ -938,10 +986,12 @@ fn fill_stretched(
         feet.push((piece.fragment.last_baseline, piece.fragment.size.height));
         height_sum += piece.fragment.size.height;
         cost += piece.cost;
+        notes_left |= piece.notes_left;
         if piece.last_line > Abs::zero()
             && (last_line == Abs::zero() || piece.last_line < last_line)
         {
             last_line = piece.last_line;
+            last_leading = piece.last_leading;
         }
         fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
         at = piece.next;
@@ -957,8 +1007,10 @@ fn fill_stretched(
         height_sum,
         cost,
         last_line,
+        last_leading,
         next: at,
         ended,
+        notes_left,
     })
 }
 
@@ -1010,13 +1062,14 @@ struct Line {
 
 impl Line {
     /// How far below a line `height` tall, from its ascent to its descent,
-    /// the next of the same height stands: with the leading between them,
+    /// the next of the same height stands: with its paragraph's `leading`
+    /// between them, or the set's where that is not told,
     /// or on a grid of `step`, on the next of its lines that is clear of
     /// it.
-    fn pitch(self, height: Abs, step: Option<Abs>) -> Abs {
+    fn pitch(self, height: Abs, leading: Option<Abs>, step: Option<Abs>) -> Abs {
         match step {
             Some(step) => grid_lines(height, step),
-            None => height + self.leading,
+            None => height + leading.unwrap_or(self.leading),
         }
     }
 }

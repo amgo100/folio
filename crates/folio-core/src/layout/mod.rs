@@ -208,7 +208,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
     let host = component_host(db, build.project(db));
-    let containers = Containers::new(host.as_ref(), styled);
+    let containers = Containers::new(host.as_ref(), styled, build.target(db));
     let broken = lines_at(
         text,
         props,
