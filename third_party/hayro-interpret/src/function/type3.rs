@@ -1,4 +1,4 @@
-use crate::function::{Clamper, Function, TupleVec, Values, interpolate};
+use crate::function::{Clamper, Function, TupleVec, Values, interpolate, keeps};
 use hayro_syntax::object::Array;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Object;
@@ -16,12 +16,15 @@ pub(crate) struct Type3 {
 
 impl Type3 {
     /// Create a new type 3 function.
-    pub(crate) fn new(dict: &Dict<'_>) -> Option<Self> {
+    // Folio: `depth` is how many stitching functions it is inside.
+    pub(crate) fn new(dict: &Dict<'_>, depth: u32) -> Option<Self> {
         let clamper = Clamper::new(dict)?;
 
-        let functions = dict
-            .get::<Array<'_>>(FUNCTIONS)
-            .and_then(|d| d.iter::<Object<'_>>().map(|o| Function::new(&o)).collect())?;
+        let functions = dict.get::<Array<'_>>(FUNCTIONS).and_then(|d| {
+            d.iter::<Object<'_>>()
+                .map(|o| Function::new_at(&o, depth + 1))
+                .collect()
+        })?;
         let domain = *clamper.domain.first()?;
         let mut bounds = vec![domain.0 - 0.0001];
         if let Some(a) = dict.get::<Array<'_>>(BOUNDS) {
@@ -31,6 +34,10 @@ impl Type3 {
         bounds.push(domain.1 + 0.0001);
 
         let encode = dict.get::<TupleVec>(ENCODE)?;
+        // Folio: both are kept.
+        if !keeps(dict, bounds.len() + 2 * encode.len()) {
+            return None;
+        }
 
         Some(Self {
             functions,

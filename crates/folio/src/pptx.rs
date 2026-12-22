@@ -1455,32 +1455,31 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         })
     };
     // A slide taller than its page, whose pictures would run past its foot.
+    let before = |picture: Location| {
+        let block = cx.blocks.get(&picture);
+        match block.and_then(|block| grid::alignment(props, &block.style)) {
+            Some(folio_ooxml::deck::Align::Center) => 0.5,
+            Some(folio_ooxml::deck::Align::End) => 1.0,
+            _ => 0.0,
+        }
+    };
     let smaller = tall::fit_pictures(
         &deck_slides,
         scale,
         (&mut boxes, &mut extents),
         (&mut step_boxes, &mut step_extents),
         (&cx.in_text, &cx.opened),
-        (
-            |picture| {
-                let block = cx.blocks.get(&picture);
-                match block.and_then(|block| grid::alignment(props, &block.style)) {
-                    Some(folio_ooxml::deck::Align::Center) => 0.5,
-                    Some(folio_ooxml::deck::Align::End) => 1.0,
-                    _ => 0.0,
-                }
-            },
-            |text, opens| {
-                let block = cx.blocks.get(&text);
-                let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
-                let half = if opens { 0 } else { leading / 2 };
-                half + line_sets.get(&text).map_or(0, LineSet::lower)
-            },
-        ),
+        (before, |text, opens| {
+            let block = cx.blocks.get(&text);
+            let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
+            let half = if opens { 0 } else { leading / 2 };
+            half + line_sets.get(&text).map_or(0, LineSet::lower)
+        }),
     );
-    for (location, group) in smaller {
-        // Shapes' text keeps its size as they are made smaller, so a
-        // drawing written as shapes is its picture here.
+    // Their drawings are drawn again at that size, their text at its own.
+    refit::redraw(db, build, &smaller, (&mut boxes, &mut step_boxes), &before);
+    for (location, group, _) in smaller {
+        // A drawing written as shapes is its picture here.
         let drafts = deck_slides.iter_mut().filter(|made| made.group == group);
         for item in drafts.flat_map(|made| &mut made.free) {
             if item.location == location
@@ -10983,6 +10982,7 @@ mod furniture;
 mod grid;
 mod motion;
 mod native;
+mod refit;
 mod tall;
 
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per

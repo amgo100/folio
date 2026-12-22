@@ -82,6 +82,7 @@ pub mod spell;
 pub mod step_edit;
 pub mod store;
 pub mod style_edit;
+mod switches;
 pub mod table_columns;
 pub mod templates;
 pub mod toolchain;

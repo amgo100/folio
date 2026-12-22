@@ -112,7 +112,8 @@ pub use self::component::{
 };
 pub use self::container::{
     BlockPeek, ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge,
-    FlowPiece, FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, OfficeColumns, Regions,
+    FlowPiece, FlowPosition, FlowStretch, IntrinsicSizes, LayoutContainer, LayoutCx, OfficeColumns,
+    Regions,
 };
 pub use self::decimal::{Decimal, MAX_DIGITS, MAX_EXPONENT, MINUS, Measured, signed_integer};
 pub use self::draw::{

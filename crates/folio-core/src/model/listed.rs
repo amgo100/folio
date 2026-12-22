@@ -41,7 +41,7 @@ pub(crate) const LIST_ENTRY: &str = "list-entry";
 /// The most elements the entries of a document's lists hold, so that a
 /// long body listed many times stops with an error, as evaluation's
 /// limits stop a script (SPEC §4.4).
-const MAX_ELEMENTS: usize = 100_000;
+pub(crate) const MAX_ELEMENTS: usize = 100_000;
 
 /// Whether an element is a `list-of` with a body.
 pub(crate) fn is_listing(element: &Element) -> bool {
@@ -233,6 +233,14 @@ impl Expand<'_> {
             let new: Option<Vec<Node>> = match node {
                 Node::Element(child) if grid && is_listing(child) => {
                     Some(self.entries(child).nodes().to_vec())
+                }
+                // The cells of its entry, which Select copies.
+                Node::Element(child)
+                    if grid && let Some(rows) = super::collected::rows(self.db, child) =>
+                {
+                    let rows: Content = rows.into_iter().collect();
+                    let new = self.content(&rows, false).unwrap_or(rows);
+                    Some(new.nodes().to_vec())
                 }
                 Node::Element(child) => self.element(child).map(|new| vec![Node::Element(new)]),
                 _ => None,

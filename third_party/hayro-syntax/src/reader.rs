@@ -34,7 +34,7 @@ impl<'a> ReaderExt<'a> for Reader<'a> {
         let old_offset = self.offset;
 
         T::read(self, ctx).or_else(|| {
-            self.offset = old_offset;
+            self.jump(old_offset);
 
             None
         })
@@ -55,7 +55,7 @@ impl<'a> ReaderExt<'a> for Reader<'a> {
         let old_offset = self.offset;
 
         T::skip(self, is_content_stream).or_else(|| {
-            self.offset = old_offset;
+            self.jump(old_offset);
             None
         })?;
 
