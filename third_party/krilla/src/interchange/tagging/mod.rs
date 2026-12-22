@@ -1218,6 +1218,12 @@ pub struct TagTree {
     pub children: Vec<Node>,
     /// Language attribute for the auto-generated Document root structure element.
     pub lang: Option<String>,
+    /// Folio: other ids of tag groups of the tree, each with the group's own
+    /// id: a destination made before the tree is known names its element by
+    /// one ([`XyzDestination::with_element`]).
+    ///
+    /// [`XyzDestination::with_element`]: crate::destination::XyzDestination::with_element
+    pub aliases: Vec<(TagId, TagId)>,
 }
 
 impl From<Vec<Node>> for TagTree {
@@ -1225,6 +1231,7 @@ impl From<Vec<Node>> for TagTree {
         Self {
             children,
             lang: None,
+            aliases: vec![],
         }
     }
 }
@@ -1235,6 +1242,7 @@ impl TagTree {
         Self {
             children: vec![],
             lang: None,
+            aliases: vec![],
         }
     }
 
@@ -1245,6 +1253,12 @@ impl TagTree {
     /// [`Metadata::language`](crate::metadata::Metadata::language).
     pub fn with_lang(mut self, lang: Option<String>) -> Self {
         self.lang = lang;
+        self
+    }
+
+    /// Folio: set other ids of its tag groups ([`Self::aliases`]).
+    pub fn with_aliases(mut self, aliases: Vec<(TagId, TagId)>) -> Self {
+        self.aliases = aliases;
         self
     }
 
@@ -1265,6 +1279,9 @@ impl TagTree {
             if let Node::Group(group) = child {
                 group.register_ids(sc);
             }
+        }
+        for (alias, id) in &self.aliases {
+            sc.register_tag_alias(alias.clone(), id);
         }
         let root_ref = sc.new_ref();
         let mut struct_elems = sc.new_chunk();

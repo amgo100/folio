@@ -41,7 +41,9 @@ PDF/UA-2, in the order the parts build on each other:
   each and not listed among the document's embedded files.
 - `src/interactive/`, `src/interchange/outline.rs`, `src/serialize.rs`:
   destinations that name the structure element they lead to
-  (`XyzDestination::with_element`), written beside their page in named
+  (`XyzDestination::with_element`), by its id or by another
+  (`TagTree::with_aliases`), as a link is drawn before the tree is known,
+  written beside their page in named
   destinations and in the go-to actions of links and outline items, and the
   error `ValidationError::MissingStructureDestination`.
 

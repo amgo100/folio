@@ -568,6 +568,13 @@ impl SerializeContext {
         self.global_objects.tag_refs.entry(id).or_insert(ref_);
     }
 
+    /// Folio: makes `alias` another id of the tag group with the id `id`.
+    pub(crate) fn register_tag_alias(&mut self, alias: TagId, id: &TagId) {
+        if let Some(ref_) = self.tag_ref(id) {
+            self.global_objects.tag_refs.entry(alias).or_insert(ref_);
+        }
+    }
+
     /// Folio: the ref of the tag group with an id, if the tag tree has one.
     pub(crate) fn tag_ref(&self, id: &TagId) -> Option<Ref> {
         self.global_objects.tag_refs.get(id).copied()

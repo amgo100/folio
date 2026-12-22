@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 20:30:31.207435574 +0000
++++ b/Cargo.toml	2026-12-22 20:39:31.668381303 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 20:30:31.207514426 +0000
-@@ -0,0 +1,53 @@
++++ b/FOLIO.md	2026-12-22 20:39:31.668659241 +0000
+@@ -0,0 +1,55 @@
 +# krilla 0.8.2, patched for Folio
 +
 +This is the crates.io release of `krilla` 0.8.2
@@ -60,7 +60,9 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  each and not listed among the document's embedded files.
 +- `src/interactive/`, `src/interchange/outline.rs`, `src/serialize.rs`:
 +  destinations that name the structure element they lead to
-+  (`XyzDestination::with_element`), written beside their page in named
++  (`XyzDestination::with_element`), by its id or by another
++  (`TagTree::with_aliases`), as a link is drawn before the tree is known,
++  written beside their page in named
 +  destinations and in the go-to actions of links and outline items, and the
 +  error `ValidationError::MissingStructureDestination`.
 +
@@ -72,7 +74,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
 --- a/src/chunk_container.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/chunk_container.rs	2026-12-22 20:30:31.208325733 +0000
++++ b/src/chunk_container.rs	2026-12-22 20:39:31.669642672 +0000
 @@ -291,7 +291,9 @@
  
              let settings = sc.serialize_settings();
@@ -86,7 +88,7 @@ diff -ruN a/src/chunk_container.rs b/src/chunk_container.rs
              if !named_destinations.is_empty() || write_embedded_files {
 diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
 --- a/src/configure/validate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/configure/validate.rs	2026-12-22 20:30:31.208993409 +0000
++++ b/src/configure/validate.rs	2026-12-22 20:39:31.670332694 +0000
 @@ -123,6 +123,9 @@
      MissingDocumentOutline,
      /// An annotation is missing an alt text.
@@ -230,7 +232,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
  }
 diff -ruN a/src/data.rs b/src/data.rs
 --- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/data.rs	2026-12-22 20:30:31.209157477 +0000
++++ b/src/data.rs	2026-12-22 20:39:31.670483136 +0000
 @@ -12,6 +12,13 @@
      }
  }
@@ -247,7 +249,7 @@ diff -ruN a/src/data.rs b/src/data.rs
          self.as_ref().hash(state);
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-22 20:30:31.210048918 +0000
++++ b/src/graphics/shading_function.rs	2026-12-22 20:39:31.671389729 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -261,7 +263,7 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
          Transform::from_rotate_at(angle, start.x, start.y),
 diff -ruN a/src/interactive/action.rs b/src/interactive/action.rs
 --- a/src/interactive/action.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/action.rs	2026-12-22 20:30:31.210261474 +0000
++++ b/src/interactive/action.rs	2026-12-22 20:39:31.671736448 +0000
 @@ -35,7 +35,10 @@
              }
              Action::Goto(dest) => {
@@ -276,7 +278,7 @@ diff -ruN a/src/interactive/action.rs b/src/interactive/action.rs
      }
 diff -ruN a/src/interactive/annotation.rs b/src/interactive/annotation.rs
 --- a/src/interactive/annotation.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/annotation.rs	2026-12-22 20:30:31.210374587 +0000
++++ b/src/interactive/annotation.rs	2026-12-22 20:39:31.671841959 +0000
 @@ -8,7 +8,7 @@
  
  use core::f32;
@@ -306,7 +308,7 @@ diff -ruN a/src/interactive/annotation.rs b/src/interactive/annotation.rs
              }
 diff -ruN a/src/interactive/destination.rs b/src/interactive/destination.rs
 --- a/src/interactive/destination.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interactive/destination.rs	2026-12-22 20:30:31.210451432 +0000
++++ b/src/interactive/destination.rs	2026-12-22 20:39:31.671895477 +0000
 @@ -8,12 +8,15 @@
  use std::hash::{Hash, Hasher};
  use std::sync::Arc;
@@ -467,7 +469,7 @@ diff -ruN a/src/interactive/destination.rs b/src/interactive/destination.rs
  
 diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
 --- a/src/interchange/embed.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/embed.rs	2026-12-22 20:30:31.210560575 +0000
++++ b/src/interchange/embed.rs	2026-12-22 20:39:31.672033428 +0000
 @@ -29,7 +29,8 @@
  }
  
@@ -489,7 +491,7 @@ diff -ruN a/src/interchange/embed.rs b/src/interchange/embed.rs
  impl MimeType {
 diff -ruN a/src/interchange/outline.rs b/src/interchange/outline.rs
 --- a/src/interchange/outline.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/outline.rs	2026-12-22 20:30:31.210766838 +0000
++++ b/src/interchange/outline.rs	2026-12-22 20:39:31.672330731 +0000
 @@ -18,7 +18,8 @@
  //! [`Document`]: crate::Document
  //! [`Document::set_outline`]: crate::Document::set_outline
@@ -521,7 +523,7 @@ diff -ruN a/src/interchange/outline.rs b/src/interchange/outline.rs
  
 diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
 --- a/src/interchange/tagging/fmt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:30:31.210833299 +0000
++++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:39:31.672406960 +0000
 @@ -7,7 +7,7 @@
  use crate::tagging::{
      Attr, BBox, BlockAlign, BorderStyle, ColumnDimensions, GlyphOrientationVertical, Identifier,
@@ -589,7 +591,7 @@ diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
  impl Output for TableHeaderScope {
 diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/generate.toml
 --- a/src/interchange/tagging/generate.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generate.toml	2026-12-22 20:30:31.210989480 +0000
++++ b/src/interchange/tagging/generate.toml	2026-12-22 20:39:31.672534196 +0000
 @@ -235,8 +235,11 @@
  # A foot- or endnote, potentially referred to from within the text.
  #
@@ -634,7 +636,7 @@ diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/gene
  Numbering = { type = "ListNumbering", accessor = "Copy" }
 diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/generated.rs
 --- a/src/interchange/tagging/generated.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/generated.rs	2026-12-22 20:30:31.211147215 +0000
++++ b/src/interchange/tagging/generated.rs	2026-12-22 20:39:31.672642965 +0000
 @@ -83,6 +83,8 @@
      /// A foot- or endnote, potentially referred to from within the text.
      ///
@@ -986,7 +988,7 @@ diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/gener
          fn unwrap_placement(&self) -> Placement {
 diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 --- a/src/interchange/tagging/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/mod.rs	2026-12-22 20:30:31.211345631 +0000
++++ b/src/interchange/tagging/mod.rs	2026-12-22 20:39:31.672846610 +0000
 @@ -141,6 +141,7 @@
  use crate::configure::{PdfVersion, ValidationError};
  use crate::error::{KrillaError, KrillaResult};
@@ -1185,7 +1187,49 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
  }
  
  /// A tag tree.
-@@ -1162,6 +1261,11 @@
+@@ -1119,6 +1218,12 @@
+     pub children: Vec<Node>,
+     /// Language attribute for the auto-generated Document root structure element.
+     pub lang: Option<String>,
++    /// Folio: other ids of tag groups of the tree, each with the group's own
++    /// id: a destination made before the tree is known names its element by
++    /// one ([`XyzDestination::with_element`]).
++    ///
++    /// [`XyzDestination::with_element`]: crate::destination::XyzDestination::with_element
++    pub aliases: Vec<(TagId, TagId)>,
+ }
+ 
+ impl From<Vec<Node>> for TagTree {
+@@ -1126,6 +1231,7 @@
+         Self {
+             children,
+             lang: None,
++            aliases: vec![],
+         }
+     }
+ }
+@@ -1136,6 +1242,7 @@
+         Self {
+             children: vec![],
+             lang: None,
++            aliases: vec![],
+         }
+     }
+ 
+@@ -1149,6 +1256,12 @@
+         self
+     }
+ 
++    /// Folio: set other ids of its tag groups ([`Self::aliases`]).
++    pub fn with_aliases(mut self, aliases: Vec<(TagId, TagId)>) -> Self {
++        self.aliases = aliases;
++        self
++    }
++
+     /// Append a new child to the tag tree.
+     pub fn push(&mut self, child: impl Into<Node>) {
+         self.children.push(child.into())
+@@ -1162,6 +1275,14 @@
          id_tree_map: &mut BTreeMap<TagId, Ref>,
          struct_tree_ref: Ref,
      ) -> KrillaResult<Ref> {
@@ -1194,10 +1238,13 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
 +                group.register_ids(sc);
 +            }
 +        }
++        for (alias, id) in &self.aliases {
++            sc.register_tag_alias(alias.clone(), id);
++        }
          let root_ref = sc.new_ref();
          let mut struct_elems = sc.new_chunk();
  
-@@ -1188,7 +1292,9 @@
+@@ -1188,7 +1309,9 @@
          }
  
          let mut struct_elem = struct_elems.indirect(root_ref).start::<StructElement>();
@@ -1210,7 +1257,7 @@ diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
              if sc.serialize_settings().pdf_version() >= PdfVersion::Pdf14 {
 diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
 --- a/src/interchange/tagging/tag.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/interchange/tagging/tag.rs	2026-12-22 20:30:31.211423711 +0000
++++ b/src/interchange/tagging/tag.rs	2026-12-22 20:39:31.672935261 +0000
 @@ -3,6 +3,7 @@
  
  use smallvec::SmallVec;
@@ -1284,7 +1331,7 @@ diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
  #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-22 20:30:31.211592581 +0000
++++ b/src/page.rs	2026-12-22 20:39:31.673116226 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -1451,7 +1498,7 @@ diff -ruN a/src/page.rs b/src/page.rs
          }
 diff -ruN a/src/serialize.rs b/src/serialize.rs
 --- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/serialize.rs	2026-12-22 20:30:31.212765657 +0000
++++ b/src/serialize.rs	2026-12-22 20:39:31.674662989 +0000
 @@ -21,10 +21,10 @@
  #[cfg(feature = "raster-images")]
  use crate::graphics::image::Image;
@@ -1489,7 +1536,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
  
          // Create the final PDF.
          let pdf = chunk_container.finish(&mut self)?;
-@@ -544,6 +548,39 @@
+@@ -544,6 +548,46 @@
          }
      }
  
@@ -1513,6 +1560,13 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
 +        self.global_objects.tag_refs.entry(id).or_insert(ref_);
 +    }
 +
++    /// Folio: makes `alias` another id of the tag group with the id `id`.
++    pub(crate) fn register_tag_alias(&mut self, alias: TagId, id: &TagId) {
++        if let Some(ref_) = self.tag_ref(id) {
++            self.global_objects.tag_refs.entry(alias).or_insert(ref_);
++        }
++    }
++
 +    /// Folio: the ref of the tag group with an id, if the tag tree has one.
 +    pub(crate) fn tag_ref(&self, id: &TagId) -> Option<Ref> {
 +        self.global_objects.tag_refs.get(id).copied()
@@ -1529,7 +1583,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
      pub(crate) fn register_named_destination(&mut self, nd: NamedDestination) -> Option<Ref> {
          if let Some((dest_ref, existing)) =
              self.global_objects.named_destinations.get(nd.name.as_ref())
-@@ -551,7 +588,13 @@
+@@ -551,7 +595,13 @@
              return (existing == nd.xyz_dest.as_ref()).then_some(*dest_ref);
          }
  
@@ -1544,7 +1598,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
          self.global_objects
              .named_destinations
              .insert(nd.name.clone(), (dest_ref, (*nd.xyz_dest).clone()));
-@@ -622,8 +665,19 @@
+@@ -622,8 +672,19 @@
      }
  
      pub(crate) fn register_xyz_destination(&mut self, dest: XyzDestination) -> Ref {
@@ -1566,7 +1620,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
          })
      }
  
-@@ -799,13 +853,20 @@
+@@ -799,13 +860,20 @@
          chunk_container: &mut ChunkContainer,
      ) -> KrillaResult<()> {
          let xyz_destinations = self.global_objects.xyz_destinations.take();
@@ -1589,7 +1643,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
      fn serialize_tag_tree(&mut self, chunk_container: &mut ChunkContainer) -> KrillaResult<()> {
          let tag_tree = self.global_objects.tag_tree.take();
          let struct_parents = self.global_objects.struct_parents.take();
-@@ -850,7 +911,12 @@
+@@ -850,7 +918,12 @@
                  // PDF 2.0 standard structure namespace
                  namespaces.item(self.pdf2_ns.ssn_ref);
                  let mut ns_chunk = self.new_chunk();
@@ -1603,7 +1657,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
                  sub_chunks.push(ns_chunk);
  
                  // Custom krilla namspace
-@@ -866,6 +932,17 @@
+@@ -866,6 +939,17 @@
  
                  ns.finish();
                  sub_chunks.push(ns_chunk);
@@ -1621,7 +1675,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
              }
              tree.children().item(document_ref);
  
-@@ -1037,10 +1114,12 @@
+@@ -1037,10 +1121,12 @@
  }
  
  pub(crate) struct Pdf2Namespaces {
@@ -1635,7 +1689,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
  }
  
  #[derive(Default)]
-@@ -1054,7 +1133,7 @@
+@@ -1054,7 +1140,7 @@
      /// All XYZ destinations used in the document. The reason we need to store them
      /// separately is that we can only serialize them in the very end, once all pages
      /// have been written, so that we know the Ref of the page they belong to.
@@ -1644,7 +1698,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
      /// All pages and their corresponding chunks. Similarly to destinations, they need
      /// to be written in the very end, because pages might contain annotations which in turn
      /// depend on future pages (not written yet), so pages must also only be written in the
-@@ -1066,6 +1145,10 @@
+@@ -1066,6 +1152,10 @@
      outline: MaybeTaken<Option<Outline>>,
      /// Stores the tag tree.
      tag_tree: MaybeTaken<Option<TagTree>>,
@@ -1655,7 +1709,7 @@ diff -ruN a/src/serialize.rs b/src/serialize.rs
      /// Stores the association of the names of embedded files to their refs,
      /// for the catalog dictionary.
      pub(crate) embedded_files: MaybeTaken<BTreeMap<String, Ref>>,
-@@ -1085,6 +1168,7 @@
+@@ -1085,6 +1175,7 @@
          assert!(self.struct_parents.is_taken());
          assert!(self.outline.is_taken());
          assert!(self.tag_tree.is_taken());
