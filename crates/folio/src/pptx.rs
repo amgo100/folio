@@ -226,6 +226,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
         step: None,
         redrawn: HashSet::new(),
+        boxed_steps: HashSet::new(),
         graphics: HashMap::new(),
         changes: false,
         parents: HashMap::new(),
@@ -634,6 +635,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             ),
             false => grid::Changed::default(),
         };
+        cx.boxed_steps = step_styles
+            .as_ref()
+            .and_then(|s| s.slides.get(index))
+            .into_iter()
+            .flat_map(|s| s.steps.iter().flat_map(|step| &step.restyled))
+            .filter(|(_, style)| {
+                let look = Look::styled(props, style, slide.span, cx.under);
+                look.fill.is_some() || look.borders.iter().any(Option::is_some)
+            })
+            .map(|(location, _)| *location)
+            .collect();
         for step in 1..=steps {
             cx.step = (steps > 1).then(|| {
                 let styles = step_styles
@@ -4810,6 +4822,8 @@ struct Cx<'a> {
     /// The elements that a moment restyles in what their backdrop inherits,
     /// which keeps its look.
     redrawn: HashSet<Location>,
+    /// The elements a step or moment of the slide gives a box of their own.
+    boxed_steps: HashSet<Location>,
     /// What the backdrop of each element inherits on the last step written.
     graphics: HashMap<Location, std::sync::Arc<folio_core::style::PropertyGroup>>,
     /// Whether a step of the slide being written changes a drawing on it,
@@ -6613,7 +6627,7 @@ impl<'a> Cx<'a> {
         let own_box = on_slide
             && !matches!(block.table, Some(TableRole::Cell(_)))
             && !self.box_of(block).is_slide()
-            && self.boxed(block).is_some();
+            && self.boxed_ever(block);
         if own_box || (on_slide && block.backdrop.is_some()) {
             // On a step that hides it too, so that its text stands in the
             // same place on every step.
@@ -6623,7 +6637,7 @@ impl<'a> Cx<'a> {
         let backdrop = match &block.backdrop {
             _ if self.hiding > 0 => None,
             Some(_) if on_slide => self.backdrop(block),
-            _ if own_box => {
+            _ if own_box && self.boxed(block).is_some() => {
                 let nothing = folio_core::text::TextBackdrop {
                     items: Default::default(),
                     slice: true,
@@ -7155,10 +7169,22 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// Whether a block's own box shows on some step or moment of its slide,
+    /// so that its text is set the same way on all of them.
+    fn boxed_ever(&self, block: &TextBlock) -> bool {
+        self.boxed(block).is_some()
+            || self.boxed_steps.contains(&block.location)
+            || self.boxed_in_style(block, &block.style).is_some()
+    }
+
     /// Whether a block's own box shows, by its background or a border, and
     /// which of the two it is.
     fn boxed(&self, block: &TextBlock) -> Option<&'static str> {
-        let style = self.step_style(block.location, &block.style);
+        self.boxed_in_style(block, self.step_style(block.location, &block.style))
+    }
+
+    /// [`Self::boxed`] of the block in a style.
+    fn boxed_in_style(&self, block: &TextBlock, style: &ComputedStyle) -> Option<&'static str> {
         let look = Look::styled(self.props, style, block.span, self.under);
         match look.fill {
             Some(_) => Some("background"),

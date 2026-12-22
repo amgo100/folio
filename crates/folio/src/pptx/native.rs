@@ -17,9 +17,9 @@
 //! (a drawing written as shapes, a grouped template element, a backdrop)
 //! takes its effects whole, as PowerPoint plays them on a group (#1402):
 //! an effect on part of one, which PowerPoint drops, is never written, so a
-//! step that changes part of a group swaps the whole group, and a backdrop
-//! behind the placeholders, which has no copy, splits where its paint
-//! changes. A drawing whose flipbook runs as split slides
+//! step that changes part of a group swaps the whole group. A backdrop or box
+//! behind the placeholders splits where a step changes its paint, and has a
+//! copy where a clock's moment does. A drawing whose flipbook runs as split slides
 //! (`super::flipbook`) splits where it starts. A swapped shape has a copy for each swap, as
 //! the step the copy enters on has it, above it: the shape in view fades
 //! out as its copy fades in, as in the verified fixture, and the copy is
@@ -245,6 +245,11 @@ pub(super) fn join(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'
         let flipping = matches!(key, Key::Shape(Some(at), _) if controls.flipbooks.contains(at));
         !flipping && writes(action)
     };
+    // A clock's moment cannot start another slide, so a box behind its text
+    // has a copy there too.
+    let writes_timed = |action: &Action<Key, Emph>| {
+        matches!(action, Action::Swap(Key::Behind(..))) || writes(action)
+    };
     let planned = plan::plan_with(&objects, &seen[..steps], SUPPORTS, &writes);
     let mut out = Joined {
         planned: Planned::of(&planned),
@@ -267,7 +272,7 @@ pub(super) fn join(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'
                 (first, steps),
                 &every,
                 moments,
-                &writes,
+                &writes_timed,
             );
             out.unplayed = unplayed;
             if at.len() > range.len() {
@@ -1071,9 +1076,9 @@ fn joined(
             })
         })
         .collect();
-    // The index of each shape and copy in the slide's shapes.
+    // The index of each shape and copy in the slide's shapes, or in those
+    // behind its placeholders.
     let mut first: HashMap<Key, usize> = HashMap::new();
-    let mut behind: HashMap<Key, usize> = HashMap::new();
     let mut copies: HashMap<(usize, Key), usize> = HashMap::new();
     slide.shapes.clear();
     slide.behind.clear();
@@ -1081,20 +1086,16 @@ fn joined(
         let Some(item) = source(key).and_then(|at| shape_at(key, at)) else {
             continue;
         };
-        match key {
-            Key::Behind(..) => {
-                behind.insert(key, slide.behind.len());
-                slide.behind.push(item);
-            }
-            _ => {
-                first.insert(key, slide.shapes.len());
-                slide.shapes.push(item);
-                for &(n, _) in swaps.iter().filter(|(_, k)| *k == key) {
-                    if let Some(copy) = shape_at(key, n + 1) {
-                        copies.insert((n, key), slide.shapes.len());
-                        slide.shapes.push(copy);
-                    }
-                }
+        let list = match key {
+            Key::Behind(..) => &mut slide.behind,
+            _ => &mut slide.shapes,
+        };
+        first.insert(key, list.len());
+        list.push(item);
+        for &(n, _) in swaps.iter().filter(|(_, k)| *k == key) {
+            if let Some(copy) = shape_at(key, n + 1) {
+                copies.insert((n, key), list.len());
+                list.push(copy);
             }
         }
     }
@@ -1111,7 +1112,7 @@ fn joined(
             Key::AreaParagraph(area, p) => (Target::Area(*area_at.get(&area)?), Some(p as u32)),
             Key::Picture(p) => (Target::Picture(p), None),
             Key::Shape(..) => (Target::Shape(*current.get(&key)?), None),
-            Key::Behind(..) => (Target::Behind(*behind.get(&key)?), None),
+            Key::Behind(..) => (Target::Behind(*current.get(&key)?), None),
         })
     };
     slide.animation = Animation {
@@ -1126,8 +1127,12 @@ fn joined(
                             continue;
                         };
                         let owner = match *key {
-                            Key::Shape(owner, _) => owner,
+                            Key::Shape(owner, _) | Key::Behind(owner, _) => owner,
                             _ => None,
+                        };
+                        let target = |at| match key {
+                            Key::Behind(..) => Target::Behind(at),
+                            _ => Target::Shape(at),
                         };
                         // The shape in view fades out as its copy fades in;
                         // a copy of a shape out of view enters as the shape
@@ -1141,7 +1146,7 @@ fn joined(
                         let entrance = match (before, current.get(key)) {
                             (Some(_), Some(&old)) => {
                                 animated.push(Animated {
-                                    target: Target::Shape(old),
+                                    target: target(old),
                                     paragraph: None,
                                     effect: fade(Class::Exit),
                                 });
@@ -1155,7 +1160,7 @@ fn joined(
                             ),
                         };
                         animated.push(Animated {
-                            target: Target::Shape(copy),
+                            target: target(copy),
                             paragraph: None,
                             effect: entrance,
                         });
@@ -1170,7 +1175,7 @@ fn joined(
                                     && steps[n + 1].get(key).and_then(|s| s.emphasis) != was))
                         {
                             animated.push(Animated {
-                                target: Target::Shape(copy),
+                                target: target(copy),
                                 paragraph: None,
                                 effect,
                             });
