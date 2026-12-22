@@ -973,7 +973,7 @@ impl<'a> Cx<'a> {
     /// The space above and below the content of a block taller than it
     /// whose `align-content` moves it ([`Self::aligned_box`]), as Folio's
     /// layout sets it, in twentieths of a point.
-    fn room_around(&self, block: &TextBlock) -> Option<(u32, u32)> {
+    pub(super) fn room_around(&self, block: &TextBlock) -> Option<(u32, u32)> {
         let (_, room) = self.aligned_box(block)?;
         let (above, below) = (twips(room.above), twips(room.below));
         (above > 0 || below > 0).then_some((above, below))

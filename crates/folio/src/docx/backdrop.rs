@@ -718,7 +718,15 @@ pub(super) fn anchor(
                     clip: None,
                 })
             };
-            let at_place = place(in_cell, inset_left, inset_top, below, at, k);
+            // A cell without a header aligns its content, which then stands
+            // below the room `align-content` leaves above it.
+            let room = match in_cell && super::templates::template_header(block).is_none() {
+                true => cx
+                    .aligned_box(block)
+                    .map_or(Abs::zero(), |(_, room)| room.above),
+                false => Abs::zero(),
+            };
+            let at_place = place(in_cell, inset_left, inset_top + room, below, at, k);
             let mut anchors = Vec::new();
             if !shapes.items.is_empty() {
                 // Its picture, the fallback of applications that do not read
@@ -773,7 +781,9 @@ pub(super) fn anchor(
                     draft,
                     provenance: id,
                     frame: match k {
-                        0 => frame_of(cx.props, block).0.and_then(|b| b.top),
+                        0 if !starts_framed(cx.props, block) => {
+                            frame_of(cx.props, block).0.and_then(|b| b.top)
+                        }
                         _ => None,
                     },
                     page_top: match k {
@@ -821,6 +831,17 @@ fn place(
         (Anchoring::Page, _) => Position::Offset(Relative::Page, emu(at.y)),
     };
     (horizontal, vertical)
+}
+
+/// Whether the first block in `block` has a frame, or starts with one that
+/// has: Word draws the innermost frame alone.
+fn starts_framed(props: &folio_core::style::Properties, block: &TextBlock) -> bool {
+    match block.children.first() {
+        Some(folio_core::text::TextFlow::Block(child)) => {
+            frame_of(props, child).0.is_some() || starts_framed(props, child)
+        }
+        _ => false,
+    }
 }
 
 /// A slice of an element's box whose backdrop is anchored at a paragraph of

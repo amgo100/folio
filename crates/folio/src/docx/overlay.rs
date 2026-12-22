@@ -575,9 +575,12 @@ impl Cx<'_> {
             // A margin note that holds a table is no text box.
             && !self.enclosing.iter().any(|b| super::notes::is_margin_note(b))
             && super::templates::template_header(block).is_none_or(|h| h.children.is_empty())
-            // Around text, Word draws a frame closer than the grid behind it.
+            // Around text, Word draws a frame closer than the grid behind it,
+            // but not around the room `align-content` leaves above it.
             && (self.indents(block)
-                || self.backgrounds.contains(&block.location) && !block.children.is_empty())
+                || self.backgrounds.contains(&block.location)
+                    && !block.children.is_empty()
+                    && self.room_around(block).is_none_or(|(above, _)| above == 0))
     }
 
     /// Makes the column as wide as the box layout gives `block` on the page

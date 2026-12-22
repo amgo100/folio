@@ -915,6 +915,23 @@ fn a_grid_stands_at_the_frame_of_its_space() {
     let text_in = "#section(class: \"answer\")[#section(class: \"in\")[A line.]]\n";
     let (document, _) = compile(&world(nested, text_in));
     assert_eq!(backdrops(&document), [-90], "{document}");
+    // Nor where it looks the same.
+    let alike = nested.replace(
+        "border: 1pt solid #000000; padding: 2pt;",
+        "border: 0.5pt solid #808080; padding: 4pt;",
+    );
+    let (document, _) = compile(&world(&alike, text_in));
+    assert_eq!(backdrops(&document), [-90], "{document}");
+    // Above centred text, the frame starts around the room above it; in a
+    // cell, the grid stands up over that room.
+    let centred = format!(".answer {{ display: overlay; align-content: center; {style}0pt; }}");
+    let (document, _) = compile(&world(&centred, text));
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    assert_eq!(backdrops(&document), [180], "{document}");
+    let list = "Draw it.\n\n#section(class: \"answer\")[- A line.]\n";
+    let (document, _) = compile(&world(&centred, list));
+    assert!(document.contains("<w:tbl>"), "{document}");
+    assert!(backdrops(&document)[0] < -400, "{document}");
     // Without a frame, from the text itself.
     let bare = ".answer { display: space; space-height: 25mm; background-grid: 5mm; \
                 space-before: 9pt; } paragraph { space-after: 3pt; }";
