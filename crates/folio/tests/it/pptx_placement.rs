@@ -261,3 +261,102 @@ fn a_caption_is_centred_under_its_picture() {
         .unwrap();
     assert!(caption.contains(r#"algn="ctr""#), "{caption}");
 }
+
+#[test]
+fn a_captioned_figure_too_tall_for_its_slide_is_fitted() {
+    for export in ["", "draw { export-as: native; }\n"] {
+        let text = "  = Title\n\n  Above\n\n  #figure(caption: [The box])[\n    \
+                    #draw(width: 300pt)[\n      #shape(rect((0, 0), (30, 26)))\n    ]\n  ]\n\n  Below\n";
+        let world = world(export, text);
+        let slide = slides(&world).remove(0);
+        let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+        let [left, top, width, height] = frame(picture);
+        assert!(top + height <= 270.0, "{top} + {height}");
+        assert!((left + width / 2.0 - 200.0).abs() < 1.0, "{left} + {width}");
+        // Its text keeps its size.
+        assert!(!slide.contains("fontScale"), "{slide}");
+        let report = report(&world);
+        assert!(
+            report.iter().any(|r| r.1 == "width" && r.2 == "fitted"),
+            "{report:?}"
+        );
+    }
+}
+
+#[test]
+fn a_tall_picture_is_one_size_on_every_step() {
+    let world = world(
+        "",
+        "  = Title\n\n  #draw(width: 200pt)[\n    #shape(rect((0, 0), (20, 14)))\n    \
+         #only(\"2-\")[#shape(rect((2, 2), (6, 6)))]\n  ]\n\n  Below\n\n  \
+         #only(\"2-\")[\n    One\n\n    Two\n\n    Three\n  ]\n",
+    );
+    let sizes: Vec<[f64; 4]> = slides(&world)
+        .iter()
+        .flat_map(|slide| {
+            slide
+                .split("<p:pic>")
+                .skip(1)
+                .map(frame)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(sizes.len() > 1, "{sizes:?}");
+    for size in &sizes {
+        assert!((size[2] - sizes[0][2]).abs() < 0.1, "{sizes:?}");
+    }
+}
+
+/// A slide of many paragraphs whose card is on its second page.
+fn long(style: &str) -> World {
+    let mut text = String::from("  = Title\n\n");
+    for i in 0..14 {
+        text.push_str(&format!("  Paragraph {i}\n\n"));
+    }
+    text.push_str("  #card[Inside]\n");
+    world(
+        &format!("card {{ background: #204060; padding: 10pt; }}\n{style}"),
+        &text,
+    )
+}
+
+#[test]
+fn a_box_whose_text_is_on_a_later_page_is_left_out() {
+    for overflow in ["shrink", "split"] {
+        let world = long(&format!("slide {{ slide-overflow: {overflow}; }}\n"));
+        for slide in slides(&world) {
+            assert!(!slide.contains("204060"), "{slide}");
+        }
+        let entry = ("project.card".into(), "background".into(), "left out");
+        let report = report(&world);
+        assert!(report.contains(&entry), "{report:?}");
+    }
+}
+
+#[test]
+fn a_caption_stands_below_a_drawing_with_a_border() {
+    let world = world(
+        "draw { border: 1pt solid #888888; }\n",
+        "  = Title\n\n  Above\n\n  #figure(caption: [The box])[\n    #draw(width: 100pt)[\n      \
+         #shape(rect((0, 0), (10, 5)))\n    ]\n  ]\n",
+    );
+    let slide = slides(&world).remove(0);
+    let own = space_before(shape(&slide, "The box"), "The box");
+    // At least the drawing's 50pt.
+    assert!(own.is_some_and(|space| space > 5000), "{own:?}");
+}
+
+#[test]
+fn a_nested_items_paragraphs_line_up_in_a_box() {
+    let world = world(
+        "card { background: #ffe0a0; padding: 10pt; }\n",
+        "  = Title\n\n  Before\n\n  #card[\n    - Outer\n      - First\n\n        Second\n  ]\n",
+    );
+    let slide = slides(&world).remove(0);
+    let margin = |text: &str| {
+        let paragraph = slide.split("<a:p>").find(|p| p.contains(text)).unwrap();
+        let margin = paragraph.split("marL=\"").nth(1).expect(paragraph);
+        margin.split('"').next().unwrap().to_owned()
+    };
+    assert_eq!(margin("First"), margin("Second"));
+}

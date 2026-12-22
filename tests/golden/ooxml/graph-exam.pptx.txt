@@ -754,7 +754,7 @@
         </p:spPr>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit fontScale="62500" lnSpcReduction="20000"/>
+            <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>
@@ -770,7 +770,7 @@
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:spcBef>
-                <a:spcPts val="35897"/>
+                <a:spcPts val="33541"/>
               </a:spcBef>
               <a:buNone/>
             </a:pPr>
@@ -805,7 +805,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1373063"/>
-            <a:ext cx="6147324" cy="4174625"/>
+            <a:ext cx="5706697" cy="3875397"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>

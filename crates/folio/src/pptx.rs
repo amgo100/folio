@@ -823,14 +823,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             };
             let laid: Vec<Location> = free
                 .iter()
+                // A box the text stands in is behind it.
+                .filter(|f| !cx.holds_text(f))
                 .map(|f| f.location)
                 .filter(|l| !in_areas.iter().any(|(_, at, _)| at == l))
                 // A picture among words stands on its line (D-1642-3).
                 .filter(|l| !cx.in_text.contains(l))
                 // One in the margin stands beside the text, not above it.
                 .filter(|l| !cx.beside.contains(l))
-                // A box the text stands in is behind it.
-                .filter(|l| !cx.around.contains(l))
                 .chain(title_in(None))
                 .collect();
             let lined =
@@ -864,9 +864,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     .map(|(_, l, _)| *l)
                     .chain(
                         own.iter()
+                            .filter(|f| !cx.holds_text(f))
                             .map(|f| f.location)
-                            .filter(|l| !cx.in_text.contains(l) && !cx.beside.contains(l))
-                            .filter(|l| !cx.around.contains(l)),
+                            .filter(|l| !cx.in_text.contains(l) && !cx.beside.contains(l)),
                     )
                     .chain(title_in(Some(n)))
                     .collect();
@@ -1212,11 +1212,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
     }
     // A slide taller than its page, whose pictures would run past its foot.
-    for (location, group) in tall::fit_pictures(
+    let smaller = tall::fit_pictures(
         &deck_slides,
         scale,
         (&mut boxes, &mut extents, &mut baselines),
         (&mut step_boxes, &mut step_extents),
+        &cx.in_text,
         |picture| {
             let block = cx.blocks.get(&picture);
             match block.and_then(|block| grid::alignment(props, &block.style)) {
@@ -1225,7 +1226,22 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 _ => 0.0,
             }
         },
-    ) {
+    );
+    for (location, group) in smaller {
+        // Shapes' text keeps its size as they are made smaller, so a
+        // drawing written as shapes is its picture here.
+        let drafts = deck_slides.iter_mut().filter(|made| made.group == group);
+        for item in drafts.flat_map(|made| &mut made.free) {
+            if item.location == location
+                && let FreeKind::Native(native) = &item.kind
+            {
+                item.kind = FreeKind::Laid {
+                    alt: native.alt.clone(),
+                    provenance: native.id,
+                    math: None,
+                };
+            }
+        }
         let span = cx.blocks.get(&location).map_or_else(
             || {
                 slides
@@ -1249,6 +1265,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // A change of one of those drawings splits its slide, so that the
     // flipbook's split slides start there.
     let flipbooks = flipbook::before_planning(db, build, &deck_slides, &mut drawings);
+    // The boxes behind text that is on another slide or page than they are.
+    let mut left_boxes: Vec<Location> = Vec::new();
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     // What the step planner made of each slide's steps, for the animation
@@ -1465,6 +1483,21 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 step,
                 ..
             } = made;
+            // A box layout sets on a later page of the slide has no place on
+            // the one slide PowerPoint has.
+            let at = step_extents.get(&(group, step)).map_or(&extents, |s| &s.0);
+            let page = |l: Location| at.get(&l)?.first().map(|(page, _)| *page);
+            let all = owners.iter().chain(areas.iter().flat_map(|a| &a.owners));
+            let all = all.copied().chain(free.iter().map(|f| f.location));
+            let first_page = all.filter_map(page).min();
+            free.retain(|item| {
+                let on = !matches!(item.kind, FreeKind::Backdrop(_))
+                    || page(item.location).is_none_or(|p| Some(p) == first_page);
+                if !on {
+                    left_boxes.push(item.location);
+                }
+                on
+            });
             let mut own_lift = None;
             let align = slides
                 .slides
@@ -1709,7 +1742,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         let start = fitted.len();
         let owners_of: Vec<Vec<Location>> = steps.iter().map(|(_, o, _)| o.clone()).collect();
-        fit(
+        let later = fit(
             db,
             steps,
             [frame, if body_shared { frame } else { first_frame }],
@@ -1719,6 +1752,35 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             measured,
             &mut fitted,
         );
+        // The first part of a split slide keeps its boxes but for those of
+        // text that a later part holds.
+        let first_page = owners_of
+            .iter()
+            .flatten()
+            .filter_map(|l| Some(extents.get(l)?.first()?.0))
+            .min();
+        let cut = later
+            .iter()
+            .filter_map(|l| extents.get(l)?.first())
+            .filter(|(page, _)| Some(*page) == first_page)
+            .map(|(_, f)| y(f.y))
+            .min();
+        if let Some(cut) = cut {
+            for (slide, placed) in fitted[start..].iter_mut().zip(&placements) {
+                let mut at = placed.behind.iter();
+                slide.behind.retain(|shape| {
+                    let frame = native::frame_of(shape);
+                    let of = at.next().copied().flatten();
+                    match of.filter(|l| cx.around.contains(l)) {
+                        Some(location) if frame.y + frame.height > cut + TEXT_SLACK => {
+                            left_boxes.push(location);
+                            false
+                        }
+                        _ => true,
+                    }
+                });
+            }
+        }
         let source = slides.slides.get(group);
         // The steps PowerPoint can show on one slide are one slide with a
         // click build sequence (SPEC §10.4), where `slide-overflow` has
@@ -1776,6 +1838,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             fitted: (fitted.len() - start) as u32,
             samples: 0,
         });
+    }
+    for location in left_boxes {
+        cx.leave_box(location);
     }
     for slide in fixed {
         let at = cx.id(slide.span, slide.start);
@@ -3414,7 +3479,7 @@ struct Kept {
 /// placeholder's height less `slide-fit-margin`. The steps of a slide are
 /// fitted as their tallest is: they shrink by one scale and split at the
 /// same blocks, each part a slide per step, so that the steps still build
-/// one slide up.
+/// one slide up. Gives the blocks that later parts of a split slide hold.
 #[allow(clippy::too_many_arguments)]
 fn fit(
     db: &dyn Db,
@@ -3425,7 +3490,7 @@ fn fit(
     span: Span,
     measured: Measured<'_>,
     out: &mut Vec<DeckSlide>,
-) {
+) -> HashSet<Location> {
     let room = |f: Frame| room(f, fitting);
     let available = room(frame);
     // Each step's paragraphs' starts and its text's height.
@@ -3441,12 +3506,12 @@ fn fit(
         .collect();
     let needed = |i: usize| measures[i].as_ref().map_or(0, |m| m.1);
     let Some(tallest) = (0..steps.len()).max_by_key(|&i| (needed(i), usize::MAX - i)) else {
-        return;
+        return HashSet::new();
     };
     let most = needed(tallest);
     if most <= available {
         out.extend(steps.into_iter().map(|(slide, ..)| slide));
-        return;
+        return HashSet::new();
     }
     // The room the tallest step keeps between its paragraphs for what
     // layout sets there (D-1432-1), which no shrinking of its text makes
@@ -3547,7 +3612,7 @@ fn fit(
     } else {
         // Parts after the first have the layout's frame, not the first's,
         // which starts below its pictures.
-        split(
+        return split(
             steps,
             &measures,
             tallest,
@@ -3556,6 +3621,7 @@ fn fit(
             out,
         );
     }
+    HashSet::new()
 }
 
 /// Splits the slides of a slide's steps whose body is too long into parts
@@ -3563,7 +3629,8 @@ fn fit(
 /// (`measures`: where each step's paragraphs start and how tall its text
 /// is): each part a slide per step, with the slide's title and notes, the
 /// first part with its pictures and shapes. A block taller than the
-/// placeholder is a part of its own, shrunk to fit.
+/// placeholder is a part of its own, shrunk to fit. Gives the blocks of the
+/// parts after the first.
 fn split(
     steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
     measures: &[Option<(Vec<i64>, i64)>],
@@ -3571,7 +3638,7 @@ fn split(
     [first_room, rest_room]: [i64; 2],
     kept: Kept,
     out: &mut Vec<DeckSlide>,
-) {
+) -> HashSet<Location> {
     let room = |k: usize| if k == 0 { first_room } else { rest_room };
     let (starts, total) = measures[tallest].clone().unwrap_or_default();
     // The part each block of the tallest step is in: a new part starts at
@@ -3685,6 +3752,8 @@ fn split(
         }
     }
     out.extend(parts.into_iter().flatten());
+    part_of.retain(|_, part| *part > 0);
+    part_of.into_keys().collect()
 }
 
 /// The scale text set `needed` tall shrinks by to be `available` tall:
@@ -6513,6 +6582,30 @@ impl<'a> Cx<'a> {
             let element = block.element.to_string();
             self.render.unsupported.push((property, element, at));
         }
+    }
+
+    /// Notes for the export report that the box behind an element's text is
+    /// not drawn, as its text is on another slide or page.
+    fn leave_box(&mut self, location: Location) {
+        let Some(block) = self.blocks.get(&location).copied() else {
+            return;
+        };
+        if self.boxes_left_out.insert(location) {
+            let property = self.boxed(block).unwrap_or("backdrop");
+            let at = self.id(block.span, location);
+            let element = block.element.to_string();
+            self.render.unsupported.push((property, element, at));
+        }
+    }
+
+    /// Whether an item is a box behind the slide's text, which the text
+    /// need not stand clear of. A drawing with a box of its own is none.
+    fn holds_text(&self, item: &Free) -> bool {
+        matches!(item.kind, FreeKind::Backdrop(_))
+            || self
+                .boxed_in
+                .values()
+                .any(|around| *around == item.location)
     }
 
     /// The header of an element's block that its template gives a header

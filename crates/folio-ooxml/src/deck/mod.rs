@@ -1784,13 +1784,13 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::None => {
             // Prose at the margin; a later paragraph of an item under its
             // text, at its level's margin, unmarked.
-            let level = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900 + from).to_string();
+            let level = if own { &margin } else { &inside };
             let start = from.to_string();
             if hang.is_none() {
                 if paragraph.level == 0 {
                     attrs.push(("marL", &start));
                 } else if own || from > 0 {
-                    attrs.push(("marL", &level));
+                    attrs.push(("marL", level));
                 }
                 attrs.push(("indent", "0"));
             }
