@@ -920,7 +920,13 @@ pub(crate) fn write(
     w.empty("w:unhideWhenUsed", &[]);
     w.end("w:style");
     for style in styles.iter().filter(|s| !is_normal(s)) {
-        write_style_next(&mut w, style, false, next_style(styles, style, listed));
+        write_style_next(
+            &mut w,
+            style,
+            false,
+            next_style(styles, style, listed),
+            None,
+        );
     }
     let mut written: Vec<String> = defined.iter().map(|s| (*s).to_owned()).collect();
     written.push("Normal".into());
@@ -974,15 +980,17 @@ pub(crate) fn next_style<'a>(
 
 /// Writes a style whose next style is `Normal`.
 pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bool) {
-    write_style_next(w, style, default, "Normal");
+    write_style_next(w, style, default, "Normal", None);
 }
 
-/// Writes a style whose next paragraph style is `next`.
+/// Writes a style whose next paragraph style is `next`. Its text formatting is `look`
+/// where given, as a template writes it, else the style's own.
 pub(crate) fn write_style_next(
     w: &mut XmlWriter,
     style: &ParagraphStyle,
     default: bool,
     next: &str,
+    look: Option<&[super::dotx::RunProperty]>,
 ) {
     let character = style.kind == StyleKind::Character;
     let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
@@ -1012,12 +1020,22 @@ pub(crate) fn write_style_next(
         style.paragraph.write_inner(w);
         w.end("w:pPr");
     }
-    // A style names no character style of its own.
-    let run = RunFormat {
-        style: None,
-        ..style.run.clone()
-    };
-    run.write(w, None);
+    if let Some(look) = look {
+        if !look.is_empty() {
+            w.start("w:rPr", &[]);
+            for property in look {
+                property.write(w);
+            }
+            w.end("w:rPr");
+        }
+    } else {
+        // A style names no character style of its own.
+        let run = RunFormat {
+            style: None,
+            ..style.run.clone()
+        };
+        run.write(w, None);
+    }
     w.end("w:style");
 }
 

@@ -581,13 +581,22 @@ fn a_linked_style_follows_the_template_s_paragraph_style() {
         "{document}"
     );
 
-    // An automatic colour is one, and not the base style's.
-    let auto = own.replacen("</w:rPr>", "<w:color w:val=\"auto\"/></w:rPr>", 1);
+    // As the template writes it: an automatic colour is one, and not the
+    // base style's, and what Folio does not model comes too.
+    let more = "<w:smallCaps/><w:color w:val=\"auto\" w:themeColor=\"accent1\"/><w:u w:val=\"single\"/></w:rPr>";
+    let auto = own.replacen("</w:rPr>", more, 1);
     assert_ne!(auto, own);
     let auto = format!("{before}w:styleId=\"Kop1\"{auto}</w:style>{rest}");
     let written = with_linked(with_entry(&school(), entry, auto.as_bytes()));
     let linked = style(part(&written, entry), "Heading1Char");
-    assert!(linked.contains("<w:color w:val=\"000000\"/>"), "{linked}");
+    assert!(
+        linked.contains("<w:smallCaps/><w:color w:val=\"auto\" w:themeColor=\"accent1\"/>"),
+        "{linked}"
+    );
+    assert!(
+        linked.contains("<w:u w:val=\"single\"/></w:rPr>"),
+        "{linked}"
+    );
 
     // With a link to a style it lacks: the one written stands for it.
     let link = "<w:link w:val=\"Kop1Teken\"/>";
