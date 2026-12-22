@@ -447,6 +447,26 @@ fn page_text(world: &World, target: Target, name: &str) -> String {
         .collect()
 }
 
+/// How far down its page the line that starts with `needle` stands.
+fn line_top(world: &World, needle: &str) -> f64 {
+    fn find(fragment: &Fragment, needle: &str, top: f64) -> Option<f64> {
+        fragment.items.iter().find_map(|(at, item)| {
+            let top = top + at.y.to_pt();
+            match item {
+                FragmentItem::Text(run) if run.text.starts_with(needle) => Some(top),
+                FragmentItem::Group(child) => find(child, needle, top),
+                _ => None,
+            }
+        })
+    }
+    let pages = folio::pages(world, Target::Pdf, Some(&variant("teacher")))
+        .unwrap()
+        .unwrap();
+    (pages.pages.iter())
+        .find_map(|page| find(&page.fragment, needle, 0.0))
+        .unwrap()
+}
+
 /// The codes of the leaks in the teacher's copy.
 fn found_leaks(world: &World) -> Vec<String> {
     folio::check_leaks(world, Target::Pdf, Some(&variant("teacher")), None)
@@ -511,35 +531,106 @@ fn a_node_that_a_template_hides_keeps_what_is_collected() {
 }
 
 /// Nor does a node of an entry's own template that a variant hides show
-/// what is collected there.
+/// what is collected there: it keeps its room.
 #[test]
 fn a_hidden_node_of_an_entry_shows_nothing() {
     let secret = "A long secret answer that nobody may read here.";
-    for display in ["hidden", "space", "placeholder(\"Later\")"] {
+    let world = |display: &str| {
         let style = format!(
             ".a {{ collect: \"x\"; }}\n\
              render collected-entry {{ body: field(header) box(slot(body)); }}\n\
              collected-entry box {{ display: {display}; }}\n"
         );
-        let world = world_with(
-            &style,
-            &format!(
-                "#doc(subject: \"{secret}\")\n\n\
-                 #question[Why?\n\n#block(class: \"a\")[{secret}]]\n\n\
-                 #collected(\"x\")\n\nEnd.\n"
-            ),
+        let text = format!(
+            "#doc(subject: \"{secret}\")\n\n\
+             #question[Why?\n\n#block(class: \"a\")[{secret}]]\n\n\
+             #question[When?\n\n#block(class: \"a\")[{secret}]]\n\n\
+             #collected(\"x\")\n\nEnd.\n"
         );
-        let shown = page_text(&world, Target::Pdf, "teacher");
-        assert!(!shown.contains("secret"), "{display}: {shown}");
-        let found = diagnostics(&world, Target::Pdf, "teacher");
-        assert!(
-            found
-                .iter()
-                .any(|(_, m)| m.contains("which nothing prints")),
-            "{display}: {found:?}"
-        );
+        world_with(&style, &text)
+    };
+    let end = |world: &World| line_top(world, "End.");
+    let shown = world("block");
+    assert!(page_text(&shown, Target::Pdf, "teacher").contains("secret"));
+    assert!(found_leaks(&shown).is_empty());
+    for display in ["hidden", "space", "placeholder(\"Later\")", "none"] {
+        let world = world(display);
+        let text = page_text(&world, Target::Pdf, "teacher");
+        assert!(!text.contains("secret"), "{display}: {text}");
         assert_eq!(found_leaks(&world), [folio::leaks::LEAK_TEXT], "{display}");
+        // An entry whose template leaves its content out prints nothing.
+        let printed = display != "none";
+        assert_eq!(
+            text.contains("Question\u{a0}2"),
+            printed,
+            "{display}: {text}"
+        );
+        assert_eq!(
+            text.matches("Later").count(),
+            if display.contains("Later") { 2 } else { 0 }
+        );
+        let found = diagnostics(&world, Target::Pdf, "teacher");
+        assert_eq!(found.is_empty(), printed, "{display}: {found:?}");
+        if display == "hidden" {
+            assert_eq!(end(&world), end(&shown));
+        }
     }
+}
+
+/// A node hidden in the header of an entry leaves what the entry prints,
+/// and one that holds only some of its content hides that.
+#[test]
+fn a_node_of_an_entry_hides_only_what_it_holds() {
+    let text = "#element note() {\n  kind: block\n  body: blocks\n}\n\n\
+                #question[Why?\n\n#block(class: \"a\")[Shown answer.\n\n#note[Secret note.]]]\n\n\
+                #collected(\"x\")\n\nEnd.\n";
+    for (template, node) in [
+        ("header: box(\"From \" field(header));", "box"),
+        ("body: box(field(header)) slot(body);", "box"),
+    ] {
+        let of = |rule: &str| {
+            let style = format!(
+                ".a {{ collect: \"x\"; }}\nrender collected-entry {{ {template} }}\n{rule}"
+            );
+            world_with(&style, text)
+        };
+        let hidden = of(&format!("collected-entry {node} {{ display: hidden; }}\n"));
+        let shown = page_text(&hidden, Target::Pdf, "teacher");
+        assert!(shown.contains("Shown answer."), "{template}: {shown}");
+        assert!(!shown.contains("Question"), "{template}: {shown}");
+        assert_eq!(
+            line_top(&hidden, "End."),
+            line_top(&of(""), "End."),
+            "{template}"
+        );
+    }
+    let style = ".a { collect: \"x\"; }\n\
+                 render collected-entry { body: slot(body) box(slot(body, note)); }\n\
+                 collected-entry box { display: hidden; }\n";
+    let world = world_with(style, text);
+    let shown = page_text(&world, Target::Pdf, "teacher");
+    assert!(shown.contains("Shown answer."), "{shown}");
+    assert!(!shown.contains("Secret"), "{shown}");
+}
+
+/// A collected block that a node of its holder's template hides only part
+/// of is counted where it is written.
+#[test]
+fn a_collected_block_hidden_in_part_is_counted() {
+    let style = ".a { collect: \"x\"; }\n\
+                 render holder { body: slot(body) box(slot(body, note)); }\n\
+                 holder box { display: hidden; }\n";
+    let world = world_with(
+        style,
+        "#element note() {\n  kind: block\n  body: blocks\n}\n\n\
+         #element holder() {\n  kind: block\n  body: blocks\n}\n\n\
+         #holder[#block(class: \"a\")[#figure(caption: [One])[Fig.]\n\n#note[Secret note.]]]\n\n\
+         #figure(caption: [Two])[Fig.]\n\n#collected(\"x\")\n",
+    );
+    let shown = page_text(&world, Target::Pdf, "teacher");
+    assert!(!shown.contains("Secret"), "{shown}");
+    assert!(shown.contains("Figure\u{a0}2: Two"), "{shown}");
+    assert!(shown.contains("Figure\u{a0}1: One"), "{shown}");
 }
 
 /// An editor that shows what a variant hides shows a scheme where it is

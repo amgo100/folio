@@ -55,6 +55,7 @@ use crate::db::Db;
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
+use crate::model::collected::ENTRY;
 use crate::project::Manifest;
 use crate::style::{
     ComputedStyle, Expansion, MINOR_TICK_PART, NOTE_PART, NodeName, Placement, PropId, Properties,
@@ -438,7 +439,7 @@ impl Unseen<'_> {
     }
 }
 
-struct Select<'a> {
+pub(super) struct Select<'a> {
     db: &'a dyn Db,
     manifest: &'a Manifest,
     /// The value of each switch in the variant.
@@ -481,6 +482,8 @@ struct Select<'a> {
     spaceless: EcoVec<Diagnostic>,
     /// The text that nodes of templates withhold, so far.
     withheld: EcoVec<WithheldText>,
+    /// Whether the document prints a collection.
+    entries: bool,
 }
 
 impl<'a> Select<'a> {
@@ -517,7 +520,32 @@ impl<'a> Select<'a> {
             ghosted: EcoVec::new(),
             replaced: EcoVec::new(),
             withheld: EcoVec::new(),
+            entries: false,
         }
+    }
+
+    /// What withholds the nodes that the templates of a collection's
+    /// entries hide ([`Self::entry`]).
+    pub(super) fn of_entries(point: &super::collect::Point<'a>, props: &'a Properties) -> Self {
+        let manifest = point.build.project(point.db).manifest(point.db);
+        let variant = point.build.variant(point.db).as_ref();
+        Self::new(point.db, manifest, variant, props, 0, false, None)
+    }
+
+    /// An entry of a collection with what it prints, less what the nodes of
+    /// its template hide (D-880-1), whose spaces it notes.
+    pub(super) fn entry(&mut self, element: Element, node: StyledNode) -> (Element, StyledNode) {
+        match self.withhold(&element, &node, Out::Same) {
+            Out::Changed(changed) => *changed,
+            Out::Same | Out::Removed => (element, node),
+        }
+    }
+
+    /// Adds what the entries' nodes hide to what Select made.
+    pub(super) fn add_to(self, selection: &mut Selection) {
+        selection.spaces.extend(self.spaces);
+        selection.withheld.extend(self.withheld);
+        selection.spaceless.extend(self.spaceless);
     }
 
     /// Selects an element, the root of what is selected, and moves what
@@ -528,6 +556,7 @@ impl<'a> Select<'a> {
         node: &StyledNode,
         collect: Option<super::collect::Point<'_>>,
     ) -> Selection {
+        self.entries = collect.is_some_and(|point| point.printed);
         let out = self.element(root, node, None);
         let collects = self.collects;
         let props = self.props;
@@ -706,6 +735,11 @@ impl<'a> Select<'a> {
             return self.withhold(element, node, out);
         }
         let out = self.kept_inner(element, node, only);
+        // An entry of a collection holds what it prints only once that is
+        // collected ([`Self::entry`]).
+        if self.entries && crate::model::is_builtin_named(element, ENTRY) {
+            return out;
+        }
         self.withhold(element, node, out)
     }
 

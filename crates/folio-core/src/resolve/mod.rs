@@ -2043,6 +2043,23 @@ impl Walk<'_> {
             query::ListValue::Term(word) => return (text_pieces(word.clone()), None),
             query::ListValue::Field(field) => field,
         };
+        // What the nodes of its own template hide (D-880-1).
+        let selected = crate::pipeline::select(self.db, self.build.base(self.db)).as_ref();
+        let withheld = selected.into_iter().flat_map(|s| &s.withheld);
+        for of in withheld.filter(|of| of.location == element.location) {
+            if of.fields.iter().any(|name| name.as_str() == field.as_str()) {
+                return Default::default();
+            }
+            let title = match written.field("caption") {
+                Some(Value::Content(_)) => "caption",
+                _ => folio_component::BODY,
+            };
+            if let WithheldTitle::Replaced(text) = &of.title
+                && field == title
+            {
+                return (text_pieces(text.clone()), None);
+            }
+        }
         let project = self.build.project(self.db);
         let value = match element.field(field) {
             Some(value) => value.clone(),

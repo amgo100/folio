@@ -602,6 +602,23 @@ fn lists_follow_the_nodes_that_hold_a_title() {
     assert!(!hidden.contains("SECRET"), "{hidden}");
 }
 
+/// A list with a body shows a field as the element's template does: nothing
+/// of one that a hidden node alone shows.
+#[test]
+fn a_list_with_a_body_leaves_out_a_hidden_field() {
+    let content = format!("{CONTENT}\n#list-of(task)[Listed #field(\"verdict\")]\n");
+    let template = render("body: slot(stem) box(field(verdict));");
+    for (rules, count) in [("", 2), ("task box { display: hidden; }\n", 0)] {
+        let shown = shown(&pages(&world_of(&template, rules, &content), "paper"));
+        assert!(shown.contains("Listed"), "{rules}: {shown}");
+        assert_eq!(
+            shown.matches("SECRETVERDICT").count(),
+            count,
+            "{rules}: {shown}"
+        );
+    }
+}
+
 /// A package's element that shows only a placeholder's text exports it, in
 /// a block or in a line.
 #[test]

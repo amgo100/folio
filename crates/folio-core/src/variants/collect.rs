@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind, Location, Name, QualifiedName, Value as Style};
 
-use super::select::{Edits, Measure, Out, Selection, is_block, is_empty, made, tidy};
+use super::select::{Edits, Measure, Out, Select, Selection, is_block, is_empty, made, tidy};
 use crate::db::{Build, Db, Project};
 use crate::diag::Diagnostic;
 use crate::eval::{Content, Element, Node, Value};
@@ -124,6 +124,7 @@ pub(super) fn collect(
         stay: &gather.stay,
         counted: false,
         numbered: EcoVec::new(),
+        hides: Select::of_entries(point, props),
     };
     for space in selection.spaces.make_mut() {
         match &mut space.measure {
@@ -150,6 +151,7 @@ pub(super) fn collect(
     }
     let printed = place.element(&shown, &node);
     let numbered = std::mem::take(&mut place.numbered);
+    let hides = std::mem::replace(&mut place.hides, Select::of_entries(point, props));
     let Some((printed, styled)) = printed else {
         return;
     };
@@ -158,6 +160,7 @@ pub(super) fn collect(
         let counted = place.element(&shown, &node);
         selection.counted = Some(Box::new(counted.unwrap_or((shown, node))));
     }
+    hides.add_to(selection);
     selection.numbered = numbered;
     selection.root = Some(printed);
     selection.styled = styled;
@@ -274,12 +277,19 @@ impl<'a> Gather<'a> {
             if entry.is_none_or(|entry| self.stay.contains(&entry.location)) {
                 return;
             }
-            // Nor one whose entries' template places what they print only in
-            // nodes it hides (D-880-1).
-            let entry = node.children.first().and_then(|n| n.template.as_ref());
-            if entry.is_some_and(|template| {
-                let mut shown = template.shown_placements().into_iter();
-                template.withheld.is_some() && !shown.any(|(name, _)| name.as_str() == BODY)
+            // Nor one whose entries' template places nothing they print, not
+            // even in a node it hides (§5.3).
+            let template = node.children.first().and_then(|n| n.template.as_ref());
+            if template.is_some_and(|template| {
+                let withheld = template.withheld.iter();
+                let mut held = withheld.flat_map(|w| {
+                    let replaced = w.replaced.iter().map(|(placement, _)| placement);
+                    replaced.chain(&w.held).map(|(name, _)| name)
+                });
+                template.placed().is_some_and(|placed| {
+                    !placed.iter().any(|name| name.as_str() == BODY)
+                        && !held.any(|name| name.as_str() == BODY)
+                })
             }) {
                 return;
             }
@@ -383,7 +393,11 @@ impl<'a> Gather<'a> {
 
     fn measured_child(&mut self, element: &Element, node: &StyledNode) {
         if self.name(node).is_some() {
-            self.moved.insert((element.location, false));
+            // One that a node of a template hides only part of is printed
+            // too, and counted where it is written.
+            if !self.moved.contains(&(element.location, true)) {
+                self.moved.insert((element.location, false));
+            }
         } else {
             self.measured(element, node);
         }
@@ -538,7 +552,7 @@ impl<'a> Gather<'a> {
 }
 
 /// Makes the trees with the collected content in its place.
-struct Place<'a> {
+struct Place<'a, 'p> {
     items: &'a HashMap<Location, Vec<Item<'a>>>,
     moved: &'a HashSet<(Location, bool)>,
     /// What stands where it is written ([`Gather::stay`]).
@@ -546,9 +560,11 @@ struct Place<'a> {
     /// Whether the tree made is the one that is counted.
     counted: bool,
     numbered: EcoVec<Numbered>,
+    /// Takes out what the nodes of the entries' template hide.
+    hides: Select<'p>,
 }
 
-impl Place<'_> {
+impl Place<'_, '_> {
     /// An element with what it holds in its place, or `None` where that is
     /// where it was. Whoever holds the element says whether it stays.
     fn element(&mut self, element: &Element, node: &StyledNode) -> Option<(Element, StyledNode)> {
@@ -720,6 +736,7 @@ impl Place<'_> {
                     .fields
                     .insert(BODY.into(), Value::Content(content.into_iter().collect()));
             }
+            let (entry, entry_node) = self.hides.entry(entry, entry_node);
             nodes.push(Node::Element(entry));
             styled.push(entry_node);
         }
