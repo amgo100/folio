@@ -74,14 +74,7 @@ build again instead. `folio build --report export` lists these answers.
 
 To give a variant less writing room, such as a revision copy with half the
 lines, scale them all at once with `rule-scale`:
-
-```fsty
-@variant revision {
-  figure.answer { rule-scale: 50%; }
-}
-```
-
-An answer with six ruled lines then has three, and one with five has three
+`@variant revision { figure.answer { rule-scale: 50%; } }`. An answer with six ruled lines then has three, and one with five has three
 too: half lines round up, and at least one line always stays. It also scales
 a height set with `space-height`. An empty box as tall as its content is
 scaled by `space-scale` instead, such as `space-scale: 0.5`.
