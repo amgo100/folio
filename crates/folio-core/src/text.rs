@@ -415,6 +415,9 @@ pub struct TextParagraph {
     /// §5.2): an `align-end` trailer, which the line it is on sets flush
     /// with the end of the line's slot.
     pub trailer: Option<usize>,
+    /// Where text that hangs past the end of its line starts: the gap
+    /// before a trailer with `trailer-position: margin` (D-1343-1).
+    pub hung_from: Option<usize>,
     /// The boxes of the inline elements in it that draw one (SPEC §7.2):
     /// a background, a border or padding around their text, outer boxes
     /// before the boxes inside them.
@@ -591,6 +594,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         .iter()
         .zip(shaped)
         .map(|(p, shaped)| TextParagraph {
+            hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style.clone(),
             span: p.span,
@@ -614,6 +618,18 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         spaces: collected.spaces.clone(),
         pictures: collected.pictures.clone(),
     })
+}
+
+/// Whether text that starts at `from` can hang past the end of its line
+/// (`trailer-position: margin`): only after text that runs left to right,
+/// since the line's order puts it before a right-to-left end.
+pub(crate) fn hangs(shaped: &Shaped, from: usize) -> bool {
+    let before = shaped.items.partition_point(|item| item.range.start < from);
+    let level = match before.checked_sub(1).and_then(|i| shaped.items.get(i)) {
+        Some(item) => item.level.max(shaped.level),
+        None => shaped.level,
+    };
+    shaped.level.is_multiple_of(2) && level.is_multiple_of(2)
 }
 
 /// The paragraphs of a build before shaping, with the blocks that hold them.
@@ -657,6 +673,8 @@ pub struct CollectedParagraph {
     pub notes: EcoVec<TextAnchor>,
     /// As [`TextParagraph::trailer`].
     pub trailer: Option<usize>,
+    /// As [`TextParagraph::hung_from`].
+    pub hung_from: Option<usize>,
     /// As [`TextParagraph::boxes`].
     pub boxes: EcoVec<TextBox>,
     /// As [`TextParagraph::run_ins`].
@@ -814,6 +832,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         .into_iter()
         .zip(shaped)
         .map(|(p, shaped)| TextParagraph {
+            hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style,
             span: p.span,
@@ -2220,6 +2239,11 @@ impl Collector<'_> {
             }
             other => (false, other),
         };
+        let hung = matches!(
+            node.style.value(self.props, builtin_id!("trailer-position")),
+            Some(Value::Keyword(k)) if k.as_str() == "margin"
+        );
+        let flush = flush || hung;
         let mut builder = Builder {
             within: element.location,
             ..Builder::default()
@@ -2229,16 +2253,6 @@ impl Collector<'_> {
         if builder.text.trim().is_empty() {
             return;
         }
-        let Some(host) = host.filter(|&h| h < self.pending.len()) else {
-            // A paragraph of its own, flush with the end of its line.
-            let before = self.pending.len();
-            builder.within = Location::DETACHED;
-            self.finish_as(builder, &node.style, element.span, element.location);
-            if self.pending.len() > before {
-                self.pending[before].trailer = flush.then_some(0);
-            }
-            return;
-        };
         let gap_style = first_style.unwrap_or_else(|| node.style.clone());
         // The trailer's text is its element's, in its host paragraph.
         let mut full = Builder {
@@ -2257,6 +2271,26 @@ impl Collector<'_> {
             let text = builder.text[piece.range.clone()].to_owned();
             full.push_part(&text, &piece.style, piece.span, TextSource::WHOLE, false);
         }
+        let Some(host) = host.filter(|&h| h < self.pending.len()) else {
+            // A paragraph of its own, flush with the end of its line, or
+            // past it after the gap.
+            let before = self.pending.len();
+            let (mut own, at) = if hung {
+                let pauses = builder.pauses.iter();
+                full.pauses
+                    .extend(pauses.map(|(at, pause)| (start + at, *pause)));
+                (full, start)
+            } else {
+                (builder, 0)
+            };
+            own.within = Location::DETACHED;
+            self.finish_as(own, &node.style, element.span, element.location);
+            if let Some(paragraph) = self.pending.get_mut(before) {
+                paragraph.trailer = flush.then_some(at);
+                paragraph.hung_from = hung.then_some(0);
+            }
+            return;
+        };
         let (segments, styles) = self.segments_of(&full);
         let paragraph = &mut self.pending[host];
         let base = paragraph.paragraph.text.len();
@@ -2286,8 +2320,9 @@ impl Collector<'_> {
                 .map(|(at, pause)| (base + start + at, *pause)),
         );
         // A paragraph that ends with two trailers sets the first flush,
-        // and the second after it.
+        // and the second after it; one after a hung one hangs with it.
         paragraph.trailer = paragraph.trailer.or(flush.then_some(base + start));
+        paragraph.hung_from = paragraph.hung_from.or(hung.then_some(base));
     }
 
     /// The text of a trailer's pieces, with spaces that do not break, into
@@ -3644,6 +3679,7 @@ impl Collector<'_> {
             objects: builder.objects.into_iter().collect(),
             notes: builder.anchors.into_iter().collect(),
             trailer: None,
+            hung_from: None,
             pauses: builder.pauses.into_iter().collect(),
             boxes,
             run_ins: EcoVec::new(),
