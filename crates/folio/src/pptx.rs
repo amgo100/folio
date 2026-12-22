@@ -539,11 +539,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let mut vacated: HashSet<Location> = HashSet::new();
     let mut last_slide = 0;
     // The steps of each slide (SPEC §10.1, §10.4), and each element's
-    // parent, for what a step shows of what an element holds.
+    // parent, for what a step shows of what an element holds and what holds
+    // a slide's picture.
     let step_styles = folio_core::pipeline::step_styles(db, build).clone();
     // The slides a step of which changes a drawing on them (#1269).
     let mut changed: HashSet<usize> = HashSet::new();
-    if slides.slides.iter().any(|s| s.steps > 1) {
+    if (slides.slides.iter()).any(|s| s.steps > 1 || !s.pictures.is_empty()) {
         cx.parents = folio_core::mapping::parents_of(root);
     }
     // The last slide that held nothing but notes, for a slide of their own
@@ -842,7 +843,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     }
                     let held = holding.get(location) == Some(&true);
                     let caption = match held {
-                        true => cx.caption_of(block),
+                        true if cx.stands_free(block) => cx.caption_of(block),
+                        true => Vec::new(),
                         false => Vec::new(),
                     };
                     if !caption.is_empty() {
@@ -1556,6 +1558,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             sides.insert(*at, of);
         }
     }
+    // Text that shapes stand on or behind keeps layout's places, the room of
+    // the figures between it with them.
+    for made in deck_slides.iter().filter(|made| made.lined) {
+        vacated.retain(|l| !made.elsewhere.contains(l));
+    }
     let measured = Measured {
         extents: &inner,
         opened: &cx.opened,
@@ -1603,6 +1610,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let settled = folio_core::pipeline::settle(db, build).clone();
             folio_core::layout::lines(db, build.pass_of(db, settled))
         });
+    // Those too long for their places, already reported.
+    let mut long_captions: HashSet<Location> = HashSet::new();
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
@@ -1790,11 +1799,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             );
             for caption in captions {
                 placed.note(&out, Some(caption.location));
-                caption.set(&mut out, |index| {
+                let location = caption.location;
+                let lines = |index: usize| {
                     let laid = caption_lines.and_then(|l| l.as_ref())?;
                     let text = &collected.paragraphs.get(index)?.paragraph.text;
                     Some((text.as_str(), &**laid.paragraphs.get(index)?))
-                });
+                };
+                if let Some(ratio) = caption.set(&mut out, lines, fitting)
+                    && long_captions.insert(location)
+                {
+                    report_long_caption(db, ratio, fitting, span);
+                }
                 placed.note(&out, None);
             }
             placements.push(placed);
@@ -5151,17 +5166,16 @@ struct Caption {
 
 impl Caption {
     /// Sets it on its slide under its picture, which is fitted in what it
-    /// leaves of the placeholder's area: at least half, in which case the
-    /// text is shrunk.
+    /// leaves of the placeholder's area, at least half. Gives how much of
+    /// the height its text needs it then has, where that is not all.
     fn set<'l>(
         mut self,
         slide: &mut DeckSlide,
         lines: impl Fn(usize) -> Option<(&'l str, &'l folio_core::layout::ParagraphLayout)>,
-    ) {
+        fitting: Fitting,
+    ) -> Option<f64> {
         use folio_ooxml::deck::Align;
-        let Some((picture, area)) = slide.pictures.get_mut(self.picture) else {
-            return;
-        };
+        let (picture, area) = slide.pictures.get_mut(self.picture)?;
         let whole = *area;
         // In line with the picture's side its text is aligned to.
         let under = |room: i64| {
@@ -5198,9 +5212,10 @@ impl Caption {
         }
         let (left, frame) = under(room);
         *area = left;
-        if needed > room {
-            let ratio = |h: i64| (h - 2 * INSET_Y).max(0) as f64;
-            self.body.shrink = Some(shrinking(ratio(room) / ratio(needed).max(1.0)));
+        let tall = |h: i64| (h - 2 * INSET_Y).max(0) as f64;
+        let ratio = (needed > room).then(|| tall(room) / tall(needed).max(1.0));
+        if fitting.overflow != Overflow::Error {
+            self.body.shrink = ratio.map(|ratio| shrinking(ratio.max(MIN_AUTO_SCALE)));
         }
         // A text box takes no alignment from a placeholder.
         for paragraph in &mut self.body.paragraphs {
@@ -5210,6 +5225,7 @@ impl Caption {
             frame,
             body: self.body,
         });
+        ratio
     }
 
     /// How tall its text box is at a width, by its lines in Folio's layout.
@@ -5224,9 +5240,9 @@ impl Caption {
             .iter()
             .filter_map(|&index| {
                 let (text, laid) = lines(index)?;
-                // The lines from one forced break to the next: as many as in
-                // layout, or more in a narrower box, by the length of their
-                // text, which PowerPoint may set a little wider.
+                // The lines from one forced break to the next, by the length
+                // of their text, which PowerPoint may set a little wider: no
+                // more than in layout where each of those fits, else no fewer.
                 let mut count = 0.0;
                 let mut stretch: Vec<f64> = Vec::new();
                 for (i, line) in laid.lines.iter().enumerate() {
@@ -5237,9 +5253,10 @@ impl Caption {
                     }
                     let own = stretch.len() as f64;
                     let widest = stretch.iter().copied().fold(0.0, f64::max);
+                    let long = 1.05 * stretch.iter().sum::<f64>() / width;
                     count += match widest <= width {
-                        true => own,
-                        false => (1.05 * stretch.iter().sum::<f64>() / width).ceil().max(own),
+                        true => (long + 0.15).ceil().min(own),
+                        false => long.ceil().max(own),
                     };
                     stretch.clear();
                 }
@@ -5249,6 +5266,34 @@ impl Caption {
             .sum();
         tall.round() as i64 + 2 * INSET_Y
     }
+}
+
+/// Reports a caption that needs more than its share of its placeholder's
+/// area, of which it has `ratio`, as other text too long for its place is.
+fn report_long_caption(db: &dyn Db, ratio: f64, fitting: Fitting, span: Span) {
+    let scale = shrinking(ratio.max(MIN_AUTO_SCALE)).font_scale;
+    let diagnostic = if fitting.overflow == Overflow::Error {
+        Diagnostic::error(
+            span,
+            "a caption on this slide does not fit under its picture in the picture placeholder",
+        )
+        .with_hint("shorten it, or set `slide-overflow: shrink` on the slide (SPEC §11.3)")
+        .with_code("pptx-slide-overflow")
+    } else if f64::from(scale) / 100_000.0 < WARN_SCALE {
+        Diagnostic::warning(
+            span,
+            eco_format!(
+                "a caption on this slide is shrunk to {}% of its size to fit under its picture \
+                 in PowerPoint",
+                scale / 1_000,
+            ),
+        )
+        .with_hint("shorten it, or make the area `picture` taller in its `slide-layout`")
+        .with_code("pptx-slide-shrunk")
+    } else {
+        return;
+    };
+    diag::report(db, diagnostic);
 }
 
 /// How tall a line of PowerPoint's single spacing is at most, as a share of
@@ -7571,6 +7616,30 @@ impl<'a> Cx<'a> {
                 TextFlow::Block(child) => self.beside_picture(child, base, fonts, body, free),
             }
         }
+    }
+
+    /// Whether no block around a figure on its slide draws a box or holds
+    /// its text in a shape of its own, which its caption would leave.
+    fn stands_free(&self, figure: &TextBlock) -> bool {
+        let mut at = self.parents.get(&figure.location).copied();
+        // A tree, so the walk ends at the root; bounded all the same.
+        for _ in 0..=self.parents.len() {
+            let Some(here) = at else { break };
+            if let Some(block) = self.blocks.get(&here).copied() {
+                if self.box_of(block).is_slide() {
+                    break;
+                }
+                if block.table.is_some()
+                    || block.backdrop.is_some()
+                    || self.boxed_ever(block)
+                    || self.grouped_header(block).is_some()
+                {
+                    return false;
+                }
+            }
+            at = self.parents.get(&here).copied();
+        }
+        true
     }
 
     /// The parts of a figure that are its caption, where they can stand in a

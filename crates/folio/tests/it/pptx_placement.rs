@@ -644,3 +644,48 @@ fn a_captions_margin_note_stays_on_the_slide() {
     let slide = slides(&world).remove(0);
     assert!(slide.contains("Not to scale"), "{slide}");
 }
+
+/// A caption stays in the box its figure stands in.
+#[test]
+fn a_caption_in_a_box_stays_there() {
+    let text = "  = Title\n\n  Text\n\n  #card[\n    \
+                #figure[#image(\"a.svg\", alt: \"A box\")][The box]\n  ]\n\n  Below\n";
+    let slide = slides(&captioned(
+        "card { background: #dfe9f5; padding: 6pt; }\n",
+        text,
+    ))
+    .remove(0);
+    assert!(!shape(&slide, "The box").contains("txBox"), "{slide}");
+}
+
+/// A caption that is much shrunk is warned of, once for all its steps, and
+/// is an error where the slide's text may not shrink.
+#[test]
+fn a_caption_too_long_for_its_place_is_reported() {
+    let words = "The box is a red one and three times as tall as it is wide";
+    let text = CAPTIONED.replace("The box", &[words; 14].join(", ")) + "\n  #pause\n\n  Last\n";
+    for (styles, code) in [
+        ("", "pptx-slide-shrunk"),
+        ("slide { slide-overflow: error; }\n", "pptx-slide-overflow"),
+    ] {
+        let world = captioned(styles, &text);
+        let compiled = folio::compile(&world, Target::Pptx, Name::new("a").as_ref()).unwrap();
+        let found = compiled.diagnostics.iter();
+        let found =
+            found.filter(|d| d.code.as_deref() == Some(code) && d.message.contains("caption"));
+        assert_eq!(found.count(), 1, "{:#?}", compiled.diagnostics);
+    }
+}
+
+/// A caption that layout breaks at the narrower body's width takes the lines
+/// it needs in a wide picture area.
+#[test]
+fn a_caption_takes_fewer_lines_in_a_wider_area() {
+    let wide = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); \
+                body: area(5%, 25%, 20%, 65%); picture: area(30%, 25%, 65%, 50%); }\n\
+                figure { width: 80pt; }\n";
+    let long = "The box is a red one and wide";
+    let slide = slides(&captioned(wide, &CAPTIONED.replace("The box", long))).remove(0);
+    let (caption, _) = caption_and_picture(&slide, long);
+    assert!(caption[3] < 30.0, "{caption:?}");
+}
