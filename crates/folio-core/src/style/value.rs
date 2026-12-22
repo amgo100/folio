@@ -706,27 +706,19 @@ fn out_of_range(
             )),
             _ => None,
         },
-        // SPEC §6.3, D-640-1: a scale of the answer's height.
-        "space-scale" => match number(computed) {
-            Some(n) if !(n > 0.0 && n <= MAX_ANSWER_SCALE) => Some(eco_format!(
-                "`space-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
-            )),
-            _ => None,
-        },
-        // SPEC §6.3, D-1336-1: a scale of the ruled lines and the height
-        // that are set.
-        "rule-scale" => {
+        // SPEC §6.3, D-640-1, D-1336-1: scales of the space for writing.
+        "space-allowance" | "space-scale" => {
             let percent = matches!(computed, Value::Ratio(_));
             match scale(computed) {
                 Some(n) if n > 0.0 && n <= MAX_ANSWER_SCALE => None,
                 Some(n) if percent => Some(eco_format!(
-                    "`rule-scale` is above 0% and at most {}%, not {}%",
+                    "`{name}` is above 0% and at most {}%, not {}%",
                     MAX_ANSWER_SCALE * 100.0,
                     // As written, without the float's last digits.
                     (n * 100.0 * 1e6).round() / 1e6
                 )),
                 Some(n) => Some(eco_format!(
-                    "`rule-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
+                    "`{name}` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
                 )),
                 None => None,
             }

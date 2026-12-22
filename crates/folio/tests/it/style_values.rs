@@ -160,16 +160,20 @@ fn values_that_would_draw_garbage_are_errors() {
         ),
         // D-1336-1.
         (
-            "paragraph { rule-scale: 0%; }",
-            "`rule-scale` is above 0% and at most 10000%, not 0%",
+            "paragraph { space-scale: 0%; }",
+            "`space-scale` is above 0% and at most 10000%, not 0%",
         ),
         (
-            "paragraph { rule-scale: -29%; }",
-            "`rule-scale` is above 0% and at most 10000%, not -29%",
+            "paragraph { space-scale: -29%; }",
+            "`space-scale` is above 0% and at most 10000%, not -29%",
         ),
         (
-            "paragraph { rule-scale: 101; }",
-            "`rule-scale` is above 0 and at most 100, not 101",
+            "paragraph { space-scale: 101; }",
+            "`space-scale` is above 0 and at most 100, not 101",
+        ),
+        (
+            "paragraph { space-allowance: 0; }",
+            "`space-allowance` is above 0 and at most 100, not 0",
         ),
         (
             "image { width: 0; }",
@@ -224,7 +228,7 @@ fn values_readers_can_use_are_accepted() {
         "paragraph { lang: \"en-GB\"; features: \"smcp\", \"-liga\", \"ss01=2\"; }",
         "paragraph { features: none; lang: auto; }",
         "paragraph { space-scale: 0.5; } figure { space-scale: 100; }",
-        "paragraph { rule-scale: 50%; } figure { rule-scale: 0.5; } .a { rule-scale: 2; }",
+        "paragraph { space-scale: 50%; } figure { space-scale: 0.5; } .a { space-allowance: 150%; }",
         "image { width: 0.5; } figure image { width: 50%; } .wide { width: 2; }",
         "image { width: auto; } .small { width: 3cm; }",
     ] {

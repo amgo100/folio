@@ -73,11 +73,15 @@ The words do not wrap again if you edit them in Word: change the source and
 build again instead. `folio build --report export` lists these answers.
 
 To give a variant less writing room, such as a revision copy with half the
-lines, scale them all at once with `rule-scale`:
-`@variant revision { figure.answer { rule-scale: 50%; } }`. An answer with six ruled lines then has three, and one with five has three
-too: half lines round up, and at least one line always stays. It also scales
-a height set with `space-height`. An empty box as tall as its content is
-scaled by `space-scale` instead, such as `space-scale: 0.5`.
+lines, scale it all at once with `space-scale`:
+`@variant revision { figure.answer { space-scale: 50%; } }`. An answer with
+six ruled lines then has three, and one with five has three too: half lines
+round up, and at least one line always stays. A height set with
+`space-height` and an empty box as tall as its content are halved as well.
+
+Handwriting takes more room than print. `space-allowance: 1.5` makes the boxes
+that are as tall as their content half as tall again, and leaves the ruled
+lines and heights you set yourself as they are.
 
 The [stylesheets](stylesheets.md) page explains rules and selectors.
 

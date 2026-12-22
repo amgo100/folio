@@ -599,11 +599,23 @@ impl Extend {
 /// build lay out lines without end.
 pub const MAX_RULE_LINES: usize = 15_000;
 
-/// How much a style's `rule-scale` scales its `rule-lines` and a
-/// `space-height` that is a length (SPEC §6.3, D-1336-1).
-pub(super) fn rule_scale(style: &ComputedStyle, props: &Properties) -> f64 {
+/// How much a style's `space-scale` scales its space for writing: its
+/// `rule-lines`, and the height of a space without them (SPEC §6.3,
+/// D-1336-1).
+pub(super) fn space_scale(style: &ComputedStyle, props: &Properties) -> f64 {
+    scale(style, props, "space-scale")
+}
+
+/// How much more room than its content a style's `space-allowance` gives a
+/// space as tall as its content (SPEC §6.3, D-1336-1).
+pub(super) fn space_allowance(style: &ComputedStyle, props: &Properties) -> f64 {
+    scale(style, props, "space-allowance")
+}
+
+/// The factor `name`, one of the scales of a space, holds in a style.
+fn scale(style: &ComputedStyle, props: &Properties, name: &str) -> f64 {
     style
-        .value(props, super::builtin(props, "rule-scale"))
+        .value(props, super::builtin(props, name))
         .and_then(crate::style::scale)
         .map_or(1.0, |n| n.clamp(0.0, super::MAX_ANSWER_SCALE))
 }
@@ -618,7 +630,7 @@ fn scaled_lines(lines: usize, scale: f64) -> usize {
     (lines.round() as usize).clamp(1, MAX_RULE_LINES)
 }
 
-/// Ruled lines of a block (SPEC §6.3): `rule-lines` times `rule-scale`,
+/// Ruled lines of a block (SPEC §6.3): `rule-lines` times `space-scale`,
 /// `rule-spacing`, `rule-stroke` and `rule-breakable`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Rules {
@@ -643,7 +655,7 @@ impl Rules {
         let count = match value("rule-lines") {
             Some(Value::Int(n)) => {
                 let lines = usize::try_from(*n).ok().filter(|&n| n > 0)?;
-                scaled_lines(lines, rule_scale(style, props))
+                scaled_lines(lines, space_scale(style, props))
             }
             _ => return None,
         };

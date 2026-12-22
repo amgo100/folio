@@ -493,7 +493,7 @@ fn an_answer_stands_on_the_papers_ruled_lines() {
 #[test]
 fn an_answer_stands_on_the_papers_scaled_lines() {
     let text = "Question.\n\n#figure(class: \"answer\")[Text.]\n\nAfter.\n";
-    let (paper, key) = paper_and_key("figure.answer { rule-scale: 50%; }\n", text);
+    let (paper, key) = paper_and_key("figure.answer { space-scale: 50%; }\n", text);
     assert_same_rules(&paper, &key);
     assert_eq!(page_shapes(&key.pages[0]).len(), 2);
 }

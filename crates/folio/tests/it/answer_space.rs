@@ -1,7 +1,7 @@
 //! Answer space and hidden content (SPEC §6.3): `display: space`
 //! as ruled lines, a box of `space-height`, or the answer's own height
-//! times `space-scale`; `display: hidden` keeping the height of what it
-//! hides, so that a paper and its mark scheme break pages alike; the
+//! times `space-allowance`, and `space-scale` scaling them all;
+//! `display: hidden` keeping the height of what it hides, so that a paper and its mark scheme break pages alike; the
 //! heights layout gives them, for the Office writers; and nothing of what
 //! they leave out reaching the output (SPEC §6.4).
 
@@ -207,15 +207,15 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
     let exam = pages(&shown_world, "exam");
     let markscheme = pages(&shown_world, "markscheme");
     assert!(!shown(&exam).contains("SECRET"));
-    // With `space-scale: 1` the box is as tall as the answer set in it,
+    // With `space-allowance: 1` the box is as tall as the answer set in it,
     // so what follows starts where it does in the mark scheme.
     assert_same(find(&exam, "After"), find(&markscheme, "After"), "After");
     assert!(exam.spaces[0].height > Abs::mm(20.0));
 
-    // `space-scale` multiplies the content's height, not the box's.
+    // `space-allowance` multiplies the content's height, not the box's.
     let scaled = world(
         "figure.answer { display: space; border: 0.5pt; padding: 2mm; \
-         space-scale: 1.5; }\n",
+         space-allowance: 1.5; }\n",
         SHOWN,
         &text,
     );
@@ -224,11 +224,10 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
     assert!((ratio - 1.5).abs() < 1e-6, "{ratio}");
 }
 
-/// `rule-scale` scales the ruled lines that are set, in whole lines and at
-/// least one, and a set `space-height`; neither it nor `space-scale` does
-/// the other's work (D-1336-1).
+/// `space-scale` scales the ruled lines that are set, in whole lines and
+/// at least one, and a set `space-height`, but no `min-height` (D-1336-1).
 #[test]
-fn a_rule_scale_scales_the_space_that_is_set() {
+fn a_space_scale_scales_the_space_that_is_set() {
     let text = "Before.\n\n#figure(class: \"s\")[One\n\nTwo\n\nThree]\n\nAfter.\n";
     let exam = |style: &str| {
         let world = world(
@@ -251,12 +250,13 @@ fn a_rule_scale_scales_the_space_that_is_set() {
         (3, "1%", 1),
         (3, "2", 6),
         (4, "100%", 4),
-        // The content's scale leaves set lines alone.
-        (4, "100%; space-scale: 0.5", 4),
+        // An allowance is for the content's height, not for set lines.
+        (6, "100%; space-allowance: 1.5", 6),
+        (6, "50%; space-allowance: 1.5", 3),
         // No lines are still none.
         (0, "200%", 0),
     ] {
-        let pages = exam(&format!("rule-lines: {lines}; rule-scale: {scale};"));
+        let pages = exam(&format!("rule-lines: {lines}; space-scale: {scale};"));
         assert_eq!(rules(&pages), expected, "{lines} lines at {scale}");
         if expected > 0 {
             let height = Abs::mm(10.0) * expected as f64;
@@ -265,10 +265,23 @@ fn a_rule_scale_scales_the_space_that_is_set() {
     }
     let height = |style: &str| exam(style).spaces[0].height;
     assert!(close(
-        height("space-height: 30mm; rule-scale: 50%;"),
+        height("space-height: 30mm; space-scale: 50%;"),
         Abs::mm(15.0)
     ));
-    assert!(close(height("rule-scale: 50%;"), height("")));
+    assert!(close(height("space-scale: 50%;") * 2.0, height("")));
+    // Nor for a set height; the two multiply for the content's.
+    assert!(close(
+        height("space-height: 30mm; space-allowance: 1.5; space-scale: 50%;"),
+        Abs::mm(15.0)
+    ));
+    assert!(close(
+        height("space-allowance: 150%; space-scale: 50%;"),
+        height("") * 0.75
+    ));
+    assert!(close(
+        height("space-height: 30mm; min-height: 20mm; space-scale: 50%;"),
+        Abs::mm(20.0)
+    ));
 }
 
 /// A variant halves the lines each answer asks for without restating them.
@@ -276,7 +289,7 @@ fn a_rule_scale_scales_the_space_that_is_set() {
 fn a_variant_scales_the_lines_of_every_answer() {
     let world = world(
         "figure.s { display: space; }\n",
-        "figure.s { rule-scale: 50%; }\n",
+        "figure.s { space-scale: 50%; }\n",
         "#figure(class: \"s\", override: (rule-lines: 4))[One]\n\n\
          #figure(class: \"s\", override: (rule-lines: 7))[Two]\n",
     );

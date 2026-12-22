@@ -212,8 +212,8 @@ It works for any element and outside a grid too:
   `answer[lines=3] { rule-lines: 3; }`.
 - An answer without `lines:` is as tall as its content would be: an empty
   space in the exam, the answer in the mark scheme.
-- To shorten or lengthen the lines of a whole variant, scale them:
-  `@variant revision { answer { rule-scale: 50%; } }` prints half of each
+- To give a whole variant less or more writing room, scale it:
+  `@variant revision { answer { space-scale: 50%; } }` prints half of each
   answer's lines, and at least one
   (see [variants](variants.md)).
 - `lines` is at most 40. Outside 1 to 40 Folio warns and sets no lines.

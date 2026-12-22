@@ -84,7 +84,7 @@ fn exact_empty<'a>(paragraphs: &[&'a str]) -> Vec<&'a str> {
         .collect()
 }
 
-/// Word has the lines and the height that `rule-scale` leaves (D-1336-1).
+/// Word has the lines and the height that `space-scale` leaves (D-1336-1).
 #[test]
 fn scaled_space_is_as_layout_makes_it() {
     let document = |style: &str| {
@@ -96,11 +96,11 @@ fn scaled_space_is_as_layout_makes_it() {
         assert!(messages.is_empty(), "{messages:?}");
         document
     };
-    let scaled = document("rule-lines: 5; rule-scale: 50%;");
+    let scaled = document("rule-lines: 5; space-scale: 50%;");
     assert_eq!(exact_empty(&paragraphs(&scaled)).len(), 3, "{scaled}");
     assert_eq!(scaled, document("rule-lines: 3;"));
     assert_eq!(
-        document("space-height: 40mm; rule-scale: 50%;"),
+        document("space-height: 40mm; space-scale: 50%;"),
         document("space-height: 20mm;")
     );
 }
