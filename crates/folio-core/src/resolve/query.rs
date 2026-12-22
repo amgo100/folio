@@ -334,7 +334,7 @@ impl Pieces {
     }
 
     fn write(&mut self, nodes: &[Node], reader: &TitleReader<'_>) {
-        for node in nodes {
+        for node in crate::eval::read_nodes(nodes) {
             match node {
                 Node::Text { text, .. } => self.text(text),
                 Node::Space(_) | Node::Parbreak(_) | Node::Linebreak(_) => self.text(" "),

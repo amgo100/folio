@@ -10,7 +10,7 @@ figure.answer.long { rule-lines: 9; }
 figure.working { min-height: 30mm; border: 0.5pt solid #808080; padding: 4pt; space-after: 8pt; }
 // SPEC §6.3: answer space in place of the answers, and a hint that keeps
 // its space.
-figure.solution { display: space; space-scale: 1.5; border: 0.5pt solid #808080; padding: 4pt; space-before: 2pt; space-after: 8pt; }
+figure.solution { display: space; space-allowance: 1.5; border: 0.5pt solid #808080; padding: 4pt; space-before: 2pt; space-after: 8pt; }
 figure.solution.lined { rule-lines: 3; border: none; padding: 0pt; }
 figure.solution.lined.long { rule-lines: 7; }
 figure.solution.fixed { space-height: 25mm; background-grid: 5mm, 25mm 0.5pt #909090; }
