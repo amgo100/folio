@@ -773,7 +773,7 @@
           <w:numId w:val="2"/>
         </w:numPr>
         <w:spacing w:after="100"/>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="300"/>
         <w:rPr>
           <w:vanish/>
           <w:specVanish/>
@@ -829,7 +829,7 @@
     <w:p>
       <w:pPr>
         <w:spacing w:before="180"/>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="300"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -859,7 +859,7 @@
           <w:ilvl w:val="0"/>
           <w:numId w:val="2"/>
         </w:numPr>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:left="300"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A list cannot start with a heading, so this one is a block of its own.</w:t>
@@ -1422,6 +1422,7 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
+      <w:suff w:val="space"/>
       <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>

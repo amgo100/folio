@@ -1338,8 +1338,11 @@
           <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
           <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
         </w:pBdr>
+        <w:tabs>
+          <w:tab w:pos="330" w:val="left"/>
+        </w:tabs>
         <w:spacing w:after="0" w:before="0" w:line="454" w:lineRule="exact"/>
-        <w:ind w:hanging="360" w:left="360"/>
+        <w:ind w:hanging="330" w:left="330"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">There is no friction, so the pull is the resultant force.</w:t>
@@ -1711,9 +1714,10 @@
     <w:name w:val="Bulleted list"/>
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
-      <w:numFmt w:val="bullet"/>
+      <w:numFmt w:val="decimal"/>
       <w:pStyle w:val="Normal11"/>
-      <w:lvlText w:val="•"/>
+      <w:suff w:val="space"/>
+      <w:lvlText w:val="&#9;•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
   </w:abstractNum>

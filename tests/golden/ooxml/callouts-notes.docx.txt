@@ -290,7 +290,7 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:left="300"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The centripetal acceleration is </w:t>
@@ -350,7 +350,7 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:left="300"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The resultant force is </w:t>
@@ -416,7 +416,7 @@
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
               </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:ind w:left="300"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The angular speed is </w:t>
@@ -1630,6 +1630,7 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="bullet"/>
+      <w:suff w:val="space"/>
       <w:lvlText w:val="•"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
