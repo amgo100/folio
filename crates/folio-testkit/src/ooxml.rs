@@ -361,6 +361,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                 width: 80 * EMU_PER_PT,
                 height: 14 * EMU_PER_PT,
                 turns: 0,
+                baseline: 0,
                 pieces: vec![Piece::Run {
                     text: "Box & ball <1>".into(),
                     look: Look {
@@ -390,6 +391,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                     width: 8 * EMU_PER_PT,
                     height: 10 * EMU_PER_PT,
                     turns: 0,
+                    baseline: 0,
                     pieces: vec![Piece::Run {
                         text: "3".into(),
                         look: Look {
@@ -411,6 +413,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                 width: 46 * EMU_PER_PT,
                 height: 14 * EMU_PER_PT,
                 turns: 0,
+                baseline: 0,
                 pieces: vec![
                     Piece::Math {
                         math,

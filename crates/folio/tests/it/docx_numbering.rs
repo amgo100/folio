@@ -321,3 +321,64 @@ fn numbers_word_cannot_show_stay_text() {
     assert!(numbered(&exam.document).is_empty(), "{}", exam.document);
     assert!(exam.document.contains("†"), "{}", exam.document);
 }
+
+/// The definition of level `level` of the first list.
+fn level(numbering: &str, level: u8) -> &str {
+    let at = numbering
+        .find(&format!(r#"<w:lvl w:ilvl="{level}">"#))
+        .unwrap();
+    &numbering[at..at + numbering[at..].find("</w:lvl>").unwrap()]
+}
+
+const UNNUMBERED: &str = "heading[level=2] { numbering: none; }\n\
+                          heading[level=3] { numbering: \"1.1\"; }\n";
+
+#[test]
+fn word_counts_an_unnumbered_heading_a_lower_number_shows() {
+    let text = "= A\n\n== B\n\n=== C\n\n=== D\n\n== E\n\n=== F\n\n= G\n\n== H\n\n=== I\n";
+    let exam = compile(&world(UNNUMBERED, text), "exam");
+    // 1, (1.1), 1.1.1, 1.1.2, (1.2), 1.2.1, 2, (2.1), 2.1.1 without a
+    // start override: Word reads none for a level no paragraph has (#1729).
+    assert_eq!(
+        listed(&exam),
+        [0, 1, 2, 2, 1, 2, 0, 1, 2].map(|level| (level, 1))
+    );
+    assert_eq!(instances(&exam.numbering), [(1, 0, vec![])]);
+    let hidden = level(&exam.numbering, 1);
+    assert!(hidden.contains(r#"<w:lvlText w:val=""/>"#), "{hidden}");
+    assert!(hidden.contains(r#"<w:suff w:val="nothing"/>"#), "{hidden}");
+    assert!(hidden.contains(r#"<w:pStyle w:val="Heading2"/>"#));
+}
+
+#[test]
+fn an_unnumbered_heading_no_number_shows_is_in_no_list() {
+    let text = "= A\n\n== B\n\n= C\n\n== D\n";
+    let exam = compile(
+        &world("heading[level=2] { numbering: none; }\n", text),
+        "exam",
+    );
+    assert_eq!(listed(&exam), [(0, 1), (0, 1)]);
+}
+
+#[test]
+fn a_value_no_paragraph_has_starts_a_list_of_its_own() {
+    // P is 1.2 without a number, where B gives its level a label: it is in
+    // no list, so no paragraph gives C and D, 1.2.1 and 1.2.2, their second
+    // level. E is 1.3 in the headings' list again.
+    let styles = "heading[level=3] { numbering: \"1.1\"; }\n\
+                  heading.plain { numbering: none; }\n";
+    let text = "= A\n\n== B\n\n#heading(class: \"plain\", level: 2)[P]\n\n=== C\n\n=== D\n\n\
+                == E\n\n=== F\n";
+    let exam = compile(&world(styles, text), "exam");
+    let all = instances(&exam.numbering);
+    let own: Vec<_> = all.iter().filter(|(_, list, _)| *list != 0).collect();
+    let [(id, list, starts)] = own[..] else {
+        panic!("one list of its own: {all:?}");
+    };
+    assert!(starts.is_empty(), "{all:?}");
+    assert_eq!(listed(&exam)[2..4], [(2, *id), (2, *id)]);
+    let at = format!(r#"<w:abstractNum w:abstractNumId="{list}">"#);
+    let definition = &exam.numbering[exam.numbering.find(&at).unwrap()..];
+    assert!(level(definition, 1).contains(r#"<w:start w:val="2"/>"#));
+    assert!(!level(definition, 2).contains("w:pStyle"));
+}

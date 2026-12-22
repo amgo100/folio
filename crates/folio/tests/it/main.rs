@@ -40,6 +40,7 @@ mod docx_columns;
 mod docx_exam;
 mod docx_fields;
 mod docx_floats;
+mod docx_frames;
 mod docx_leading;
 mod docx_leaks;
 mod docx_math;
