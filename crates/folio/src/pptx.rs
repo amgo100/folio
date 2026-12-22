@@ -1217,7 +1217,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         scale,
         (&mut boxes, &mut extents, &mut baselines),
         (&mut step_boxes, &mut step_extents),
-        &cx.in_text,
+        (&cx.in_text, &cx.opened),
         |picture| {
             let block = cx.blocks.get(&picture);
             match block.and_then(|block| grid::alignment(props, &block.style)) {
@@ -1754,30 +1754,21 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         );
         // The first part of a split slide keeps its boxes but for those of
         // text that a later part holds.
-        let first_page = owners_of
-            .iter()
-            .flatten()
-            .filter_map(|l| Some(extents.get(l)?.first()?.0))
-            .min();
-        let cut = later
-            .iter()
-            .filter_map(|l| extents.get(l)?.first())
-            .filter(|(page, _)| Some(*page) == first_page)
-            .map(|(_, f)| y(f.y))
-            .min();
-        if let Some(cut) = cut {
+        if !later.is_empty() {
+            // Whether a box holds text of a later part.
+            let gone = |location: &Location| {
+                cx.around.contains(location)
+                    && later.iter().any(|text| {
+                        std::iter::successors(Some(text), |l| cx.parents.get(l))
+                            .any(|l| l == location)
+                    })
+            };
             for (slide, placed) in fitted[start..].iter_mut().zip(&placements) {
                 let mut at = placed.behind.iter();
-                slide.behind.retain(|shape| {
-                    let frame = native::frame_of(shape);
-                    let of = at.next().copied().flatten();
-                    match of.filter(|l| cx.around.contains(l)) {
-                        Some(location) if frame.y + frame.height > cut + TEXT_SLACK => {
-                            left_boxes.push(location);
-                            false
-                        }
-                        _ => true,
-                    }
+                slide.behind.retain(|_| {
+                    let of = at.next().copied().flatten().filter(gone);
+                    left_boxes.extend(of);
+                    of.is_none()
                 });
             }
         }

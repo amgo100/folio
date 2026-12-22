@@ -30,16 +30,25 @@ pub(super) fn fit_pictures(
     scale: (f64, f64),
     (boxes, extents, baselines): Set<'_>,
     (step_boxes, step_extents): Steps<'_>,
-    in_text: &HashSet<Location>,
+    (in_text, opened): (
+        &HashSet<Location>,
+        &HashMap<Location, [Option<Location>; 2]>,
+    ),
     before: impl Fn(Location) -> f64,
 ) -> Vec<(Location, usize)> {
     let mut out = Vec::new();
     for steps in drafts.chunk_by(|a, b| a.group == b.group) {
-        // Text on the lines of which shapes stand is where its lines are.
+        // Text on the lines of which shapes stand is where its lines are, and
+        // text in a box where the box is; a picture's own box goes with it.
         let plain = |d: &Draft| {
-            let on_lines =
-                |f: &Free| matches!(f.kind, FreeKind::Inline(_)) || in_text.contains(&f.location);
-            d.areas.is_empty() && d.title_in.is_none() && !d.free.iter().any(on_lines)
+            let holds_text = |f: &Free| {
+                let own = |o: &Free| o.location == f.location && !o.under_text();
+                match f.kind {
+                    FreeKind::Backdrop(_) => !d.free.iter().any(own),
+                    _ => f.under_text() || in_text.contains(&f.location),
+                }
+            };
+            d.areas.is_empty() && d.title_in.is_none() && !d.free.iter().any(holds_text)
         };
         let Some(first) = steps.first().filter(|_| steps.iter().all(plain)) else {
             continue;
@@ -47,7 +56,7 @@ pub(super) fn fit_pictures(
         let end = first.body_frame.y + first.body_frame.height;
         let end = (end as f64 / scale.1) as i64;
         let texts: HashSet<Location> = steps.iter().flat_map(|d| d.owners.clone()).collect();
-        let pictures: HashSet<Location> = steps
+        let mut pictures: HashSet<Location> = steps
             .iter()
             .flat_map(|d| &d.free)
             .filter(|f| {
@@ -71,8 +80,8 @@ pub(super) fn fit_pictures(
             .collect();
         let of = Of {
             all: &all,
-            pictures: &pictures,
             before: &before,
+            opened,
             texts: &texts,
             end,
             margin: first.fitting.margin,
@@ -81,31 +90,40 @@ pub(super) fn fit_pictures(
         // What layout makes of the whole slide, then of each step laid out
         // by itself: its pictures are one size on every step.
         let own = |step: &Draft| (step.group, step.step);
-        let mut fold = Fold::of(&of, extents, baselines);
-        let mut folds: Vec<Option<Fold>> = Vec::with_capacity(steps.len());
-        for step in steps {
-            let laid = step_extents.get(&own(step));
-            folds.push(laid.map(|(extents, lines)| Fold::of(&of, extents, lines)));
-        }
+        // Not one with text beside it on any step.
+        let laid = steps.iter().filter_map(|step| step_extents.get(&own(step)));
+        let beside: Vec<Location> = laid
+            .map(|(extents, lines)| (extents, lines))
+            .chain(std::iter::once((&*extents, &*baselines)))
+            .flat_map(|(extents, lines)| of.beside(&pictures, extents, lines))
+            .collect();
+        pictures.retain(|l| !beside.contains(l));
+        let mut fold = Fold::of(&of, &pictures, extents);
+        let folds: Vec<Option<Fold<'_>>> = steps
+            .iter()
+            .map(|step| Some(Fold::of(&of, &pictures, &step_extents.get(&own(step))?.0)))
+            .collect();
         let every = || std::iter::once(&fold).chain(folds.iter().flatten());
-        let share = every().map(|f| f.share).fold(1.0, f64::min);
-        if share < LEAST_SHARE || !every().any(|f| f.overflows) {
+        // A step without pictures is as it is.
+        let share = every().filter_map(|f| f.share).reduce(f64::min);
+        let overflows = every().any(|f| f.overflows);
+        let Some(share) = share.filter(|share| overflows && *share >= LEAST_SHARE) else {
             continue;
-        }
-        fold.share = share;
+        };
+        fold.share = Some(share);
         fold.apply(&of, boxes, extents, baselines, scale);
         for (step, own_fold) in steps.iter().zip(folds) {
             let at = own(step);
             if let (Some(mut fold), Some((extents, baselines)), Some(boxes)) =
                 (own_fold, step_extents.get_mut(&at), step_boxes.get_mut(&at))
             {
-                fold.share = share;
+                fold.share = Some(share);
                 fold.apply(&of, boxes, extents, baselines, scale);
             }
         }
         let mut made: Vec<Location> = Vec::new();
         for free in steps.iter().flat_map(|d| &d.free) {
-            let shrunk = share < 1.0 && fold.shrinks(free.location);
+            let shrunk = share < 1.0 && pictures.contains(&free.location);
             if shrunk && !made.contains(&free.location) {
                 made.push(free.location);
             }
@@ -118,8 +136,9 @@ pub(super) fn fit_pictures(
 /// What a slide holds.
 struct Of<'a> {
     all: &'a HashSet<Location>,
-    pictures: &'a HashSet<Location>,
     before: &'a dyn Fn(Location) -> f64,
+    /// The blocks whose text the picture that opens them stands above.
+    opened: &'a HashMap<Location, [Option<Location>; 2]>,
     /// The blocks of its text.
     texts: &'a HashSet<Location>,
     /// Where its body ends down the page, in EMU, and the share of its room
@@ -132,23 +151,64 @@ struct Of<'a> {
 }
 
 /// How a slide's pages become one.
-struct Fold {
+struct Fold<'a> {
     /// How far down each page moves, and its first page.
     pages: BTreeMap<usize, i64>,
     /// The stretches down the one page that pictures take, before they are
     /// made smaller.
     stretches: Vec<(i64, i64)>,
-    /// The pictures in them.
-    pictures: HashSet<Location>,
+    /// The slide's pictures.
+    pictures: &'a HashSet<Location>,
     /// What share of their size they keep: 1 on a slide that fits its page,
-    /// 0 where no smaller picture would make it fit.
-    share: f64,
+    /// 0 where no smaller picture would make it fit, `None` without any.
+    share: Option<f64>,
     /// Whether the slide does not fit its page.
     overflows: bool,
 }
 
-impl Fold {
-    fn of(of: &Of<'_>, extents: &Extents, baselines: &Baselines) -> Self {
+impl Of<'_> {
+    /// The pictures with text of the slide in them or beside them.
+    fn beside(
+        &self,
+        pictures: &HashSet<Location>,
+        extents: &Extents,
+        baselines: &Baselines,
+    ) -> Vec<Location> {
+        let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
+        let has_text = |picture: &&Location| {
+            let Some((page, f)) = boxes(picture).first() else {
+                return false;
+            };
+            let (from, to) = (f.y, f.y + f.height);
+            self.texts.iter().any(|text| {
+                // A figure's caption stands below the picture that opens it,
+                // though its box holds both.
+                if self
+                    .opened
+                    .get(picture)
+                    .is_some_and(|o| o.contains(&Some(*text)))
+                {
+                    return false;
+                }
+                let own = boxes(text);
+                own.iter().filter(|(on, _)| on == page).any(|(_, b)| {
+                    let (a, b) = (b.y, b.y + b.height);
+                    match baselines.get(text) {
+                        // Its lines above or below what its box holds.
+                        Some((first, last)) if a <= from && to <= b && own.len() == 1 => {
+                            *first < to && *last > from
+                        }
+                        _ => a + TEXT_SLACK < to && from < b - TEXT_SLACK,
+                    }
+                })
+            })
+        };
+        pictures.iter().filter(has_text).copied().collect()
+    }
+}
+
+impl<'a> Fold<'a> {
+    fn of(of: &Of<'_>, pictures: &'a HashSet<Location>, extents: &Extents) -> Self {
         let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
         // Each page's stretch of content.
         let mut ends: BTreeMap<usize, (i64, i64)> = BTreeMap::new();
@@ -187,41 +247,10 @@ impl Fold {
             let y = f.y + pages[page];
             (y, y + f.height)
         };
-        let texts: Vec<(Location, (i64, i64))> = of
-            .texts
+        let mut stretches: Vec<(i64, i64)> = pictures
             .iter()
-            .flat_map(|l| boxes(l).iter().map(|b| (*l, place(b))))
+            .filter_map(|l| boxes(l).first().map(place))
             .collect();
-        let mut pictures = HashSet::new();
-        let mut stretches: Vec<(i64, i64)> = Vec::new();
-        for location in of.pictures {
-            // Not one with text of the slide in it or beside it.
-            let Some((from, to)) = boxes(location).first().map(place) else {
-                continue;
-            };
-            let page = boxes(location).first().map(|(page, _)| *page);
-            let beside = texts.iter().any(|(text, (a, b))| {
-                // A figure's box holds its picture and its caption's lines,
-                // which stand above or below the picture.
-                // One it shares no page with is on another part of the box.
-                if *a <= from && to <= *b && boxes(text).len() > 1 {
-                    return false;
-                }
-                if *a <= from
-                    && to <= *b
-                    && let Some((first, last)) = baselines.get(text)
-                {
-                    let moved = page.map_or(0, |page| pages[&page]);
-                    return first + moved < to && last + moved > from;
-                }
-                a + TEXT_SLACK < to && from < b - TEXT_SLACK
-            });
-            if beside {
-                continue;
-            }
-            pictures.insert(*location);
-            stretches.push((from, to));
-        }
         stretches.sort_unstable();
         let mut merged: Vec<(i64, i64)> = Vec::with_capacity(stretches.len());
         for (from, to) in stretches {
@@ -231,11 +260,10 @@ impl Fold {
             }
         }
         let height: i64 = merged.iter().map(|(from, to)| to - from).sum();
-        let share = match overflows {
+        let share = (height > 0).then(|| match overflows {
             false => 1.0,
-            true if height <= 0 => 0.0,
             true => ((height - over) as f64 / height as f64).clamp(0.0, 1.0),
-        };
+        });
         Self {
             pages,
             stretches: merged,
@@ -245,8 +273,8 @@ impl Fold {
         }
     }
 
-    fn shrinks(&self, location: Location) -> bool {
-        self.pictures.contains(&location)
+    fn share(&self) -> f64 {
+        self.share.unwrap_or(1.0)
     }
 
     /// Where a place on a page of the slide is on its one page.
@@ -257,7 +285,7 @@ impl Fold {
             .iter()
             .map(|(from, to)| (y.min(*to) - from).max(0))
             .sum();
-        y - (taken as f64 * (1.0 - self.share)).round() as i64
+        y - (taken as f64 * (1.0 - self.share())).round() as i64
     }
 
     fn apply(
@@ -276,14 +304,14 @@ impl Fold {
             let Some((page, before)) = own.first().copied() else {
                 continue;
             };
-            let smaller = self.shrinks(*location);
+            let smaller = self.pictures.contains(location);
             let beside = (of.before)(*location);
             for (page, f) in own.iter_mut() {
                 let bottom = self.down(*page, f.y + f.height);
                 f.y = self.down(*page, f.y);
                 f.height = bottom - f.y;
                 if smaller {
-                    let width = (f.width as f64 * self.share).round() as i64;
+                    let width = (f.width as f64 * self.share()).round() as i64;
                     f.x += ((f.width - width) as f64 * beside).round() as i64;
                     f.width = width;
                 }
@@ -299,8 +327,8 @@ impl Fold {
                 origin.y += Abs::pt(pt(after.y - before.y)) * scale.1;
                 size.height += Abs::pt(pt(after.height - before.height)) * scale.1;
                 if smaller {
-                    origin.x += size.width * ((1.0 - self.share) * beside);
-                    size.width = size.width * self.share;
+                    origin.x += size.width * ((1.0 - self.share()) * beside);
+                    size.width = size.width * self.share();
                 }
             }
         }

@@ -360,3 +360,37 @@ fn a_nested_items_paragraphs_line_up_in_a_box() {
     };
     assert_eq!(margin("First"), margin("Second"));
 }
+
+#[test]
+fn a_split_slide_keeps_the_boxes_whose_text_stays() {
+    let mut text = String::from("  = Title\n\n  #card[Inside]\n\n");
+    for i in 0..20 {
+        text.push_str(&format!("  Paragraph {i}\n\n"));
+    }
+    let world = world(
+        "card { background: #204060; }\nslide { slide-overflow: split; }\n",
+        &text,
+    );
+    let slides = slides(&world);
+    assert!(slides.len() > 1, "split");
+    assert!(slides[0].contains("204060"), "{}", slides[0]);
+    assert!(slides[1..].iter().all(|slide| !slide.contains("204060")));
+    let report = report(&world);
+    assert!(report.iter().all(|r| r.2 != "left out"), "{report:?}");
+}
+
+#[test]
+fn a_step_of_long_text_leaves_the_picture_of_another_to_be_fitted() {
+    let mut text = String::from(
+        "  = Title\n\n  #only(\"1\")[\n    #draw(width: 300pt)[\n      \
+         #shape(rect((0, 0), (30, 26)))\n    ]\n  ]\n\n  #only(\"2\")[\n",
+    );
+    for i in 0..14 {
+        text.push_str(&format!("    Paragraph {i}\n\n"));
+    }
+    text.push_str("  ]\n");
+    let slides = slides(&world("", &text));
+    let picture = slides[0].split("<p:pic>").nth(1).expect("a picture");
+    let [_, top, _, height] = frame(picture);
+    assert!(top + height <= 300.0, "{top} + {height}");
+}
