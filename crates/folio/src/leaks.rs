@@ -150,6 +150,45 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
     Some(found.diagnostics)
 }
 
+/// The leak check of a package's output file of a PDF build (SPEC §6.4,
+/// D-1645-1): its text, `text`, searched for the text the variant does not
+/// show, as the PDF's text is. What the PDF's pages show counts as shown,
+/// so the file leaks only what the PDF does not, and the PDF's own leaks
+/// are its check's to report.
+pub(crate) fn output_leaks(db: &dyn Db, build: Build<'_>, text: &str) -> EcoVec<Diagnostic> {
+    let Some(hidden) = Hidden::of(db, build) else {
+        return EcoVec::new();
+    };
+    if hidden.is_empty() {
+        return EcoVec::new();
+    }
+    let variant = build.variant(db).clone();
+    let mut found = Found::of(
+        variant.as_ref().map(|v| v.as_str()),
+        "package's output file",
+    );
+    if let Some(extracted) = emit(db, build)
+        .as_ref()
+        .and_then(|bytes| folio_pdf::extract_text(bytes))
+    {
+        for page in &extracted.pages {
+            found.drawn.push_str(page);
+            found.drawn.push(GAP);
+        }
+    }
+    let allow: Vec<String> = build
+        .project(db)
+        .manifest(db)
+        .leaks
+        .allow
+        .iter()
+        .map(|phrase| normalise(&phrase.v))
+        .collect();
+    found.files = Some((db, build.project(db)));
+    search_in(&hidden, &[], &[text.to_owned()], &allow, &mut found);
+    found.diagnostics
+}
+
 /// The leak check of a PPTX build (#102): the provenance of every run,
 /// picture and shape of its deck and of the boxes it draws as pictures,
 /// and the text of the written file, read from the OOXML text model with

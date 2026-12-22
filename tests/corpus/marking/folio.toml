@@ -1,0 +1,24 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+
+# A scanned class test's marking file as a package's output (D-1645-1):
+# Folio writes no marking format of its own; the school's package
+# `@school/scan` declares the output `marking` and computes it from where
+# the questions, parts and answer spaces stand on the paper's pages.
+[components]
+exam = {}
+"@school/scan" = { path = "packages/school-scan" }
+
+[variants.paper]
+targets = ["pdf"]
+outputs = ["scan.marking"]
+
+[variants.markscheme]
+targets = ["pdf"]
+
+[numbering-groups.test]
+variants = ["paper", "markscheme"]
+shared-counters = ["question", "part"]
