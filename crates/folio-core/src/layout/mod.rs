@@ -128,6 +128,7 @@ pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     clip_below, drawing_items, resolve_backdrop, resolved,
 };
+pub(crate) use self::page::StepHides;
 pub(crate) use self::page::redecorated;
 pub(crate) use self::page::without;
 pub use self::page::{

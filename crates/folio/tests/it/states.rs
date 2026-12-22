@@ -296,7 +296,8 @@ fn misplaced_and_unknown_states() {
         "lamp:off { color: #d62728; }\n\
          paragraph:on { color: #d62728; }\n\
          lamp + :on strong { color: #d62728; }\n\
-         lamp:on:step(2) { color: #d62728; }\n",
+         lamp:on:step(2) { color: #d62728; }\n\
+         lamp:on + figure caption { color: #d62728; }\n",
         "A #lamps.lamp[lamp].\n",
     );
     let found = diagnostics(&world);
@@ -318,7 +319,12 @@ fn misplaced_and_unknown_states() {
         has("error: a rule cannot name both steps and states"),
         "{found}"
     );
-    assert_eq!(found.lines().count(), 4, "{found}");
+    // The caption is a part of the figure, which holds it.
+    assert!(
+        has("error: a state rule restyles elements, and `caption` is a part of one"),
+        "{found}"
+    );
+    assert_eq!(found.lines().count(), 5, "{found}");
     let styles = Styles::of(&world);
     assert!(styles.states.groups.is_empty());
 }

@@ -216,6 +216,7 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
     });
     if build.target(db) == folio_component::Target::Live {
         let mut live = Vec::new();
+        let mut rendered = HashSet::new();
         walk(root, &mut |element, _| {
             let builtin = element.name.namespace.is_none();
             if dynamic(element).is_some()
@@ -223,8 +224,15 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
             {
                 live.push(element);
             }
+            if builtin && element.name.name.as_str() == "live" {
+                walk(element, &mut |inner, _| {
+                    rendered.insert(inner.location);
+                });
+                rendered.remove(&element.location);
+            }
         });
         out.extend(unseen(db, build, &live));
+        out.extend(unpainted(db, build, &rendered));
     }
     for diagnostic in out {
         diag::report(db, diagnostic);
@@ -298,6 +306,38 @@ fn unseen(db: &dyn Db, build: Build<'_>, live: &[&Element]) -> Vec<Diagnostic> {
                     out.push(error);
                 }
             }
+        }
+    }
+    out
+}
+
+/// A warning for each rule on component states that matches content of a live
+/// region, `rendered`: the region shows its own rendering of its values,
+/// which no state restyles (SPEC §10.6, D-1712-1).
+fn unpainted(
+    db: &dyn Db,
+    build: Build<'_>,
+    rendered: &HashSet<folio_component::Location>,
+) -> Vec<Diagnostic> {
+    let mut out: Vec<Diagnostic> = Vec::new();
+    let Some(states) = crate::style::state_styles(db, build) else {
+        return out;
+    };
+    let elements = states.groups.iter().flat_map(|group| &group.elements);
+    for element in elements.filter(|e| rendered.contains(&e.location)) {
+        for rule in &element.rules {
+            let span = rule.rule.rule.selector_span;
+            if out.iter().any(|d| d.span == span.into()) {
+                continue;
+            }
+            out.push(
+                Diagnostic::warning(
+                    span,
+                    "this rule matches content of a live region, which a state does not restyle",
+                )
+                .with_code(CODE)
+                .with_hint("bind the element's value in the region and choose the look there"),
+            );
         }
     }
     out

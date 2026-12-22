@@ -104,10 +104,9 @@ pub fn scene(
     let styled = state_style_of(db, build, step, site, view);
     let mut drawings = HashMap::new();
     for (written, generated) in &site.drawings {
-        let style = styled.map(|(_, style)| style);
-        let mut again = drawn_for(db, stepped, written, generated, view, style, true)?;
+        let mut again = drawn_for(db, stepped, written, generated, view, &styled, true)?;
         // Its labels' text in the paint of the view's states.
-        if let Some((matched, style)) = styled {
+        for (matched, style) in &styled {
             for label in again.drawing.labels.make_mut() {
                 let mut fragment = Fragment::new(label.size);
                 fragment.items = label.items.clone();
@@ -132,9 +131,9 @@ pub fn scene(
             },
         );
     }
-    let fragment = match styled {
-        Some((matched, style)) => crate::style::repaint(fragment, matched, Some(style)).fragment,
-        None => fragment.clone(),
-    };
+    let mut fragment = fragment.clone();
+    for (matched, style) in &styled {
+        fragment = crate::style::repaint(&fragment, matched, Some(style)).fragment;
+    }
     Some(Scene { fragment, drawings })
 }

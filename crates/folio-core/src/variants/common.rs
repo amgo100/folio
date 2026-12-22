@@ -173,11 +173,17 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
 /// applies to it (`own`, else its PDF build), so that their Style and
 /// Select results are reused, and otherwise the build styled without them
 /// ([`Build::without_target_overlays`]). Every format of a variant gets
-/// the same tree.
+/// the same tree, but for a live build, which keeps what `visibility:
+/// hidden` hides.
 pub fn common_build<'db>(db: &'db dyn Db, own: Build<'db>) -> Build<'db> {
     let own = own.base(db);
     if !has_target_overlays(db, own) {
         return own;
+    }
+    // A live build counts what it hides until a state shows it, which every
+    // other target leaves out (D-1712-1).
+    if own.target(db) == folio_component::Target::Live {
+        return own.without_target_overlays(db);
     }
     let pdf = Build::versioned(
         db,
@@ -187,10 +193,8 @@ pub fn common_build<'db>(db: &'db dyn Db, own: Build<'db>) -> Build<'db> {
         own.version(db).clone(),
     );
     match has_target_overlays(db, pdf) {
-        // A live build counts what it hides until a state shows it, which
-        // the PDF build leaves out (D-1712-1).
-        false if own.target(db) != folio_component::Target::Live => pdf,
-        _ => pdf.without_target_overlays(db),
+        false => pdf,
+        true => pdf.without_target_overlays(db),
     }
 }
 

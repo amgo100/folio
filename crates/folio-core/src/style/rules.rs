@@ -1711,6 +1711,19 @@ impl<'a> Compiler<'a> {
                     );
                     continue;
                 }
+                let subject = rule.selector.steps.last();
+                if let Some(NodeName::Part(part)) = subject.and_then(|(_, c)| c.name.as_ref()) {
+                    self.report(
+                        Diagnostic::error(
+                            selector_span,
+                            eco_format!(
+                                "a state rule restyles elements, and `{part}` is a part of one"
+                            ),
+                        )
+                        .with_hint("restyle the element that holds it, or an element inside it"),
+                    );
+                    continue;
+                }
                 out.states.push(self.state_rule(rule, states));
                 continue;
             }

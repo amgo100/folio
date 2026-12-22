@@ -506,6 +506,9 @@ struct Encoded {
     effects: effects::SlideEffects,
     /// The display lists of each layout's pages.
     lists: Vec<Vec<Arc<DisplayList>>>,
+    /// The display lists of the pages that hold more than they show, with
+    /// what a state may show (`Page::whole`): their figures are served too.
+    whole: Vec<DisplayList>,
     /// The binary message of each page of each layout, in order.
     messages: Vec<Arc<[u8]>>,
 }
@@ -832,6 +835,9 @@ fn encode_laid(
             let slide = presentation.slide(i)?;
             let mut messages = Vec::new();
             let mut lists = Vec::new();
+            let pages = slide.layouts.iter().flat_map(|layout| &layout.pages);
+            let whole = pages.filter_map(|page| page.whole.as_ref());
+            let whole = whole.map(DisplayList::from_fragment).collect();
             for (l, layout) in slide.layouts.iter().enumerate() {
                 for (p, list) in layout.lists.iter().enumerate() {
                     let mut message = Vec::new();
@@ -851,6 +857,7 @@ fn encode_laid(
                     steps: slide.steps.clone(),
                     effects: effects::SlideEffects::of(slide),
                     lists,
+                    whole,
                     messages,
                 }),
             ))
@@ -1002,10 +1009,10 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
     let found = {
         let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         server::find_figure(
-            state
-                .laid
-                .values()
-                .flat_map(|encoded| encoded.lists.iter().flatten().map(|list| &**list)),
+            state.laid.values().flat_map(|encoded| {
+                let lists = encoded.lists.iter().flatten().map(|list| &**list);
+                lists.chain(&encoded.whole)
+            }),
             hash,
         )
     };

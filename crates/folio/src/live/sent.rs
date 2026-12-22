@@ -191,7 +191,7 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
                         .iter()
                         .filter_map(|(site, views)| Some((site, views.get(state)?)))
                         .collect();
-                    let painted = folio_core::runtime::paint(db, build, step, page, &views);
+                    let painted = folio_core::runtime::paint(db, build, index, step, page, &views);
                     if let Some(painted) = painted {
                         sent.boxes
                             .push((painted, "a slide painted for its dynamic elements"));

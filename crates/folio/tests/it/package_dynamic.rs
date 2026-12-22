@@ -691,3 +691,109 @@ fn visibility_is_refused_where_it_cannot_work() {
         assert_eq!(errors_of(rules), expected, "{rules}");
     }
 }
+
+/// A drawing that a state restyles keeps what the step hides hidden, a
+/// primitive as well as a label after a pause.
+#[test]
+fn a_restyled_drawing_shows_no_later_step() {
+    let world = hinted(
+        "slide:has(score:won) shape.now { fill: #d62728; }\n",
+        "#score(target: 1)\n\n#draw[\n  #shape(rect((0, 0), (1, 1)), class: \"now\")\n  \
+         #only(\"2\")[#label((2, 0))[Later]]\n  #arrow((3, 0), (5, 0), label: [Now #pause Then])\n]",
+    );
+    assert_eq!(errors(&world), Vec::<String>::new());
+    // A run keeps its text where a step leaves out some of its glyphs.
+    fn glyphs(fragment: &Fragment) -> usize {
+        let of = |item: &FragmentItem| match item {
+            FragmentItem::Group(inner) => glyphs(inner),
+            FragmentItem::Text(run) => run.glyphs.len(),
+            _ => 0,
+        };
+        fragment.items.iter().map(|(_, item)| of(item)).sum()
+    }
+    let (dynamics, mut session) = live(&world);
+    let laid = painted(&world, &dynamics, &session);
+    click(&dynamics, &mut session);
+    let after = painted(&world, &dynamics, &session);
+    // The shape is red: the drawing was drawn again.
+    let red = format!("{:?}", folio_component::Color::rgb(0xd6, 0x27, 0x28));
+    assert!(!format!("{laid:?}").contains(&red));
+    assert!(format!("{after:?}").contains(&red), "{after:?}");
+    // The score's text has as many glyphs before and after the click.
+    assert_eq!(glyphs(&laid), glyphs(&after));
+    let shown = text(&world, &dynamics, &session);
+    assert!(shown.contains("Now"), "{shown}");
+    assert!(!shown.contains("Later"), "{shown}");
+}
+
+/// The states of a package's element restyle the primitives it draws and
+/// those of another drawing, each by a rule on the primitive alone, two of
+/// one drawing at once.
+#[test]
+fn a_state_restyles_primitives_alone() {
+    let red = folio_component::Color::rgb(0xd6, 0x27, 0x28);
+    let blue = folio_component::Color::rgb(0x1f, 0x77, 0xb4);
+    let lib = LIB.replace(
+        "#let draw(it, now) = label",
+        "#let draw(it, now) = shape(rect((0, 0), (1, 1)), class: \"own\") + label",
+    );
+    let mut world = world(
+        SCORE,
+        &lib,
+        "#score(target: 1)\n\n#draw[\n  #shape(rect((0, 0), (1, 1)), class: \"a\")\n  \
+         #shape(rect((2, 0), (3, 1)), class: \"b\")\n]",
+    );
+    let count = |fragment: &Fragment, colour: folio_component::Color| {
+        let fill = format!("fill: Some(Solid({colour:?}))");
+        format!("{fragment:?}").matches(&fill).count()
+    };
+    for (rules, reds, blues) in [
+        (
+            "slide:has(score:won) shape.a { fill: #d62728; }\n\
+          slide:has(score:won) shape.b { fill: #1f77b4; }\n",
+            1,
+            1,
+        ),
+        ("score:won shape.own { fill: #d62728; }\n", 1, 0),
+        ("slide:has(score:won) shape { fill: #1f77b4; }\n", 0, 3),
+    ] {
+        let sheet = format!("{STYLE}{rules}");
+        world.set_source("deck.fsty", &sheet).unwrap();
+        assert_eq!(errors(&world), Vec::<String>::new());
+        let (dynamics, mut session) = live(&world);
+        click(&dynamics, &mut session);
+        let after = painted(&world, &dynamics, &session);
+        assert_eq!(
+            (count(&after, red), count(&after, blue)),
+            (reds, blues),
+            "{rules}"
+        );
+    }
+}
+
+/// A state restyles nothing in a live region, and a build says so.
+#[test]
+fn a_state_rule_on_a_live_region_s_content_is_warned_of() {
+    let variant = Name::new("slides").unwrap();
+    let warnings = |rules: &str| {
+        let mut world = hinted(
+            rules,
+            "#score(target: 1)\n\n#hint[Well done]\n\n#live(samples: (), () => [#hint[Inside]])",
+        );
+        let manifest = MANIFEST.replace("[\"pdf\"]", "[\"live\"]");
+        world.set_manifest(&manifest).unwrap();
+        let found = folio::check(&world, Target::Live, Some(&variant)).unwrap();
+        let of = found.diagnostics.into_iter();
+        of.map(|d| d.message.to_string())
+            .filter(|m| !m.contains("is not locked"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warnings("score:won + hint { color: #d62728; }\n"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        warnings("slide:has(score:won) hint { color: #d62728; }\n"),
+        ["this rule matches content of a live region, which a state does not restyle"]
+    );
+}

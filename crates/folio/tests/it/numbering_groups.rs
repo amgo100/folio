@@ -249,6 +249,31 @@ fn target_overlays_do_not_change_shared_numbers() {
     }
 }
 
+/// What `visibility: hidden` hides is numbered outside a live build as what
+/// `display: hidden` does (D-1712-1), whether or not a target's overlay
+/// makes the common tree a build of its own.
+#[test]
+fn hidden_content_is_numbered_alike_beside_a_target_overlay() {
+    let shown = |hidden: &str, overlay: &str| {
+        let mut world = World::new(&manifest("\"figure\"", "")).unwrap();
+        let sheet =
+            format!("figure {{ numbering: \"1\"; }}\nfigure.off {{ {hidden}; }}\n{overlay}");
+        world.set_source("styles/main.fsty", &sheet).unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#figure[A.]\n\n#figure(class: \"off\")[B.]\n\n#figure[C.]\n",
+            )
+            .unwrap();
+        numbers_for(&world, Target::Pdf, "exam")
+    };
+    let expected = shown("display: hidden", "");
+    let overlay = "@target pdf { heading { color: #202020; } }\n";
+    for overlay in ["", overlay] {
+        assert_eq!(shown("visibility: hidden", overlay), expected);
+    }
+}
+
 /// What only another variant of the group reports belongs to that
 /// variant's build, though the common tree selects it.
 #[test]
