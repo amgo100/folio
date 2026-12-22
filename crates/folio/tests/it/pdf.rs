@@ -1385,6 +1385,17 @@ fn an_overline_beside_a_fraction_keeps_its_token() {
     assert_eq!(contents, Vec::from_iter(1..=13));
 }
 
+/// A formula that shows only a line or a sign of its structure, such as a
+/// root over a blank to fill in, is in the document too.
+#[test]
+fn a_root_over_a_blank_is_a_formula() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Blanks])\n\nFind $:tex \\sqrt{\\phantom{xx}}$ here.\n\n\
+         $:tex \\frac{\\phantom{x}}{\\phantom{y}} $\n",
+    );
+    assert_eq!(formulas_in_mathml(&pdf), 2);
+}
+
 /// A description with a character of a private use area is no reading of
 /// the figure: PDF/UA-2 does not allow it, and the author is told.
 #[test]

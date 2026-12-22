@@ -481,6 +481,8 @@ impl<'a> Tagger<'a> {
             None => next().unwrap_or_else(|| part_of(false)),
         };
         let Some(token) = token else {
+            // A formula may show nothing else: a root over a blank.
+            self.note_heading(node);
             return InMath::Structure;
         };
         tokens.last = run.map(|run| (run, token));
