@@ -184,13 +184,22 @@ pub(super) fn set_line(
             let mut advance = em(g.x_advance, units_per_em).at(size);
             if last_cluster != Some(cluster) {
                 last_cluster = Some(cluster);
+                if let Some(gap) = paint.gap {
+                    advance = gap;
+                }
                 let chars = &text[cluster..end.min(text.len())];
                 let tracked = chars.chars().filter(|&c| c != '\u{2028}').count();
                 let natural = advance + paint.tracking;
-                advance += paint.tracking * tracked as f64;
+                if paint.gap.is_none() {
+                    advance += paint.tracking * tracked as f64;
+                }
                 // The space after hanging markers is not stretched: the
                 // text after it starts at the gutter's end.
-                if matches!(chars, " " | "\u{A0}") && hang.is_none_or(|(end, _)| cluster >= end) {
+                // Nor is a horizontal space, which is as wide as it says.
+                if matches!(chars, " " | "\u{A0}")
+                    && paint.gap.is_none()
+                    && hang.is_none_or(|(end, _)| cluster >= end)
+                {
                     advance += line.space(natural) - natural;
                 }
             }

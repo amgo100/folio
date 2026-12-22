@@ -107,5 +107,5 @@ pub(crate) use self::tree::{
     Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
 };
 pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};
-pub(crate) use self::value::number;
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};
+pub(crate) use self::value::{number, scale};

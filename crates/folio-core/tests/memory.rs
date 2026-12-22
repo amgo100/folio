@@ -109,6 +109,17 @@ const SCRIPTS: &[&str] = &[
     // A formula whose nodes share one long text.
     "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
      #while i < 16 { f = $(#f) (#f)$; i += 1 }\n#repr(f).len()\n",
+    // The same formula placed flat, so that each row hashes the text of
+    // all its nodes, and never written: only setting it would take the
+    // text (#374).
+    "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
+     #while i < 16 { f = $#f #f$; i += 1 }\n$#f$\n",
+    "#let s = \"x\" * 1000000\n#let f = $#s$\n#let i = 0\n\
+     #while i < 15 { f = $sqrt(#f) / #f$; i += 1 }\n$#f$\n",
+    // Formulas that each place one long string.
+    "#let s = \"x\" * 1000000\n#let i = 0\n#while i < 100000 { let f = $#s$; i += 1 }\n",
+    "#let s = \"x\" * 1000000\n#let i = 0\n\
+     #while i < 100000 { let f = $op(#s)$; i += 1 }\n",
     // A formula whose quantities write long digits.
     "#let d = \"1\" * 1000\n#let f = $#num(d, pm: d)$\n#let i = 0\n\
      #while i < 16 { f = $(#f) (#f)$; i += 1 }\n#repr(f).len()\n",
@@ -153,6 +164,13 @@ enum Ends {
 /// Every script the test measures, with what it must end with.
 fn checks() -> Vec<(&'static str, Ends)> {
     let mut out: Vec<_> = SCRIPTS.iter().map(|&s| (s, Ends::AtALimit)).collect();
+    // LaTeX formulas, which copy their text each time they are read (#374).
+    let text = "x".repeat(100_000);
+    let tex = format!(
+        "#let keep = ()\n#let i = 0\n\
+         #while i < 1000 {{ keep.push($:tex \\text{{{text}}}$); i += 1 }}\n"
+    );
+    out.push((tex.leak(), Ends::AtALimit));
     // A formula that doubles at each step ends with the formula's own
     // limit, long before its memory would matter.
     out.push((

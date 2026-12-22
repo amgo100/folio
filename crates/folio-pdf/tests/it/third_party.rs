@@ -60,8 +60,9 @@ const ALLOWED: &[(&str, &str, &str, usize, &str)] = &[(
 /// The patched crates whose patch needs no `libm`: `hayro-syntax` only
 /// multiplies out a `powi`, `hayro-jpeg2000` only unfuses a multiply-add
 /// and turns its SIMD paths off, and `krilla-svg` only draws text as the
-/// paths usvg flattens it to (#745).
-const WITHOUT_LIBM: &[&str] = &["hayro-jpeg2000", "hayro-syntax", "krilla-svg"];
+/// paths usvg flattens it to (#745), and `salsa` only releases the claims
+/// a cancellation unwinds as cancelled (#486).
+const WITHOUT_LIBM: &[&str] = &["hayro-jpeg2000", "hayro-syntax", "krilla-svg", "salsa"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
