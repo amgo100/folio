@@ -494,9 +494,12 @@ impl ParagraphFormat {
         }
         if self.borders.is_some() || self.border_bottom.is_some() {
             let frame = self.borders.unwrap_or_default();
+            // Without space from the text, as Word adds a border's space to
+            // the height of its paragraph, on both sides of one between
+            // two, whatever the line spacing says (#1730).
             let rule = self
                 .border_bottom
-                .map(|border| FrameSide { border, space: 1 });
+                .map(|border| FrameSide { border, space: 0 });
             let bottom = frame.bottom.or(rule);
             // A frame says each side, a side without a border as none; a
             // rule alone says only its own.

@@ -341,3 +341,19 @@ fn a_backdrop_gives_way_to_the_templates_page_and_headers() {
     assert_eq!(backed(HEADER), (false, true, false));
     assert_eq!(backed(&format!("{MARGINS}{HEADER}")), (true, false, false));
 }
+
+/// A backdrop stands where the template's style, not the stylesheet's
+/// spaces, has Word set its paragraph (#1730).
+#[test]
+fn a_backdrop_stands_by_the_templates_spaces() {
+    let offset = |before: &str| {
+        let styles =
+            format!("{STYLES}heading {{ background-grid: 5mm; space-before: {before}; }}\n");
+        let (parts, _) = compile(&world(&styles, Some(school())), "sheet", Target::Docx);
+        let body = part(&parts, "word/document.xml");
+        let from = "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>";
+        let (_, at) = body.split_once(from).expect(body);
+        at.split_once('<').unwrap().0.parse::<i64>().unwrap()
+    };
+    assert_eq!(offset("9pt"), offset("40pt"));
+}
