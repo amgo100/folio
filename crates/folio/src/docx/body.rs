@@ -112,6 +112,16 @@ pub(super) struct Draft {
     pub(super) items: Vec<Item>,
 }
 
+/// What the lines of a paragraph hold ([`Cx::style_for`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Text,
+    /// A display formula, as Office Math.
+    Formula,
+    /// Another thing alone, such as a picture.
+    Other,
+}
+
 /// Whether a trailer that hangs in the margin (`trailer-position: margin`,
 /// SPEC §5.1) has room beside what is written now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1098,13 +1108,13 @@ impl<'a> Cx<'a> {
     /// around that one and, in the body, the blocks around it; and the
     /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
-        self.style_for(&paragraph.style, true)
+        self.style_for(&paragraph.style, Holds::Text)
     }
 
     /// The style of a paragraph in the computed style `style`, written now,
-    /// as [`Self::style_of`] gives a paragraph's; `text` says whether it
-    /// holds lines of text, not a formula or a picture alone.
-    fn style_for(&mut self, style: &ComputedStyle, text: bool) -> (Option<Noted>, Mask) {
+    /// as [`Self::style_of`] gives a paragraph's; `holds` says what its
+    /// lines are of.
+    fn style_for(&mut self, style: &ComputedStyle, holds: Holds) -> (Option<Noted>, Mask) {
         let around = super::run_in::around(&self.enclosing);
         let mut mask = around
             .iter()
@@ -1143,9 +1153,16 @@ impl<'a> Cx<'a> {
         // the frame, unless the lines are a multiple of the font's single
         // spacing (D-1763-1). Lines over ruled ones and on a baseline grid
         // are exact.
-        let extra = match text && self.over.is_empty() && !super::grid::gridded(self) {
-            true => height.extra(),
-            false => 0,
+        let free = self.over.is_empty() && !super::grid::gridded(self);
+        let (lines, extra) = match holds {
+            Holds::Text if free => (styles::Lines::Text(height.multiple()), height.extra()),
+            Holds::Formula if free => {
+                // At least as high as Folio's text, Word would leave what
+                // the line has beyond a low formula above it (D-1780-1).
+                format.line = Some(folio_ooxml::docx::LineHeight::Multiple(240));
+                (styles::Lines::formula(styles::font_size(props, style)), 0)
+            }
+            _ => (styles::Lines::Other, 0),
         };
         if extra > 0 && frame.is_some() {
             format.line = height.multiple();
@@ -1153,7 +1170,7 @@ impl<'a> Cx<'a> {
             mask = styles::with_frame_lines(mask);
         }
         let Some((source, block, above)) = found else {
-            let flow = self.flow(None, frame).with_extra(extra);
+            let flow = self.flow(None, frame).with_lines(lines, extra);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -1180,7 +1197,7 @@ impl<'a> Cx<'a> {
         super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let at = self.enclosing.iter().rposition(|b| std::ptr::eq(*b, block));
-        let flow = self.flow(at, frame).with_extra(extra);
+        let flow = self.flow(at, frame).with_lines(lines, extra);
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
@@ -1258,14 +1275,20 @@ impl<'a> Cx<'a> {
     /// content that is not the text stage's, such as a picture of an
     /// element (#983).
     pub(super) fn paragraph_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style, false);
+        let (noted, mask) = self.style_for(style, Holds::Other);
+        self.note_paragraph(noted, mask)
+    }
+
+    /// The same for the paragraph of a display formula.
+    fn formula_style(&mut self, style: &ComputedStyle) -> String {
+        let (noted, mask) = self.style_for(style, Holds::Formula);
         self.note_paragraph(noted, mask)
     }
 
     /// The same for a paragraph with lines of text, such as those of a
     /// component's output.
     pub(super) fn text_style(&mut self, style: &ComputedStyle) -> String {
-        let (noted, mask) = self.style_for(style, true);
+        let (noted, mask) = self.style_for(style, Holds::Text);
         self.note_paragraph(noted, mask)
     }
 
@@ -2150,8 +2173,8 @@ impl<'a> Cx<'a> {
     /// picture of its box with its reading as its description.
     fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
         let provenance = self.id(math.span, math.location);
-        let style = self.paragraph_style(&block.style);
         if !folio_ooxml::omml::fits(&math.formula) {
+            let style = self.paragraph_style(&block.style);
             self.warn_once(
                 "math-too-large-display",
                 math.span,
@@ -2174,6 +2197,7 @@ impl<'a> Cx<'a> {
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
             return;
         }
+        let style = self.formula_style(&block.style);
         let resolution = folio_core::pipeline::resolution(self.db, self.build);
         let number = |line: Option<u32>| {
             let target = folio_core::resolve::Target {
@@ -2754,6 +2778,7 @@ pub(super) fn finish(
 ) {
     let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
+    super::tables::share_leading(cx, &drafts);
     let made = cx.styles.make(&cx.defaults);
     // The space inside a frame that Word cannot set there.
     for styles::Unheld { top, frame } in &made.frames.unheld {

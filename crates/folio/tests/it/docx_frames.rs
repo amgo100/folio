@@ -641,7 +641,7 @@ fn half_the_leading_stands_above_a_frames_text_and_outside_a_run_of_frames() {
 }
 
 #[test]
-fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
+fn lines_no_higher_than_single_spacing_and_formulas_have_none_to_share() {
     let text = "Before.\n\n#outer[One.\n\n$ a = b $]\n\nAfter.\n";
     let (document, styles) = compile(&world(&format!("doc {{ leading: 0pt; }}\n{BOX}"), text));
     let (_, style) = paragraph(&document, &styles, "One.");
@@ -653,7 +653,8 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
     let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
-    assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
+    assert_eq!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
+    assert_eq!(spacing(formula, "line"), Some("240"), "{formula}");
     // One frame around both: the same borders, half the leading of the text
     // above it, and the whole padding below the formula, which has none.
     assert_eq!(inner(style), inner(formula));

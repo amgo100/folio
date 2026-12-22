@@ -1,0 +1,253 @@
+//! Text in Word table cells and the spaces around display formulas in DOCX
+//! builds (SPEC §11.2, D-1780-1, #1780, #1785): Word sets what a line has
+//! beyond its text on one side of it, Folio half on each, so the cells'
+//! margins and the spaces around a formula make up for it.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+/// Text of 10 pt whose lines are 23.7 pt high, 10.2 pt (204 twentieths)
+/// more than Word's at single spacing, of which `HALF` goes to each side.
+const TEXT: &str = "doc { font: \"Source Serif 4\"; font-size: 10pt; leading: 10pt; }\n\
+                    paragraph { space-before: 0pt; space-after: 0pt; }\n";
+const HALF: u32 = 100;
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{TEXT}{styles}"))
+        .unwrap();
+    let elements = "#element card(title: str) { kind: block\n body: blocks }\n\
+                    #element frame() { kind: block\n body: blocks }\n\n";
+    world
+        .set_source("main.fol", &format!("{elements}{text}"))
+        .unwrap();
+    world
+}
+
+/// The document and styles parts of the compiled file.
+fn compile(styles: &str, text: &str) -> (String, String) {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(&world(styles, text), Target::Docx, Some(&variant)).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        let mut text = String::new();
+        (archive.by_name(name).unwrap())
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    (read("word/document.xml"), read("word/styles.xml"))
+}
+
+/// The value of `attribute` in the first `tag` of `xml`.
+fn value<'a>(xml: &'a str, tag: &str, attribute: &str) -> Option<&'a str> {
+    let rest = xml.split(&format!("<w:{tag} ")).nth(1)?;
+    let rest = rest[..rest.find("/>").unwrap()]
+        .split(&format!("w:{attribute}=\""))
+        .nth(1)?;
+    Some(&rest[..rest.find('"').unwrap()])
+}
+
+/// What the paragraph that holds `text` says of its spacing, itself or
+/// through its styles.
+fn spacing(document: &str, styles: &str, text: &str, attribute: &str) -> String {
+    let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
+    let start = document[..at].rfind("<w:p>").unwrap();
+    let paragraph = &document[start..at];
+    if let Some(own) = value(paragraph, "spacing", attribute) {
+        return own.to_owned();
+    }
+    let mut id = value(paragraph, "pStyle", "val").unwrap_or("Normal");
+    loop {
+        let at = (styles.find(&format!("w:styleId=\"{id}\""))).unwrap_or_else(|| panic!("{id}"));
+        let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+        if let Some(found) = value(style, "spacing", attribute) {
+            return found.to_owned();
+        }
+        match value(style, "basedOn", "val") {
+            Some(base) => id = base,
+            None => {
+                return value(styles, "spacing", attribute)
+                    .unwrap_or("0")
+                    .to_owned();
+            }
+        }
+    }
+}
+
+fn twips(document: &str, styles: &str, text: &str, attribute: &str) -> u32 {
+    (spacing(document, styles, text, attribute).parse()).unwrap()
+}
+
+/// The top and bottom margins that the cell of `text` says.
+fn margins(document: &str, text: &str) -> Option<(u32, u32)> {
+    let at = (document.find(text)).unwrap_or_else(|| panic!("{text}: {document}"));
+    let start = document[..at].rfind("<w:tc>").unwrap();
+    let cell = document[start..at].split("<w:tcMar>").nth(1)?;
+    let side = |side| value(cell, side, "w").unwrap().parse().unwrap();
+    Some((side("top"), side("bottom")))
+}
+
+/// Whether two lengths agree within a twentieth of a point of rounding.
+#[track_caller]
+fn near(a: u32, b: u32) {
+    assert!(a.abs_diff(b) <= 3, "{a} against {b}");
+}
+
+#[test]
+fn a_cell_with_room_above_its_text_keeps_its_lines() {
+    let (document, styles) = compile(
+        "cell { padding: 8pt; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n| Left | Right |\n]\n",
+    );
+    for text in ["Left", "Right"] {
+        let (top, bottom) = margins(&document, text).unwrap();
+        near(top, 160 - HALF);
+        near(bottom, 160 + HALF);
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+        assert_eq!(spacing(&document, &styles, text, "before"), "0");
+    }
+}
+
+#[test]
+fn a_cell_without_room_above_its_text_has_multiple_lines() {
+    let (document, styles) = compile(
+        "render card { header: field(title); body: slot(); }\ncard { padding: 8pt; }\n",
+        "Before.\n\n#card(title: \"Head\")[First.\n\nLast.]\n\nAfter.\n",
+    );
+    let (top, bottom) = margins(&document, "Head").unwrap();
+    near(top, 160 - HALF);
+    near(bottom, HALF);
+    assert_eq!(spacing(&document, &styles, "Head", "lineRule"), "atLeast");
+    let (top, bottom) = margins(&document, "First.").unwrap();
+    near(top, HALF);
+    near(bottom, 160 - HALF);
+    for text in ["First.", "Last."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "auto");
+        assert!(twips(&document, &styles, text, "line") > 400);
+    }
+    for text in ["Before.", "After."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+    }
+}
+
+#[test]
+fn a_cell_without_padding_or_leading_moves_nothing() {
+    let grid = "#grid(column-tracks: (1fr, 1fr))[\n| Left | Right |\n]\n";
+    let (document, styles) = compile("cell { padding: 0pt; }\n", grid);
+    assert!(margins(&document, "Left").is_none_or(|m| m == (0, 0)));
+    assert_eq!(spacing(&document, &styles, "Left", "lineRule"), "atLeast");
+    let (document, _) = compile("doc { leading: 0pt; }\ncell { padding: 8pt; }\n", grid);
+    assert!(margins(&document, "Left").is_none_or(|m| m == (160, 160)));
+}
+
+/// Word gives every cell of a row the largest of their top margins.
+#[test]
+fn the_cells_of_a_row_share_the_smallest_top_margin() {
+    let (document, styles) = compile(
+        "cell { padding: 8pt; }\n",
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[Text]\n#cell[$ a = b $]\n]\n",
+    );
+    let (text, _) = margins(&document, "Text").unwrap();
+    let (formula, bottom) = margins(&document, "<m:oMathPara").unwrap();
+    near(text, 160 - HALF);
+    assert_eq!(text, formula);
+    // The formula has nothing beyond it to share: all its padding stays.
+    assert_eq!(bottom, 160);
+    assert_eq!(
+        text + twips(&document, &styles, "<m:oMathPara", "before"),
+        160
+    );
+    assert_eq!(twips(&document, &styles, "Text", "before"), 0);
+}
+
+/// Of 10 pt text, a formula stands 3 pt lower in Word's line than in
+/// Folio's.
+const ABOVE: u32 = 60;
+
+#[test]
+fn a_formula_between_text_has_folios_spaces() {
+    let (document, styles) = compile(
+        "math { space-before: 6pt; space-after: 6pt; }\n",
+        "Above.\n\n$ a = b $\n\nBelow.\n",
+    );
+    let formula = |attribute| spacing(&document, &styles, "<m:oMathPara", attribute);
+    assert_eq!(
+        (formula("line"), formula("lineRule")),
+        ("240".into(), "auto".into())
+    );
+    near(formula("before").parse().unwrap(), 120 + HALF - ABOVE);
+    near(formula("after").parse().unwrap(), 120 - HALF);
+    // The text keeps its style.
+    for text in ["Above.", "Below."] {
+        assert_eq!(spacing(&document, &styles, text, "lineRule"), "atLeast");
+        assert_eq!(twips(&document, &styles, text, "before"), 0);
+        assert_eq!(twips(&document, &styles, text, "after"), 0);
+    }
+}
+
+#[test]
+fn a_formula_in_a_frame_has_folios_spaces() {
+    let frame = "frame { border: 0.5pt solid #112233; padding: 8pt; }\n";
+    let text = "#frame[Above.\n\n$ a = b $\n\nBelow.]\n";
+    let (document, styles) = compile(
+        &format!("{frame}math {{ space-before: 9pt; space-after: 9pt; }}\n"),
+        text,
+    );
+    near(
+        twips(&document, &styles, "<m:oMathPara", "before"),
+        180 - HALF - ABOVE,
+    );
+    near(
+        twips(&document, &styles, "<m:oMathPara", "after"),
+        180 + HALF,
+    );
+    // Without room above it, no more goes below than was taken there.
+    let (document, styles) = compile(
+        &format!("{frame}math {{ space-before: 2pt; space-after: 2pt; }}\n"),
+        text,
+    );
+    assert_eq!(twips(&document, &styles, "<m:oMathPara", "before"), 0);
+    assert_eq!(twips(&document, &styles, "<m:oMathPara", "after"), 80);
+}
+
+/// The greater of the two spaces that meet is what Word sets, so the text's
+/// is cut too.
+#[test]
+fn a_texts_own_space_beside_a_formula_is_cut_too() {
+    let (document, styles) = compile(
+        "paragraph { space-before: 7pt; space-after: 0pt; }\n\
+         math { space-before: 0pt; space-after: 0pt; }\n",
+        "Above.\n\n$ a = b $\n\nBelow.\n",
+    );
+    near(twips(&document, &styles, "Below.", "before"), 140 - HALF);
+}
+
+/// A drawing behind a cell's text stays where the box is when the margins
+/// around the text move.
+#[test]
+fn a_backdrop_in_a_cell_stays_at_the_boxs_top() {
+    let (document, styles) = compile(
+        "card { padding: 8pt; }\n\
+         render card { header: field(title); body: slot();\n\
+           backdrop: shape(rect((0%, 0%), (100%, 100%))); }\n",
+        "#card(title: \"Head\")[Body.]\n",
+    );
+    let (top, _) = margins(&document, "Head").unwrap();
+    near(top, 160 - HALF);
+    let at = document
+        .find("<wp:positionV relativeFrom=\"paragraph\">")
+        .unwrap();
+    let offset = document[at..].split("<wp:posOffset>").nth(1).unwrap();
+    let offset: i64 = offset[..offset.find('<').unwrap()].parse().unwrap();
+    // As far above the paragraph as the cell's margin is high.
+    assert_eq!(offset / 635, -i64::from(top), "{document}");
+    assert_eq!(spacing(&document, &styles, "Head", "lineRule"), "atLeast");
+}

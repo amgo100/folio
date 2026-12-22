@@ -819,6 +819,12 @@ pub(super) fn anchor(
             if inside.is_some() {
                 at_place.1 = Position::Offset(Relative::Margin, -emu(cell_top));
             }
+            // A cell's paragraphs stand higher or lower than its padding
+            // says, by what Word sets their text further down or up in its
+            // lines (D-1780-1).
+            if let Position::Offset(Relative::Paragraph, offset) = &mut at_place.1 {
+                *offset += emu(super::tables::raised(cx, draft));
+            }
             let mut anchors = Vec::new();
             if !shapes.items.is_empty() {
                 // Its picture, the fallback of applications that do not read

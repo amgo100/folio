@@ -36,6 +36,7 @@ mod definitions;
 mod diag;
 mod diag_excerpts;
 mod docx;
+mod docx_cells;
 mod docx_columns;
 mod docx_exam;
 mod docx_fields;

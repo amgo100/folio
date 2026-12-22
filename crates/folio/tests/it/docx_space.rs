@@ -909,11 +909,12 @@ fn a_grid_stands_at_the_frame_of_its_space() {
         let (document, _) = compile(&world(&paper, text));
         assert_eq!(backdrops(&document), [top], "{after}: {document}");
         // Around an answer, a table's frame, a border and padding above
-        // the text in its cell.
+        // the text in its cell, whose margin gives half of what the line
+        // has beyond its text to the one below (D-1780-1).
         let key = format!(".answer {{ display: overlay; {style}{after}; }}");
         let (document, _) = compile(&world(&key, text));
         assert!(document.contains("<w:tbl>"), "{after}: {document}");
-        assert_eq!(backdrops(&document), [-90], "{after}: {document}");
+        assert_eq!(backdrops(&document), [-19], "{after}: {document}");
     }
     // At the top of a page that a section starts, the space before is whole,
     // whatever stands above; where the page breaks by itself, Word has none.

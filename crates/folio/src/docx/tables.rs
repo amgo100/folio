@@ -47,6 +47,10 @@ pub(super) struct Tables {
     /// The tables, in the order they start: a table's slot is taken when
     /// it starts and filled when its last cell is written.
     drafts: Vec<Option<TableDraft>>,
+    /// How much higher each cell's paragraphs, by their drafts, stand than
+    /// its padding in Folio's layout says, in twentieths of a point
+    /// ([`share_leading`]).
+    raised: Vec<(Range<usize>, i32)>,
     /// The grids as the last layout pass lays them out, by instance,
     /// read when the first grid is met.
     grids: Option<HashMap<Location, GridLayout>>,
@@ -996,6 +1000,111 @@ fn blocks(
         i = draft.end.max(i + 1);
     }
     out
+}
+
+/// Moves half of what the lines of each cell's text have beyond it between
+/// the cell's top and bottom margins, before the styles are made: Folio puts
+/// half of it above a line's text and half below, Word all of it on one side
+/// (D-1780-1).
+///
+/// Where the top margin has room for it, the lines stay at least as high as
+/// Folio's, with it all above the text, and half goes from the top margin to
+/// the bottom one. Else, as in the body of a box with a header, the lines are
+/// a multiple of single spacing, with it all below, and half goes from the
+/// bottom margin to the top one.
+pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
+    let Cx {
+        tables: Tables {
+            drafts: tables,
+            raised,
+            ..
+        },
+        styles,
+        notes,
+        ..
+    } = cx;
+    for table in tables.iter_mut().flatten() {
+        let common = table.look.margins;
+        for row in &mut table.rows {
+            // The top margin each cell needs, and the first paragraph that
+            // can take the rest of one above its row's.
+            let mut tops: Vec<Option<(u32, Option<&str>)>> = Vec::new();
+            for cell in &mut row.cells {
+                let content = (cell.content.clone())
+                    .filter(|&at| !notes.holds(at))
+                    .filter_map(|at| Some((at, drafts.get(at)?)));
+                let placed: Vec<_> = content
+                    .map(|(_, draft)| (draft.style.as_str(), styles.placed(&draft.style)))
+                    .collect();
+                let (Some(&(first, start)), Some(&(_, end))) = (placed.first(), placed.last())
+                else {
+                    tops.push(None);
+                    continue;
+                };
+                // What stands in the cell itself, not in a table or a float
+                // in it.
+                let story = start.map(|p| p.story);
+                let whole = cell.content.clone();
+                let half = |p: Option<super::styles::Placed>| {
+                    p.filter(|p| Some(p.story) == story).map_or(0, |p| p.half)
+                };
+                let (above, below) = (half(start), half(end));
+                let mut margins = cell.format.margins.unwrap_or(common);
+                let (top, bottom) = (margins.top, margins.bottom);
+                if top >= above || top >= bottom {
+                    let up = above.min(top);
+                    margins.top -= up;
+                    margins.bottom += if up == above { below } else { below.min(up) };
+                } else {
+                    let down = below.min(bottom);
+                    margins.bottom -= down;
+                    margins.top += if down == below {
+                        above
+                    } else {
+                        above.min(down)
+                    };
+                    for (id, _) in (placed.iter()).filter(|(_, p)| half(*p) > 0) {
+                        styles.multiply(id);
+                    }
+                }
+                if margins != cell.format.margins.unwrap_or(common) {
+                    cell.format.margins = Some(margins);
+                }
+                let by = i64::from(top) - i64::from(margins.top);
+                raised.push((whole, i32::try_from(by).unwrap_or(0)));
+                let carrier = start.filter(|p| p.spaced).map(|_| first);
+                tops.push(Some((margins.top, carrier)));
+            }
+            // Word gives every cell of a row the largest of their top
+            // margins, so all take the smallest that one needs, and the
+            // others the rest as space before their text.
+            let needs = || tops.iter().flatten();
+            let Some(least) = needs().map(|(top, _)| *top).min() else {
+                continue;
+            };
+            let fixed = needs().filter(|(_, carrier)| carrier.is_none());
+            let top = fixed.map(|(top, _)| *top).fold(least, u32::max);
+            for (cell, need) in row.cells.iter_mut().zip(&tops) {
+                let margins = cell.format.margins.unwrap_or(common);
+                if margins.top > top {
+                    cell.format.margins = Some(Margins { top, ..margins });
+                    if let Some((own, Some(first))) = need {
+                        styles.lower(first, own - top);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How much higher the paragraph of draft `draft` stands in its innermost
+/// cell than the cell's padding in Folio's layout says, whose text Word sets
+/// that much lower in its line ([`share_leading`]).
+pub(super) fn raised(cx: &Cx<'_>, draft: usize) -> Abs {
+    (cx.tables.raised.iter())
+        .filter(|(content, _)| content.contains(&draft))
+        .min_by_key(|(content, _)| content.len())
+        .map_or(Abs::zero(), |(_, by)| Abs::pt(f64::from(*by) / 20.0))
 }
 
 /// The top margin of the cell in the last row of table `index`, an element's
