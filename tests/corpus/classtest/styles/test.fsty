@@ -6,3 +6,13 @@ grid.marks-grid > cell { padding: 1.2mm 2mm; border-bottom: 0.4pt solid; }
 
 .bonus { display: none; }
 @variant markscheme { .bonus { display: auto; } }
+
+// Marks as Edexcel prints them (D-1343-1): a part's in the margin, and
+// each question's total on a line of its own under a hairline.
+part { trailer: align-end(strong("(" field(marks) ")")) if field(marks); trailer-position: margin; }
+question > box { border-bottom: 0.4pt solid; padding: 0mm 0mm 1mm; }
+render question {
+    body: stack(grid(strong(counter()), slot(), columns: 8mm 1fr))
+          box(strong("(Total for " term() " " counter() " = " field(total) " "
+              if field(total) == 1 { word(mark) } else { word(marks) } ")")) if field(total);
+}
