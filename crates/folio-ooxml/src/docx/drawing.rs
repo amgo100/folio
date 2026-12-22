@@ -17,6 +17,7 @@ use crate::xml::XmlWriter;
 
 use super::body::{Block, Inline, Paragraph, write_paragraph_props, write_run};
 use super::fields::write_field;
+use super::styles::LineHeight;
 
 /// The namespace of Word 2010's shapes (`wps:`), which text boxes are.
 pub(crate) const WORD_SHAPE: &str =
@@ -855,7 +856,7 @@ impl shapes::Host for WordHost<'_, '_> {
         // Lines as tall as their text, which its box holds: at the
         // document's own line height, which may be taller, Word would not
         // show them.
-        paragraph.format.line_at_least = Some(20);
+        paragraph.format.line = Some(LineHeight::AtLeast(20));
         paragraph.format.align = match align {
             shapes::TextAlign::Start => None,
             shapes::TextAlign::Center => Some(super::styles::Align::Center),
@@ -891,7 +892,7 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
     paragraph.format.space_after = Some(0);
     // As tall as its text, not as the document's lines, below whose foot a
     // smaller label would stand.
-    paragraph.format.line_at_least = Some(20);
+    paragraph.format.line = Some(LineHeight::AtLeast(20));
     let format = |look: &shapes::Look, font: bool| RunFormat {
         font: font.then(|| FontRef::Family(look.font.clone())),
         // In half-points.

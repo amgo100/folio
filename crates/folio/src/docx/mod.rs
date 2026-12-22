@@ -174,7 +174,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .align
                 .filter(|a| *a != folio_ooxml::docx::Align::Start),
             // Its lines as high as Folio sets the document's own text.
-            line_at_least: Some(styles::line_height(props, &styled.root.style, faces)),
+            line: Some(styles::line_height(props, &styled.root.style, faces).at_least()),
             ..ParagraphFormat::default()
         },
     };

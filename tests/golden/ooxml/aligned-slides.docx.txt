@@ -151,7 +151,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal5"/>
         <w:keepNext/>
         <w:pBdr>
           <w:top w:color="1F5FA8" w:space="6" w:sz="8" w:val="single"/>
@@ -166,7 +166,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal6"/>
         <w:spacing w:before="0"/>
       </w:pPr>
       <w:r>
@@ -175,7 +175,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal5"/>
         <w:keepNext/>
         <w:spacing w:line="205" w:lineRule="exact"/>
       </w:pPr>
@@ -220,7 +220,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
+              <w:pStyle w:val="Normal7"/>
               <w:keepNext/>
             </w:pPr>
             <w:r>
@@ -299,7 +299,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
@@ -313,7 +313,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Unit</w:t>
@@ -327,7 +327,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Meaning</w:t>
@@ -347,7 +347,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Force</w:t>
@@ -361,7 +361,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">newton</w:t>
@@ -375,7 +375,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The force that gives a mass of one kilogram an acceleration of one metre per second squared.</w:t>
@@ -402,7 +402,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">dyne</w:t>
@@ -416,7 +416,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The same in grams and centimetres, a hundred thousandth of a newton, met in older books.</w:t>
@@ -510,7 +510,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="160"/>
+      <w:spacing w:after="0" w:before="450"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -526,6 +526,7 @@
         <w:right w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E9F1FA" w:val="clear"/>
+      <w:spacing w:line="357" w:lineRule="auto"/>
       <w:ind w:left="260" w:right="260"/>
     </w:pPr>
   </w:style>
@@ -544,6 +545,15 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="0" w:before="160"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
       <w:pBdr>
         <w:top w:color="1F5FA8" w:space="6" w:sz="8" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
@@ -551,12 +561,12 @@
         <w:right w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E9F1FA" w:val="clear"/>
-      <w:spacing w:after="160"/>
+      <w:spacing w:after="160" w:line="357" w:lineRule="auto"/>
       <w:ind w:left="260" w:right="260"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Normal6" w:type="paragraph">
-    <w:name w:val="Normal 6"/>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -567,8 +577,8 @@
       <w:color w:val="FFFFFF"/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal7" w:type="paragraph">
-    <w:name w:val="Normal 7"/>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

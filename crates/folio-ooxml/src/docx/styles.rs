@@ -360,6 +360,19 @@ impl ParagraphBorders {
     }
 }
 
+/// The height of a paragraph's lines, which a line that needs more passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineHeight {
+    /// At least this high, in twentieths of a point: a line whose text or
+    /// objects need more is as tall as they need, as Folio's lines are.
+    /// Word sets what a line has beyond them above its text, and above a
+    /// frame's first line outside the frame.
+    AtLeast(u32),
+    /// This many 240ths of the font's single spacing: Word sets what that
+    /// has beyond the text below it, inside a frame.
+    Multiple(u32),
+}
+
 /// The formatting of a paragraph: each field `None` (or `false`) where it
 /// says nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -379,10 +392,9 @@ pub struct ParagraphFormat {
     /// The height of every line, in twentieths of a point: exactly that
     /// high, as ruled answer lines are.
     pub line_exact: Option<u32>,
-    /// The least height of every line, in twentieths of a point: a line
-    /// whose text or objects need more is as tall as they need, as
-    /// Folio's lines are. [`Self::line_exact`] wins where both are set.
-    pub line_at_least: Option<u32>,
+    /// The height of every line, unless it needs more.
+    /// [`Self::line_exact`] wins where both are set.
+    pub line: Option<LineHeight>,
     /// The indent from the start, in twentieths of a point. A frame's
     /// sides ([`Self::borders`]) indent the paragraph further when it is
     /// written, by their space and width, so that the frame stands inside
@@ -450,10 +462,7 @@ impl ParagraphFormat {
             (self.page_break_before.is_some(), "break-before"),
             (self.space_before.is_some(), "space-before"),
             (self.space_after.is_some(), "space-after"),
-            (
-                self.line_exact.is_some() || self.line_at_least.is_some(),
-                "leading",
-            ),
+            (self.line_exact.is_some() || self.line.is_some(), "leading"),
             (
                 self.indent_start.is_some() || self.hanging.is_some(),
                 "padding-start",
@@ -566,9 +575,10 @@ impl ParagraphFormat {
         if let Some(hyphenate) = self.hyphenate {
             on_off(w, "w:suppressAutoHyphens", !hyphenate);
         }
-        let line = match (self.line_exact, self.line_at_least) {
+        let line = match (self.line_exact, self.line) {
             (Some(line), _) => Some((line.to_string(), "exact")),
-            (None, Some(line)) => Some((line.to_string(), "atLeast")),
+            (None, Some(LineHeight::AtLeast(line))) => Some((line.to_string(), "atLeast")),
+            (None, Some(LineHeight::Multiple(line))) => Some((line.to_string(), "auto")),
             (None, None) => None,
         };
         if self.space_before.is_some() || self.space_after.is_some() || line.is_some() {
@@ -1024,7 +1034,7 @@ mod tests {
                 .map_or(xml.clone(), |(_, x)| x.to_owned())
         };
         let at_least = ParagraphFormat {
-            line_at_least: Some(404),
+            line: Some(LineHeight::AtLeast(404)),
             ..ParagraphFormat::default()
         };
         assert_eq!(
@@ -1041,6 +1051,14 @@ mod tests {
             r#"<w:spacing w:line="480" w:lineRule="exact"/>"#
         );
         assert_eq!(at_least.properties(), ["leading"]);
+        let multiple = ParagraphFormat {
+            line: Some(LineHeight::Multiple(396)),
+            ..ParagraphFormat::default()
+        };
+        assert_eq!(
+            write(&multiple),
+            r#"<w:spacing w:line="396" w:lineRule="auto"/>"#
+        );
     }
 
     #[test]

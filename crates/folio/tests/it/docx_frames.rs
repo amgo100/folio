@@ -96,9 +96,12 @@ fn an_element_without_a_template_is_framed_and_filled() {
     let (document, styles) = compile(&world);
     for text in ["Framed.", "Item."] {
         let (_, style) = paragraph(&document, &styles, text);
-        for side in ["top", "left", "bottom", "right"] {
-            let border =
-                format!(r#"<w:{side} w:val="single" w:sz="4" w:space="5" w:color="112233"/>"#);
+        // Half the leading of its lines, 3 pt, is at the top instead of the
+        // foot.
+        for (side, space) in [("top", 8), ("left", 5), ("bottom", 2), ("right", 5)] {
+            let border = format!(
+                r#"<w:{side} w:val="single" w:sz="4" w:space="{space}" w:color="112233"/>"#
+            );
             assert!(style.contains(&border), "{style}");
         }
         assert!(style.contains(r#"w:fill="F3F5F8""#), "{style}");
@@ -333,20 +336,22 @@ fn space_inside_a_frame_is_inside_it_in_word() {
     let (document, styles) = compile(&world);
     for text in ["First.", "Middle.", "Last."] {
         let (_, style) = paragraph(&document, &styles, text);
-        // The same on all, or Word draws several frames.
+        // The same on all, or Word draws several frames: 11 pt and 9 pt,
+        // with half the leading at the top instead of the foot.
         assert!(
-            border(style, "top").unwrap().contains(r#"w:space="11""#),
+            border(style, "top").unwrap().contains(r#"w:space="14""#),
             "{style}"
         );
         assert!(
-            border(style, "bottom").unwrap().contains(r#"w:space="9""#),
+            border(style, "bottom").unwrap().contains(r#"w:space="6""#),
             "{style}"
         );
     }
+    // 12 pt and 9 pt, with half the leading of the text beside it.
     let (_, first) = paragraph(&document, &styles, "First.");
-    assert!(first.contains(r#"w:before="240""#), "{first}");
+    assert!(first.contains(r#"w:before="305""#), "{first}");
     let (_, last) = paragraph(&document, &styles, "Last.");
-    assert!(last.contains(r#"w:after="180""#), "{last}");
+    assert!(last.contains(r#"w:after="115""#), "{last}");
     assert_eq!(lost_padding(&world), Vec::<String>::new());
 }
 
@@ -428,7 +433,7 @@ fn a_variant_says_only_the_sides_of_its_frame_that_differ() {
     let (_, style) = paragraph(&document, &styles, "Three.");
     assert!(style.contains(r#"<w:basedOn w:val="Note"/>"#), "{style}");
     assert!(
-        border(style, "top").unwrap().contains(r#"w:space="15""#),
+        border(style, "top").unwrap().contains(r#"w:space="18""#),
         "{style}"
     );
     for side in ["left", "bottom", "right"] {
@@ -465,7 +470,7 @@ fn a_variant_with_borders_of_its_own_keeps_the_shift() {
     // `inner` always follows `outer`, so its main style is the shifted one.
     let world = world(
         &format!(
-            "{BOX}outer {{ export-name: \"First\"; }}\n\
+            "{BOX}doc {{ leading: 0pt; }}\nouter {{ export-name: \"First\"; }}\n\
                   inner {{ border: 0.5pt solid #112233; padding: 5pt; export-name: \"Second\"; }}\n\
                   .far > paragraph {{ space-before: 15pt; }}\n"
         ),
@@ -560,4 +565,109 @@ fn a_frame_that_starts_with_a_run_in_holds_its_space_once() {
     let (own, style) = paragraph(&document, &styles, "Text.");
     let said = if own.contains("w:before") { own } else { style };
     assert!(!said.contains(r#"w:before="120""#), "{own} {style}");
+}
+
+/// The value of an attribute of the `w:spacing` a style's definition says.
+fn spacing<'a>(style: &'a str, attribute: &str) -> Option<&'a str> {
+    let rest = style.split("<w:spacing ").nth(1)?;
+    let rest = rest[..rest.find("/>").unwrap()]
+        .split(&format!("w:{attribute}=\""))
+        .nth(1)?;
+    Some(&rest[..rest.find('"').unwrap()])
+}
+
+/// The top and bottom `w:space` of a style's borders.
+fn inner(style: &str) -> (&str, &str) {
+    let space = |side| {
+        let border = border(style, side).unwrap_or_else(|| panic!("{side}: {style}"));
+        let rest = border.split("w:space=\"").nth(1).unwrap();
+        &rest[..rest.find('"').unwrap()]
+    };
+    (space("top"), space("bottom"))
+}
+
+#[test]
+fn framed_lines_are_a_multiple_of_the_fonts_single_spacing() {
+    // At 20 pt, lines of Source Serif 4 are 37.4 pt high, which Word sets as
+    // 27.4 pt at single spacing, and lines of STIX Two Text 30 pt, which it
+    // sets as 25 pt.
+    let world = world(
+        &format!(
+            "doc {{ font-size: 20pt; leading: 10pt; }}\n{BOX}\
+             inner {{ border: 0.5pt solid #112233; padding: 5pt; font: \"STIX Two Text\"; }}\n"
+        ),
+        "Before.\n\n#outer[Serif.]\n\nBetween.\n\n#inner[Stix.]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    for text in ["Before.", "Between.", "After."] {
+        let (_, style) = paragraph(&document, &styles, text);
+        assert_ne!(spacing(style, "lineRule"), Some("auto"), "{text}: {style}");
+    }
+    for (text, line) in [("Serif.", "327"), ("Stix.", "288")] {
+        let (_, style) = paragraph(&document, &styles, text);
+        assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+        assert_eq!(spacing(style, "line"), Some(line), "{style}");
+    }
+}
+
+#[test]
+fn half_the_leading_stands_above_a_frames_text_and_outside_a_run_of_frames() {
+    // The leading of 10 pt is all beyond single spacing, 5 pt on each side
+    // of a line, of which a line in Word has none above in a frame and none
+    // below outside one.
+    let world = world(
+        &format!(
+            "doc {{ leading: 10pt; }}\nparagraph {{ space-before: 0pt; space-after: 0pt; }}\n\
+             {BOX}outer {{ space-before: 8pt; space-after: 8pt; }}\n\
+             .tight {{ padding: 2pt; }}\n.bar {{ border: none; border-left: 2pt solid #112233; }}\n"
+        ),
+        "Before.\n\n#outer[One.]\n\n#outer[Two.]\n\nAfter.\n\n\
+         #outer(class: \"tight\")[Tight.]\n\nText.\n\n#outer(class: \"bar\")[Bar.]\n",
+    );
+    let (document, styles) = compile(&world);
+    let style = |text| paragraph(&document, &styles, text).1;
+    assert_eq!(inner(style("One.")), ("10", "0"));
+    assert_eq!(inner(style("Two.")), ("10", "0"));
+    // No more than the padding at the foot has.
+    assert_eq!(inner(style("Tight.")), ("4", "0"));
+    // The space between the two stays 8 pt.
+    assert_eq!(spacing(style("One."), "before"), Some("260"));
+    assert_eq!(spacing(style("One."), "after"), Some("160"));
+    assert_eq!(spacing(style("Two."), "before"), Some("160"));
+    assert_eq!(spacing(style("Two."), "after"), Some("60"));
+    // A rule beside the text has no space above or below to move.
+    assert!(border(style("Bar."), "bottom").unwrap().contains("nil"));
+    assert_eq!(spacing(style("Bar."), "lineRule"), Some("auto"));
+}
+
+#[test]
+fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
+    let text = "Before.\n\n#outer[One.\n\n$ a = b $]\n\nAfter.\n";
+    let (document, styles) = compile(&world(&format!("doc {{ leading: 0pt; }}\n{BOX}"), text));
+    let (_, style) = paragraph(&document, &styles, "One.");
+    assert_ne!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    let plain = inner(style);
+    assert_eq!(plain.1, "5");
+    // A display formula's paragraph has no line of text with leading.
+    let (document, styles) = compile(&world(BOX, text));
+    let (_, style) = paragraph(&document, &styles, "One.");
+    assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
+    let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
+    assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
+    // One frame around both, as before: the same borders.
+    assert_eq!(inner(style), plain);
+    assert_eq!(inner(formula), plain);
+}
+
+#[test]
+fn framed_lines_on_a_baseline_grid_stay_exact() {
+    let world = world(
+        &format!("page {{ baseline-grid: 14pt; }}\n{BOX}"),
+        "Before.\n\n#outer[One.]\n\nAfter.\n",
+    );
+    let (document, styles) = compile(&world);
+    // The same above as below: no line has leading to share out.
+    assert!(!styles.contains(r#"w:lineRule="auto""#), "{styles}");
+    assert!(!document.contains(r#"w:lineRule="auto""#), "{document}");
+    assert_eq!(inner(paragraph(&document, &styles, "One.").1), ("10", "10"));
 }

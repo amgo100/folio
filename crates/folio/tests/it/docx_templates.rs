@@ -233,9 +233,10 @@ fn each_template_exports_by_its_class() {
     );
     // Its padding above and below a hairline of its fill, which the
     // shading reaches: a box as tall as Folio's, not a strip (#1074), with
-    // the space above its first paragraph (#1740).
+    // the space above its first paragraph (#1740) and half the leading of
+    // its lines (D-1763-1).
     assert!(
-        framed.contains(r#"<w:top w:val="single" w:sz="2" w:space="13" w:color="E8EEF7"/>"#),
+        framed.contains(r#"<w:top w:val="single" w:sz="2" w:space="16" w:color="E8EEF7"/>"#),
         "{framed}"
     );
     assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
@@ -593,10 +594,12 @@ fn a_framed_box_frames_its_paragraphs() {
         framed.contains(r#"<w:basedOn w:val="Normal"/>"#),
         "{framed}"
     );
-    for side in ["top", "bottom"] {
+    // Half the leading of its lines, 4 pt, moved from its foot to its top
+    // (D-1763-1).
+    for (side, space) in [("top", 13), ("bottom", 5)] {
         assert!(
             framed.contains(&format!(
-                r#"<w:{side} w:val="single" w:sz="4" w:space="9" w:color="000000"/>"#
+                r#"<w:{side} w:val="single" w:sz="4" w:space="{space}" w:color="000000"/>"#
             )),
             "{framed}"
         );
@@ -627,8 +630,9 @@ fn a_filled_box_keeps_its_padding_above_and_below() {
          #reply[A stone is dropped from rest.]\n\n#aside[Unfilled.]\n",
     ));
     let framed = style_of(&styles, "Reply");
-    // 3 mm is 8.5 pt: 8 pt and the hairline's quarter; 4 mm 11 pt.
-    for (side, space) in [("top", 8), ("bottom", 8), ("right", 11)] {
+    // 3 mm is 8.5 pt: 8 pt and the hairline's quarter, with 4 pt of its
+    // foot's at its top for half the leading (D-1763-1); 4 mm 11 pt.
+    for (side, space) in [("top", 12), ("bottom", 4), ("right", 11)] {
         assert!(
             framed.contains(&format!(
                 r#"<w:{side} w:val="single" w:sz="2" w:space="{space}" w:color="E8EEF7"/>"#
