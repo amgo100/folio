@@ -115,7 +115,12 @@ fn fallback_xref_map_inner<'a>(
 
         // First try to check if we have an object identifier.
         if r.peek_byte().is_some_and(|b: u8| b.is_ascii_digit()) {
-            if let Some(obj_id) = r.read::<ObjectIdentifier>(&dummy_ctx) {
+            // Folio: a number reads on to the one after it.
+            let id = limits.read(&mut r, |r| r.read::<ObjectIdentifier>(&dummy_ctx));
+            if limits.reached().is_some() {
+                break;
+            }
+            if let Some(obj_id) = id {
                 let mut cloned = r.clone();
                 // Check that the object following it is actually valid before inserting it.
                 let start = cloned.scanned();

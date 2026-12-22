@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 21:49:47.947968232 +0000
++++ b/Cargo.toml	2026-12-22 21:55:42.985174393 +0000
 @@ -48,12 +48,14 @@
      "dep:rustc-hash",
      "zune-jpeg?/std",
@@ -19,7 +19,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  ]
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 21:49:47.948159173 +0000
++++ b/FOLIO.md	2026-12-22 21:55:42.985190417 +0000
 @@ -0,0 +1,92 @@
 +# hayro-syntax 0.7.2, patched for Folio
 +
@@ -115,7 +115,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 --- a/src/byte_reader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/byte_reader.rs	2026-12-22 21:49:47.948582919 +0000
++++ b/src/byte_reader.rs	2026-12-22 21:55:42.985404400 +0000
 @@ -9,19 +9,73 @@
      pub data: &'a [u8],
      /// The current byte-offset.
@@ -148,14 +148,14 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 +            data,
 +            offset,
 +            depth: 0,
-+            moved: -(offset as i64),
++            moved: 0_i64.wrapping_sub(offset as i64),
 +        }
 +    }
 +
 +    /// How many bytes the reader has read in all: again those it was moved
 +    /// back over and read again, and not those it was moved over (Folio).
 +    pub(crate) fn scanned(&self) -> u64 {
-+        u64::try_from(self.offset as i64 + self.moved).unwrap_or(0)
++        u64::try_from((self.offset as i64).wrapping_add(self.moved)).unwrap_or(0)
 +    }
 +
 +    /// Records that `bytes` it is past were not read (Folio).
@@ -171,11 +171,11 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
 +    /// Goes on from where `other`, a clone of this reader, got to; `moves`
 +    /// says whether to its place as well as its count (Folio).
 +    pub(crate) fn join(&mut self, other: &Self, moves: bool) {
-+        let scanned = other.offset as i64 + other.moved;
++        let scanned = (other.offset as i64).wrapping_add(other.moved);
 +        if moves {
 +            self.offset = other.offset;
 +        }
-+        self.moved = scanned - self.offset as i64;
++        self.moved = scanned.wrapping_sub(self.offset as i64);
 +    }
 +
 +    /// Runs `f` one array or dictionary deeper, or returns `None` when that
@@ -192,7 +192,7 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
      }
  
      /// Returns `true` if the reader has reached the end of the data.
-@@ -33,12 +87,13 @@
+@@ -33,12 +87,17 @@
      /// Moves the reader offset to the end of the data.
      #[inline]
      pub fn jump_to_end(&mut self) {
@@ -203,13 +203,17 @@ diff -ruN a/src/byte_reader.rs b/src/byte_reader.rs
      /// Moves the reader to the specified offset.
      #[inline]
      pub fn jump(&mut self, offset: usize) {
-+        self.moved += self.offset as i64 - offset as i64;
++        // Folio: wrapping, as a file can name any offset.
++        self.moved = self
++            .moved
++            .wrapping_add(self.offset as i64)
++            .wrapping_sub(offset as i64);
          self.offset = offset;
      }
  
 diff -ruN a/src/data.rs b/src/data.rs
 --- a/src/data.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/data.rs	2026-12-22 21:49:47.948784543 +0000
++++ b/src/data.rs	2026-12-22 21:55:42.985574621 +0000
 @@ -1,6 +1,8 @@
 +use crate::limits::MAX_OBJECTS;
  use crate::object::ObjectIdentifier;
@@ -312,7 +316,7 @@ diff -ruN a/src/data.rs b/src/data.rs
 +}
 diff -ruN a/src/filter/ascii_85.rs b/src/filter/ascii_85.rs
 --- a/src/filter/ascii_85.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/ascii_85.rs	2026-12-22 21:49:47.948835193 +0000
++++ b/src/filter/ascii_85.rs	2026-12-22 21:55:42.985619484 +0000
 @@ -1,10 +1,21 @@
  // Keep in sync with `hayro-postscript/src/string/ascii_85.rs`.
  
@@ -384,7 +388,7 @@ diff -ruN a/src/filter/ascii_85.rs b/src/filter/ascii_85.rs
          }
 diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
 --- a/src/filter/ccitt.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/ccitt.rs	2026-12-22 21:49:47.948853829 +0000
++++ b/src/filter/ccitt.rs	2026-12-22 21:55:42.985635714 +0000
 @@ -8,6 +8,18 @@
  use core::iter;
  use hayro_ccitt::{DecodeSettings, Decoder, DecoderContext, EncodingMode};
@@ -419,7 +423,7 @@ diff -ruN a/src/filter/ccitt.rs b/src/filter/ccitt.rs
          rows,
 diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
 --- a/src/filter/jbig2.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jbig2.rs	2026-12-22 21:49:47.948877538 +0000
++++ b/src/filter/jbig2.rs	2026-12-22 21:55:42.985655011 +0000
 @@ -8,6 +8,25 @@
  use alloc::vec::Vec;
  use core::iter;
@@ -461,7 +465,7 @@ diff -ruN a/src/filter/jbig2.rs b/src/filter/jbig2.rs
      // into an RGBA8 image.
 diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
 --- a/src/filter/jpx.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/jpx.rs	2026-12-22 21:49:47.948887800 +0000
++++ b/src/filter/jpx.rs	2026-12-22 21:55:42.985663644 +0000
 @@ -18,6 +18,26 @@
      }
  }
@@ -503,7 +507,7 @@ diff -ruN a/src/filter/jpx.rs b/src/filter/jpx.rs
      let (mut data, mut alpha) = if !has_alpha {
 diff -ruN a/src/filter/lzw_flate.rs b/src/filter/lzw_flate.rs
 --- a/src/filter/lzw_flate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lzw_flate.rs	2026-12-22 21:49:47.948809433 +0000
++++ b/src/filter/lzw_flate.rs	2026-12-22 21:55:42.985596845 +0000
 @@ -7,54 +7,75 @@
  pub(crate) mod flate {
      use super::*;
@@ -807,7 +811,7 @@ diff -ruN a/src/filter/lzw_flate.rs b/src/filter/lzw_flate.rs
      
 diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
 --- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/mod.rs	2026-12-22 21:49:47.948899737 +0000
++++ b/src/filter/mod.rs	2026-12-22 21:55:42.985672713 +0000
 @@ -13,6 +13,7 @@
  mod lzw_flate;
  mod run_length;
@@ -869,7 +873,7 @@ diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
                  ccitt::decode(data, params, image_params).ok_or(DecodeFailure::ImageDecode)
 diff -ruN a/src/filter/run_length.rs b/src/filter/run_length.rs
 --- a/src/filter/run_length.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/run_length.rs	2026-12-22 21:49:47.948910293 +0000
++++ b/src/filter/run_length.rs	2026-12-22 21:55:42.985682834 +0000
 @@ -1,13 +1,28 @@
 +use crate::limits::Room;
 +use crate::object::stream::DecodeFailure;
@@ -934,7 +938,7 @@ diff -ruN a/src/filter/run_length.rs b/src/filter/run_length.rs
      }
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 21:49:47.948944209 +0000
++++ b/src/lib.rs	2026-12-22 21:55:42.985712663 +0000
 @@ -93,6 +93,7 @@
  
  pub mod content;
@@ -960,7 +964,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +pub const MAX_NESTING: u32 = 256;
 diff -ruN a/src/limits.rs b/src/limits.rs
 --- a/src/limits.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/limits.rs	2026-12-22 21:49:47.948547433 +0000
++++ b/src/limits.rs	2026-12-22 21:55:42.985377635 +0000
 @@ -0,0 +1,213 @@
 +//! What reading one untrusted file may take (Folio #376, #382; see
 +//! FOLIO.md).
@@ -1177,7 +1181,7 @@ diff -ruN a/src/limits.rs b/src/limits.rs
 +}
 diff -ruN a/src/math.rs b/src/math.rs
 --- a/src/math.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/math.rs	2026-12-22 21:49:47.948963024 +0000
++++ b/src/math.rs	2026-12-22 21:55:42.985730188 +0000
 @@ -40,11 +40,8 @@
  
  #[inline(always)]
@@ -1194,7 +1198,7 @@ diff -ruN a/src/math.rs b/src/math.rs
          let mut base = x;
 diff -ruN a/src/object/array.rs b/src/object/array.rs
 --- a/src/object/array.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/array.rs	2026-12-22 21:49:47.949000674 +0000
++++ b/src/object/array.rs	2026-12-22 21:55:42.985761546 +0000
 @@ -70,6 +70,14 @@
  
  impl Skippable for Array<'_> {
@@ -1289,7 +1293,7 @@ diff -ruN a/src/object/array.rs b/src/object/array.rs
  
 diff -ruN a/src/object/dict.rs b/src/object/dict.rs
 --- a/src/object/dict.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/dict.rs	2026-12-22 21:49:47.949050436 +0000
++++ b/src/object/dict.rs	2026-12-22 21:55:42.985794102 +0000
 @@ -83,9 +83,7 @@
  
      /// Get the object reference linked to a key.
@@ -1393,7 +1397,7 @@ diff -ruN a/src/object/dict.rs b/src/object/dict.rs
  ) -> Option<&'a [u8]>
 diff -ruN a/src/object/mod.rs b/src/object/mod.rs
 --- a/src/object/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/mod.rs	2026-12-22 21:49:47.949078631 +0000
++++ b/src/object/mod.rs	2026-12-22 21:55:42.985842328 +0000
 @@ -189,13 +189,19 @@
              b'<' => match r.peek_bytes(2)? {
                  b"<<" => {
@@ -1418,7 +1422,7 @@ diff -ruN a/src/object/mod.rs b/src/object/mod.rs
                      }
 diff -ruN a/src/object/stream.rs b/src/object/stream.rs
 --- a/src/object/stream.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/object/stream.rs	2026-12-22 21:49:47.949187503 +0000
++++ b/src/object/stream.rs	2026-12-22 21:55:42.985905756 +0000
 @@ -2,6 +2,7 @@
  
  use crate::crypto::DecryptionTarget;
@@ -1559,7 +1563,7 @@ diff -ruN a/src/object/stream.rs b/src/object/stream.rs
  
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-22 21:49:47.949223986 +0000
++++ b/src/page.rs	2026-12-22 21:55:42.985948547 +0000
 @@ -18,6 +18,12 @@
  use alloc::vec::Vec;
  use core::ops::Deref;
@@ -1641,7 +1645,7 @@ diff -ruN a/src/page.rs b/src/page.rs
                          collected.push(b' ');
 diff -ruN a/src/pdf.rs b/src/pdf.rs
 --- a/src/pdf.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/pdf.rs	2026-12-22 21:49:47.949237335 +0000
++++ b/src/pdf.rs	2026-12-22 21:55:42.985962406 +0000
 @@ -1,6 +1,7 @@
  //! The starting point for reading PDF files.
  
@@ -1698,7 +1702,7 @@ diff -ruN a/src/pdf.rs b/src/pdf.rs
              },
 diff -ruN a/src/reader.rs b/src/reader.rs
 --- a/src/reader.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/reader.rs	2026-12-22 21:49:47.949249583 +0000
++++ b/src/reader.rs	2026-12-22 21:55:42.985972943 +0000
 @@ -34,7 +34,7 @@
          let old_offset = self.offset;
  
@@ -1719,7 +1723,7 @@ diff -ruN a/src/reader.rs b/src/reader.rs
  
 diff -ruN a/src/xref.rs b/src/xref.rs
 --- a/src/xref.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/xref.rs	2026-12-22 21:49:47.948922377 +0000
++++ b/src/xref.rs	2026-12-22 21:55:42.985693560 +0000
 @@ -1,14 +1,15 @@
  //! Reading and querying the xref table of a PDF file.
  
@@ -1814,8 +1818,17 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  ) -> (XrefMap, Option<XRefInput<'a>>) {
      let mut xref_map = FxHashMap::default();
      let mut trailer_dicts = vec![];
-@@ -97,8 +118,15 @@
-             if let Some(obj_id) = r.read::<ObjectIdentifier>(&dummy_ctx) {
+@@ -94,11 +115,23 @@
+ 
+         // First try to check if we have an object identifier.
+         if r.peek_byte().is_some_and(|b: u8| b.is_ascii_digit()) {
+-            if let Some(obj_id) = r.read::<ObjectIdentifier>(&dummy_ctx) {
++            // Folio: a number reads on to the one after it.
++            let id = limits.read(&mut r, |r| r.read::<ObjectIdentifier>(&dummy_ctx));
++            if limits.reached().is_some() {
++                break;
++            }
++            if let Some(obj_id) = id {
                  let mut cloned = r.clone();
                  // Check that the object following it is actually valid before inserting it.
 +                let start = cloned.scanned();
@@ -1831,7 +1844,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
                      xref_map.insert(obj_id, EntryType::Normal(cur_pos));
                      last_obj_num = Some(obj_id);
                      dummy_ctx.set_obj_number(obj_id);
-@@ -111,10 +139,16 @@
+@@ -111,10 +144,16 @@
              // Then, try to check whether we have a dictionary, in particular a trailer
              // dictionary.
              let mut probe_reader = r.clone();
@@ -1852,7 +1865,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
                  r = probe_reader;
                  if probe.has_root || probe.has_type {
                      let mut dict_reader = Reader::new(probe.data);
-@@ -130,13 +164,22 @@
+@@ -130,13 +169,22 @@
                              root_ref = last_obj_num;
                          }
  
@@ -1880,7 +1893,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
                                  let id = ObjectIdentifier::new(*obj_num as i32, 0);
                                  // If we already found an entry for that object number that was not
                                  // inside an object stream. Somewhat arbitrary and maybe
-@@ -178,58 +221,53 @@
+@@ -178,58 +226,53 @@
      // Try to choose the right trailer dict by doing basic validation.
      let mut trailer_dict = None;
  
@@ -1983,7 +1996,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          }
      }
  
-@@ -248,9 +286,10 @@
+@@ -248,9 +291,10 @@
              XRefInput::TrailerDictData(trailer_dict.as_ref().map(|d| d.data()).unwrap()),
              true,
              password,
@@ -1995,7 +2008,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
              xref_map = patched_map;
          }
      }
-@@ -280,6 +319,7 @@
+@@ -280,6 +324,7 @@
          input: XRefInput<'_>,
          repaired: bool,
          password: &[u8],
@@ -2003,7 +2016,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      ) -> Result<Self, XRefError> {
          // This is a bit hacky, but the problem is we can't read the resolved trailer dictionary
          // before we actually created the xref struct. So we first create it using dummy data
-@@ -294,6 +334,7 @@
+@@ -294,6 +339,7 @@
              metadata: Arc::new(Metadata::default()),
              trailer_data,
              password: password.to_vec(),
@@ -2011,7 +2024,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          })));
  
          // We read the trailer twice, once to determine the encryption used and then a second
-@@ -381,6 +422,14 @@
+@@ -381,6 +427,14 @@
          Ok(xref)
      }
  
@@ -2026,7 +2039,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      fn is_repaired(&self) -> bool {
          match &self.0 {
              Inner::Dummy => false,
-@@ -485,7 +534,7 @@
+@@ -485,7 +539,7 @@
          let mut locked = r.map.try_put().unwrap();
          assert!(!locked.repaired);
  
@@ -2035,7 +2048,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          locked.xref_map = xref_map;
          locked.repaired = true;
      }
-@@ -541,6 +590,11 @@
+@@ -541,6 +595,11 @@
              return None;
          };
  
@@ -2047,7 +2060,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
          let locked = repr.map.try_get().unwrap();
  
          let mut r = Reader::new(repr.data.get().as_ref());
-@@ -561,17 +615,24 @@
+@@ -561,17 +620,24 @@
                  ctx.set_in_object_stream(false);
                  r.jump(offset);
  
@@ -2083,7 +2096,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  
                  // The xref table is broken, try to repair if not already repaired.
                  if self.is_repaired() {
-@@ -599,9 +660,13 @@
+@@ -599,9 +665,13 @@
                      return None;
                  }
  
@@ -2100,7 +2113,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
                  object_stream.get(index)
              }
          }
-@@ -680,6 +745,7 @@
+@@ -680,6 +750,7 @@
      decryptor: Arc<Decryptor>,
      has_ocgs: bool,
      password: Vec<u8>,
@@ -2108,7 +2121,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      trailer_data: TrailerData,
  }
  
-@@ -729,9 +795,14 @@
+@@ -729,9 +800,14 @@
      }
  }
  
@@ -2125,7 +2138,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  }
  
  /// Maximum number of allowed xref `Prev` pointers before we abort.
-@@ -742,6 +813,7 @@
+@@ -742,6 +818,7 @@
      pos: usize,
      xref_map: &mut XrefMap,
      visited: &mut BTreeSet<usize>,
@@ -2133,7 +2146,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  ) -> Option<&'a [u8]> {
      if !visited.insert(pos) {
          warn!("circular xref PREV chain detected at offset {}", pos);
-@@ -769,9 +841,9 @@
+@@ -769,9 +846,9 @@
          .read_without_context::<ObjectIdentifier>()
          .is_some()
      {
@@ -2145,7 +2158,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  }
  
-@@ -798,6 +870,7 @@
+@@ -798,6 +875,7 @@
      reader: &mut Reader<'a>,
      insert_map: &mut XrefMap,
      visited: &mut BTreeSet<usize>,
@@ -2153,7 +2166,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  ) -> Option<&'a [u8]> {
      let trailer = {
          let mut reader = reader.clone();
-@@ -812,13 +885,13 @@
+@@ -812,13 +890,13 @@
  
      if let Some(prev) = trailer.get::<i32>(PREV) {
          // First insert the entries from any previous xref tables.
@@ -2169,7 +2182,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  
      while let Some(header) = reader.read_without_context::<SubsectionHeader>() {
-@@ -851,6 +924,7 @@
+@@ -851,6 +929,7 @@
      reader: &mut Reader<'a>,
      insert_map: &mut XrefMap,
      visited: &mut BTreeSet<usize>,
@@ -2177,7 +2190,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  ) -> Option<&'a [u8]> {
      let stream = reader
          .read_with_context::<IndirectObject<Stream<'_>>>(&ReaderContext::dummy())?
-@@ -858,7 +932,7 @@
+@@ -858,7 +937,7 @@
  
      if let Some(prev) = stream.dict().get::<i32>(PREV) {
          // First insert the entries from any previous xref tables.
@@ -2186,7 +2199,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  
      let size = stream.dict().get::<u32>(SIZE)?;
-@@ -876,7 +950,13 @@
+@@ -876,7 +955,13 @@
          warn!("first field in xref stream was longer than 1");
      }
  
@@ -2201,7 +2214,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      let mut xref_reader = Reader::new(xref_data.as_ref());
  
      if let Some(arr) = stream.dict().get::<Array<'_>>(INDEX) {
-@@ -949,7 +1029,12 @@
+@@ -949,7 +1034,12 @@
              xref_reader.read_bytes(1)?[0]
          };
  
@@ -2215,7 +2228,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
  
          match f_type {
              // We don't care about free objects.
-@@ -1046,31 +1131,15 @@
+@@ -1046,31 +1136,15 @@
  struct ObjectStream<'a> {
      data: &'a [u8],
      ctx: ReaderContext<'a>,
@@ -2250,7 +2263,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  
      fn get<T>(&self, index: u32) -> Option<T>
-@@ -1080,9 +1149,11 @@
+@@ -1080,9 +1154,11 @@
          let offset = self.offsets.get(index as usize)?.1;
          let mut r = Reader::new(self.data);
          r.jump(offset);
@@ -2265,7 +2278,7 @@ diff -ruN a/src/xref.rs b/src/xref.rs
      }
  }
  
-@@ -1136,7 +1207,7 @@
+@@ -1136,7 +1212,7 @@
  
          let mut xref_map = FxHashMap::default();
          let xref_pos = find_last_xref_pos(pdf.as_ref()).unwrap();

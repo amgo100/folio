@@ -35,14 +35,14 @@ impl<'a> Reader<'a> {
             data,
             offset,
             depth: 0,
-            moved: -(offset as i64),
+            moved: 0_i64.wrapping_sub(offset as i64),
         }
     }
 
     /// How many bytes the reader has read in all: again those it was moved
     /// back over and read again, and not those it was moved over (Folio).
     pub(crate) fn scanned(&self) -> u64 {
-        u64::try_from(self.offset as i64 + self.moved).unwrap_or(0)
+        u64::try_from((self.offset as i64).wrapping_add(self.moved)).unwrap_or(0)
     }
 
     /// Records that `bytes` it is past were not read (Folio).
@@ -58,11 +58,11 @@ impl<'a> Reader<'a> {
     /// Goes on from where `other`, a clone of this reader, got to; `moves`
     /// says whether to its place as well as its count (Folio).
     pub(crate) fn join(&mut self, other: &Self, moves: bool) {
-        let scanned = other.offset as i64 + other.moved;
+        let scanned = (other.offset as i64).wrapping_add(other.moved);
         if moves {
             self.offset = other.offset;
         }
-        self.moved = scanned - self.offset as i64;
+        self.moved = scanned.wrapping_sub(self.offset as i64);
     }
 
     /// Runs `f` one array or dictionary deeper, or returns `None` when that
@@ -93,7 +93,11 @@ impl<'a> Reader<'a> {
     /// Moves the reader to the specified offset.
     #[inline]
     pub fn jump(&mut self, offset: usize) {
-        self.moved += self.offset as i64 - offset as i64;
+        // Folio: wrapping, as a file can name any offset.
+        self.moved = self
+            .moved
+            .wrapping_add(self.offset as i64)
+            .wrapping_sub(offset as i64);
         self.offset = offset;
     }
 

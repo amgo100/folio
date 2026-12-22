@@ -743,6 +743,23 @@ fn broken_figures_are_still_read() {
     read(file, "zeros.pdf");
 }
 
+/// An object stream that puts an object past any place in memory.
+#[test]
+fn an_object_out_of_reach() {
+    let page = "/Resources << /ExtGState << /G 5 0 R >> >>";
+    let objects = stream("/Type /ObjStm /N 1 /First 9223372036854775807", b"5 1 <<>>");
+    let mut file = pdf(page, b"/G gs 0 0 9 9 re f", &[b"null".to_vec(), objects]);
+    // Object 5 is in the object stream 6: a table of only that, before the
+    // table of the rest.
+    let table = file.windows(5).position(|w| w == b"xref\n").unwrap();
+    let start = file.len();
+    let dict = format!("/Type /XRef /Size 7 /Index [5 1] /W [1 1 1] /Root 1 0 R /Prev {table}");
+    file.extend_from_slice(b"7 0 obj\n");
+    file.extend_from_slice(&stream(&dict, &[2, 6, 0]));
+    file.extend_from_slice(format!("\nendobj\nstartxref\n{start}\n%%EOF\n").as_bytes());
+    read(file, "far.pdf");
+}
+
 /// A large object read for every operator, also as something it is not.
 #[test]
 fn objects_read_over_and_over() {
@@ -782,6 +799,7 @@ fn repairs_that_read_over_and_over() {
     for (name, body) in [
         ("comments.pdf", comments),
         ("strings.pdf", strings),
+        ("numbers.pdf", "1 % ".repeat(500_000)),
         ("types.pdf", "<</Type/X>>\n".repeat(200_000)),
         ("streams.pdf", "<</Type/ObjStm>>\n".repeat(200_000)),
         ("probes.pdf", "<< % ".repeat(500_000)),
