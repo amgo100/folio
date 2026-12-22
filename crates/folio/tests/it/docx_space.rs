@@ -105,9 +105,14 @@ fn ruled_lines_each_have_their_rule_and_stay_together() {
         assert!(line.contains("<w:bottom "), "{line}");
         assert!(line.contains("<w:between "), "{line}");
     }
-    // 10 mm is 567 twentieths of a point.
+    // 10 mm is 567 twentieths of a point, of which the rule takes 10: Word
+    // adds a border and the room between it and the text to a line of exact
+    // height (#1730).
     for line in &lines[..3] {
-        assert_eq!(attr(line, "w:spacing", "w:line"), Some(567), "{line}");
+        assert_eq!(attr(line, "w:spacing", "w:line"), Some(557), "{line}");
+        assert_eq!(attr(line, "w:between", "w:sz"), Some(4), "{line}");
+        assert_eq!(attr(line, "w:between", "w:space"), Some(0), "{line}");
+        assert_eq!(attr(line, "w:bottom", "w:space"), Some(0), "{line}");
     }
     // Kept together: each with the next but the last.
     assert!(lines[0].contains("<w:keepNext/>"));
@@ -116,7 +121,7 @@ fn ruled_lines_each_have_their_rule_and_stay_together() {
     // A sized block's lines may break with `rule-breakable`.
     assert!(!lines[3].contains("<w:keepNext/>"), "{}", lines[3]);
     // 8 mm by default.
-    assert_eq!(attr(lines[4], "w:spacing", "w:line"), Some(454));
+    assert_eq!(attr(lines[4], "w:spacing", "w:line"), Some(444));
 }
 
 #[test]
@@ -434,7 +439,7 @@ fn paper_and_key(styles: &str, text: &str) -> (World, World) {
 }
 
 /// The paragraphs with a rule below them, each with how high its line is at
-/// least, in twips, and its text.
+/// least with the rule, in twips, and its text.
 fn ruled(world: &World) -> Vec<(u32, String)> {
     let (document, _) = compile(world);
     paragraphs(&document)
@@ -446,8 +451,10 @@ fn ruled(world: &World) -> Vec<(u32, String)> {
                 let (_, t) = t.split_once('>')?;
                 Some(t.split_once('<')?.0)
             });
+            // The rule's width, in eighths of a point.
+            let rule = attr(p, "w:between", "w:sz").unwrap() * 5 / 2;
             (
-                line.split('"').next().unwrap().parse().unwrap(),
+                line.split('"').next().unwrap().parse::<u32>().unwrap() + rule,
                 text.collect(),
             )
         })
@@ -828,6 +835,108 @@ fn a_rounded_answer_has_one_frame() {
     let (document, _) = compile(&key);
     assert!(document.contains("txBox=\"1\""), "{document}");
     assert!(!document.contains("<w:pBdr>"), "{document}");
+}
+
+#[test]
+fn a_framed_answer_with_a_display_formula_is_one_cell() {
+    // Word draws a paragraph's frame past its indents beside a display
+    // formula, so that it steps outwards there (#1730).
+    let key = world(
+        ".answer { display: overlay; space-height: 60mm; border: 1pt solid #000000; \
+         padding: 4pt; }",
+        "Find it.\n\n#section(class: \"answer\")[By Newton:\n\n$ a = F / m $\n\nIt is 4.]\n",
+    );
+    let (document, _) = compile(&key);
+    let cell = document.split_once("<w:tbl>").expect(&document).1;
+    let cell = cell.split_once("</w:tbl>").unwrap().0;
+    for held in ["By Newton:", "<m:oMathPara", "It is 4."] {
+        assert!(cell.contains(held), "{held}: {document}");
+    }
+    assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
+    assert!(!document.contains("<w:pBdr>"), "{document}");
+}
+
+/// How far below its paragraph each backdrop's group stands in Word, in
+/// twentieths of a point.
+fn backdrops(document: &str) -> Vec<i64> {
+    let (from, to) = (
+        "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>",
+        "</wp:posOffset>",
+    );
+    // Not those of the fallbacks.
+    let groups = document.split("<mc:Fallback>");
+    let shown = groups.enumerate().map(|(i, part)| match i {
+        0 => part,
+        _ => part.split_once("</mc:Fallback>").unwrap().1,
+    });
+    shown
+        .flat_map(|part| part.split(from).skip(1))
+        .map(|rest| rest.split_once(to).unwrap().0.parse::<i64>().unwrap() / 635)
+        .collect()
+}
+
+#[test]
+fn a_grid_stands_at_the_frame_of_its_space() {
+    // Word measures from above a paragraph's frame and the space before it,
+    // less the space after the paragraph above (#1730).
+    let style = "space-height: 25mm; background-grid: 5mm; border: 0.5pt solid #808080; \
+                 padding: 4pt; space-before: 9pt; } paragraph { space-after: ";
+    let text = "Draw it.\n\n#section(class: \"answer\")[A line.]\n";
+    for (after, top) in [("0pt", 180), ("3pt", 120), ("12pt", 0)] {
+        let paper = format!(".answer {{ display: space; {style}{after}; }}");
+        let (document, _) = compile(&world(&paper, text));
+        assert_eq!(backdrops(&document), [top], "{after}: {document}");
+        // Around an answer, a table's frame, a border and padding above
+        // the text in its cell.
+        let key = format!(".answer {{ display: overlay; {style}{after}; }}");
+        let (document, _) = compile(&world(&key, text));
+        assert!(document.contains("<w:tbl>"), "{after}: {document}");
+        assert_eq!(backdrops(&document), [-90], "{after}: {document}");
+    }
+    // At the top of a page that a section starts, the space before is whole,
+    // whatever stands above; where the page breaks by itself, Word has none.
+    let new = "Draw it.\n\n#section(class: \"new\")[#section(class: \"answer\")[A line.]]\n";
+    let rest = "page wide { page-size: A4; } section.new { break-before: page(wide); }";
+    let paper = format!(".answer {{ display: space; {style}12pt; }} {rest}");
+    let (document, _) = compile(&world(&paper, new));
+    assert!(document.matches("<w:sectPr").count() > 1, "{document}");
+    assert_eq!(backdrops(&document), [180], "{document}");
+    let paper = format!(
+        ".answer {{ display: space; {style}0pt; }} page {{ page-size: A5; }} \
+         section.tall {{ min-height: 170mm; }}"
+    );
+    let low = "#section(class: \"tall\")[Draw it.]\n\n#section(class: \"answer\")[A line.]\n";
+    let (document, _) = compile(&world(&paper, low));
+    assert_eq!(backdrops(&document), [0], "{document}");
+    // The frame of a block inside is not the element's.
+    let nested = "section.answer { background-grid: 5mm; border: 0.5pt solid #808080; \
+                  padding: 4pt; } section.in { border: 1pt solid #000000; padding: 2pt; } \
+                  paragraph { space-before: 0pt; space-after: 0pt; }";
+    let text_in = "#section(class: \"answer\")[#section(class: \"in\")[A line.]]\n";
+    let (document, _) = compile(&world(nested, text_in));
+    assert_eq!(backdrops(&document), [-90], "{document}");
+    // Nor where it looks the same.
+    let alike = nested.replace(
+        "border: 1pt solid #000000; padding: 2pt;",
+        "border: 0.5pt solid #808080; padding: 4pt;",
+    );
+    let (document, _) = compile(&world(&alike, text_in));
+    assert_eq!(backdrops(&document), [-90], "{document}");
+    // Above centred text, the frame starts around the room above it; in a
+    // cell, the grid stands up over that room.
+    let centred = format!(".answer {{ display: overlay; align-content: center; {style}0pt; }}");
+    let (document, _) = compile(&world(&centred, text));
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    assert_eq!(backdrops(&document), [180], "{document}");
+    let list = "Draw it.\n\n#section(class: \"answer\")[- A line.]\n";
+    let (document, _) = compile(&world(&centred, list));
+    assert!(document.contains("<w:tbl>"), "{document}");
+    assert!(backdrops(&document)[0] < -400, "{document}");
+    // Without a frame, from the text itself.
+    let bare = ".answer { display: space; space-height: 25mm; background-grid: 5mm; \
+                space-before: 9pt; } paragraph { space-after: 3pt; }";
+    let (document, _) = compile(&world(bare, text));
+    assert_eq!(backdrops(&document), [120], "{document}");
 }
 
 #[test]

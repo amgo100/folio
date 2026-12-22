@@ -40,13 +40,15 @@ use std::ops::Range;
 use folio_component::{Abs, Fragment, FragmentItem, Location, Point, Size};
 use folio_core::text::TextBlock;
 use folio_ooxml::content::{EMU_PER_PT, Picture};
-use folio_ooxml::docx::Inline;
+use folio_ooxml::docx::dotx::{Dotx, DotxStyleKind};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, InlineDrawing, Position, Relative, Wrap,
 };
+use folio_ooxml::docx::{Block, FrameSide, Inline, Paragraph, ParagraphFormat, ParagraphStyle};
+use folio_ooxml::provenance::ProvenanceId;
 
 use super::Cx;
-use super::body::{Draft, Item};
+use super::body::{Draft, Item, frame_of, in_effect};
 
 /// How a slice's group is placed down the page.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -352,8 +354,11 @@ pub(super) fn anchor(
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
-        // So is a rounded block drawn behind its text, with or without one.
-        let in_cell = (rounded || super::templates::template_header(block).is_some())
+        // So is a rounded block drawn behind its text, with or without one,
+        // and an answer over its space ([`super::overlay`]).
+        let in_cell = (rounded
+            || cx.framing.contains(&block.location)
+            || super::templates::template_header(block).is_some())
             && drafts
                 .get(range.start)
                 .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
@@ -713,7 +718,15 @@ pub(super) fn anchor(
                     clip: None,
                 })
             };
-            let at_place = place(in_cell, inset_left, inset_top, below, at, k);
+            // A cell without a header aligns its content, which then stands
+            // below the room `align-content` leaves above it.
+            let room = match in_cell && super::templates::template_header(block).is_none() {
+                true => cx
+                    .aligned_box(block)
+                    .map_or(Abs::zero(), |(_, room)| room.above),
+                false => Abs::zero(),
+            };
+            let at_place = place(in_cell, inset_left, inset_top + room, below, at, k);
             let mut anchors = Vec::new();
             if !shapes.items.is_empty() {
                 // Its picture, the fallback of applications that do not read
@@ -762,6 +775,23 @@ pub(super) fn anchor(
                 ));
             }
             framed |= !anchors.is_empty();
+            if !anchors.is_empty() && !in_cell {
+                let top = pages.pages[page].master.body.origin.y;
+                cx.raised.push(Raised {
+                    draft,
+                    provenance: id,
+                    frame: match k {
+                        0 if !starts_framed(cx.props, block) => {
+                            frame_of(cx.props, block).0.and_then(|b| b.top)
+                        }
+                        _ => None,
+                    },
+                    page_top: match k {
+                        0 => page > 0 && (at.y - top).to_pt() < 0.01,
+                        _ => below <= Abs::zero(),
+                    },
+                });
+            }
             // In drawing order: the group, then the cut parts above it.
             for anchored in anchors.into_iter().rev() {
                 drafts[draft]
@@ -803,6 +833,132 @@ fn place(
     (horizontal, vertical)
 }
 
+/// Whether the first block in `block` has a frame, or starts with one that
+/// has: Word draws the innermost frame alone.
+fn starts_framed(props: &folio_core::style::Properties, block: &TextBlock) -> bool {
+    match block.children.first() {
+        Some(folio_core::text::TextFlow::Block(child)) => {
+            frame_of(props, child).0.is_some() || starts_framed(props, child)
+        }
+        _ => false,
+    }
+}
+
+/// A slice of an element's box whose backdrop is anchored at a paragraph of
+/// the body.
+#[derive(Debug)]
+pub(super) struct Raised {
+    draft: usize,
+    /// The element's.
+    provenance: ProvenanceId,
+    /// The top of the element's own frame, where the slice starts with it.
+    frame: Option<FrameSide>,
+    /// Whether layout sets it at the top of its page, where Word leaves out
+    /// the space before it unless its page break is written.
+    page_top: bool,
+}
+
+/// Moves the backdrops anchored at paragraphs of `body` to where Word sets
+/// those paragraphs. Word measures from above the space before a paragraph
+/// and above its frame, but below the space after the one before it, of
+/// which it takes the larger: what the first is larger by comes on top, and
+/// the element's own frame starts there, not its border and padding above.
+/// Measured in Word on `tests/office/docx/answer-space.docx` (#1730).
+pub(super) fn settle(
+    cx: &mut Cx<'_>,
+    grid: &super::grid::Grid<'_>,
+    styles: &[ParagraphStyle],
+    template: Option<&Dotx>,
+    body: &mut [Block],
+) {
+    for raised in std::mem::take(&mut cx.raised) {
+        let block_of = &cx.sections.block_of;
+        let Some(&first) = block_of.get(raised.draft) else {
+            continue;
+        };
+        // A block below a `wrap` float has a paragraph before its own that
+        // clears the float.
+        let anchored = |inline: &Inline| matches!(inline, Inline::Anchored(a) if a.provenance == raised.provenance);
+        let holds = |b: &Block| matches!(b, Block::Paragraph(p) if p.content.iter().any(anchored));
+        let Some(at) = (first..body.len().min(first + 2)).find(|&at| holds(&body[at])) else {
+            continue;
+        };
+        let Some((Block::Paragraph(paragraph), above)) = body[..=at].split_last_mut() else {
+            continue;
+        };
+        // A section starts a page without a word of its paragraph's.
+        let last = (0..raised.draft).rfind(|&d| block_of[d] < first);
+        let starts_page = grid.starts_section(last, raised.draft)
+            || in_word(paragraph, styles, template, |f| f.page_break_before) == Some(true);
+        let after = match above.last() {
+            Some(Block::Paragraph(above)) if !starts_page => {
+                in_word(above, styles, template, |f| f.space_after).unwrap_or(0)
+            }
+            _ => 0,
+        };
+        let before = match raised.page_top && !starts_page {
+            true => 0,
+            false => in_word(paragraph, styles, template, |f| f.space_before).unwrap_or(0),
+        };
+        let extra = i64::from(before.saturating_sub(after)) * EMU_PER_PT / 20;
+        // Word draws the innermost frame alone, which may be that of a
+        // block inside the element.
+        let drawn = in_word(paragraph, styles, template, |f| f.borders).and_then(|b| b.top);
+        let framed = drawn.is_some() && drawn == raised.frame;
+        for inline in &mut paragraph.content {
+            if let Inline::Anchored(anchored) = inline
+                && anchored.provenance == raised.provenance
+                && let Position::Offset(Relative::Paragraph, offset) = &mut anchored.vertical
+            {
+                *offset = match framed {
+                    true => extra,
+                    false => *offset + extra,
+                };
+            }
+        }
+    }
+}
+
+/// What `get` reads of a paragraph's formatting as Word will have it: its
+/// own, or else its style's, which is `template`'s where that has one of
+/// its name.
+fn in_word<T>(
+    paragraph: &Paragraph,
+    styles: &[ParagraphStyle],
+    template: Option<&Dotx>,
+    get: impl Fn(&ParagraphFormat) -> Option<T>,
+) -> Option<T> {
+    let Some(theirs) = template.and_then(|t| t.styles.as_ref()) else {
+        return in_effect(paragraph, styles, get);
+    };
+    let mut found = get(&paragraph.format);
+    let mut id = Some(paragraph.style.as_str());
+    // As deep as styles are read in both files.
+    for _ in 0..16 {
+        let Some(at) = id.filter(|_| found.is_none()) else {
+            break;
+        };
+        let own = styles.iter().find(|s| s.id == at);
+        let name = own.map_or(at, |s| s.name.as_str());
+        if let Some(mut style) = theirs.named(DotxStyleKind::Paragraph, name) {
+            for _ in 0..16 {
+                found = get(&style.paragraph);
+                match style.based_on.as_deref().and_then(|id| theirs.by_id(id)) {
+                    Some(based) if found.is_none() => style = based,
+                    _ => break,
+                }
+            }
+            break;
+        }
+        found = own.and_then(|s| get(&s.paragraph));
+        id = match own.and_then(|s| s.based_on.as_deref()) {
+            None if at != "Normal" => Some("Normal"),
+            based => based,
+        };
+    }
+    found.or_else(|| get(&theirs.paragraph))
+}
+
 /// How far below the top of `slice` the first box of the element instance
 /// `location` inside it starts, in the order its boxes are painted; `None`
 /// where no box inside it is that instance's.
@@ -833,7 +989,7 @@ fn anchored_at(
     size: Size,
     (horizontal, vertical): (Position, Position),
     name: &str,
-    provenance: folio_ooxml::provenance::ProvenanceId,
+    provenance: ProvenanceId,
 ) -> Anchored {
     Anchored {
         content,

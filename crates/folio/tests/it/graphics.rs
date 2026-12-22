@@ -1098,10 +1098,11 @@ fn a_continued_slice_frames_the_lines_carried_over() {
             .map(|d| d.message.to_string())
             .collect::<Vec<_>>()
     );
-    // The first slice up by the padding; on each page Folio starts inside
+    // The first slice up by the padding from its text, which stands 5.5pt of
+    // space below where Word measures from (#1730); on each page Folio starts inside
     // a paragraph, the slice up over that paragraph's lines, at least one
     // line of 10pt text (12,700 EMU a point); elsewhere from its paragraph.
-    assert_eq!(offsets[0], -6 * 12_700, "{offsets:?}");
+    assert_eq!(offsets[0], -12_700 / 2, "{offsets:?}");
     for (k, &offset) in offsets.iter().enumerate().skip(1) {
         match continued.contains(&k) {
             true => assert!(offset <= -10 * 12_700, "slice {k}: {offsets:?}"),
