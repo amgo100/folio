@@ -126,6 +126,33 @@ const SCRIPTS: &[&str] = &[
     // Text runs that placing content in a formula copies.
     "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
      #while i < 12 { c = [#c #c]; i += 1 }\n$#c$\n",
+    // Content that shares one long text, which only setting it would take:
+    // placed flat, in elements, in a formula and in code (#1782).
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
+     #while i < 12 { c = [#c #c]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
+     #while i < 12 { c = [*#c* #emph[#c]]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = $#s$\n#let i = 0\n\
+     #while i < 12 { c = [#c #c]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = raw(s)\n#let i = 0\n\
+     #while i < 12 { c = [#c #c]; i += 1 }\n#c\n",
+    // The same text placed by loops, sums, joins, calls and data rows.
+    "#let s = \"x\" * 1000000\n#for i in range(4000) [#s]\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#for i in range(4000) { c }\n",
+    "#let s = \"x\" * 1000000\n#((s,) * 4000).join([ ])\n",
+    "#let s = \"x\" * 1000000\n#(([#s],) * 4000).sum()\n",
+    "#let s = \"x\" * 1000000\n#([#s] * 4000)\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let f(x) = [#x #x]\n#let i = 0\n\
+     #while i < 12 { c = f(c); i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n#let c = [#s]\n#let i = 0\n\
+     #while i < 12 { c = [#shuffle(seed: 1)[+ #c\n+ #c\n]]; i += 1 }\n#c\n",
+    "#let s = \"x\" * 1000000\n\
+     #grid(column-tracks: (auto, auto), rows: ((s, s),) * 2000)[]\n",
+    // Elements without text that hold one element many times, and a
+    // formula's nodes.
+    "#let c = [#[]]\n#let i = 0\n#while i < 40 { c = [*#c**#c*]; i += 1 }\n#c\n",
+    "#let f = $x y$\n#let i = 0\n#while i < 8 { f = $#f #f$; i += 1 }\n\
+     #let c = [#f]\n#(i = 0)\n#while i < 12 { c = [*#c* *#c*]; i += 1 }\n#c\n",
     // Copies made by `replace` and repetitions made by `product`.
     "#let s = \"a\" * 1000000\n#let b = ()\n#let i = 0\n\
      #while i < 3000 { b.push(s.replace(\"q\", \"\")); i += 1 }\n",

@@ -721,6 +721,11 @@ impl Model<'_> {
                 self.unplaced += 1;
             }
         }
+        if super::collected::is_collected(&element) {
+            // A slide alone does not hold what it prints ([`scoped_document`]).
+            self.lists += 1;
+            super::collected::prepare(&mut element);
+        }
         self.fields(element)
     }
 
@@ -1610,6 +1615,6 @@ fn is_blocks(content: &Content) -> bool {
 }
 
 /// Whether an element is the built-in one of a name.
-pub(super) fn is_builtin_named(element: &Element, name: &str) -> bool {
+pub(crate) fn is_builtin_named(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
 }

@@ -1,0 +1,13 @@
+#doc(title: [Free fall: worksheet])
+
+= Free fall
+
+#in-variant(audience: "teacher")[Allow 10 minutes for this sheet.]
+
+A ball is dropped from rest. Find its speed after 2.0 s. Take $g = 9.8$ m/s².
+
+#figure(class: "answer", caption: [Speed of the ball.])[$v = u + a t = 9.8 times 2.0 = 19.6$ m/s.]
+
+#figure(class: "note")[Some students square the time. Ask them for the units of their answer.]
+
+#in-variant(audience: "teacher", answers: "appendix")[Give one mark for the equation and one for the value.]
