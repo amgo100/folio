@@ -1393,7 +1393,7 @@ fn piece_item(
         &boxed.border.bottom,
         &boxed.border.left,
     ];
-    if sides.iter().any(|s| s.as_ref() != stroke) {
+    if sides.iter().any(|s| s.as_ref() != stroke) || stroke.is_some_and(|s| s.dash.is_some()) {
         omit(cx, "border", &element);
     }
     // The border is the character style's, as the rest of its look.
