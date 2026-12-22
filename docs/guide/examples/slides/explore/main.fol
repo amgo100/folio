@@ -34,7 +34,9 @@ Forces and materials, lesson 2
 
   Measure the stretch for five masses and plot your points.
 
-  #timer(6min, start: on-step(1), warn-at: 1min, after: [Next: the exit ticket])
+  #timer(6min, start: on-step(1), warn-at: 1min)
+
+  Next: the exit ticket.
 ]
 
 #slide[

@@ -52,3 +52,9 @@
     label(below, class: "state")[#if t.warn-at == 1min { w.last-minute } else { w.last + " " + amount(t.warn-at) }]
   }
 }
+
+// The line below a timer that says what comes after it.
+#element next() {
+  kind: block
+  body: blocks
+}

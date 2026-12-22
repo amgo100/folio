@@ -460,15 +460,15 @@ A countdown starts on a step, on a button, on a click, or by hand:
 ```
 
 `#timer` shows the time left as a ring that empties, on a block of its
-own, with a line for what comes next:
+own:
 
 ```fol
-#timer(6min, start: on-step(1), warn-at: 1min, after: [Next: the exit ticket])
+#timer(6min, start: on-step(1), warn-at: 1min)
 ```
 
-Its parts are `timer-panel`, `timer-face` (the drawing), `timer-track`,
-`timer-arc`, `timer-figures` and `timer-after`. A stylesheet says how each
-looks, in every state or in one:
+It holds `timer-face`, a drawing with the parts `timer-track`, `timer-arc`
+and `timer-figures`. A stylesheet says how each looks, in every state or in
+one:
 
 ```fsty
 timer-arc:warning {

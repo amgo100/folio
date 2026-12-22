@@ -11,7 +11,7 @@ use folio_core::style::precompiled::*;
 #[rustfmt::skip]
 pub(crate) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "plot", text: TEXT_0, items: 12, rules: sheet_0 },
-    Precompiled { component: "timer", text: TEXT_1, items: 9, rules: sheet_1 },
+    Precompiled { component: "timer", text: TEXT_1, items: 6, rules: sheet_1 },
     Precompiled { component: "inputs", text: TEXT_2, items: 0, rules: sheet_2 },
     Precompiled { component: "multicol", text: TEXT_3, items: 0, rules: sheet_3 },
 ];
@@ -38,19 +38,16 @@ fn sheet_0(b: &mut Builder<'_>) {
 
 // The default stylesheet of the component `timer`.
 #[rustfmt::skip]
-const TEXT_1: &str = "// The countdown's default look (SPEC §13.4): figures of one width, so\n// that the reserved box measured at its longest time covers every value.\ncountdown { font: \"Source Code Pro\", \"New Computer Modern\"; }\n// A timer (SPEC §13.4): a panel as wide as its face, a ring that empties\n// round the figures and turns to ink in the last minute.\ntimer { align: center; }\ntimer-panel { width: fit-content; align: center; padding: 1em; }\ntimer-face { width: 7.8em; align: center; }\ntimer-track { stroke: 0.4em #dddddd; }\ntimer-arc { stroke: 0.4em #1f5fa8; }\ntimer-arc:warning { stroke-color: #1a1a1a; }\ntimer-figures { font-size: 2.1em; }\n// What comes after stands below the panel all along, so that nothing moves\n// when the time is up.\ntimer-after { width: fit-content; align: center; space-before: 0.6em; }\n";
+const TEXT_1: &str = "// The countdown's default look (SPEC §13.4): figures of one width, so\n// that the reserved box measured at its longest time covers every value.\ncountdown { font: \"Source Code Pro\", \"New Computer Modern\"; }\n// A timer (SPEC §13.4): a plain ring that empties round the figures.\ntimer { align: center; }\ntimer-face { width: 8em; align: center; }\ntimer-track { stroke: 0.4em #dddddd; }\ntimer-arc { stroke: 0.4em #1f5fa8; }\ntimer-figures { font-size: 2em; }\n";
 
 #[rustfmt::skip]
 fn sheet_1(b: &mut Builder<'_>) {
     b.rule(1, sel(vec![(None, compound(qel("timer", "countdown"), &[], None, vec![], vec![]))]), vec![("font", list(vec![val(str("Source Code Pro")), val(str("New Computer Modern"))]))]);
     b.rule(2, sel(vec![(None, compound(qel("timer", "timer"), &[], None, vec![], vec![]))]), vec![("align", kw("center"))]);
-    b.rule(3, sel(vec![(None, compound(qel("timer", "timer-panel"), &[], None, vec![], vec![]))]), vec![("width", kw("fit-content")), ("align", kw("center")), ("padding", val(len(0.0, 1.0)))]);
-    b.rule(4, sel(vec![(None, compound(qel("timer", "timer-face"), &[], None, vec![], vec![]))]), vec![("width", val(len(0.0, 7.8))), ("align", kw("center"))]);
-    b.rule(5, sel(vec![(None, compound(qel("timer", "timer-track"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.0, 0.4)), val(rgba(221, 221, 221, 255))]))]);
-    b.rule(6, sel(vec![(None, compound(qel("timer", "timer-arc"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.0, 0.4)), val(rgba(31, 95, 168, 255))]))]);
-    b.rule(8, sel(vec![(None, compound(qel("timer", "timer-figures"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 2.1)))]);
-    b.rule(9, sel(vec![(None, compound(qel("timer", "timer-after"), &[], None, vec![], vec![]))]), vec![("width", kw("fit-content")), ("align", kw("center")), ("space-before", val(len(0.0, 0.6)))]);
-    b.state_rule_in(&[], 7, sel(vec![(None, compound(qel("timer", "timer-arc"), &[], None, vec![], vec![]))]), &["warning"], vec![("stroke-color", val(rgba(26, 26, 26, 255)))]);
+    b.rule(3, sel(vec![(None, compound(qel("timer", "timer-face"), &[], None, vec![], vec![]))]), vec![("width", val(len(0.0, 8.0))), ("align", kw("center"))]);
+    b.rule(4, sel(vec![(None, compound(qel("timer", "timer-track"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.0, 0.4)), val(rgba(221, 221, 221, 255))]))]);
+    b.rule(5, sel(vec![(None, compound(qel("timer", "timer-arc"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.0, 0.4)), val(rgba(31, 95, 168, 255))]))]);
+    b.rule(6, sel(vec![(None, compound(qel("timer", "timer-figures"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 2.0)))]);
 }
 
 // The default stylesheet of the component `inputs`.

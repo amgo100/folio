@@ -75,7 +75,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `border-right` | As `border-top` | `auto` | no | yes |
 | `border-bottom` | As `border-top` | `auto` | no | yes |
 | `border-left` | As `border-top` | `auto` | no | yes |
-| `border-color` | `auto`, `none` or a colour: the colour of the borders the block has, over the ones they name. `none` draws no line and keeps its room, so a rule on a state (`timer-after:expired`) can bring a frame out | `auto` | no | yes |
+| `border-color` | `auto`, `none` or a colour: the colour of the borders the block has, over the ones they name. `none` draws no line and keeps its room, so a rule on a state (`timer:expired`) can bring a frame out | `auto` | no | yes |
 | `background` | `none`, or a colour | `none` | no | yes |
 | `border-radius` | One radius for every corner, or a list of one to four, as in CSS (from the top-left corner, clockwise): `6pt`, `6pt 0pt`; each a length or a ratio of the box's shorter side (`50%` makes a pill), none negative. The background and borders follow the rounded corners; a block broken across pages rounds only the corners each page's part has, a table's corner cells take its corners, and an inline box (a pill) rounds the ends its line holds. On an image it clips the image to its box's rounded corners | `0pt` | no | yes in PDF and the preview; Word and PowerPoint draw square corners for now, except PowerPoint's shapes of inline boxes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |

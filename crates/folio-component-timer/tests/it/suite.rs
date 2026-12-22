@@ -52,7 +52,7 @@ pub(super) const LESSON: &str = r#"#doc(title: [Projectiles])
 #slide[
   = Exit ticket
 
-  #timer(6min, start: on-step(1), after: [Next: *question 3*])
+  #timer(6min, start: on-step(1))
 
   #timer(45s, warn-at: 10s)
 ]

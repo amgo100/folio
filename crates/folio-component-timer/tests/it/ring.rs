@@ -17,7 +17,9 @@ const LESSON: &str = r#"#doc(title: [Projectiles])
 #slide[
   = Task
 
-  #timer(6min, start: on-step(1), after: [Next: *question 3*])
+  #timer(6min, start: on-step(1))
+
+  Next: *question 3*
 
   Work on your own.
 ]
@@ -219,7 +221,7 @@ fn a_package_draws_each_state() {
             "Next: question 3",
             "Work on your own.",
         ],
-        &[panel, track, "ffffff", ink],
+        &[panel, track],
     );
 
     // Their pages, as the golden file holds them.
@@ -247,7 +249,8 @@ fn its_own_face_is_a_ring_round_the_figures() {
         assert_eq!(paints(&page.fragment), colors, "{at} s");
     };
     shows(100, "4:20", &["dddddd", "1f5fa8"]);
-    shows(330, "0:30", &["dddddd", "1a1a1a"]);
+    // It is plain: it warns only where a stylesheet says how.
+    shows(330, "0:30", &["dddddd", "1f5fa8"]);
     // The arc is gone when the time is up.
     shows(361, "0:00", &["dddddd"]);
 }
@@ -310,10 +313,9 @@ fn a_static_target_shows_it_as_it_starts() {
             "Work on your own."
         ]
     );
-    // The panel, the track and the whole arc; the line after it has no box.
+    // The panel, the track and the whole arc.
     assert_eq!(paints(page), ["eaf1f8", "ffffff", "1f5fa8"]);
-    // Its drawing is described in the document's language, and its `after`
-    // content stands in the document once.
+    // Its drawing is described in the document's language.
     let text = folio::text(&world, Target::Pdf, Some(&variant()))
         .unwrap()
         .unwrap();
@@ -491,7 +493,7 @@ fn a_frame_a_state_brings_out_is_drawn_once() {
     assert_eq!(green(painted(&world, &dynamics, &session)), 4);
 }
 
-const STEPS: &str = "#slide[\n#timer(6min, start: on-step(1), warn-at: 1min, after: [Next])\n\n\
+const STEPS: &str = "#slide[\n#timer(6min, start: on-step(1), warn-at: 1min)\n\n\
                      #pause\n\nMore.\n]\n";
 
 /// Whether something is red on a step of [`STEPS`] some seconds after the
@@ -515,10 +517,11 @@ fn a_step_keeps_its_look_of_the_ring() {
                timer-arc:warning { line-cap: round; }";
     assert!(!red_at(arc, 1, 60));
     assert!(red_at(arc, 2, 60));
-    // The default sheet's `timer-arc:warning` turns it to ink on every
-    // step, also where that is its colour in no state.
-    assert!(!red_at(arc, 2, 330));
+    assert!(red_at(arc, 2, 330));
+    // A state's colour goes over the step's on every step, also where it is
+    // the arc's in no state.
     let ink = "timer-arc { stroke-color: #1a1a1a; }\n\
+               timer-arc:warning { stroke-color: #1a1a1a; }\n\
                timer-arc:step(2) { stroke-color: #ff0000; }";
     assert!(red_at(ink, 2, 60));
     assert!(!red_at(ink, 2, 330));
@@ -526,9 +529,9 @@ fn a_step_keeps_its_look_of_the_ring() {
 
 #[test]
 fn a_state_s_box_and_text_go_over_the_step_s() {
-    let boxed = "timer-after:step(2) { background: #eeeeee; }\n\
-                 timer-after { border: 1pt solid #1a1a1a; border-color: none; }\n\
-                 timer-after:expired { border-color: #ff0000; }";
+    let boxed = "timer:step(2) { background: #eeeeee; }\n\
+                 timer { border: 1pt solid #1a1a1a; border-color: none; }\n\
+                 timer:expired { border-color: #ff0000; }";
     assert!(!red_at(boxed, 2, 60));
     assert!(red_at(boxed, 1, 361));
     assert!(red_at(boxed, 2, 361));
@@ -588,7 +591,7 @@ fn a_click_beside_the_timer_is_none_on_it() {
     let world = world(LESSON);
     let dynamics = dynamics(&world);
     let area = dynamics.elements()[0].placement.rect;
-    // As wide as the panel or the line below it, in the middle.
+    // As wide as the drawing, in the middle.
     assert!(area.size.width.to_pt() < 300.0, "{area:?}");
     assert!(area.origin.x.to_pt() > 200.0, "{area:?}");
     assert!(area.size.height.to_pt() > 100.0, "{area:?}");
@@ -631,35 +634,6 @@ fn a_package_s_sheet_calls_its_own_face() {
         "{:?}",
         shown(&world)
     );
-}
-
-#[test]
-fn a_rule_sees_whether_a_timer_says_what_comes_next() {
-    let red = |after: &str| {
-        let world = styled(
-            "timer[after] { color: #ff0000; }",
-            &format!("#slide[\n#timer(6min{after})\n]\n"),
-        );
-        let page = folio::pages(&world, Target::Pdf, Some(&variant()))
-            .unwrap()
-            .unwrap();
-        format!("{:?}", page.pages[0].fragment).contains("r: 255, g: 0, b: 0")
-    };
-    assert!(red(", after: [Next: *question 3*]"));
-    assert!(!red(""));
-}
-
-#[test]
-fn a_template_primitive_shows_nothing_for_what_the_timer_says_below() {
-    let world = styled(
-        "render timer { body: shape(circle((0, 0), 10), label: field(after)) slot(); }",
-        "#slide[\n#timer(6min, after: [Next])\n]\n",
-    );
-    let pages = folio::pages(&world, Target::Pdf, Some(&variant()))
-        .unwrap()
-        .unwrap();
-    let shown = texts(&pages.pages[0].fragment);
-    assert!(!shown.iter().any(|t| t.contains("()")), "{shown:?}");
 }
 
 #[test]

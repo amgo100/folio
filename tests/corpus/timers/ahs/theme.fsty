@@ -1,7 +1,7 @@
 // The design system's look of a slide timer (SPEC §13.4): its ring in a
-// tinted panel, drawn by the package's own face, and the line that says
-// what comes next, boxed when the time is up.
-timer.timer-panel { background: #eaf1f8; border-radius: 0.65em; padding: 1.2em 1.6em 0.9em; }
+// tinted panel, drawn by the package's own face, and the package's line
+// below it that says what comes next.
+timer.timer { width: fit-content; background: #eaf1f8; border-radius: 0.65em; padding: 1.2em 1.6em 0.9em; }
 timer.timer-face { face: ring(); }
 timer.timer-face shape { stroke: 0.525em #ffffff; }
 timer.timer-face path { stroke: 0.525em #1f5fa8; line-cap: round; }
@@ -10,5 +10,4 @@ timer.timer-face label { font-size: 0.8em; }
 timer.timer-face label.figures { font-size: 2.1em; font-weight: 700; }
 timer.timer-face label.up { font-size: 1.3em; font-weight: 700; }
 timer.timer-face label.state { font-weight: 700; }
-timer.timer-after { font-size: 0.8em; padding: 0.25em 0.8em 0.5em; border: 1.5pt #1a1a1a; border-color: none; border-radius: 0.5em; }
-timer.timer-after:expired { background: #ffffff; border-color: #1a1a1a; }
+next { align: center; space-before: 0.6em; font-size: 0.8em; }

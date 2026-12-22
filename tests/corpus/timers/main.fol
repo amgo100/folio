@@ -6,7 +6,9 @@
   + State Newton's second law.
   + A 2 kg trolley accelerates at 3 m/s². Find the resultant force.
 
-  #timer(6min, start: on-step(1), after: [Next: *projectiles*])
+  #timer(6min, start: on-step(1))
+
+  #theme.next[Next: *projectiles*]
 ]
 
 #slide[

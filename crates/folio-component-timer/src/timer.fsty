@@ -1,15 +1,9 @@
 // The countdown's default look (SPEC §13.4): figures of one width, so
 // that the reserved box measured at its longest time covers every value.
 countdown { font: "Source Code Pro", "New Computer Modern"; }
-// A timer (SPEC §13.4): a panel as wide as its face, a ring that empties
-// round the figures and turns to ink in the last minute.
+// A timer (SPEC §13.4): a plain ring that empties round the figures.
 timer { align: center; }
-timer-panel { width: fit-content; align: center; padding: 1em; }
-timer-face { width: 7.8em; align: center; }
+timer-face { width: 8em; align: center; }
 timer-track { stroke: 0.4em #dddddd; }
 timer-arc { stroke: 0.4em #1f5fa8; }
-timer-arc:warning { stroke-color: #1a1a1a; }
-timer-figures { font-size: 2.1em; }
-// What comes after stands below the panel all along, so that nothing moves
-// when the time is up.
-timer-after { width: fit-content; align: center; space-before: 0.6em; }
+timer-figures { font-size: 2em; }

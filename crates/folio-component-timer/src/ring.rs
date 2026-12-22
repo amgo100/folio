@@ -1,11 +1,10 @@
-//! The slide timer (SPEC §13.4, #1641): `#timer(6min)`, a panel with a
-//! drawing of the time left.
+//! The slide timer (SPEC §13.4, #1641): `#timer(6min)`, a drawing of the
+//! time left.
 //!
 //! A timer is a countdown ([`crate::Countdown`]) with another look. Its
-//! fallback is a panel holding its face, a drawing, and below the panel the
-//! line `after` says what comes next in, all elements of their own in the
-//! timer's states, that stylesheets address (`timer-after:expired`). The
-//! face's generator (`draw`) draws a ring that empties round the
+//! fallback is its face, a drawing, whose parts are elements of their own in
+//! the timer's states, that stylesheets address (`timer-arc:warning`). The
+//! face's generator (`draw`) draws a plain ring that empties round the
 //! figures; a stylesheet may have a package draw it another way
 //! (`timer-face { face: house.ring(); }`, D-1641-1). The live runtime draws
 //! the face again for each view, at the time left.
@@ -24,9 +23,7 @@ use crate::{Fields, duration, fields, init, name, running, signature};
 
 /// The timer element.
 pub const TIMER: &str = "timer";
-/// The panel its fallback holds, with the face.
-pub const PANEL: &str = "timer-panel";
-/// The drawing in the panel.
+/// The drawing its fallback holds.
 pub const FACE: &str = "timer-face";
 /// The whole ring behind the arc.
 pub const TRACK: &str = "timer-track";
@@ -34,19 +31,17 @@ pub const TRACK: &str = "timer-track";
 pub const ARC: &str = "timer-arc";
 /// The figures inside the ring.
 pub const FIGURES: &str = "timer-figures";
-/// The line below the panel that says what comes after.
-pub const AFTER: &str = "timer-after";
 
 /// The elements a timer is made of, each in the timer's states with it.
-pub const PARTS: &[&str] = &[PANEL, FACE, TRACK, ARC, FIGURES, AFTER];
+pub const PARTS: &[&str] = &[FACE, TRACK, ARC, FIGURES];
 
 /// How often a running timer asks for a tick: 20 pictures a second, a step
 /// of the arc's end that the eye cannot see.
 pub const TICK: Duration = Duration::from_millis(50);
 
-/// The radius of the ring's line, in the drawing's units, of which the
-/// stylesheet's width of the face holds two radii.
-const RADIUS: f64 = 52.0;
+/// The radius of the ring's line, in the drawing's units, which the
+/// stylesheet's width of the face scales.
+const RADIUS: f64 = 1.0;
 
 /// The states in which there is time left.
 const COUNTING: [&str; 4] = ["waiting", "running", "paused", "warning"];
@@ -55,11 +50,6 @@ const COUNTING: [&str; 4] = ["waiting", "running", "paused", "warning"];
 pub(crate) fn schemas() -> impl Iterator<Item = ElementSchema> {
     let mut timer = ElementSchema::new(name(TIMER), ElementKind::Block);
     timer.fields = fields(Value::Duration(60.0.into()));
-    timer.fields.push(FieldDecl::with_default(
-        name("after"),
-        FieldType::Content,
-        Value::None,
-    ));
     timer.positional = EcoVec::from([name("duration")]);
     timer.body = Body::Content(ContentKind::Blocks);
 
@@ -73,9 +63,9 @@ pub(crate) fn schemas() -> impl Iterator<Item = ElementSchema> {
         FieldDecl::required(name("duration"), FieldType::Duration),
         FieldDecl::with_default(name("alt"), FieldType::Str, Value::None),
     ]);
-    [timer, block(PANEL), face]
+    [timer, face]
         .into_iter()
-        .chain([TRACK, ARC, FIGURES, AFTER].map(block))
+        .chain([TRACK, ARC, FIGURES].map(block))
 }
 
 /// The component's words for its timers.
@@ -121,10 +111,7 @@ impl RuntimeBehaviour for SlideTimer {
                     FallbackPiece::Text(eco_format!(" {}", amount(whole))),
                 ],
             );
-        let panel = FallbackElement::new(name(PANEL)).body([FallbackPiece::Element(face)]);
-        // Left out where the timer has no `after`.
-        let after = FallbackElement::new(name(AFTER)).body([FallbackPiece::Field(name("after"))]);
-        StaticFallback::new([panel, after].map(FallbackPiece::Element))
+        StaticFallback::new([FallbackPiece::Element(face)])
     }
 
     fn init(&self, _: &Instance) -> StateBlob {

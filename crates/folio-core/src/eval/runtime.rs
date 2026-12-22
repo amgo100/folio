@@ -150,22 +150,6 @@ impl Vm<'_> {
         let view = flat(&element);
         let fallback = fallback(behaviour, &view);
         let content = self.fallback_content(&fallback, &element, span)?;
-        // A field whose content the fallback puts in an element it makes is
-        // that element's: it stands in the document once, so that what it
-        // holds is numbered once. The field keeps an empty array, which shows
-        // nothing, by which a rule (`timer[after]`) and a query see that it
-        // was given.
-        let mut moved = Vec::new();
-        for piece in &fallback.pieces {
-            moved_fields(piece, false, &mut moved);
-        }
-        for field in moved {
-            if matches!(element.fields.get(field), Some(Value::Content(c)) if !c.is_empty()) {
-                element
-                    .fields
-                    .insert(field.into(), Value::Array(Default::default()));
-            }
-        }
         element.fields.insert(BODY.into(), Value::Content(content));
         Ok(element)
     }
@@ -304,24 +288,6 @@ impl Vm<'_> {
             }
         }
         Ok(content)
-    }
-}
-
-/// The fields whose content a piece of a fallback puts in an element it
-/// makes, where it stands `inside` one.
-fn moved_fields<'a>(piece: &'a FallbackPiece, inside: bool, out: &mut Vec<&'a str>) {
-    match piece {
-        FallbackPiece::Field(field) if inside => out.push(field.as_str()),
-        FallbackPiece::Element(made) => {
-            for piece in made
-                .body
-                .iter()
-                .chain(made.texts.iter().flat_map(|(_, t)| t))
-            {
-                moved_fields(piece, true, out);
-            }
-        }
-        _ => {}
     }
 }
 
