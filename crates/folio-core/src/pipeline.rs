@@ -49,7 +49,7 @@ use crate::model::document;
 use crate::resolve::page_refs::{self, EXTRA_PASSES};
 use crate::resolve::{PageNumbers, Resolution, resolve_tree};
 use crate::style::{Styled, styles};
-use crate::variants::select::Space;
+use crate::variants::select::{Space, Unseen};
 
 use self::slides::Slides;
 
@@ -124,7 +124,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     if build.step(db).is_some() {
         return select(db, build.base(db)).clone();
     }
-    let styled = styles(db, build).as_ref()?;
+    let styled = crate::style::shown_styles(db, build)?;
     let project = build.project(db);
     let variant = build.variant(db).clone();
     let doc = document(db, project, variant.clone(), build.version(db).clone()).as_ref()?;
@@ -132,6 +132,13 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     let root = styled.document.as_deref().unwrap_or(&doc.root);
     let handout = crate::variants::select::is_handout(&styled.properties, &styled.root);
     let elsewhere = build.ghosts(db).then(|| shown_elsewhere(db, build));
+    // A state may show what a live build hides (D-1712-1), and a moment what
+    // a deck does.
+    let unseen = match build.played(db) {
+        _ if build.target(db) == folio_component::Target::Live => Unseen::All,
+        Some(_) => Unseen::Some(&crate::runtime::moments(db, build).kept),
+        None => Unseen::None,
+    };
     let select = |root: &Element, node: &crate::style::StyledNode, entries: Option<&Element>| {
         crate::variants::select::select_ghosts(
             db,
@@ -142,8 +149,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             node,
             build.sample(db).unwrap_or(0),
             handout,
-            // A state may show what a live build hides (D-1712-1).
-            build.target(db) == folio_component::Target::Live,
+            unseen,
             elsewhere.as_ref(),
             entries,
         )
@@ -279,10 +285,17 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
     let selected = select(db, build).as_ref()?;
     let root = selected_root(db, build)?;
     Some(match slides::split(db, build, &selected.styled, root) {
-        Some((styled, slides)) => Sequenced {
-            styled,
-            slides: slides.map(Arc::new),
-        },
+        Some((styled, mut slides)) => {
+            if let Some(slides) = &mut slides
+                && build.played(db).is_some()
+            {
+                crate::runtime::moments(db, build).add_to(slides);
+            }
+            Sequenced {
+                styled,
+                slides: slides.map(Arc::new),
+            }
+        }
         None => Sequenced {
             styled: selected.styled.clone(),
             slides: None,
@@ -580,7 +593,7 @@ pub fn step_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<steps::StepStyle
 /// (`:nth(n)`, `:first`, `+`) counts the same siblings with `:step` as
 /// without it, those a variant hides included (SPEC §10.2, #914), with what
 /// generators draw (§3.2).
-fn matched_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
+pub(crate) fn matched_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
     let drawn = styles(db, build)
         .as_ref()
         .and_then(|styled| styled.document.as_deref());
