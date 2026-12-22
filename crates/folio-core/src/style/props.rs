@@ -1197,6 +1197,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("label-gap", Length, pt(3.0), Layout);
+    // Whether labels and legends keep clear of a primitive's lines, or
+    // treat them as paper: `none` (SPEC §9.3, D-1230-1).
+    prop(
+        "label-avoid",
+        any_of([Auto, PropertyType::None]),
+        Value::Auto,
+        Layout,
+    );
     // How far an axis's tick reaches on each side of it (SPEC §9.2): read
     // on its parts `tick` and `minor-tick`, the latter 1pt in the base
     // stylesheet.

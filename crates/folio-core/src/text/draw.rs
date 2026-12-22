@@ -437,6 +437,9 @@ pub struct Look {
     /// How far a tick reaches on each side of its axis: `tick-length`,
     /// read on an axis's parts `tick` and `minor-tick`.
     pub tick_length: Abs,
+    /// Whether labels and legends keep clear of its lines
+    /// (`label-avoid`).
+    pub avoid: bool,
 }
 
 impl Look {
@@ -454,6 +457,7 @@ impl Look {
         head: HeadSpec::None,
         tail: HeadSpec::None,
         tick_length: Abs::pt(0.0),
+        avoid: true,
     };
 }
 
@@ -1838,6 +1842,7 @@ impl Collector<'_> {
             head,
             tail,
             tick_length: self.length(style, "tick-length"),
+            avoid: !matches!(self.value(style, "label-avoid"), Some(Value::None)),
         }
     }
 
