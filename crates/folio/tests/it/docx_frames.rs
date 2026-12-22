@@ -654,10 +654,21 @@ fn lines_no_higher_than_single_spacing_and_formulas_keep_theirs() {
     assert_eq!(spacing(style, "lineRule"), Some("auto"), "{style}");
     let (_, formula) = paragraph(&document, &styles, "<m:oMathPara");
     assert_ne!(spacing(formula, "lineRule"), Some("auto"), "{formula}");
-    // One frame around both: the same borders, and those of a frame of text.
+    // One frame around both: the same borders, half the leading of the text
+    // above it, and the whole padding below the formula, which has none.
     assert_eq!(inner(style), inner(formula));
     let above = |space: (&str, &str)| space.0.parse::<u32>().unwrap();
     assert_eq!(above(inner(style)), above(plain) + 3);
+    assert_eq!(inner(style).1, plain.1);
+    // And the other way round.
+    let text = "Before.\n\n#outer[$ a = b $\n\nOne.]\n\nAfter.\n";
+    let (document, styles) = compile(&world(BOX, text));
+    let (_, style) = paragraph(&document, &styles, "One.");
+    let (document, styles) = compile(&world(&format!("doc {{ leading: 0pt; }}\n{BOX}"), text));
+    let (_, flat) = paragraph(&document, &styles, "One.");
+    assert_eq!(inner(style).0, inner(flat).0);
+    let below = |space: (&str, &str)| space.1.parse::<u32>().unwrap();
+    assert_eq!(below(inner(style)) + 3, below(inner(flat)));
 }
 
 #[test]
