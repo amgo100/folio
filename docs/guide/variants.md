@@ -72,6 +72,24 @@ under it, and the empty lines follow, so the key has the paper's line count.
 The words do not wrap again if you edit them in Word: change the source and
 build again instead. `folio build --report export` lists these answers.
 
+These values also work on one piece of an element's render template: a cell,
+a row, a box or the header. An answer line set as a grid can hide its value and
+keep its symbol, its line and its unit where they are:
+
+```fsty
+render answerline {
+  body: grid(field(symbol) " =", slot(), field(unit), columns: auto 30mm auto);
+}
+
+@variant exam {
+  answerline cell:nth-col(2) { display: space; }
+}
+```
+
+`space` keeps the cell's borders, `hidden` leaves the cell blank, and
+`placeholder("…")` writes the text in it. A word in a line has no space to keep,
+so there `hidden` and `space` leave it out with a warning.
+
 The [stylesheets](stylesheets.md) page explains rules and selectors.
 
 ### 2. By condition, in the content

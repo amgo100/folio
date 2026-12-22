@@ -1,0 +1,373 @@
+//! Display modes on the nodes of a render template (SPEC §5.3, §6.3,
+//! D-880-1): a cell, a row, a header or another block of a template that a
+//! variant shows as `hidden`, as `space` or as a placeholder keeps its
+//! place, and what it held reaches no output (SPEC §6.4).
+
+use folio::leaks::LEAK_TEXT;
+use folio::span_map::glyphs;
+use folio::{Abs, Name, Pages, Severity, Target, World};
+
+/// The element of every test: a stem, an answer and a field of each kind.
+/// Its law and verdict are answers too.
+const CONTENT: &str = "#element task(verdict: str = \"\", law: content = none) {\n  \
+                       kind: block\n  \
+                       body: slots(stem: blocks, answer: blocks)\n}\n\n\
+                       Before.\n\n\
+                       #task(verdict: \"SECRETVERDICT\", law: [SECRETLAW $x$])[\n  \
+                       #stem[Stem.]\n  \
+                       #answer[SECRETANSWER one two three four five six seven eight nine ten \
+                       eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen.]\n]\n\n\
+                       After.\n";
+
+const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                    margin-inner: 15mm; margin-outer: 15mm; }\n\
+                    doc { font: \"Source Serif 4\"; font-size: 11pt; }\n";
+
+/// A paper whose stylesheet adds `rules` to `template`, and the key, which
+/// does not.
+fn world_of(template: &str, rules: &str, content: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.paper]\ntargets = [\"pdf\", \"docx\", \"pptx\", \"live\"]\n\
+                    styles = [\"paper.fsty\"]\n\n\
+                    [variants.key]\ntargets = [\"pdf\"]\n\n\
+                    [numbering-groups.sheet]\nvariants = [\"paper\", \"key\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fsty", &format!("{PAGE}{template}"))
+        .unwrap();
+    world.set_source("paper.fsty", rules).unwrap();
+    world.set_source("main.fol", content).unwrap();
+    world
+}
+
+fn world(template: &str, rules: &str) -> World {
+    world_of(template, rules, CONTENT)
+}
+
+fn name(variant: &str) -> Name {
+    Name::new(variant).unwrap()
+}
+
+fn pages(world: &World, variant: &str) -> Pages {
+    folio::pages(world, Target::Pdf, Some(&name(variant)))
+        .unwrap()
+        .unwrap()
+}
+
+/// The text the pages show, without spaces.
+fn shown(pages: &Pages) -> String {
+    pages
+        .pages
+        .iter()
+        .flat_map(|page| glyphs(&page.fragment))
+        .flat_map(|glyph| glyph.text().chars().collect::<Vec<_>>())
+        .filter(|c| !c.is_whitespace())
+        .collect()
+}
+
+/// Where the first glyph of `word` stands, on the first page.
+#[track_caller]
+fn place(pages: &Pages, word: &str) -> (Abs, Abs) {
+    let glyphs = glyphs(&pages.pages[0].fragment);
+    let text: Vec<&str> = glyphs.iter().map(|g| g.text()).collect();
+    let at = (0..text.len())
+        .find(|&i| text[i..].concat().starts_with(word))
+        .unwrap_or_else(|| panic!("no {word:?} in {:?}", text.concat()));
+    (glyphs[at].pos.x, glyphs[at].pos.y)
+}
+
+#[track_caller]
+fn assert_same_place(world: &World, word: &str) {
+    let (a, b) = (
+        place(&pages(world, "paper"), word),
+        place(&pages(world, "key"), word),
+    );
+    let close = |a: Abs, b: Abs| (a.to_pt() - b.to_pt()).abs() < 0.01;
+    assert!(
+        close(a.0, b.0) && close(a.1, b.1),
+        "{word}: {a:?} and {b:?}"
+    );
+}
+
+/// The warnings and errors of the paper's PDF.
+fn diagnostics(world: &World) -> Vec<String> {
+    folio::compile(world, Target::Pdf, Some(&name("paper")))
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| matches!(d.severity, Severity::Error | Severity::Warning))
+        .map(|d| d.message.to_string())
+        .collect()
+}
+
+/// Asserts that nothing marked SECRET is in any output of the paper, and
+/// that the leak check finds nothing.
+#[track_caller]
+fn assert_nothing_leaks(world: &World, what: &str) {
+    let paper = name("paper");
+    assert!(!shown(&pages(world, "paper")).contains("SECRET"), "{what}");
+    for target in [Target::Pdf, Target::Docx, Target::Pptx, Target::Live] {
+        let found = folio::check_leaks(world, target, Some(&paper), None).unwrap();
+        assert!(found.is_empty(), "{what}, {target:?}: {found:?}");
+    }
+    for target in [Target::Docx, Target::Pptx] {
+        let compiled = folio::compile(world, target, Some(&paper)).unwrap();
+        let text = folio_ooxml::extract::extract_text(compiled.output.as_deref().unwrap()).unwrap();
+        assert!(
+            !format!("{text:?}").contains("SECRET"),
+            "{what}, {target:?}"
+        );
+    }
+}
+
+/// A template for each kind of block, with the selector of the node that
+/// holds an answer.
+const NODES: [(&str, &str); 8] = [
+    (
+        "body: grid(slot(stem), slot(answer), columns: 1fr 1fr);",
+        "task cell:nth-col(2)",
+    ),
+    (
+        "body: grid(slot(stem), field(verdict), columns: auto auto);",
+        "task cell:nth-col(2)",
+    ),
+    (
+        "body: slot(stem) grid(slot(answer), field(law), columns: 1fr 1fr);",
+        "task grid",
+    ),
+    (
+        "body: slot(stem) row(slot(answer), field(verdict));",
+        "task row",
+    ),
+    (
+        "body: slot(stem) stack(slot(answer), field(law));",
+        "task stack",
+    ),
+    (
+        "body: slot(stem) box(slot(answer) field(verdict));",
+        "task box",
+    ),
+    (
+        "header: field(law) field(verdict); body: slot(stem);",
+        "task header",
+    ),
+    (
+        "header: field(law); body: slot(stem) box(box(slot(answer)));",
+        "task header, task box box",
+    ),
+];
+
+fn render(template: &str) -> String {
+    format!("render task {{ {template} }}\n")
+}
+
+#[test]
+fn a_hidden_node_keeps_its_room_and_shows_nothing() {
+    for (template, node) in NODES {
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: hidden; }}\n"),
+        );
+        assert!(
+            shown(&pages(&world, "key")).contains("SECRET"),
+            "{template}"
+        );
+        assert_nothing_leaks(&world, template);
+        assert_eq!(diagnostics(&world), [] as [String; 0], "{template}");
+        for word in ["Before", "Stem", "After"] {
+            assert_same_place(&world, word);
+        }
+        assert!(!pages(&world, "paper").spaces.is_empty(), "{template}");
+    }
+}
+
+#[test]
+fn a_node_shown_as_a_space_is_answer_space() {
+    for (template, node) in NODES {
+        // At least as tall as what it holds: like an element's space, it
+        // keeps the spaces at its own edges, where the content's collapse.
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: space; }}\n"),
+        );
+        assert_nothing_leaks(&world, template);
+        let after = |variant| place(&pages(&world, variant), "After").1.to_pt();
+        let more = after("paper") - after("key");
+        assert!((-0.01..12.0).contains(&more), "{template}: {more}");
+    }
+    for (template, node) in NODES {
+        // Ruled lines of its own height.
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: space; rule-lines: 6; rule-spacing: 10mm; }}\n"),
+        );
+        assert_nothing_leaks(&world, template);
+        let (paper, key) = (pages(&world, "paper"), pages(&world, "key"));
+        assert!(
+            place(&paper, "After").1.to_pt() > place(&key, "After").1.to_pt() + 20.0,
+            "{template}"
+        );
+    }
+}
+
+#[test]
+fn a_placeholder_stands_in_the_place_of_a_node() {
+    for (template, node) in NODES {
+        let world = world(
+            &render(template),
+            &format!("{node} {{ display: placeholder(\"[blank]\"); }}\n"),
+        );
+        assert_nothing_leaks(&world, template);
+        assert_eq!(diagnostics(&world), [] as [String; 0], "{template}");
+        let text = shown(&pages(&world, "paper"));
+        assert_eq!(
+            text.matches("[blank]").count(),
+            node.split(',').count(),
+            "{template}: {text}"
+        );
+        assert!(text.contains("Stem."), "{template}: {text}");
+    }
+}
+
+#[test]
+fn a_rule_keeps_its_room() {
+    for mode in ["hidden", "space"] {
+        let world = world(
+            &render("body: slot(stem) rule(4pt);"),
+            &format!("task rule {{ display: {mode}; }}\n"),
+        );
+        assert_same_place(&world, "After");
+        assert_eq!(diagnostics(&world), [] as [String; 0]);
+    }
+}
+
+/// The answer line of #880: a hidden cell keeps its column, so the unit
+/// after it does not move.
+#[test]
+fn a_hidden_cell_of_an_answer_line_keeps_its_column() {
+    let content = "#element line(label: content, unit: str) { kind: block; body: inline }\n\n\
+                   #line(label: [$v$], unit: \"UNIT\")[SECRET80]\n\nAfter.\n";
+    for columns in [
+        "1fr auto 20mm auto",
+        "1fr auto auto auto",
+        "auto auto minmax(5mm, auto) auto",
+    ] {
+        let world = world_of(
+            &format!(
+                "render line {{ body: grid(\"\", field(label) \" =\", slot(), field(unit), \
+                 columns: {columns}); }}\n"
+            ),
+            "line cell:nth-col(3) { display: hidden; }\n",
+            content,
+        );
+        assert_nothing_leaks(&world, columns);
+        for word in ["=", "UNIT", "After"] {
+            assert_same_place(&world, word);
+        }
+        assert!(shown(&pages(&world, "key")).contains("SECRET80"));
+    }
+}
+
+#[test]
+fn visibility_hidden_hides_a_node() {
+    let (template, node) = NODES[0];
+    let world = world(
+        &render(template),
+        &format!("{node} {{ visibility: hidden; }}\n"),
+    );
+    assert_nothing_leaks(&world, "visibility");
+    assert_same_place(&world, "After");
+}
+
+#[test]
+fn a_node_in_a_line_is_left_out_with_a_warning() {
+    let template = render("body: slot(stem) box(\"Rule: \" strong(field(verdict)) \" end\");");
+    for (mode, says) in [("hidden", "keeps the space"), ("space", "makes space")] {
+        let world = world(&template, &format!("task strong {{ display: {mode}; }}\n"));
+        assert_nothing_leaks(&world, mode);
+        let found = diagnostics(&world);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains(says), "{found:?}");
+        assert!(shown(&pages(&world, "paper")).contains("Rule:end"));
+    }
+    let world = world(
+        &template,
+        "task strong { display: placeholder(\"[blank]\"); }\n",
+    );
+    assert_nothing_leaks(&world, "placeholder");
+    assert!(shown(&pages(&world, "paper")).contains("Rule:[blank]end"));
+}
+
+/// What a hidden node shows first is hidden wherever the template shows it
+/// again: the second place would print what the first hides.
+#[test]
+fn content_a_hidden_node_places_is_not_shown_by_a_later_one() {
+    let template = render("body: slot(stem) box(slot(answer)) stack(slot(answer));");
+    let world = world(&template, "task box { display: hidden; }\n");
+    assert_nothing_leaks(&world, "placed twice");
+}
+
+/// A part shown as a space that only a hidden node places keeps its space
+/// at that node, once (SPEC §6.3).
+#[test]
+fn a_space_part_of_a_hidden_node_keeps_its_space_there() {
+    let template = render("body: box(slot(answer)) slot(stem);");
+    let part = "task > answer { display: space; rule-lines: 3; rule-spacing: 10mm; }\n";
+    let alone = world(&template, part);
+    let hidden = world(
+        &template,
+        &format!("{part}task box {{ display: hidden; }}\n"),
+    );
+    let (alone, hidden) = (pages(&alone, "paper"), pages(&hidden, "paper"));
+    for word in ["Stem", "After"] {
+        let (a, b) = (place(&alone, word).1, place(&hidden, word).1);
+        assert!((a.to_pt() - b.to_pt()).abs() < 0.01, "{word}: {a:?}, {b:?}");
+    }
+}
+
+/// Labels and counters inside a hidden node: the variants number alike.
+#[test]
+fn numbers_after_a_hidden_node_do_not_change() {
+    let content = CONTENT
+        .replace(
+            "#answer[SECRET",
+            "#answer[#figure(caption: [SECRETCAPTION])[In] <fig:in>\n\nSECRET",
+        )
+        .replace(
+            "After.",
+            "#figure(caption: [Next])[Out] <fig:out>\n\nAfter @fig:out.",
+        );
+    let world = world_of(
+        &format!(
+            "figure {{ placement: here; }}\n{}",
+            render("body: slot(stem) box(slot(answer));")
+        ),
+        "task box { display: hidden; }\n",
+        &content,
+    );
+    assert_nothing_leaks(&world, "numbers");
+    assert!(shown(&pages(&world, "paper")).contains("AfterFigure2."));
+    assert_same_place(&world, "After");
+}
+
+/// The words of a field that only a hidden node shows are searched for in
+/// the written file, as the words of hidden content are.
+#[test]
+fn the_text_of_a_hidden_nodes_field_is_a_leak_elsewhere() {
+    let answer = "the resultant force on the trolley is zero throughout";
+    let content = CONTENT.replace("SECRETVERDICT", answer).replace(
+        "#element",
+        &format!("#doc(subject: \"{answer}\")\n\n#element"),
+    );
+    let template = render("body: slot(stem) box(field(verdict));");
+    for (rules, leaks) in [("task box { display: hidden; }\n", 1), ("", 0)] {
+        let world = world_of(&template, rules, &content);
+        for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+            let found = folio::check_leaks(&world, target, Some(&name("paper")), None).unwrap();
+            let codes: Vec<_> = found.iter().filter_map(|d| d.code.as_deref()).collect();
+            assert_eq!(codes, vec![LEAK_TEXT; leaks], "{target:?}: {found:?}");
+        }
+    }
+}
