@@ -1078,13 +1078,7 @@ impl<'a> Tagger<'a> {
         // its own node, whose alternate description reads it, which the
         // `Link` takes in, so that the tree keeps the order of the text.
         if is_object(self.nodes[target].kind) {
-            let objects = self.link_objects.entry(link).or_default();
-            if !objects.contains(&target) {
-                objects.push(target);
-                if let Some(out) = self.links[link] {
-                    self.adopt(link, out);
-                }
-            }
+            self.link_object(target, link);
             self.hold(target, id, token);
             return;
         }
@@ -1098,6 +1092,19 @@ impl<'a> Tagger<'a> {
         self.nodes[out].kids.push(Kid::Content(id));
         if let Some(anchor) = anchor {
             self.refer(anchor, out);
+        }
+    }
+
+    /// Notes that the formula or image `node` is in the text of run `link`,
+    /// whose `Link` takes it in, whatever it shows: a fraction of blanks is
+    /// only lines, which are no content, and is a link's area all the same.
+    pub(crate) fn link_object(&mut self, node: usize, link: usize) {
+        let objects = self.link_objects.entry(link).or_default();
+        if !objects.contains(&node) {
+            objects.push(node);
+            if let Some(out) = self.links.get(link).copied().flatten() {
+                self.adopt(link, out);
+            }
         }
     }
 
@@ -1239,6 +1246,8 @@ impl<'a> Tagger<'a> {
         let Some(Some(out)) = self.links.get(link).copied() else {
             return;
         };
+        // A table is written only where it shows something: an area does.
+        self.note_heading(out);
         let kids = &mut self.nodes[out].kids;
         let at = kids
             .iter()

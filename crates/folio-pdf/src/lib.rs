@@ -2151,6 +2151,9 @@ impl Writer<'_> {
                     };
                     self.fragment(surface, group, at, child);
                     self.link_box = outer;
+                    if let Some(link) = link {
+                        self.tagger.link_object(child, link);
+                    }
                 }
                 // A float drawn at the top of a page leaves the boxes after
                 // it at the top of the page too, so that the content it

@@ -1396,6 +1396,30 @@ fn a_root_over_a_blank_is_a_formula() {
     assert_eq!(formulas_in_mathml(&pdf), 2);
 }
 
+/// A link whose whole text is a formula of blanks, which shows only lines
+/// or a sign of its structure, is written with its area, in both standards
+/// and in a table of nothing else.
+#[test]
+fn a_formula_of_blanks_can_be_a_link() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[output]\npdf-standard = ";
+    for (standard, part) in [("ua-1", 1), ("ua-2", 2)] {
+        for formula in [r"\sqrt{\phantom{xx}}", r"\frac{\phantom{x}}{\phantom{y}}"] {
+            let mut world = World::new(&format!("{manifest}\"{standard}\"\n")).unwrap();
+            let link = format!("#link(\"https://example.org/\")[$:tex {formula}$]");
+            let main = format!(
+                "#doc(title: [Links])\n\nGo {link} and more.\n\n#grid[\n  #cell[{link}]\n]\n"
+            );
+            world.set_source("main.fol", &main).unwrap();
+            let (pdf, diagnostics) = build(&world);
+            assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+            let text = String::from_utf8_lossy(&pdf);
+            assert!(text.contains(&format!("<pdfuaid:part>{part}</pdfuaid:part>")));
+            assert_eq!(text.matches("/S/Link").count(), 2, "{standard}: {formula}");
+        }
+    }
+}
+
 /// A description with a character of a private use area is no reading of
 /// the figure: PDF/UA-2 does not allow it, and the author is told.
 #[test]
