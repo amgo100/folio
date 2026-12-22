@@ -7,7 +7,7 @@
 //! where the variant, or a project without variants, gives none.
 
 use ecow::{EcoString, eco_format};
-use folio_component::Name;
+use folio_component::{ElementSchema, FieldDecl, FieldType, Name, Value as Constant};
 use folio_syntax::ast;
 
 use crate::db::{Db, Project};
@@ -53,6 +53,32 @@ pub(crate) fn declared(db: &dyn Db, project: Project) -> Vec<(Name, Vec<Name>)> 
 #[salsa::tracked(returns(ref))]
 pub(crate) fn values(db: &dyn Db, project: Project, variant: Option<Name>) -> Vec<(Name, Name)> {
     project.manifest(db).switch_values(variant.as_ref())
+}
+
+/// The schemas of `#in-variant` and `#except-variant` as an editor offers
+/// their fields ([`crate::model::editing_schema`]).
+#[salsa::tracked(returns(ref))]
+pub(crate) fn editing_schemas(db: &dyn Db, project: Project) -> Vec<ElementSchema> {
+    let switches = declared(db, project);
+    ["in-variant", "except-variant"]
+        .iter()
+        .filter_map(|name| crate::model::builtin(name))
+        .map(|builtin| {
+            let mut schema = builtin.schema.clone();
+            schema.fields.retain(|f| f.name.as_str() != SWITCHES);
+            schema
+                .fields
+                .extend(switches.iter().map(|(switch, values)| {
+                    let values = values.iter().map(|v| v.as_str().into()).collect();
+                    FieldDecl::with_default(
+                        switch.clone(),
+                        FieldType::Choice(values),
+                        Constant::None,
+                    )
+                }));
+            schema
+        })
+        .collect()
 }
 
 /// Why a test of a switch cannot be true: the switch, or the value, is not

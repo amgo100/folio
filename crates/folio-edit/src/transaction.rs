@@ -708,6 +708,7 @@ impl Call {
             .iter()
             .filter_map(|a| a.name.as_deref())
             .collect();
+        let named = given_by_name(schema, named);
         let content: Vec<bool> = args.iter().map(|a| a.2).collect();
         let index = schema
             .bind_positional(&named, &content)
@@ -760,6 +761,20 @@ impl Arg {
     fn is_named(&self, field: &str) -> bool {
         self.name.as_deref() == Some(field)
     }
+}
+
+/// The fields a call gives by name, for `ElementSchema::bind_positional`:
+/// `named`, and `variant` where an `#in-variant` or `#except-variant` names
+/// switches in its place, so that `#in-variant(audience: "teacher")[..]`
+/// gives its block to the body (SPEC §6.2). The schema is one that has the
+/// project's switches as fields.
+pub fn given_by_name<'a>(schema: &ElementSchema, mut named: Vec<&'a str>) -> Vec<&'a str> {
+    let condition = matches!(schema.name.as_str(), "in-variant" | "except-variant");
+    let is_switch = |name: &&str| *name != "variants" && schema.field(name).is_some();
+    if condition && named.iter().any(is_switch) {
+        named.push("variant");
+    }
+    named
 }
 
 /// Whether a positional argument may be content, as evaluation binds a

@@ -9,9 +9,11 @@ use super::{JsProject, json};
 #[napi]
 impl JsProject {
     /// What an editor shows of the project's `folio.toml`: `{ entry, lang,
-    /// styles, variants: [{ name, targets, styles }], groups: [{ name,
-    /// variants, counters }], output, embedFonts, targets }`, `targets`
-    /// every target a variant may name.
+    /// styles, switches: [{ name, values }], variants: [{ name, targets,
+    /// styles, switches }], groups: [{ name, variants, counters }], output,
+    /// embedFonts, targets }`: a switch's `values` the default first, a
+    /// variant's `switches` the value of each switch in it by name, and
+    /// `targets` every target a variant may name.
     #[napi]
     pub fn settings(&self) -> Result<serde_json::Value> {
         json(&folio::manifest_edit::settings(self.host.world()))
@@ -19,7 +21,8 @@ impl JsProject {
 
     /// The text of `folio.toml` after one change, `{ op, .. }`: `setLang`
     /// `{ lang }`, `setStyles` `{ variant, styles }` (`variant` null for
-    /// the project's), `addVariant` `{ name, targets }`, `removeVariant`
+    /// the project's), `setSwitch` `{ name, values }`, `removeSwitch`
+    /// `{ name }`, `setSwitchValue` `{ variant, switch, value }`, `addVariant` `{ name, targets }`, `removeVariant`
     /// `{ name }`, `setTargets` `{ variant, targets }`, `setGroup` `{ name,
     /// variants, counters }`, `removeGroup` `{ name }`, `setOutput`
     /// `{ path }` and `setEmbedFonts` `{ on }`, as `{ text, label }`. The

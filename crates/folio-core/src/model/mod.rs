@@ -45,3 +45,24 @@ pub fn schema<'a>(
             .map(|resolved| resolved.item),
     }
 }
+
+/// The schema of an element as an editor offers its fields: [`schema`],
+/// with the project's switches as fields of `#in-variant` and
+/// `#except-variant`, each a choice of its values, as a call writes them
+/// (`audience: "teacher"`, SPEC §6.2). Evaluation gathers them in one
+/// field, `switches`, which an editor does not offer.
+pub fn editing_schema<'a>(
+    db: &'a dyn Db,
+    project: Project,
+    name: &QualifiedName,
+) -> Option<&'a ElementSchema> {
+    let schema = schema(db, project, name)?;
+    if name.namespace.is_none()
+        && let Some(with_switches) = crate::variants::condition::editing_schemas(db, project)
+            .iter()
+            .find(|s| s.name == name.name)
+    {
+        return Some(with_switches);
+    }
+    Some(schema)
+}

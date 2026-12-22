@@ -7,12 +7,16 @@
 //!   lockfile binds it, unqualified (`callout`);
 //! - inside an element's call, where an argument starts, the names of the
 //!   fields not yet given, the element's own and the universal ones;
-//! - after `@`, the labels the project writes for its elements.
+//! - after `@`, the labels the project writes for its elements;
+//! - the project's switches after `switch.`, and variants and switches'
+//!   values in the strings of `#in-variant` and of comparisons (SPEC §6.1).
 //!
 //! In a stylesheet:
 //! - where a selector stands (outside a rule's block, or in an `@variant`
 //!   or `@target` block), element names as above, the names of parts
 //!   (slots and content fields) and `page`; after `#{`, labels;
+//! - in an `@variant` scope, here and in a scoped rule: variants,
+//!   switches and their values;
 //! - inside a rule's block, before a `:`, the properties the build knows,
 //!   a component's qualified and, as the lockfile binds it, unqualified;
 //! - after a property's `:`, the keywords its type takes and the tokens
@@ -138,7 +142,19 @@ fn content(
             || leaf.parent().is_some_and(|p| p.kind() == SyntaxKind::Raw)
     });
     if quoted {
-        return None;
+        let leaf = root.leaf_at(byte, Side::Before)?;
+        return named_in_string(world, &leaf, typed);
+    }
+    if let Some(items) = scope(world, lead, typed) {
+        return Some(items);
+    }
+    // A switch a script reads: `switch.audience`.
+    if typed.starts_with("switch.")
+        && root
+            .leaf_at(byte, Side::Before)
+            .is_some_and(|leaf| leaf.kind() != SyntaxKind::Text)
+    {
+        return Some(switches(world, "switch.", "", typed));
     }
     if lead.ends_with('@') {
         return Some(labels(world, typed));
@@ -182,6 +198,104 @@ fn content(
     None
 }
 
+/// The project's switches whose names start with `typed`, each between
+/// `before` and `after`.
+fn switches(world: &World, before: &str, after: &str, typed: &str) -> Vec<Item> {
+    let names = world.manifest().switches.iter().map(|s| s.name.v.as_str());
+    names
+        .map(|name| (name, eco_format!("{before}{name}")))
+        .filter(|(_, label)| label.starts_with(typed))
+        .map(|(name, label)| Item {
+            insert: eco_format!("{label}{after}"),
+            label,
+            kind: ItemKind::Field,
+            detail: eco_format!(
+                "a switch: {}",
+                crate::switches::values(world, name).join(", ")
+            ),
+        })
+        .collect()
+}
+
+/// The project's variants whose names start with `typed`.
+fn variants(world: &World, typed: &str) -> Vec<Item> {
+    let names = world.manifest().variants.iter().map(|v| v.name.v.as_str());
+    names
+        .filter(|name| name.starts_with(typed))
+        .map(|name| Item {
+            label: name.into(),
+            insert: name.into(),
+            kind: ItemKind::Keyword,
+            detail: "a variant".into(),
+        })
+        .collect()
+}
+
+/// The values of a switch that start with `typed`.
+fn switch_values(world: &World, switch: &str, typed: &str) -> Vec<Item> {
+    crate::switches::values(world, switch)
+        .into_iter()
+        .filter(|value| value.starts_with(typed))
+        .map(|value| Item {
+            label: value.clone(),
+            insert: value,
+            kind: ItemKind::Keyword,
+            detail: eco_format!("a value of the switch `{switch}`"),
+        })
+        .collect()
+}
+
+/// Completion in an `@variant` scope (SPEC §6.1): variants, switches and
+/// their values.
+fn scope(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
+    use crate::switches::InScope;
+    Some(match crate::switches::in_scope(lead)? {
+        InScope::Variant => variants(world, typed),
+        InScope::Switch => switches(world, "", "=", typed),
+        InScope::Value(switch) => switch_values(world, &switch, typed),
+    })
+}
+
+/// Completion in a string that names a variant or a switch's value: an
+/// argument of `#in-variant` or `#except-variant`, or what a script compares
+/// `variant` or a switch with.
+fn named_in_string(world: &World, leaf: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>> {
+    if leaf.kind() != SyntaxKind::Str {
+        return None;
+    }
+    let mut at = leaf.parent()?.clone();
+    while matches!(at.kind(), SyntaxKind::Array | SyntaxKind::Parenthesized) {
+        at = at.parent()?.clone();
+    }
+    if let Some(binary) = at.cast::<ast::Binary<'_>>() {
+        return [binary.lhs(), binary.rhs()]
+            .into_iter()
+            .find_map(|side| match side {
+                ast::Expr::Ident(ident) if ident.get() == "variant" => Some(variants(world, typed)),
+                _ => crate::switches::read_by(side)
+                    .map(|switch| switch_values(world, &switch, typed)),
+            });
+    }
+    let field = at.cast::<ast::Named<'_>>().map(|n| n.name().get().clone());
+    let args = if field.is_some() {
+        at.parent()?.clone()
+    } else {
+        at
+    };
+    let call = args.parent()?.cast::<ast::FuncCall<'_>>()?;
+    let ast::Expr::Ident(callee) = call.callee() else {
+        return None;
+    };
+    let element = crate::definition::resolve_element(world, None, callee.get())?;
+    if !crate::switches::takes_switches(&element) {
+        return None;
+    }
+    Some(match field.as_deref() {
+        None | Some("variant" | "variants") => variants(world, typed),
+        Some(switch) => switch_values(world, switch, typed),
+    })
+}
+
 /// The fields of the call whose arguments are `args`, less those given
 /// already, that start with `typed`.
 fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>> {
@@ -195,7 +309,7 @@ fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>
         _ => return None,
     };
     let element = crate::definition::resolve_element(world, namespace.as_deref(), &name)?;
-    let schema = folio_core::model::schema(world.db(), world.project(), &element)?;
+    let schema = folio_core::model::editing_schema(world.db(), world.project(), &element)?;
     let given: Vec<EcoString> = args
         .children()
         .filter_map(|c| {
@@ -227,6 +341,9 @@ fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>
 fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
     if lead.ends_with("#{") {
         return Some(labels(world, typed));
+    }
+    if let Some(items) = scope(world, lead, typed) {
+        return Some(items);
     }
     match block(lead) {
         Block::Selector => {

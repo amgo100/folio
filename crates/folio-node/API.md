@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.50
+
+Adds switches on variants (SPEC §6.1, #1329). `Project.settings()` gives
+`switches`, each with its name and values, the default first, and each
+variant's `switches`, the value it has for every one, by name.
+`editSettings` takes `setSwitch` `{ name, values }`, `removeSwitch`
+`{ name }` and `setSwitchValue` `{ variant, switch, value }`. The fields of
+`in-variant` and `except-variant` in `inspect`, `inspectorForm` and
+`setField` include the project's switches, and completion and hover know
+them. Breaks nothing.
+
 ## 0.2.49
 
 `Editor.mathFormula(path, at, project?)` takes the `Project` the buffer is

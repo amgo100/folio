@@ -1,7 +1,7 @@
 //! Project settings (SPEC §4.1, §12.4, #160): what an editor shows of
 //! `folio.toml` and the changes it makes there, so that a project's
-//! language, stylesheets, variants and their targets, numbering groups and
-//! output are set without opening the file.
+//! language, stylesheets, switches, variants with their targets and
+//! switches, numbering groups and output are set without opening the file.
 //!
 //! [`settings`] reads the manifest the world holds. [`edit`] makes one
 //! change to the manifest's text through `toml_edit`, which keeps the
@@ -9,6 +9,8 @@
 //! it still reads as a manifest ([`Manifest::parse`]): a change the
 //! manifest's rules refuse, such as a numbering group of an unknown
 //! variant, answers why instead.
+
+use std::collections::BTreeMap;
 
 use folio_core::project::{Manifest, ProjectError, ProjectPath};
 use serde::{Deserialize, Serialize};
@@ -26,6 +28,8 @@ pub struct Settings {
     pub lang: String,
     /// The project's stylesheets, in cascade order.
     pub styles: Vec<String>,
+    /// The switches, in the manifest's order (SPEC §6.1).
+    pub switches: Vec<SwitchSettings>,
     /// The variants, in the manifest's order.
     pub variants: Vec<VariantSettings>,
     /// The numbering groups, in the manifest's order.
@@ -38,6 +42,15 @@ pub struct Settings {
     pub targets: Vec<&'static str>,
 }
 
+/// A switch: what differs between variants.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SwitchSettings {
+    /// Its name.
+    pub name: String,
+    /// The values it can have, the default first.
+    pub values: Vec<String>,
+}
+
 /// A variant's settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct VariantSettings {
@@ -47,6 +60,9 @@ pub struct VariantSettings {
     pub targets: Vec<String>,
     /// The stylesheets it adds to the project's.
     pub styles: Vec<String>,
+    /// The value of each switch of the project in it, by the switch's
+    /// name: what it gives, or else the default.
+    pub switches: BTreeMap<String, String>,
 }
 
 /// A numbering group's settings.
@@ -72,6 +88,14 @@ pub fn settings(world: &World) -> Settings {
         entry: m.project.entry.v.as_str().to_owned(),
         lang: m.project.lang.v.as_str().to_owned(),
         styles: strings(&m.project.styles),
+        switches: m
+            .switches
+            .iter()
+            .map(|s| SwitchSettings {
+                name: s.name.v.as_str().to_owned(),
+                values: s.values.iter().map(|v| v.v.as_str().to_owned()).collect(),
+            })
+            .collect(),
         variants: m
             .variants
             .iter()
@@ -79,6 +103,11 @@ pub fn settings(world: &World) -> Settings {
                 name: v.name.v.as_str().to_owned(),
                 targets: v.targets.iter().map(|t| t.v.as_str().to_owned()).collect(),
                 styles: strings(&v.styles),
+                switches: m
+                    .switch_values(Some(&v.name.v))
+                    .into_iter()
+                    .map(|(switch, value)| (switch.to_string(), value.to_string()))
+                    .collect(),
             })
             .collect(),
         groups: m
@@ -114,6 +143,28 @@ pub enum Change {
         variant: Option<String>,
         /// The stylesheets, in cascade order.
         styles: Vec<String>,
+    },
+    /// Adds a switch with its values, or sets the values of the one of that
+    /// name.
+    SetSwitch {
+        /// Its name.
+        name: String,
+        /// Its values, the default first.
+        values: Vec<String>,
+    },
+    /// Removes a switch, and the values variants give it.
+    RemoveSwitch {
+        /// Its name.
+        name: String,
+    },
+    /// Sets the value of a switch in a variant. The default is not written.
+    SetSwitchValue {
+        /// The variant.
+        variant: String,
+        /// The switch.
+        switch: String,
+        /// Its value.
+        value: String,
     },
     /// Adds a variant built for `targets`.
     AddVariant {
@@ -167,6 +218,9 @@ impl Change {
         match self {
             Self::SetLang { .. } => "Set Language",
             Self::SetStyles { .. } => "Set Stylesheets",
+            Self::SetSwitch { .. } => "Set Switch",
+            Self::RemoveSwitch { .. } => "Remove Switch",
+            Self::SetSwitchValue { .. } => "Set Switch in Variant",
             Self::AddVariant { .. } => "Add Variant",
             Self::RemoveVariant { .. } => "Remove Variant",
             Self::SetTargets { .. } => "Set Targets",
@@ -185,6 +239,26 @@ fn array(items: &[String]) -> Item {
         a.push(item.as_str());
     }
     value(a)
+}
+
+/// Sets a value, keeping the comment that follows the one it replaces.
+fn set(table: &mut Table, key: &str, item: Item) {
+    let decor = table
+        .get(key)
+        .and_then(Item::as_value)
+        .map(|old| old.decor().clone());
+    table[key] = item;
+    if let (Some(decor), Some(new)) = (decor, table[key].as_value_mut()) {
+        *new.decor_mut() = decor;
+    }
+}
+
+/// Where in the file the first table of `item` stands: its own, or the
+/// first of those in it where its own is not written (`[variants.exam]`).
+fn first_position(item: Option<&Item>) -> Option<isize> {
+    let table = item?.as_table()?;
+    let inner = table.iter().filter_map(|(_, i)| i.as_table()?.position());
+    table.position().into_iter().chain(inner).min()
 }
 
 /// The table at `key` of `parent`, made where it is missing; an error
@@ -207,7 +281,7 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
         .map_err(|e| format!("folio.toml does not read as TOML: {e}"))?;
     let root = doc.as_table_mut();
     // The tables a removal may leave empty, where they hold something now.
-    let filled: Vec<&str> = ["output", "numbering-groups"]
+    let filled: Vec<&str> = ["output", "numbering-groups", "switches"]
         .into_iter()
         .filter(|key| {
             root.get(key)
@@ -228,6 +302,56 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
                 at.remove("styles");
             } else {
                 at["styles"] = array(styles);
+            }
+        }
+        Change::SetSwitch { name, values } => {
+            // New, the table goes above the variants that read it.
+            if !root.contains_key("switches") {
+                let mut t = Table::new();
+                if let Some(at) = first_position(root.get("variants")) {
+                    t.set_position(Some(at - 1));
+                }
+                root.insert("switches", Item::Table(t));
+            }
+            let switches = table(root, "switches", false)?;
+            set(switches, name, array(values));
+        }
+        Change::RemoveSwitch { name } => {
+            let removed = root
+                .get_mut("switches")
+                .and_then(Item::as_table_mut)
+                .and_then(|switches| switches.remove(name));
+            if removed.is_none() {
+                return Err(format!("there is no switch `{name}`"));
+            }
+            let variants = root.get_mut("variants").and_then(Item::as_table_like_mut);
+            for (_, variant) in variants.into_iter().flat_map(|v| v.iter_mut()) {
+                if let Some(variant) = variant.as_table_like_mut() {
+                    variant.remove(name);
+                }
+            }
+        }
+        Change::SetSwitchValue {
+            variant,
+            switch,
+            value: given,
+        } => {
+            let default = root
+                .get("switches")
+                .and_then(|switches| switches.get(switch))
+                .and_then(Item::as_array)
+                .ok_or_else(|| format!("there is no switch `{switch}`"))?
+                .get(0)
+                .and_then(|v| v.as_str())
+                == Some(given.as_str());
+            let variants = table(root, "variants", true)?;
+            let Some(t) = variants.get_mut(variant).and_then(Item::as_table_mut) else {
+                return Err(format!("there is no variant `{variant}`"));
+            };
+            if default {
+                t.remove(switch);
+            } else {
+                set(t, switch, value(given.as_str()));
             }
         }
         Change::AddVariant { name, targets } => {
@@ -406,6 +530,45 @@ mod tests {
         assert!(out.contains("[numbering-groups.solo]"), "{out}");
         assert!(!out.contains("[numbering-groups.paper]"), "{out}");
         assert!(out.ends_with("[output]\n"), "{out}");
+    }
+
+    #[test]
+    fn adds_sets_and_removes_switches() {
+        let set = |values: &[&str]| Change::SetSwitch {
+            name: "audience".into(),
+            values: values.iter().map(|v| (*v).to_owned()).collect(),
+        };
+        let give = |value: &str| Change::SetSwitchValue {
+            variant: "markscheme".into(),
+            switch: "audience".into(),
+            value: value.into(),
+        };
+        // Above the first variant, with a blank line around it.
+        let added = change(ACCEPTANCE, set(&["student", "teacher"]));
+        let table = "\n\n[switches]\naudience = [\"student\", \"teacher\"]\n\n";
+        assert!(added.contains(table), "{added}");
+        assert!(
+            added.find("[switches]") < added.find("[variants."),
+            "{added}"
+        );
+        let given = change(&added, give("teacher"));
+        assert!(given.contains("audience = \"teacher\"\n"), "{given}");
+        // The default is not written.
+        assert_eq!(change(&given, give("student")), added);
+        // A comment after the values stays.
+        let noted = given.replace("\"teacher\"]", "\"teacher\"]  # who for");
+        let more = change(&noted, set(&["student", "teacher", "parent"]));
+        assert!(more.contains("\"parent\"]  # who for"), "{more}");
+        // A value a variant has cannot go, nor one be given that is not there.
+        assert!(edit(&given, &set(&["student", "parent"])).is_err());
+        assert!(edit(&given, &give("parent")).is_err());
+        assert!(edit(ACCEPTANCE, &give("teacher")).is_err());
+        assert!(edit(ACCEPTANCE, &set(&[])).is_err());
+        let gone = Change::RemoveSwitch {
+            name: "audience".into(),
+        };
+        assert_eq!(change(&given, gone.clone()), ACCEPTANCE);
+        assert!(edit(ACCEPTANCE, &gone).is_err());
     }
 
     #[test]

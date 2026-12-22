@@ -1,6 +1,6 @@
 // Project settings (#160): `folio.toml` as a form, so that a project's
-// language, stylesheets, variants and their targets, numbering groups and
-// output are set without opening the file. Each change goes to the core,
+// language, stylesheets, switches, variants with their targets and switches,
+// numbering groups and output are set without opening the file. Each change goes to the core,
 // which writes the manifest with its comments and layout kept
 // (`folio::manifest_edit`); a change the manifest's rules refuse is shown
 // in the dialog and nothing is written.
@@ -10,7 +10,10 @@ export interface Settings {
   entry: string;
   lang: string;
   styles: string[];
-  variants: { name: string; targets: string[]; styles: string[] }[];
+  /** What differs between variants, each with its values, the default first. */
+  switches: { name: string; values: string[] }[];
+  /** `switches`: the value of each switch in the variant, by name. */
+  variants: { name: string; targets: string[]; styles: string[]; switches: Record<string, string> }[];
   groups: { name: string; variants: string[]; counters: string[] }[];
   output: string;
   embedFonts: boolean;
@@ -21,6 +24,9 @@ export interface Settings {
 export type SettingsChange =
   | { op: "setLang"; lang: string }
   | { op: "setStyles"; variant: string | null; styles: string[] }
+  | { op: "setSwitch"; name: string; values: string[] }
+  | { op: "removeSwitch"; name: string }
+  | { op: "setSwitchValue"; variant: string; switch: string; value: string }
   | { op: "addVariant"; name: string; targets: string[] }
   | { op: "removeVariant"; name: string }
   | { op: "setTargets"; variant: string; targets: string[] }
@@ -66,12 +72,14 @@ export class SettingsDialog {
   }
 
   /** What the dialog shows, for tests; null while it is closed. */
-  state(): { lang: string; variants: string[]; groups: string[]; error: string } | null {
+  state(): { lang: string; switches: string[]; variants: string[]; values: string[]; groups: string[]; error: string } | null {
     const s = this.shown;
     if (!this.dialog.open || !s) return null;
     return {
       lang: s.lang,
+      switches: s.switches.map((w) => `${w.name}: ${w.values.join(" ")}`),
       variants: s.variants.map((v) => `${v.name}: ${v.targets.join(" ")}`),
+      values: s.variants.map((v) => `${v.name}: ${s.switches.map((w) => v.switches[w.name]).join(" ")}`),
       groups: s.groups.map((g) => `${g.name}: ${g.variants.join(" ")} / ${g.counters.join(" ")}`),
       error: this.error.textContent ?? "",
     };
@@ -109,7 +117,7 @@ export class SettingsDialog {
       if (keepTyped && i.value !== i.dataset.drawn) typed.set(i.dataset.key!, i.value);
     }
     const sections: HTMLElement[] = [
-      this.general(settings), this.variants(settings), this.groups(settings), this.output(settings),
+      this.general(settings), this.switches(settings), this.variants(settings), this.groups(settings), this.output(settings),
     ];
     this.body.replaceChildren(...sections);
     for (const [key, value] of typed) {
@@ -130,11 +138,47 @@ export class SettingsDialog {
     return field;
   }
 
+  private switches(s: Settings): HTMLElement {
+    const field = fieldset("Switches");
+    const note = document.createElement("p");
+    note.className = "settings-note";
+    note.textContent = "What differs between variants, such as who a copy is for. Give each switch its values, the usual one first.";
+    field.append(note);
+    for (const w of s.switches) {
+      const row = document.createElement("div");
+      row.className = "settings-group";
+      const name = document.createElement("strong");
+      name.textContent = w.name;
+      const values = input(w.values.join(", "), `switch:${w.name}`, `${w.name}: values`);
+      onCommit(values, (value) => this.change({ op: "setSwitch", name: w.name, values: items(value) }));
+      row.append(name, values, button("Remove", `Remove the switch ${w.name}`,
+        () => this.change({ op: "removeSwitch", name: w.name })));
+      field.append(row);
+    }
+    const add = document.createElement("div");
+    add.className = "settings-add";
+    const name = input("", "new-switch", "New switch's name");
+    name.placeholder = "New switch";
+    const values = input("", "new-switch-values", "New switch's values");
+    values.placeholder = "student, teacher";
+    add.append(name, values, button("Add Switch", "Add the switch with its values", () => {
+      const n = name.value.trim();
+      if (!n) return;
+      if (s.switches.some((w) => w.name === n)) {
+        this.error.textContent = `there is a switch \`${n}\` already`;
+        return;
+      }
+      void this.change({ op: "setSwitch", name: n, values: items(values.value) });
+    }));
+    field.append(add);
+    return field;
+  }
+
   private variants(s: Settings): HTMLElement {
     const field = fieldset("Variants");
     const table = document.createElement("table");
     const head = table.createTHead().insertRow();
-    for (const name of ["Variant", ...s.targets.map((t) => t.toUpperCase()), "Stylesheets", ""]) {
+    for (const name of ["Variant", ...s.targets.map((t) => t.toUpperCase()), ...s.switches.map((w) => w.name), "Stylesheets", ""]) {
       const th = document.createElement("th");
       th.textContent = name;
       head.append(th);
@@ -157,6 +201,16 @@ export class SettingsDialog {
           void this.change({ op: "setTargets", variant: v.name, targets });
         });
         row.insertCell().append(box);
+      }
+      for (const w of s.switches) {
+        const select = document.createElement("select");
+        for (const value of w.values) select.add(new Option(value, value));
+        select.value = v.switches[w.name] ?? "";
+        select.dataset.key = `switch:${v.name}:${w.name}`;
+        select.setAttribute("aria-label", `${v.name}: ${w.name}`);
+        select.addEventListener("change", () =>
+          void this.change({ op: "setSwitchValue", variant: v.name, switch: w.name, value: select.value }));
+        row.insertCell().append(select);
       }
       const styles = input(v.styles.join(", "), `styles:${v.name}`, `${v.name}: stylesheets`);
       onCommit(styles, (value) => this.change({ op: "setStyles", variant: v.name, styles: items(value) }));
