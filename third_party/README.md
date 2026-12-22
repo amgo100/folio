@@ -74,7 +74,10 @@ The PDF writer itself is `krilla`, whose 0.8.2 release cannot write page
 transitions, which slides need on the first page of each slide (SPEC
 §10.4, §11.1). As SPEC §16.2 provides, its copy adds them
 (`PageSettings::with_transition`, written with `pdf-writer`'s transition
-writer) until a release has them (#911). The copy also takes the angle of
+writer) until a release has them (#911), and in the same way what PDF/UA-2
+needs: the level itself, the namespaces of PDF 2.0 and MathML, files
+associated with structure elements and destinations that name elements
+(#162; `krilla/FOLIO.md` lists the steps). The copy also takes the angle of
 a PostScript shading's axis from `libm::atan2f`, as the other copies do.
 
 cargo-deny matches RustSec advisories only against registry releases, so

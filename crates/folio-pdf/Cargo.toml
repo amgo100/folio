@@ -22,6 +22,7 @@ kurbo = "0.13.1"
 gif.workspace = true
 
 [dev-dependencies]
+folio-syntax.workspace = true
 libm.workspace = true
 
 [lints]
