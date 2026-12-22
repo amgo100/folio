@@ -73,8 +73,8 @@
   #grid(header-rows: 1)[
     | Force | Distance |
     |---|---|
-    | 4 N | 3 m |
-    | 6 N | 2 m |
+    | 4 N   | 3 m      |
+    | 6 N   | 2 m      |
   ]
 ]
 
