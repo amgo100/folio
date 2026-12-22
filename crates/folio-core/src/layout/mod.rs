@@ -121,6 +121,7 @@ pub use self::master::{
     AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
     PageMaster, Radius, Region, Rules, Sides, stroke,
 };
+pub(crate) use self::math::aspect_ratio;
 use self::math::maths;
 pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
@@ -209,7 +210,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
     let host = component_host(db, build.project(db));
-    let containers = Containers::new(host.as_ref(), styled);
+    let containers = Containers::new(host.as_ref(), styled, build.target(db));
     let broken = lines_at(
         text,
         props,
@@ -800,6 +801,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         font_size: length(style, props, "font-size"),
         hang,
         hung_from: paragraph.hung_from,
+        looser: false,
     }
 }
 

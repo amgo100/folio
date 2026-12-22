@@ -5,3 +5,5 @@ figure { numbering: "1"; }
 math { numbering: "(1)"; }
 // A wide figure goes on a page of figures alone (SPEC §7.5).
 figure.wide { placement: page; }
+// The box that stands for a picture whose file is not there yet.
+image > placeholder { aspect-ratio: 4 / 3; background: #f4f4f4; }

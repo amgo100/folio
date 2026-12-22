@@ -73,6 +73,23 @@ test("settings change folio.toml through a form", { skip }, async () => {
   text = await manifest(root, (t) => t.includes('lang = "pl"'));
   assert.match(text, /lang = "pl"/u);
 
+  // A switch, and its value in a variant (SPEC §6.1).
+  await dialog.getByLabel("New switch's name").fill("audience");
+  await dialog.getByLabel("New switch's values").fill("student, teacher");
+  await dialog.getByRole("button", { name: "Add the switch with its values" }).click();
+  s = await until("the switch is added", (s) => s.settings?.switches.length === 1);
+  assert.deepEqual(s.settings.switches, ["audience: student teacher"]);
+  await dialog.getByLabel("notes: audience").selectOption("teacher");
+  s = await until("the variant has the value", (s) => s.settings?.values.includes("notes: teacher"));
+  assert.ok(s.settings.values.includes("exam: student"), "the others keep the default");
+  text = await manifest(root, (t) => t.includes('audience = "teacher"'));
+  assert.match(text, /\[switches\]\naudience = \["student", "teacher"\]\n\n/u);
+  assert.match(text, /\[variants\.notes\]\ntargets = \["pdf", "docx"\]\naudience = "teacher"/u);
+  await dialog.getByRole("button", { name: "Remove the switch audience" }).click();
+  await until("the switch is removed", (s) => s.settings?.switches.length === 0);
+  text = await manifest(root, (t) => !t.includes("audience"));
+  assert.ok(!text.includes("audience") && !text.includes("[switches]"), "nothing of it is left");
+
   // A refused change: a variant's name must be a name.
   await dialog.getByLabel("New variant's name").fill("not a name");
   // A reload, as the language's change brings one, keeps the name typed.

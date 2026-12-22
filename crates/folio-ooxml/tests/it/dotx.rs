@@ -629,3 +629,112 @@ fn a_linked_style_follows_the_template_s_paragraph_style() {
         "{written:?}"
     );
 }
+
+/// A character style added for a paragraph style of the template's follows
+/// the template's chain: it says what that style says itself, on the one
+/// linked to that style's base (#1784).
+#[test]
+fn a_linked_style_follows_the_template_s_chain() {
+    let paragraph = |id: &str, name: &str, base: &str, more: &str| {
+        format!(
+            r#"<w:style w:type="paragraph" w:styleId="{id}"><w:name w:val="{name}"/><w:basedOn w:val="{base}"/>{more}</w:style>"#
+        )
+    };
+    let sheet = |middle: &str, top: &str| {
+        format!(
+            r#"<?xml version="1.0"?><w:styles xmlns:w="{W}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:i/></w:rPr></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/></w:style>{}{middle}{top}</w:styles>"#,
+            paragraph(
+                "Kop1",
+                "heading 1",
+                "Kop2",
+                r#"<w:rPr><w:b w:val="0"/></w:rPr>"#
+            ),
+        )
+    };
+    let written = |styles: &str| -> String {
+        let file = with_entry(&school(), "word/styles.xml", styles.as_bytes());
+        part(&with_linked(file), "word/styles.xml").to_owned()
+    };
+    let style = |styles: &str, id: &str| -> String {
+        let (_, rest) = styles
+            .split_once(&format!("w:styleId=\"{id}\">"))
+            .unwrap_or_else(|| panic!("no style {id}: {styles}"));
+        rest.split("</w:style>").next().unwrap().to_owned()
+    };
+    let middle = paragraph("Kop2", "heading 2", "Top", "");
+    let look = "<w:rPr><w:b/><w:u w:val=\"single\"/></w:rPr>";
+
+    // One for each style of the chain, below the default one.
+    let styles = written(&sheet(&middle, &paragraph("Top", "Top", "Normal", look)));
+    assert_eq!(
+        style(&styles, "Heading1Char"),
+        r#"<w:name w:val="Heading 1 Char"/><w:basedOn w:val="Heading2Char"/><w:link w:val="Kop1"/><w:rPr><w:b w:val="0"/></w:rPr>"#
+    );
+    assert_eq!(
+        style(&styles, "Heading2Char"),
+        r#"<w:name w:val="Heading 2 Char"/><w:basedOn w:val="TopChar"/><w:link w:val="Kop2"/>"#
+    );
+    assert_eq!(
+        style(&styles, "TopChar"),
+        format!(
+            r#"<w:name w:val="Top Char"/><w:basedOn w:val="DefaultParagraphFont"/><w:link w:val="Top"/>{look}"#
+        )
+    );
+    for (id, link) in [("Kop2", "Heading2Char"), ("Top", "TopChar")] {
+        let link = format!(r#"<w:link w:val="{link}"/>"#);
+        assert!(style(&styles, id).contains(&link), "{styles}");
+    }
+    assert!(!style(&styles, "Normal").contains("w:link"), "{styles}");
+
+    // The template's own where it links one, and none past it.
+    let top = paragraph("Top", "Top", "Normal", r#"<w:link w:val="TopTeken"/>"#);
+    let own = r#"<w:style w:type="character" w:styleId="TopTeken"><w:name w:val="Top Teken"/><w:link w:val="Top"/></w:style>"#;
+    let styles = written(&sheet(&middle, &format!("{top}{own}")));
+    assert!(
+        style(&styles, "Heading2Char").contains(r#"<w:basedOn w:val="TopTeken"/>"#),
+        "{styles}"
+    );
+    assert!(!styles.contains("TopChar"), "{styles}");
+
+    // What that one lacks of its paragraph style's look comes with it.
+    let top = paragraph(
+        "Top",
+        "Top",
+        "Normal",
+        &format!(r#"<w:link w:val="TopTeken"/>{look}"#),
+    );
+    let bold = own.replace("</w:style>", "<w:rPr><w:b/></w:rPr></w:style>");
+    let styles = written(&sheet(&middle, &format!("{top}{bold}")));
+    assert!(
+        style(&styles, "Heading2Char").ends_with(r#"<w:rPr><w:u w:val="single"/></w:rPr>"#),
+        "{styles}"
+    );
+
+    // A long chain is followed so far, with the look of the rest.
+    let long: String = (0..200)
+        .map(|n| match n {
+            199 => paragraph("L199", "L199", "Normal", look),
+            _ => paragraph(
+                &format!("L{n}"),
+                &format!("L{n}"),
+                &format!("L{}", n + 1),
+                "",
+            ),
+        })
+        .collect();
+    let styles = written(&sheet(&paragraph("Kop2", "heading 2", "L0", ""), &long));
+    assert_eq!(styles.matches("Char\"><w:name").count(), 64, "{styles}");
+    let last = style(&styles, "L61Char");
+    assert!(
+        last.contains(r#"<w:basedOn w:val="DefaultParagraphFont"/>"#) && last.ends_with(look),
+        "{last}"
+    );
+
+    // Styles based on each other end somewhere.
+    let round = paragraph("Kop2", "heading 2", "Kop1", "");
+    let styles = written(&sheet(&round, ""));
+    assert!(
+        style(&styles, "Heading2Char").contains(r#"<w:basedOn w:val="DefaultParagraphFont"/>"#),
+        "{styles}"
+    );
+}

@@ -234,6 +234,72 @@ fn nested_overlays() {
     assert_eq!(kinds, ["variant", "target"]);
 }
 
+/// What the first scope of an overlay is limited to: each name, or the
+/// tests that hold together.
+fn scope_tests(text: &str) -> Vec<Vec<String>> {
+    ok(text);
+    let root = root(text);
+    let overlay: ast::Overlay<'_> = first(&root);
+    let scope = overlay.scopes().next().unwrap();
+    scope
+        .tests()
+        .iter()
+        .map(|test| match test {
+            ast::ScopeTest::Name(name) => vec![name.as_str().to_string()],
+            ast::ScopeTest::Switches(tests) => tests
+                .iter()
+                .map(|t| format!("{}={}", t.field().as_str(), t.word().unwrap()))
+                .collect(),
+        })
+        .collect()
+}
+
+#[test]
+fn overlays_test_switches() {
+    for (text, expected, canonical) in [
+        (
+            "@variant[audience=teacher] {}",
+            &[&["audience=teacher"][..]][..],
+            "variant[audience=teacher]",
+        ),
+        (
+            "@variant [audience = \"teacher\"] {}",
+            &[&["audience=teacher"]],
+            "variant[audience=teacher]",
+        ),
+        // Tests side by side hold together.
+        (
+            "@variant[a=b][c=d] {}",
+            &[&["a=b", "c=d"]],
+            "variant[a=b][c=d]",
+        ),
+        // A comma is "or", for names and tests alike; a value may be a
+        // keyword.
+        (
+            "@variant exam, [a=none], [b=x][c=true], key {}",
+            &[&["exam"], &["a=none"], &["b=x", "c=true"], &["key"]],
+            "variant exam, [a=none], [b=x][c=true], key",
+        ),
+    ] {
+        assert_eq!(scope_tests(text), expected, "{text}");
+        let root = root(text);
+        let overlay: ast::Overlay<'_> = first(&root);
+        assert_eq!(overlay.scopes().next().unwrap().text(), canonical);
+        // The canonical text says the same.
+        assert_eq!(scope_tests(&format!("@{canonical} {{}}")), expected);
+    }
+}
+
+#[test]
+fn switch_test_errors() {
+    assert_eq!(errors("@target[a=b] {}")[0], "expected identifier");
+    assert_eq!(errors("@variant[a] {}"), ["expected `=` and a value"]);
+    assert_eq!(errors("@variant[a=] {}"), ["expected identifier"]);
+    assert_eq!(errors("@variant[a=b {}"), ["unclosed delimiter"]);
+    assert!(!errors("@variant[a!=b] {}").is_empty());
+    assert!(!errors("@variant[a=b] [c=d] {}").is_empty());
+}
+
 #[test]
 fn comments() {
     let text =
@@ -699,10 +765,34 @@ fn excluded_selectors_are_rejected() {
         errors("question:has(part:has(answer)) { a: 1; }"),
         ["`:has` cannot be nested"]
     );
+    // `:not` takes one compound selector (D-1342-1).
+    for text in [
+        "answer:not(.x) { a: 1; }",
+        "question:not(:has(part)) { a: 1; }",
+        "paragraph:not(:first):not([lang=\"pl\"]) { a: 1; }",
+        ":not(heading) { a: 1; }",
+        "question:has(part:not(.easy)) { a: 1; }",
+    ] {
+        ok(text);
+    }
     assert_eq!(
-        errors("answer:not(.x) { a: 1; }"),
-        ["the pseudo-class `:not` is not supported"]
+        errors("answer:not(.x, .y) { a: 1; }"),
+        ["`:not` takes one compound selector"]
     );
+    assert_eq!(
+        errors("answer:not(part answer) { a: 1; }"),
+        ["`:not` tests the node itself"]
+    );
+    assert_eq!(
+        errors("answer:not(> part) { a: 1; }"),
+        ["`:not` tests the node itself"]
+    );
+    assert_eq!(
+        errors("answer:not(:not(.x)) { a: 1; }"),
+        ["`:not` cannot be nested"]
+    );
+    assert_eq!(errors("answer:not() { a: 1; }"), ["expected selector"]);
+    assert_eq!(errors("answer:not { a: 1; }"), ["expected argument list"]);
     // The rule still parses after the error.
     let root = root("heading ~ paragraph { indent: 0; }");
     assert_eq!(count(&root, SyntaxKind::Declaration), 1);

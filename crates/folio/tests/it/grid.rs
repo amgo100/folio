@@ -1180,7 +1180,7 @@ fn rows_and_cells_for_some_variants_are_the_grids() {
     );
     assert_eq!(
         messages,
-        ["in a grid's body, `#in-variant` takes only a variant and its rows or cells"]
+        ["in a grid's body, `#in-variant` takes only variants or switches, and its rows or cells"]
     );
     // Elsewhere, and in a cell, `#in-variant` is the element it was.
     let (_, messages) = variant_hashes(

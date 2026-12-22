@@ -1867,9 +1867,10 @@ fn instance_value(instance: &Instance, namespace: &Name) -> Value {
 fn instance_numbered(instance: &Instance, namespace: &Name, index: &mut i64) -> Value {
     let own = *index;
     *index += 1;
-    let mut dict = Dict::new();
+    let mut pairs: Vec<(EcoString, Value)> =
+        Vec::with_capacity(instance.fields.len() + instance.parts.len() + 3);
     for (name, value) in &instance.fields {
-        dict.insert(name.as_str().into(), from_plain(value));
+        pairs.push((name.as_str().into(), from_plain(value)));
     }
     for part in &instance.parts {
         let value = if part.empty {
@@ -1882,26 +1883,26 @@ fn instance_numbered(instance: &Instance, namespace: &Name, index: &mut i64) -> 
                     .collect::<Array>(),
             )
         };
-        dict.insert(part.name.as_str().into(), value);
+        pairs.push((part.name.as_str().into(), value));
     }
     // The element's name ([`element_key`]): an aggregate's instances are of
     // several elements. No field of a package's element is named
     // `element` ([`read_package`]).
-    dict.insert(
+    pairs.push((
         "element".into(),
         Value::Str(element_key(instance, namespace)),
-    );
+    ));
     // Its number in document order within the instance the function was
     // given, which is 0: what tells look-alike instances apart (D-1588-2).
-    dict.insert("index".into(), Value::Int(own));
-    if dict.get("label").is_none() {
+    pairs.push(("index".into(), Value::Int(own)));
+    if pairs.iter().all(|(key, _)| key != "label") {
         let label = match &instance.label {
             Some(label) => Value::Label(label.clone()),
             None => Value::None,
         };
-        dict.insert("label".into(), label);
+        pairs.push(("label".into(), label));
     }
-    Value::Dict(dict)
+    Value::Dict(pairs.into_iter().collect())
 }
 
 /// A component's plain value as a script's.

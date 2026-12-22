@@ -337,7 +337,10 @@ impl Typist {
             let listed = folio_core::model::uses(db, world.project(), self.variant.clone(), None)
                 .as_ref()
                 .is_none_or(|uses| {
-                    uses.builtin("outline") || uses.builtin("list-of") || uses.builtin("list-value")
+                    uses.builtin("outline")
+                        || uses.builtin("list-of")
+                        || uses.builtin("list-value")
+                        || uses.collected
                 });
             (props, listed)
         })?;

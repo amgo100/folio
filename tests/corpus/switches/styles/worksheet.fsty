@@ -1,0 +1,19 @@
+// Rules ask for a switch, not for a list of variants.
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10.5pt; }
+figure { placement: here; numbering: "1"; }
+figure.answer { display: space; rule-lines: 3; }
+figure.note { display: none; }
+
+@variant[audience=teacher] {
+  figure.note { display: block; border: 0.5pt solid #808080; padding: 4pt; }
+}
+@variant[answers=overlay] {
+  figure.answer { display: overlay; color: #b03030; }
+}
+@variant[answers=appendix] {
+  figure.answer { display: block; }
+}
+@variant[audience=student][answers=appendix], handout {
+  heading { color: #1f5fa8; }
+}
