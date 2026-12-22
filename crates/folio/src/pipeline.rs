@@ -848,6 +848,8 @@ pub(crate) fn docx_package(
     let Some(made) = docx_made(db, build).as_ref() else {
         return Office::none();
     };
+    // An edit stops it before the file is written, in one piece.
+    db.unwind_if_revision_cancelled();
     match made.docx.write(&folio_ooxml::ZipOptions::default()) {
         Ok(written) => Office {
             written: Some((written.bytes.into(), written.provenance)),
