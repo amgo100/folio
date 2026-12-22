@@ -624,6 +624,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                             caps: run.style.caps,
                             hidden: run.style.hidden,
                             baseline: run.style.baseline,
+                            // The room kept for an icon (D-1642-3).
+                            spacing: run.style.spacing,
                             ..TextStyle::default()
                         };
                     }
@@ -706,7 +708,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .chain(slide.title)
                 .chain(cx.away.drain(..))
                 .chain(with_images.iter().copied())
-                .chain(free.iter().map(|f| f.location))
+                .chain(
+                    free.iter()
+                        .map(|f| f.location)
+                        // A picture among words stands in its line (D-1642-3).
+                        .filter(|location| !cx.in_text.contains(location)),
+                )
                 .collect();
             deck_slides.push(Draft {
                 out,
@@ -5221,7 +5228,40 @@ impl<'a> Cx<'a> {
                                     style.baseline = None;
                                     let size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
                                     let width = (width.to_pt() - size / 4.0).max(0.0);
-                                    style.spacing = Some((width * 100.0).round() as i32);
+                                    let mut spacing = (width * 100.0).round() as i32;
+                                    // In an inline box, as the box's text: its
+                                    // highlight behind the icon, and its side's
+                                    // padding where the box ends at the icon.
+                                    let (from, to) =
+                                        (object.at, object.at + folio_text::OBJECT.len_utf8());
+                                    if let Some((_, color)) = highlights
+                                        .iter()
+                                        .rev()
+                                        .find(|(lit, _)| lit.start <= from && to <= lit.end)
+                                    {
+                                        style.highlight = Some(*color);
+                                    }
+                                    spacing += insets
+                                        .iter()
+                                        .filter(|(at, _)| *at == to)
+                                        .map(|(_, inset)| *inset)
+                                        .sum::<i32>();
+                                    // A box that starts the paragraph at the
+                                    // icon: a zero-width space takes its side.
+                                    if runs.is_empty()
+                                        && let Some((_, left)) =
+                                            insets.iter().find(|(at, _)| *at == from)
+                                    {
+                                        let mut side = style.clone();
+                                        side.highlight = None;
+                                        side.spacing = Some(*left);
+                                        runs.push(DeckRun {
+                                            text: "\u{200B}".into(),
+                                            style: diff(&side, base),
+                                            provenance: self.id(object.span, object.location),
+                                        });
+                                    }
+                                    style.spacing = Some(spacing);
                                     push_run_after(
                                         &mut runs,
                                         DeckRun {

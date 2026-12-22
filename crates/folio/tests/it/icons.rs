@@ -331,3 +331,18 @@ fn an_icon_ending_a_line_keeps_its_room() {
     let slide = text_of(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("<a:t>\u{a0}</a:t>"), "{slide}");
 }
+
+#[test]
+fn an_icon_in_a_highlighted_tag_on_a_slide_keeps_the_highlight() {
+    let parts = office(
+        "#element tag() {\n  kind: inline\n  body: inline\n}\n\n\
+         #slide[\n= Timing\n\nA #tag[#icon(\"clock.svg\") timed] task.\n]\n",
+        "tag { background: #b5487a; color: #ffffff; }\n",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find("<a:t>\u{a0}</a:t>").expect("the icon's room");
+    let run = &slide[slide[..at].rfind("<a:r>").unwrap()..at];
+    assert!(run.contains("<a:highlight>"), "{run}");
+}
