@@ -56,7 +56,7 @@ use krilla::tagging::{
     TagKind, TagTree,
 };
 
-use crate::{Destination, ListKind, Role, Tag, pt};
+use crate::{Destination, ListKind, Role, Tag, is_private, pt};
 
 /// Builds the structure tree as the pages are drawn.
 pub(crate) struct Tagger<'a> {
@@ -77,6 +77,9 @@ pub(crate) struct Tagger<'a> {
     undescribed: Vec<SourceRef>,
     /// For PDF/UA-2, the formulas with content but no MathML.
     unmathed: Vec<SourceRef>,
+    /// For PDF/UA-2, the figures whose descriptions have a character of a
+    /// private use area, and the character.
+    private: Vec<(SourceRef, char)>,
     /// The `Link` node of each run of a link's glyphs, by the run's index.
     links: Vec<Option<usize>>,
     /// The nodes of the inline formulas and images that hold content of
@@ -132,7 +135,7 @@ struct Tokens {
     /// The pieces of each source not drawn yet, in the order math layout
     /// draws them: the token, or `None` for a line that shows the
     /// structure, and the text its glyph run shows, or `None` for a line.
-    waiting: HashMap<SourceRef, Vec<(Option<usize>, Option<EcoString>)>>,
+    waiting: HashMap<SourceRef, Vec<Waiting>>,
     /// The content of each token.
     content: Vec<Vec<Identifier>>,
     /// Whether each is an accent, or what else grows only across.
@@ -140,6 +143,9 @@ struct Tokens {
     /// The glyph run drawn last, and its token.
     last: Option<(MathRun, usize)>,
 }
+
+/// A piece of a formula not drawn yet: its token and its text.
+type Waiting = (Option<usize>, Option<EcoString>);
 
 /// A glyph run of a formula.
 #[derive(Debug, Clone)]
@@ -206,10 +212,21 @@ pub(crate) struct Missing {
     pub(crate) undescribed: Vec<SourceRef>,
     /// For PDF/UA-2, formulas with content but no MathML.
     pub(crate) unmathed: Vec<SourceRef>,
+    /// For PDF/UA-2, the figures whose descriptions have a character of a
+    /// private use area, and the character.
+    pub(crate) private: Vec<(SourceRef, char)>,
     /// Elements that stand where PDF does not allow them ([`Place`]),
     /// such as a paragraph in a table's row: the element's source, or
     /// that of the element around it.
     pub(crate) misplaced: Vec<SourceRef>,
+}
+
+impl Missing {
+    /// Whether the document fails its standard in a way that krilla's
+    /// validator does not check.
+    pub(crate) fn unchecked(&self) -> bool {
+        !self.misplaced.is_empty() || !self.unmathed.is_empty() || !self.private.is_empty()
+    }
 }
 
 /// A heading for the outline.
@@ -323,6 +340,7 @@ impl<'a> Tagger<'a> {
             untitled: Vec::new(),
             undescribed: Vec::new(),
             unmathed: Vec::new(),
+            private: Vec::new(),
             links: Vec::new(),
             link_objects: HashMap::new(),
             feet: HashMap::new(),
@@ -1277,6 +1295,18 @@ impl<'a> Tagger<'a> {
         {
             self.unmathed.push(tag.source);
         }
+        if self.named.is_some()
+            && let Kind::Input(tag) = out.kind
+            && tag.role == Role::Figure
+            && out.kids.is_empty()
+            && let Some(c) = tag
+                .text
+                .iter()
+                .flat_map(|t| t.chars())
+                .find(|&c| is_private(c))
+        {
+            self.private.push((tag.source, c));
+        }
         if let Kind::Input(tag) = out.kind
             && tag.role == Role::Figure
             && out.kids.is_empty()
@@ -1373,6 +1403,7 @@ impl<'a> Tagger<'a> {
                 untitled: self.untitled,
                 undescribed: self.undescribed,
                 unmathed: self.unmathed,
+                private: self.private,
                 misplaced,
             },
         }

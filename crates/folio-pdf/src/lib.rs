@@ -981,9 +981,7 @@ pub fn write_checked_with(
     let first_result = match first.result {
         // An element where PDF does not allow it, which the validator
         // does not check, fails PDF/UA-1 as the errors it finds do.
-        Ok(_) if !first.missing.misplaced.is_empty() || !first.missing.unmathed.is_empty() => {
-            Err(KrillaError::Validation(Vec::new()))
-        }
+        Ok(_) if first.missing.unchecked() => Err(KrillaError::Validation(Vec::new())),
         other => other,
     };
     let (bytes, pdf_ua) = match first_result {
@@ -1051,10 +1049,16 @@ fn reasons(
             }
         }
     }
-    // krilla's validator does not check that formulas are MathML nor where
-    // elements stand: the tagger does.
+    // krilla's validator does not check that formulas are MathML, the
+    // characters of descriptions nor where elements stand: the tagger does.
     for &source in &missing.unmathed {
         let warning = formula_without_mathml(source, standard);
+        if !why.contains(&warning) {
+            why.push(warning);
+        }
+    }
+    for &(source, c) in &missing.private {
+        let warning = private_description(source, c, standard);
         if !why.contains(&warning) {
             why.push(warning);
         }
@@ -1640,6 +1644,10 @@ impl Area {
 /// Where each named destination of a document is: the top left corner of
 /// the first group or object of its element instance that the pages draw,
 /// or else of the first glyph that names the instance.
+///
+/// In PDF/UA-2 a destination names a structure element too, which holds no
+/// artifact: an instance that earlier steps of a slide show as copies is
+/// where it is content, so that the page and the element agree.
 fn places(document: &Document<'_>) -> HashMap<EcoString, XyzDestination> {
     let destinations = &document.navigation.destinations;
     let mut places = HashMap::new();
@@ -1658,13 +1666,19 @@ fn places(document: &Document<'_>) -> HashMap<EcoString, XyzDestination> {
     }
     let mut boxes: Vec<Option<(usize, Point)>> = vec![None; destinations.len()];
     let mut runs: Vec<Option<(usize, Point)>> = vec![None; destinations.len()];
-    fn walk(fragment: &Fragment, pos: Point, find: &mut dyn FnMut(Location, bool, Point)) {
+    fn walk(
+        fragment: &Fragment,
+        pos: Point,
+        copies: bool,
+        find: &mut dyn FnMut(Location, bool, Point),
+    ) {
         for (offset, item) in fragment.items.iter() {
             let at = pos + *offset;
             match item {
+                FragmentItem::Group(group) if group.artifact && !copies => {}
                 FragmentItem::Group(group) => {
                     find(group.location(), true, at);
-                    walk(group, at, find);
+                    walk(group, at, copies, find);
                 }
                 FragmentItem::Object(object) => find(object.location, true, at),
                 FragmentItem::Image(image) => find(image.location, true, at),
@@ -1690,20 +1704,34 @@ fn places(document: &Document<'_>) -> HashMap<EcoString, XyzDestination> {
             }
         }
     }
-    for (index, page) in document.pages.iter().enumerate() {
-        let mut find = |location: Location, boxed: bool, at: Point| {
-            let Some(candidates) = by_source.get(&location.source) else {
-                return;
-            };
-            for &i in candidates {
-                let matches = destinations[i].location.instance == location.instance;
-                let slot = if boxed { &mut boxes[i] } else { &mut runs[i] };
-                if matches && slot.is_none() {
-                    *slot = Some((index, at));
+    let mut found = vec![false; destinations.len()];
+    let passes: &[bool] = match document.standard {
+        Standard::Ua1 => &[true],
+        // What only copies show is where they are.
+        Standard::Ua2 => &[false, true],
+    };
+    for &copies in passes {
+        for (index, page) in document.pages.iter().enumerate() {
+            let mut find = |location: Location, boxed: bool, at: Point| {
+                let Some(candidates) = by_source.get(&location.source) else {
+                    return;
+                };
+                for &i in candidates {
+                    let matches = destinations[i].location.instance == location.instance;
+                    let slot = if boxed { &mut boxes[i] } else { &mut runs[i] };
+                    if matches && !found[i] && slot.is_none() {
+                        *slot = Some((index, at));
+                    }
                 }
-            }
-        };
-        walk(page, Point::zero(), &mut find);
+            };
+            walk(page, Point::zero(), copies, &mut find);
+        }
+        for (i, found) in found.iter_mut().enumerate() {
+            *found = boxes[i].is_some() || runs[i].is_some();
+        }
+        if found.iter().all(|&found| found) {
+            break;
+        }
     }
     for (i, destination) in destinations.iter().enumerate() {
         if let Some((page, at)) = boxes[i].or(runs[i]) {
@@ -2752,6 +2780,23 @@ fn formula_without_mathml(source: SourceRef, standard: Standard) -> Warning {
             "break it into formulas of at most {} parts",
             folio_math::mathml::MAX_ELEMENTS
         )),
+    }
+}
+
+/// The warning for a description with a character of a private use area,
+/// which PDF/UA-2 does not allow.
+fn private_description(source: SourceRef, c: char, standard: Standard) -> Warning {
+    Warning {
+        source,
+        message: unclaimed(
+            standard,
+            &format!(
+                "its alt text has the character U+{:04X} of a private use area, which stands \
+                 for nothing a reader knows",
+                u32::from(c)
+            ),
+        ),
+        hint: Some("write the character it stands for".into()),
     }
 }
 

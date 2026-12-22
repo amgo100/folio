@@ -1385,6 +1385,49 @@ fn an_overline_beside_a_fraction_keeps_its_token() {
     assert_eq!(contents, Vec::from_iter(1..=13));
 }
 
+/// A description with a character of a private use area is no reading of
+/// the figure: PDF/UA-2 does not allow it, and the author is told.
+#[test]
+fn a_private_character_in_alt_text_does_not_claim_pdf_ua_2() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\n\n[output]\npdf-standard = \"ua-2\"\n";
+    let mut world = World::new(manifest).unwrap();
+    let main = "#doc(title: [Field])\n\n#draw(alt: \"A \u{E001} field\")[\n  \
+                #path((0, 0), (1, 1))\n]\n";
+    world.set_source("main.fol", main).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert!(
+        diagnostics[0].message.contains("U+E001"),
+        "{diagnostics:#?}"
+    );
+    assert!(!String::from_utf8_lossy(&pdf).contains("pdfuaid:part"));
+}
+
+/// A link into a slide with steps leads to the page that holds the
+/// element, the slide's last, where the steps before show copies.
+#[test]
+fn a_link_into_a_slide_with_steps_names_one_page() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Deck])\n\n#slide[\n  == One <one>\n\n  First.\n\n  \
+         #pause\n\n  See @one.\n]\n",
+    );
+    let text = String::from_utf8_lossy(&pdf);
+    let after = |text: &str, key: &str| -> String {
+        let (_, rest) = text
+            .split_once(key)
+            .unwrap_or_else(|| panic!("no {key} in {text}"));
+        rest.split(' ').next().unwrap().to_string()
+    };
+    let destination = text.split("endobj").find(|o| o.contains("/SD[")).unwrap();
+    let page = after(destination, "/D[");
+    let element = after(destination, "/SD[");
+    let element = text
+        .split("endobj")
+        .find(|o| o.contains(&format!("\n{element} 0 obj")));
+    assert_eq!(after(element.unwrap(), "/Pg "), page);
+}
+
 /// The notes use every structure role that the built-in elements map to.
 #[test]
 fn notes_have_every_role() {

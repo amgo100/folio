@@ -393,7 +393,7 @@ impl Writer<'_> {
             ),
             Node::Text(atom) => Element::token(
                 "mtext",
-                styled(&atom.text, alphabet),
+                spaced(&styled(&atom.text, alphabet)),
                 vec![glyphs(&atom.text, atom.span)],
             ),
             Node::Symbol(atom) if atom.text.chars().all(char::is_whitespace) => {
@@ -835,6 +835,22 @@ fn accented(base: Element, accent: char, span: Span) -> Element {
     }
 }
 
+/// Text whose spaces MathML keeps: it leaves out those at the ends of a
+/// token and takes several for one, unless they do not break.
+fn spaced(text: &str) -> EcoString {
+    let inner = text.trim_matches(' ');
+    let start = text.len() - text.trim_start_matches(' ').len();
+    let mut last = None;
+    text.char_indices()
+        .map(|(at, c)| {
+            let outer = at < start || at >= start + inner.len();
+            let kept = c == ' ' && (outer || last == Some(' '));
+            last = Some(c);
+            if kept { '\u{A0}' } else { c }
+        })
+        .collect()
+}
+
 /// Text as it is before math layout maps it to an alphabet, by which the
 /// text a glyph run shows is compared with a [`Drawn::text`]: `x` for `𝑥`.
 pub fn plain(text: &str) -> EcoString {
@@ -880,7 +896,7 @@ mod tests {
         assert_eq!(mathml("\\sin \\theta"), "<mi>sin</mi><mi>θ</mi>");
         assert_eq!(
             mathml("\\mathbf{F} \\text{ or } \\mathrm{x}"),
-            "<mi>𝐅</mi><mtext> or </mtext><mi mathvariant=\"normal\">x</mi>"
+            "<mi>𝐅</mi><mtext>\u{A0}or\u{A0}</mtext><mi mathvariant=\"normal\">x</mi>"
         );
     }
 
@@ -981,6 +997,17 @@ mod tests {
             math.unwrap().in_display_style().to_xml(),
             format!("<math xmlns=\"{NAMESPACE}\" displaystyle=\"true\"><mi>x</mi></math>")
         );
+    }
+
+    /// The spaces at the ends of text are part of what the page shows.
+    #[test]
+    fn text_keeps_its_spaces() {
+        assert_eq!(
+            mathml(r"x\text{ if so }y"),
+            "<mi>x</mi><mtext>\u{A0}if so\u{A0}</mtext><mi>y</mi>"
+        );
+        assert_eq!(spaced("  a  b c "), "\u{A0}\u{A0}a \u{A0}b c\u{A0}");
+        assert_eq!(spaced("  "), "\u{A0}\u{A0}");
     }
 
     /// What a phantom holds is not seen, and reaches no output.
