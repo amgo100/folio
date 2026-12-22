@@ -2172,6 +2172,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .filter(|((_, step), _)| *step == 0)
         .map(|((location, _), drawing)| (*location, drawing.clone()))
         .collect();
+    let split = flipbook::split(db, build, &fitted, &groups, &shown, &cx.provenance);
     let dynamics = clock::apply(
         db,
         build,
@@ -2184,6 +2185,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             boxes: &boxes,
             drawn: &drawn,
             restyled: &restyled,
+            split: &split,
         },
         &mut unplayed.plays,
     );

@@ -148,6 +148,9 @@ pub(super) struct Moments<'a> {
     pub plays: &'a HashSet<Location>,
 }
 
+/// A click on an element, from 1, and the effects it plays.
+pub(super) type Click = (u32, Vec<Animated>);
+
 /// What [`join`] makes of a slide.
 #[derive(Default)]
 pub(super) struct Joined {
@@ -159,7 +162,7 @@ pub(super) struct Joined {
     pub timed: Vec<Timed>,
     /// What clicks on each dynamic element play there, a group of effects
     /// for each click that has some, by its number from 1.
-    pub clicked: Vec<(Location, Vec<(u32, Vec<Animated>)>)>,
+    pub clicked: Vec<(Location, Vec<Click>)>,
     /// The elements that a moment changes in a way PowerPoint cannot play,
     /// each of a part it changes; `None` for a part of no one element.
     pub unplayed: Vec<Option<Location>>,
@@ -272,7 +275,7 @@ pub(super) fn join(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'
                 &mut seen,
                 (first, steps),
                 &every,
-                moments,
+                (moments, controls),
                 &writes_timed,
             );
             out.unplayed = unplayed;
@@ -349,7 +352,7 @@ fn timed(
     seen: &mut [Step<Key, Look, Emph>],
     (first, steps): (usize, usize),
     made: &[&Made],
-    moments: &Moments<'_>,
+    (moments, controls): (&Moments<'_>, &Controls<'_>),
     writes: &dyn Fn(&Action<Key, Emph>) -> bool,
 ) -> Run {
     let (before, after) = seen.split_at_mut(steps);
@@ -393,7 +396,12 @@ fn timed(
             let clicks = planned.slides.pop().map(|s| s.clicks).unwrap_or_default();
             // Clicks on an element may come at any time, so what they change
             // nothing else changes.
-            if let Some(key) = shared(&clicks, &at[1..], steps, moments.causes) {
+            let hidden = |key| {
+                let on = &made[first..steps];
+                on.iter().any(|made| hidden_on(made, key, controls))
+            };
+            let shared = shared(&clicks, &at[1..], (steps, moments.causes), &hidden);
+            if let Some(key) = shared {
                 let on = made[steps - 1..].iter().rev();
                 unplayed.push(on.clone().find_map(|made| made.element(key)));
                 freeze(after, key);
@@ -446,12 +454,14 @@ fn key_of(action: &Action<Key, Emph>) -> &Key {
 
 /// A part that clicks on an element change and that something else changes
 /// too: a step, a clock or clicks on another element. `at` says which step or
-/// moment each of `clicks` leads to, from the `steps` on.
+/// moment each of `clicks` leads to, from the `steps` on. `hidden` says
+/// whether some step hides a part, which no action shows where the
+/// element's first state hides it too.
 fn shared(
     clicks: &[Vec<Action<Key, Emph>>],
     at: &[usize],
-    steps: usize,
-    causes: &[Cause],
+    (steps, causes): (usize, &[Cause]),
+    hidden: &dyn Fn(Key) -> bool,
 ) -> Option<Key> {
     // The element whose clicks change a part; `None` for anything else.
     let mut by: HashMap<Key, Option<Location>> = HashMap::new();
@@ -462,7 +472,8 @@ fn shared(
         });
         for action in actions {
             let key = key_of(action);
-            if *by.entry(*key).or_insert(cause) != cause {
+            let shared = *by.entry(*key).or_insert(cause) != cause;
+            if shared || cause.is_some() && hidden(*key) {
                 return Some(*key);
             }
         }
@@ -802,6 +813,20 @@ fn alerts_holding<'a>(element: Location, controls: &Controls<'a>) -> Vec<&'a Ste
         at = controls.parents.get(&here).copied();
     }
     found
+}
+
+/// Whether a step hides the element a part shows, or what holds it.
+fn hidden_on(made: &Made, key: Key, controls: &Controls<'_>) -> bool {
+    let hides = |c: &&StepControl| {
+        !matches!(c.kind, ControlKind::Alert | ControlKind::Pause) && !c.steps.contains(made.step)
+    };
+    let hiding: Vec<&StepControl> = controls.controls.iter().filter(hides).collect();
+    let above = |at| {
+        let parents = controls.parents;
+        std::iter::successors(Some(at), |at| parents.get(at).copied()).take(parents.len() + 1)
+    };
+    made.element(key)
+        .is_some_and(|at| above(at).any(|at| hiding.iter().any(|c| same_element(c.location, at))))
 }
 
 /// The emphasis effect of the nearest alert that the step emphasises an

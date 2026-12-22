@@ -84,6 +84,9 @@ pub(super) struct Cx<'a> {
     /// Each element that plays with what its states restyle outside it
     /// ([`folio_core::runtime::restyled_by`]).
     pub restyled: &'a [(Location, Location)],
+    /// The slides that a flipbook's frames come before, as slides of their
+    /// own ([`super::flipbook::split`]).
+    pub split: &'a HashSet<usize>,
 }
 
 /// The click of a timeline that waits for the element whose states make its
@@ -100,7 +103,7 @@ pub(super) fn waiting(effects: Vec<Timed>) -> Timeline {
 
 /// What clicks on the dynamic element whose group is the shape at `own` change on its
 /// slide, by the number of the click, until [`apply`] plays it.
-pub(super) fn waiting_clicks(own: usize, clicks: Vec<(u32, Vec<Animated>)>) -> Interactive {
+pub(super) fn waiting_clicks(own: usize, clicks: Vec<super::native::Click>) -> Interactive {
     let mut out = Interactive {
         trigger: Target::Shape(own),
         clicks: Vec::new(),
@@ -249,7 +252,9 @@ fn by_clicks(
     if range.clone().any(|n| n != at && before(n)) || restyles && at + 1 != range.end {
         return None;
     }
-    if plays_on(&fitted[at], Target::Shape(index)) {
+    // And so would they on the slides of a flipbook's frames, which come
+    // before the slide it ends on.
+    if cx.split.contains(&at) || plays_on(&fitted[at], Target::Shape(index)) {
         return None;
     }
     let first = views.first()?.clone();

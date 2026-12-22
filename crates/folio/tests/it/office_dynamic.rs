@@ -1131,6 +1131,17 @@ fn what_clicks_and_something_else_change_keeps_its_static_state() {
     let slide = slides(&world).pop().unwrap();
     assert_eq!(clicks(&slide), [[2, 4]], "{slide}");
     assert!(slide.contains("gradient") && !slide.contains("C00000"));
+    // One that a step brings in after a click may have come: no action of the
+    // step shows it where the first state hides it.
+    let text = "  #score([Team A], target: 2)\n\n  #pause\n\n  Read on.\n\n  \
+                #hint(class: \"tip\")[Use the gradient.]";
+    let rules = "section:has(score:won) .tip { visibility: visible; }";
+    let world = styled(rules, &self::slide(text));
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1);
+    assert_eq!(clicks(&slides[0]), [[2, 4]], "{}", slides[0]);
+    assert!(slides[0].contains("Read on.") && !slides[0].contains("gradient"));
+    assert!(report(&world, Target::Pptx).contains("Restyled"));
 }
 
 /// A clock and clicks on one slide change each its own.
@@ -1166,7 +1177,44 @@ fn a_score_that_something_else_changes_stands_still() {
     let mut unseen = world(&slide("  #score([Team A], target: 3)"));
     let lib = LIB.replace("[#now.points]", "[#calc.max(now.points, 1)]");
     unseen.set_source("school/lib.fol", &lib).unwrap();
-    for world in [timed, later, unseen] {
+    // One of whose drawing another score's state changes a part.
+    let inside = "section:has(score.a:won) score.b score-drawing { visibility: hidden; }";
+    let text = "  #score(class: \"a\", [Team A], target: 1)\n\n  \
+                #score(class: \"b\", [Team B], target: 2)\n\n  End.";
+    let world = styled(inside, &slide(text));
+    let both = &slides(&world)[0];
+    assert_eq!(clicks(both).len(), 2, "{both}");
+    assert!(report(&world, Target::Pptx).contains("element: \"score-drawing\", reason: Restyled"));
+    // Where its own states are read too, it stands still as a whole.
+    let read = format!("{inside}\nsection:has(score.b:won) .tip {{ visibility: visible; }}");
+    let text = format!("{text}\n\n  #hint(class: \"tip\")[Read on.]");
+    let world = styled(&read, &slide(&text));
+    let one = &slides(&world)[0];
+    assert_eq!(clicks(one).len(), 1, "{one}");
+    assert!(!one.contains("Read on."), "{one}");
+    assert!(report(&world, Target::Pptx).contains("element: \"score\", reason: Fallback"));
+    // And one beside an animation whose frames are slides of their own.
+    let moving = "  #score([Team A], target: 2)\n\n  #animate(from: 0s, to: 1s, start: on-step(1), t => [\n    \
+                  #draw[#shape(circle((0, 0), 5 + 10 * (t / 1s)), class: \"ball\")]\n  ])";
+    let rules = "animate { animation-frames: 4; }\ndraw { export-as: native; }";
+    let frames = styled(rules, &slide(moving));
+    assert!(slides(&frames).len() > 1);
+    // On a slide whose other drawings a step changes too.
+    let text = format!(
+        "{moving}\n\n  #draw(class: \"mark\")[#shape(circle((0, 0), 5))]\n\n  \
+         #pause\n\n  Read on."
+    );
+    let steps = format!("{rules}\ndraw.mark shape:step(2) {{ fill: #c00000; }}");
+    let stepped = styled(&steps, &slide(&text));
+    assert!(slides(&stepped).len() > 2);
+    // An animation that never starts makes no slides, whatever else plays.
+    let never = moving.replace("on-step(1)", "on-step(2)");
+    let text = format!("{never}\n\n  #hint(class: \"tip\")[Read on.]");
+    let shows = format!("{rules}\nsection:has(score:won) .tip {{ visibility: visible; }}");
+    let never = slides(&styled(&shows, &slide(&text)));
+    assert_eq!(never.len(), 1);
+    assert_eq!(clicks(&never[0]).len(), 1, "{}", never[0]);
+    for world in [timed, later, unseen, frames, stepped] {
         let slide = slides(&world).pop().unwrap();
         assert!(!slide.contains("interactiveSeq"), "{slide}");
         assert!(!slide.contains("A has won."), "{slide}");

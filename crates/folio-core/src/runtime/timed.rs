@@ -249,17 +249,17 @@ pub fn playable(db: &dyn Db, build: Build<'_>, barred: &[Location]) -> Option<Pl
     let above = |at: Location| {
         std::iter::successors(Some(at), |at| parents.get(at).copied()).take(parents.len() + 1)
     };
-    // One that clicks change and that another's states change too, itself or
-    // with what holds it, does not play: they may come in any order.
+    // One that clicks change and that another's states change too, itself,
+    // what holds it or what it holds, does not play: they may come in any
+    // order.
     if !clicked.is_empty() {
+        let within = |at: Location, holder: Location| above(at).any(|at| at == holder);
         let restyled = foreign(matched, &plays, &held_by(db, build, &plays));
         plays.retain(|play| {
-            !clicked.contains(play)
-                || !above(*play).any(|at| {
-                    restyled
-                        .iter()
-                        .any(|(by, target)| *target == at && by != play)
-                })
+            let changes = |(by, target): &(Location, Location)| {
+                by != play && (within(*play, *target) || within(*target, *play))
+            };
+            !clicked.contains(play) || !restyled.iter().any(changes)
         });
         if plays.is_empty() {
             return None;
