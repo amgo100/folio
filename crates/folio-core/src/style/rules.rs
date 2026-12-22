@@ -1712,7 +1712,9 @@ impl<'a> Compiler<'a> {
                     continue;
                 }
                 let subject = rule.selector.steps.last();
-                if let Some(NodeName::Part(part)) = subject.and_then(|(_, c)| c.name.as_ref()) {
+                if let Some(NodeName::Part(part)) = subject.and_then(|(_, c)| c.name.as_ref())
+                    && self.is_part(part)
+                {
                     self.report(
                         Diagnostic::error(
                             selector_span,

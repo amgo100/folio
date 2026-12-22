@@ -297,7 +297,8 @@ fn misplaced_and_unknown_states() {
          paragraph:on { color: #d62728; }\n\
          lamp + :on strong { color: #d62728; }\n\
          lamp:on:step(2) { color: #d62728; }\n\
-         lamp:on + figure caption { color: #d62728; }\n",
+         lamp:on + figure caption { color: #d62728; }\n\
+         lamp:on + figrue { color: #d62728; }\n",
         "A #lamps.lamp[lamp].\n",
     );
     let found = diagnostics(&world);
@@ -324,7 +325,10 @@ fn misplaced_and_unknown_states() {
         has("error: a state rule restyles elements, and `caption` is a part of one"),
         "{found}"
     );
-    assert_eq!(found.lines().count(), 5, "{found}");
+    // A name no element or part has is a warning, as in any rule.
+    assert!(has("warning: ") && has("figrue"), "{found}");
+    assert!(!has("`figrue` is a part"), "{found}");
+    assert_eq!(found.lines().count(), 6, "{found}");
     let styles = Styles::of(&world);
     assert!(styles.states.groups.is_empty());
 }

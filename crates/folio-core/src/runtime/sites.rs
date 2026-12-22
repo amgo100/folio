@@ -655,7 +655,9 @@ fn relooked(
                     }
                 }
             }
-            if looks.is_empty() || !drawing.states.is_empty() {
+            // A template's drawing has the location of the element it draws,
+            // whose style is not its primitives'.
+            if looks.is_empty() || drawing.decorative || !drawing.states.is_empty() {
                 return None;
             }
             let resolved = lines.maths.drawing(object.location)?;

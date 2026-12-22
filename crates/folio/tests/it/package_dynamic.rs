@@ -771,6 +771,30 @@ fn a_state_restyles_primitives_alone() {
     }
 }
 
+/// The drawing a template draws of an element keeps its own look when a
+/// state restyles the element.
+#[test]
+fn a_restyled_element_keeps_its_template_s_drawing() {
+    let green = folio_component::Color::rgb(0x2c, 0xa0, 0x2c);
+    let badge = folio_component::Color::rgb(0xd6, 0x27, 0x28);
+    let world = hinted(
+        "hint { template: badged; }\n\
+         render hint as badged { body: shape(rect((0, 0), (1, 1)), class: \"badge\") slot(body); }\n\
+         hint shape.badge { fill: #d62728; }\n\
+         score:won + hint { color: #2ca02c; }\n",
+        "#score(target: 1)\n\n#hint[Well done]",
+    );
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let (dynamics, mut session) = live(&world);
+    let fill = format!("fill: Some(Solid({badge:?}))");
+    let before = painted(&world, &dynamics, &session);
+    assert!(format!("{before:?}").contains(&fill), "{before:?}");
+    click(&dynamics, &mut session);
+    let after = painted(&world, &dynamics, &session);
+    assert_eq!(in_colour(&after, green), "Well done");
+    assert!(format!("{after:?}").contains(&fill), "{after:?}");
+}
+
 /// A state restyles nothing in a live region, and a build says so.
 #[test]
 fn a_state_rule_on_a_live_region_s_content_is_warned_of() {
