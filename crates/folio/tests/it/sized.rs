@@ -1281,3 +1281,70 @@ fn an_answer_in_a_column_set_counts_its_lines_at_the_columns_width() {
     assert_same_rules(&paper, &key);
     assert_same_end(&paper, &key);
 }
+
+#[test]
+fn a_column_set_in_an_answer_stands_on_its_lines() {
+    // The set is as tall as its columns, not as its content in one: the key
+    // has the paper's lines, and the columns' lines stand on them (#1679).
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 10; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| {
+        pages(&world_in_columns(
+            &format!("{ANSWER}{style}{variant}"),
+            &text,
+        ))
+    };
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+    let rules: Vec<Abs> = page_shapes(&paper.pages[0])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    let lines = page_baselines(&key.pages[0]);
+    let answer = &lines[1..lines.len() - 1];
+    assert!(answer.len() >= 3, "{lines:?}");
+    let gap = rules[0] - answer[0];
+    for line in answer {
+        assert!(
+            rules.iter().any(|r| close(*r - *line, gap)),
+            "{line:?} {rules:?} {lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_column_set_taller_than_an_answer_grows_it_by_whole_lines() {
+    // Its columns take more lines than the space has: the key grows by
+    // the lines they take past them, and the set draws its rules.
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(160)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 3; rule-spacing: 8mm; }\n";
+    let key = pages(&world_in_columns(&format!("{ANSWER}{style}{KEY}"), &text));
+    let rules: Vec<Abs> = page_shapes(&key.pages[0])
+        .iter()
+        .map(|(p, _)| p.y)
+        .collect();
+    assert!(rules.len() > 3, "{rules:?}");
+    for pair in rules.windows(2) {
+        assert!(close(pair[1] - pair[0], Abs::mm(8.0)), "{rules:?}");
+    }
+    // The text after the answer stands below its last rule.
+    let after = *page_baselines(&key.pages[0]).last().unwrap();
+    assert!(after > *rules.last().unwrap(), "{after:?} {rules:?}");
+    let lines = page_baselines(&key.pages[0]);
+    let gap = rules[0] - lines[1];
+    for line in &lines[1..lines.len() - 1] {
+        assert!(
+            rules.iter().any(|r| close(*r - *line, gap)),
+            "{line:?} {rules:?}"
+        );
+    }
+}

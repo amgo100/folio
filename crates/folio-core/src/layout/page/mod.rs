@@ -89,8 +89,8 @@ use crate::text::{FurnitureKey, SpaceKind, Text, TextBlock, TextObject, furnitur
 
 mod assemble;
 mod cache;
-mod container;
-mod floats;
+pub(super) mod container;
+pub(super) mod floats;
 mod margin;
 mod run;
 

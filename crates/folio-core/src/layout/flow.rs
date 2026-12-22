@@ -64,6 +64,8 @@ use super::master::{
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::overlay::{OnGrid, Over, Overlay};
+use super::page::container::lay_container;
+use super::page::floats::Limits;
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
@@ -4212,7 +4214,7 @@ impl Builder<'_> {
         }
         let lead = take_leading(&mut flow);
         let height = flow_height(&flow);
-        let leaf = ContainerLeaf::new(
+        let mut leaf = ContainerLeaf::new(
             index,
             trigger,
             block.location,
@@ -4233,9 +4235,56 @@ impl Builder<'_> {
             self.pending.push(Event::Parts(lead));
         }
 
+        self.over_lines(&mut leaf);
         let at = self.items.len();
         self.cells.push((at, vec![CellSource { origins, cells }]));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
+    }
+
+    /// Over the lines of a space (SPEC §6.3, #1679), sets the lines of
+    /// container `leaf`'s child flow on them, as on a page's baseline grid,
+    /// and lays it out in one region to know the lines it takes of the
+    /// space: a column set as tall as its columns. One taller than a page
+    /// is counted as tall as its content in one column.
+    fn over_lines(&self, leaf: &mut ContainerLeaf) {
+        let (Some(top), Some(over)) = (self.reached(), &self.over) else {
+            return;
+        };
+        let first = leaf.flow.items.iter().find_map(|item| match &item.leaf {
+            Leaf::Paragraph(p) => Some(p.clone()),
+            _ => None,
+        });
+        let size = length(&leaf.style, self.props, "font-size");
+        let grid = match &first {
+            Some(p) => over.baselines(top, &p.metrics, p.style.font_size),
+            None => over.baselines(top, &[], size),
+        };
+        leaf.over = Some((grid, None));
+        let caches = Caches {
+            cache: self.cache,
+            shared: self.shared,
+            now: self.now,
+            containers: self.containers,
+        };
+        let laid = lay_container(
+            leaf,
+            caches,
+            leaf.width,
+            self.height,
+            self.height,
+            true,
+            None,
+            false,
+            false,
+            Limits::DEFAULT,
+            Some(grid),
+            None,
+        );
+        if let Ok(laid) = laid
+            && laid.resume.is_none()
+        {
+            leaf.over = Some((grid, Some(laid.fragment.size.height)));
+        }
     }
 
     /// The content of the block of a display, as wide as the block's
@@ -5241,7 +5290,11 @@ impl Builder<'_> {
                 _ => Abs::zero(),
             };
             let top = top + lead;
-            at = Some(over.leaf(top, top + leaf_height(&leaf)));
+            let height = match &leaf {
+                Leaf::Container(c) => c.over.and_then(|(_, h)| h).unwrap_or(c.height),
+                _ => leaf_height(&leaf),
+            };
+            at = Some(over.leaf(top, top + height));
         }
         let before = self.boundary(Some(&leaf));
         let mut inside = Boundary::default();

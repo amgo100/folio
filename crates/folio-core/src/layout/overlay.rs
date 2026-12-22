@@ -207,6 +207,33 @@ impl Overlay {
         })
     }
 
+    /// Its lines as a baseline grid for content that starts `top` below
+    /// the top of its own and is set where they are met as pages are
+    /// broken, such as a layout container's child flow (#1679): the place
+    /// of the baselines of text of `segments`, or `size` high, standing on
+    /// them as a paragraph's lines do, from `top`, within one step.
+    pub(super) fn baselines(
+        &self,
+        top: Abs,
+        segments: &[SegmentMetrics],
+        size: Abs,
+    ) -> BaselineGrid {
+        let strut = Strut::of(segments, size);
+        let thickness = self
+            .block
+            .rules
+            .as_ref()
+            .and_then(|r| r.stroke.as_ref())
+            .map_or(Abs::zero(), |s| s.thickness);
+        let foot = strut.descent + strut.size * CLEARANCE + thickness;
+        let step = self.grid.step.to_pt();
+        let offset = (self.grid.offset - top - foot).to_pt().rem_euclid(step);
+        BaselineGrid {
+            step: self.grid.step,
+            offset: Abs::pt(if offset >= step - FUZZ { 0.0 } else { offset }),
+        }
+    }
+
     /// What `grid-snap-align` puts above `block`, which snaps as a whole and
     /// would end `end` below the top of the content, of what is
     /// left of its last line (SPEC §7.3). The rest is taken by the line

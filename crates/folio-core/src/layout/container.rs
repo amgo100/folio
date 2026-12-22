@@ -10,6 +10,7 @@ use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Regis
 use folio_syntax::Span;
 
 use super::flow::Flow;
+use super::master::BaselineGrid;
 use crate::component::ComponentHost;
 use crate::style::{ComputedStyle, PropId, Properties};
 
@@ -237,6 +238,11 @@ pub(super) struct ContainerLeaf {
     pub body: Abs,
     /// How tall the child flow is, unbroken, as one column.
     pub height: Abs,
+    /// Over the lines of a space (`display: overlay`, SPEC §6.3, #1679),
+    /// those lines as a baseline grid from the top of its regions, which
+    /// its lines stand on, and how tall it is laid out in one region, which
+    /// the lines it takes of the space are counted by; `None` elsewhere.
+    pub over: Option<(BaselineGrid, Option<Abs>)>,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -311,6 +317,7 @@ impl ContainerLeaf {
             || self.width != other.width
             || self.body != other.body
             || self.style != other.style
+            || self.over != other.over
         {
             return false;
         }
@@ -396,6 +403,7 @@ impl ContainerLeaf {
             width,
             body,
             height,
+            over: None,
         }
     }
 }
