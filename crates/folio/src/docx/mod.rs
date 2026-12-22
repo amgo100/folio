@@ -209,6 +209,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .map(|s| ((s.location, s.part.clone()), s))
             .collect(),
         enclosing: Vec::new(),
+        frame_floor: 0,
         faces,
         page,
         sections: sections::Tracker::new(styled),
@@ -586,6 +587,10 @@ struct Cx<'a> {
     spaces: HashMap<(Location, Option<folio_component::Name>), &'a folio_core::text::TextSpace>,
     /// The blocks being written, outermost first.
     enclosing: Vec<&'a TextBlock>,
+    /// The first of `enclosing` whose frame reaches what is written now:
+    /// a float out of the flow leaves the frames around its anchor
+    /// ([`templates::frame`]).
+    frame_floor: usize,
     /// The faces the project can use, whose coverage chooses the spaces
     /// of a quantity's text.
     faces: &'a folio_core::fonts::Fonts,
