@@ -853,13 +853,15 @@ impl World {
         } else {
             Source::new(id, text)
         };
-        if let Some(nodes) = self.made_node_ids() {
-            nodes.insert(source.root());
-        }
-        let file = SourceFile::builder(path.clone(), source)
+        let file = SourceFile::builder(path.clone(), source.clone())
             .durability(Durability::LOW)
             .new(&self.db);
         self.edit_sources(|sources| sources.insert(path, file));
+        // After the write, which waits for the other handles to drop: until
+        // then one of them could make the ids, without this source's.
+        if let Some(nodes) = self.made_node_ids() {
+            nodes.insert(source.root());
+        }
         Ok(id)
     }
 
