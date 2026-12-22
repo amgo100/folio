@@ -363,6 +363,16 @@ Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document o
 - **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
 - **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
 
+### Dashed and dotted paragraph borders (§11.2, #1761): confirmed
+
+Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document of paragraphs ruled below and framed, 0.5 to 6pt wide, exported as PDF and measured. In widths of the line, the same at every width and on every side:
+
+| `w:val` | Dash | Gap | Folio's |
+|---|---|---|---|
+| `dashed` | 3 | 1 | 3 and 2 |
+| `dashSmallGap` | 4 | 1 | |
+| `dotted` | 1, square | 1 | round dots, one every 2 |
+
 ### Line spacing in frames (§11.2, #1763): confirmed
 
 Word 16.0 build 20527 on Windows 11, 22 December 2026, on hand-made documents of boxes and rules around 9.5pt Arial in lines of 18pt, exported as PDF and measured. In points, beside Folio's PDF:

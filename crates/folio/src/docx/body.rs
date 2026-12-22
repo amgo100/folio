@@ -735,14 +735,6 @@ impl<'a> Cx<'a> {
         };
         let rule = rules.stroke.as_ref().map(stroke_border);
         super::templates::unframed(self, None);
-        if rules.stroke.as_ref().is_some_and(|s| s.dash.is_some()) {
-            let at = self.id(block.span, block.location);
-            self.omitted.push(folio_ooxml::docx::Omitted {
-                property: "rule-stroke".into(),
-                element: block.element.to_string(),
-                at: Some(at),
-            });
-        }
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
         let provenance = self.id(block.span, block.location);
         for i in 0..lines {
@@ -778,18 +770,10 @@ impl<'a> Cx<'a> {
         );
     }
 
-    /// A block's frame ([`frame_of`]), with a dashed side reported as
-    /// drawn solid.
-    fn frame(&mut self, block: &TextBlock) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
-        let (borders, shading, added, dashed) = frame_of(self.props, block);
-        if dashed {
-            let at = self.id(block.span, block.location);
-            self.omitted.push(folio_ooxml::docx::Omitted {
-                property: "border-style".into(),
-                element: block.element.to_string(),
-                at: Some(at),
-            });
-        }
+    /// A block's frame ([`frame_of`]), without a fill Word would hide a
+    /// backdrop's group with.
+    fn frame(&self, block: &TextBlock) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
+        let (borders, shading, added) = frame_of(self.props, block);
         // An anchored background is at the back of its own group, which
         // Word draws below shading.
         let anchored = block.part.is_none() && self.backgrounds.contains(&block.location);
@@ -2553,12 +2537,11 @@ pub(super) fn trim(items: &mut Vec<Item>, continues: bool) {
 
 /// The frame of a block's box as paragraph borders, its fill as shading,
 /// how much the frame adds to its paragraph's height in Word, in
-/// twentieths of a point (the padding and borders at its top and foot),
-/// and whether a side is dashed or dotted, which Word draws solid.
+/// twentieths of a point (the padding and borders at its top and foot).
 pub(super) fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
-) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32, bool) {
+) -> (Option<ParagraphBorders>, Option<Option<Rgb>>, u32) {
     let boxed = block_box(props, block);
     let fill = boxed.background.as_ref().map(|paint| {
         let folio_component::Paint::Solid(color) = paint;
@@ -2586,16 +2569,7 @@ pub(super) fn frame_of(
     };
     let added = height(&borders.top) + height(&borders.bottom);
     let borders = (borders != ParagraphBorders::default()).then_some(borders);
-    // A paragraph's border is a solid line.
-    let dashed = [
-        &boxed.border.top,
-        &boxed.border.left,
-        &boxed.border.bottom,
-        &boxed.border.right,
-    ]
-    .iter()
-    .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()));
-    (borders, fill.map(Some), added, dashed)
+    (borders, fill.map(Some), added)
 }
 
 impl dynamic::Host for Cx<'_> {
@@ -2634,12 +2608,13 @@ pub(super) fn above_rule(height: u32, lines: u32, rule: Option<Border>) -> u32 {
     (height.saturating_sub(width) / lines.max(1)).clamp(20, MAX_LINE)
 }
 
-/// A stroke as a paragraph border: a solid line of its width and colour.
+/// A stroke as a paragraph border.
 pub(super) fn stroke_border(stroke: &folio_component::Stroke) -> Border {
     let folio_component::Paint::Solid(color) = &stroke.paint;
     Border {
         width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
         color: Rgb(color.r, color.g, color.b),
+        style: super::tables::line_style(stroke),
     }
 }
 

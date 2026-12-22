@@ -697,3 +697,33 @@ fn a_rounded_box_between_text_and_a_frame_keeps_their_spaces() {
     let (_, style) = paragraph(&document, &styles, "One.");
     assert_eq!(spacing(style, "before"), Some("160"), "{document}");
 }
+
+#[test]
+fn dashed_and_dotted_borders_are_words_own() {
+    let world = world(
+        "outer { border: 1pt dashed #c0392b; padding: 4pt; }\n\
+         inner { border-bottom: 2pt dotted; }\n\
+         strong { border: 1pt dashed; }\n\
+         outer.lines { rule-lines: 2; rule-stroke: 0.4pt dashed; border: none; }\n",
+        "#outer[Boxed.]\n\n#inner[Ruled.]\n\n#outer(class: \"lines\")[Lines.]\n\nA *pill*.\n",
+    );
+    let (document, styles) = compile(&world);
+    let (_, boxed) = paragraph(&document, &styles, "Boxed.");
+    for side in ["top", "left", "bottom", "right"] {
+        let border = border(boxed, side).unwrap();
+        assert!(border.contains("w:val=\"dashed\" w:sz=\"8\""), "{border}");
+    }
+    let (_, ruled) = paragraph(&document, &styles, "Ruled.");
+    let bottom = border(ruled, "bottom").unwrap();
+    assert!(bottom.contains("w:val=\"dotted\" w:sz=\"16\""), "{bottom}");
+    // Ruled lines, and the line between two of them.
+    assert!(
+        document.contains("<w:between w:val=\"dashed\""),
+        "{document}"
+    );
+    // A run's border is solid, and only it is reported.
+    assert_eq!(left_out(&world), ["border strong"]);
+    for property in ["border-style", "rule-stroke"] {
+        assert!(lost(&world, property).is_empty(), "{property}");
+    }
+}

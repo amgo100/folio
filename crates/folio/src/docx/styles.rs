@@ -36,8 +36,9 @@ use folio_core::fonts::Fonts;
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
 use folio_fonts::{FontStyle, FontVariant};
+use folio_ooxml::docx::tables::LineStyle;
 use folio_ooxml::docx::{
-    Align, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
+    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
     ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
 };
 use folio_ooxml::report::DirectReason;
@@ -179,7 +180,11 @@ pub(super) fn box_format(
     .flatten()
     .next()
     .map(|stroke| FrameSide {
-        border: super::body::stroke_border(stroke),
+        // A run's border stays solid (D-1631-2).
+        border: Border {
+            style: LineStyle::Single,
+            ..super::body::stroke_border(stroke)
+        },
         space: 0,
     });
     (shading, border)

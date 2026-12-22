@@ -14,6 +14,8 @@ use crate::ns;
 use crate::theme::{ColorSlot, Rgb};
 use crate::xml::XmlWriter;
 
+use super::tables::LineStyle;
+
 /// A font a run is set in: a theme font, which a theme change in Word
 /// restyles, or a family by name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -248,7 +250,7 @@ impl RunFormat {
             w.empty(
                 "w:bdr",
                 &[
-                    ("w:val", "single"),
+                    ("w:val", side.border.style.val()),
                     ("w:sz", &width),
                     ("w:space", &space),
                     ("w:color", &side.border.color.hex()),
@@ -334,6 +336,8 @@ pub struct Border {
     pub width: u32,
     /// Its colour.
     pub color: Rgb,
+    /// Its style.
+    pub style: LineStyle,
 }
 
 /// A side of a paragraph's frame: its border and the space between it and
@@ -547,7 +551,7 @@ impl ParagraphFormat {
                     Some(side) => w.empty(
                         name,
                         &[
-                            ("w:val", "single"),
+                            ("w:val", side.border.style.val()),
                             ("w:sz", &side.border.width.clamp(2, 96).to_string()),
                             ("w:space", &side.space.min(31).to_string()),
                             ("w:color", &side.border.color.hex()),
@@ -565,7 +569,7 @@ impl ParagraphFormat {
                 w.empty(
                     "w:between",
                     &[
-                        ("w:val", "single"),
+                        ("w:val", rule.border.style.val()),
                         ("w:sz", &rule.border.width.clamp(2, 96).to_string()),
                         ("w:space", &rule.space.min(31).to_string()),
                         ("w:color", &rule.border.color.hex()),
