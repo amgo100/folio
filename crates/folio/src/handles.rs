@@ -84,6 +84,14 @@ struct Item {
     rules: Vec<Span>,
 }
 
+impl Item {
+    /// Whether a component or the project declares it, whose name has its
+    /// namespace.
+    fn is_declared(&self) -> bool {
+        self.name.contains('.')
+    }
+}
+
 /// A box a page draws for an element.
 #[derive(Debug, Copy, Clone)]
 struct Placed {
@@ -267,10 +275,11 @@ impl Handles {
     /// Reads from the build's text which of the notes a component or the
     /// project declares its stylesheets set in the text rather than in the
     /// margin (`placement: here`, SPEC §7.5): blocks there, as an editor
-    /// sees them. Without it every note counts as set in the margin.
+    /// sees them. One placed as a float still hangs on its anchor, and a
+    /// sidenote or margin figure is written in a line wherever it is set. Without it every note counts as set in the margin.
     pub fn set_in_text(&mut self, text: &Text) {
         fn walk(block: &TextBlock, out: &mut HashSet<Location>) {
-            if block.note && !block.margin && block.part.is_none() {
+            if block.note && !block.margin && !block.float && block.part.is_none() {
                 out.insert(block.location);
             }
             for child in &block.children {
@@ -283,7 +292,7 @@ impl Handles {
         walk(&text.root, &mut found);
         text.notes.iter().for_each(|note| walk(note, &mut found));
         for item in &mut self.items {
-            item.in_text = item.margin_note && found.contains(&item.location);
+            item.in_text = item.margin_note && item.is_declared() && found.contains(&item.location);
         }
     }
 
@@ -292,7 +301,7 @@ impl Handles {
     pub fn has_declared_notes(&self) -> bool {
         self.items
             .iter()
-            .any(|item| item.margin_note && item.name.contains('.'))
+            .any(|item| item.margin_note && item.is_declared())
     }
 
     /// The spans of the elements of kind `note`, footnotes and margin

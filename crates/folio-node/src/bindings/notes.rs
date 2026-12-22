@@ -20,7 +20,7 @@ impl JsPages {
 
     /// The margin notes on the pages, each by its instance as an overlay
     /// mark's `span` names it, `"node:instance"` in decimal: the elements
-    /// whose handle drags them to another anchor. A note a stylesheet sets
+    /// whose handle drags them to another anchor. A declared note a stylesheet sets
     /// in the text (`placement: here`) is not among them (#1614).
     #[napi]
     pub fn margin_notes(&self) -> Vec<String> {

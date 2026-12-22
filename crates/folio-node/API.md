@@ -30,7 +30,7 @@ Margin notes a component or the project declares are edited on the page
 as sidenotes are (#1614, D-1334-1). `Pages.marginNotes()` lists the margin
 notes on the pages, each by its instance as `elementOf` takes it
 (`"node:instance"`), the elements whose handle drags them to another
-anchor: not a note a stylesheet sets in the text (`placement: here`);
+anchor: not a declared note a stylesheet sets in the text (`placement: here`);
 `Project.addNote` takes such a note's name, as a call writes it (`hint`),
 besides `sidenote` and `marginfigure`; and `moveNote` moves them. A
 note's anchor is never placed inside a declared note set in the margin,

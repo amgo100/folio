@@ -34,7 +34,7 @@ impl EditPages {
     /// The margin notes on the pages (sidenotes, margin figures and the
     /// notes a component or the project declares), each by its instance as
     /// an overlay's marks name it, `"node:instance"` in decimal, without
-    /// those a stylesheet sets in the text (#1614).
+    /// the declared ones a stylesheet sets in the text (#1614).
     pub fn margin_notes(&self) -> Vec<String> {
         let handles = self.handles();
         handles

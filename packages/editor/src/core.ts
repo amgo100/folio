@@ -203,7 +203,7 @@ export interface EditorCore {
   /**
    * The margin notes on the pages laid out last, each by its instance as a
    * mark's `span` names it, `"source:instance"` in decimal
-   * (`Pages.marginNotes`, API 0.2.50, #1614), without the notes a
+   * (`Pages.marginNotes`, API 0.2.50, #1614), without the declared notes a
    * stylesheet sets in the text. Optional: without it only sidenotes and
    * margin figures are dragged as notes.
    */

@@ -282,3 +282,48 @@ fn a_note_in_a_declared_note_set_in_the_text_is_moved() {
     let text = apply(&mut host, &moved.ops);
     assert!(text.contains("First tip line.#sidenote[Aside.]"), "{text}");
 }
+
+/// Which declared notes the pages list as margin notes (#1614): not one set
+/// in the text, a faded one a variant hides included, but one placed as a
+/// float, which hangs on its anchor.
+#[test]
+fn the_pages_list_the_notes_that_hang_on_an_anchor() {
+    let listed = |placement: &str, ghosts: bool| {
+        let mut host = Host::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+             styles = [\"main.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n",
+            None,
+        )
+        .expect("a manifest");
+        host.set_source(
+            "main.fol",
+            "#element tip() {\n  kind: note\n  body: blocks\n}\n\nOpening line.\n\n#tip[A tip.]\n",
+        )
+        .unwrap();
+        let hidden = if ghosts {
+            "@variant exam { tip { display: none; } }\n"
+        } else {
+            ""
+        };
+        host.set_source(
+            "main.fsty",
+            &format!(
+                "page {{ page-size: A5; margin-outer: 45mm; \
+                 margin-column: outer, width 34mm, gap 5mm; }}\n\
+                 tip {{ placement: {placement}; }}\n{hidden}"
+            ),
+        )
+        .unwrap();
+        let pages = if ghosts {
+            host.ghost_pages("pdf", Some("exam"), None)
+        } else {
+            host.pages("pdf", Some("exam"), None)
+        };
+        pages.expect("laid out").margin_notes().len()
+    };
+    assert_eq!(listed("auto", false), 1);
+    assert_eq!(listed("top", false), 1);
+    assert_eq!(listed("here", false), 0);
+    assert_eq!(listed("auto", true), 1);
+    assert_eq!(listed("here", true), 0);
+}
