@@ -8,7 +8,8 @@ styles = ["styles/fitted.fsty"]
 # Blocks as wide as their content or as `width` sizes them (SPEC §7.2,
 # #1632): a label tab that shrinks to its text in the corner of its block,
 # a header row with a tab and a tag at its right, and chips and narrowed
-# blocks placed by `align`. PDF alone until the Word and PowerPoint
-# mappings of #1632 come.
+# blocks placed by `align`. In Word a fitted block's paragraphs are
+# indented to its box, and a tab is a cell or, with rounded corners, a
+# text box as wide as the tab.
 [variants.notes]
-targets = ["pdf"]
+targets = ["pdf", "docx"]

@@ -1922,7 +1922,7 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
     match element.name.name.as_str() {
         "raw" => &["text"],
         "math" => &["tree", "tex"],
-        "image" => &["alt"],
+        "image" | "icon" => &["alt"],
         "link" => &["dest"],
         _ => &[],
     }
@@ -1938,7 +1938,7 @@ fn replaced_field_names(element: &Element) -> &'static [&'static str] {
         return &[];
     }
     match element.name.name.as_str() {
-        "image" => &["path", "alt"],
+        "image" | "icon" => &["path", "alt"],
         "script-number" | "script-date" => &["value"],
         _ => shown_field_names(element),
     }

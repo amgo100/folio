@@ -1118,7 +1118,7 @@ impl Collector<'_> {
     /// a component generates (SPEC §9.2, §13.3). Blocks and inline
     /// instances alike are checked for `width` only otherwise.
     pub(super) fn sized_by_width(&self, name: &QualifiedName) -> bool {
-        is_builtin(name, "image") || is_builtin(name, "draw") || self.is_generated(name)
+        super::is_image(name) || is_builtin(name, "draw") || self.is_generated(name)
     }
 
     /// A graphic primitive outside a drawing: drawn nowhere, with a warning.
