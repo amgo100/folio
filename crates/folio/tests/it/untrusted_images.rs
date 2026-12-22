@@ -746,6 +746,13 @@ fn broken_figures_are_still_read() {
 /// An object stream that puts an object past any place in memory.
 #[test]
 fn an_object_out_of_reach() {
+    // The table's types take a byte, as they mostly do, or two.
+    for (width, entry) in [(1, &[2, 6, 0][..]), (2, &[0, 2, 6, 0])] {
+        read(with_table_stream(width, entry), "far.pdf");
+    }
+}
+
+fn with_table_stream(width: usize, entry: &[u8]) -> Vec<u8> {
     let page = "/Resources << /ExtGState << /G 5 0 R >> >>";
     let objects = stream("/Type /ObjStm /N 1 /First 9223372036854775807", b"5 1 <<>>");
     let mut file = pdf(page, b"/G gs 0 0 9 9 re f", &[b"null".to_vec(), objects]);
@@ -753,11 +760,12 @@ fn an_object_out_of_reach() {
     // table of the rest.
     let table = file.windows(5).position(|w| w == b"xref\n").unwrap();
     let start = file.len();
-    let dict = format!("/Type /XRef /Size 7 /Index [5 1] /W [1 1 1] /Root 1 0 R /Prev {table}");
+    let dict =
+        format!("/Type /XRef /Size 7 /Index [5 1] /W [{width} 1 1] /Root 1 0 R /Prev {table}");
     file.extend_from_slice(b"7 0 obj\n");
-    file.extend_from_slice(&stream(&dict, &[2, 6, 0]));
+    file.extend_from_slice(&stream(&dict, entry));
     file.extend_from_slice(format!("\nendobj\nstartxref\n{start}\n%%EOF\n").as_bytes());
-    read(file, "far.pdf");
+    file
 }
 
 /// A large object read for every operator, also as something it is not.

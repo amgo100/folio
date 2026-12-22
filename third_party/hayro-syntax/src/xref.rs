@@ -878,8 +878,10 @@ fn populate_from_xref_table<'a>(
     limits: &Limits,
 ) -> Option<&'a [u8]> {
     let trailer = {
-        let mut reader = reader.clone();
-        read_xref_table_trailer(&mut reader, &ReaderContext::dummy())?
+        // Folio: charged for, as many trailers can read over the same bytes.
+        limits.read(&mut reader.clone(), |r| {
+            read_xref_table_trailer(r, &ReaderContext::dummy())
+        })?
     };
 
     reader.skip_white_spaces();
@@ -904,9 +906,17 @@ fn populate_from_xref_table<'a>(
 
         let start = header.start;
         let end = start.checked_add(header.num_entries)?;
+        // Folio: as in a cross-reference stream.
+        let most = data.len() / XREF_ENTRY_LEN;
+        if !limits.charge((header.num_entries as usize).min(most) as u64 * 32) {
+            return None;
+        }
 
         for obj_number in start..end {
             max_obj = max(max_obj, obj_number);
+            if insert_map.len() >= MAX_OBJECTS {
+                return None;
+            }
             let bytes = reader.read_bytes(XREF_ENTRY_LEN)?;
             let entry = XRefEntry::read(bytes)?;
 
@@ -931,8 +941,10 @@ fn populate_from_xref_stream<'a>(
     visited: &mut BTreeSet<usize>,
     limits: &Limits,
 ) -> Option<&'a [u8]> {
-    let stream = reader
-        .read_with_context::<IndirectObject<Stream<'_>>>(&ReaderContext::dummy())?
+    let stream = limits
+        .read(reader, |r| {
+            r.read_with_context::<IndirectObject<Stream<'_>>>(&ReaderContext::dummy())
+        })?
         .get();
 
     if let Some(prev) = stream.dict().get::<i32>(PREV) {
@@ -1030,8 +1042,12 @@ fn xref_stream_subsection<'a>(
         let f_type = if f1_len == 0 {
             1
         } else {
-            // We assume a length of 1.
-            xref_reader.read_bytes(1)?[0]
+            // Folio: the whole field, whose bytes before the last are zero.
+            let (last, rest) = xref_reader.read_bytes(f1_len as usize)?.split_last()?;
+            if rest.iter().any(|b| *b != 0) {
+                return None;
+            }
+            *last
         };
 
         let obj_number = start.checked_add(i)?;

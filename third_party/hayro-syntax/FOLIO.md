@@ -64,15 +64,16 @@ are trusted:
   `Pdf::lift_limits`, for the embedding, which reads again what Folio has
   read within the limits.
 - `src/xref.rs`: the limits passed to the reading and repair of the
-  cross-reference table; its streams' entries are charged for, and are at
-  most `MAX_OBJECTS`; entries of no bytes are refused; the repair checks
+  cross-reference table; its entries are charged for, and are at most
+  `MAX_OBJECTS`; in a stream, entries of no bytes are refused and a type of
+  more than one byte is read whole; the repair checks
   each root once and charges for what it reads again; a file past a limit
   reads no more objects.
 - `src/object/stream.rs`, `src/filter/mod.rs`, `src/filter/lzw_flate.rs`,
   `src/filter/run_length.rs`, `src/filter/ascii_85.rs`: Flate, LZW,
   run-length and ASCII85 decoding stop past the limit, with a new
-  `DecodeFailure::StreamTooLarge`; a stream's data in the file counts too; the arithmetic of
-  the predictors no longer overflows.
+  `DecodeFailure::StreamTooLarge`; a stream's data in the file counts too;
+  the arithmetic of the predictors no longer overflows.
 - `src/data.rs`: an object stream is kept with its offsets, read once.
 - `src/byte_reader.rs`, `src/reader.rs`: `Reader::scanned`, how much a
   reader has read, also where it then failed and was moved back
