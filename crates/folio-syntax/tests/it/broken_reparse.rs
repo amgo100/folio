@@ -89,6 +89,13 @@ const PIECES: &[&str] = &[
     "#let (a, b)",
     "\n]\n",
     "\n  #q[\n",
+    "- a #let f(x)\"",
+    "= a #let x \"",
+    "_#if x \"_",
+    "#q[#let x \"]",
+    "/*\\n*/",
+    "#let x /*\\n*/\"",
+    "e\" f",
 ];
 
 /// A xorshift generator: the edits are the same in every run.
@@ -144,5 +151,5 @@ fn random_edits_to_broken_text_reparse_as_a_full_parse() {
         }
     }
     // Many of the edits are far enough from the ends to parse in part.
-    assert!(partial > 5_000, "{partial} edits parsed in part");
+    assert!(partial > 3_000, "{partial} edits parsed in part");
 }

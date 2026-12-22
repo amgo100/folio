@@ -133,10 +133,7 @@ pub(super) fn reparse_paragraphs(
     // As in `markup_exprs` at the start of the text.
     let mut at_start = start == 0 || p.had_newline();
     while !p.end() {
-        if p.token.newline.is_some_and(|newline| newline.parbreak)
-            && !p.after_empty_error()
-            && stop(p.current_start(), nesting)
-        {
+        if p.after_parbreak() && !p.after_empty_error() && stop(p.current_start(), nesting) {
             break;
         }
         markup_expr(&mut p, at_start, &mut nesting);
@@ -3100,6 +3097,17 @@ impl Parser<'_> {
     fn after_error(&mut self) -> bool {
         let m = self.before_trivia();
         m.0 > 0 && self.nodes[m.0 - 1].kind().is_error()
+    }
+
+    /// Whether a paragraph break stands before the current token at the level
+    /// of the nodes parsed so far, not in the markup of a node, where an
+    /// unclosed `*` or `_` keeps the one it stops at.
+    fn after_parbreak(&self) -> bool {
+        self.nodes
+            .iter()
+            .rev()
+            .take_while(|node| node.kind().is_trivia())
+            .any(|node| node.kind() == SyntaxKind::Parbreak)
     }
 
     /// Whether the last non-trivia node is an empty error, which an

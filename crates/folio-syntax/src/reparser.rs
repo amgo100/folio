@@ -28,52 +28,35 @@ pub(crate) fn reparse(
     // only when neither the old tree nor the new one has a syntax error, and
     // the reparsed range is not deeply nested. See `reusable`. Otherwise
     // whole paragraphs are parsed again (#390), see `reparse_around`.
+    //
     // Whether a `}` ends a remark's passage depends on the text before it
     // (SPEC §12.5), so a source with passages is parsed in full: one the new
     // text has, or one the edit took away. A start the edit did not touch
     // is in the new text too, so only the leaves at the edit are looked at
     // (#1548).
     let passages = !style && (text.contains("/*{") || has_passage(root, 0, &replaced));
-    // Whether later lines keep their numbers, which some errors name.
     let edited = replaced.start..replaced.start + replacement_len;
+    // Whether later lines keep their numbers, which some errors name.
     let lines_stay =
         !text[edited.clone()].chars().any(is_newline) && !has_newline(root, 0, &replaced);
-    let failure = if passages {
-        Failure::NotHere
-    } else {
-        let mut failure = Failure::NotHere;
-        if !root.diagnosis().errors {
-            // Kept to go back to: the attempt changes the tree.
-            let old = root.clone();
-            let indentation = moves_indentation(root, text, &replaced, replacement_len);
-            failure = match try_reparse(
-                text,
-                replaced.clone(),
-                replacement_len,
-                None,
-                root,
-                0,
-                style,
-            ) {
-                Ok(range) if reusable(root, text, &range, edited.end, indentation) => {
-                    return range;
-                }
-                Ok(_) => {
-                    *root = old;
-                    Failure::NotHere
-                }
-                Err(failure) => failure,
-            };
+    let mut failure = Failure::NotHere;
+    if !passages && !root.diagnosis().errors {
+        // Kept to go back to: the attempt changes the tree.
+        let old = root.clone();
+        let indentation = moves_indentation(root, text, &replaced, replacement_len);
+        let range = replaced.clone();
+        match try_reparse(text, range, replacement_len, None, root, 0, style) {
+            Ok(range) if reusable(root, text, &range, edited.end, indentation) => return range,
+            Ok(_) => *root = old,
+            Err(reason) => failure = reason,
         }
-        if failure == Failure::NotHere {
-            match reparse_around(root, text, replaced, replacement_len, lines_stay) {
-                Ok(range) => return range,
-                Err(failure) => failure,
-            }
-        } else {
-            failure
+    }
+    if !passages && failure == Failure::NotHere {
+        match reparse_around(root, text, replaced, replacement_len, lines_stay) {
+            Ok(range) => return range,
+            Err(reason) => failure = reason,
         }
-    };
+    }
     let mut new = if style {
         parse_stylesheet(text)
     } else {
@@ -149,7 +132,7 @@ fn reusable(
 
 /// Parses again the top-level paragraphs around an edit, whatever errors the
 /// old tree or the new text has (#390): from a paragraph break before the
-/// edit to the first one after it where the parse meets the old one, or to
+/// edit and the first error to the first one after it where the parse meets the old one, or to
 /// the end of the text. Fails for a stylesheet, whose items no paragraph
 /// break parts.
 ///
@@ -158,15 +141,14 @@ fn reusable(
 /// stretch starts.
 ///
 /// - **Before**: what comes before the paragraph break where the parse
-///   starts was made without reading the edited text. An item reads no more
-///   than one token past its end, and past the break only `else` and `.`
-///   could continue it; between the break and the edit lie an item and one
-///   more paragraph break. An item that read further, such as one with an
-///   unclosed `[`, holds the text it read, so no top-level break parts it
-///   from the edit. The exception is a `"` after a broken item on its line:
-///   the item read it as a string of code, which it takes in only if the
-///   string is unclosed. So the parse starts before such an item, unless
-///   the string closes before the edit.
+///   starts has no errors and was made without reading the edited text. An
+///   item without errors holds what it read but for one token past its end,
+///   and past the break only `else` and `.` could continue it; between the
+///   break and the edit lie an item and one more paragraph break. An item
+///   with an error may have read further and taken a different end for what
+///   it found there, as in `#let f(x)"…`, whose `"` is part of the error
+///   only if no later quote closes it. So the parse starts before the first
+///   error, if that comes before the edit.
 /// - **After**: where an expression starts after a paragraph break that lies
 ///   past the edit, in both the old parse and the new one, the two are in
 ///   the same state if the same number of the text's brackets is open: the
@@ -195,12 +177,10 @@ fn reparse_around(
     let mut from = (0, 0, 0);
     let mut last: Option<(usize, usize, usize)> = None;
     let mut item = false;
-    // Whether an item with an error ended last on this line.
-    let mut broken = false;
     let (mut offset, mut nesting) = (0, 0);
     for (i, child) in children.iter().enumerate() {
         let end = offset + child.len();
-        if end > replaced.start {
+        if end > replaced.start || child.diagnosis().errors {
             break;
         }
         if parbreak(child) {
@@ -213,18 +193,6 @@ fn reparse_around(
             item = false;
         } else if !child.kind().is_trivia() && !child.is_empty() {
             item = true;
-        }
-        if child.kind() == SyntaxKind::SmartQuote
-            && child.leaf_text() == "\""
-            && broken
-            && !string_closes(&text[end..replaced.start])
-        {
-            break;
-        }
-        if child.diagnosis().errors {
-            broken = true;
-        } else if !child.kind().is_trivia() || child.leaf_text().chars().any(is_newline) {
-            broken = false;
         }
         next_nesting(child, &mut nesting);
         offset = end;
@@ -275,16 +243,6 @@ fn reparse_around(
     root.replace_children(start..end, newborns)
         .map(|()| start_offset..new_end)
         .map_err(|_| Failure::Unnumberable)
-}
-
-/// Whether a string of code closes in `text`, which follows its first quote.
-fn string_closes(text: &str) -> bool {
-    let mut escaped = false;
-    text.bytes().any(|b| {
-        let closes = b == b'"' && !escaped;
-        escaped = b == b'\\' && !escaped;
-        closes
-    })
 }
 
 /// Whether replacing `replaced` of the old tree `root` with
@@ -1139,7 +1097,8 @@ mod tests {
         test("a#{b}c", Edit::Match("#"), "", All);
         // An unclosed strong or emph keeps the paragraph break, so the heading
         // marker after it is still at the start of a line. Texts with a syntax
-        // error, before or after the edit, are parsed in full (#334).
+        // error, before or after the edit, are parsed again by paragraphs
+        // (#390), here from the start to the end.
         test("*.\n\n=\nsei", Edit::At(7), "", All);
         test("_a\n\n= b\nc~d~e", Edit::At(9), "x", All);
         // The empty error an embedded expression ends with is made once.
@@ -1426,14 +1385,26 @@ mod tests {
         test("a #f(x) b~c~d~e", Edit::Match("x"), "y", Incr("a #f(y) "));
     }
 
-    /// A file with syntax errors is reparsed by paragraphs around the edit,
-    /// from the break before the paragraph before it (#390).
+    /// A file with syntax errors is reparsed by paragraphs: from the break
+    /// before the paragraph before the edit or the first error to one after
+    /// the edit (#390).
     #[test]
     fn test_reparse_around_errors() {
         use Reparse::*;
-        let text = "a )\n\n#let x = )\n\nb\n\nc\n\nd word\n\ne\n\n#f(\n\ng";
-        let around = Incr("\n\nc\n\nd words\n\n");
-        test(text, Edit::After("word"), "s", around.clone());
+        // The error after the edit is kept.
+        test(
+            "a\n\nb\n\nc\n\nd word\n\ne\n\n#f(\n\ng",
+            Edit::After("word"),
+            "s",
+            Incr("\n\nc\n\nd words\n\n"),
+        );
+        // One before it is parsed again, but nothing before that.
+        test(
+            "a\n\nb\n\n#let x =\n\nd\n\ne\n\nf word\n\ng\n\nh",
+            Edit::After("word"),
+            "s",
+            Incr("\n\nb\n\n#let x =\n\nd\n\ne\n\nf words\n\n"),
+        );
         // An edit that makes the first error, and one that mends the last.
         test(
             "a\n\nb\n\nc\n\nd word\n\ne\n\ng",
@@ -1447,16 +1418,16 @@ mod tests {
             ")",
             Incr("\n\nc\n\nd #f()]\n\n"),
         );
-        // What an opening bracket takes in is parsed again; so is the text
-        // after one that another bracket closed.
+        // What an opening bracket takes in is parsed again.
         test(
-            "a\n\nb\n\nc )\n\nd word\n\ne",
+            "a\n\nb\n\nc\n\nd word\n\ne",
             Edit::After("word"),
             "#[",
-            Incr("\n\nc )\n\nd word#[\n\ne"),
+            Incr("\n\nc\n\nd word#[\n\ne"),
         );
+        // So is what comes after a bracket until as many are open.
         test(
-            "] a\n\nb\n\nc [\n\nd ]\n\ne",
+            "a\n\nb\n\nc [\n\nd ]\n\ne\n\nf",
             Edit::Match("["),
             "",
             Incr("\n\nb\n\nc \n\nd ]\n\n"),
@@ -1464,24 +1435,38 @@ mod tests {
         // A `]` removes the empty error before it, so the parse goes on past
         // the break between them.
         test(
-            "a )\n\nb\n\nc\n\nd\n\n] e\n\nf",
+            "a\n\nb\n\nc\n\nd\n\n] e\n\nf",
             Edit::After("d"),
             "\n#let x =",
             Incr("\n\nc\n\nd\n#let x =\n\n] e\n\n"),
         );
+        // An unclosed `_` keeps the break it stops at, so Markdown's bold may
+        // go on past it.
+        test(
+            "**a b\n\nelse** c\n\nd",
+            Edit::After("a "),
+            "_",
+            Incr("**a _b\n\nelse** c\n\n"),
+        );
     }
 
-    /// A `"` after a broken item on its line is read as a string of code,
-    /// which the item takes in where the string is unclosed: so whether a
-    /// far-off quote closes it decides where the item ends (#390).
+    /// A `"` after a broken expression is part of the error only where the
+    /// string it starts in code is unclosed, so whether a far-off quote
+    /// closes it decides where the item ends, wherever the item stands
+    /// (#390).
     #[test]
     fn test_reparse_around_a_quote_after_an_error() {
-        use Reparse::*;
-        let text = "a\n\n#let f(x)\"b\n\nc\n\nd\n\ne\" f\n\ng";
-        test(text, Edit::Match("e\""), "e", All);
-        // One that closes before the edit is settled.
-        let text = "a\n\n#let f(x)\"b\" \n\nc\n\nd\n\ne\" f\n\ng";
-        test(text, Edit::Match("e\""), "e", Incr("\n\nd\n\ne f\n\n"));
+        for item in [
+            "#let f(x)\"b",
+            "- one #let f(x)\"b",
+            "= Head #let x \"b",
+            "#q[#let x \"b]",
+            "#let f(x) /*\n*/\"b",
+            "#q($#r[#let x \"b]$: 1)",
+        ] {
+            let text = format!("a\n\n{item}\n\nc\n\nd\n\ne\" f\n\ng");
+            test(&text, Edit::Match("e\""), "e", Reparse::All);
+        }
     }
 
     /// The hint on an unclosed `[` names lines, so an edit that moves the
