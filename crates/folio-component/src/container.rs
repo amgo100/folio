@@ -502,6 +502,23 @@ impl FlowPosition {
     }
 }
 
+/// A way to make a part of a child flow taller, as the core gives it
+/// ([`LayoutCx::stretches`]): opaque to a container, which passes it back
+/// ([`LayoutCx::flow_stretched`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct FlowStretch {
+    /// The core's encoding of the way.
+    pub code: EcoVec<u64>,
+}
+
+impl FlowStretch {
+    /// A way of the core's encoding.
+    pub fn new(code: EcoVec<u64>) -> Self {
+        Self { code }
+    }
+}
+
 /// A part of a child flow laid out into a region ([`LayoutCx::flow_into`]).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -662,6 +679,49 @@ pub trait LayoutCx {
     ) -> FlowPiece {
         let _ = before;
         self.flow_into(flow, from, size, force)
+    }
+
+    /// The ways the core finds to make the part of `flow` from `from` to
+    /// `to` (its end when `None`) `by` taller, a line of its text, the best
+    /// first: `by` more space between two of its blocks, where a region may
+    /// break at no cost and has a space already, the widest space first,
+    /// and then a paragraph set a line longer than its best breaks, where
+    /// its spaces need not stretch beyond what line breaking takes. A
+    /// container lays the part out with one by
+    /// [`LayoutCx::flow_stretched`]: nothing is laid out here, and a way may
+    /// turn out to change nothing, as a space at a region's top does. A
+    /// column set makes columns that end a line apart level so (SPEC §13.2,
+    /// D-1344-2). The default finds none. Added under interface version 1.
+    fn stretches(
+        &mut self,
+        flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        to: Option<&FlowPosition>,
+        by: Abs,
+    ) -> EcoVec<FlowStretch> {
+        let _ = (flow, from, to, by);
+        EcoVec::new()
+    }
+
+    /// As [`LayoutCx::flow_into`], or [`LayoutCx::flow_into_before`] where
+    /// `before` is given, of the flow stretched by `stretch`, one of
+    /// [`LayoutCx::stretches`]. Every region of the stretched part is laid
+    /// out with it: a position inside it is one of the stretched flow, so a
+    /// container keeps none in its state. Added under interface version 1.
+    fn flow_stretched(
+        &mut self,
+        flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        before: Option<&FlowPosition>,
+        stretch: &FlowStretch,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let _ = stretch;
+        match before {
+            Some(before) => self.flow_into_before(flow, from, before, size, force),
+            None => self.flow_into(flow, from, size, force),
+        }
     }
 
     /// Lays out exactly one block of `flow`, as [`LayoutCx::peek`] sees it,

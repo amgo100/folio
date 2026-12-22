@@ -297,6 +297,8 @@ A component can add a group of its own, named after its namespace, which a proje
 
 The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns follow the direction of the set's language, the first on the left in English and on the right in Arabic or Hebrew. They are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
 
+On a page with a baseline grid, balanced columns that would end one line apart are made level where possible: a line of space is added between two blocks that have a space between them, or one paragraph is set a line longer.
+
 ```
 section.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
 ```
@@ -308,6 +310,7 @@ With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `multicol.columns` | `auto` (no columns) or the number of columns, from 1 to 32 | `auto` | no | yes |
+| `multicol.column-min-lines` | The fewest lines columns may have: a set whose balanced columns would all be shorter is set as one column across its width, as in `.callout { columns: 2; column-min-lines: 6; }`. A set with a `break-before: column` keeps its columns | `1` | no | in PDF, live and preview; Word and PowerPoint keep the columns |
 | `multicol.column-gap` | The space between two columns: `normal` (1em) or a length | `normal` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |

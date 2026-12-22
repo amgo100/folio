@@ -6,7 +6,7 @@
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, BlockPeek, ChildFlow, ContainerResult, ContainerState, FloatEdge, FlowPiece, FlowPosition,
-    Fragment, FragmentItem, IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
+    FlowStretch, Fragment, FragmentItem, IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
 };
 use folio_syntax::Span;
 
@@ -18,7 +18,7 @@ use super::super::master::BaselineGrid;
 use super::super::overlay::SetOver;
 use super::PageLine;
 use super::floats::{Edges, Limits, Waiting};
-use super::run::{PageRequest, layout_page};
+use super::run::{PageRequest, Taller, layout_page};
 use super::{CellAt, State};
 
 /// The data of a [`ContainerState`] that the core gives a container that
@@ -171,9 +171,7 @@ fn lay_from(
         leaf,
         caches,
         containers,
-        items: EcoVec::new(),
         reports: EcoVec::new(),
-        lost: false,
         in_regions: !page_notes,
         top,
         limits,
@@ -182,7 +180,6 @@ fn lay_from(
         grid,
         note_grid,
         pieces: Vec::new(),
-        nested: Vec::new(),
         read: ContainerRead::NONE,
     };
     // Where the container stood, with the floats waiting there, which a
@@ -239,7 +236,7 @@ fn lay_from(
             let from = resume.and_then(|s| earliest(s, &leaf.flow));
             let name = containers.name(leaf.index);
             let cx = Cx {
-                items: EcoVec::new(),
+                pieces: Vec::new(),
                 reports: EcoVec::from([(
                     leaf.span,
                     eco_format!(
@@ -247,7 +244,6 @@ fn lay_from(
                          content is set as one column from there"
                     ),
                 )]),
-                lost: false,
                 columns: false,
                 ..cx
             };
@@ -327,9 +323,7 @@ fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs) -> Laid {
         leaf,
         caches,
         containers: caches.containers,
-        items: EcoVec::new(),
         reports: EcoVec::new(),
-        lost: false,
         in_regions: true,
         top: false,
         limits: Limits::DEFAULT,
@@ -338,7 +332,6 @@ fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs) -> Laid {
         grid: leaf.over.and_then(|over| over.grid),
         note_grid: None,
         pieces: Vec::new(),
-        nested: Vec::new(),
         read: ContainerRead::NONE,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
@@ -400,12 +393,8 @@ struct Cx<'a> {
     leaf: &'a ContainerLeaf,
     caches: Caches<'a>,
     containers: &'a Containers,
-    /// The leaves of the child flow placed so far.
-    items: EcoVec<usize>,
-    /// What the layout of the child flow found to report.
+    /// What to report beside what its parts of the child flow report.
     reports: EcoVec<(Span, EcoString)>,
-    /// Whether notes were carried past a region.
-    lost: bool,
     /// Whether the footnotes of the child flow are set at the foot of each
     /// region it fills, rather than at the foot of the page.
     in_regions: bool,
@@ -430,18 +419,26 @@ struct Cx<'a> {
     /// The parts of the child flow laid out so far, each with what it
     /// holds from its top.
     pieces: Vec<(Fragment, PieceMarks)>,
-    /// What the containers nested in the child flow placed so far, as
-    /// [`Laid::nested`] holds it.
-    nested: Vec<(EcoVec<usize>, EcoVec<usize>)>,
     /// The part of the child flow read so far (#1195).
     read: ContainerRead,
 }
 
 /// What a part of a child flow holds, from its top: the baselines of its
 /// lines of text, the floats it hands back to the page builder, and its
-/// margin notes with their anchor lines' baselines.
+/// margin notes with their anchor lines' baselines; and what laying it out
+/// found. A container may lay out parts that it does not place, to measure
+/// them, so only the parts its fragment holds count.
 #[derive(Debug, Clone, Default)]
 struct PieceMarks {
+    /// The leaves of the child flow it places, wholly or in part.
+    items: EcoVec<usize>,
+    /// What the containers nested in it place, as [`Laid::nested`] holds
+    /// it.
+    nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
+    /// What to report.
+    reports: EcoVec<(Span, EcoString)>,
+    /// Whether notes were carried past it.
+    lost: bool,
     baselines: EcoVec<Abs>,
     floats: EcoVec<(Arc<Float>, Abs)>,
     margin: EcoVec<(Arc<Note>, Abs)>,
@@ -451,7 +448,10 @@ struct PieceMarks {
 impl Cx<'_> {
     /// The container's part, with what its child flow's layout found.
     fn finish(mut self, fragment: Fragment, resume: Option<ContainerState>) -> Laid {
-        if self.lost {
+        let mut marks = PieceMarks::default();
+        piece_marks(&fragment, Abs::zero(), &self.pieces, &mut marks);
+        self.reports.extend(marks.reports);
+        if marks.lost {
             let name = self.containers.name(self.leaf.index);
             self.reports.push((
                 self.leaf.span,
@@ -462,12 +462,10 @@ impl Cx<'_> {
                 ),
             ));
         }
-        let mut items: Vec<usize> = self.items.into_iter().collect();
+        let mut items: Vec<usize> = marks.items.into_iter().collect();
         items.sort_unstable();
         items.dedup();
         let len = self.leaf.flow.items.len();
-        let mut marks = PieceMarks::default();
-        piece_marks(&fragment, Abs::zero(), &self.pieces, &mut marks);
         let mut baselines: Vec<Abs> = marks.baselines.into_iter().collect();
         baselines.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
         baselines.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= 1e-6);
@@ -479,7 +477,7 @@ impl Cx<'_> {
             fragment,
             resume,
             items: items.into_iter().collect(),
-            nested: self.nested.into_iter().collect(),
+            nested: marks.nested,
             reports: self.reports,
             from: State::START,
             to: State::end(len),
@@ -552,13 +550,14 @@ impl Cx<'_> {
     }
 
     /// [`LayoutCx::flow_into`], ending the region before leaf `until` at
-    /// the latest (D-1126-1).
+    /// the latest (D-1126-1), its flow made taller by `taller`.
     fn region(
         &mut self,
         from: Option<&FlowPosition>,
         size: Size,
         force: bool,
         until: Option<usize>,
+        taller: Option<Taller>,
     ) -> FlowPiece {
         let leaf = self.leaf;
         let flow = &leaf.flow;
@@ -616,6 +615,7 @@ impl Cx<'_> {
             container_floats: self.edges,
             column_breaks: self.columns,
             until,
+            taller,
             align: None,
             area_tops: EcoVec::new(),
             area_grid: None,
@@ -638,11 +638,9 @@ impl Cx<'_> {
                 true,
             );
         }
-        if !out.queue.is_empty() {
-            self.lost = true;
-        }
+        let mut reports: EcoVec<(Span, EcoString)> = EcoVec::new();
         if let Some((span, by)) = out.overflow {
-            self.reports.push((
+            reports.push((
                 span,
                 eco_format!(
                     "this does not fit in its region of a layout container: it is {:.1}pt \
@@ -652,7 +650,7 @@ impl Cx<'_> {
             ));
         }
         if let Some((span, by)) = out.note_overflow {
-            self.reports.push((
+            reports.push((
                 span,
                 eco_format!(
                     "this footnote does not fit in the region of its anchor: it is {:.1}pt \
@@ -661,23 +659,16 @@ impl Cx<'_> {
                 ),
             ));
         }
-        self.reports.extend(out.reports.iter().cloned());
+        reports.extend(out.reports.iter().cloned());
         // What the containers nested in the region placed, by their leaves
         // of the child flow.
+        let mut nested = EcoVec::new();
         for (path, set) in &out.inner {
             let mut path = path.clone();
             if let Some(first) = path.make_mut().first_mut() {
                 *first += state.item;
             }
-            match self.nested.iter_mut().find(|(p, _)| *p == path) {
-                Some((_, old)) => {
-                    let mut all: Vec<usize> = old.iter().chain(set.iter()).copied().collect();
-                    all.sort_unstable();
-                    all.dedup();
-                    *old = all.into_iter().collect();
-                }
-                None => self.nested.push((path, set.clone())),
-            }
+            add_nested(&mut nested, &path, set);
         }
         let mut next = out.next;
         next.item += state.item;
@@ -690,7 +681,7 @@ impl Cx<'_> {
         } else {
             next.item
         };
-        self.items.extend(state.item..end.min(flow.items.len()));
+        let items = (state.item..end.min(flow.items.len())).collect();
         // The flow continues while leaves are left, or floats wait for a
         // region of their own (SPEC §7.5).
         let more = next.item < flow.items.len() || !out.floats.is_empty();
@@ -711,6 +702,10 @@ impl Cx<'_> {
         self.pieces.push((
             fragment.clone(),
             PieceMarks {
+                items,
+                nested,
+                reports,
+                lost: !out.queue.is_empty(),
                 baselines: out.baselines.clone(),
                 floats: out.handed.clone(),
                 margin: out.margin.clone(),
@@ -733,7 +728,7 @@ impl LayoutCx for Cx<'_> {
         size: Size,
         force: bool,
     ) -> FlowPiece {
-        self.region(from, size, force, None)
+        self.region(from, size, force, None, None)
     }
 
     fn flow_into_before(
@@ -745,7 +740,63 @@ impl LayoutCx for Cx<'_> {
         force: bool,
     ) -> FlowPiece {
         let until = decode(before, self.leaf.flow.items.len()).item;
-        self.region(from, size, force, Some(until))
+        self.region(from, size, force, Some(until), None)
+    }
+
+    fn stretches(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        to: Option<&FlowPosition>,
+        by: Abs,
+    ) -> EcoVec<FlowStretch> {
+        let flow = &self.leaf.flow;
+        let len = flow.items.len();
+        let start = from.map_or(State::START, |p| decode(p, len));
+        let end = to.map_or(State::end(len), |p| decode(p, len));
+        let end = end.item.min(len);
+        // The leaves and what lies between them.
+        self.read.touch(start.item, end);
+        // The widest spaces first, and of equally wide ones the lowest.
+        let mut spaces: Vec<(usize, Abs)> = (start.item + 1..end)
+            .map(|k| (k, &flow.items[k].before))
+            .filter(|(_, before)| before.penalty <= 0.0)
+            .map(|(k, before)| (k, before.space()))
+            .filter(|(_, space)| *space > Abs::zero())
+            .collect();
+        spaces.sort_by(|a, b| b.1.to_pt().total_cmp(&a.1.to_pt()).then(b.0.cmp(&a.0)));
+        // The longest paragraphs first, whose lines have the least to
+        // stretch: those that start in the part.
+        let lines = |k: usize| match &flow.items[k].leaf {
+            Leaf::Paragraph(info) if info.on_grid.is_none() => info.layout.lines.len(),
+            _ => 0,
+        };
+        let first = start.item + usize::from(start.line > 0);
+        let mut paragraphs: Vec<(usize, usize)> = (first..end)
+            .map(|k| (k, lines(k)))
+            .filter(|(_, lines)| *lines > 0)
+            .collect();
+        paragraphs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let spaces = spaces.into_iter().map(|(k, _)| Taller::Space(k, by));
+        let paragraphs = paragraphs.into_iter().map(|(k, _)| Taller::Paragraph(k));
+        (spaces.take(MAX_STRETCHES))
+            .chain(paragraphs.take(MAX_STRETCHES))
+            .map(Taller::encode)
+            .collect()
+    }
+
+    fn flow_stretched(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        before: Option<&FlowPosition>,
+        stretch: &FlowStretch,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let len = self.leaf.flow.items.len();
+        let until = before.map(|p| decode(p, len).item);
+        self.region(from, size, force, until, Taller::decode(stretch))
     }
 
     fn flow_block(
@@ -759,7 +810,7 @@ impl LayoutCx for Cx<'_> {
         let item = from.map_or(0, |p| decode(p, len).item);
         self.touch_block(item);
         let until = self.block_of(item).map_or(len, |i| self.block_end(i));
-        self.region(from, size, force, Some(until))
+        self.region(from, size, force, Some(until), None)
     }
 
     fn peek(&mut self, _flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
@@ -815,6 +866,28 @@ impl LayoutCx for Cx<'_> {
     }
 }
 
+/// How many spaces, and how many paragraphs, [`LayoutCx::stretches`]
+/// gives at most.
+const MAX_STRETCHES: usize = 4;
+
+/// Adds to `nested` the leaves `set` that the container at `path` places,
+/// with those it places elsewhere.
+fn add_nested(
+    nested: &mut EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
+    path: &EcoVec<usize>,
+    set: &EcoVec<usize>,
+) {
+    match nested.make_mut().iter_mut().find(|(p, _)| p == path) {
+        Some((_, old)) => {
+            let mut all: Vec<usize> = old.iter().chain(set.iter()).copied().collect();
+            all.sort_unstable();
+            all.dedup();
+            *old = all.into_iter().collect();
+        }
+        None => nested.push((path.clone(), set.clone())),
+    }
+}
+
 /// Adds to `out` what the parts in `pieces` that `fragment` holds, `y`
 /// below its top, hold, from the fragment's top: a container places the
 /// parts the core laid out where it chooses, as groups, and a part is
@@ -837,6 +910,12 @@ fn piece_marks(
         out.margin
             .extend(marks.margin.iter().map(|(n, at)| (n.clone(), y + *at)));
         out.lines.extend(marks.lines.iter().cloned());
+        out.items.extend(marks.items.iter().copied());
+        for (path, set) in &marks.nested {
+            add_nested(&mut out.nested, path, set);
+        }
+        out.reports.extend(marks.reports.iter().cloned());
+        out.lost |= marks.lost;
         return;
     }
     for (pos, item) in &fragment.items {

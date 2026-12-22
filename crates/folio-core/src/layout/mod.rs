@@ -798,6 +798,7 @@ fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphSt
         font_size: length(style, props, "font-size"),
         hang,
         hung_from: paragraph.hung_from,
+        looser: false,
     }
 }
 

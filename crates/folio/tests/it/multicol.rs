@@ -1383,3 +1383,227 @@ fn the_spec_section_rule_sets_a_written_section_in_columns() {
     let all: String = pages.pages.iter().map(page_text).collect();
     assert!(all.contains("After the section."));
 }
+
+/// A sheet whose sets of class `short` are balanced in two columns of six
+/// lines at least, with `extra` rules.
+fn short_sheet(extra: &str) -> String {
+    format!(
+        "{SHEET}doc {{ font-size: 10pt; leading: 1pt; }}\n\
+         .bal {{ columns: 2; column-gap: 12pt; }}\n\
+         .short {{ column-min-lines: 6; }}\n\
+         .next {{ break-before: column; }}\n\
+         .across {{ column-span: all; }}\n{extra}"
+    )
+}
+
+/// The baselines of the lines of each column of the set on `page`, whose
+/// paragraphs hold only the words `prose` writes: those left of the body's
+/// middle and those right of it.
+fn column_lines(page: &Page) -> [Vec<f64>; 2] {
+    let mut out = [Vec::new(), Vec::new()];
+    let half = (Abs::mm(15.0) + Abs::mm(59.0)).to_pt();
+    let runs = page_runs(page);
+    let top = runs.iter().find(|(_, t)| t.contains("Before")).unwrap().0.y;
+    let foot = runs.iter().find(|(_, t)| t.contains("After")).unwrap().0.y;
+    for (at, _) in runs.iter().filter(|(p, _)| p.y > top && p.y < foot) {
+        let column = &mut out[usize::from(at.x.to_pt() > half)];
+        if !column.iter().any(|y: &f64| (y - at.y.to_pt()).abs() < 1e-3) {
+            // To a thousandth of a point: sums of the same lengths in
+            // another order differ below that.
+            column.push((at.y.to_pt() * 1000.0).round() / 1000.0);
+        }
+    }
+    out.iter_mut().for_each(|c| c.sort_by(f64::total_cmp));
+    out
+}
+
+/// A set of class `class` that holds `body`, between two short paragraphs.
+fn set_of(class: &str, body: &str) -> String {
+    format!("{ELEMENT}Before it.\n\n#set(class: \"{class}\")[\n{body}\n]\n\nAfter it.\n")
+}
+
+/// `column-min-lines: 6` sets a set as one column exactly where its
+/// balanced columns are shorter than six lines, on a grid and off it (SPEC
+/// §13.2, D-1344-1).
+#[test]
+fn a_set_whose_columns_would_be_short_is_one_column() {
+    for grid in ["", "page { baseline-grid: 15pt; }\n"] {
+        let sheet = short_sheet(grid);
+        let (mut one, mut two) = (0, 0);
+        for words in (10..130).step_by(6) {
+            let body = format!("{}\n\n{}", prose(words, words), prose(3, 12));
+            let lay = |class: &str| {
+                let world = world_with(&set_of(class, &body), &sheet);
+                assert!(warnings(&diagnostics(&world)).is_empty());
+                column_lines(&pages(&world).pages[0])
+            };
+            let balanced = lay("bal");
+            let tallest = balanced[0].len().max(balanced[1].len());
+            let set = lay("bal short");
+            let whole = world_with(&set_of("plain", &body), &sheet);
+            if tallest < 6 {
+                // As a set of no columns.
+                assert_eq!(set, column_lines(&pages(&whole).pages[0]), "{words} words");
+                one += 1;
+            } else {
+                assert_eq!(set, balanced, "{words} words");
+                two += 1;
+            }
+        }
+        assert!(one > 3 && two > 3, "{one} in one column, {two} in two");
+    }
+}
+
+/// A short set stays one column where a page breaks it, every segment of a
+/// set decides with the others, and a set that asks for a column break
+/// keeps its columns (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_is_one_column_as_a_whole() {
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let sheet = short_sheet("");
+    // Broken across two pages: on each, its lines are those of the set in
+    // no columns.
+    let mut broken = false;
+    for lines in 15..40 {
+        let above = "Above.\n\n".repeat(lines);
+        let lay = |class: &str| {
+            let set = format!(
+                "#set(class: \"{class}\")[\nStart {} end.\n]\n",
+                prose(5, 50)
+            );
+            pages(&world_with(&format!("{ELEMENT}{above}{set}"), &sheet))
+        };
+        let short = lay("bal short");
+        assert_eq!(short.pages.len(), lay("plain").pages.len());
+        if short.pages.len() < 2 || x_of(&short.pages[0], "Start").is_none() {
+            continue;
+        }
+        broken = true;
+        for (page, plain) in short.pages.iter().zip(&lay("plain").pages) {
+            assert_eq!(page_text(page), page_text(plain));
+            let (a, b) = (page_runs(page), page_runs(plain));
+            assert!(
+                a.iter()
+                    .zip(&b)
+                    .all(|(a, b)| (a.0.y - b.0.y).to_pt().abs() < 1e-3)
+            );
+        }
+    }
+    assert!(broken, "no set broke across the pages");
+    // Two segments, both short, and then one of them long.
+    for (words, columns) in [(40, false), (200, true)] {
+        let body = format!(
+            "First {}\n\n#set(class: \"across\")[Across.]\n\nSecond {}",
+            prose(1, 40),
+            prose(2, words)
+        );
+        let lay =
+            |class: &str| page_runs(&pages(&world_with(&set_of(class, &body), &sheet)).pages[0]);
+        let expected = if columns { "bal" } else { "one" };
+        assert_eq!(lay("bal short"), lay(expected), "{words} words");
+    }
+    // A column break asks for columns.
+    let body = "First.\n\n#set(class: \"next\")[Second.]";
+    let world = world_with(&set_of("bal short", body), &sheet);
+    let page = &pages(&world).pages[0];
+    assert!(x_of(page, "First.").unwrap() < half);
+    assert!(x_of(page, "Second.").unwrap() > half);
+}
+
+/// `words` words in no pattern, the same for each seed: prose whose lines
+/// differ, as `prose` repeats its words.
+fn varied(seed: usize, words: usize) -> String {
+    let mut state = seed as u32 * 7919 + 17;
+    let mut word = || {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        WORDS[(state >> 16) as usize % WORDS.len()]
+    };
+    (0..words).map(|_| word()).collect::<Vec<_>>().join(" ")
+}
+
+/// On a baseline grid, the balanced columns of a set that would end a line
+/// apart end level: by a line of space between two paragraphs, or, where
+/// there is no space between them, by a paragraph set a line longer, as
+/// often as its lines stretch that far (SPEC §13.2, D-1344-2).
+#[test]
+fn columns_a_line_apart_on_a_grid_end_level() {
+    // Ten sets, each of `paragraphs` paragraphs of `words` words or more:
+    // how many end level, how many a line apart, and how many have a gap
+    // between two lines of a column.
+    let count = |rules: &str, paragraphs: usize, words: usize| {
+        let sheet = short_sheet(&format!(
+            "page {{ baseline-grid: 15pt; }}\nparagraph {{ space-after: 0pt; {rules} }}\n"
+        ));
+        let (mut level, mut near, mut gaps) = (0, 0, 0);
+        for seed in 0..10 {
+            let body: Vec<String> = (0..paragraphs)
+                .map(|i| varied(seed * 9 + i, words + (seed * 5 + i * 11) % 30))
+                .collect();
+            let world = world_with(&set_of("bal", &body.join("\n\n")), &sheet);
+            assert!(warnings(&diagnostics(&world)).is_empty());
+            let columns = column_lines(&pages(&world).pages[0]);
+            let first = columns[0][0];
+            let ends = columns.each_ref().map(|c| (c[c.len() - 1] - first) / 15.0);
+            for y in columns.iter().flatten() {
+                let lines = (y - first) / 15.0;
+                assert!((lines - lines.round()).abs() < 1e-3, "off the grid: {y}");
+            }
+            match (ends[0] - ends[1]).abs().round() as i64 {
+                0 => level += 1,
+                1 => near += 1,
+                _ => {}
+            }
+            let gap = |c: &Vec<f64>| c.windows(2).any(|w| w[1] - w[0] > 15.5);
+            gaps += usize::from(columns.iter().any(gap));
+        }
+        (level, near, gaps)
+    };
+    // A space always takes a line: no two columns end a line apart.
+    let (level, near, gaps) = count("space-before: 15pt;", 5, 21);
+    assert!(level >= 6 && near == 0, "{level} level, {near} near");
+    assert_eq!(gaps, 10);
+    // Without spaces none is made, and most of the sets have a paragraph that
+    // stretches.
+    let (level, _, gaps) = count("space-before: 0pt; justify: false;", 2, 60);
+    assert!(level >= 6, "{level} level");
+    assert_eq!(gaps, 0);
+    let (_, _, gaps) = count("space-before: 0pt; justify: true;", 2, 60);
+    assert_eq!(gaps, 0);
+}
+
+/// Short sets and level columns are laid out after an edit as in a fresh
+/// build.
+#[test]
+fn incremental_layout_of_short_and_level_sets_matches_a_fresh_build() {
+    let sheet = short_sheet("page { baseline-grid: 15pt; }\n");
+    let mut text = set_of(
+        "bal short",
+        &format!("Start {}\n\nThen {}", prose(1, 60), prose(2, 40)),
+    );
+    let mut world = world_with(&text, &sheet);
+    pages(&world);
+    for (from, to) in [
+        (
+            "Start",
+            "Start with a sentence that is a good deal longer than it was before",
+        ),
+        (
+            "Then",
+            "Then with another one of about the same length as the one above it",
+        ),
+        (
+            "Start with a sentence that is a good deal longer than it was before",
+            "S",
+        ),
+        ("Before it.", "Before the set."),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}

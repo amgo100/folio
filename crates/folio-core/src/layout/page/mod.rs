@@ -3557,6 +3557,7 @@ fn build_pages(
             container_floats: None,
             column_breaks: false,
             until: None,
+            taller: None,
             align: input.slides.and_then(|slides| {
                 run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
             }),

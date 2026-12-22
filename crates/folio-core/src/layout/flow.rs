@@ -774,6 +774,34 @@ impl ParagraphInfo {
         if width == body {
             return (self.clone(), false);
         }
+        (self.broken_at(body, width, self.style, caches), true)
+    }
+
+    /// The paragraph as [`Self::at_width`] gives it, set a line longer
+    /// where its spaces stretch far enough for that
+    /// ([`ParagraphStyle::looser`]).
+    pub(super) fn looser_at(
+        self: &Arc<Self>,
+        body: Abs,
+        width: Abs,
+        caches: Caches<'_>,
+    ) -> Arc<Self> {
+        let style = ParagraphStyle {
+            looser: true,
+            ..self.style
+        };
+        self.broken_at(body, width, style, caches)
+    }
+
+    /// The paragraph broken again in a region `width` wide, as `style`
+    /// asks.
+    fn broken_at(
+        self: &Arc<Self>,
+        body: Abs,
+        width: Abs,
+        style: ParagraphStyle,
+        caches: Caches<'_>,
+    ) -> Arc<Self> {
         let slot = LineSlot {
             offset: self.slot.offset,
             width: (self.slot.width + (width - body)).max(Abs::zero()),
@@ -799,7 +827,7 @@ impl ParagraphInfo {
         };
         let input = ParagraphInput {
             shaped: &self.shaped,
-            style: self.style,
+            style,
             segments: self.metrics.clone(),
             objects: object_metrics(&objects),
             boxes: self.box_metrics(),
@@ -821,7 +849,7 @@ impl ParagraphInfo {
             objects,
             ..(**self).clone()
         };
-        (caches.shared.paragraph(info, caches.now), true)
+        caches.shared.paragraph(info, caches.now)
     }
 
     /// What the paragraph builder reads of its boxes.
@@ -1223,6 +1251,32 @@ impl Boundary {
     /// The height between the leaves on one page.
     pub(super) fn gap(&self) -> Abs {
         self.walk(Walk::Through, |_, _| {})
+    }
+
+    /// The widest of the spaces before and after blocks here, zero where
+    /// there is none.
+    pub(super) fn space(&self) -> Abs {
+        self.parts
+            .iter()
+            .fold(Abs::zero(), |space, part| match part {
+                Part::Space(s) => space.max(*s),
+                _ => space,
+            })
+    }
+
+    /// The boundary with the widest of its spaces `by` wider, and so its
+    /// whole gap.
+    pub(super) fn spaced(&self, by: Abs) -> Self {
+        let mut out = self.clone();
+        let widest = self.space();
+        let space = out.parts.make_mut().iter_mut().find_map(|part| match part {
+            Part::Space(s) if *s == widest => Some(s),
+            _ => None,
+        });
+        if let Some(space) = space {
+            *space += by;
+        }
+        out
     }
 
     /// How many blocks start here.

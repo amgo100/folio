@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use folio_core::layout::linebreak::{
     Breakable, Candidate, Deadline, Outcome, Params, Pass, SystemClock, Totals, break_lines,
-    demerits, fitness, greedy, total_fit,
+    break_looser, demerits, fitness, greedy, total_fit,
 };
 use folio_text::BreakKind;
 use proptest::prelude::*;
@@ -175,6 +175,18 @@ fn brute_force(
     tolerance: f64,
     hyphenate: bool,
 ) -> Option<f64> {
+    brute_force_of(p, widths, params, tolerance, hyphenate, None)
+}
+
+/// [`brute_force`], of the breaks into `lines` lines where given.
+fn brute_force_of(
+    p: &Breakable,
+    widths: &[f64],
+    params: &Params,
+    tolerance: f64,
+    hyphenate: bool,
+    lines: Option<usize>,
+) -> Option<f64> {
     let optional: Vec<usize> = p
         .candidates
         .iter()
@@ -199,6 +211,9 @@ fn brute_force(
             })
             .map(|(i, _)| i)
             .collect();
+        if lines.is_some_and(|n| n != ends.len()) {
+            continue;
+        }
         if let Some(d) = evaluate(p, &ends, widths, params, tolerance) {
             best = Some(best.map_or(d, |b: f64| b.min(d)));
         }
@@ -276,6 +291,34 @@ proptest! {
         assert_well_formed(&p, &first_fit);
         if overflow(&p, &first_fit, &widths, &params) == 0.0 {
             prop_assert_eq!(overflow(&p, &broken.ends, &widths, &params), 0.0);
+        }
+    }
+
+    /// A paragraph set a line longer has the least demerits of all breaks
+    /// into one line more, within a pass's tolerance, or none there are.
+    #[test]
+    fn a_looser_paragraph_is_the_best_of_one_line_more(
+        pieces in pieces(10),
+        params in params(),
+        widths in widths(),
+        hyphen in 0.5..1.5f64,
+    ) {
+        let p = paragraph(&pieces, 2.5, hyphen);
+        prop_assume!(p.candidates.len() <= 14);
+        let lines = break_lines(&p, &widths, &params, None).ends.len() + 1;
+        let expected = [(100.0, false), (200.0, true), (1000.0, true)][..if params.justify { 2 } else { 3 }].iter().find_map(|&(tolerance, hyphenate)| {
+            brute_force_of(&p, &widths, &params, tolerance, hyphenate, Some(lines))
+                .map(|d| (d, tolerance))
+        });
+        match (break_looser(&p, &widths, &params, None), expected) {
+            (Some(ends), Some((expected, tolerance))) => {
+                assert_well_formed(&p, &ends);
+                prop_assert_eq!(ends.len(), lines);
+                let d = evaluate(&p, &ends, &widths, &params, tolerance).unwrap();
+                prop_assert!((d - expected).abs() <= 1e-6 * expected.abs().max(1.0));
+            }
+            (found, expected) => prop_assert!(found.is_none() && expected.is_none(),
+                "{found:?}, best {expected:?}"),
         }
     }
 
