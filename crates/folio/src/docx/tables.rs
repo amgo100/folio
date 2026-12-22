@@ -47,13 +47,26 @@ pub(super) struct Tables {
     /// The tables, in the order they start: a table's slot is taken when
     /// it starts and filled when its last cell is written.
     drafts: Vec<Option<TableDraft>>,
-    /// How much smaller the top margin of each cell, by its drafts, is than
-    /// its padding in Folio's layout, in twentieths of a point
-    /// ([`share_leading`]).
-    raised: Vec<(Range<usize>, i32)>,
+    /// The margins above and beside the text of each cell with content, a
+    /// table's before those of the tables in it ([`share_leading`]).
+    insets: Vec<Inset>,
     /// The grids as the last layout pass lays them out, by instance,
     /// read when the first grid is met.
     grids: Option<HashMap<Location, GridLayout>>,
+}
+
+/// Where Word sets the text of a cell from the cell's edges, in twentieths
+/// of a point.
+#[derive(Debug)]
+struct Inset {
+    /// The cell's drafts.
+    content: Range<usize>,
+    /// The padding above it in Folio's layout.
+    padding: u32,
+    /// The top margin Word gives it.
+    top: u32,
+    /// Its left margin.
+    left: u32,
 }
 
 impl Tables {
@@ -1022,7 +1035,7 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
     let Cx {
         tables: Tables {
             drafts: tables,
-            raised,
+            insets,
             ..
         },
         styles,
@@ -1109,22 +1122,35 @@ pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
             }
             for (content, padding) in paddings {
                 let cell = row.cells.iter().find(|cell| cell.content == content);
-                let now = cell.map_or(padding, |c| c.format.margins.unwrap_or(common).top);
-                let by = i64::from(padding) - i64::from(now);
-                raised.push((content, i32::try_from(by).unwrap_or(0)));
+                let margins = cell.and_then(|c| c.format.margins).unwrap_or(common);
+                insets.push(Inset {
+                    content,
+                    padding,
+                    top: margins.top.max(top),
+                    left: margins.left,
+                });
             }
         }
     }
 }
 
-/// How much smaller the top margin of the innermost cell of draft `draft` is
-/// than the cell's padding in Folio's layout ([`share_leading`]); Word counts
-/// an anchor's place from above the space before its paragraph.
-pub(super) fn raised(cx: &Cx<'_>, draft: usize) -> Abs {
-    (cx.tables.raised.iter())
-        .filter(|(content, _)| content.contains(&draft))
-        .min_by_key(|(content, _)| content.len())
-        .map_or(Abs::zero(), |(_, by)| Abs::pt(f64::from(*by) / 20.0))
+/// How far right and down of where an element's own padding sets its text
+/// Word sets draft `draft`, the first of the element of drafts `range`, by
+/// the margins of the cells it stands in: what [`share_leading`] moved in
+/// the element's own one-cell table (`own`), and all of those of the tables
+/// in the element. Word counts an anchor's place from above the space before
+/// its paragraph.
+pub(super) fn inset(cx: &Cx<'_>, range: &Range<usize>, own: bool, draft: usize) -> (Abs, Abs) {
+    let points = |twips: i64| Abs::pt(twips as f64 / 20.0);
+    let mut cells = (cx.tables.insets.iter()).filter(|i| {
+        i.content.contains(&draft) && i.content.start > range.start && i.content.end <= range.end
+    });
+    let own = (own.then(|| cells.next()).flatten())
+        .map_or(0, |i| i64::from(i.top) - i64::from(i.padding));
+    let (right, down) = cells.fold((0, own), |(right, down), i| {
+        (right + i64::from(i.left), down + i64::from(i.top))
+    });
+    (points(right), points(down))
 }
 
 /// The top margin of the cell in the last row of table `index`, an element's

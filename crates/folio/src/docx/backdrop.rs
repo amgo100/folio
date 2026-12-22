@@ -820,11 +820,16 @@ pub(super) fn anchor(
                 at_place.1 = Position::Offset(Relative::Margin, -emu(cell_top));
             }
             // The cell's top margin is not its padding, by what Word sets the
-            // text further down or up in its lines (D-1780-1).
-            if k == 0
-                && let Position::Offset(Relative::Paragraph, offset) = &mut at_place.1
-            {
-                *offset += emu(super::tables::raised(cx, draft));
+            // text further down or up in its lines (D-1780-1), and the
+            // paragraph may stand in a cell of a table the element holds.
+            if k == 0 {
+                let (right, down) = super::tables::inset(cx, &range, in_cell, draft);
+                if let Position::Offset(Relative::Column, offset) = &mut at_place.0 {
+                    *offset -= emu(right);
+                }
+                if let Position::Offset(Relative::Paragraph, offset) = &mut at_place.1 {
+                    *offset -= emu(down);
+                }
             }
             let mut anchors = Vec::new();
             if !shapes.items.is_empty() {

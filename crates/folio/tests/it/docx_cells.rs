@@ -242,14 +242,58 @@ fn a_backdrop_in_a_cell_stays_at_the_boxs_top() {
     );
     let (top, _) = margins(&document, "Head").unwrap();
     near(top, 160 - HALF);
-    let at = document
-        .find("<wp:positionV relativeFrom=\"paragraph\">")
-        .unwrap();
-    let offset = document[at..].split("<wp:posOffset>").nth(1).unwrap();
-    let offset: i64 = offset[..offset.find('<').unwrap()].parse().unwrap();
     // As far above the paragraph as the cell's margin is high.
-    assert_eq!(offset / 635, -i64::from(top), "{document}");
+    assert_eq!(offsets(&document).1, -i64::from(top), "{document}");
     assert_eq!(spacing(&document, &styles, "Head", "lineRule"), "atLeast");
+}
+
+/// The offsets of the first group, in twentieths of a point, from its
+/// paragraph's column and top.
+fn offsets(document: &str) -> (i64, i64) {
+    let offset = |position: &str| {
+        let at = document.find(position).unwrap();
+        let offset = document[at..].split("<wp:posOffset>").nth(1).unwrap();
+        offset[..offset.find('<').unwrap()].parse::<i64>().unwrap() / 635
+    };
+    (
+        offset("<wp:positionH relativeFrom=\"column\">"),
+        offset("<wp:positionV relativeFrom=\"paragraph\">"),
+    )
+}
+
+/// A box whose first text stands in a table's cell: its backdrop is anchored
+/// there, and stands at the box's top left over the margins of both cells.
+/// The box's own margin stays, since no text of its own stands below it.
+#[test]
+fn a_backdrop_anchored_in_a_nested_cell_stays_at_the_boxs_top() {
+    let rules = "card { padding: 8pt; border-radius: 6pt; background: #ffffff; }\n\
+                 cell { padding: 3pt; }\n\
+                 render card { body: slot();\n\
+                   backdrop: shape(rect((0%, 0%), (100%, 100%))); }\n";
+    let table = "#grid(column-tracks: (1fr,))[\n| Inner |\n]";
+    let text = format!("#card(title: \"\")[\n{table}\n\nLast.\n]\n");
+    let (document, _) = compile(rules, &text);
+    // Less padding than half the leading: all of it goes.
+    assert_eq!(margins(&document, "Inner").unwrap(), (0, 120));
+    assert_eq!(offsets(&document), (-(160 + 60), -160), "{document}");
+}
+
+/// Word anchors nothing for a box in another box's cell, and the outer
+/// box's backdrop moves by its own cell's margin only.
+#[test]
+fn a_box_in_a_boxs_cell_does_not_move_the_outer_backdrop() {
+    let rules = "card { padding: 8pt; }\n\
+                 card card { padding: 3pt; }\n\
+                 render card { header: field(title); body: slot();\n\
+                   backdrop: shape(rect((0%, 0%), (100%, 100%))); }\n";
+    let text = "#card(title: \"Outer\")[\n#card(title: \"Inner\")[Text.]\n]\n";
+    let (document, _) = compile(rules, text);
+    let groups = document.matches("<mc:Choice").count();
+    assert_eq!(groups, 1, "{document}");
+    let (top, _) = margins(&document, "Outer").unwrap();
+    near(top, 160 - HALF);
+    assert_eq!(margins(&document, "Inner").unwrap().0, 0);
+    assert_eq!(offsets(&document).1, -i64::from(top));
 }
 
 /// Kept space has no text in lines, so the space between it and the text
