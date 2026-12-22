@@ -97,7 +97,7 @@ impl SlideSheet {
     }
 }
 
-/// A slide master (SPEC §11.3): `slide-master "Akademeia" { .. }`.
+/// A slide master (SPEC §11.3): `slide-master "School" { .. }`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct SlideMaster {
     /// Its name.

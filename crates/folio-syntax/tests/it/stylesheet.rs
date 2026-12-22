@@ -90,7 +90,7 @@ fn items_of_a_stylesheet() {
                 @target pptx { slide { transition: fade 300ms; } }\n\
                 @export theme { accent1: $accent; }\n\
                 render example as compact { body: slot(statement); }\n\
-                slide-master \"Akademeia\" { slide-size: 16:9; title { font-size: 32pt; } }\n\
+                slide-master \"School\" { slide-size: 16:9; title { font-size: 32pt; } }\n\
                 slide-layout \"Title\" { title: area(5%, 5%, 90%, 15%); }\n";
     ok(text);
     let root = root(text);
@@ -151,7 +151,7 @@ fn items_of_a_stylesheet() {
     let StyleItem::SlideMaster(master) = items[7] else {
         panic!()
     };
-    assert_eq!(master.name().get(), "Akademeia");
+    assert_eq!(master.name().get(), "School");
     assert_eq!(master.declarations().count(), 1);
     let Some(Expr::Ratio(ratio)) = master.declarations().next().unwrap().values().next() else {
         panic!()
