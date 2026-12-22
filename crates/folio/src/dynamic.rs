@@ -312,12 +312,22 @@ impl Dynamic {
         let mut drawing = self.drawing(fragment, drawn)?;
         // Room at both sides of a line of its own, which not every
         // application keeps whole where the reader's font is wider.
+        let width = drawing.width;
         for item in &mut drawing.items {
             if let Item::Label(label) = item
                 && label.align != TextAlign::Start
                 && !label.wraps
             {
-                let room = label.width / 2;
+                // Within the frame, with the room the writer gives it too
+                // (half its line's height), or an application that takes
+                // the group's size from its shapes would squeeze them.
+                let left = label.at.0 - label.height / 2;
+                let right = width - label.at.0 - label.width - label.height / 2;
+                let free = match label.align {
+                    TextAlign::End => left / 2,
+                    _ => left.min(right),
+                };
+                let room = (label.width / 2).min(free).max(0);
                 label.at.0 -= match label.align {
                     TextAlign::End => 2 * room,
                     _ => room,
@@ -489,6 +499,10 @@ impl Walk<'_> {
                     wraps,
                     align: text.align,
                     turns: 0,
+                    baseline: match lines.baselines.as_slice() {
+                        [line] => emu(Abs::pt(*line)) - y - top,
+                        _ => 0,
+                    },
                     provenance: *id,
                 })],
             });

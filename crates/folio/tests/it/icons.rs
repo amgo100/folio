@@ -196,6 +196,8 @@ fn an_icon_root_colour_is_replaced_not_doubled() {
 }
 
 const OFFICE: &str = r#"
+[components]
+multicol = {}
 [project]
 entry = "main.fol"
 edition = "2027"
@@ -388,4 +390,30 @@ fn a_list_item_on_a_slide_has_its_bullet_then_its_icon_then_its_words() {
     let (margin, indent, icon) = item_with_icon("list-item { marker-position: hanging 18pt; }\n");
     assert!((indent + 18 * 12_700).abs() <= 2, "{indent}");
     assert!((margin - icon).abs() <= 2, "{margin} {icon}");
+}
+
+#[test]
+fn list_items_in_columns_on_a_slide_are_indented_in_their_column() {
+    let item = "- #icon(\"clock.svg\") Allow ten minutes.\n";
+    let parts = office(
+        &format!(
+            "#element notes() {{\n  kind: block\n  body: blocks\n}}\n\n\
+             #slide[\n#notes(class: \"two\")[\n{}]\n]\n",
+            item.repeat(4)
+        ),
+        ".two { columns: 2; column-gap: 24pt; }\n",
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("numCol=\"2\""), "{slide}");
+    let margins: Vec<i64> = slide
+        .split("marL=\"")
+        .skip(1)
+        .map(|rest| rest[..rest.find('"').unwrap()].parse().unwrap())
+        .collect();
+    assert_eq!(margins.len(), 4, "{slide}");
+    // In the second column as in the first.
+    let spread = margins.iter().max().unwrap() - margins.iter().min().unwrap();
+    assert!(spread < 1_000, "{margins:?} {slide}");
 }

@@ -862,10 +862,13 @@ impl shapes::Host for WordHost<'_, '_> {
             shapes::TextAlign::End => Some(super::styles::Align::End),
         };
         if align == shapes::TextAlign::Center && !label.wraps {
-            // Its line exactly as tall as Folio set it, which the shape
-            // holds, so that Word centres the text and not the document's
-            // taller line (twentieths of a point, 635 EMU each).
-            paragraph.format.line_exact = u32::try_from(label.height / 635).ok().filter(|h| *h > 0);
+            // Its line exactly as tall as puts its baseline where Folio
+            // has it, so that Word centres the text and not the document's
+            // taller line (twentieths of a point, 635 EMU each). A label
+            // that is not centred itself is a shape's own text.
+            let own = label.align != shapes::TextAlign::Center;
+            let line = label.word_line(own) / 635;
+            paragraph.format.line_exact = u32::try_from(line).ok().filter(|h| *h > 0);
         }
         // A label's paragraph holds runs and formulas only, which cannot
         // fail to write.

@@ -173,7 +173,7 @@
                                 <w:txbxContent>
                                   <w:p>
                                     <w:pPr>
-                                      <w:spacing w:after="0" w:before="0" w:line="219" w:lineRule="exact"/>
+                                      <w:spacing w:after="0" w:before="0" w:line="186" w:lineRule="exact"/>
                                       <w:jc w:val="center"/>
                                     </w:pPr>
                                     <w:r>
@@ -440,7 +440,7 @@
                                 <w:txbxContent>
                                   <w:p>
                                     <w:pPr>
-                                      <w:spacing w:after="0" w:before="0" w:line="219" w:lineRule="exact"/>
+                                      <w:spacing w:after="0" w:before="0" w:line="186" w:lineRule="exact"/>
                                       <w:jc w:val="center"/>
                                     </w:pPr>
                                     <w:r>
@@ -707,7 +707,7 @@
                                 <w:txbxContent>
                                   <w:p>
                                     <w:pPr>
-                                      <w:spacing w:after="0" w:before="0" w:line="219" w:lineRule="exact"/>
+                                      <w:spacing w:after="0" w:before="0" w:line="186" w:lineRule="exact"/>
                                       <w:jc w:val="center"/>
                                     </w:pPr>
                                     <w:r>
@@ -886,7 +886,7 @@
                                 <w:txbxContent>
                                   <w:p>
                                     <w:pPr>
-                                      <w:spacing w:after="0" w:before="0" w:line="219" w:lineRule="exact"/>
+                                      <w:spacing w:after="0" w:before="0" w:line="186" w:lineRule="exact"/>
                                       <w:jc w:val="center"/>
                                     </w:pPr>
                                     <w:r>
@@ -1139,7 +1139,7 @@
                                 <w:txbxContent>
                                   <w:p>
                                     <w:pPr>
-                                      <w:spacing w:after="0" w:before="0" w:line="219" w:lineRule="exact"/>
+                                      <w:spacing w:after="0" w:before="0" w:line="186" w:lineRule="exact"/>
                                       <w:jc w:val="center"/>
                                     </w:pPr>
                                     <w:r>

@@ -223,6 +223,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         grids: Vec::new(),
         grids_seen: HashSet::new(),
         markers: HashMap::new(),
+        first_paragraphs: HashMap::new(),
         changed: grid::Changed::default(),
         cell_base: None,
         title_part: None,
@@ -1239,25 +1240,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let settled = lined.then(|| folio_core::pipeline::settle(db, build).clone());
         let lines =
             settled.and_then(|s| folio_core::layout::lines(db, build.pass_of(db, s)).as_ref());
-        deck_slides
-            .iter()
-            .filter(|_| lines.is_some())
-            .flat_map(|made| made.blocks().copied().chain(made.cell_owners()))
-            .filter_map(|owner| {
-                let block = cx.blocks.get(&owner)?;
-                let at = block.children.iter().find_map(|child| match child {
-                    TextFlow::Paragraph(index) => Some(*index),
-                    TextFlow::Block(_) => None,
-                })?;
+        lines.map_or_else(HashMap::new, |lines| {
+            let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
                 let length = |name: &str| match block.style.value(props, props.builtin(name)) {
                     Some(Value::Length(l)) => *l,
                     _ => Abs::zero(),
                 };
-                let layout = lines?.paragraphs.get(at)?;
+                let first = lines.paragraphs.get(*index)?.lines.first()?;
                 let (size, leading) = (length("font-size"), length("leading"));
-                Some((owner, LineSet::of(layout, size, leading, scale)?))
-            })
-            .collect()
+                Some((*owner, LineSet::of(first, size, leading, scale)?))
+            };
+            cx.first_paragraphs.iter().filter_map(set).collect()
+        })
     };
     let measured = Measured {
         extents: &extents,
@@ -1525,13 +1519,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if step_lined[at]
                 && let Some(body) = &mut out.body
             {
-                let left = out.body_frame.unwrap_or(first_frame).x + INSET_X;
-                hang_items(body, owners, left, measured, scale);
+                let frame = out.body_frame.unwrap_or(first_frame);
+                let across = (frame.x + INSET_X, frame.width - 2 * INSET_X);
+                hang_items(body, owners, across, measured, scale);
             }
             for (text, part) in out.areas.iter_mut().zip(&step_parts[at]) {
                 if part.lined {
-                    let left = text.frame.x + INSET_X;
-                    hang_items(&mut text.body, &part.owners, left, measured, scale);
+                    let across = (text.frame.x + INSET_X, text.frame.width - 2 * INSET_X);
+                    hang_items(&mut text.body, &part.owners, across, measured, scale);
                 }
             }
         }
@@ -2391,16 +2386,18 @@ struct Measured<'a> {
     keep_room: bool,
 }
 
-/// How the lines of a paragraph stand in Folio's layout.
+/// How the lines of a block's text are set, at any width.
 #[derive(Debug, Clone, Copy)]
 struct LineSet {
-    /// From one line's baseline to the next's, in points.
+    /// From one line's baseline to the next's, in points, where no line is
+    /// taller than its text: its height and `leading`.
     pitch: f64,
-    /// From its first line's baseline to its last's, in points.
-    reach: f64,
-    /// How far below its top PowerPoint sets the baseline of a line of
-    /// exact spacing, as a share of the spacing.
-    drop: f64,
+    /// Its line's ascent as a share of the line's height.
+    ascent: f64,
+    /// Its font size, in points.
+    size: f64,
+    /// How many times the size of layout's the slide is, down it.
+    scale: f64,
 }
 
 /// The share of an exact line spacing above the baseline in PowerPoint, in
@@ -2408,53 +2405,107 @@ struct LineSet {
 const EXACT_DROP: f64 = 0.75;
 
 impl LineSet {
-    /// The lines of a paragraph set at `size`, on a slide `scale` times
-    /// the size of layout's.
+    /// The lines of a paragraph set at `size`, of which `line` is the
+    /// first, on a slide `scale` times the size of layout's.
     fn of(
-        layout: &folio_core::layout::ParagraphLayout,
+        line: &folio_core::layout::Line,
         size: Abs,
         leading: Abs,
         scale: (f64, f64),
     ) -> Option<Self> {
-        let (first, last) = (layout.lines.first()?, layout.lines.last()?);
-        let tall = (first.ascent + first.descent).to_pt();
-        let reach = (last.baseline - first.baseline).to_pt();
-        let pitch = match layout.lines.len() {
-            1 => tall + leading.to_pt(),
-            n => reach / (n - 1) as f64,
-        };
-        if pitch <= 0.0 || tall <= 0.0 {
-            return None;
-        }
-        let mut set = Self {
+        let tall = (line.ascent + line.descent).to_pt();
+        let pitch = tall + leading.to_pt();
+        (pitch > 0.0 && tall > 0.0).then(|| Self {
             pitch,
-            reach,
-            drop: EXACT_DROP,
-        };
-        // PowerPoint takes 1.2 times the font size for its own single
-        // spacing, which shares the line as the font does.
-        if set.spacing(scale) == (size.to_pt() * 120.0).round() as u32 {
-            set.drop = first.ascent.to_pt() / tall;
-        }
-        Some(set)
+            ascent: line.ascent.to_pt() / tall,
+            size: size.to_pt(),
+            scale: scale.1,
+        })
     }
 
-    /// Its pitch as a slide's exact line spacing, in hundredths of a point.
-    fn spacing(&self, scale: (f64, f64)) -> u32 {
-        (self.pitch * scale.1 * 100.0).round() as u32
+    /// From one line's baseline to the next's, in points, where the last
+    /// is `reach` below the first.
+    fn pitch(&self, reach: f64) -> f64 {
+        match (reach / self.pitch).round() {
+            between if between >= 1.0 => reach / between,
+            _ => self.pitch,
+        }
+    }
+
+    /// A pitch as a slide's exact line spacing, in hundredths of a point.
+    fn spacing(&self, pitch: f64) -> u32 {
+        (pitch * self.scale * 100.0).round() as u32
+    }
+
+    /// How far below its top PowerPoint sets the baseline of a line of this
+    /// exact spacing, as a share of the spacing. It takes 1.2 times the
+    /// font size for its own single spacing, which shares the line as the
+    /// font does.
+    fn drop(&self, pitch: f64) -> f64 {
+        match self.spacing(pitch) == (self.size * 120.0).round() as u32 {
+            true => self.ascent,
+            false => EXACT_DROP,
+        }
     }
 }
 
 impl Measured<'_> {
+    /// How far apart the lines of a block stand on its first page, in
+    /// points, with where they start and how they are set.
+    fn lines_of(&self, owner: Location) -> Option<(f64, &FirstLine, &LineSet)> {
+        let set = self.line_sets.get(&owner)?;
+        let first = self.extents.first_lines.get(&owner)?;
+        let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
+        Some((set.pitch(reach), first, set))
+    }
+
+    /// The exact line spacing of a block's text on a slide, in hundredths
+    /// of a point, which sets its lines as far apart as layout does.
+    fn line_spacing(&self, owner: Location) -> Option<u32> {
+        let (pitch, _, set) = self.lines_of(owner)?;
+        Some(set.spacing(pitch))
+    }
+
     /// Where PowerPoint's text of a block starts and ends down layout's
     /// page, in EMU, for its lines, set exactly as far apart as layout
     /// sets them, to stand on layout's baselines: with its page.
     fn on_lines(&self, owner: Location) -> Option<(usize, i64, i64)> {
-        let set = self.line_sets.get(&owner)?;
-        let first = self.extents.first_lines.get(&owner)?;
-        let above = emu(Abs::pt(set.pitch * set.drop));
-        let below = emu(Abs::pt(set.reach + set.pitch * (1.0 - set.drop)));
+        let (pitch, first, set) = self.lines_of(owner)?;
+        let drop = set.drop(pitch);
+        let above = emu(Abs::pt(pitch * drop));
+        let below = first.reach + emu(Abs::pt(pitch * (1.0 - drop)));
         Some((first.page, first.baseline - above, first.baseline + below))
+    }
+
+    /// Where a column set starts across a slide and how wide it is, in EMU,
+    /// from the boxes of the blocks in it, which may start further in than
+    /// their column does, as list items do.
+    fn column_set(
+        &self,
+        owners: &[Location],
+        columns: folio_ooxml::deck::TextColumns,
+        scale: (f64, f64),
+    ) -> Option<(i64, i64)> {
+        let x = |v: i64| (v as f64 * scale.0).round() as i64;
+        let boxes: Vec<(i64, i64)> = owners
+            .iter()
+            .filter_map(|o| self.extents.get(o)?.first())
+            .map(|(_, f)| (x(f.x), x(f.width)))
+            .collect();
+        let left = boxes.iter().map(|(left, _)| *left).min()?;
+        let widest = boxes.iter().map(|(_, width)| *width).max()?;
+        // The next column's start tells how wide a column is.
+        let next = boxes
+            .iter()
+            .map(|(l, _)| *l)
+            .filter(|l| *l >= left + widest);
+        let width = next
+            .min()
+            .map_or(widest, |next| next - left - columns.space)
+            .max(widest);
+        let count = i64::from(columns.count.max(1));
+        let set = width * count + columns.space * (count - 1);
+        Some((left - (width - widest), set))
     }
 
     /// Where the text of a block starts on a page whose box of it is
@@ -2776,15 +2827,35 @@ impl Seat<'_> {
         scale: (f64, f64),
     ) -> Lift {
         let owners = self.owners;
+        // The paragraphs whose lines are set exactly where shapes stand on
+        // them: not where a formula may make a line taller, which an exact
+        // spacing would not let it be.
+        let exact: Vec<bool> = text.paragraphs.iter().map(|p| p.math.is_empty()).collect();
         let lift = body_at_text(
             frame,
-            owners,
+            (owners, &exact),
             (self.laid, self.lined),
             measured,
             scale,
             self.moved,
             self.least,
         );
+        // Text in columns spans its column set, which PowerPoint divides.
+        let lift = match (lift, text.columns) {
+            (Lift::At(at), Some(columns)) if self.lined => {
+                let (left, width) = measured
+                    .column_set(owners, columns, scale)
+                    .map_or((at.x, at.width), |(left, width)| {
+                        ((left - INSET_X).max(0), width + 2 * INSET_X)
+                    });
+                Lift::At(Frame {
+                    x: left,
+                    width,
+                    ..at
+                })
+            }
+            (lift, _) => lift,
+        };
         // Text alone in its area stands in its placeholder as PowerPoint's
         // own anchor sets it, and follows edits; text beside what layout
         // places stands where layout sets it.
@@ -2812,17 +2883,17 @@ impl Seat<'_> {
         // layout sets them, and each block's text as far below the one
         // before as takes them to layout's baselines.
         if self.lined {
-            // Not where a formula may make a line taller, which an exact
-            // spacing would not let it be.
-            let exact: Vec<bool> = text.paragraphs.iter().map(|p| p.math.is_empty()).collect();
             let spaces = block_spaces(owners, &exact, measured);
             for ((paragraph, space), owner) in text.paragraphs.iter_mut().zip(spaces).zip(owners) {
-                if let Some(space) = space {
+                // Without exact lines, the room of what stands between is
+                // reckoned as on any slide, above.
+                if let Some((space, on_lines)) = space
+                    && (on_lines || paragraph.space_before.is_none())
+                {
                     paragraph.space_before = Some(space_points(space, scale));
                 }
                 if paragraph.math.is_empty() {
-                    let set = measured.line_sets.get(owner);
-                    paragraph.line_spacing = set.map(|set| set.spacing(scale));
+                    paragraph.line_spacing = measured.line_spacing(*owner);
                 }
             }
         }
@@ -2880,7 +2951,7 @@ fn laid_within(laid: &[(Location, usize, Frame)], page: usize, from: i64, to: i6
 #[allow(clippy::too_many_arguments)]
 fn body_at_text(
     frame: Frame,
-    owners: &[Location],
+    (owners, exact): (&[Location], &[bool]),
     (laid, lined): (&[Location], bool),
     measured: Measured<'_>,
     scale: (f64, f64),
@@ -2898,10 +2969,12 @@ fn body_at_text(
     // caption is the text.
     let top_of_text = owners
         .iter()
-        .flat_map(|o| boxes(o).iter().map(move |(p, f)| (*o, *p, *f)))
-        .map(|(owner, page, f)| {
+        .enumerate()
+        .flat_map(|(i, o)| boxes(o).iter().map(move |(p, f)| (i, *o, *p, *f)))
+        .map(|(i, owner, page, f)| {
             // Shapes on its lines meet them where its baselines are.
-            let on_lines = measured.on_lines(owner).filter(|_| lined);
+            let exact = lined && exact.get(i).copied().unwrap_or(false);
+            let on_lines = measured.on_lines(owner).filter(|_| exact);
             match on_lines.filter(|(p, ..)| *p == page) {
                 Some((_, top, _)) => (page, top),
                 None => (page, measured.text_top(owner, page, f, &laid)),
@@ -2964,7 +3037,12 @@ fn body_at_text(
 /// for its lines to stand where layout sets them ([`Measured::on_lines`]),
 /// in EMU; `None` for the first and for a later paragraph of a block.
 /// Where a paragraph's spacing is not `exact`, its box stands for it.
-fn block_spaces(owners: &[Location], exact: &[bool], measured: Measured<'_>) -> Vec<Option<i64>> {
+/// With each, whether both texts' lines are set exactly.
+fn block_spaces(
+    owners: &[Location],
+    exact: &[bool],
+    measured: Measured<'_>,
+) -> Vec<Option<(i64, bool)>> {
     let on_lines = |i: usize| {
         let alone = owners.iter().filter(|o| **o == owners[i]).count() == 1;
         let exact = exact.get(i).copied().unwrap_or(false);
@@ -2976,11 +3054,13 @@ fn block_spaces(owners: &[Location], exact: &[bool], measured: Measured<'_>) -> 
     (0..owners.len())
         .map(|i| {
             let before = i.checked_sub(1).filter(|b| owners[*b] != owners[i])?;
-            let (page, top) = match on_lines(i) {
+            let own = on_lines(i);
+            let (page, top) = match own {
                 Some((page, top, _)) => (page, top),
                 None => boxed(i)?.first().map(|(page, f)| (*page, f.y))?,
             };
-            let foot = match on_lines(before).filter(|(p, ..)| *p == page) {
+            let above = on_lines(before).filter(|(p, ..)| *p == page);
+            let foot = match above {
                 Some((.., foot)) => foot,
                 None => boxed(before)?
                     .iter()
@@ -2988,7 +3068,7 @@ fn block_spaces(owners: &[Location], exact: &[bool], measured: Measured<'_>) -> 
                     .map(|(_, f)| f.y + f.height)
                     .max()?,
             };
-            Some((top - foot).max(0))
+            Some(((top - foot).max(0), own.is_some() && above.is_some()))
         })
         .collect()
 }
@@ -2998,24 +3078,44 @@ fn block_spaces(owners: &[Location], exact: &[bool], measured: Measured<'_>) -> 
 /// marker and what follows it where layout has them, and the lines after
 /// under the one or the other, as the marker hangs or stands in the line,
 /// rather than at the indents of the slide master's levels, which are
-/// PowerPoint's own (#1728).
+/// PowerPoint's own (#1728). `width` is how wide the text is inside its
+/// box, whose columns, if it has them, PowerPoint indents items in.
 fn hang_items(
     text: &mut TextBody,
     owners: &[Location],
-    left: i64,
+    (left, width): (i64, i64),
     measured: Measured<'_>,
     scale: (f64, f64),
 ) {
     if text.paragraphs.len() != owners.len() {
         return;
     }
-    let x = |v: i64| (v as f64 * scale.0).round() as i64 - left;
+    // From one column's left to the next's.
+    let step = text.columns.map(|c| {
+        let count = i64::from(c.count.max(1));
+        (width - c.space * (count - 1)) / count + c.space
+    });
     for (i, (paragraph, owner)) in text.paragraphs.iter_mut().zip(owners).enumerate() {
+        let Some((_, frame)) = measured.extents.get(owner).and_then(|e| e.first()) else {
+            continue;
+        };
+        let x = |v: i64| (v as f64 * scale.0).round() as i64 - left;
+        // Where its column starts.
+        let column = match step.filter(|step| *step > 0) {
+            Some(step) => (x(frame.x).max(0) + TEXT_SLACK) / step * step,
+            None => 0,
+        };
+        let x = |v: i64| x(v) - column;
         let first = !owners[..i].contains(owner);
         let marker = measured.extents.first_lines.get(owner);
         let marker = marker.and_then(|line| line.marker).filter(|_| first);
         if let Some((start, after)) = marker {
-            let (start, after) = (x(start).max(0), x(after).max(0));
+            // The left side of a box that starts the words is the spacing
+            // of a zero-width space before them.
+            let side = paragraph.runs.first().filter(|r| r.text == "\u{200B}");
+            let side = side.and_then(|r| r.style.spacing).unwrap_or(0);
+            let after = x(after) - i64::from(side) * folio_ooxml::content::EMU_PER_PT / 100;
+            let (start, after) = (x(start).max(0), after.max(0));
             let gutter = (after - start).max(0);
             paragraph.hang = Some(match paragraph.hang {
                 Some(_) => (after, gutter),
@@ -3024,7 +3124,6 @@ fn hang_items(
         } else if paragraph.level > 0
             && paragraph.bullet == Bullet::None
             && paragraph.hang.is_none()
-            && let Some((_, frame)) = measured.extents.get(owner).and_then(|e| e.first())
         {
             // A later paragraph of an item, under its text.
             paragraph.hang = Some((x(frame.x).max(0), 0));
@@ -4058,6 +4157,9 @@ struct Cx<'a> {
     /// The marker of each list item that PowerPoint sets as its own bullet
     /// or number, by the block whose text it starts.
     markers: HashMap<Location, EcoString>,
+    /// The first paragraph of each block or part written as text, by the
+    /// block its paragraphs are owned by, with the block that styles it.
+    first_paragraphs: HashMap<Location, (usize, &'a TextBlock)>,
     /// What the steps of the slide being written change, which a grid
     /// written as shapes keeps apart.
     changed: grid::Changed,
@@ -5696,6 +5798,9 @@ impl<'a> Cx<'a> {
                         // at the item's level.
                         None => (Bullet::None, depth.saturating_sub(1), None),
                     };
+                    self.first_paragraphs
+                        .entry(block.location)
+                        .or_insert((*index, block));
                     if let Some(marker) = &strip {
                         self.markers.insert(block.location, marker.as_str().into());
                     }
@@ -7739,6 +7844,8 @@ struct FirstLine {
     page: usize,
     /// Its baseline, from the page's top.
     baseline: i64,
+    /// How far below it the last baseline of its text on that page is.
+    reach: i64,
     /// Where its marker starts and where what follows the marker does,
     /// from the page's left, in an item whose marker PowerPoint sets.
     marker: Option<(i64, i64)>,
@@ -7822,12 +7929,18 @@ fn boxes(
             }
             if self.measured.contains(&location) {
                 self.on.push((location, page, origin, fragment.size));
+            }
+            // The box that holds its lines itself, such as a caption's in
+            // its figure's.
+            let text = |(_, item): &(_, FragmentItem)| matches!(item, FragmentItem::Text(_));
+            if self.measured.contains(&location) && fragment.items.iter().any(text) {
                 self.first_lines.entry(location).or_insert_with(|| {
                     let marker = self.markers.get(&location);
                     let marker = marker.and_then(|marker| after_marker(fragment, marker));
                     FirstLine {
                         page,
                         baseline: emu(origin.y + fragment.first_baseline),
+                        reach: emu(fragment.last_baseline - fragment.first_baseline),
                         marker: marker.map(|(a, b)| (emu(origin.x + a), emu(origin.x + b))),
                     }
                 });

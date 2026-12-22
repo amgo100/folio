@@ -352,8 +352,7 @@ pub(super) fn settle(
                 // Not where a formula may make a line taller.
                 for (paragraph, owner) in text.body.paragraphs.iter_mut().zip(&text.owners) {
                     if paragraph.math.is_empty() {
-                        let set = measured.line_sets.get(owner);
-                        paragraph.line_spacing = set.map(|set| set.spacing(scale));
+                        paragraph.line_spacing = measured.line_spacing(*owner);
                     }
                 }
             }
@@ -364,7 +363,8 @@ pub(super) fn settle(
             if text.lined {
                 let inside = text.sides.map_or(pad(cell.at)[0], |(left, _)| left);
                 let left = (whole.x as f64 * scale.0).round() as i64 + inside;
-                hang_items(&mut text.body, &text.owners, left, measured, scale);
+                // A cell's text has no columns of its own.
+                hang_items(&mut text.body, &text.owners, (left, 0), measured, scale);
             }
             let mut reached = None;
             for (k, (i, owner, top, bottom)) in blocks.iter().enumerate() {

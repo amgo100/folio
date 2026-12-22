@@ -607,11 +607,31 @@ pub struct Label {
     /// width and height are as the box stands: sideways, the width is the
     /// height of the text's line.
     pub turns: u8,
+    /// How far below its box's top the baseline of its line stands, where
+    /// it is one line and Folio knows; 0 otherwise.
+    pub baseline: i64,
     /// Where it comes from.
     pub provenance: ProvenanceId,
 }
 
 impl Label {
+    /// How tall a line Word must set, exactly, for the baseline of a label
+    /// on one line to stand where Folio's does, in EMU: Word sets the
+    /// baseline of an exactly spaced line four fifths of the spacing below
+    /// its top, in every font (measured, #1728). `own` text of a shape is
+    /// centred in it, and other labels start at their box's top.
+    pub(crate) fn word_line(&self, own: bool) -> i64 {
+        let line = match own {
+            true => (2 * self.baseline - self.height) * 5 / 3,
+            false => self.baseline * 5 / 4,
+        };
+        // Not so short that Word cuts its letters, nor taller than its box.
+        match self.baseline {
+            0 => self.height,
+            _ => line.clamp(self.height * 3 / 4, self.height),
+        }
+    }
+
     /// Whether it holds a formula, which a slide writes in a shape of its
     /// own twice (SPEC §8.3).
     pub fn has_math(&self) -> bool {
@@ -1721,6 +1741,7 @@ mod tests {
             wraps: false,
             align,
             turns: 0,
+            baseline: 0,
             provenance: ProvenanceId(0),
         }
     }
@@ -1766,6 +1787,26 @@ mod tests {
                 ((100_000, 200_000), (60_000, 20_000))
             );
         }
+    }
+
+    #[test]
+    fn a_line_in_word_puts_its_baseline_where_folio_does() {
+        // Folio's baseline 7,500 down a box of 10,000: Word's line is
+        // four fifths above the baseline.
+        let label = Label {
+            baseline: 7_500,
+            ..label(8_000, 10_000, TextAlign::Center)
+        };
+        assert_eq!(label.word_line(false) * 4 / 5, 7_500);
+        // Centred in its shape, the baseline is 2,500 below the middle.
+        let line = label.word_line(true);
+        assert!((line * 4 / 5 - line / 2 - 2_500).abs() <= 2, "{line}");
+        // Unknown, its line is as tall as its box.
+        let unknown = Label {
+            baseline: 0,
+            ..label
+        };
+        assert_eq!(unknown.word_line(true), 10_000);
     }
 
     #[test]
@@ -1842,6 +1883,7 @@ mod tests {
                 wraps: false,
                 align: TextAlign::Start,
                 turns: 0,
+                baseline: 0,
                 provenance: ProvenanceId(4),
             })],
             ..far
