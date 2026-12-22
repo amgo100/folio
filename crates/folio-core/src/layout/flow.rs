@@ -56,7 +56,7 @@ use folio_text::{Glyph, ItemKind, Shaped};
 
 use super::cache::Cache;
 use super::container::{ContainerLeaf, Containers};
-use super::grid::{GridLayout, Measurer, Place, bands, total};
+use super::grid::{GridLayout, MeasureCx, Measurer, Place, bands, total};
 use super::inline::InlineBox;
 use super::master::{
     BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius, Rules, Sides,
@@ -1362,6 +1362,7 @@ impl Flow {
             over: None,
             sized: 0,
             unextended: false,
+            narrower: Abs::zero(),
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -2546,6 +2547,12 @@ struct Builder<'a> {
     /// cell's or a child flow's, or the content measured for the space,
     /// where `extend` widens no block as over the space ([`Builder::child_box`]).
     unextended: bool,
+    /// How much narrower than its content box a layout container sets the
+    /// blocks of the child flow being built, such as a column set's columns
+    /// (`LayoutContainer::flow_width`): the flow's paragraphs are broken at
+    /// that width, so that the lines counted here, such as an answer's
+    /// below its content, are those the regions take (SPEC §6.3, #1679).
+    narrower: Abs,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -3125,6 +3132,7 @@ impl Builder<'_> {
             over: None,
             sized: 0,
             unextended: false,
+            narrower: Abs::zero(),
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -3295,6 +3303,7 @@ impl Builder<'_> {
             over: None,
             sized: 0,
             unextended: false,
+            narrower: Abs::zero(),
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
@@ -3944,6 +3953,7 @@ impl Builder<'_> {
             over,
             sized: 0,
             unextended: self.over_space(),
+            narrower: Abs::zero(),
         };
         match child {
             TextFlow::Block(b) => {
@@ -4121,7 +4131,18 @@ impl Builder<'_> {
             over: None,
             sized: self.sized,
             unextended: self.over_space(),
+            narrower: Abs::zero(),
         };
+        builder.narrower = self
+            .containers
+            .get(index)
+            .and_then(|container| {
+                let cx = MeasureCx::values(self.containers, index, &block.style);
+                let flow = folio_component::ChildFlow::new(block.location, trigger.clone(), 0);
+                container.flow_width(&flow, width, &cx)
+            })
+            .filter(|w| w.to_pt().is_finite() && *w >= Abs::zero() && *w < width)
+            .map_or(Abs::zero(), |w| width - w);
         let content = self
             .shared
             .block(Arc::new(plain_box(block.span, x, width)), self.now);
@@ -4582,6 +4603,7 @@ impl Builder<'_> {
             over: None,
             sized: self.sized,
             unextended,
+            narrower: self.narrower,
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         builder.unextended |= root.overlay;
@@ -5041,6 +5063,21 @@ impl Builder<'_> {
             }
             _ => self.slots[index],
         };
+        // Over a space in a layout container's child flow, broken at the
+        // width its regions set it at, so that the lines the space counts
+        // are those its regions take (#1679). Its slot stays the one in
+        // the flow's body, which a region breaks it again from, to the same
+        // lines.
+        let narrowed = if self.narrower > Abs::zero() && self.over_space() {
+            self.narrower.min(slot.width)
+        } else {
+            Abs::zero()
+        };
+        let in_body = slot;
+        let slot = LineSlot {
+            width: slot.width - narrowed,
+            ..slot
+        };
         let reslotted = slot.width != self.slots[index].width;
         let mut input = input_with(paragraph, self.props, &mut self.metrics);
         let style = paragraph_style(paragraph, self.props);
@@ -5158,7 +5195,7 @@ impl Builder<'_> {
                 line_slots: EcoVec::new(),
                 shaped: paragraph.shaped.clone(),
                 layout,
-                slot,
+                slot: in_body,
                 style,
                 metrics: input.segments,
                 leading: style.leading,

@@ -1248,3 +1248,36 @@ fn a_sized_block_that_asks_to_extend_keeps_its_width_in_an_answer() {
         count(&full)
     );
 }
+
+/// A world of `style` and `text` that declares the multicol component.
+fn world_in_columns(style: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+#[test]
+fn an_answer_in_a_column_set_counts_its_lines_at_the_columns_width() {
+    // At the body's width the key's content takes two lines, in a column
+    // four: the empty lines below it are counted at the column's (#1679).
+    let text = format!(
+        "#section(class: \"two\")[Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.]\n",
+        prose(18)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 6; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| {
+        pages(&world_in_columns(
+            &format!("{ANSWER}{style}{variant}"),
+            &text,
+        ))
+    };
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}

@@ -180,6 +180,20 @@ pub trait LayoutContainer: Send + Sync {
         let _ = (flow, regions, cx);
         EcoVec::new()
     }
+
+    /// The width the container sets the blocks of `flow` at in a region
+    /// `width` wide, where it sets them all at one width, such as the
+    /// columns of a column set. The core breaks the flow's paragraphs at it
+    /// when it builds the flow, before any region is laid out, so that the
+    /// lines it counts there are those the regions take, as the empty
+    /// lines of an answer's space below its content are (SPEC §6.3,
+    /// #1679). `cx` answers [`LayoutCx::value`] only. The default, `None`,
+    /// breaks them at `width`; a width that is not narrower than `width`
+    /// is read as `None`. Added under interface version 1.
+    fn flow_width(&self, flow: &ChildFlow, width: Abs, cx: &dyn LayoutCx) -> Option<Abs> {
+        let _ = (flow, width, cx);
+        None
+    }
 }
 
 /// A float area a layout container offers (SPEC §3.3, §7.5): a strip at
