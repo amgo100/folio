@@ -125,6 +125,9 @@ pub(super) struct Pending {
     /// The element it reads, by qualified name.
     pub target: EcoString,
     pub kind: Kind,
+    /// Whether it stands in content that is only measured, so that it
+    /// reports nothing.
+    pub quiet: bool,
 }
 
 #[derive(Debug, Clone)]

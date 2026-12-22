@@ -1942,6 +1942,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: target.clone(),
             kind,
         });
@@ -1978,6 +1979,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target,
             kind: query::Kind::Value {
                 instance,
@@ -2012,6 +2014,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: EcoString::new(),
             kind: query::Kind::FullNumber {
                 word: word.map(|(word, _)| capitalise(&word)),
@@ -2172,6 +2175,7 @@ impl Walk<'_> {
         self.pending_queries.push(query::Pending {
             location: element.location,
             span: element.span,
+            quiet: self.measuring,
             target: element.name.to_string().into(),
             kind: query::Kind::Aggregate {
                 namespace: namespace.clone(),
@@ -2298,7 +2302,9 @@ impl Walk<'_> {
             });
             let pieces = match written.and_then(|w| Some((*in_root.get(&w.location)?, *w))) {
                 Some(pair) => {
+                    let measuring = std::mem::replace(&mut self.measuring, q.quiet);
                     let (pieces, paged) = self.list_value(pair, q.span, show, *number, lang);
+                    self.measuring = measuring;
                     self.out
                         .paged_values
                         .extend(paged.map(|source| PagedValue { query: i, source }));

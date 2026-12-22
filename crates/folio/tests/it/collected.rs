@@ -1228,3 +1228,26 @@ fn ghosts_of_a_body_stand_in_each_entry() {
     let found = paragraphs(&world, Target::Pdf, "exam");
     assert_eq!(&found[found.len() - 2..], ["One.", "Two."]);
 }
+
+/// An entry that a variant hides takes the room of what it shows of its
+/// element, and reports nothing of it.
+#[test]
+fn a_hidden_entry_keeps_the_room_of_its_values() {
+    let world = |display: &str, field: &str| {
+        world_with(
+            &format!(".list {{ display: {display}; }}\n"),
+            &format!(
+                "#question(marks: 4)[Why?]\n\n\
+                 #block(class: \"list\")[#list-of(question)[#counter()\n\n#field(\"{field}\")]]\n\n\
+                 End.\n"
+            ),
+        )
+    };
+    let shown = world("block", "marks");
+    let hidden = world("hidden", "marks");
+    assert_eq!(line_top(&hidden, "End."), line_top(&shown, "End."));
+    assert!(!page_text(&hidden, Target::Pdf, "teacher").contains('4'));
+    let unknown = |display: &str| diagnostics(&world(display, "titel"), Target::Pdf, "teacher");
+    assert!(!unknown("block").is_empty());
+    assert_eq!(unknown("hidden"), []);
+}
