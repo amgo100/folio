@@ -410,7 +410,10 @@ fn a_rule_follows_every_element_it_can_match() {
     assert_eq!(on(&[(lamps[0], &["on"])]), [0]);
     assert_eq!(on(&[(lamps[1], &["on"])]), [0]);
     assert_eq!(on(&[(lamps[0], &["on"]), (lamps[1], &["on"])]), [0]);
-    assert_eq!(on(&[(lamps[0], &[]), (lamps[1], &["blinking"])]), [0usize; 0]);
+    assert_eq!(
+        on(&[(lamps[0], &[]), (lamps[1], &["blinking"])]),
+        [0usize; 0]
+    );
 }
 
 /// Restyled elements that hold one another are styled together: the inner

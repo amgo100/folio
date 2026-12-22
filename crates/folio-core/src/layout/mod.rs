@@ -127,6 +127,7 @@ pub use self::math::{
     clip_below, drawing_items, resolve_backdrop, resolved,
 };
 pub(crate) use self::page::redecorated;
+pub(crate) use self::page::without;
 pub use self::page::{
     Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache,
     PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,

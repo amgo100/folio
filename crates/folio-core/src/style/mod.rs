@@ -87,7 +87,7 @@ pub use self::selector::{
 };
 pub use self::state::{
     ActiveRules, Condition, Repainted, StateElement, StateGroup, StateMatch, StateStyle,
-    StateStyles, repaint, state_style, state_styles,
+    StateStyles, invisible, is_invisible, repaint, state_style, state_styles,
 };
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,

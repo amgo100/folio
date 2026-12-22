@@ -349,7 +349,7 @@ impl Dynamics {
             let build =
                 folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
             let views: Vec<_> = views.iter().map(|(d, view)| (&d.site, view)).collect();
-            let fragment = folio_core::runtime::paint(db, build, step, &page.fragment, &views);
+            let fragment = folio_core::runtime::paint(db, build, step, page, &views);
             fragment.map(|fragment| Page {
                 fragment,
                 ..page.clone()

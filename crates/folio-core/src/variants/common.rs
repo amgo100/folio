@@ -187,8 +187,10 @@ pub fn common_build<'db>(db: &'db dyn Db, own: Build<'db>) -> Build<'db> {
         own.version(db).clone(),
     );
     match has_target_overlays(db, pdf) {
-        false => pdf,
-        true => pdf.without_target_overlays(db),
+        // A live build counts what it hides until a state shows it, which
+        // the PDF build leaves out (D-1712-1).
+        false if own.target(db) != folio_component::Target::Live => pdf,
+        _ => pdf.without_target_overlays(db),
     }
 }
 

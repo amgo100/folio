@@ -21,7 +21,9 @@ use folio_component::{
     Abs, Fragment, FragmentItem, GlyphRun, Location, Name, Paint, Point, Rect, Size, Value,
 };
 
+use super::builtin_id;
 use super::computed::ComputedStyle;
+use super::props::{PropId, Properties};
 use super::rules::{StateRule, cascade};
 use super::selector::{Asked, Needs, NodeName, NodeView, Role};
 use super::tree::{
@@ -382,6 +384,51 @@ pub fn state_style(
         recolored,
         reboxed,
     })
+}
+
+/// Whether a style hides its element, with all it holds, by `visibility`
+/// (`property`; SPEC §6.3, D-1712-1).
+pub fn is_invisible(style: &ComputedStyle, props: &Properties, property: PropId) -> bool {
+    matches!(style.value(props, property), Some(Value::Keyword(k)) if k.as_str() == "hidden")
+}
+
+/// The elements that `visibility: hidden` hides in a styled tree, with all
+/// they hold, by location: by the style of each in `restyled`, where it has
+/// one there, else by its own. An element in a hidden one is hidden
+/// whatever its own `visibility`.
+pub fn invisible(
+    props: &Properties,
+    root: &StyledNode,
+    restyled: &HashMap<Location, &ComputedStyle>,
+) -> HashSet<Location> {
+    struct Cx<'a> {
+        props: &'a Properties,
+        property: PropId,
+        restyled: &'a HashMap<Location, &'a ComputedStyle>,
+        out: HashSet<Location>,
+    }
+    fn walk(node: &StyledNode, inside: bool, cx: &mut Cx<'_>) {
+        let mut inside = inside;
+        if matches!(node.name, NodeName::Element(_)) {
+            let style = cx.restyled.get(&node.location).copied();
+            let style = style.unwrap_or(&node.style);
+            inside = inside || is_invisible(style, cx.props, cx.property);
+            if inside {
+                cx.out.insert(node.location);
+            }
+        }
+        for child in &node.children {
+            walk(child, inside, cx);
+        }
+    }
+    let mut cx = Cx {
+        props,
+        property: builtin_id!("visibility"),
+        restyled,
+        out: HashSet::new(),
+    };
+    walk(root, false, &mut cx);
+    cx.out
 }
 
 /// The parts of a document's dynamic elements, each with the element whose

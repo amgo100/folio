@@ -1455,6 +1455,7 @@ impl super::Page {
             regions: EcoVec::new(),
             furniture: EcoVec::new(),
             backdrop: None,
+            whole: None,
         }
     }
 }

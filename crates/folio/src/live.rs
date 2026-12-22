@@ -164,7 +164,11 @@ fn live_slide(
             .iter()
             .map(|page| Arc::new(DisplayList::from_fragment(&page.fragment)))
             .collect();
-        let at = match layouts.iter().position(|seen| seen.lists == lists) {
+        let at = match layouts.iter().position(|seen| {
+            // Steps that look the same may differ in what a state shows.
+            let whole = |pages: &[Page]| pages.iter().map(|p| p.whole.clone()).collect::<Vec<_>>();
+            seen.lists == lists && whole(&seen.pages) == whole(&pages)
+        }) {
             Some(at) => at,
             None => {
                 let holders = pages

@@ -30,7 +30,8 @@ use folio_text::{Lang, Paragraph, Segment, SegmentKind};
 use super::{Seen, contents, plain_pieces};
 use crate::db::{Build, Db, component_host};
 use crate::eval::{Element, Node, Value};
-use crate::style::StyledNode;
+use crate::layout::Page;
+use crate::style::{ComputedStyle, StyledNode};
 
 /// A start condition as a dynamic element writes it (SPEC §10.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -437,7 +438,7 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
         .fold(Abs::zero(), |w, g| w + g.x_advance.at(run.size))
 }
 
-/// A laid-out fragment, such as a page of a slide at a step, painted for the
+/// A laid-out page of a slide at a step, painted for the
 /// views of the dynamic elements on it (SPEC §10.5): what the rules on the
 /// views' states change, of the elements themselves and of any other
 /// ([`crate::style::repaint`], D-1712-1), and each element's text at
@@ -450,15 +451,18 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// text is set in more than one run, its text is left as laid out. What a
 /// generator drew of an element is drawn again for its view first, and a
 /// drawing of another element that the rules restyle with the look they
-/// give its primitives. `None` where nothing changes.
+/// give its primitives. What `visibility: hidden` hides in the states is
+/// left out last, and what they show is there: the page's `whole` holds it
+/// ([`Page::whole`]). `None` where nothing changes.
 pub fn paint(
     db: &dyn Db,
     build: Build<'_>,
     step: u32,
-    fragment: &Fragment,
+    page: &Page,
     views: &[(&Site, &View)],
 ) -> Option<Fragment> {
     let stepped = build.base(db).with_step(db, step.max(1));
+    let fragment = page.whole.as_ref().unwrap_or(&page.fragment);
     let mut out: Option<Fragment> = None;
     // The states, by the stylesheet's state rules.
     let styled = state_styles_of(db, build, step, views);
@@ -517,7 +521,24 @@ pub fn paint(
             }
         }
     }
-    out
+    // What the states hide and show.
+    let tree = crate::pipeline::step_styled(db, stepped)?;
+    let visibility = crate::style::builtin_id!("visibility");
+    let changes = styled
+        .iter()
+        .flat_map(|(_, style)| &style.restyled)
+        .any(|(_, style)| crate::style::is_invisible(style, &tree.properties, visibility));
+    if page.whole.is_none() && !changes {
+        return out;
+    }
+    let restyled: HashMap<Location, &ComputedStyle> = styled
+        .iter()
+        .flat_map(|(_, style)| &style.restyled)
+        .map(|(location, style)| (*location, style))
+        .collect();
+    let hidden = crate::style::invisible(&tree.properties, &tree.root, &restyled);
+    let shown = crate::layout::without(out.as_ref().unwrap_or(fragment), &hidden);
+    (shown != page.fragment).then_some(shown)
 }
 
 /// A group of elements that state rules match, with its style while some of

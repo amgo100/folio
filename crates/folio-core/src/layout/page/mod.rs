@@ -421,6 +421,11 @@ pub struct Page {
     /// backdrop is not its PowerPoint master's (#1638). Not part of the
     /// page's content hash, which its fragment gives.
     pub backdrop: Option<Arc<crate::style::PageBackdrop>>,
+    /// The page with what `visibility: hidden` hides still on it, where it
+    /// hides something of a live build's page (SPEC §10.5, D-1712-1): what
+    /// a state that shows it is painted from. It is never shown itself. Not
+    /// part of the page's content hash, which its fragment gives.
+    pub whole: Option<Fragment>,
 }
 
 /// A line of a build's text.
@@ -1198,6 +1203,13 @@ pub fn slide_step_pages(
     let tree = step_styled(db, stepped)?;
     let range = slide_ranges(pages, slides).get(slide)?.clone();
     let hidden = crate::pipeline::steps::hidden(of, at, &tree.root);
+    // Select left it out of every other target.
+    let unseen = match build.target(db) {
+        folio_component::Target::Live => {
+            crate::style::invisible(&tree.properties, &tree.root, &HashMap::new())
+        }
+        _ => HashSet::new(),
+    };
     let state = of.state(at);
     let after_pause = if state.pauses.is_empty() || range.is_empty() {
         AfterPause::new()
@@ -1210,6 +1222,12 @@ pub fn slide_step_pages(
                 let mut page = pages.pages[i].clone();
                 if !hidden.is_empty() || !after_pause.is_empty() {
                     page.fragment = hide(&page.fragment, &hidden, &after_pause);
+                }
+                if !unseen.is_empty() {
+                    let seen = without(&page.fragment, &unseen);
+                    if seen != page.fragment {
+                        page.whole = Some(std::mem::replace(&mut page.fragment, seen));
+                    }
                 }
                 page
             })
@@ -2210,6 +2228,12 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, after_pause: &AfterPaus
         after_pause,
     };
     hide_in(fragment, &cx, around, None)
+}
+
+/// `fragment` without the elements `hidden`, whose space is kept: the boxes
+/// and glyphs of each, as a step's hidden elements are left out.
+pub(crate) fn without(fragment: &Fragment, hidden: &HashSet<Location>) -> Fragment {
+    hide(fragment, hidden, &AfterPause::new())
 }
 
 /// The text a step leaves out after the pauses it has not reached (SPEC
@@ -3379,6 +3403,7 @@ fn build_pages(
                 regions: reserved,
                 furniture,
                 backdrop: style.backdrop.clone(),
+                whole: None,
             });
             // The page after it may have another master, and so another
             // flow.
@@ -3739,6 +3764,7 @@ fn build_pages(
             master: page_master,
             furniture,
             backdrop: style.backdrop.clone(),
+            whole: None,
         });
         if !out.slices.is_empty() {
             sliced.push((pages.len() - 1, out.slices.clone()));
@@ -3851,6 +3877,7 @@ fn build_pages(
             regions: reserved,
             furniture,
             backdrop: style.backdrop.clone(),
+            whole: None,
         });
     }
     // The furniture that waited for the count, mixed into its page's hash.

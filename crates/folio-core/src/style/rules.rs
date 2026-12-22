@@ -1713,11 +1713,13 @@ impl<'a> Compiler<'a> {
             match steps {
                 Some(steps) => {
                     // Steps are numbered before they are styled, so a step
-                    // rule cannot reveal or give a step (SPEC §10.1).
+                    // rule cannot reveal or give a step (SPEC §10.1); nor
+                    // can it hide or show, which steps do themselves.
                     let mut rule = rule;
                     let numbering = [
                         ("reveal", super::builtin_id!("reveal")),
                         ("step", super::builtin_id!("step")),
+                        ("visibility", super::builtin_id!("visibility")),
                     ];
                     let numbers = |prop| numbering.iter().find(|(_, id)| *id == prop);
                     if rule.declarations.iter().any(|d| numbers(d.prop).is_some()) {
@@ -1730,10 +1732,19 @@ impl<'a> Compiler<'a> {
                                     decl.span,
                                     eco_format!("`{name}` cannot be set in a `:step` rule"),
                                 )
-                                .with_hint(eco_format!(
-                                    "steps are numbered before `:step` rules apply; set \
-                                     `{name}` in a rule without `:step`"
-                                )),
+                                .with_hint(match *name {
+                                    // Office files and PDF leave out what
+                                    // is hidden before their steps are
+                                    // styled.
+                                    "visibility" => "show and hide what a slide holds step by \
+                                                     step with `#only`, `#uncover` or the \
+                                                     `steps:` field"
+                                        .into(),
+                                    _ => eco_format!(
+                                        "steps are numbered before `:step` rules apply; set \
+                                         `{name}` in a rule without `:step`"
+                                    ),
+                                }),
                             );
                         }
                         rule.declarations = rule
