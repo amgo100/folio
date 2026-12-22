@@ -16,6 +16,12 @@
 //! A note that holds a table, and a note inside a footnote, is written as
 //! paragraphs after the paragraph of its anchor, with a warning, as is a
 //! footnote anchored in a text box, which Word cannot hold.
+//!
+//! A block that stands in the margin beside the flow (`placement: margin`,
+//! #966) has no anchor in the text. Its text box is anchored at the last
+//! paragraph that starts above it on the page where layout sets it, and
+//! its footnote's mark starts the paragraph after it, or ends the one
+//! before it.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -49,6 +55,8 @@ pub(super) struct State {
     boxes: Vec<Note>,
     /// The footnotes' blocks, once taken out of the body.
     taken: Vec<Taken>,
+    /// Whether the walk is in a note's blocks.
+    inside: bool,
 }
 
 impl State {
@@ -100,6 +108,13 @@ struct Note {
     text: String,
     /// Whether it is a margin note, which layout sets in the margin.
     margin: bool,
+    /// Whether it is a block beside the flow, which no paragraph anchors.
+    beside: bool,
+    /// Its element's name.
+    element: String,
+    /// Its `wrap-gap`, the distance a margin figure that `bleed` lets into
+    /// the body keeps from the text beside it (SPEC §7.6).
+    gap: Abs,
 }
 
 /// A footnote's blocks, out of the body.
@@ -165,34 +180,14 @@ pub(super) fn at_anchor(
         Plan::Footnote(index) => {
             if start {
                 let note = &cx.notes.footnotes[index];
-                let mut mark = NoteMark::new(Some(index), note.provenance);
-                mark.custom = note.custom.clone();
-                mark.text = note.text.clone();
-                items.push(Item::Inline(Inline::Note(mark)));
+                items.push(Item::Inline(reference(note, index)));
             }
             true
         }
         Plan::Box(index) => {
             if start {
                 let note = &cx.notes.boxes[index];
-                items.push(Item::Inline(Inline::Anchored(Box::new(Anchored {
-                    content: Floated::TextBox(Vec::new()),
-                    width: 0,
-                    height: 0,
-                    horizontal: Position::Offset(Relative::Margin, 0),
-                    vertical: Position::Offset(Relative::Line, 0),
-                    wrap: Wrap::Square(WrapText::Both),
-                    distance: Distance::default(),
-                    name: note_name(cx, anchor.note),
-                    alt: String::new(),
-                    // Word moves notes it may not overlap sideways as well
-                    // as down, into the text (#1064); Folio's stacking keeps
-                    // them apart where it carries over to Word, a note moved
-                    // to another page included (D-1101-1).
-                    overlap: true,
-                    look: None,
-                    provenance: note.provenance,
-                }))));
+                items.push(Item::Inline(empty_box(note)));
             }
             false
         }
@@ -200,12 +195,35 @@ pub(super) fn at_anchor(
     }
 }
 
-fn note_name(cx: &Cx<'_>, note: usize) -> String {
-    cx.collected
-        .notes
-        .get(note)
-        .map(|n| n.element.to_string())
-        .unwrap_or_default()
+/// The text box of a note, at its anchor's line, before [`take`] fills and
+/// places it.
+fn empty_box(note: &Note) -> Inline {
+    Inline::Anchored(Box::new(Anchored {
+        content: Floated::TextBox(Vec::new()),
+        width: 0,
+        height: 0,
+        horizontal: Position::Offset(Relative::Margin, 0),
+        vertical: Position::Offset(Relative::Line, 0),
+        wrap: Wrap::Square(WrapText::Both),
+        distance: Distance::default(),
+        name: note.element.clone(),
+        alt: String::new(),
+        // Word moves notes it may not overlap sideways as well as down,
+        // into the text (#1064); Folio's stacking keeps them apart where it
+        // carries over to Word, a note moved to another page included
+        // (D-1101-1).
+        overlap: true,
+        look: None,
+        provenance: note.provenance,
+    }))
+}
+
+/// The reference of footnote `index` in the text.
+fn reference(note: &Note, index: usize) -> Inline {
+    let mut mark = NoteMark::new(Some(index), note.provenance);
+    mark.custom = note.custom.clone();
+    mark.text = note.text.clone();
+    Inline::Note(mark)
 }
 
 /// The index of `paragraph` in `paragraphs`, which holds it.
@@ -251,6 +269,9 @@ fn plan(
         custom: None,
         text: text.clone(),
         margin: is_margin_note(note),
+        beside: false,
+        element: note.element.to_string(),
+        gap: wrap_gap(cx, note),
     };
     if !wants_footnote(cx, note) {
         // A text box (a float out of the flow, [`super::drawing::out_of_flow`],
@@ -308,47 +329,98 @@ pub(super) fn after_paragraph<'a>(cx: &mut Cx<'a>, paragraph: &CollectedParagrap
             .get(&anchor.note)
             .copied()
             .unwrap_or(Plan::After);
-        let start = cx.drafts.len();
-        let depth = std::mem::take(&mut cx.depth);
-        let width = cx.width;
-        // A margin note's pictures, and a text box's, are as wide as the
-        // margin column lets them be.
-        if is_margin_note(note) || matches!(plan, Plan::Box(_)) {
-            cx.width = column(cx).width;
-        }
-        match plan {
-            Plan::After => {
-                warn_after(cx, note.span);
-                let inside = cx.note_style || is_footnote(note);
-                let outer = std::mem::replace(&mut cx.note_style, inside);
-                cx.block(note);
-                cx.note_style = outer;
-            }
-            Plan::Footnote(index) => {
-                let outer = std::mem::replace(&mut cx.note_style, true);
-                cx.block(note);
-                cx.note_style = outer;
-                cx.notes.footnotes[index].drafts = start..cx.drafts.len();
-            }
-            Plan::Box(index) => {
-                // A text box is a story of its own: none of the blocks
-                // around its anchor reaches it, as none reaches a cell.
-                let root: &'a TextBlock = &collected.root;
-                let enclosing = std::mem::replace(&mut cx.enclosing, vec![root]);
-                let around = cx.enter_cell(super::styles::CellEdges::Kept);
-                // Its floats, and the margin notes in it, stay in it: a
-                // text box holds no text box (`render.floats.open`).
-                cx.render.floats.open += 1;
-                cx.block(note);
-                cx.render.floats.open -= 1;
-                cx.leave_cell(around);
-                cx.enclosing = enclosing;
-                cx.notes.boxes[index].drafts = start..cx.drafts.len();
-            }
-        }
-        cx.width = width;
-        cx.depth = depth;
+        write(cx, note, plan);
     }
+}
+
+/// Writes the blocks of `note`, which `plan` makes a footnote, a text box
+/// or paragraphs.
+fn write<'a>(cx: &mut Cx<'a>, note: &'a TextBlock, plan: Plan) {
+    let start = cx.drafts.len();
+    let depth = std::mem::take(&mut cx.depth);
+    let width = cx.width;
+    let within = std::mem::replace(&mut cx.notes.inside, true);
+    // A margin note's pictures, and a text box's, are as wide as the margin
+    // column lets them be.
+    if is_margin_note(note) || matches!(plan, Plan::Box(_)) {
+        cx.width = column(cx).width;
+    }
+    match plan {
+        Plan::After => {
+            warn_after(cx, note.span);
+            let inside = cx.note_style || is_footnote(note);
+            let outer = std::mem::replace(&mut cx.note_style, inside);
+            cx.block(note);
+            cx.note_style = outer;
+        }
+        Plan::Footnote(index) => {
+            let outer = std::mem::replace(&mut cx.note_style, true);
+            cx.block(note);
+            cx.note_style = outer;
+            cx.notes.footnotes[index].drafts = start..cx.drafts.len();
+        }
+        Plan::Box(index) => {
+            // A text box is a story of its own: none of the blocks around
+            // its anchor reaches it, as none reaches a cell.
+            let root: &'a TextBlock = &cx.collected.root;
+            let enclosing = std::mem::replace(&mut cx.enclosing, vec![root]);
+            let around = cx.enter_cell(super::styles::CellEdges::Kept);
+            // Its floats, and the margin notes in it, stay in it: a text box
+            // holds no text box (`render.floats.open`).
+            cx.render.floats.open += 1;
+            cx.block(note);
+            cx.render.floats.open -= 1;
+            cx.leave_cell(around);
+            cx.enclosing = enclosing;
+            cx.notes.boxes[index].drafts = start..cx.drafts.len();
+        }
+    }
+    cx.notes.inside = within;
+    cx.width = width;
+    cx.depth = depth;
+}
+
+/// Writes a block that stands in the margin beside the flow it is written
+/// in (`placement: margin`, SPEC §7.6, #966) as a margin note, and returns
+/// whether it did: not for any other block, nor for the blocks of a note
+/// being written.
+pub(super) fn beside<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
+    if !is_margin_note(block) || block.part.is_some() || cx.notes.inside {
+        return false;
+    }
+    // Where Word can hold no note: in a text box, a table's cell or a
+    // footnote.
+    let held = cx.note_style || cx.render.floats.open > 0 || !cx.render.cells.is_empty();
+    if held || holds_table(block) {
+        write(cx, block, Plan::After);
+        return true;
+    }
+    let mut made = Note {
+        drafts: 0..0,
+        location: block.location,
+        anchor: None,
+        paragraph: None,
+        span: block.span,
+        provenance: cx.id(block.span, block.location),
+        marker: None,
+        custom: None,
+        text: String::new(),
+        margin: true,
+        beside: true,
+        element: block.element.to_string(),
+        gap: wrap_gap(cx, block),
+    };
+    let plan = if wants_footnote(cx, block) {
+        made.custom = Some(UNMARKED.to_owned());
+        made.text = UNMARKED.to_owned();
+        cx.notes.footnotes.push(made);
+        Plan::Footnote(cx.notes.footnotes.len() - 1)
+    } else {
+        cx.notes.boxes.push(made);
+        Plan::Box(cx.notes.boxes.len() - 1)
+    };
+    write(cx, block, plan);
+    true
 }
 
 /// A margin column (SPEC §7.6): its side, width and gap from the body.
@@ -408,9 +480,37 @@ pub(super) fn take(
 ) {
     let footnotes = std::mem::take(&mut cx.notes.footnotes);
     let boxes = std::mem::take(&mut cx.notes.boxes);
+    // The drafts of tables' cells, where a note would stand in its cell.
+    let tables: Vec<Range<usize>> = made
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (mark, _))| Some(at..cx.tables.end((*mark)?)?))
+        .collect();
+    // The drafts of the body that a note beside the flow is no neighbour
+    // of: notes', floats' and a table of contents' entries.
+    let apart: HashSet<usize> = match footnotes.iter().chain(&boxes).any(|n| n.beside) {
+        false => HashSet::new(),
+        true => footnotes
+            .iter()
+            .chain(&boxes)
+            .map(|n| n.drafts.clone())
+            .chain(floats.list.iter().map(|f| f.drafts.clone()))
+            .flatten()
+            .chain(super::fields::entries(cx))
+            .collect(),
+    };
+    let body = floats.body.unwrap_or(made.len()).min(made.len());
+    let neighbour = |made: &[(Option<usize>, Vec<Block>)], drafts: &Range<usize>| {
+        let hosts = |d: &usize| !apart.contains(d) && anchorable(made, &tables, *d);
+        (drafts.end..body)
+            .find(hosts)
+            .map(|d| (d, true))
+            .or_else(|| (0..drafts.start).rev().find(hosts).map(|d| (d, false)))
+    };
     let mut taken = Vec::with_capacity(footnotes.len());
     for (index, note) in footnotes.iter().enumerate() {
-        if holds_table_drafts(made, &note.drafts) {
+        let host = neighbour(made, &note.drafts).filter(|_| note.beside);
+        if holds_table_drafts(made, &note.drafts) || (note.beside && host.is_none()) {
             warn_after(cx, note.span);
             unmark(made, index);
             taken.push(Taken {
@@ -426,6 +526,9 @@ pub(super) fn take(
             .flat_map(|(_, blocks)| std::mem::take(blocks))
             .collect();
         start_note(&mut blocks, note);
+        if let Some((draft, start)) = host {
+            insert(made, draft, start, reference(note, index));
+        }
         taken.push(Taken {
             blocks,
             kept: false,
@@ -464,12 +567,6 @@ pub(super) fn take(
             .flat_map(|f| f.drafts.clone()),
     );
     own.extend(super::fields::entries(cx));
-    // The drafts of tables' cells, where a note would stand in its cell.
-    let tables: Vec<Range<usize>> = made
-        .iter()
-        .enumerate()
-        .filter_map(|(at, (mark, _))| Some(at..cx.tables.end((*mark)?)?))
-        .collect();
     let mut first_draft: HashMap<usize, usize> = HashMap::new();
     let mut written: Vec<(usize, usize)> =
         floats.paragraphs.iter().map(|(d, p)| (*d, *p)).collect();
@@ -481,7 +578,13 @@ pub(super) fn take(
     }
     let (places, paragraphs, starts) = (found.notes, found.paragraphs, found.starts);
     for note in &boxes {
-        let kept = holds_table_drafts(made, &note.drafts);
+        // A block beside the flow is anchored at a paragraph near it, one
+        // on the page layout sets it on where there is one (below).
+        let near = neighbour(made, &note.drafts).filter(|_| note.beside);
+        let kept = holds_table_drafts(made, &note.drafts) || (note.beside && near.is_none());
+        if let Some((draft, _)) = near.filter(|_| !kept) {
+            insert(made, draft, true, empty_box(note));
+        }
         let blocks: Vec<Block> = match kept {
             true => Vec::new(),
             false => made
@@ -554,8 +657,11 @@ pub(super) fn take(
                     let below = (set.place.at.y - top).max(Abs::zero());
                     vertical = Position::Offset(Relative::Paragraph, emu(below));
                 }
+                None if note.beside => {
+                    vertical = Position::Offset(Relative::Paragraph, 0);
+                }
                 None => {
-                    let element = note_element(cx, note);
+                    let element = note.element.clone();
                     cx.omitted.push(folio_ooxml::docx::Omitted {
                         property: "margin-column".into(),
                         element,
@@ -569,7 +675,7 @@ pub(super) fn take(
         // Word's pages need not fall on the sides of Folio's.
         let distance = match set.filter(|set| set.enters) {
             Some(_) => {
-                let gap = emu(wrap_gap(cx, note));
+                let gap = emu(note.gap);
                 Distance {
                     left: gap,
                     right: gap,
@@ -778,10 +884,12 @@ fn places(
             let body = master.body.size.width;
             let enters =
                 place.at.x < body - Abs::pt(0.5) && place.at.x + place.size.width > Abs::pt(0.5);
-            let moved = n
-                .paragraph
-                .and_then(|p| anchor_page(pages, lines.as_ref(), p))
-                .is_some_and(|anchor| anchor != place.page);
+            // A block beside the flow has no anchor's line: it goes to a
+            // paragraph of its page, as a note moved there does.
+            let moved = n.beside
+                || n.paragraph
+                    .and_then(|p| anchor_page(pages, lines.as_ref(), p))
+                    .is_some_and(|anchor| anchor != place.page);
             let starting = page
                 .lines
                 .iter()
@@ -879,6 +987,20 @@ fn anchorable(made: &[(Option<usize>, Vec<Block>)], tables: &[Range<usize>], dra
     matches!(made.get(draft), Some((None, blocks)) if matches!(blocks.first(), Some(Block::Paragraph(_))))
 }
 
+/// Puts `inline` in the first paragraph of draft `draft`, at its start or
+/// its end.
+fn insert(made: &mut [(Option<usize>, Vec<Block>)], draft: usize, start: bool, inline: Inline) {
+    if let Some((_, blocks)) = made.get_mut(draft)
+        && let Some(Block::Paragraph(paragraph)) = blocks.first_mut()
+    {
+        let at = match start {
+            true => 0,
+            false => paragraph.content.len(),
+        };
+        paragraph.content.insert(at, inline);
+    }
+}
+
 /// Moves the text box of the margin note `provenance` names to the start
 /// of the first paragraph of draft `draft`.
 fn relocate(made: &mut [(Option<usize>, Vec<Block>)], provenance: ProvenanceId, draft: usize) {
@@ -907,30 +1029,12 @@ fn relocate(made: &mut [(Option<usize>, Vec<Block>)], provenance: ProvenanceId, 
     }
 }
 
-/// A note's `wrap-gap`, the distance a margin figure that `bleed` lets
-/// into the body keeps from the text beside it (SPEC §7.6).
-fn wrap_gap(cx: &Cx<'_>, note: &Note) -> Abs {
-    cx.collected
-        .notes
-        .iter()
-        .find(|n| n.location == note.location)
-        .and_then(
-            |n| match n.style.value(cx.props, cx.props.builtin("wrap-gap")) {
-                Some(Value::Length(gap)) => Some((*gap).max(Abs::zero())),
-                _ => None,
-            },
-        )
-        .unwrap_or_default()
-}
-
-/// The name of a note's element, as the export report gives it.
-fn note_element(cx: &Cx<'_>, note: &Note) -> String {
-    cx.collected
-        .notes
-        .iter()
-        .find(|n| n.location == note.location)
-        .map(|n| n.element.to_string())
-        .unwrap_or_default()
+/// A note's `wrap-gap`.
+fn wrap_gap(cx: &Cx<'_>, note: &TextBlock) -> Abs {
+    match note.style.value(cx.props, cx.props.builtin("wrap-gap")) {
+        Some(Value::Length(gap)) => (*gap).max(Abs::zero()),
+        _ => Abs::zero(),
+    }
 }
 
 /// Makes the reference to footnote `index` raised text, where the note

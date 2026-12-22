@@ -108,6 +108,9 @@ const MAX_LINE: u32 = 31_680;
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
+        if super::notes::beside(self, block) {
+            return;
+        }
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         super::numbering::enter(self, block);

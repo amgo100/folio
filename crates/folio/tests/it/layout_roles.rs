@@ -444,30 +444,139 @@ fn a_margin_block_does_not_widen_a_fitted_block() {
     assert!(close(alone, with), "{alone:?} {with:?}");
 }
 
-#[test]
-fn word_and_powerpoint_say_they_place_by_kind() {
-    let world = world(
-        "",
-        "equipment { placement: margin; }\nrecall { placement: here; }\n\
-         figure { placement: here; }\n",
-        &format!("{TEXT}\n#figure[Drawn]\n"),
-    );
-    let messages: Vec<String> = folio::check(&world, Target::Docx, None)
-        .unwrap()
+/// The part `name` of an Office build without errors, and the build's
+/// messages.
+#[track_caller]
+fn office(world: &World, target: Target, name: &str) -> (String, Vec<String>) {
+    use std::io::Read;
+    let compiled = folio::compile(world, target, None).unwrap();
+    let messages: Vec<String> = compiled
         .diagnostics
         .iter()
         .map(|d| d.message.to_string())
-        .filter(|m| m.contains("placement"))
         .collect();
-    assert_eq!(messages.len(), 2, "{messages:?}");
+    let bytes = compiled
+        .output
+        .unwrap_or_else(|| panic!("no output: {messages:?}"));
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut data = String::new();
+    archive
+        .by_name(name)
+        .unwrap()
+        .read_to_string(&mut data)
+        .unwrap();
+    (data, messages)
+}
+
+/// The paragraph of `xml` that the last `<w:p>` before `text` starts, to
+/// its text.
+#[track_caller]
+fn up_to<'a>(xml: &'a str, text: &str) -> &'a str {
+    let end = xml.find(text).unwrap_or_else(|| panic!("no {text}: {xml}"));
+    &xml[..end]
+}
+
+const DOCUMENT: &str = "word/document.xml";
+
+#[test]
+fn word_sets_a_margin_block_as_a_text_box_beside_the_text() {
+    let world = world("", "equipment { placement: margin; }\n", TEXT);
+    let (xml, messages) = office(&world, Target::Docx, DOCUMENT);
+    assert_eq!(messages, Vec::<String>::new());
+    // The block and the declared note, each a text box, no other.
+    assert_eq!(xml.matches("<wp:anchor").count(), 2, "{xml}");
+    let list = up_to(&xml, "Apparatus list.");
     assert!(
-        messages[0].contains("it is set in the text"),
+        list.rfind("<w:txbxContent>") > list.rfind("</w:txbxContent>"),
+        "in a text box: {xml}"
+    );
+    // Nor does it leave an empty paragraph where it is written: the body
+    // has the three paragraphs of the text.
+    let mut body = xml.clone();
+    while let (Some(from), Some(to)) = (body.find("<w:txbxContent>"), body.find("</w:txbxContent>"))
+    {
+        body.replace_range(from..to + "</w:txbxContent>".len(), "");
+    }
+    assert_eq!(body.matches("</w:p>").count(), 3, "{body}");
+}
+
+#[test]
+fn word_sets_a_margin_block_as_a_footnote_where_asked() {
+    let style = "equipment { placement: margin; docx-note: footnote; }\n";
+    let world = world("", style, TEXT);
+    let (xml, messages) = office(&world, Target::Docx, DOCUMENT);
+    assert_eq!(messages, Vec::<String>::new());
+    assert!(!xml.contains("Apparatus list."), "{xml}");
+    // Its mark starts the paragraph after it.
+    let before = up_to(&xml, "After stands here");
+    let mark = before.rfind("<w:footnoteReference").expect("a mark");
+    assert!(before.rfind("Before stands here.").unwrap() < mark);
+    let (notes, _) = office(&world, Target::Docx, "word/footnotes.xml");
+    assert!(notes.contains("Apparatus list."), "{notes}");
+    // The last block's ends the paragraph before it.
+    let last = "Before stands here.\n\n#equipment[Apparatus list.]\n";
+    let (xml, _) = office(&self::world("", style, last), Target::Docx, DOCUMENT);
+    let text = xml.find("Before stands here.").unwrap();
+    assert!(text < xml.find("<w:footnoteReference").unwrap(), "{xml}");
+}
+
+#[test]
+fn word_keeps_a_margin_block_with_no_text_beside_it() {
+    let world = world(
+        "",
+        "equipment { placement: margin; }\n",
+        "#equipment[Apparatus list.]\n",
+    );
+    let (xml, messages) = office(&world, Target::Docx, DOCUMENT);
+    assert!(xml.contains("Apparatus list."), "{xml}");
+    assert!(!xml.contains("<wp:anchor"), "{xml}");
+    assert!(
+        messages.iter().any(|m| m.contains("as paragraphs")),
         "{messages:?}"
     );
-    assert!(
-        messages[1].contains("it is set as a margin note"),
-        "{messages:?}"
+}
+
+#[test]
+fn word_sets_a_declared_note_in_the_text_and_a_block_as_a_float() {
+    let world = world(
+        "",
+        "equipment { placement: bottom; }\nrecall { placement: here; }\n",
+        TEXT,
     );
+    let (xml, messages) = office(&world, Target::Docx, DOCUMENT);
+    assert_eq!(messages, Vec::<String>::new());
+    assert_eq!(xml.matches("<wp:anchor").count(), 1, "{xml}");
+    let list = up_to(&xml, "Apparatus list.");
+    assert!(list.rfind("<w:txbxContent>") > list.rfind("</w:txbxContent>"));
+    let note = up_to(&xml, "Reminder.");
+    assert!(note.rfind("<w:txbxContent>") <= note.rfind("</w:txbxContent>"));
+}
+
+#[test]
+fn a_slide_shows_what_stands_in_the_margin_as_shapes() {
+    let style = "slide-master \"M\" { slide-size: 16:9; }\n\
+                 slide-layout \"L\" { title: area(5%, 5%, 55%, 15%); body: area(5%, 22%, 55%, 70%); }\n\
+                 slide { slide-layout: \"L\"; }\n\
+                 page { margin-column: outer, width 60mm; }\n\
+                 equipment { placement: margin; }\n";
+    let world = world("", style, &format!("#slide[\n{TEXT}]\n"));
+    let (xml, messages) = office(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    assert_eq!(messages, Vec::<String>::new());
+    // The body placeholder holds the text alone.
+    let body = xml
+        .split("<p:sp>")
+        .find(|sp| sp.contains("Before stands here."))
+        .unwrap();
+    assert!(body.contains("Last stands here."), "{xml}");
+    for text in ["Apparatus list.", "Reminder."] {
+        assert!(!body.contains(text), "{xml}");
+        assert_eq!(xml.matches(text).count(), 1, "{xml}");
+        // To the right of the body: past 60% of the slide's width.
+        let shape = xml.split("<p:sp>").find(|sp| sp.contains(text)).unwrap();
+        let x = shape.split("<a:off x=\"").nth(1).unwrap();
+        let x: i64 = x[..x.find('"').unwrap()].parse().unwrap();
+        assert!(x > 12_192_000 * 6 / 10, "{x}: {xml}");
+    }
 }
 
 #[test]

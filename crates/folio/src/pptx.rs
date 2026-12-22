@@ -199,6 +199,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pieces: Vec::new(),
         stepped: Vec::new(),
         opened: HashMap::new(),
+        beside: HashSet::new(),
         enclosing: Vec::new(),
         enclosing_blocks: Vec::new(),
         enclosing_names: Vec::new(),
@@ -1004,7 +1005,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             } = made;
             let mut own_lift = Lift::Nothing;
             if out.body.is_some() {
-                let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
+                // What stands in the margin is beside the text, not above
+                // it.
+                let laid: Vec<Location> = free
+                    .iter()
+                    .map(|f| f.location)
+                    .filter(|l| !cx.beside.contains(l))
+                    .collect();
                 let measured = match step_extents.get(&(group, step)) {
                     Some(extents) => Measured {
                         extents,
@@ -2793,6 +2800,9 @@ struct Cx<'a> {
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
+    /// The free content of notes and blocks in the margin (SPEC §7.6),
+    /// which stand beside the slide's text.
+    beside: HashSet<Location>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
     /// The same blocks, where the text of hanging markers starts is read
@@ -3287,8 +3297,9 @@ impl Backdrop {
 struct Grouped {
     /// What the element is, which names the group.
     name: String,
-    /// The header's text and look.
-    header: (TextBody, Look),
+    /// The header's text and look; `None` for a block in the margin
+    /// without one.
+    header: Option<(TextBody, Look)>,
     /// The body's text and the element's look.
     body: (TextBody, Look),
     /// The element's backdrop, behind its panels.
@@ -4062,6 +4073,28 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
+        // A note or block in the margin: a shape where layout sets it
+        // (SPEC §7.6, #966), with a header where its template gives it one.
+        // In a table's cell, inside a grouped element or in the title it is
+        // text, as what holds it is.
+        if block.part.is_none() && block.margin && self.owners.is_some() {
+            if self.hiding > 0 {
+                self.away.push(block.location);
+                return;
+            }
+            let at = free.len();
+            let header = self.grouped_header(block);
+            let kind = self.group(block, header, fonts, free);
+            free.insert(
+                at,
+                Free {
+                    location: block.location,
+                    kind,
+                },
+            );
+            self.beside.extend(free[at..].iter().map(|f| f.location));
+            return;
+        }
         // An element shown with a template of a header and a body: grouped
         // shapes (SPEC §5.3).
         if block.part.is_none()
@@ -4080,7 +4113,7 @@ impl<'a> Cx<'a> {
                 // The group is drawn below what it holds that is placed
                 // on its own (a picture, a table, another group).
                 let at = free.len();
-                let kind = self.group(block, header, fonts, free);
+                let kind = self.group(block, Some(header), fonts, free);
                 free.insert(
                     at,
                     Free {
@@ -4151,6 +4184,26 @@ impl<'a> Cx<'a> {
                             .insert(item.location, [Some(block.location), around]);
                     }
                     let math = std::mem::take(&mut self.inline_math);
+                    // The margin notes anchored in it, each a shape of its
+                    // own.
+                    let collected = self.collected;
+                    let notes = paragraph
+                        .notes
+                        .iter()
+                        .filter_map(|anchor| collected.notes.get(anchor.note));
+                    for note in notes.filter(|note| note.margin) {
+                        if self.owners.is_some() {
+                            self.block(note, base, fonts, 0, body, free, true);
+                        } else {
+                            self.warn_once(
+                                "note-left-out",
+                                note.span,
+                                "PowerPoint gets no margin note from inside a table, a title or \
+                                 a grouped element, so the slide leaves it out"
+                                    .into(),
+                            );
+                        }
+                    }
                     let hang = paragraph.hang.map(|h| h.gutter);
                     // A marker that stays text hangs with the tab that
                     // takes its text to where the lines after it start,
@@ -4566,7 +4619,7 @@ impl<'a> Cx<'a> {
     fn group(
         &mut self,
         block: &'a TextBlock,
-        header: &'a TextBlock,
+        header: Option<&'a TextBlock>,
         fonts: &ThemeFonts,
         free: &mut Vec<Free>,
     ) -> FreeKind {
@@ -4580,7 +4633,7 @@ impl<'a> Cx<'a> {
         let mut body = TextBody::default();
         for child in &block.children {
             match child {
-                TextFlow::Block(b) if std::ptr::eq(b, header) => {
+                TextFlow::Block(b) if header.is_some_and(|h| std::ptr::eq(b, h)) => {
                     self.block(b, &base, fonts, 0, &mut head, free, true);
                 }
                 TextFlow::Block(b) => self.block(b, &base, fonts, 0, &mut body, free, true),
@@ -4610,10 +4663,10 @@ impl<'a> Cx<'a> {
             Some(Color::Rgb(rgb)) => rgb,
             _ => self.under,
         };
-        let header_look = Look::of(self.props, header, under);
+        let header = header.map(|header| (head, Look::of(self.props, header, under)));
         FreeKind::Group(Box::new(Grouped {
             name: block.element.name.to_string(),
-            header: (head, header_look),
+            header,
             body: (body, body_look),
             backdrop: self.backdrop(block),
         }))
@@ -6102,7 +6155,7 @@ fn place(
             FreeKind::Group(grouped) => {
                 let Grouped {
                     name,
-                    header: (head, head_look),
+                    header,
                     body: (body, body_look),
                     backdrop,
                 } = *grouped;
@@ -6134,8 +6187,11 @@ fn place(
                 let whole = boxes
                     .get(&location)
                     .map(|(origin, size, fragment)| (frame_of(*origin, *size), fragment));
+                let headed = header
+                    .as_ref()
+                    .is_some_and(|(head, _)| !head.paragraphs.is_empty());
                 let (frame, header_frame) = match whole {
-                    Some((frame, fragment)) if !head.paragraphs.is_empty() => (
+                    Some((frame, fragment)) if headed => (
                         frame,
                         inner_box(fragment, location, folio_component::Point::zero())
                             // On a slide scaled to PowerPoint's sizes,
@@ -6163,20 +6219,23 @@ fn place(
                         x: frame.x + l,
                         y: frame.y + t,
                         width: (frame.width - l - r).max(0),
-                        height: match head.paragraphs.is_empty() {
-                            true => 0,
-                            false => frame.height / 4,
+                        height: match headed {
+                            true => frame.height / 4,
+                            false => 0,
                         },
                     }
                 });
                 let mut lines = Vec::new();
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
-                let outer = body_look.panel(frame, Some(above), body, &mut lines);
-                let top = head_look.panel(header_frame, None, head, &mut lines);
+                let above = header.is_some().then_some(above);
+                let mut panels = vec![body_look.panel(frame, above, body, &mut lines)];
+                if let Some((head, look)) = header {
+                    panels.push(look.panel(header_frame, None, head, &mut lines));
+                }
                 slide.shapes.push(Shape::Group {
                     frame,
                     name,
-                    panels: vec![outer, top],
+                    panels,
                     lines,
                     backdrop,
                 });

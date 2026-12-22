@@ -1339,15 +1339,7 @@ impl Walk<'_> {
         // one of the document's own flow, not in a cell, a note, another
         // float or measured content, placed `auto`, `top`, `bottom`, `wrap` or
         // `page`. Its notes go where it is placed.
-        let laid_out = matches!(
-            self.build.target(self.db),
-            folio_component::Target::Pdf | folio_component::Target::Live
-        );
-        let role = if laid_out {
-            crate::text::layout_role(element, &node.style, self.props)
-        } else {
-            crate::text::declared_role(element)
-        };
+        let role = crate::text::layout_role(element, &node.style, self.props);
         let kept = is_builtin(&element.name, "cell")
             || is_builtin(&element.name, "footnote")
             || role == crate::text::LayoutRole::Margin;
