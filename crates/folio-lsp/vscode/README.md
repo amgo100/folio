@@ -36,6 +36,12 @@ What it does:
   and, struck through, those it overrides, with local overrides marked.
   Click a declaration to open it; choose another build at the top.
 
+In VS Code Remote (SSH, containers, WSL) and in Codespaces the language
+server and the preview run on the remote machine. The extension asks VS
+Code for the address it forwards the preview's port to
+(`vscode.env.asExternalUri`), tells the preview to accept that address too,
+and opens it; every other address stays refused (SPEC §12.2, D-397-1).
+
 The preview shows the files as saved: save, or turn on Auto Save, to see an
 edit. In a file with unsaved changes the cursor and clicks may land a little
 off.
