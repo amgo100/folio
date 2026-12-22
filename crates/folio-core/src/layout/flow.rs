@@ -447,7 +447,16 @@ pub(super) struct ParagraphInfo {
 impl ParagraphInfo {
     /// Whether it holds a picture or drawing in `range` of its text.
     fn has_picture(&self, range: &Range<usize>) -> bool {
-        (self.objects.iter()).any(|o| o.is_picture() && range.contains(&o.at))
+        self.picture_height(range).is_some()
+    }
+
+    /// How far the tallest picture or drawing in `range` rises above the
+    /// baseline, where there is one.
+    fn picture_height(&self, range: &Range<usize>) -> Option<Abs> {
+        (self.objects.iter())
+            .filter(|o| o.is_picture() && range.contains(&o.at))
+            .map(|o| o.metrics.unwrap_or_default().ascent)
+            .reduce(Abs::max)
     }
 }
 
@@ -559,9 +568,12 @@ impl Level {
         let paragraph = &info.shaped.paragraph;
         let segments = &paragraph.segments;
         let heights = text_heights(&paragraph.text, segments, &info.metrics, &range);
-        // A picture's line: its baseline is the picture's foot.
-        if heights.is_none() && info.has_picture(&range) {
-            return Self::boxed(y, line.ascent, None);
+        // A picture's line: its baseline is the picture's foot, and its top
+        // that of the tallest picture, which spaces beside it may rise above.
+        if heights.is_none()
+            && let Some(height) = info.picture_height(&range)
+        {
+            return Self::boxed(baseline - height, height, None);
         }
         // A line that is a formula alone, or empty, has the heights of the
         // text it stands in.
