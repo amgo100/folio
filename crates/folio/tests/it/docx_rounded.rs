@@ -349,3 +349,33 @@ fn a_box_without_padding_is_widened_for_its_line() {
     assert!((centred - wide).abs() < 0.2, "{centred} {wide}");
     assert!((middle - 118.0 * 72.0 / 25.4 / 2.0).abs() < 0.2, "{middle}");
 }
+
+/// A page of a long decorated block that holds a rounded box in its middle
+/// keeps its backdrop: Word shows no drawing anchored in a text box, so the
+/// slice is anchored in the block's own text (#1727).
+#[test]
+fn a_slice_is_not_anchored_in_a_box_it_holds() {
+    let sentence = "A step of the reasoning that runs on for several lines of the block. ";
+    let style = format!(
+        "{FIELD}card {{ padding: 6pt; breakable: true; }}\n\
+         render card {{ backdrop: shape(circle((100%, 0%), 4pt), class: \"dot\"); }}\n\
+         card > backdrop shape.dot {{ fill: #1f5fa8; }}\n\
+         card {{ backdrop-break: clone; }}\n"
+    );
+    let w = world(
+        &style,
+        &format!(
+            "#card[\n  {}\n\n  #field[Boxed.]\n\n  {}\n]\n",
+            sentence.repeat(42),
+            sentence.repeat(12)
+        ),
+    );
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    let (xml, messages) = document(&w);
+    let slices = placed(&xml)
+        .iter()
+        .filter(|s| s.xml.contains("card backdrop"))
+        .count();
+    assert_eq!(slices, pages.pages.len(), "{messages:?}");
+    assert!(slices > 1);
+}

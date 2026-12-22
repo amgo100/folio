@@ -318,14 +318,15 @@ fn emu(length: Abs) -> i64 {
 }
 
 /// Anchors each noted element's backdrop at its drafts, as the module
-/// docs say; `paragraphs` is the paragraph of the text stage each draft
-/// of the body was made from.
+/// docs say; `floats` holds the text boxes, and the paragraph of the text
+/// stage each draft of the body was made from.
 pub(super) fn anchor(
     cx: &mut Cx<'_>,
     drafts: &mut [Draft],
     pages: &folio_core::layout::Pages,
-    paragraphs: &HashMap<usize, usize>,
+    floats: &super::drawing::Floats,
 ) {
+    let paragraphs = &floats.paragraphs;
     let decorated = std::mem::take(&mut cx.backdrops);
     let wanted: Vec<Location> = decorated.iter().map(|d| d.block.location).collect();
     let all = slices(pages, &wanted);
@@ -374,11 +375,21 @@ pub(super) fn anchor(
         // A draft a slice can be anchored at: a paragraph of text, not a
         // table's mark nor a space `hidden` or `space` keeps, unless the
         // block holds nothing else.
-        let anchorable = |d: &Draft| {
+        let holds = |d: &Draft| {
             !d.items
                 .iter()
                 .any(|i| matches!(i, Item::Table(_)) || !rooms && matches!(i, Item::Space { .. }))
         };
+        // Nor one in a text box or a note, whose paragraphs hold no anchored
+        // drawings.
+        let boxed_in: Vec<Range<usize>> = (floats.list.iter())
+            .map(|f| f.drafts.clone())
+            .filter(|f| f.start >= range.start && f.end <= range.end && *f != range)
+            .collect();
+        let away: Vec<usize> = (range.clone())
+            .filter(|d| cx.notes.holds(*d) || boxed_in.iter().any(|f| f.contains(d)))
+            .collect();
+        let anchorable = |drafts: &[Draft], d: usize| !away.contains(&d) && holds(&drafts[d]);
         // Whether a draft keeps room: a space of no height is no paragraph
         // in Word, and what is anchored at it is not there either.
         let tall = |d: &Draft| {
@@ -482,7 +493,7 @@ pub(super) fn anchor(
                     .filter_map(|l| {
                         let draft = (after..range.end).find(|d| {
                             paragraphs.get(d) == Some(&l.paragraph)
-                                && anchorable(&drafts[*d])
+                                && anchorable(drafts, *d)
                                 && !celled.iter().any(|c| c.contains(d))
                         })?;
                         Some((draft, l.line))
@@ -509,7 +520,7 @@ pub(super) fn anchor(
             let draft = match k {
                 _ if inside.is_some() => inside.map(|(draft, _)| draft),
                 0 if rooms => (range.start..range.end).find(|&d| tall(&drafts[d])),
-                0 => (range.start..range.end).find(|&d| anchorable(&drafts[d])),
+                0 => (range.start..range.end).find(|&d| anchorable(drafts, d)),
                 // The first space the slice before does not hold too.
                 _ if rooms => (after + 1..range.end).find(|&d| {
                     tall(&drafts[d])
@@ -519,7 +530,7 @@ pub(super) fn anchor(
                 }),
                 _ => (after..range.end).find(|&d| {
                     d > after
-                        && anchorable(&drafts[d])
+                        && anchorable(drafts, d)
                         && paragraphs.get(&d).is_some_and(|p| {
                             pages.pages[page]
                                 .lines
