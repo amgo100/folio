@@ -579,8 +579,8 @@ pub struct Tag {
     /// the nodes it holds are found through it.
     pub boxless: bool,
     /// A formula as MathML, which PDF/UA-2 holds as structure elements and
-    /// as a file associated with the `Formula`. Without it a formula has
-    /// only its [`Self::text`].
+    /// as a file associated with the `Formula`, in place of its
+    /// [`Self::text`], which readers would read instead.
     pub math: Option<Arc<folio_math::mathml::Element>>,
 }
 

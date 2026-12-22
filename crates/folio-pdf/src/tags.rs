@@ -1823,6 +1823,8 @@ fn group(
                 }))
                 .into(),
             Role::Code => KTag::Code.into(),
+            // Readers read an alternate description in place of MathML.
+            Role::Formula if math.is_some() => KTag::Formula(None).into(),
             Role::Formula => KTag::Formula(tag.text.as_ref().map(|t| t.to_string())).into(),
             Role::Figure => KTag::Figure(tag.text.as_ref().map(|t| t.to_string())).into(),
             Role::Table => KTag::Table.into(),
