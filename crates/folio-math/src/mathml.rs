@@ -176,6 +176,11 @@ impl Element {
         self
     }
 
+    /// The `math` of an inline formula set in display style (D-1333-1).
+    pub fn in_display_style(self) -> Self {
+        self.with("displaystyle", "true")
+    }
+
     /// The element as XML, in the namespace of MathML, without a
     /// declaration.
     pub fn to_xml(&self) -> String {
@@ -912,6 +917,15 @@ mod tests {
             "<msup><mn>9,81</mn><mn>2</mn></msup>"
         );
         assert_eq!(mathml("(9, 81)").matches("<mn>").count(), 2);
+    }
+
+    #[test]
+    fn an_inline_formula_may_be_in_display_style() {
+        let math = formula("x").mathml(&NumberFormat::POINT, VectorStyle::BoldUpright, false);
+        assert_eq!(
+            math.unwrap().in_display_style().to_xml(),
+            format!("<math xmlns=\"{NAMESPACE}\" displaystyle=\"true\"><mi>x</mi></math>")
+        );
     }
 
     /// What a phantom holds is not seen, and reaches no output.

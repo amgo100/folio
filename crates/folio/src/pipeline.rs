@@ -1363,8 +1363,13 @@ impl Structure<'_> {
         let settings = &math.settings;
         self.ua2
             .then(|| {
-                math.formula
-                    .mathml(&settings.number, settings.vector, math.display)
+                let mathml =
+                    math.formula
+                        .mathml(&settings.number, settings.vector, math.display)?;
+                Some(match math.display_style() {
+                    true => mathml.in_display_style(),
+                    false => mathml,
+                })
             })
             .flatten()
             .map(Arc::new)

@@ -151,6 +151,7 @@ fn mathml_tokens_are_in_drawing_order() {
             leading: Abs::pt(6.0),
             vector: folio_math::layout::VectorStyle::default(),
             number: folio_math::NumberFormat::POINT,
+            display_style: false,
         };
         for src in DISPLAYS.iter().chain([&ALIGNED]).chain(ORDERED) {
             let formula = formula(src);
