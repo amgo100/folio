@@ -585,3 +585,62 @@ fn a_caption_with_a_picture_of_its_own_stays_in_the_text() {
     let slide = slides(&captioned("", &text)).remove(0);
     assert!(shape(&slide, "The box").contains("Below"), "{slide}");
 }
+
+/// A caption beside a narrow picture's edge is measured at the width its box
+/// has there, one with forced breaks by its lines, and one too long for half
+/// the area is shrunk.
+#[test]
+fn a_long_caption_stays_in_its_pictures_area() {
+    let words = "The box is a red one and three times as tall as it is wide";
+    let one = "The box is red and tall";
+    for (styles, caption, shrunk) in [
+        ("figure { align: start; }\n", one.to_owned(), false),
+        ("figure { align: end; }\n", one.to_owned(), false),
+        ("", format!("{one} \\ Red \\ {one}"), false),
+        ("", [words; 9].join(", "), true),
+    ] {
+        let text = CAPTIONED.replace("The box", &caption);
+        let mut world = captioned(styles, &text);
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="90"><rect width="30" height="90" fill="#c0392b"/></svg>"##;
+        world.set_file("a.svg", svg.as_bytes().to_vec()).unwrap();
+        let slide = slides(&world).remove(0);
+        let (frame, picture) = caption_and_picture(&slide, "The box");
+        assert!(frame[1] + frame[3] <= 225.1, "{frame:?}");
+        assert!((frame[1] - picture[1] - picture[3]).abs() < 0.1);
+        let shape = shape(&slide, "The box");
+        assert_eq!(shape.contains("fontScale"), shrunk, "{shape}");
+        if styles.is_empty() {
+            assert!(frame[3] > 40.0, "{frame:?}");
+        } else {
+            // 23 letters of 11pt take more than one line of about 100pt.
+            assert!(frame[3] > 30.0, "{frame:?}");
+        }
+    }
+}
+
+/// Figures that take turns in one placeholder each have their caption there.
+#[test]
+fn captions_take_turns_with_their_pictures() {
+    let text = "  = Title\n\n  Text\n\n  \
+                #only(\"1\")[#figure[#image(\"a.svg\", alt: \"A\")][The box]]\n\n  \
+                #only(\"2\")[#figure[#image(\"a.svg\", alt: \"B\")][Another]]\n";
+    let slides = slides(&captioned("", text)).concat();
+    for caption in ["The box", "Another"] {
+        assert!(
+            shape(&slides, caption).contains("txBox"),
+            "{caption}: {slides}"
+        );
+    }
+}
+
+/// A caption with a margin note stays in the text, and its note on the slide.
+#[test]
+fn a_captions_margin_note_stays_on_the_slide() {
+    let text = CAPTIONED.replace("[The box]", "[The box #sidenote[Not to scale]]");
+    let world = captioned(
+        "slide-master \"M\" { margin-column: outer width 60pt gap 10pt; }\n",
+        &text,
+    );
+    let slide = slides(&world).remove(0);
+    assert!(slide.contains("Not to scale"), "{slide}");
+}

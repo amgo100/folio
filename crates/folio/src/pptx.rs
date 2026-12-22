@@ -648,14 +648,47 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             })
             .map(|(location, _)| *location)
             .collect();
-        for step in 1..=steps {
-            cx.step = (steps > 1).then(|| {
+        let placeholders: Vec<Frame> = deck_layout.map_or_else(Vec::new, |l| {
+            l.placeholders
+                .iter()
+                .filter(|p| p.kind == PlaceholderKind::Picture)
+                .map(|p| p.frame)
+                .collect()
+        });
+        let step_view = |step: u32| {
+            (steps > 1).then(|| {
                 let styles = step_styles
                     .as_ref()
                     .and_then(|s| s.slides.get(index))
                     .and_then(|s| s.steps.get(step as usize - 1));
                 StepView::new(slide, step, styles)
-            });
+            })
+        };
+        // The figures of one picture that a placeholder holds on every step
+        // that shows them.
+        let mut holding: HashMap<Location, bool> = HashMap::new();
+        for step in (1..=steps).filter(|_| !placeholders.is_empty() && placing.is_none()) {
+            cx.step = step_view(step);
+            let mut held = 0;
+            for location in slide.pictures.iter().filter(|l| !in_margin.contains(l)) {
+                let Some(block) = cx.blocks.get(location).copied() else {
+                    continue;
+                };
+                let mut pictures = Vec::new();
+                cx.images(block, &mut pictures);
+                let alone = pictures.len() == 1;
+                for (picture, _) in pictures {
+                    if !matches!(cx.shown(picture), Shown::Visible(_)) {
+                        continue;
+                    }
+                    let holds = held < placeholders.len();
+                    held += usize::from(holds);
+                    *holding.entry(*location).or_insert(alone) &= holds;
+                }
+            }
+        }
+        for step in 1..=steps {
+            cx.step = step_view(step);
             let mut out = DeckSlide::new(layout);
             out.background = slide_background;
             out.master = slide_master.map_or(0, |k| k + 1);
@@ -771,16 +804,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             }
             // Pictures: into the layout's picture placeholders, or placed
             // with the slide's other content where it has none.
-            let placeholders: Vec<Frame> = deck_layout.map_or_else(Vec::new, |l| {
-                l.placeholders
-                    .iter()
-                    .filter(|p| p.kind == PlaceholderKind::Picture)
-                    .map(|p| p.frame)
-                    .collect()
-            });
-            // The pictures that take them on some step, and the figures whose
-            // captions stand there with their pictures (D-1734-1).
-            let mut taken = 0;
+            // The figures whose captions stand there with their pictures
+            // (D-1734-1).
             let mut captioned: Vec<Location> = Vec::new();
             let mut captions: Vec<Caption> = Vec::new();
             // A picture without an image (a drawing, a formula, a table) is
@@ -815,20 +840,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     if !pictures.is_empty() {
                         with_images.push(*location);
                     }
-                    let caption = match placing {
-                        None if pictures.len() == 1 && taken < placeholders.len() => {
-                            cx.caption_of(block)
-                        }
-                        _ => Vec::new(),
+                    let held = holding.get(location) == Some(&true);
+                    let caption = match held {
+                        true => cx.caption_of(block),
+                        false => Vec::new(),
                     };
                     if !caption.is_empty() {
                         captioned.push(*location);
                     }
-                    taken += pictures.len();
                     // A figure that goes to the placeholders whole leaves
                     // no room in the text.
-                    let whole = !caption.is_empty() || !holds_text(block, collected);
-                    if placing.is_none() && whole && taken <= placeholders.len() {
+                    if held && (!caption.is_empty() || !holds_text(block, collected)) {
                         vacated.insert(*location);
                         vacated.extend(pictures.iter().map(|(l, _)| *l));
                     }
@@ -1767,15 +1789,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &mut cx.render,
             );
             for caption in captions {
-                let location = caption.location;
-                if let Some(&(_, area)) = out.pictures.get(caption.picture) {
-                    let lines = caption_lines.and_then(|l| l.as_ref());
-                    let room =
-                        caption.room(area, |index| lines?.paragraphs.get(index).map(|p| &**p));
-                    placed.note(&out, Some(location));
-                    caption.set(&mut out, room);
-                    placed.note(&out, None);
-                }
+                placed.note(&out, Some(caption.location));
+                caption.set(&mut out, |index| {
+                    let laid = caption_lines.and_then(|l| l.as_ref())?;
+                    let text = &collected.paragraphs.get(index)?.paragraph.text;
+                    Some((text.as_str(), &**laid.paragraphs.get(index)?))
+                });
+                placed.note(&out, None);
             }
             placements.push(placed);
             numbers.push((step, title, pictured));
@@ -5130,62 +5150,104 @@ struct Caption {
 }
 
 impl Caption {
-    /// How tall its text box is in an area, by its lines in Folio's layout:
-    /// at most half the area, which leaves the picture the rest.
-    fn room<'l>(
-        &self,
-        area: Frame,
-        lines: impl Fn(usize) -> Option<&'l folio_core::layout::ParagraphLayout>,
-    ) -> i64 {
-        let width = (area.width - 2 * INSET_X).max(1) as f64;
-        let tall: f64 = self
-            .paragraphs
-            .iter()
-            .filter_map(|&index| {
-                let lines = &lines(index)?.lines;
-                let widths = lines.iter().map(|l| emu(l.width) as f64);
-                let widest = widths.clone().fold(0.0, f64::max);
-                // As many lines as in layout, or more in a narrower area,
-                // by the length of its text, which PowerPoint may set a
-                // little wider.
-                let count = match widest <= width {
-                    true => lines.len() as f64,
-                    false => (1.05 * widths.sum::<f64>() / width)
-                        .ceil()
-                        .max(lines.len() as f64),
-                };
-                let line = lines.iter().map(|l| emu(l.ascent + l.descent) as f64);
-                Some(count * LINE_ROOM * line.fold(0.0, f64::max))
-            })
-            .sum();
-        (tall.round() as i64 + 2 * INSET_Y).min(area.height / 2)
-    }
-
     /// Sets it on its slide under its picture, which is fitted in what it
-    /// leaves of the placeholder's area.
-    fn set(self, slide: &mut DeckSlide, room: i64) {
+    /// leaves of the placeholder's area: at least half, in which case the
+    /// text is shrunk.
+    fn set<'l>(
+        mut self,
+        slide: &mut DeckSlide,
+        lines: impl Fn(usize) -> Option<(&'l str, &'l folio_core::layout::ParagraphLayout)>,
+    ) {
+        use folio_ooxml::deck::Align;
         let Some((picture, area)) = slide.pictures.get_mut(self.picture) else {
             return;
         };
         let whole = *area;
-        area.height -= room;
-        let picture = folio_ooxml::deck::fit(picture, *area);
         // In line with the picture's side its text is aligned to.
-        let (left, right) = (whole.x, whole.x + whole.width);
-        let (left, right) = match self.align {
-            Some(folio_ooxml::deck::Align::Center) => (left, right),
-            Some(folio_ooxml::deck::Align::End) => (left, picture.x + picture.width + INSET_X),
-            _ => (picture.x - INSET_X, right),
-        };
-        slide.shapes.push(Shape::Text {
-            frame: Frame {
+        let under = |room: i64| {
+            let area = Frame {
+                height: whole.height - room,
+                ..whole
+            };
+            let picture = folio_ooxml::deck::fit(picture, area);
+            let (left, right) = (whole.x, whole.x + whole.width);
+            let (left, right) = match self.align {
+                Some(Align::Center) => (left, right),
+                Some(Align::End) => (left, picture.x + picture.width + INSET_X),
+                _ => (picture.x - INSET_X, right),
+            };
+            let frame = Frame {
                 x: left,
                 y: picture.y + picture.height,
                 width: right - left,
                 height: room,
-            },
+            };
+            (area, frame)
+        };
+        // A smaller picture may leave the text less width, so it is measured
+        // again until its room holds.
+        let mut needed = 0;
+        let mut room = 0;
+        for _ in 0..4 {
+            let more = self.height(under(room).1.width, &lines);
+            if more <= needed {
+                break;
+            }
+            needed = more;
+            room = needed.min(whole.height / 2);
+        }
+        let (left, frame) = under(room);
+        *area = left;
+        if needed > room {
+            let ratio = |h: i64| (h - 2 * INSET_Y).max(0) as f64;
+            self.body.shrink = Some(shrinking(ratio(room) / ratio(needed).max(1.0)));
+        }
+        // A text box takes no alignment from a placeholder.
+        for paragraph in &mut self.body.paragraphs {
+            paragraph.align = paragraph.align.or(self.align);
+        }
+        slide.shapes.push(Shape::Text {
+            frame,
             body: self.body,
         });
+    }
+
+    /// How tall its text box is at a width, by its lines in Folio's layout.
+    fn height<'l>(
+        &self,
+        width: i64,
+        lines: &impl Fn(usize) -> Option<(&'l str, &'l folio_core::layout::ParagraphLayout)>,
+    ) -> i64 {
+        let width = (width - 2 * INSET_X).max(1) as f64;
+        let tall: f64 = self
+            .paragraphs
+            .iter()
+            .filter_map(|&index| {
+                let (text, laid) = lines(index)?;
+                // The lines from one forced break to the next: as many as in
+                // layout, or more in a narrower box, by the length of their
+                // text, which PowerPoint may set a little wider.
+                let mut count = 0.0;
+                let mut stretch: Vec<f64> = Vec::new();
+                for (i, line) in laid.lines.iter().enumerate() {
+                    stretch.push(emu(line.width) as f64);
+                    let ends = text.get(..line.range.end);
+                    if i + 1 < laid.lines.len() && !ends.is_some_and(|t| t.ends_with('\u{2028}')) {
+                        continue;
+                    }
+                    let own = stretch.len() as f64;
+                    let widest = stretch.iter().copied().fold(0.0, f64::max);
+                    count += match widest <= width {
+                        true => own,
+                        false => (1.05 * stretch.iter().sum::<f64>() / width).ceil().max(own),
+                    };
+                    stretch.clear();
+                }
+                let line = laid.lines.iter().map(|l| emu(l.ascent + l.descent) as f64);
+                Some(count * LINE_ROOM * line.fold(0.0, f64::max))
+            })
+            .sum();
+        tall.round() as i64 + 2 * INSET_Y
     }
 }
 
@@ -7512,8 +7574,8 @@ impl<'a> Cx<'a> {
     }
 
     /// The parts of a figure that are its caption, where they can stand in a
-    /// text box of their own: paragraphs of text and formulas, without boxes
-    /// or pictures, which layout places on its own page.
+    /// text box of their own: paragraphs of text and formulas, without
+    /// boxes, pictures or margin notes, which layout places on its own page.
     fn caption_of(&self, figure: &'a TextBlock) -> Vec<&'a TextBlock> {
         let parts: Vec<&TextBlock> = figure
             .children
@@ -7530,8 +7592,13 @@ impl<'a> Cx<'a> {
                 && paragraphs_of(part).count() == part.children.len()
                 && paragraphs_of(part).all(|index| {
                     let paragraph = &self.collected.paragraphs[index];
-                    let objects = &paragraph.objects;
-                    paragraph.boxes.is_empty() && objects.iter().all(|o| o.math.is_some())
+                    let mut notes = paragraph.notes.iter();
+                    paragraph.boxes.is_empty()
+                        && paragraph.objects.iter().all(|o| o.math.is_some())
+                        && !notes.any(|n| {
+                            let note = self.collected.notes.get(n.note);
+                            note.is_some_and(|note| note.margin)
+                        })
                 })
         };
         match parts.iter().all(plain) {
