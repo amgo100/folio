@@ -265,6 +265,57 @@ page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; color: #c00; }
 
 `field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists.
 
+### A background layer on every page
+
+`backdrop` on a page master draws shapes and short labels behind everything else on each of its pages: a border, a coloured bar, a note along an edge. It is to a page what a template's `backdrop` is to a block. [`examples/stylesheets/page-backdrop`](examples/stylesheets/page-backdrop/) holds this one:
+
+```
+page {
+  page-size: A4;
+  backdrop:
+    shape(rect((10mm, 10mm), (100% - 10mm, 100% - 10mm), radius: 2mm), class: "border")
+    label((10mm, 50%), "Mock paper", rotate: 90deg);
+}
+
+page backdrop shape.border {
+  stroke: 0.5pt solid #7a7a7a;
+  fill: none;
+}
+
+page backdrop label {
+  font-size: 7pt;
+  color: #7a7a7a;
+  background: #ffffff;
+  padding: 0.4mm 2mm;
+}
+
+page.cover {
+  backdrop: path((0%, 0%), (100%, 0%), of: body, class: "rule");
+}
+
+page.cover backdrop path.rule {
+  stroke: 1pt solid #b4632d;
+}
+
+.cover {
+  break-before: page(cover);
+}
+
+.questions {
+  break-before: page;
+}
+```
+
+- The layer is a list of `shape`, `path`, `arrow`, `group` and `label`. A coordinate is a length, a ratio of the page, or both (`100% - 10mm`), measured from the page's bottom left corner with `y` going up. `of: body` measures from the text area instead, and `rect` takes a `radius`.
+- Rules that start with `page backdrop` give it its look, by class where a layer has several shapes. A master without one says `backdrop: none;`.
+- A label is one line of text, the same on every page, centred at its point. `rotate` turns it by quarter turns only (`90deg` reads upwards), as Word and PowerPoint can do no other. With a `background` it hides the line it stands on.
+- The layer takes no room from the text, so set the margins to keep clear of it.
+- A slide master takes a `backdrop` too, drawn on each of its slides and styled by the same `page backdrop` rules.
+- `region: "name"` on a shape or label gives its box a name for packages that read the laid-out pages. It draws nothing itself.
+- A package can compute a layer, from measurements in a data file say: its manifest names a function in `[backdrops.<name>]`, and a stylesheet calls it, `backdrop: house.margin-marks();`.
+
+### Not done yet
+
 What Folio does not do yet, each with a warning:
 
 - `page:last` and `page:nth(2)`, which cannot match a page.

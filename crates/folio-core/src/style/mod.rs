@@ -36,9 +36,9 @@ mod builtin;
 mod computed;
 mod explain;
 mod export;
-mod frame;
 mod grid;
 mod overrides;
+mod page_backdrop;
 mod props;
 mod rules;
 mod selector;
@@ -70,11 +70,11 @@ pub(crate) use self::builtin::{builtin, builtin_id, id_of as builtin_id_of};
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup, StyleInterner};
 pub use self::explain::{Declaration, Explained, Explanation, PropertySource, explain};
 pub use self::export::{COLOR_SLOTS, ExportTheme, FONT_SLOTS};
-pub use self::frame::{FRAME_PART, FrameDrawn, PageFrame, Turn};
-pub(crate) use self::frame::{FramePage, unknown_function};
 pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
+pub(crate) use self::page_backdrop::{BackdropPage, unknown_function};
+pub use self::page_backdrop::{PageBackdrop, PageBackdropDrawn, Turn};
 pub use self::props::{ColumnProps, GroupId, PropId, Properties, Property};
 pub use self::rules::{
     BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,

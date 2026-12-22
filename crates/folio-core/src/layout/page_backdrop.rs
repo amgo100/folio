@@ -1,4 +1,4 @@
-//! The frame of a page master on its pages (SPEC §7.1, D-1637-1): graphic
+//! The backdrop of a page master on its pages (SPEC §7.1, D-1637-1): graphic
 //! primitives at ratios and lengths of the page or of its body, drawn on
 //! every page of the master as an artifact, behind all else the page shows
 //! but its background, with their labels upright or turned by quarter
@@ -20,9 +20,9 @@ use super::math::{lower_drawing, placed_kind, resolve_placed, resolved::Resolved
 use crate::fonts::Fonts;
 use crate::span_map::source_ref;
 use crate::style::Turn;
-use crate::text::{DrawKind, TextFrame};
+use crate::text::{DrawKind, TextPageBackdrop};
 
-/// A box of a page that its master's frame reserves by name (`region:`,
+/// A box of a page that its master's backdrop reserves by name (`region:`,
 /// SPEC §7.1): where a marking program finds the page's code or the box it
 /// scans.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -35,10 +35,10 @@ pub struct ReservedRegion {
     pub rect: Rect,
 }
 
-/// A label of a frame placed on the page.
+/// A label of a backdrop placed on the page.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub struct FrameLabel {
-    /// Its place among the frame's primitives.
+pub struct PageBackdropLabel {
+    /// Its place among the backdrop's primitives.
     pub item: usize,
     /// Its box on the page, turned as it is: sideways, as wide as its text
     /// is tall.
@@ -52,30 +52,37 @@ pub struct FrameLabel {
     items: Vec<(Point, FragmentItem)>,
 }
 
-/// A frame placed on a page of a master.
+/// A backdrop placed on a page of a master.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub struct PlacedFrame {
+pub struct PlacedPageBackdrop {
     /// Its shapes as one drawing, with where the drawing's origin lies on
-    /// the page; `None` for a frame of labels only.
+    /// the page; `None` for a backdrop of labels only.
     pub drawing: Option<(ResolvedDrawing, Point)>,
     /// Its labels, drawn over its shapes.
-    pub labels: Vec<FrameLabel>,
+    pub labels: Vec<PageBackdropLabel>,
     /// The boxes it reserves, in the order they are written.
     pub regions: EcoVec<ReservedRegion>,
 }
 
 impl Furnisher<'_, '_> {
-    /// Places the frame of a page master on its pages.
-    pub(super) fn place_frame(&self, frame: &TextFrame, master: &PageMaster) -> PlacedFrame {
+    /// Places the backdrop of a page master on its pages.
+    pub(super) fn place_page_backdrop(
+        &self,
+        backdrop: &TextPageBackdrop,
+        master: &PageMaster,
+    ) -> PlacedPageBackdrop {
         let page = Rect::new(Point::zero(), master.size);
         let of = |body: bool| if body { master.body } else { page };
         let drawing = resolve_placed(
-            frame.items.iter().map(|item| (&item.item, of(item.body))),
+            backdrop
+                .items
+                .iter()
+                .map(|item| (&item.item, of(item.body))),
             master.size,
         );
         let mut labels = Vec::new();
         let mut regions = EcoVec::new();
-        for (index, item) in frame.items.iter().enumerate() {
+        for (index, item) in backdrop.items.iter().enumerate() {
             let rect = match &item.label {
                 Some(label) => {
                     let Some(center) = label_center(&item.item.geometry, of(item.body)) else {
@@ -98,7 +105,7 @@ impl Furnisher<'_, '_> {
                 });
             }
         }
-        PlacedFrame {
+        PlacedPageBackdrop {
             drawing,
             labels,
             regions,
@@ -110,10 +117,10 @@ impl Furnisher<'_, '_> {
     fn place_label(
         &self,
         item: usize,
-        label: &crate::text::TextFrameLabel,
+        label: &crate::text::TextPageBackdropLabel,
         center: Point,
         span: Span,
-    ) -> FrameLabel {
+    ) -> PageBackdropLabel {
         let mut block = BlockBox::of(&label.style, self.props, span, Abs::zero(), Abs::zero());
         let (set, height) = match &label.set {
             // As wide as it needs: a label does not break.
@@ -150,7 +157,7 @@ impl Furnisher<'_, '_> {
             own.push(at + shift, item);
         }
         let turned = turned_size(size, label.turn);
-        FrameLabel {
+        PageBackdropLabel {
             item,
             rect: Rect::new(
                 Point::new(
@@ -166,8 +173,8 @@ impl Furnisher<'_, '_> {
     }
 }
 
-impl PlacedFrame {
-    /// What the frame draws on a page of `size`, as an artifact in the
+impl PlacedPageBackdrop {
+    /// What the backdrop draws on a page of `size`, as an artifact in the
     /// page's coordinates; `None` for one that draws nothing.
     pub(super) fn fragment(&self, size: Size, fonts: &Fonts) -> Option<Fragment> {
         let mut group = Fragment::new(size);
@@ -184,7 +191,7 @@ impl PlacedFrame {
     }
 }
 
-impl FrameLabel {
+impl PageBackdropLabel {
     /// What it draws in its box on the page.
     fn fragment(&self, fonts: &Fonts) -> Fragment {
         let mut out = Fragment::new(self.rect.size);

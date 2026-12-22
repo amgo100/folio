@@ -538,8 +538,8 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         // document is two-sided, and the same where it is not.
         if !checked.contains(&plan.master) {
             checked.push(plan.master.clone());
-            if right.frame.is_some() || left.frame.is_some() || first.frame.is_some() {
-                omit(cx, "frame", &label(""));
+            if right.backdrop.is_some() || left.backdrop.is_some() || first.backdrop.is_some() {
+                omit(cx, "backdrop", &label(""));
             }
             if PageMaster::of(&left.page, props) != master {
                 omit_page(cx, &left.page, &right.page, props, &label(":left"));

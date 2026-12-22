@@ -83,7 +83,6 @@ mod cache;
 mod container;
 mod flow;
 mod footnote;
-mod frame;
 mod furniture;
 mod grid;
 mod inline;
@@ -91,6 +90,7 @@ pub mod linebreak;
 mod master;
 mod math;
 mod page;
+mod page_backdrop;
 mod paragraph;
 mod set;
 pub mod typing;
@@ -108,7 +108,6 @@ use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
-pub use self::frame::{FrameLabel, PlacedFrame, ReservedRegion};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
@@ -128,6 +127,7 @@ pub use self::page::{
     Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages,
     handout_slides, pages, pages_through, paginate, rounded_shapes, slide_starts, slide_step_pages,
 };
+pub use self::page_backdrop::{PageBackdropLabel, PlacedPageBackdrop, ReservedRegion};
 pub use self::paragraph::{
     Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
     ParagraphLayout, ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph,
