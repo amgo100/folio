@@ -232,6 +232,7 @@ fn deck() -> Deck {
                 size: Some(2000),
                 ..TextStyle::default()
             },
+            space_before: None,
         },
         layouts,
         slides: vec![first, second, third],
@@ -565,6 +566,7 @@ fn slides_on_several_masters() {
             ..TextStyle::default()
         },
         body: TextStyle::default(),
+        space_before: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -691,6 +693,7 @@ fn each_masters_footer_reads_on_its_background() {
             color: Some(Color::Rgb(Rgb(0xff, 0xff, 0xff))),
             ..TextStyle::default()
         },
+        space_before: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();

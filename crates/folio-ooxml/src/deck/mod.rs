@@ -101,6 +101,9 @@ pub struct Master {
     pub title: TextStyle,
     /// The style of the body placeholder's text, and of other text.
     pub body: TextStyle,
+    /// The space before each paragraph of its body text, in hundredths of a
+    /// point, where it has one ([`Paragraph::own_space`]).
+    pub space_before: Option<u32>,
 }
 
 impl Default for Master {
@@ -121,6 +124,7 @@ impl Default for Master {
                 size: Some(2800),
                 ..TextStyle::default()
             },
+            space_before: None,
         }
     }
 }
@@ -249,6 +253,15 @@ pub struct Paragraph {
     /// it sets one over its placeholder's: the room a shape placed between
     /// it and the paragraph before takes (SPEC §11.3).
     pub space_before: Option<u32>,
+    /// The space its block keeps above it, in hundredths of a point, where
+    /// Folio's layout has it below other text: written as `a:spcBef` where
+    /// [`Self::space_before`] sets none. Its placeholder's master may hold
+    /// it instead ([`Master::space_before`]).
+    pub own_space: Option<u32>,
+    /// How far in from the sides of its shape's text it stands, in EMU, at
+    /// its start and its end, over its level's indent: the padding of a box
+    /// drawn behind it (SPEC §11.3).
+    pub inset: (i64, i64),
     /// The distance between its lines' baselines, exactly, in hundredths
     /// of a point (`a:lnSpc`), where it sets one: as Folio's layout sets
     /// them, where shapes stand on its lines (SPEC §7.2).
@@ -274,6 +287,8 @@ impl Paragraph {
             math: Vec::new(),
             tabs: Vec::new(),
             space_before: None,
+            own_space: None,
+            inset: (0, 0),
             line_spacing: None,
             hang: None,
         }
@@ -1552,6 +1567,18 @@ fn write_paragraphs(
     for paragraph in paragraphs {
         w.start("a:p", &[]);
         write_paragraph_props(w, paragraph, own);
+        // PowerPoint sets a formula alone in its paragraph as a display,
+        // larger and without the space above the paragraph; text beside it,
+        // which shows nothing, keeps it inline as layout sets it.
+        let inline = paragraph.math.iter().any(|m| !m.math.display);
+        if inline && !fallback && paragraph.runs.iter().all(|r| r.text.is_empty()) {
+            let run = DeckRun {
+                text: "\u{200B}".into(),
+                style: paragraph.math[0].style.clone(),
+                provenance: paragraph.math[0].math.provenance,
+            };
+            write_run(w, &run, language);
+        }
         let mut maths = paragraph.math.iter().peekable();
         for (i, run) in paragraph.runs.iter().enumerate() {
             while let Some(math) = maths.next_if(|m| m.at <= i) {
@@ -1687,20 +1714,32 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     }
     // Outside a placeholder, a marked paragraph hangs its marker at its
     // level's indent, as the master's body style does.
-    let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
+    let (from, to) = (paragraph.inset.0.max(0), paragraph.inset.1.max(0));
+    let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900 + from).to_string();
+    // In a placeholder, what stands in a box is as far in from its level's
+    // indent on the master ([`write_levels`]).
+    let inside = (i64::from(paragraph.level.min(8)) * 457_200 + 228_600 + from).to_string();
+    let right = to.to_string();
     // A hanging marker hangs its gutter back from where the text starts,
     // and one in the line stands where the lines after it do, in a
     // placeholder too.
-    let hang = paragraph
-        .hang
-        .map(|(start, gutter)| (start.max(0).to_string(), (-gutter).to_string()));
+    let hang = paragraph.hang.map(|(start, gutter)| {
+        let start = (start.max(0) + from).to_string();
+        (start, (-gutter).to_string())
+    });
     if let Some((start, indent)) = &hang {
         attrs.push(("marL", start));
         attrs.push(("indent", indent));
     } else if own && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
+    } else if from > 0 && paragraph.bullet != Bullet::None {
+        attrs.push(("marL", &inside));
     }
+    if to > 0 {
+        attrs.push(("marR", &right));
+    }
+    let above = paragraph.space_before.or(paragraph.own_space);
     // The line spacing and the space before it come first in its
     // properties.
     let space = |w: &mut XmlWriter| {
@@ -1709,7 +1748,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             w.empty("a:spcPts", &[("val", &spacing.min(158_400).to_string())]);
             w.end("a:lnSpc");
         }
-        if let Some(space) = paragraph.space_before {
+        if let Some(space) = above {
             w.start("a:spcBef", &[]);
             w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
             w.end("a:spcBef");
@@ -1743,7 +1782,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         }
         Bullet::Inherit
             if !paragraph.tabs.is_empty()
-                || paragraph.space_before.is_some()
+                || above.is_some()
                 || paragraph.line_spacing.is_some() =>
         {
             w.start("a:pPr", &attrs);
@@ -1759,12 +1798,13 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::None => {
             // Prose at the margin; a later paragraph of an item under its
             // text, at its level's margin, unmarked.
-            let level = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
+            let level = if own { &margin } else { &inside };
+            let start = from.to_string();
             if hang.is_none() {
                 if paragraph.level == 0 {
-                    attrs.push(("marL", "0"));
-                } else if own {
-                    attrs.push(("marL", &level));
+                    attrs.push(("marL", &start));
+                } else if own || from > 0 {
+                    attrs.push(("marL", level));
                 }
                 attrs.push(("indent", "0"));
             }
@@ -1816,7 +1856,7 @@ const LEVELS: u8 = 9;
 /// the master's text styles: every level, as PowerPoint writes them, so
 /// that a paragraph at any level takes its size and colour from the
 /// master rather than PowerPoint's defaults.
-fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
+fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullets: bool) {
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
         let margin = (i64::from(level) * 457_200 - 228_600).to_string();
@@ -1829,6 +1869,11 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
             attrs.push(("indent", "0"));
         }
         w.start(&name, &attrs);
+        if let Some(space) = space {
+            w.start("a:spcBef", &[]);
+            w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
+            w.end("a:spcBef");
+        }
         if bullets {
             w.empty("a:buFont", &[("typeface", "Arial")]);
             w.empty("a:buChar", &[("char", "\u{2022}")]);
@@ -2423,17 +2468,27 @@ impl Deck {
         w.end("p:sldLayoutIdLst");
         w.start("p:txStyles", &[]);
         w.start("p:titleStyle", &[]);
-        write_levels(&mut w, &base_style(&master.title, FontRef::Major), false);
+        write_levels(
+            &mut w,
+            &base_style(&master.title, FontRef::Major),
+            None,
+            false,
+        );
         w.end("p:titleStyle");
         w.start("p:bodyStyle", &[]);
-        write_levels(&mut w, &base_style(&master.body, FontRef::Minor), true);
+        write_levels(
+            &mut w,
+            &base_style(&master.body, FontRef::Minor),
+            master.space_before,
+            true,
+        );
         w.end("p:bodyStyle");
         w.start("p:otherStyle", &[]);
         let other = TextStyle {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, false);
+        write_levels(&mut w, &other, None, false);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
@@ -2549,7 +2604,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, false);
+        write_levels(&mut w, &notes, None, false);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -3336,7 +3391,7 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
             } else {
                 w.start("a:lstStyle", &[]);
-                write_levels(w, &base_style(&cx.master.body, FontRef::Minor), true);
+                write_levels(w, &base_style(&cx.master.body, FontRef::Minor), None, true);
                 w.end("a:lstStyle");
             }
             write_paragraphs(w, &panel.body, &self.language, &mut cx.log, own, fallback);
