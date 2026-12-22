@@ -9,7 +9,7 @@
 //! or the element's slots. Each problem is an error at the argument, or at
 //! the call when an argument is missing.
 
-use ecow::{EcoString, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     BODY, Body, ContentKind, ElementKind, ElementSchema, FieldType, LAYOUT_HINTS, Location, Name,
     QualifiedName, Target, UNIVERSAL_FIELDS, Value as Constant,
@@ -25,6 +25,7 @@ use crate::db::{BuildMode, FileKind, data_file, missing_source, report_read};
 use crate::model::{self, schema};
 use crate::project::FormattingMode;
 use crate::style::{STYLED, is_style_field};
+use crate::variants::condition::{self, Condition};
 
 /// The universal fields whose value may be written as a bare keyword, as a
 /// stylesheet writes it: `placement: wrap`, `handout: keep`. An identifier
@@ -76,6 +77,23 @@ impl Vm<'_> {
         } else if super::graphic::is_primitive(name) {
             // A primitive's geometry is spread into its fields (SPEC §9.1).
             self.graphic_args(name, args)?
+        } else if is_condition(name) {
+            // The variants and switches it names, in fields of their own
+            // (SPEC §6.2).
+            let (condition, rest) = self.variant_args(name.name.as_str(), args, span)?;
+            if !rest
+                .items
+                .iter()
+                .any(|arg| arg.name.as_deref() == Some(BODY))
+            {
+                // Text by position would read as one more variant.
+                return Err(EvalError::new(span, eco_format!("`{name}` has no content"))
+                    .with_hint(eco_format!(
+                        "write it in brackets after the condition: `#{name}(\"markscheme\")[..]`"
+                    ))
+                    .into());
+            }
+            condition_args(condition, rest, span)
         } else {
             args
         };
@@ -242,6 +260,9 @@ impl Vm<'_> {
                 continue;
             }
             match &decl.default {
+                // One of the ways to give the condition, which is checked
+                // already (`variant_args`).
+                None if is_condition(name) => {}
                 None => {
                     return Err(EvalError::new(
                         span,
@@ -317,6 +338,102 @@ impl Vm<'_> {
         let element = self.animated(element)?;
         let element = self.live_regions(element)?;
         Ok(Content::node(Node::Element(element)))
+    }
+
+    /// Reads what an `#in-variant` or `#except-variant` names (SPEC §6.2,
+    /// D-1329-1) out of a call's arguments: the condition, checked against
+    /// the project's switches, and the arguments left. Variants are given by
+    /// position or as `variant:` or `variants:`, and switches by their
+    /// names, `audience: "teacher"`, or in a dictionary, `switches:`.
+    pub(super) fn variant_args(
+        &self,
+        element: &str,
+        args: Args,
+        span: Span,
+    ) -> EvalResult<(Condition, Args)> {
+        let mut condition = Condition::default();
+        let mut rest = EcoVec::new();
+        let texts = |value: &Value, at: Span| match condition::strings(value) {
+            Some(texts) => Ok(texts),
+            None => Err(EvalError::new(
+                at,
+                eco_format!(
+                    "expected a string, or an array of strings, found {}",
+                    a_type(value.type_name())
+                ),
+            )),
+        };
+        let args_span = args.span;
+        for arg in args.items {
+            let at = arg.span;
+            let mut switches: Vec<(EcoString, Vec<EcoString>)> = Vec::new();
+            match arg.name.as_deref() {
+                _ if arg.scope.is_some() => rest.push(arg),
+                // Content by position is the body.
+                None if matches!(arg.value, Value::Content(_)) => rest.push(Arg {
+                    name: Some(BODY.into()),
+                    ..arg
+                }),
+                None | Some(condition::VARIANT | condition::VARIANTS) => {
+                    condition.names.extend(texts(&arg.value, arg.span)?);
+                }
+                Some(name) if name == BODY || UNIVERSAL_FIELDS.contains(&name) => rest.push(arg),
+                Some(condition::SWITCHES) => {
+                    let Value::Dict(dict) = &arg.value else {
+                        bail!(
+                            arg.span,
+                            "expected a dictionary of switches, found {}",
+                            a_type(arg.value.type_name())
+                        );
+                    };
+                    for (switch, value) in dict.iter() {
+                        switches.push((switch.clone(), texts(value, arg.span)?));
+                    }
+                }
+                Some(name) => switches.push((name.into(), texts(&arg.value, arg.span)?)),
+            }
+            for (switch, values) in switches {
+                let declared = condition::declared(self.db, self.project);
+                let problem = condition::undeclared(declared, &switch, None).or_else(|| {
+                    values
+                        .iter()
+                        .find_map(|v| condition::undeclared(declared, &switch, Some(v)))
+                });
+                if let Some((message, hint)) = problem {
+                    return Err(EvalError::new(at, message).with_hint(hint).into());
+                }
+                if values.is_empty() {
+                    bail!(at, "the switch `{switch}` is given no value");
+                }
+                if condition.switches.iter().any(|(other, _)| *other == switch) {
+                    bail!(at, "duplicate switch `{switch}`");
+                }
+                condition.switches.push((switch, values));
+            }
+        }
+        if condition.names.is_empty() && condition.switches.is_empty() {
+            return Err(EvalError::new(
+                span,
+                eco_format!("`{element}` needs a variant or a switch"),
+            )
+            .with_hint(eco_format!(
+                "name a variant, `#{element}(\"markscheme\")[..]`, or a switch the manifest \
+                 declares, `#{element}(audience: \"teacher\")[..]`"
+            ))
+            .into());
+        }
+        if !condition.names.is_empty() && !condition.switches.is_empty() {
+            return Err(EvalError::new(
+                span,
+                eco_format!("`{element}` takes variants or switches, not both"),
+            )
+            .with_hint(
+                "name variants to show it in any of them, or switches to show it where all of \
+                 them match; one inside the other asks for both",
+            )
+            .into());
+        }
+        Ok((condition, Args::new(args_span, rest)))
     }
 
     /// Makes a slot's sub-block: `#statement[..]` in `#example[..]`.
@@ -635,6 +752,44 @@ pub const MISSING: &str = "missing";
 /// The code of the diagnostic for an image whose file does not exist
 /// (`docs/diagnostics-json.md`).
 pub const MISSING_IMAGE: &str = "missing-image";
+
+/// Whether an element is content for some variants: `#in-variant` or
+/// `#except-variant` (SPEC §6.2).
+fn is_condition(name: &QualifiedName) -> bool {
+    is_builtin(name, "in-variant") || is_builtin(name, "except-variant")
+}
+
+/// The arguments that give an `#in-variant` or `#except-variant` its
+/// condition as fields: one variant as `variant`, several as `variants`, and
+/// switches as `switches`, a dictionary, each with its value, or an array of
+/// several.
+fn condition_args(condition: Condition, mut args: Args, span: Span) -> Args {
+    let text = |texts: Vec<EcoString>| -> Value {
+        match <[EcoString; 1]>::try_from(texts) {
+            Ok([text]) => Value::Str(text),
+            Err(texts) => Value::Array(texts.into_iter().map(Value::Str).collect()),
+        }
+    };
+    let (name, value) = if condition.switches.is_empty() {
+        let name = match condition.names.len() {
+            1 => condition::VARIANT,
+            _ => condition::VARIANTS,
+        };
+        (name, text(condition.names))
+    } else {
+        let switches = condition.switches.into_iter();
+        let dict = switches.map(|(switch, values)| (switch, text(values)));
+        (condition::SWITCHES, Value::Dict(dict.collect()))
+    };
+    args.items.push(Arg {
+        span,
+        name: Some(name.into()),
+        scope: None,
+        value,
+        spelling: None,
+    });
+    args
+}
 
 /// The fields of an instance in their canonical order (SPEC §4.3), so that
 /// the order of a call's arguments changes neither the instance nor what is

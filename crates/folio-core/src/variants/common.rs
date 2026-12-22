@@ -35,10 +35,11 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
 use crate::model::document;
-use crate::pipeline::{select, selected_root};
+use crate::pipeline::{counted_root, select};
 use crate::resolve::{Target, count_common};
 use crate::style::cascade;
 use crate::style::{NodeName, PropId, Properties, StyledNode};
+use crate::variants::condition;
 
 /// What the common tree of a numbering group counts: each counted target
 /// (an element, or a line of an equation), the counter that counts it and
@@ -99,10 +100,10 @@ pub fn common_tree(db: &dyn Db, build: Build<'_>) -> Option<CommonTree> {
             build.version(db).clone(),
         );
         let each = common_build(db, own);
-        let root = selected_root(db, each)?;
+        let root = counted_root(db, each)?;
         let selected = select(db, each).as_ref()?;
         props.get_or_insert(&selected.styled.properties);
-        trees.push((root, &selected.styled.root));
+        trees.push((root, selected.counted_node()));
     }
     let props = props?;
     // Each variant's document before Select, in document order: it holds
@@ -226,6 +227,7 @@ pub fn has_target_overlays(db: &dyn Db, build: Build<'_>) -> bool {
         return false;
     };
     let scope = Scope {
+        switches: condition::values(db, project, build.variant(db).clone()),
         variant: build.variant(db).as_ref(),
         target: build.target(db),
     };
@@ -234,6 +236,8 @@ pub fn has_target_overlays(db: &dyn Db, build: Build<'_>) -> bool {
 
 /// The variant and target whose content-scoped overlays apply.
 struct Scope<'a> {
+    /// The value of each switch in the variant.
+    switches: &'a condition::Values,
     variant: Option<&'a Name>,
     target: folio_component::Target,
 }
@@ -276,7 +280,7 @@ impl Scope<'_> {
         let applies = rule.scopes().all(|scope| {
             let mut names = scope.names().map(|n| n.get().clone());
             match scope.kind() {
-                "variant" => names.any(|n| self.variant.is_some_and(|v| v.as_str() == n)),
+                "variant" => condition::scope_applies(self.switches, self.variant, scope),
                 "target" => {
                     targeted = true;
                     names.any(|n| folio_component::Target::from_name(&n) == Some(self.target))

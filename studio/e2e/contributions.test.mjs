@@ -62,7 +62,7 @@ test("a row of the questions' outline leads the pages to its part", { skip }, as
 
 test("the exam's commands are in the palette and the mark scheme takes its role", { skip }, async () => {
   const { window, until } = studio;
-  await window.keyboard.press("Control+Shift+P");
+  await window.keyboard.press("ControlOrMeta+Shift+P");
   await window.keyboard.type("Exam:", { delay: 20 });
   const s = await until("the palette lists the exam's commands",
     (s) => (s.palette ?? []).some((t) => t === "Exam: Question with parts"));

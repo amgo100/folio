@@ -951,17 +951,22 @@ fn a_slide_s_field_nothing_prints_is_warned_of() {
         .filter(|m| m.contains("is not printed"))
         .collect();
     assert_eq!(found, ["the slide's field `mode` is not printed"]);
-    // A field a selector tests is read, and is a field of the slide.
-    let deck = world(
-        "page header { content: field(slide.eyebrow); }\nslide[mode=\"solo\"] { color: #c03020; }\n",
-        "",
-        text,
-    );
-    let found: Vec<String> = messages(&deck, "slides")
-        .into_iter()
-        .filter(|m| m.contains("is not printed") || m.contains("has no field"))
-        .collect();
-    assert!(found.is_empty(), "{found:?}");
+    // A field a selector tests is read, and is a field of the slide, in a
+    // `:not(..)` too.
+    for selector in ["slide[mode=\"solo\"]", "slide:not([mode=\"solo\"])"] {
+        let deck = world(
+            &format!(
+                "page header {{ content: field(slide.eyebrow); }}\n{selector} {{ color: #c03020; }}\n"
+            ),
+            "",
+            text,
+        );
+        let found: Vec<String> = messages(&deck, "slides")
+            .into_iter()
+            .filter(|m| m.contains("is not printed") || m.contains("has no field"))
+            .collect();
+        assert!(found.is_empty(), "{selector}: {found:?}");
+    }
 }
 
 /// A slide a component declares reads no other slide's fields: it marks

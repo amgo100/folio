@@ -1513,6 +1513,8 @@ pub const SELECTORS: &[&str] = &[
     "raw",
     "figure",
     "sidenote",
+    "paragraph:not(:first)",
+    "list-item:not(:has(strong))",
 ];
 
 /// Lengths for [`compile`]: ordinary, zero, negative, huge, tiny, relative

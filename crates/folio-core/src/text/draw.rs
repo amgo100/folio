@@ -1755,14 +1755,15 @@ impl Collector<'_> {
     /// animation (SPEC §10.3), which it has not seen, as far as its
     /// variant decides: not content for other variants.
     fn selects(&self, child: &Element) -> bool {
-        if is_variant_block(child)
-            && let Some(eval::Value::Str(name)) = child.field("variant")
-        {
-            let this = self.build.variant(self.db).as_ref().map(|v| v.as_str());
-            let inside = is_builtin(&child.name, "in-variant");
-            return (this == Some(name.as_str())) == inside;
-        }
-        true
+        crate::variants::condition::shows(
+            crate::variants::condition::values(
+                self.db,
+                self.build.project(self.db),
+                self.build.variant(self.db).clone(),
+            ),
+            self.build.variant(self.db).as_ref(),
+            child,
+        )
     }
 
     /// Whether Select would leave out an element of a sampled state of an
