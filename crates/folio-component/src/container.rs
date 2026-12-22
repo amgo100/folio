@@ -503,19 +503,24 @@ impl FlowPosition {
 }
 
 /// A way to make a part of a child flow taller, as the core gives it
-/// ([`LayoutCx::stretches`]): opaque to a container, which passes it back
+/// ([`LayoutCx::stretches`]), which a container passes back
 /// ([`LayoutCx::flow_stretched`]).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub struct FlowStretch {
-    /// The core's encoding of the way.
+    /// The core's encoding of the way, opaque to a container.
     pub code: EcoVec<u64>,
+    /// How wide the space between two blocks is that it widens, or `None`
+    /// where it sets a paragraph a line longer: a container that asks for
+    /// the ways of several parts of a flow ranks them by it.
+    pub space: Option<Abs>,
 }
 
 impl FlowStretch {
-    /// A way of the core's encoding.
-    pub fn new(code: EcoVec<u64>) -> Self {
-        Self { code }
+    /// A way of the core's encoding, which widens a space `space` wide or
+    /// sets a paragraph longer.
+    pub fn new(code: EcoVec<u64>, space: Option<Abs>) -> Self {
+        Self { code, space }
     }
 }
 

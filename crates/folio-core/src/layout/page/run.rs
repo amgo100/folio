@@ -122,12 +122,14 @@ pub(in crate::layout) enum Taller {
 }
 
 impl Taller {
-    /// It as a container passes it back.
-    pub(in crate::layout) fn encode(self) -> FlowStretch {
-        FlowStretch::new(match self {
+    /// It as a container passes it back, `space` being how wide the space
+    /// it widens is.
+    pub(in crate::layout) fn encode(self, space: Option<Abs>) -> FlowStretch {
+        let code = match self {
             Self::Space(k, by) => EcoVec::from([k as u64, by.to_pt().to_bits()]),
             Self::Paragraph(k) => EcoVec::from([k as u64]),
-        })
+        };
+        FlowStretch::new(code, space)
     }
 
     /// What [`Self::encode`] gave, or `None` for a code a container made

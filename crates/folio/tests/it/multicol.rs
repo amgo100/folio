@@ -1537,6 +1537,31 @@ fn a_short_set_ends_below_its_figure() {
     assert!(gap > Abs::zero() && gap < Abs::pt(100.0), "{gap:?}");
 }
 
+/// A short set with a note under its column, filled in order or in a table
+/// cell, keeps the note with its text (SPEC §13.2, D-1344-1).
+#[test]
+fn a_short_set_with_notes_ends_below_them() {
+    let noted = format!("{} Noted.#footnote[A note.]", prose(3, 30));
+    let rules = "footnote-columns: per-column; column-min-lines: 8;";
+    let set = set_of("bal", &noted);
+    let cell = format!(
+        "{ELEMENT}Before it.\n\n#grid[\n#cell[#set(class: \"bal\")[{noted}]]\n]\n\nAfter it.\n"
+    );
+    for (main, fill) in [(&set, "auto"), (&set, "balance"), (&cell, "balance")] {
+        let sheet = short_sheet(&format!(".bal {{ {rules} column-fill: {fill}; }}\n"));
+        let world = world_with(main, &sheet);
+        let reported = warnings(&diagnostics(&world));
+        assert!(reported.is_empty(), "{reported:?}");
+        let laid = pages(&world);
+        assert_eq!(laid.pages.len(), 1, "{fill}");
+        let runs = page_runs(&laid.pages[0]);
+        let at = |t: &str| runs.iter().find(|(_, r)| r.contains(t)).unwrap().0;
+        assert!(at("A note").y > at("Noted").y, "{fill}");
+        let gap = at("After").y - at("A note").y;
+        assert!(gap > Abs::zero() && gap < Abs::pt(60.0), "{fill}: {gap:?}");
+    }
+}
+
 /// Levelling columns breaks no paragraph that fits a line, and leaves no
 /// word alone (SPEC §13.2, D-1344-2).
 #[test]
@@ -1685,6 +1710,10 @@ fn columns_a_line_apart_on_a_grid_end_level() {
     let (level, near, gaps) = count("space-before: 15pt;", 5, 21);
     assert!(level >= 6 && near == 0, "{level} level, {near} near");
     assert_eq!(gaps, 10);
+    // Nor where the first column is the shorter one and the last holds many
+    // spaces.
+    let (level, near, _) = count("space-before: 15pt;", 9, 6);
+    assert!(level >= 4 && near == 0, "{level} level, {near} near");
     // Without spaces none is made, and most of the sets have a paragraph that
     // stretches.
     let (level, _, gaps) = count("space-before: 0pt; justify: false;", 2, 60);

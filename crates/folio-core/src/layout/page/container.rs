@@ -270,25 +270,37 @@ pub(in crate::layout) fn lay_alone(
     let lines: usize = leaf.flow.items.iter().map(lines).sum();
     let spread = leaf.over.map_or(Abs::zero(), |over| over.spread(lines));
     let room = leaf.height + spread + Abs::pt(1.0);
-    let laid = lay_container(
-        leaf,
-        caches,
-        width,
-        room,
-        room,
-        true,
-        None,
-        page_notes,
-        false,
-        Limits::DEFAULT,
-        leaf.over.and_then(|over| over.grid),
-        None,
-    )
-    .ok()
-    .filter(|laid| laid.resume.is_none())
-    // Its room is the height of the whole child flow.
-    .map(|laid| Laid { read: None, ..laid })
-    .unwrap_or_else(|| lay_whole(leaf, caches, width));
+    let lay = |room| {
+        lay_container(
+            leaf,
+            caches,
+            width,
+            room,
+            room,
+            true,
+            None,
+            page_notes,
+            false,
+            Limits::DEFAULT,
+            leaf.over.and_then(|over| over.grid),
+            None,
+        )
+        .ok()
+        .filter(|laid| laid.resume.is_none())
+    };
+    // The child flow's height leaves out the notes set at a region's foot:
+    // where they find no room beside its content, it takes more.
+    let mut laid = lay(room);
+    for more in [2.0, 4.0, 8.0] {
+        if laid.as_ref().is_some_and(|laid| laid.reports.is_empty()) {
+            break;
+        }
+        laid = lay(room * more).or(laid);
+    }
+    let laid = laid
+        // Its room is the height of the whole child flow.
+        .map(|laid| Laid { read: None, ..laid })
+        .unwrap_or_else(|| lay_whole(leaf, caches, width));
     whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
 }
 
@@ -757,7 +769,9 @@ impl LayoutCx for Cx<'_> {
         let len = flow.items.len();
         let start = from.map_or(State::START, |p| decode(p, len));
         let end = to.map_or(State::end(len), |p| decode(p, len));
-        let end = end.item.min(len);
+        // A part that ends inside a leaf holds the start of that leaf.
+        let inside = end.line > 0 || !end.band.is_empty() || end.container.is_some();
+        let end = (end.item + usize::from(inside)).min(len);
         // The leaves and what lies between them.
         self.read.touch(start.item, end);
         // The widest spaces first, and of equally wide ones the lowest.
@@ -781,11 +795,11 @@ impl LayoutCx for Cx<'_> {
             .filter(|(_, lines)| *lines > 1)
             .collect();
         paragraphs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        let spaces = spaces.into_iter().map(|(k, _)| Taller::Space(k, by));
-        let paragraphs = paragraphs.into_iter().map(|(k, _)| Taller::Paragraph(k));
+        let spaces =
+            (spaces.into_iter()).map(|(k, space)| Taller::Space(k, by).encode(Some(space)));
+        let paragraphs = (paragraphs.into_iter()).map(|(k, _)| Taller::Paragraph(k).encode(None));
         (spaces.take(MAX_STRETCHES))
             .chain(paragraphs.take(MAX_STRETCHES))
-            .map(Taller::encode)
             .collect()
     }
 

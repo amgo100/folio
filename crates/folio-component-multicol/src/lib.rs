@@ -467,7 +467,7 @@ impl LayoutContainer for ColumnSet {
             // notes there does.
             let foot = filled.fragment.size.height >= room - Abs::pt(0.5);
             let uneven = geometry.count > 1 || (short && foot);
-            if filled.ended && uneven && (run.before.is_some() || !auto) {
+            if filled.ended && uneven && (run.before.is_some() || !auto || short) {
                 // The segment starts on a grid line from the set's top, so the
                 // grid stands from its top as from the set's.
                 filled = balance(cx, &run, at.clone(), grid, filled, line, weight);
@@ -650,6 +650,8 @@ struct Filled {
     /// Where each column that holds content ends, in order: the baseline
     /// of its last line, and its foot, from the set's top.
     feet: Vec<(Abs, Abs)>,
+    /// Where in the flow each of those columns starts.
+    starts: Vec<Option<FlowPosition>>,
     /// The heights of the columns, added up.
     height_sum: Abs,
     /// What the breaks that end its columns cost, added up, as the core
@@ -844,13 +846,15 @@ fn balance(
 }
 
 /// The most ways to make a segment a line taller that [`level`] tries.
-const MAX_STRETCHES: usize = 8;
+const MAX_STRETCHES: usize = 16;
 
 /// The columns of a segment from `at`, balanced on a baseline grid of
 /// `step` as `filled`, made level where they end a line apart (SPEC §13.2,
 /// D-1344-2): the segment laid out again in columns as tall, a line taller
 /// by a space between two of its blocks or by a paragraph set a line
-/// longer, in the ways the core gives ([`LayoutCx::stretches`]). The first
+/// longer, in the ways the core gives for each column
+/// ([`LayoutCx::stretches`]), the widest space first and the lowest of
+/// equally wide ones. The first
 /// that ends all its columns level, breaking them at no more cost, wins;
 /// where none does, `filled` stays as it is, as a line of space that leaves
 /// the columns apart gains nothing.
@@ -871,7 +875,20 @@ fn level(
         return filled;
     }
     let height = filled.fragment.size.height + Abs::pt(LEVEL);
-    let ways = cx.stretches(run.flow, at.as_ref(), filled.next.as_ref(), line);
+    // Those of the last column first, which stand lowest. Where that column
+    // is the longest, more in it ends below the others.
+    let feet = &filled.feet;
+    let longest = feet.iter().map(|f| f.0).fold(Abs::zero(), Abs::max);
+    let mut ways = Vec::new();
+    let mut end = filled.next.as_ref();
+    for (i, start) in filled.starts.iter().enumerate().rev() {
+        if i + 1 < feet.len() || (longest - feet[i].0).to_pt() > LEVEL {
+            ways.extend(cx.stretches(run.flow, start.as_ref(), end, line));
+        }
+        end = start.as_ref();
+    }
+    let wide = |way: &FlowStretch| way.space.map_or(-1.0, Abs::to_pt);
+    ways.sort_by(|a, b| wide(b).total_cmp(&wide(a)));
     for way in ways.iter().take(MAX_STRETCHES) {
         let Some(found) = fill_stretched(cx, run, at.clone(), height, false, Some(way)) else {
             continue;
@@ -957,6 +974,7 @@ fn fill_stretched(
     let mut last_leading = None;
     let mut notes_left = false;
     let mut feet = Vec::new();
+    let mut starts = Vec::new();
     let size = Size::new(geometry.column, height);
     for i in 0..geometry.count {
         let (from, before) = (at.as_ref(), run.before.as_ref());
@@ -984,6 +1002,7 @@ fn fill_stretched(
         fragment.last_baseline = piece.fragment.last_baseline;
         tallest = tallest.max(piece.fragment.size.height);
         feet.push((piece.fragment.last_baseline, piece.fragment.size.height));
+        starts.push(at.clone());
         height_sum += piece.fragment.size.height;
         cost += piece.cost;
         notes_left |= piece.notes_left;
@@ -1004,6 +1023,7 @@ fn fill_stretched(
     Some(Filled {
         fragment,
         feet,
+        starts,
         height_sum,
         cost,
         last_line,
