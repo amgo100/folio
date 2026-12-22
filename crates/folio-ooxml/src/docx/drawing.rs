@@ -17,6 +17,7 @@ use crate::xml::XmlWriter;
 
 use super::body::{Block, Inline, Paragraph, write_paragraph_props, write_run};
 use super::fields::write_field;
+use super::styles::LineHeight;
 
 /// The namespace of Word 2010's shapes (`wps:`), which text boxes are.
 pub(crate) const WORD_SHAPE: &str =
@@ -53,8 +54,29 @@ pub struct Anchored {
     /// it: margin notes, which Folio has already set clear of each other
     /// and must stay in the margin, allow it (#1064, D-1101-1).
     pub overlap: bool,
+    /// The frame of a text box ([`Floated::TextBox`]): its fill, outline,
+    /// corners and inner margins; `None` for one without them. Other
+    /// drawings have none.
+    pub look: Option<Box<BoxLook>>,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+}
+
+/// The frame of a text box that draws one (#1630): a block's background,
+/// border and rounded corners, with its border and padding as the box's
+/// inner margins, so that the box grows with its text as Word sets it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BoxLook {
+    /// Its fill.
+    pub fill: Option<shapes::Rgba>,
+    /// Its outline, drawn inside the box's edges as Folio draws a border.
+    pub line: Option<shapes::Line>,
+    /// The radius of each corner in EMU: top-left, top-right,
+    /// bottom-right, bottom-left, fitted to the box as Folio's layout sets
+    /// it.
+    pub radii: [i64; 4],
+    /// Its inner margins in EMU: left, top, right, bottom.
+    pub insets: [i64; 4],
 }
 
 /// What an anchored drawing shows.
@@ -62,8 +84,9 @@ pub struct Anchored {
 pub enum Floated {
     /// A picture, at the drawing's size.
     Picture(Picture),
-    /// A text box of blocks, without a border, fill or inner margins,
-    /// which grows to fit them. Its paragraphs hold no anchored drawings.
+    /// A text box of blocks, without a border, fill or inner margins
+    /// unless its drawing's [`Anchored::look`] gives them, which grows to
+    /// fit them. Its paragraphs hold no anchored drawings.
     TextBox(Vec<Block>),
     /// A drawing as editable shapes (SPEC §9.4), its picture the fallback
     /// of applications that do not read Word's groups.
@@ -172,6 +195,9 @@ pub enum Wrap {
     /// Behind the text, which takes no notice of it (`wp:wrapNone` with
     /// `behindDoc`): a block's backdrop (SPEC §5.3).
     Behind,
+    /// In front of the text, which takes no notice of it (`wp:wrapNone`):
+    /// a rounded block's tab over the top of its text box (#1630).
+    Front,
 }
 
 /// The sides text takes beside a drawing wrapped square (`wrapText`).
@@ -302,7 +328,7 @@ pub fn write_anchor(
     match frame.wrap {
         Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
         Wrap::Square(text) => w.empty("wp:wrapSquare", &[("wrapText", text.as_str())]),
-        Wrap::Behind => w.empty("wp:wrapNone", &[]),
+        Wrap::Behind | Wrap::Front => w.empty("wp:wrapNone", &[]),
     }
     let id = id.to_string();
     w.empty(
@@ -332,10 +358,14 @@ fn write_position(w: &mut XmlWriter, name: &str, position: Position) {
 pub(crate) fn write_inline_picture(
     w: &mut XmlWriter,
     picture: &Picture,
+    format: Option<&crate::docx::RunFormat>,
     id: u32,
     blip: impl FnOnce(&mut XmlWriter),
 ) {
     w.start("w:r", &[]);
+    if let Some(format) = format {
+        format.write(w, None);
+    }
     write_inline_picture_drawing(w, picture, id, blip);
     w.end("w:r");
 }
@@ -401,6 +431,7 @@ pub fn write_picture_graphic(
     w.end("pic:nvPicPr");
     w.start("pic:blipFill", &[]);
     blip(w);
+    crate::content::write_src_rect(w, picture.clip.as_ref());
     w.start("a:stretch", &[]);
     w.empty("a:fillRect", &[]);
     w.end("a:stretch");
@@ -410,9 +441,12 @@ pub fn write_picture_graphic(
     w.empty("a:off", &[("x", "0"), ("y", "0")]);
     w.empty("a:ext", &[("cx", &cx), ("cy", &cy)]);
     w.end("a:xfrm");
-    w.start("a:prstGeom", &[("prst", "rect")]);
-    w.empty("a:avLst", &[]);
-    w.end("a:prstGeom");
+    crate::content::write_picture_geometry(
+        w,
+        picture.width.max(0),
+        picture.height.max(0),
+        picture.clip.as_ref(),
+    );
     w.end("pic:spPr");
     w.end("pic:pic");
     w.end("a:graphicData");
@@ -428,6 +462,20 @@ pub fn write_text_box_graphic(
     height: i64,
     content: impl FnOnce(&mut XmlWriter),
 ) {
+    write_framed_text_box_graphic(w, width, height, None, content);
+}
+
+/// Writes a text box's `a:graphic` as [`write_text_box_graphic`] does,
+/// framed as `look` says where it gives a frame: filled, outlined inside
+/// its edges, its corners rounded, and its text inset by the frame's
+/// margins.
+pub fn write_framed_text_box_graphic(
+    w: &mut XmlWriter,
+    width: i64,
+    height: i64,
+    look: Option<&BoxLook>,
+    content: impl FnOnce(&mut XmlWriter),
+) {
     let cx = width.max(0).to_string();
     let cy = height.max(0).to_string();
     w.start("a:graphic", &[]);
@@ -439,29 +487,42 @@ pub fn write_text_box_graphic(
     w.empty("a:off", &[("x", "0"), ("y", "0")]);
     w.empty("a:ext", &[("cx", &cx), ("cy", &cy)]);
     w.end("a:xfrm");
-    w.start("a:prstGeom", &[("prst", "rect")]);
-    w.empty("a:avLst", &[]);
-    w.end("a:prstGeom");
-    w.empty("a:noFill", &[]);
-    w.start("a:ln", &[]);
-    w.empty("a:noFill", &[]);
-    w.end("a:ln");
+    match look {
+        Some(look) => {
+            let inset = look.line.as_ref().map_or(0, |l| l.width.max(0) / 2);
+            shapes::write_text_box_geometry(w, width, height, look.radii, inset);
+            shapes::write_fill(w, look.fill);
+            match &look.line {
+                Some(line) => shapes::write_plain_line(w, line),
+                None => shapes::write_no_line(w),
+            }
+        }
+        None => {
+            w.start("a:prstGeom", &[("prst", "rect")]);
+            w.empty("a:avLst", &[]);
+            w.end("a:prstGeom");
+            w.empty("a:noFill", &[]);
+            shapes::write_no_line(w);
+        }
+    }
     w.end("wps:spPr");
     w.start("wps:txbx", &[]);
     w.start("w:txbxContent", &[]);
     content(w);
     w.end("w:txbxContent");
     w.end("wps:txbx");
+    let [l, t, r, b] = look.map_or([0; 4], |look| look.insets.map(|v| v.max(0)));
+    let (l, t, r, b) = (l.to_string(), t.to_string(), r.to_string(), b.to_string());
     w.start(
         "wps:bodyPr",
         &[
             ("rot", "0"),
             ("vert", "horz"),
             ("wrap", "square"),
-            ("lIns", "0"),
-            ("tIns", "0"),
-            ("rIns", "0"),
-            ("bIns", "0"),
+            ("lIns", &l),
+            ("tIns", &t),
+            ("rIns", &r),
+            ("bIns", &b),
             ("anchor", "t"),
             ("anchorCtr", "0"),
         ],
@@ -496,13 +557,18 @@ impl Parts<'_> {
     }
 
     /// Writes an inline picture and logs it.
-    fn inline_picture(&mut self, w: &mut XmlWriter, picture: &Picture) -> Result<(), Error> {
+    pub(crate) fn inline_picture(
+        &mut self,
+        w: &mut XmlWriter,
+        picture: &Picture,
+        format: Option<&crate::docx::RunFormat>,
+    ) -> Result<(), Error> {
         let id = self.next_id();
         let ids = self
             .media
             .add(self.pkg, &picture.image)?
             .relate(self.pkg, self.part);
-        write_inline_picture(w, picture, id, |w| write_blip(w, &ids));
+        write_inline_picture(w, picture, format, id, |w| write_blip(w, &ids));
         self.picture_logged(picture);
         Ok(())
     }
@@ -567,6 +633,16 @@ impl Parts<'_> {
         Ok(())
     }
 
+    /// Logs a run of text of the paragraph being written.
+    pub(crate) fn run_logged(&mut self, text: String, provenance: ProvenanceId) {
+        self.log.record(
+            self.part_name,
+            self.paragraph,
+            Emitted::Run(text),
+            provenance,
+        );
+    }
+
     fn picture_logged(&mut self, picture: &Picture) {
         self.log.record(
             self.part_name,
@@ -613,13 +689,29 @@ pub(crate) fn write_anchored(
                 .relate(parts.pkg, parts.part);
             w.start("w:r", &[]);
             w.start("mc:AlternateContent", &[]);
-            w.start(
-                "mc:Choice",
-                &[("xmlns:wpg", shapes::WORD_GROUP), ("Requires", "wpg")],
+            // A label alone is a text box and no group, which LibreOffice
+            // sets in the page's corner in a header.
+            // One centred in its box is not alone, as its box is written
+            // wider than it (`shapes::label_box`).
+            let alone = matches!(
+                drawing.drawing.items.as_slice(),
+                [shapes::Item::Label(label)]
+                    if label.wraps || label.align == shapes::TextAlign::Start
             );
+            match alone {
+                true => w.start("mc:Choice", &[("Requires", "wps")]),
+                false => w.start(
+                    "mc:Choice",
+                    &[("xmlns:wpg", shapes::WORD_GROUP), ("Requires", "wpg")],
+                ),
+            }
             w.start("w:drawing", &[]);
             write_anchor(w, &frame, id, |w| {
-                shapes::write_word_graphic(w, &drawing.drawing, &mut WordHost { parts })
+                let mut host = WordHost { parts };
+                match alone {
+                    true => shapes::write_word_shape(w, &drawing.drawing, &mut host),
+                    false => shapes::write_word_graphic(w, &drawing.drawing, &mut host),
+                }
             });
             w.end("w:drawing");
             w.end("mc:Choice");
@@ -644,7 +736,8 @@ pub(crate) fn write_anchored(
             w.start("mc:Choice", &[("Requires", "wps")]);
             w.start("w:drawing", &[]);
             write_anchor(w, &frame, id, |w| {
-                write_text_box_graphic(w, anchored.width, anchored.height, |w| {
+                let look = anchored.look.as_deref();
+                write_framed_text_box_graphic(w, anchored.width, anchored.height, look, |w| {
                     for block in blocks {
                         if written.is_ok() {
                             written = write_boxed_block(w, block, parts);
@@ -697,45 +790,28 @@ fn write_boxed_paragraph(
         match inline {
             Inline::Run(run) => {
                 write_run(w, &run.text, &run.format);
-                parts.log.record(
-                    parts.part_name,
-                    parts.paragraph,
-                    Emitted::Run(run.text.clone()),
-                    run.provenance,
-                );
+                parts.run_logged(run.text.clone(), run.provenance);
             }
             Inline::Field(field) => {
                 write_field(w, &field.instruction, &field.result, &field.format);
-                parts.log.record(
-                    parts.part_name,
-                    parts.paragraph,
-                    Emitted::Run(field.result.clone()),
-                    field.provenance,
-                );
+                parts.run_logged(field.result.clone(), field.provenance);
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
-            Inline::Picture(picture) => parts.inline_picture(w, picture)?,
+            Inline::Picture(picture) => parts.inline_picture(w, picture, None)?,
+            Inline::FormattedPicture(picture, format) => {
+                parts.inline_picture(w, picture, Some(format))?
+            }
             // Word nests no text box in another, and a drawing's labels
             // are text boxes: in a text box, a drawing is its picture.
-            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback)?,
+            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback, None)?,
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
                 write_run(w, &mark.text, &mark.format);
-                parts.log.record(
-                    parts.part_name,
-                    parts.paragraph,
-                    Emitted::Run(mark.text.clone()),
-                    mark.provenance,
-                );
+                parts.run_logged(mark.text.clone(), mark.provenance);
             }
             Inline::Math(math) => {
                 if let Some(text) = super::body::write_math(w, math) {
-                    parts.log.record(
-                        parts.part_name,
-                        parts.paragraph,
-                        Emitted::Run(text),
-                        math.provenance,
-                    );
+                    parts.run_logged(text, math.provenance);
                 }
             }
             Inline::PositionTab(tab) => tab.write(w),
@@ -769,10 +845,40 @@ impl shapes::Host for WordHost<'_, '_> {
         );
     }
 
-    fn label(&mut self, w: &mut XmlWriter, label: &shapes::Label, _fallback: bool) {
+    fn label(
+        &mut self,
+        w: &mut XmlWriter,
+        label: &shapes::Label,
+        _fallback: bool,
+        align: shapes::TextAlign,
+    ) {
+        let mut paragraph = label_paragraph(label);
+        // Lines as tall as their text, which its box holds: at the
+        // document's own line height, which may be taller, Word would not
+        // show them.
+        paragraph.format.line = Some(LineHeight::AtLeast(20));
+        paragraph.format.align = match align {
+            shapes::TextAlign::Start => None,
+            shapes::TextAlign::Center => Some(super::styles::Align::Center),
+            shapes::TextAlign::End => Some(super::styles::Align::End),
+        };
+        if align == shapes::TextAlign::Center && !label.wraps {
+            // Its line exactly as tall as puts its baseline where Folio
+            // has it, so that Word centres the text and not the document's
+            // taller line (twentieths of a point, 635 EMU each). A label
+            // that is not centred itself is a shape's own text.
+            let own = label.align != shapes::TextAlign::Center;
+            // One with a formula, taller than its text, keeps all of its
+            // box, as Word cuts what is taller than an exact line.
+            let line = match label.has_math() {
+                true => label.height,
+                false => label.word_line(own),
+            } / 635;
+            paragraph.format.line_exact = u32::try_from(line).ok().filter(|h| *h > 0);
+        }
         // A label's paragraph holds runs and formulas only, which cannot
         // fail to write.
-        let _ = write_boxed_paragraph(w, &label_paragraph(label), self.parts);
+        let _ = write_boxed_paragraph(w, &paragraph, self.parts);
     }
 }
 
@@ -780,10 +886,13 @@ impl shapes::Host for WordHost<'_, '_> {
 /// their looks, without space around it.
 fn label_paragraph(label: &shapes::Label) -> Paragraph {
     use super::body::{MathRun, Run};
-    use super::styles::{Color, FontRef, RunFormat};
+    use super::styles::{Color, FontRef, RunFormat, VertAlign};
     let mut paragraph = Paragraph::default();
     paragraph.format.space_before = Some(0);
     paragraph.format.space_after = Some(0);
+    // As tall as its text, not as the document's lines, below whose foot a
+    // smaller label would stand.
+    paragraph.format.line = Some(LineHeight::AtLeast(20));
     let format = |look: &shapes::Look, font: bool| RunFormat {
         font: font.then(|| FontRef::Family(look.font.clone())),
         // In half-points.
@@ -791,6 +900,12 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        caps: (font && look.caps).then_some(true),
+        vert: match look.baseline {
+            0 => None,
+            1.. => Some(VertAlign::Superscript),
+            _ => Some(VertAlign::Subscript),
+        },
         ..RunFormat::default()
     };
     for piece in &label.pieces {

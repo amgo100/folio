@@ -16,7 +16,8 @@ use folio_component::{
 };
 
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
-                    margin-inner: 12mm; margin-outer: 12mm; }\n";
+                    margin-inner: 12mm; margin-outer: 12mm; }\n\
+                    figure { placement: auto; }\n";
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
@@ -626,6 +627,31 @@ fn a_heading_that_meets_a_wrap_float_is_cleared_below_it() {
         "figure { placement: wrap; }\nheading { wrap-clear: none; }\n",
         text,
     ));
+    assert!(!xml.contains(CLEAR), "{xml}");
+}
+
+/// An answer over its space stands below a `wrap` float it meets, as layout
+/// sets it, for its lines are as wide as the body (SPEC §6.3).
+#[test]
+fn an_overlaid_answer_that_meets_a_wrap_float_is_cleared_below_it() {
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n#section(class: \"answer\")[Nine metres.]\n\nAfter.\n";
+    let of = |answer: &str| {
+        let style = format!("figure {{ placement: wrap; }}\nsection.answer {{ {answer} }}\n");
+        compile(&world(&style, text)).0
+    };
+    let xml = of("display: overlay; rule-lines: 4;");
+    assert!(
+        paragraph_before(&xml, "Nine metres.").contains(CLEAR),
+        "{xml}"
+    );
+    assert!(!of("").contains(CLEAR));
+    // A table that asks to stand beside the float does so over its space.
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n#grid(column-tracks: (1fr, 1fr))[\n| length | metre |\n]\n";
+    let style = "figure { placement: wrap; }\n\
+                 grid { display: overlay; min-height: 40mm; wrap-clear: none; }\n";
+    let xml = compile(&world(style, text)).0;
     assert!(!xml.contains(CLEAR), "{xml}");
 }
 

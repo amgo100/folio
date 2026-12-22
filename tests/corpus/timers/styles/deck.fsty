@@ -1,0 +1,26 @@
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title {
+    font-size: 28pt;
+  }
+  body {
+    font-size: 15pt;
+  }
+}
+
+heading {
+  slide-role: title;
+}
+
+// What the timer of a group's task changes on its slide.
+.task {
+  visibility: visible;
+}
+
+section:has(timer:warning) .task {
+  color: #b3261e;
+}
+
+section:has(timer:over) .next {
+  visibility: visible;
+}

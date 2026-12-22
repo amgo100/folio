@@ -1,0 +1,370 @@
+//! Slides taller than their page (SPEC §11.3): layout sets what does not fit
+//! a slide on another page, but a PowerPoint slide is one, on which a
+//! picture taller than the room below its text would cover the text and run
+//! past the slide's foot. Such a slide is set as one page here, its pictures
+//! as much smaller as makes it fit.
+
+use super::*;
+
+/// The boxes of a build, the extents of its text and the lines of blocks.
+type Set<'a> = (&'a mut Boxes, &'a mut Extents);
+/// Those of the steps laid out by themselves, by slide and step.
+type Steps<'a> = (
+    &'a mut HashMap<(usize, u32), Boxes>,
+    &'a mut HashMap<(usize, u32), Extents>,
+);
+
+/// The smallest share of its size a picture is made: below it, it would show
+/// too little, and the slide stays as it is.
+const LEAST_SHARE: f64 = 0.3;
+
+/// The space kept where a page of the slide ended, 12pt in EMU.
+const JOIN: i64 = 152_400;
+
+/// Sets the slides that overflow their page, and have pictures, on one page
+/// each, a smaller picture keeping its alignment: `before` gives the share of
+/// the width it loses that is before it, and `above` how far below a block's
+/// top its first line starts in PowerPoint, at the top of a page or not. Gives the pictures it made smaller, with their slides.
+pub(super) fn fit_pictures(
+    drafts: &[Draft],
+    scale: (f64, f64),
+    (boxes, extents): Set<'_>,
+    (step_boxes, step_extents): Steps<'_>,
+    (in_text, opened): (
+        &HashSet<Location>,
+        &HashMap<Location, [Option<Location>; 2]>,
+    ),
+    (before, above): (impl Fn(Location) -> f64, impl Fn(Location, bool) -> i64),
+) -> Vec<(Location, usize)> {
+    let mut out = Vec::new();
+    for steps in drafts.chunk_by(|a, b| a.group == b.group) {
+        // Text on the lines of which shapes stand is where its lines are, and
+        // text in a box where the box is; a picture's own box goes with it.
+        let plain = |d: &Draft| {
+            let holds_text = |f: &Free| {
+                let own = |o: &Free| o.location == f.location && !o.under_text();
+                match f.kind {
+                    FreeKind::Backdrop(_) => !d.free.iter().any(own),
+                    _ => f.under_text() || in_text.contains(&f.location),
+                }
+            };
+            d.areas.is_empty() && d.title_in.is_none() && !d.free.iter().any(holds_text)
+        };
+        let Some(first) = steps.first().filter(|_| steps.iter().all(plain)) else {
+            continue;
+        };
+        let end = first.body_frame.y + first.body_frame.height;
+        let end = (end as f64 / scale.1) as i64;
+        let texts: HashSet<Location> = steps.iter().flat_map(|d| d.owners.clone()).collect();
+        let mut pictures: HashSet<Location> = steps
+            .iter()
+            .flat_map(|d| &d.free)
+            .filter(|f| {
+                matches!(
+                    f.kind,
+                    FreeKind::Picture(..) | FreeKind::Laid { math: None, .. } | FreeKind::Native(_)
+                )
+            })
+            .map(|f| f.location)
+            .filter(|l| !texts.contains(l))
+            .collect();
+        if pictures.is_empty() {
+            continue;
+        }
+        let all: HashSet<Location> = steps
+            .iter()
+            .flat_map(|d| {
+                let free = d.free.iter().flat_map(Free::placed_at);
+                d.measured().chain(free).collect::<Vec<_>>()
+            })
+            .collect();
+        // With the text of its grids and grouped elements.
+        let all_texts: HashSet<Location> = steps
+            .iter()
+            .flat_map(|d| &d.free)
+            .flat_map(|f| match &f.kind {
+                FreeKind::Cells(cells) => cells.owners().collect(),
+                FreeKind::Group(grouped) => grouped.owners.clone(),
+                _ => Vec::new(),
+            })
+            .chain(texts.iter().copied())
+            .collect();
+        let of = Of {
+            all: &all,
+            before: &before,
+            above: &above,
+            opened,
+            texts: &texts,
+            end,
+            margin: first.fitting.margin,
+            width: ((first.body_frame.width - 2 * INSET_X) as f64 / scale.0) as i64,
+        };
+        // What layout makes of the whole slide, then of each step laid out
+        // by itself: its pictures are one size on every step.
+        let own = |step: &Draft| (step.group, step.step);
+        // Not one with text beside it on any step.
+        let laid = steps.iter().filter_map(|step| step_extents.get(&own(step)));
+        let beside: Vec<Location> = laid
+            .chain(std::iter::once(&*extents))
+            .flat_map(|extents| of.beside(&pictures, &all_texts, extents))
+            .collect();
+        pictures.retain(|l| !beside.contains(l));
+        let mut fold = Fold::of(&of, &pictures, extents);
+        let folds: Vec<Option<Fold<'_>>> = steps
+            .iter()
+            .map(|step| Some(Fold::of(&of, &pictures, step_extents.get(&own(step))?)))
+            .collect();
+        let every = || std::iter::once(&fold).chain(folds.iter().flatten());
+        // A step without pictures is as it is.
+        let share = every().filter_map(|f| f.share).reduce(f64::min);
+        let overflows = every().any(|f| f.overflows);
+        let Some(share) = share.filter(|share| overflows && *share >= LEAST_SHARE) else {
+            continue;
+        };
+        fold.share = Some(share);
+        fold.apply(&of, boxes, extents, scale);
+        for (step, own_fold) in steps.iter().zip(folds) {
+            let at = own(step);
+            if let (Some(mut fold), Some(extents), Some(boxes)) =
+                (own_fold, step_extents.get_mut(&at), step_boxes.get_mut(&at))
+            {
+                fold.share = Some(share);
+                fold.apply(&of, boxes, extents, scale);
+            }
+        }
+        let mut made: Vec<Location> = Vec::new();
+        for free in steps.iter().flat_map(|d| &d.free) {
+            let shrunk = share < 1.0 && pictures.contains(&free.location);
+            if shrunk && !made.contains(&free.location) {
+                made.push(free.location);
+            }
+        }
+        out.extend(made.into_iter().map(|l| (l, first.group)));
+    }
+    out
+}
+
+/// What a slide holds.
+struct Of<'a> {
+    all: &'a HashSet<Location>,
+    before: &'a dyn Fn(Location) -> f64,
+    above: &'a dyn Fn(Location, bool) -> i64,
+    /// The blocks whose text the picture that opens them stands above.
+    opened: &'a HashMap<Location, [Option<Location>; 2]>,
+    /// The blocks of its text.
+    texts: &'a HashSet<Location>,
+    /// Where its body ends down the page, in EMU, and the share of its room
+    /// kept free (`slide-fit-margin`).
+    end: i64,
+    margin: f64,
+    /// How wide the text is in its placeholder, which takes more lines there
+    /// where layout sets it wider.
+    width: i64,
+}
+
+/// How a slide's pages become one.
+struct Fold<'a> {
+    /// How far down each page moves, and its first page.
+    pages: BTreeMap<usize, i64>,
+    /// The stretches down the one page that pictures take, before they are
+    /// made smaller.
+    stretches: Vec<(i64, i64)>,
+    /// The slide's pictures.
+    pictures: &'a HashSet<Location>,
+    /// What share of their size they keep: 1 on a slide that fits its page,
+    /// 0 where no smaller picture would make it fit, `None` without any.
+    share: Option<f64>,
+    /// Whether the slide does not fit its page.
+    overflows: bool,
+}
+
+impl Of<'_> {
+    /// The pictures with text of the slide, `texts`, in them or beside them.
+    fn beside(
+        &self,
+        pictures: &HashSet<Location>,
+        texts: &HashSet<Location>,
+        extents: &Extents,
+    ) -> Vec<Location> {
+        let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
+        let has_text = |picture: &&Location| {
+            let Some((page, f)) = boxes(picture).first() else {
+                return false;
+            };
+            let (from, to) = (f.y, f.y + f.height);
+            texts.iter().any(|text| {
+                // A figure's caption stands below the picture that opens it,
+                // though its box holds both.
+                if self
+                    .opened
+                    .get(picture)
+                    .is_some_and(|o| o.contains(&Some(*text)))
+                {
+                    return false;
+                }
+                let own = boxes(text);
+                own.iter().filter(|(on, _)| on == page).any(|(_, b)| {
+                    let (a, b) = (b.y, b.y + b.height);
+                    match extents.first_lines.get(text) {
+                        // Its lines above or below what its box holds.
+                        Some(line) if a <= from && to <= b && own.len() == 1 => {
+                            line.baseline < to && line.baseline + line.reach > from
+                        }
+                        _ => a + TEXT_SLACK < to && from < b - TEXT_SLACK,
+                    }
+                })
+            })
+        };
+        pictures.iter().filter(has_text).copied().collect()
+    }
+}
+
+impl<'a> Fold<'a> {
+    fn of(of: &Of<'_>, pictures: &'a HashSet<Location>, extents: &Extents) -> Self {
+        let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
+        // Each page's stretch of content.
+        let mut ends: BTreeMap<usize, (i64, i64)> = BTreeMap::new();
+        for (page, f) in of.all.iter().flat_map(boxes) {
+            let end = ends.entry(*page).or_insert((f.y, f.y + f.height));
+            *end = (end.0.min(f.y), end.1.max(f.y + f.height));
+        }
+        let mut pages = BTreeMap::new();
+        let mut reached: Option<i64> = None;
+        for (page, (top, bottom)) in &ends {
+            let down = reached.map_or(0, |reached| reached + JOIN - top);
+            pages.insert(*page, down);
+            reached = Some(bottom + down);
+        }
+        // The body starts where its text does, and is fitted as any is.
+        let start = of
+            .texts
+            .iter()
+            .filter_map(|l| {
+                let (page, f) = boxes(l).first()?;
+                // Below half its leading, where PowerPoint's first line is,
+                // which layout leaves out at the top of a page but the first.
+                let opens = *page > 0 && ends.get(page).is_some_and(|(top, _)| f.y <= *top);
+                Some((*page, f.y, (of.above)(*l, opens)))
+            })
+            .min()
+            .filter(|(page, ..)| Some(page) == ends.keys().next());
+        let (start, above) = start.map_or((0, 0), |(_, y, above)| (y, above));
+        // A point is left for what rounding adds. The text does without the
+        // half leading too.
+        let mut room =
+            (of.end - start - above - INSET_Y - 12_700).max(0) as f64 * (1.0 - of.margin);
+        // As the text is measured in its placeholder ([`measure_in`]).
+        let widest = of.texts.iter().flat_map(boxes).map(|(_, f)| f.width).max();
+        if let Some(widest) = widest.filter(|w| *w > of.width) {
+            room *= of.width.max(1) as f64 / widest as f64;
+        }
+        // Only what overflows the page is made to fit.
+        let reached = reached.unwrap_or(0);
+        let overflows = pages.len() > 1 || reached > of.end + TEXT_SLACK;
+        let over = reached - (start + above + room as i64);
+        let place = |(page, f): &(usize, Frame)| {
+            let y = f.y + pages[page];
+            (y, y + f.height)
+        };
+        let mut stretches: Vec<(i64, i64)> = pictures
+            .iter()
+            .filter_map(|l| boxes(l).first().map(place))
+            .collect();
+        stretches.sort_unstable();
+        let mut merged: Vec<(i64, i64)> = Vec::with_capacity(stretches.len());
+        for (from, to) in stretches {
+            match merged.last_mut() {
+                Some(last) if from <= last.1 => last.1 = last.1.max(to),
+                _ => merged.push((from, to)),
+            }
+        }
+        let height: i64 = merged.iter().map(|(from, to)| to - from).sum();
+        let share = (height > 0).then(|| match overflows {
+            false => 1.0,
+            true => ((height - over) as f64 / height as f64).clamp(0.0, 1.0),
+        });
+        Self {
+            pages,
+            stretches: merged,
+            pictures,
+            share,
+            overflows,
+        }
+    }
+
+    fn share(&self) -> f64 {
+        self.share.unwrap_or(1.0)
+    }
+
+    /// Where a place on a page of the slide is on its one page.
+    fn down(&self, page: usize, y: i64) -> i64 {
+        let y = y + self.pages.get(&page).copied().unwrap_or(0);
+        let taken: i64 = self
+            .stretches
+            .iter()
+            .map(|(from, to)| (y.min(*to) - from).max(0))
+            .sum();
+        y - (taken as f64 * (1.0 - self.share())).round() as i64
+    }
+
+    fn apply(&self, of: &Of<'_>, boxes: &mut Boxes, extents: &mut Extents, scale: (f64, f64)) {
+        let one = self.pages.keys().next().copied().unwrap_or(0);
+        for location in of.all {
+            let Some(own) = extents.boxes.get_mut(location) else {
+                continue;
+            };
+            let mut broken = false;
+            let Some((first, before)) = own.first().copied() else {
+                continue;
+            };
+            let smaller = self.pictures.contains(location);
+            let beside = (of.before)(*location);
+            for (page, f) in own.iter_mut() {
+                let bottom = self.down(*page, f.y + f.height);
+                f.y = self.down(*page, f.y);
+                f.height = bottom - f.y;
+                if smaller {
+                    let width = (f.width as f64 * self.share()).round() as i64;
+                    f.x += ((f.width - width) as f64 * beside).round() as i64;
+                    f.width = width;
+                }
+                broken |= *page != first;
+                *page = one;
+            }
+            // One that layout broke is whole now: its box holds all its parts,
+            // and its first line says no more where the last is.
+            if broken {
+                let whole = own.drain(..).reduce(|(page, a), (_, b)| {
+                    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                    let width = (a.x + a.width).max(b.x + b.width) - x;
+                    let height = (a.y + a.height).max(b.y + b.height) - y;
+                    let joined = Frame {
+                        x,
+                        y,
+                        width,
+                        height,
+                    };
+                    (page, joined)
+                });
+                own.extend(whole);
+                extents.first_lines.remove(location);
+            }
+            let after = own[0].1;
+            if let Some(line) = extents.first_lines.get_mut(location) {
+                let last = self.down(line.page, line.baseline + line.reach);
+                line.baseline = self.down(line.page, line.baseline);
+                line.reach = last - line.baseline;
+                line.page = one;
+            }
+            if let Some((origin, size, _)) = boxes.get_mut(location) {
+                let pt = |v: i64| v as f64 / EMU_PER_PT;
+                origin.y += Abs::pt(pt(after.y - before.y)) * scale.1;
+                size.height += Abs::pt(pt(after.height - before.height)) * scale.1;
+                if smaller {
+                    origin.x += size.width * ((1.0 - self.share()) * beside);
+                    size.width = size.width * self.share();
+                }
+            }
+        }
+    }
+}

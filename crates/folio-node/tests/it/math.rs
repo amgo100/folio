@@ -67,7 +67,7 @@ fn a_fraction_written_structurally_is_compiled() {
     assert_eq!(editing.text("main.fol").unwrap(), "Speed: $v = s/()$\n");
 
     // The formula as the editor reads it: Tab goes to the denominator.
-    let formula = editing.math_formula("main.fol", caret.at).unwrap();
+    let formula = editing.math_formula(None, "main.fol", caret.at).unwrap();
     let stops: Vec<Caret> = serde_json::from_value(formula["stops"].clone()).unwrap();
     let den = formula["slots"]
         .as_array()
@@ -118,7 +118,66 @@ fn a_fraction_written_structurally_is_compiled() {
     }
     assert_eq!(editing.text("main.fol").unwrap(), main);
     assert_eq!(
-        editing.math_formula("main.fol", 3).unwrap(),
+        editing.math_formula(None, "main.fol", 3).unwrap(),
         serde_json::Value::Null
     );
+}
+
+#[test]
+fn a_quantity_is_the_units_components_and_its_arguments_are_named() {
+    let units = format!("{MANIFEST}\n[components]\nunits = {{}}\n");
+    let mut host = Host::new(&units, None).unwrap();
+    host.set_source("main.fol", "$x$\n").unwrap();
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let insert = op(serde_json::json!({"op": "insert",
+        "caret": {"slot": {"start": 1, "end": 2}, "at": 2},
+        "structure": {"kind": "quantity"}}));
+    let edit = editing
+        .math_edit(&mut host, "main.fol", "Math", None, &insert)
+        .unwrap();
+    assert_eq!(editing.text("main.fol").unwrap(), "$x qty(, \"\")$\n");
+    let caret = edit.caret.unwrap();
+    let typed = op(serde_json::json!({"op": "insertText", "caret": caret, "text": "9.81e0"}));
+    editing
+        .math_edit(&mut host, "main.fol", "Math", None, &typed)
+        .unwrap();
+    assert_eq!(editing.text("main.fol").unwrap(), "$x qty(9.81e0, \"\")$\n");
+
+    // With the project, each argument is named by its parameter.
+    let formula = editing.math_formula(Some(&host), "main.fol", 1).unwrap();
+    let params: Vec<_> = formula["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["kind"]["type"].clone(), s["param"].clone()))
+        .collect();
+    assert!(
+        params.contains(&("argument".into(), "value".into())),
+        "{params:?}"
+    );
+    assert!(
+        params.contains(&("text".into(), "unit".into())),
+        "{params:?}"
+    );
+    let bare = editing.math_formula(None, "main.fol", 1).unwrap();
+    assert!(
+        bare["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["param"].is_null())
+    );
+
+    // Without the units component no quantity is written.
+    let mut host = Host::new(MANIFEST, None).unwrap();
+    host.set_source("main.fol", "$x$\n").unwrap();
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    assert!(
+        editing
+            .math_edit(&mut host, "main.fol", "Math", None, &insert)
+            .is_err()
+    );
+    assert_eq!(editing.text("main.fol").unwrap(), "$x$\n");
 }

@@ -18,7 +18,7 @@
 //! - `column-span` (`none | all`, initially `none`): `all` sets a block
 //!   across the columns of its set, splitting the set into segments; a
 //!   float takes no `column-span`, and one that spans the columns is
-//!   written with `float-area: page` (D-1127-1 = C);
+//!   written with `placement: auto` and `float-area: page` (D-1127-1 = C);
 //! - `footnote-columns` (`page | per-column`, initially `page`): with
 //!   `per-column`, the notes anchored in a column are set at the foot of
 //!   that column rather than at the foot of the page;
@@ -124,7 +124,7 @@ pub fn properties() -> EcoVec<PropertyDecl> {
         )
         .with_float_hint(
             "a float that spans a set's columns, such as a figure, runs across the body at \
-             the top or foot of the page: give it `float-area: page`",
+             the top or foot of the page: give it `placement: auto` and `float-area: page`",
         ),
         PropertyDecl::new(
             name("footnote-columns"),
@@ -215,13 +215,17 @@ struct Geometry {
 /// of the columns asked for as the region holds with a gap between each
 /// two, so that none starts past its right edge.
 fn geometry(flow: &ChildFlow, regions: &Regions, cx: &dyn LayoutCx) -> Geometry {
+    geometry_in(flow, regions.size.width, cx)
+}
+
+/// The geometry of the set of `flow` in a region `width` wide.
+fn geometry_in(flow: &ChildFlow, width: Abs, cx: &dyn LayoutCx) -> Geometry {
     let count = match flow.trigger {
         Value::Int(n) => n.clamp(1, MAX_COLUMNS) as usize,
         _ => 1,
     };
     let gap = length(cx, flow, "column-gap").unwrap_or_else(|| em(cx, flow, Em::new(1.0)));
     let gap = gap.max(Abs::zero());
-    let width = regions.size.width;
     let mut count = count;
     while count > 1 && gap * (count - 1) as f64 >= width {
         count -= 1;
@@ -273,6 +277,14 @@ fn right_to_left(tag: &str) -> bool {
 }
 
 impl LayoutContainer for ColumnSet {
+    /// The width of a column, where the set's paragraphs are broken when
+    /// its flow is built (#1679); blocks that span the columns are set
+    /// across them all the same.
+    fn flow_width(&self, flow: &ChildFlow, width: Abs, cx: &dyn LayoutCx) -> Option<Abs> {
+        let geometry = geometry_in(flow, width, cx);
+        (geometry.count > 1).then_some(geometry.column)
+    }
+
     /// The top and foot of each column, where a float of the set whose
     /// `float-area` is `container` stands at its column's width (SPEC §3.3,
     /// §7.5, §13.2), here where it fits or at its column's top or foot, and

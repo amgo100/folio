@@ -22,9 +22,7 @@ publish = false
 [workspace.dependencies]
 folio-syntax = { path = "crates/folio-syntax" }
 folio-component = { path = "crates/folio-component" }
-folio-component-exam = { path = "crates/folio-component-exam" }
 folio-component-plot = { path = "crates/folio-component-plot" }
-folio-component-timer = { path = "crates/folio-component-timer" }
 folio-component-physics = { path = "crates/folio-component-physics" }
 folio-component-units = { path = "crates/folio-component-units" }
 folio-component-citations = { path = "crates/folio-component-citations" }

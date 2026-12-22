@@ -102,7 +102,7 @@ pub fn compute(
         project,
         &package.entry,
         decl.function.v.as_str(),
-        instance_value(instance),
+        instance_value(instance, namespace),
     ) {
         Ok(value) => value,
         Err(mut error) => {

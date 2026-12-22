@@ -126,6 +126,47 @@ pub(super) fn native(name: &'static str, func: NativeFn) -> Value {
     Value::Func(Func::Native(NativeFunc { name, func }))
 }
 
+/// What the body of `#list-of(question)[..]` shows of the instance an
+/// entry is for (SPEC §4.5, D-1328-1): defined only there.
+pub(super) const LIST_VALUES: &[(&str, NativeFn)] = &[
+    ("counter", list_counter),
+    ("term", list_term),
+    ("field", list_field),
+];
+
+/// `counter()`: the instance's number, as a template's `counter()` shows
+/// it.
+fn list_counter(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    list_value(vm, "counter", None, args.span)
+}
+
+/// `term()`: the element's name in the language of the text, such as
+/// *Question*.
+fn list_term(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    list_value(vm, "term", None, args.span)
+}
+
+/// `field("marks")`: a field of the instance.
+fn list_field(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    let field: EcoString = args.expect("field")?;
+    list_value(vm, "field", Some(field), args.span)
+}
+
+fn list_value(
+    vm: &mut Vm<'_>,
+    show: &str,
+    field: Option<EcoString>,
+    span: Span,
+) -> EvalResult<Value> {
+    let mut fields = vec![("show", Value::Str(show.into()))];
+    fields.extend(field.map(|field| ("field", Value::Str(field))));
+    Ok(Value::Content(vm.builtin(
+        crate::model::listed::LIST_VALUE,
+        fields,
+        span,
+    )?))
+}
+
 const GLOBALS: &[(&str, NativeFn)] = &[
     ("assert", assert),
     ("csv", csv),
@@ -1185,7 +1226,9 @@ fn json_duplicate_key(text: &str) -> Option<(String, std::ops::Range<usize>)> {
     None
 }
 
-fn from_json(value: serde_json::Value) -> Value {
+/// A JSON value as a script's value: `null` as `none`, numbers as integers
+/// where they are whole and fit, else floats.
+pub fn from_json(value: serde_json::Value) -> Value {
     match value {
         serde_json::Value::Null => Value::None,
         serde_json::Value::Bool(b) => Value::Bool(b),
@@ -2047,7 +2090,7 @@ pub(crate) fn call_method(
             };
             Value::Str(vm.date_text(date, form, span)?)
         }
-        Value::Length(length) if length.em.is_zero() => {
+        Value::Length(length) if length.is_absolute() => {
             let pt = length.abs.to_pt();
             real(
                 match name {

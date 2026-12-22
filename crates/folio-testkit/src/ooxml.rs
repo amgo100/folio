@@ -25,8 +25,12 @@ use folio::{BuildMode, Target};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::content::{EMU_PER_PT, Picture, Run};
 use folio_ooxml::deck::{Deck, DeckSlide, Layout, Shape as DeckShape};
-use folio_ooxml::docx::drawing::InlineDrawing;
-use folio_ooxml::docx::{BuiltinStyle, Docx, Field, Inline, Paragraph, RunFormat};
+use folio_ooxml::docx::drawing::{
+    Anchored, Distance, Floated, InlineDrawing, Position, Relative, Wrap,
+};
+use folio_ooxml::docx::{
+    BuiltinStyle, Docx, Field, Inline, PageSetup, Paragraph, RunFormat, Section,
+};
 use folio_ooxml::media::Image;
 use folio_ooxml::pptx::{Frame, Pptx, Shape, Slide, TextBox};
 use folio_ooxml::provenance::ProvenanceId;
@@ -130,6 +134,13 @@ pub fn samples() -> Vec<Package> {
                 .bytes,
         },
         Package {
+            name: "folio-ooxml-headers.docx".into(),
+            bytes: headers_docx()
+                .write(&options)
+                .expect("the headers DOCX")
+                .bytes,
+        },
+        Package {
             name: "folio-ooxml-shapes.pptx".into(),
             bytes: shapes_deck()
                 .write(&options)
@@ -171,6 +182,7 @@ pub fn sample_drawing() -> shapes::Drawing {
             geometry,
             fill,
             line,
+            text: None,
             provenance: ProvenanceId(p),
         })
     };
@@ -180,6 +192,8 @@ pub fn sample_drawing() -> shapes::Drawing {
         color: Rgb(0x1F, 0x29, 0x37),
         bold: false,
         italic: false,
+        caps: false,
+        baseline: 0,
         hidden: false,
     };
     let span = folio_syntax::Span::detached();
@@ -220,6 +234,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                         Some(Rgba {
                             rgb: blue,
                             alpha: 96,
+                            slot: None,
                         }),
                         Some(line(Vec::new())),
                         21,
@@ -345,6 +360,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                 at: pt(10, 10),
                 width: 80 * EMU_PER_PT,
                 height: 14 * EMU_PER_PT,
+                turns: 0,
+                baseline: 0,
                 pieces: vec![Piece::Run {
                     text: "Box & ball <1>".into(),
                     look: Look {
@@ -353,13 +370,50 @@ pub fn sample_drawing() -> shapes::Drawing {
                     },
                     provenance: ProvenanceId(30),
                 }],
+                wraps: false,
+                align: shapes::TextAlign::Start,
                 provenance: ProvenanceId(30),
+            }),
+            // A disc with its number as its own text (#1644).
+            Item::Shape(Shape {
+                name: "shape.disc".into(),
+                geometry: Geometry::Preset {
+                    kind: Preset::Ellipse,
+                    at: pt(100, 10),
+                    width: 16 * EMU_PER_PT,
+                    height: 16 * EMU_PER_PT,
+                },
+                fill: Some(Rgba::opaque(Rgb(0x1F, 0x5F, 0xA8))),
+                line: None,
+                text: Some(Box::new(Label {
+                    name: "shape.disc label".into(),
+                    at: pt(104, 13),
+                    width: 8 * EMU_PER_PT,
+                    height: 10 * EMU_PER_PT,
+                    turns: 0,
+                    baseline: 0,
+                    pieces: vec![Piece::Run {
+                        text: "3".into(),
+                        look: Look {
+                            bold: true,
+                            color: Rgb(0xFF, 0xFF, 0xFF),
+                            ..look.clone()
+                        },
+                        provenance: ProvenanceId(33),
+                    }],
+                    wraps: false,
+                    align: shapes::TextAlign::Start,
+                    provenance: ProvenanceId(33),
+                })),
+                provenance: ProvenanceId(33),
             }),
             Item::Label(Label {
                 name: "arrow.velocity label".into(),
                 at: pt(150, 50),
                 width: 46 * EMU_PER_PT,
                 height: 14 * EMU_PER_PT,
+                turns: 0,
+                baseline: 0,
                 pieces: vec![
                     Piece::Math {
                         math,
@@ -372,6 +426,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                         provenance: ProvenanceId(32),
                     },
                 ],
+                wraps: false,
+                align: shapes::TextAlign::Start,
                 provenance: ProvenanceId(23),
             }),
         ],
@@ -379,8 +435,8 @@ pub fn sample_drawing() -> shapes::Drawing {
     }
 }
 
-/// A Word document of a paragraph and the sample drawing in the line.
-fn shapes_docx() -> Docx {
+/// The sample drawing as Word writes it, with a picture for a fallback.
+fn word_drawing() -> InlineDrawing {
     let drawing = sample_drawing();
     let fallback = Picture {
         image: Image::Png(PNG.to_vec()),
@@ -388,7 +444,68 @@ fn shapes_docx() -> Docx {
         height: drawing.height,
         alt: drawing.alt.clone(),
         provenance: drawing.provenance,
+        clip: None,
     };
+    InlineDrawing { drawing, fallback }
+}
+
+/// A Word document whose header holds a picture and a drawing in the
+/// line, and whose footer a drawing anchored behind the page's text from
+/// its corner (#1221), each related to the images of its own part.
+fn headers_docx() -> Docx {
+    let logo = Picture {
+        image: Image::Png(PNG.to_vec()),
+        width: 12 * EMU_PER_PT,
+        height: 12 * EMU_PER_PT,
+        alt: "The school's logo".into(),
+        provenance: ProvenanceId(40),
+        clip: None,
+    };
+    let drawing = word_drawing();
+    let behind = Anchored {
+        width: drawing.drawing.width,
+        height: drawing.drawing.height,
+        content: Floated::Drawing(Box::new(drawing.clone())),
+        horizontal: Position::Offset(Relative::Page, 18 * EMU_PER_PT),
+        vertical: Position::Offset(Relative::Page, 24 * EMU_PER_PT),
+        wrap: Wrap::Behind,
+        distance: Distance::default(),
+        name: "frame".into(),
+        alt: String::new(),
+        overlap: true,
+        look: None,
+        provenance: ProvenanceId(41),
+    };
+    let line = |content: Vec<Inline>| Paragraph {
+        content,
+        ..Paragraph::default()
+    };
+    let mut section = Section::new(PageSetup {
+        top: 3_600,
+        header: 400,
+        ..PageSetup::default()
+    });
+    section.headers.default = vec![line(vec![
+        Inline::Picture(logo),
+        Inline::Run(Run::new(" Mechanics ", ProvenanceId(42)).into()),
+        Inline::Drawing(Box::new(drawing)),
+    ])];
+    section.footers.default = vec![line(vec![
+        Inline::Run(Run::new("Turn over", ProvenanceId(43)).into()),
+        Inline::Anchored(Box::new(behind)),
+    ])];
+    Docx {
+        theme: theme(),
+        sections: vec![section],
+        ..Docx::of_paragraphs(vec![line(vec![Inline::Run(
+            Run::new(TITLE, ProvenanceId(1)).into(),
+        )])])
+    }
+}
+
+/// A Word document of a paragraph and the sample drawing in the line.
+fn shapes_docx() -> Docx {
+    let InlineDrawing { drawing, fallback } = word_drawing();
     Docx {
         theme: theme(),
         ..Docx::of_paragraphs(vec![
@@ -468,6 +585,7 @@ fn sample_docx() -> Docx {
             height: 72 * EMU_PER_PT,
             alt: format!("Figure {n}"),
             provenance: ProvenanceId(10 + n),
+            clip: None,
         })
     };
     let paragraph = |style: BuiltinStyle, content| Paragraph {
@@ -548,6 +666,7 @@ fn sample_pptx() -> Pptx {
                             height: 144 * EMU_PER_PT,
                             alt: "Trajectory".into(),
                             provenance: ProvenanceId(4),
+                            clip: None,
                         },
                     },
                     text(200, "Line one\nline two", 5),

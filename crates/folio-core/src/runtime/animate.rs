@@ -398,6 +398,7 @@ fn redrawn(
         Some((build.variant(db).clone(), build.version(db).clone())),
         &now,
         &site.inputs,
+        None,
     )?;
     let Some(Value::Content(drawn)) = last.field(BODY) else {
         return None;
@@ -467,7 +468,7 @@ fn relocate(now: &mut Element, written: &Element) -> bool {
 }
 
 /// The element at `location` in `element` or the content its fields hold.
-fn element_at(element: &Element, location: Location) -> Option<&Element> {
+pub(super) fn element_at(element: &Element, location: Location) -> Option<&Element> {
     fn in_value(value: &Value, location: Location) -> Option<&Element> {
         match value {
             Value::Content(content) => in_content(content, location),
@@ -662,9 +663,16 @@ pub fn paint_frames(
             let Some(resolved) = lines.maths.drawing(draw) else {
                 continue;
             };
-            let items = crate::layout::redraw(drawing, resolved, &mut |item| {
-                frame.moved.get(&item.location).cloned()
-            });
+            let items = crate::layout::redraw(
+                drawing,
+                resolved,
+                &mut |item| {
+                    if let Some(moved) = frame.moved.get(&item.location) {
+                        item.kind = moved.clone();
+                    }
+                },
+                &HashMap::new(),
+            );
             let base = out.as_ref().unwrap_or(page);
             if let Some(drawn) = replace(base, draw, &items) {
                 out = Some(drawn);
@@ -678,7 +686,7 @@ pub fn paint_frames(
 /// its instance, drawing `items` (placed from the start of its baseline,
 /// its bottom edge) in place of what it drew; `None` where no group is
 /// the drawing's.
-fn replace(
+pub(super) fn replace(
     fragment: &Fragment,
     location: Location,
     items: &EcoVec<(Point, FragmentItem)>,

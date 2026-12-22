@@ -1,0 +1,25 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/icons.fsty"]
+
+# Icons (SPEC §7.2, #1642): SVG drawings that paint in `currentColor`
+# drawn in the colour of their text, an `icon` one em high on the
+# baseline beside words, in a heading, in a coloured tag and in a list,
+# an image of the same drawing in a figure's colour, and an icon of a
+# drawing in its own colours, which it keeps. The `dark` copy recolours
+# the text, and the icons with it. In Word, each icon is an inline
+# picture of its recoloured SVG with a PNG fallback; on a slide, a picture
+# placed over the text where Folio's layout sets it (D-1642-3).
+[variants.paper]
+targets = ["pdf", "docx"]
+
+[variants.dark]
+targets = ["pdf"]
+styles = ["styles/dark.fsty"]
+
+[variants.deck]
+targets = ["pptx"]
+styles = ["styles/deck.fsty"]

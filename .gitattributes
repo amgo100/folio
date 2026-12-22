@@ -15,3 +15,5 @@ crates/folio-component-*/src/*.fsty text eol=lf
 # First-party packages are compiled into the compiler and hashed: the same
 # bytes on every checkout.
 crates/folio/packages/** text eol=lf
+# The exam package's golden files are compared byte for byte.
+crates/folio/tests/exam/** text eol=lf

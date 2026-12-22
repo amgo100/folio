@@ -27,8 +27,17 @@
 #   each new value unless it or a style between them sets that property.
 # - The same holds for the runs of a character style and of the character
 #   styles based on it.
-# - Every other paragraph must read as before. A paragraph holding a run of
-#   a changed character style is not compared as a whole.
+# - A character style based on one that is linked to a paragraph style
+#   (`w:link`) follows that paragraph style: its runs are checked when the
+#   paragraph style changes, as those of a style based on it. A run-in
+#   heading's separator is in such a style (D-1738-1).
+# - Every other paragraph must read as before. A paragraph holding a run
+#   that follows the changed style is not compared as a whole.
+# - Word gives a run-in heading and the text after its style separator as
+#   one paragraph, in the heading's style. It is read as its parts, each a
+#   paragraph of the file, and each part is checked against its own style.
+#   Text after the separator that keeps the colour the heading had, by
+#   formatting of its own, fails (#1738).
 # - A style named like a variant ("X 2") of a style that exists but not
 #   based on it fails.
 #
@@ -70,22 +79,72 @@ function Get-RestyleText($range) {
   $text.Trim()
 }
 
-# Every paragraph of every story, in a fixed order.
+# The parts of paragraph `$p`, as ranges in order: the paragraph itself,
+# unless it holds style separators, the hidden paragraph marks that end
+# run-in headings. Word counts what such marks join as one paragraph, but
+# gives a position inside it the paragraph of its own part to a range that
+# reads hidden text, so the parts are found from the last one back. The
+# ranges keep that setting, which `Paragraphs` needs to name a part's style.
+function Get-RestyleParts($p) {
+  $whole = $p.Range
+  if (-not $p.IsStyleSeparator) { return ,@($whole) }
+  $parts = @()
+  $end = $whole.End
+  while ($end -gt $whole.Start) {
+    $part = $whole.Duplicate
+    $part.TextRetrievalMode.IncludeHiddenText = $true
+    $part.SetRange($end - 1, $end)
+    $start = [Math]::Max([int]$part.Paragraphs.Item(1).Range.Start, [int]$whole.Start)
+    if ($start -ge $end) { throw "no start found for the part that ends at $end" }
+    $part.SetRange($start, $end)
+    $parts = @($part) + $parts
+    $end = $start
+  }
+  ,$parts
+}
+
+# Every paragraph of every story, in a fixed order, one with style
+# separators as its parts. Where Word shows hidden text or all marks, a
+# setting of the user's that the check leaves alone, it counts the parts as
+# paragraphs, so they are numbered here as it joins them otherwise: the
+# result does not depend on the setting. `start` is the colour of the first
+# character of a part after a separator, and null elsewhere.
 function Get-RestyleParagraphs($doc) {
   $out = New-Object System.Collections.ArrayList
   foreach ($s in (Get-RestyleStories $doc)) {
     $n = 0
+    $part = 0  # the parts read of a paragraph that goes on, else 0
     foreach ($p in $s[1].Paragraphs) {
-      $n += 1
-      [void]$out.Add([ordered]@{
-        where = "story $($s[0]), paragraph $n"
-        key = "$($s[0])@$($p.Range.Start)"
-        style = "$($p.Style.NameLocal)"
-        text = Get-RestyleText $p.Range
-        underline = [int]$p.Range.Font.Underline
-        colour = [int]$p.Range.Font.Color
-        formulas = [int]$p.Range.OMaths.Count
-      })
+      if ($part -eq 0) { $n += 1 }
+      $parts = Get-RestyleParts $p
+      # One part that ends with a separator: the next paragraph goes on.
+      $open = $parts.Count -eq 1 -and $p.IsStyleSeparator
+      for ($i = 0; $i -lt $parts.Count; $i += 1) {
+        $r = $parts[$i]
+        $where = "story $($s[0]), paragraph $n"
+        $style = if ($parts.Count -gt 1) { $r.Paragraphs.Item(1).Style } else { $p.Style }
+        $first = $null
+        if ($parts.Count -gt 1 -or $open -or $part -gt 0) {
+          $part += 1
+          $where += ", part $part"
+          if ($part -gt 1) {
+            $c = $r.Duplicate
+            $c.SetRange($r.Start, $r.Start + 1)
+            $first = [int]$c.Font.Color
+          }
+        }
+        [void]$out.Add([ordered]@{
+          where = $where
+          key = "$($s[0])@$($r.Start)"
+          style = "$($style.NameLocal)"
+          text = Get-RestyleText $r
+          underline = [int]$r.Font.Underline
+          colour = [int]$r.Font.Color
+          formulas = [int]$r.OMaths.Count
+          start = $first
+        })
+      }
+      if (-not $open) { $part = 0 }
     }
   }
   ,$out
@@ -97,6 +156,9 @@ function Get-RestyleRuns($doc, $name) {
   $out = New-Object System.Collections.ArrayList
   foreach ($s in (Get-RestyleStories $doc)) {
     $r = $s[1].Duplicate
+    # So that a run ends at a style separator, and its paragraph is the
+    # part Get-RestyleParts gives.
+    $r.TextRetrievalMode.IncludeHiddenText = $true
     $f = $r.Find
     $f.ClearFormatting()
     $f.Text = ""
@@ -128,8 +190,9 @@ function Get-RestyleRuns($doc, $name) {
 
 # What each style of the package's styles.xml sets itself, by name (keys
 # compare without regard to case, as Word compares style names): whether
-# its run properties hold a colour and an underline. Word's object model
-# gives only resolved values, so this is read from the file.
+# its run properties hold a colour and an underline, and the name of the
+# paragraph style a character style is linked to. Word's object model gives
+# only resolved values, so this is read from the file.
 function Get-RestyleXml($path) {
   $out = @{}
   try {
@@ -144,12 +207,22 @@ function Get-RestyleXml($path) {
   } catch { return $out }
   $ns = New-Object System.Xml.XmlNamespaceManager($x.NameTable)
   $ns.AddNamespace("w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main")
+  $names = @{}
+  foreach ($st in $x.SelectNodes("//w:style[@w:type='paragraph']", $ns)) {
+    $n = $st.SelectSingleNode("w:name/@w:val", $ns)
+    if ($n -ne $null) { $names[$st.SelectSingleNode("@w:styleId", $ns).Value] = $n.Value }
+  }
   foreach ($st in $x.SelectNodes("//w:style", $ns)) {
     $n = $st.SelectSingleNode("w:name/@w:val", $ns)
     if ($n -eq $null) { continue }
+    $link = $null
+    if ($st.SelectSingleNode("self::w:style[@w:type='character']/w:link", $ns) -ne $null) {
+      $link = $names[$st.SelectSingleNode("w:link/@w:val", $ns).Value]
+    }
     $out[$n.Value] = @{
       Color = $st.SelectSingleNode("w:rPr/w:color", $ns) -ne $null
       Underline = $st.SelectSingleNode("w:rPr/w:u", $ns) -ne $null
+      Link = $link
     }
   }
   $out
@@ -162,14 +235,20 @@ function Get-BaseName($style) {
   return "$($b.NameLocal)"
 }
 
-# Each of `names` and the chain of styles it is based on, itself first.
-function Get-RestyleChains($doc, $names) {
+# Each of `names` and the chain of styles it is based on, itself first. A
+# character style that `links` (Get-RestyleXml's answer) links to a
+# paragraph style stands in a chain as that paragraph style, since Word
+# keeps the two the same.
+function Get-RestyleChains($doc, $names, $links = @{}) {
   $chains = @{}
   foreach ($name in $names) {
     $chain = @($name)
     $s = $name
     for ($i = 0; $i -lt 32; $i += 1) {
       $base = Get-BaseName $doc.Styles.Item($s)
+      if ($base -ne "" -and $links.ContainsKey($base) -and $links[$base].Link) {
+        $base = "$($doc.Styles.Item($links[$base].Link).NameLocal)"
+      }
       if ($base -eq "" -or $chain -contains $base) { break }
       $chain += $base
       $s = $base
@@ -196,7 +275,8 @@ function Open-RestyleDoc($word, $path) {
   # FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, PasswordDocument,
   # PasswordTemplate, Revert, WritePasswordDocument, WritePasswordTemplate,
   # Format, Encoding, Visible, OpenAndRepair, DocumentDirection, NoEncodingDialog
-  $word.Documents.Open($path, $false, $true, $false, "", "", $false, "", "", 0, 0, $false, $false, 0, $true)
+  # The cast unwraps the string: Word can hang on a path PowerShell wrapped.
+  $word.Documents.Open([string]$path, $false, $true, $false, "", "", $false, "", "", 0, 0, $false, $false, 0, $true)
 }
 
 # Compares one paragraph or run `b` (before) and `a` (after) of a style in
@@ -239,12 +319,12 @@ function Test-Restyle($word, $path) {
       $found = Get-RestyleRuns $doc $st.NameLocal
       if ($found.Count -gt 0) { $runs[$st.NameLocal] = $found }
     }
-    $cchains = Get-RestyleChains $doc @($runs.Keys | Sort-Object)
+    $xml = Get-RestyleXml $path
+    $cchains = Get-RestyleChains $doc @($runs.Keys | Sort-Object) $xml
     # Each style's resolved colour and underline, and whether it sets a
     # colour or an underline itself: from styles.xml, or, for a style whose
     # name Word gives in another language, from whether its colour
     # differs from its base style's.
-    $xml = Get-RestyleXml $path
     $colour = @{}; $uline = @{}; $sets = @{}; $usets = @{}
     foreach ($c in @($chains.Values) + @($cchains.Values)) {
       foreach ($name in $c) {
@@ -295,6 +375,10 @@ function Test-Restyle($word, $path) {
     $script:Mixed
   }
 
+  # Paragraphs holding a run in any character style.
+  $styled = @{}
+  foreach ($found in $runs.Values) { foreach ($run in $found) { foreach ($k in $run.keys) { $styled[$k] = $true } } }
+
   foreach ($kind in "paragraph", "character") {
     $list = if ($kind -eq "paragraph") { $main } else { $cmain }
     foreach ($style in $list) {
@@ -305,7 +389,11 @@ function Test-Restyle($word, $path) {
         $st.Font.Color = $script:RestyleColour
         $after = Get-RestyleParagraphs $doc
         # The resolved font of each style in use whose chain holds it.
-        $family = if ($kind -eq "paragraph") { $chains } else { $cchains }
+        # A character style may follow a paragraph style, through a linked
+        # one; no paragraph style follows a character style.
+        $family = @{}
+        foreach ($name in $cchains.Keys) { $family[$name] = $cchains[$name] }
+        if ($kind -eq "paragraph") { foreach ($name in $chains.Keys) { $family[$name] = $chains[$name] } }
         $safter = @{}
         foreach ($name in $family.Keys) {
           if ($family[$name] -contains $style) {
@@ -314,10 +402,8 @@ function Test-Restyle($word, $path) {
           }
         }
         $arun = @{}
-        if ($kind -eq "character") {
-          foreach ($name in $runs.Keys) {
-            if ($cchains[$name] -contains $style) { $arun[$name] = Get-RestyleRuns $doc $name }
-          }
+        foreach ($name in $runs.Keys) {
+          if ($cchains[$name] -contains $style) { $arun[$name] = Get-RestyleRuns $doc $name }
         }
       } finally { $doc.Close(0) }
       $rec = [ordered]@{ own = 0; based_on_it = 0; coloured = 0; partly_coloured = 0; notes = @(); failures = @() }
@@ -329,19 +415,17 @@ function Test-Restyle($word, $path) {
         if ($safter[$name][0] -ne $wantC) { $rec.failures += "style $name has colour $($safter[$name][0]), expected $wantC" }
         if ($safter[$name][1] -ne $wantU) { $rec.failures += "style $name has underline $($safter[$name][1]), expected $wantU" }
       }
-      # Paragraphs holding a run of the family of a changed character style.
+      # Paragraphs holding a run that follows the changed style.
       $holding = @{}
-      if ($kind -eq "character") {
-        foreach ($name in $arun.Keys) {
-          $b = $runs[$name]; $a = $arun[$name]
-          foreach ($run in $b) { foreach ($k in $run.keys) { $holding[$k] = $true } }
-          if ($a.Count -ne $b.Count) {
-            $rec.failures += "$($a.Count) runs in $name after the change, $($b.Count) before"
-            continue
-          }
-          for ($i = 0; $i -lt $b.Count; $i += 1) {
-            Test-RestyleItem $rec $b[$i] $a[$i] ($name -eq $style) (Test-Between $cchains[$name] $style $sets) (Test-Between $cchains[$name] $style $usets) (Get-RunColour $b[$i])
-          }
+      foreach ($name in $arun.Keys) {
+        $b = $runs[$name]; $a = $arun[$name]
+        foreach ($run in $b) { foreach ($k in $run.keys) { $holding[$k] = $true } }
+        if ($a.Count -ne $b.Count) {
+          $rec.failures += "$($a.Count) runs in $name after the change, $($b.Count) before"
+          continue
+        }
+        for ($i = 0; $i -lt $b.Count; $i += 1) {
+          Test-RestyleItem $rec $b[$i] $a[$i] ($name -eq $style) (Test-Between $cchains[$name] $style $sets) (Test-Between $cchains[$name] $style $usets) (Get-RunColour $b[$i])
         }
       }
       if ($after.Count -ne $before.Count) {
@@ -355,6 +439,16 @@ function Test-Restyle($word, $path) {
             continue
           } elseif ($a.underline -ne $b.underline -or $a.colour -ne $b.colour) {
             $rec.failures += "changed, though its style is not based on it: $($b.where) ($($b.style)): '$($b.text)'"
+          }
+          # The text after a run-in heading that carries the heading's
+          # colour itself, and not by a character style, whose runs are
+          # checked on their own.
+          if ($kind -eq "paragraph" -and $b.start -ne $null -and -not $styled.ContainsKey($b.key)) {
+            $h = $before[$i - 1]
+            if ($chains[$h.style] -contains $style -and $after[$i - 1].colour -ne $h.colour -and
+                $b.start -eq $h.colour -and $b.start -ne $colour[$b.style] -and $a.start -eq $b.start) {
+              $rec.failures += "starts in the old colour of the run-in heading before it: $($b.where) ($($b.style)): '$($b.text)'"
+            }
           }
         }
       }

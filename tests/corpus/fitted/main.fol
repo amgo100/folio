@@ -1,0 +1,76 @@
+#doc(title: [Fitted blocks], subject: "Layout of blocks as wide as their content")
+
+#element keypoint(label: str = "Key idea") {
+  kind: block
+  body: blocks
+}
+
+#element worked(level: str = "Core") {
+  kind: block
+  body: blocks
+  counter: within heading(level: 1)
+  ref-key: "example"
+  words: (en: "Example")
+}
+
+#element chip() {
+  kind: block
+  body: inline
+}
+
+#element aside() {
+  kind: block
+  body: blocks
+}
+
+= Momentum
+
+#keypoint[
+  The total momentum of a closed system stays the same in every collision, elastic or not.
+]
+
+#keypoint(label: "Common mistake: forgetting that momentum is a vector")[
+  Choose a positive direction first, and give every velocity against it a negative sign before you add the momenta of the bodies.
+]
+
+#worked(level: "Extension")[
+  A trolley of mass $2 "kg"$ moving at $3 "m/s"$ hits a trolley of mass $1 "kg"$ at rest, and they move off together. Their common speed is $6 / 3 = 2 "m/s"$.
+]
+
+#worked[
+  A ball of mass $0.2 "kg"$ hits a wall at $5 "m/s"$ and rebounds at $4 "m/s"$. Its change of momentum is $0.2 times 9 = 1.8 "kg m/s"$ away from the wall.
+]
+
+#chip[Conserved]
+
+#chip(class: "centre")[Elastic: kinetic energy conserved too]
+
+#chip(class: "end")[Inelastic]
+
+#chip[A chip whose text is longer than the line, so that it is as wide as the body and its lines break as any paragraph's would at the width there is.]
+
+#aside[
+  An aside six tenths of the body wide, centred: its text breaks at that width.
+]
+
+#aside(class: "fixed")[
+  An aside 50 mm wide at the end of the line.
+]
+
+#section(class: "two-col")[
+= In two columns
+
+#keypoint(label: "Impulse")[
+  The impulse of a force is its change of momentum: the force times the time it acts for.
+]
+
+#chip[Newton seconds]
+
+#chip(class: "end")[Vector]
+
+#chip(class: "centre")[A longer chip that breaks at the width of its column]
+
+#aside[
+  An aside six tenths of its column wide.
+]
+]

@@ -287,7 +287,7 @@ impl Session {
         // The key flips what the slide's elements and timelines do, as
         // they report it (#1363): it pauses a slide where something moves,
         // and resumes one where nothing moves and something is paused,
-        // such as a countdown a click paused; else it flips the flag.
+        // such as one a click paused; else it flips the flag.
         let pause = match self.motion(slide) {
             Motion::Moving => true,
             Motion::Paused => false,
@@ -358,7 +358,7 @@ impl Session {
 
     /// Whether a slide is held, as the presenter view shows it: the
     /// presenter paused it, or nothing on it moves and something on it is
-    /// paused, such as a countdown a click paused (#1363). The pause key
+    /// paused, such as one a click paused (#1363). The pause key
     /// resumes a held slide.
     pub fn is_held(&self, slide: usize) -> bool {
         match self.motion(slide) {

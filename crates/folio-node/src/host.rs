@@ -333,7 +333,7 @@ impl Host {
 
     /// Opens `deck` again at the project as it stands, in place, keeping
     /// its session (SPEC §10.5, #1383): the dynamic elements an edit keeps,
-    /// known by node identity, keep their state (a countdown its time, a
+    /// known by node identity, keep their state (a score its points, a
     /// slider its value), the timelines of `#animate` an edit keeps keep
     /// where they stand, and the session stays on the slide it showed,
     /// found by its element's node identity, at the same step where the
@@ -511,6 +511,10 @@ pub struct ElementView {
     /// Its published values, by name, as JSON values: numbers, booleans,
     /// strings, and durations in seconds.
     pub values: serde_json::Map<String, serde_json::Value>,
+    /// Why its package could not answer the last event, for the presenter:
+    /// the element is as it was before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// The views of the slide shown ([`Deck::views`]).
@@ -1003,6 +1007,9 @@ impl Deck {
                         .map(|v| v.states.iter().map(ToString::to_string).collect())
                         .unwrap_or_default(),
                     values: view.as_ref().map(values).unwrap_or_default(),
+                    problem: view
+                        .as_ref()
+                        .and_then(|v| v.problem.as_ref().map(ToString::to_string)),
                 }
             })
             .collect();

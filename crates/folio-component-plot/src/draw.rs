@@ -3,10 +3,11 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    AxisTitle, AxisTitleForm, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance,
-    LabelText, Name, Primitive, Value,
+    AxisTitle, AxisTitleForm, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, GridLevel,
+    Instance, LabelText, Name, Primitive, Value,
 };
 
+use crate::GRID_LEVELS;
 use crate::bars::{self, Bar, BarRow, BarSeries, BarX};
 use crate::fits;
 use crate::{
@@ -50,6 +51,10 @@ const JUMP_KEPT: f64 = 0.9;
 const TICK_INTERVALS: f64 = 6.0;
 /// How far an axis runs past its range, as a part of it.
 const OVERHANG: f64 = 0.06;
+/// The most squares a plot drawn to `square` has across or up: 2 m.
+const MAX_SQUARES: f64 = 100.0;
+/// The most parts minor ticks divide one of the plot's squares into.
+const MAX_PARTS: f64 = 10.0;
 /// The size of the frame a plot is drawn in, in the drawing's own units:
 /// its axes' ranges with their overhang, whatever the data's units.
 const FRAME: (f64, f64) = (150.0, 100.0);
@@ -105,6 +110,23 @@ enum Points {
 /// Draws a plot: gridlines, then its axes, then a line through each
 /// series, in a frame of 150 by 100 units that its axes' ranges span.
 pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
+    draw_at(plot, cx, true).unwrap_or_else(|| {
+        // Its ranges were rounded out to its squares: drawn again without.
+        let mut out = draw_at(plot, cx, false).unwrap_or_default();
+        out.problem(
+            None,
+            format!(
+                "this plot would be more than {MAX_SQUARES} squares across, so its `square` is \
+                 left out; make its squares worth more"
+            ),
+        );
+        out
+    })
+}
+
+/// Draws a plot, to the scale its `square` gives where `squared`; `None`
+/// where that is of too many squares.
+fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Graphic> {
     let mut out = Graphic::new();
     let x = axis_spec(plot.field("x"), "x", &mut out);
     let y = axis_spec(plot.field("y"), "y", &mut out);
@@ -286,8 +308,15 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             Points::Function(None) | Points::Bars(..) | Points::Histogram(_) => Vec::new(),
         })
         .chain(shaping_rects().flat_map(|r| [r.x.0, r.x.1]));
+    let levels = match cx.property(None, GRID_LEVELS) {
+        Some(value) => GridLevel::list(&value).unwrap_or_default(),
+        None => EcoVec::new(),
+    };
+    let square = squared
+        .then(|| square(plot, &categories, &levels, &mut out))
+        .flatten();
     let (x0, x1) = if categories.is_empty() {
-        range(&x, data_x.collect())
+        whole_squares(range(&x, data_x.collect()), square.map(|s| s.0))
     } else {
         if x.min.is_some() || x.max.is_some() {
             out.problem(
@@ -361,15 +390,16 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     // samples too. A larger final y range only makes the refinement finer
     // than it needs to be; a smaller one, where samples near a pole are
     // left out of it, has the functions refined again in its frame.
-    let provisional = range(&y, y_values(&sampled));
+    let y_range = |values: Vec<f64>| whole_squares(range(&y, values), square.map(|s| s.1));
+    let provisional = y_range(y_values(&sampled));
     let view_of = |(lo, hi): (f64, f64)| View {
         x: (x0, x1 + (x1 - x0) * OVERHANG),
         shown: (x0, x1),
         y: (lo, hi + (hi - lo) * OVERHANG),
         // Only a range the plot gives is a bound: an automatic one grows
-        // to what the samples find.
-        y_min: y.min,
-        y_max: y.max,
+        // to what the samples find. Whole squares may take in more of it.
+        y_min: y.min.map(|_| lo.min(y.min.unwrap_or(lo))),
+        y_max: y.max.map(|_| hi.max(y.max.unwrap_or(hi))),
     };
     let view = view_of(provisional);
     // The series that shape the ranges first; then the others, which are
@@ -386,7 +416,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             (i, first)
         })
         .collect();
-    let (mut y0, mut y1) = range(&y, y_values(&sampled));
+    let (mut y0, mut y1) = y_range(y_values(&sampled));
     if y1 - y0 < provisional.1 - provisional.0 {
         let view = view_of((y0, y1));
         for (((i, samples), (_, first)), domain) in sampled.iter_mut().zip(&firsts).zip(&domains) {
@@ -394,7 +424,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 *samples = refine(cx, *i, first.samples.clone(), *domain, &view);
             }
         }
-        (y0, y1) = range(&y, y_values(&sampled));
+        (y0, y1) = y_range(y_values(&sampled));
     }
     let cut = View {
         y: (y0, y1 + (y1 - y0) * OVERHANG),
@@ -414,7 +444,19 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let spans = [xe - x0, ye - y0];
     if !spans.iter().all(|s| s.is_finite() && *s > 0.0) {
         out.problem(None, "the plot's values are too large to draw");
-        return out;
+        return Some(out);
+    }
+    // On graph paper, a square of it is worth what `square` says.
+    if square.is_some_and(|(sx, sy)| {
+        (x1 - x0) / sx > MAX_SQUARES + 0.5 || (y1 - y0) / sy > MAX_SQUARES + 0.5
+    }) {
+        return None;
+    }
+    if let Some((sx, sy)) = square
+        && let Some(coarsest) = levels.last()
+    {
+        let unit = |span: f64, worth: f64, frame: f64| coarsest.spacing * (span / worth / frame);
+        out.set_unit(unit(spans[0], sx, FRAME.0), unit(spans[1], sy, FRAME.1));
     }
     // Everything is drawn in a frame of its own, the same whatever the
     // data's units, so that values far from 1 lose no precision when the
@@ -426,16 +468,24 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         )
     };
 
-    // Graph paper: a gridline at every tick, wrapped so that rules
-    // address it (`plot gridline { display: block; }`).
+    // Graph paper, hidden until a rule shows it (`plot grid-paper {
+    // display: block; }`), and a gridline at every tick, wrapped so that
+    // rules address it (`plot gridline { display: block; }`).
+    out.push(GraphicItem::new(Primitive::GridPaper {
+        from: at((x0, y0)),
+        to: at((x1, y1)),
+    }));
     // An axis of categories has no ticks of numbers: its categories'
     // names stand below it instead.
-    let x_ticks = if categories.is_empty() {
-        ticks(x0, x1)
-    } else {
-        Vec::new()
+    let x_ticks = match square {
+        _ if !categories.is_empty() => Vec::new(),
+        Some((sx, _)) => ticks_every(sx, x0, x1),
+        None => ticks(x0, x1),
     };
-    let y_ticks = ticks(y0, y1);
+    let y_ticks = match square {
+        Some((_, sy)) => ticks_every(sy, y0, y1),
+        None => ticks(y0, y1),
+    };
     let line = |points: [GraphicPoint; 2]| Primitive::Path {
         points: points.into_iter().map(at).collect(),
         closed: false,
@@ -487,8 +537,22 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             y_ticks.retain(|t| *t != 0.0);
         }
     }
+    // On graph paper they stand at the lines of its level below the
+    // coarsest, where those divide a square into a few parts.
+    let parts = match levels.as_slice() {
+        [.., finer, coarsest] => {
+            let parts = coarsest.spacing.to_pt() / finer.spacing.to_pt();
+            let whole = parts.round();
+            ((parts - whole).abs() < 1e-6 && whole <= MAX_PARTS).then_some(whole as i64)
+        }
+        _ => None,
+    };
+    let minor = |lo: f64, hi: f64, worth: Option<f64>| match worth {
+        Some(worth) => parts.map_or_else(Vec::new, |n| divisions(worth, n, lo, hi)),
+        None => minor_ticks(lo, hi),
+    };
     let x_minor = if categories.is_empty() {
-        minor_ticks(x0, x1)
+        minor(x0, x1, square.map(|s| s.0))
     } else {
         Vec::new()
     };
@@ -510,7 +574,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             ticks: y_ticks.into_iter().collect(),
             title: y.title.clone().map(|t| t.form(form)),
         })
-        .minor_ticks(minor_ticks(y0, y1)),
+        .minor_ticks(minor(y0, y1, square.map(|s| s.1))),
     );
     if style == "box" {
         // The top and right of the box: axes without ticks or titles, so
@@ -754,7 +818,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 .wrapped(Name::new(LEGEND).expect("an identifier")),
         );
     }
-    out
+    Some(out)
 }
 
 /// Whether an instance has the class `class`: its `class` field holds its
@@ -1297,6 +1361,61 @@ fn range(spec: &AxisSpec, values: Vec<f64>) -> (f64, f64) {
     (lo, hi)
 }
 
+/// What a square of the coarsest level of a plot's `grid-levels` is worth
+/// along x and y, where the
+/// plot's `square` says so: two numbers above zero. A plot with an axis of
+/// categories, which stand at no numbers, takes none.
+fn square(
+    plot: &Instance,
+    categories: &[EcoString],
+    levels: &[GridLevel],
+    out: &mut Graphic,
+) -> Option<(f64, f64)> {
+    let worth = match plot.field("square") {
+        None | Some(Value::None) => return None,
+        Some(Value::Array(items)) => match items.as_slice() {
+            [x, y] => number(x).zip(number(y)),
+            _ => None,
+        },
+        Some(_) => None,
+    };
+    let above_zero = |v: f64| v.is_finite() && v > 0.0;
+    let Some((x, y)) = worth.filter(|(x, y)| above_zero(*x) && above_zero(*y)) else {
+        out.problem(
+            None,
+            "`square` is what a square of the coarsest level of the plot's `grid-levels` is \
+             worth along x and y, two numbers above 0, such as `(1, 5)`",
+        );
+        return None;
+    };
+    if !categories.is_empty() {
+        out.problem(
+            None,
+            "this plot's x axis is of categories, which stand at no numbers, so its `square` \
+             is left out",
+        );
+        return None;
+    }
+    if levels.is_empty() {
+        out.problem(
+            None,
+            "this plot's `grid-levels` lists no level, so its `square` is left out",
+        );
+        return None;
+    }
+    Some((x, y))
+}
+
+/// A range rounded out to whole squares, each worth `square`.
+fn whole_squares((lo, hi): (f64, f64), square: Option<f64>) -> (f64, f64) {
+    let Some(square) = square else {
+        return (lo, hi);
+    };
+    let down = (lo / square + 1e-9).floor() * square;
+    let up = (hi / square - 1e-9).ceil() * square;
+    (down, up.max(down + square))
+}
+
 /// A round distance between ticks for a range `span` wide: 1, 2 or 5
 /// times a power of ten, about a sixth of it.
 fn step(span: f64) -> f64 {
@@ -1326,11 +1445,15 @@ fn step(span: f64) -> f64 {
 
 /// The ticks of a range: every step from its first multiple on.
 fn ticks(lo: f64, hi: f64) -> Vec<f64> {
-    let step = step(hi - lo);
+    ticks_every(step(hi - lo), lo, hi)
+}
+
+/// The ticks of a range every `step`, from its first multiple on.
+fn ticks_every(step: f64, lo: f64, hi: f64) -> Vec<f64> {
     let first = (lo / step - 1e-9).ceil();
     let mut out = Vec::new();
     let mut k = first;
-    while k * step <= hi + step * 1e-9 && out.len() < 100 {
+    while k * step <= hi + step * 1e-9 && out.len() <= MAX_SQUARES as usize {
         // Round away the error of the multiplication: ticks are round.
         let value = k * step;
         let value = if value.abs() < step * 1e-9 {
@@ -1358,6 +1481,12 @@ fn minor_ticks(lo: f64, hi: f64) -> Vec<f64> {
         lead *= 10.0;
     }
     let parts: i64 = if (lead - 2.0).abs() < 1e-9 { 4 } else { 5 };
+    divisions(step, parts, lo, hi)
+}
+
+/// The values in a range that divide each `step` into `parts`, none on a
+/// multiple of `step`.
+fn divisions(step: f64, parts: i64, lo: f64, hi: f64) -> Vec<f64> {
     let minor = step / parts as f64;
     let first = (lo / minor - 1e-9).ceil() as i64;
     let last = (hi / minor + 1e-9).floor() as i64;
@@ -2013,15 +2142,15 @@ mod tests {
         let mut cx = Funcs(vec![|t| 4.9 * t], 0);
         let g = draw(&p, &mut cx);
         assert!(g.problems.is_empty(), "{:?}", g.problems);
-        // 9 + 11 gridlines, two axes, one line.
-        assert_eq!(g.items.len(), 9 + 11 + 2 + 1);
+        // Graph paper, 9 + 11 gridlines, two axes, one line.
+        assert_eq!(g.items.len(), 1 + 9 + 11 + 2 + 1);
         let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
             panic!()
         };
         // A straight line needs no refining.
         assert_eq!(points.len(), FIRST_SAMPLES + 1);
         assert_eq!(g.items.last().unwrap().within, Some(0));
-        let Primitive::Axis { title, .. } = &g.items[20].primitive else {
+        let Primitive::Axis { title, .. } = &g.items[21].primitive else {
             panic!()
         };
         assert_eq!(
@@ -3250,6 +3379,8 @@ mod tests {
 
 #[cfg(test)]
 mod more {
+    use folio_component::Abs;
+
     use super::*;
 
     #[test]
@@ -3312,5 +3443,96 @@ mod more {
         let points: Vec<_> = points.iter().map(|d| d.p).collect();
         assert_eq!(points, [(0.0, 0.1), (1.0, 2.0)]);
         assert!(g.problems.is_empty());
+    }
+
+    /// A plot from fields and one series of `v = 4 t`.
+    fn squared(fields: &[(&str, Value)]) -> Graphic {
+        let mut series = instance("series", &[]);
+        series.fields.push((
+            name("domain"),
+            Value::Array([num(0.0), num(3.4)].into_iter().collect()),
+        ));
+        let mut plot = instance("plot", fields);
+        plot.parts.push(folio_component::Part::new(
+            name(folio_component::BODY),
+            [series],
+        ));
+        draw(&plot, &mut Line)
+    }
+
+    fn num(v: f64) -> Value {
+        Value::Number(folio_component::Scalar::new(v))
+    }
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
+    }
+
+    fn instance(element: &str, fields: &[(&str, Value)]) -> Instance {
+        let mut out = Instance::new(
+            folio_component::QualifiedName::new(element).unwrap(),
+            folio_component::Location::DETACHED,
+        );
+        for (key, value) in fields {
+            out.fields.push((name(key), value.clone()));
+        }
+        out
+    }
+
+    struct Line;
+
+    impl GraphicCx for Line {
+        fn sample(&mut self, _: usize, _: &str, x: f64) -> Option<f64> {
+            Some(4.0 * x)
+        }
+        fn measure(&mut self, _: &str, _: Abs) -> Option<folio_component::Size> {
+            None
+        }
+        fn property(&self, _: Option<usize>, name: &str) -> Option<Value> {
+            let mm = |v| Value::Length(Abs::mm(v));
+            (name == GRID_LEVELS)
+                .then(|| Value::Array([mm(2.0), mm(10.0), mm(20.0)].into_iter().collect()))
+        }
+    }
+
+    /// With `square`, a plot is drawn to the scale of graph paper: its
+    /// ranges whole squares, a tick at each, a unit of its frame the
+    /// length that makes a square of its coarsest level, 20 mm.
+    #[test]
+    fn a_square_sets_the_scale_the_ranges_and_the_ticks() {
+        let pair = |x: f64, y: f64| Value::Array([num(x), num(y)].into_iter().collect());
+        let plain = squared(&[]);
+        assert_eq!(plain.unit, None);
+        let graphic = squared(&[("square", pair(1.0, 5.0))]);
+        assert!(graphic.problems.is_empty(), "{:?}", graphic.problems);
+        let axes: Vec<_> = graphic
+            .items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis { ticks, .. } => Some((ticks.to_vec(), i.minor_ticks.to_vec())),
+                _ => None,
+            })
+            .collect();
+        // 3.4 and 13.6 round out to 4 squares and 3.
+        assert_eq!(axes[0].0, [0.0, 1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(axes[0].1, [0.5, 1.5, 2.5, 3.5]);
+        assert_eq!(axes[1].0, [0.0, 5.0, 10.0, 15.0]);
+        let (x, y) = graphic.unit.unwrap();
+        let paper = graphic
+            .items
+            .iter()
+            .find_map(|i| match &i.primitive {
+                Primitive::GridPaper { from, to } => Some((to.0 - from.0, to.1 - from.1)),
+                _ => None,
+            })
+            .unwrap();
+        assert!((paper.0 * x.to_pt() - Abs::mm(80.0).to_pt()).abs() < 1e-6);
+        assert!((paper.1 * y.to_pt() - Abs::mm(60.0).to_pt()).abs() < 1e-6);
+        // What it does not take leaves the plot as one without.
+        for bad in [pair(0.0, 1.0), num(1.0), pair(1e-6, 1.0)] {
+            let graphic = squared(&[("square", bad)]);
+            assert_eq!(graphic.unit, None);
+            assert_eq!(graphic.problems.len(), 1, "{:?}", graphic.problems);
+        }
     }
 }

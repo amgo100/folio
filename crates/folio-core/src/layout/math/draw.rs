@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ecow::{EcoVec, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, Color, Dash, FillRule, Fragment, FragmentItem, GlyphRun, LineCap, LineJoin, Location,
     Paint, Path, Point, Ratio, Shape, Stroke,
@@ -36,8 +36,8 @@ use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
 use crate::style::{BoxGeometry, BoxLen, BoxPoint};
 use crate::text::{
-    Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt, LegendCorner, Look,
-    Text, TextBackdrop, TextDrawing, TextParagraph,
+    BackdropItem, Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt,
+    LegendCorner, Look, Text, TextBackdrop, TextDrawing, TextParagraph,
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
@@ -78,6 +78,7 @@ pub(super) fn drawings(
             .body
             .size
             .width;
+        let host = super::super::component_host(db, build.project(db));
         super::super::flow::slots(
             &collected.root,
             &collected.notes,
@@ -85,6 +86,8 @@ pub(super) fn drawings(
             body,
             collected.paragraphs.len(),
             &collected.maths,
+            &collected.pictures,
+            &super::super::Containers::new(host.as_ref(), styled),
         )
         .0
     });
@@ -244,16 +247,19 @@ pub fn resolve_backdrop(
     backdrop: &TextBackdrop,
     size: folio_component::Size,
 ) -> Option<(ResolvedDrawing, Point)> {
+    let whole = folio_component::Rect::new(Point::zero(), size);
+    resolve_placed(backdrop.items.iter().map(|item| (item, whole)), size)
+}
+
+/// Primitives, each placed in a box of its own (`y` down from the top of
+/// the box of `size`, a page or a block's border box), as one drawing over
+/// that box and where its origin lies from the box's top-left corner
+/// ([`resolve_backdrop`]).
+pub(in crate::layout) fn resolve_placed<'i>(
+    items: impl Iterator<Item = (&'i BackdropItem, folio_component::Rect)>,
+    size: folio_component::Size,
+) -> Option<(ResolvedDrawing, Point)> {
     let (w, h) = (size.width.to_pt(), size.height.to_pt());
-    let len = |l: &BoxLen<Abs>, side: f64| l.ratio.get() * side + l.length.to_pt();
-    let point = |(x, y): &BoxPoint<Abs>| {
-        (
-            folio_component::Scalar::new(len(x, w)),
-            folio_component::Scalar::new(len(y, h)),
-        )
-    };
-    let points = |ps: &EcoVec<BoxPoint<Abs>>| ps.iter().map(point).collect::<EcoVec<_>>();
-    let zero = folio_component::Scalar::ZERO;
     // Every primitive within this much of the box on each side keeps the
     // drawing within `MAX_SIDE`, with room for strokes and arrow heads.
     let (mx, my) = (
@@ -271,53 +277,25 @@ pub fn resolve_backdrop(
             x - rx >= -mx && x + rx <= w + mx && y - ry >= -my && y + ry <= h + my
         })
     };
-    let items: EcoVec<DrawItem> = backdrop
-        .items
-        .iter()
-        .filter_map(|item| {
+    let items: EcoVec<DrawItem> = items
+        .filter_map(|(item, within_box)| {
             let kind = match &item.geometry {
-                BoxGeometry::Rect(a, b) => DrawKind::Shape {
-                    geometry: "rect".into(),
-                    points: EcoVec::from([point(a), point(b)]),
-                    radii: (zero, zero),
+                BoxGeometry::Grid => DrawKind::GridPaper {
+                    // From the box's top-left corner.
+                    points: EcoVec::from([
+                        (
+                            folio_component::Scalar::ZERO,
+                            folio_component::Scalar::new(h),
+                        ),
+                        (
+                            folio_component::Scalar::new(w),
+                            folio_component::Scalar::ZERO,
+                        ),
+                    ]),
+                    levels: item.levels.clone(),
+                    fill: true,
                 },
-                BoxGeometry::Circle(c, r) => {
-                    let r = folio_component::Scalar::new(len(r, w.min(h)).max(0.0));
-                    DrawKind::Shape {
-                        geometry: "circle".into(),
-                        points: EcoVec::from([point(c)]),
-                        radii: (r, r),
-                    }
-                }
-                BoxGeometry::Ellipse(c, rx, ry) => DrawKind::Shape {
-                    geometry: "ellipse".into(),
-                    points: EcoVec::from([point(c)]),
-                    radii: (
-                        folio_component::Scalar::new(len(rx, w).max(0.0)),
-                        folio_component::Scalar::new(len(ry, h).max(0.0)),
-                    ),
-                },
-                BoxGeometry::Polygon(ps) => DrawKind::Shape {
-                    geometry: "polygon".into(),
-                    points: points(ps),
-                    radii: (zero, zero),
-                },
-                BoxGeometry::Polyline(ps) => DrawKind::Shape {
-                    geometry: "polyline".into(),
-                    points: points(ps),
-                    radii: (zero, zero),
-                },
-                BoxGeometry::Path {
-                    points: ps,
-                    closed,
-                    smooth,
-                } => DrawKind::Path {
-                    points: points(ps),
-                    closed: *closed,
-                    smooth: *smooth,
-                },
-                BoxGeometry::Arrow(ps) => DrawKind::Arrow { points: points(ps) },
-                BoxGeometry::Group => return None,
+                geometry => placed_kind(geometry, within_box, size.height)?,
             };
             // Left out where it would make the drawing too large to draw
             // at all (the text stage warns of such primitives).
@@ -335,6 +313,9 @@ pub fn resolve_backdrop(
                 groups: EcoVec::new(),
                 hidden: false,
                 legend: None,
+                states: EcoVec::new(),
+                held_back: false,
+                nth: None,
             })
         })
         .collect();
@@ -361,6 +342,82 @@ pub fn resolve_backdrop(
     Some((resolved, origin))
 }
 
+/// A primitive's geometry with its ratios and lengths of the box `of`
+/// resolved, in points from the bottom left corner of a page or box
+/// `height` tall whose top left corner `of` is placed from, `y` up; `None`
+/// for a label or a group, which draw nothing of their own, and a block's
+/// grid, which needs its levels.
+pub(in crate::layout) fn placed_kind(
+    geometry: &BoxGeometry<Abs>,
+    of: folio_component::Rect,
+    height: Abs,
+) -> Option<DrawKind> {
+    let (w, h) = (of.size.width.to_pt(), of.size.height.to_pt());
+    let left = of.origin.x.to_pt();
+    let foot = (height - of.origin.y - of.size.height).to_pt();
+    let len = |l: &BoxLen<Abs>, side: f64| l.ratio.get() * side + l.length.to_pt();
+    let point = |(x, y): &BoxPoint<Abs>| {
+        (
+            folio_component::Scalar::new(left + len(x, w)),
+            folio_component::Scalar::new(foot + len(y, h)),
+        )
+    };
+    let points = |ps: &EcoVec<BoxPoint<Abs>>| ps.iter().map(point).collect::<EcoVec<_>>();
+    let zero = folio_component::Scalar::ZERO;
+    Some(match geometry {
+        BoxGeometry::Rect(a, b) => DrawKind::Shape {
+            geometry: "rect".into(),
+            points: EcoVec::from([point(a), point(b)]),
+            radii: (zero, zero),
+        },
+        BoxGeometry::RoundedRect(a, b, r) => {
+            let r = folio_component::Scalar::new(len(r, w.min(h)).max(0.0));
+            DrawKind::Shape {
+                geometry: "rounded-rect".into(),
+                points: EcoVec::from([point(a), point(b)]),
+                radii: (r, r),
+            }
+        }
+        BoxGeometry::Circle(c, r) => {
+            let r = folio_component::Scalar::new(len(r, w.min(h)).max(0.0));
+            DrawKind::Shape {
+                geometry: "circle".into(),
+                points: EcoVec::from([point(c)]),
+                radii: (r, r),
+            }
+        }
+        BoxGeometry::Ellipse(c, rx, ry) => DrawKind::Shape {
+            geometry: "ellipse".into(),
+            points: EcoVec::from([point(c)]),
+            radii: (
+                folio_component::Scalar::new(len(rx, w).max(0.0)),
+                folio_component::Scalar::new(len(ry, h).max(0.0)),
+            ),
+        },
+        BoxGeometry::Polygon(ps) => DrawKind::Shape {
+            geometry: "polygon".into(),
+            points: points(ps),
+            radii: (zero, zero),
+        },
+        BoxGeometry::Polyline(ps) => DrawKind::Shape {
+            geometry: "polyline".into(),
+            points: points(ps),
+            radii: (zero, zero),
+        },
+        BoxGeometry::Path {
+            points: ps,
+            closed,
+            smooth,
+        } => DrawKind::Path {
+            points: points(ps),
+            closed: *closed,
+            smooth: *smooth,
+        },
+        BoxGeometry::Arrow(ps) => DrawKind::Arrow { points: points(ps) },
+        BoxGeometry::Label(_) | BoxGeometry::Grid | BoxGeometry::Group => return None,
+    })
+}
+
 /// What a block's backdrop draws in a box of `size`, as
 /// [`resolve_backdrop`] resolves it, from the box's top-left corner: what
 /// layout draws behind the block, and the picture an Office writer places
@@ -377,6 +434,115 @@ pub fn backdrop(
         .into_iter()
         .map(|(at, item)| (origin + at, item))
         .collect()
+}
+
+/// What a block's own grid draws in its box, as [`backdrop`] draws it, with
+/// its lines kept inside corners of `radii`.
+pub fn background_grid(
+    grid: &TextBackdrop,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+) -> Vec<(Point, FragmentItem)> {
+    let mut items = backdrop(grid, size);
+    keep_inside(&mut items, size, radii);
+    items
+}
+
+/// The lines of a block's own grid as an Office writer draws them in a box
+/// of `size`, or in the slices that make it: [`resolve_backdrop`]'s, kept
+/// inside corners of `radii` and, for a slice, between the breaks at its
+/// top and foot, measured from the box's top. `origin` is where the
+/// resolved drawing's own lies from the box's top-left corner.
+pub fn trim_grid(
+    resolved: &mut ResolvedDrawing,
+    origin: Point,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+    band: Option<(Abs, Abs)>,
+) {
+    let band = band.map(|(top, foot)| (top.to_pt(), foot.to_pt()));
+    for item in resolved.items.make_mut() {
+        let roles = item.roles.clone();
+        for (mark, role) in item.marks.make_mut().iter_mut().zip(roles.iter()) {
+            if matches!(role, MarkRole::Grid(_)) {
+                mark.path = shortened(&mark.path, origin, size, radii, band);
+            }
+        }
+    }
+}
+
+/// Shortens the lines of a block's grid, which run across and down its box
+/// of `size`, to the box's outline where its corners are rounded.
+fn keep_inside(
+    items: &mut [(Point, FragmentItem)],
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+) {
+    if folio_draw::is_square(&radii) {
+        return;
+    }
+    for (at, item) in items {
+        if let FragmentItem::Shape { shape, .. } = item {
+            shape.path = shortened(&shape.path, *at, size, radii, None);
+        }
+    }
+}
+
+/// A path of lines across and down a box of `size`, `at` from its top-left
+/// corner, with each line shortened to the box's outline, its corners
+/// rounded by `radii`, and to a `band` between two heights from its top.
+fn shortened(
+    path: &Path,
+    at: Point,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+    band: Option<(f64, f64)>,
+) -> Path {
+    let (w, h) = (size.width.to_pt(), size.height.to_pt());
+    // How far the outline lies in from a side, `along` that side from a
+    // corner of radius `r`.
+    let inset = |r: f64, along: f64| {
+        let d = (r - along).clamp(0.0, r);
+        r - libm::sqrt((r * r - d * d).max(0.0))
+    };
+    let [tl, tr, br, bl] = radii;
+    let (dx, dy) = (at.x.to_pt(), at.y.to_pt());
+    let (top, foot) = band.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+    let mut out = Path::new();
+    for line in path.0.chunks(2) {
+        let &[
+            folio_component::PathItem::MoveTo(a),
+            folio_component::PathItem::LineTo(b),
+        ] = line
+        else {
+            continue;
+        };
+        let (ax, ay) = (a.x.to_pt() + dx, a.y.to_pt() + dy);
+        let (bx, by) = (b.x.to_pt() + dx, b.y.to_pt() + dy);
+        let (from, to) = if a.x == b.x {
+            let above = inset(tl, ax).max(inset(tr, w - ax));
+            let below = h - inset(bl, ax).max(inset(br, w - ax));
+            let (lo, hi) = (
+                ay.min(by).max(above).max(top),
+                ay.max(by).min(below).min(foot),
+            );
+            ((ax, lo), (ax, hi))
+        } else {
+            if ay < top || ay > foot {
+                continue;
+            }
+            let left = inset(tl, ay).max(inset(bl, h - ay));
+            let right = w - inset(tr, ay).max(inset(br, h - ay));
+            let (lo, hi) = (ax.min(bx).max(left), ax.max(bx).min(right));
+            ((lo, ay), (hi, ay))
+        };
+        if from.0 < to.0 || from.1 < to.1 {
+            let point = |(x, y): (f64, f64)| Point::new(Abs::pt(x - dx), Abs::pt(y - dy));
+            out.move_to(point(from));
+            out.line_to(point(to));
+        }
+    }
+    out
 }
 
 /// What a slice of a block broken across pages draws of its backdrop with
@@ -396,6 +562,21 @@ pub fn backdrop_slice(
     starts: bool,
     ends: bool,
 ) -> Vec<(Point, FragmentItem)> {
+    let square = [0.0; 4];
+    grid_slice(backdrop, stacked, offset, height, (starts, ends), square)
+}
+
+/// What a slice draws of a block's own grid, as [`backdrop_slice`] draws its
+/// part of a backdrop, with its lines kept inside the corners of `radii` of
+/// the box the slices make.
+pub fn grid_slice(
+    backdrop: &TextBackdrop,
+    stacked: folio_component::Size,
+    offset: Abs,
+    height: Abs,
+    (starts, ends): (bool, bool),
+    radii: folio_draw::Radii,
+) -> Vec<(Point, FragmentItem)> {
     // A stack too tall to draw as one drawing with room around its box
     // draws each slice whole, as `clone` does.
     if stacked.height.to_pt() > MAX_BACKDROP_STACK {
@@ -404,7 +585,7 @@ pub fn backdrop_slice(
     let top = (!starts).then_some(0.0);
     let bottom = (!ends).then_some(height.to_pt());
     let mut out = Vec::new();
-    for (at, item) in self::backdrop(backdrop, stacked) {
+    for (at, item) in background_grid(backdrop, stacked, radii) {
         cut_item(Point::new(at.x, at.y - offset), item, top, bottom, &mut out);
     }
     out
@@ -597,7 +778,7 @@ fn to_bez(path: &Path) -> BezPath {
 }
 
 /// `folio-draw`'s path as a fragment's, its quadratic curves as cubic ones.
-fn from_bez(path: &BezPath) -> Path {
+pub(in crate::layout) fn from_bez(path: &BezPath) -> Path {
     let at = |p: folio_draw::Point| Point::new(Abs::pt(p.x), Abs::pt(p.y));
     let mut out = Path::new();
     let mut last = folio_draw::Point::ZERO;
@@ -746,31 +927,97 @@ fn lay_out(
             ),
         ));
     }
-    let (resolved, mut own) = resolve_in(&states[0], label, union);
+    let (resolved, mut own) = resolve_in(&states[0], label, union, &HashMap::new());
     problems.append(&mut own);
     let mut laid = lower_drawing(resolved);
     // Each other state in the same box, the state at `from` first.
     if shared.is_some() {
         laid.states = states[1..]
             .iter()
-            .map(|state| Arc::new(resolve_in(state, label, shared).0))
+            .map(|state| Arc::new(resolve_in(state, label, shared, &HashMap::new()).0))
             .collect();
     }
     (laid, problems)
 }
 
+/// A label of a drawing set anew: its size and what it draws from the
+/// top-left corner of its box.
+pub(crate) type ChangedLabel = (folio_component::Size, EcoVec<(Point, FragmentItem)>);
+
 /// A frame of a continuous animation's drawing (SPEC §10.3): `drawing`, as
-/// the text stage collected its final state, with each primitive whose
-/// geometry `kind` gives anew moved there, drawn in the units of the final
-/// state's layout `resolved` and with its labels as that layout set them,
-/// so that only where things stand changes. What it draws is placed from
+/// the text stage collected its final state, with each primitive as
+/// `change` makes it, drawn in the units of the final state's layout
+/// `resolved` and with its labels as that layout set them, but for those
+/// `labels` gives anew by their paragraphs, so that only what changes
+/// moves. A dynamic element's drawing is drawn for a view so too (SPEC
+/// §10.5). What it draws is placed from
 /// the start of the final state's baseline, so that the drawing's own
 /// origin stays where it is on the page, whatever the frame's extent.
 pub(crate) fn redraw(
     drawing: &TextDrawing,
     resolved: &ResolvedDrawing,
-    kind: &mut dyn FnMut(&DrawItem) -> Option<DrawKind>,
+    change: &mut dyn FnMut(&mut DrawItem),
+    labels: &HashMap<usize, ChangedLabel>,
 ) -> EcoVec<(Point, FragmentItem)> {
+    lowered(resolve_again(drawing, resolved, change, labels))
+}
+
+/// A drawing whose primitives `looks` gives, by index, are painted in other
+/// looks, those of a change of state (SPEC §10.5), each label on the side it
+/// was laid out on, so that nothing moves: what it draws, from the start of
+/// its baseline.
+pub(crate) fn relook(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    looks: &HashMap<usize, Look>,
+) -> EcoVec<(Point, FragmentItem)> {
+    let mut i = 0;
+    let mut change = |item: &mut DrawItem| {
+        if let Some(look) = looks.get(&i) {
+            item.look = look.clone();
+        }
+        i += 1;
+    };
+    lowered(resolve_changed(
+        drawing,
+        resolved,
+        &mut change,
+        &HashMap::new(),
+        true,
+    ))
+}
+
+fn lowered((moved, shift): (ResolvedDrawing, Point)) -> EcoVec<(Point, FragmentItem)> {
+    lower_drawing(moved)
+        .items
+        .into_iter()
+        .map(|(at, item)| (at + shift, item))
+        .collect()
+}
+
+/// [`redraw`]'s drawing before it is lowered, with where its origin, the
+/// start of its baseline, stands from the one `resolved` has.
+pub(crate) fn resolve_again(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    change: &mut dyn FnMut(&mut DrawItem),
+    labels: &HashMap<usize, ChangedLabel>,
+) -> (ResolvedDrawing, Point) {
+    // The labels of a drawing that follows a dynamic element's states keep
+    // the sides they were laid out on, so that they stay in its box and do
+    // not jump as what is shown changes.
+    resolve_changed(drawing, resolved, change, labels, drawing.follows_states())
+}
+
+/// [`resolve_again`], each label on the side it was laid out on where
+/// `keep_sides`.
+fn resolve_changed(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    change: &mut dyn FnMut(&mut DrawItem),
+    labels: &HashMap<usize, ChangedLabel>,
+    keep_sides: bool,
+) -> (ResolvedDrawing, Point) {
     let (ux, uy) = (resolved.unit[0].get(), resolved.unit[1].get());
     let mut frame = TextDrawing {
         states: EcoVec::new(),
@@ -784,33 +1031,37 @@ pub(crate) fn redraw(
         frame.fraction = None;
     }
     for item in frame.items.make_mut() {
-        if let Some(moved) = kind(item) {
-            item.kind = moved;
-        }
+        change(item);
     }
     let set: HashMap<usize, Alone> = resolved
         .labels
         .iter()
         .map(|label| {
+            let (size, items) = match labels.get(&label.paragraph) {
+                Some((size, items)) => (*size, items.clone()),
+                None => (label.size, label.items.clone()),
+            };
             let alone = Alone {
-                size: label.size,
+                size,
                 baseline: Abs::zero(),
-                items: label.items.clone(),
+                items,
             };
             (label.paragraph, alone)
         })
         .collect();
     let mut label = |index: usize| set.get(&index).cloned();
-    let (moved, _) = resolve(&frame, &mut label);
+    let sides: HashMap<usize, Side> = if keep_sides {
+        let labels = resolved.labels.iter();
+        labels.map(|l| (l.paragraph, l.side)).collect()
+    } else {
+        HashMap::new()
+    };
+    let (moved, _) = resolve_in(&frame, &mut label, None, &sides);
     let shift = Point::new(
         resolved.offset.x - moved.offset.x,
         resolved.offset.y - moved.offset.y,
     );
-    lower_drawing(moved)
-        .items
-        .into_iter()
-        .map(|(at, item)| (at + shift, item))
-        .collect()
+    (moved, shift)
 }
 
 /// The shown state of an animation, `drawing`, then its other states,
@@ -906,7 +1157,7 @@ pub(in crate::layout) fn shown_spans(
 
 /// A drawing's fragments, from the drawing resolved: each visible
 /// primitive's marks in order, then its labels, drawn above the baseline.
-fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
+pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
     let mut items: EcoVec<(Point, FragmentItem)> = EcoVec::new();
     for item in resolved.items.iter().filter(|i| !i.hidden) {
         for shape in &item.marks {
@@ -917,6 +1168,13 @@ fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         }
     }
     for label in &resolved.labels {
+        if resolved
+            .items
+            .get(label.item)
+            .is_some_and(|item| item.hidden)
+        {
+            continue;
+        }
         for (at, item) in &label.items {
             items.push((label.origin + *at, item.clone()));
         }
@@ -961,6 +1219,7 @@ enum Kind {
         to: folio_draw::Point,
         ticks: Vec<MarkedTick>,
     },
+    GridPaper(folio_draw::Point, folio_draw::Point),
 }
 
 /// A tick of an axis on the page.
@@ -988,16 +1247,18 @@ pub(super) fn resolve(
     drawing: &TextDrawing,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
 ) -> (ResolvedDrawing, Vec<Diagnostic>) {
-    resolve_in(drawing, label, None)
+    resolve_in(drawing, label, None, &HashMap::new())
 }
 
 /// [`resolve`], with the drawing's box grown to hold `within` too, a
 /// rectangle on the page in the drawing's geometry (SPEC §10.3: the box
-/// of the union of an animation's states).
+/// of the union of an animation's states), and with the labels of the
+/// paragraphs in `sides` on those sides.
 fn resolve_in(
     drawing: &TextDrawing,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
     within: Option<folio_draw::Rect>,
+    sides: &HashMap<usize, Side>,
 ) -> (ResolvedDrawing, Vec<Diagnostic>) {
     let frame = frame(drawing);
     let mut worked: Vec<Option<Worked>> = Vec::with_capacity(drawing.items.len());
@@ -1019,6 +1280,9 @@ fn resolve_in(
             label,
         )));
     }
+    // What is held back for another state of a dynamic element (SPEC §10.5)
+    // is out of the way of what is shown, as a hidden primitive is.
+    let away = |item: &DrawItem| item.hidden || item.held_back;
     // Labels avoid the drawing's lines (not its fills or hatching) and
     // each other (SPEC §9.3); a hidden primitive keeps its place, so its
     // marks count for the drawing's size but not as obstacles (§6.3).
@@ -1027,7 +1291,7 @@ fn resolve_in(
             .items
             .iter()
             .zip(worked)
-            .filter(move |(item, _)| item.hidden == hidden)
+            .filter(move |(item, _)| away(item) == hidden)
             .filter_map(|(_, w)| w.as_ref())
             .flat_map(|w| w.marks.iter())
             .cloned()
@@ -1053,6 +1317,7 @@ fn resolve_in(
         marks: marks_area,
     };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
+    let mut around_legends: Vec<(folio_draw::Point, folio_draw::Point, f64)> = Vec::new();
     for legend in &legends {
         let r = legend.rect;
         let corners = [
@@ -1062,11 +1327,12 @@ fn resolve_in(
             folio_draw::Point::new(r.x0, r.y1),
         ];
         for k in 0..4 {
-            obstacles.push((corners[k], corners[(k + 1) % 4], 0.0));
+            around_legends.push((corners[k], corners[(k + 1) % 4], 0.0));
         }
-        obstacles.push((corners[0], corners[2], 0.0));
-        obstacles.push((corners[1], corners[3], 0.0));
+        around_legends.push((corners[0], corners[2], 0.0));
+        around_legends.push((corners[1], corners[3], 0.0));
     }
+    obstacles.extend_from_slice(&around_legends);
     let worked: Vec<Worked> = worked
         .into_iter()
         .map(|w| w.expect("every primitive worked out"))
@@ -1076,11 +1342,83 @@ fn resolve_in(
             .items
             .iter()
             .zip(&worked)
-            .filter(|(item, _)| !item.hidden)
+            .filter(|(item, _)| !away(item))
             .flat_map(|(_, w)| w.marks.iter())
     };
-    let requests: Vec<LabelRequest> = labels.iter().map(|l| l.request.clone()).collect();
-    let placed = folio_draw::place_labels(&requests, &obstacles);
+    // The labels of what is shown avoid its lines and each other. Those
+    // held back are placed state by state, each avoiding what its state
+    // shows; a label of several states keeps the place of the first.
+    let mut place: Vec<Option<folio_draw::Placed>> = vec![None; labels.len()];
+    if !sides.is_empty() {
+        // A drawing drawn again: each label on the side it had.
+        for (l, place) in labels.iter().zip(&mut place) {
+            let mut request = l.request.clone();
+            if let Some(side) = sides.get(&l.paragraph) {
+                request.sides = vec![*side];
+            }
+            *place = folio_draw::place_labels(&[request], &[]).pop();
+        }
+    }
+    let mut states: Vec<Option<&EcoString>> = vec![None];
+    for item in drawing.items.iter().filter(|item| item.held_back) {
+        for state in &item.states {
+            if !states.contains(&Some(state)) {
+                states.push(Some(state));
+            }
+        }
+    }
+    for state in states {
+        let shows = |item: &DrawItem| match state {
+            None => !item.held_back,
+            Some(state) => item.states.is_empty() || item.states.contains(state),
+        };
+        let mine: Vec<usize> = (0..labels.len())
+            .filter(|&i| shows(&drawing.items[labels[i].item]))
+            .collect();
+        if mine.iter().all(|&i| place[i].is_some()) {
+            continue;
+        }
+        let lines: Vec<_> = match state {
+            None => Vec::new(),
+            Some(_) => drawing
+                .items
+                .iter()
+                .zip(&worked)
+                .filter(|(item, _)| !item.hidden && shows(item))
+                .flat_map(|(_, w)| w.marks.iter())
+                .filter(|(_, avoid, _)| *avoid)
+                .flat_map(|(mark, _, _)| mark.obstacles())
+                .chain(around_legends.iter().copied())
+                .collect(),
+        };
+        let obstacles = if state.is_none() { &obstacles } else { &lines };
+        // Those placed already first, where they stand.
+        let (fixed, new): (Vec<usize>, Vec<usize>) =
+            mine.into_iter().partition(|&i| place[i].is_some());
+        let requests: Vec<LabelRequest> = fixed
+            .iter()
+            .chain(&new)
+            .map(|&i| {
+                let mut request = labels[i].request.clone();
+                if let Some(placed) = place[i] {
+                    request.sides = vec![placed.side];
+                }
+                request
+            })
+            .collect();
+        let placed = folio_draw::place_labels(&requests, obstacles);
+        for (i, placed) in new.into_iter().zip(placed.into_iter().skip(fixed.len())) {
+            place[i] = Some(placed);
+        }
+    }
+    // One held back in no state by name stands on the side it prefers.
+    let placed: Vec<folio_draw::Placed> = labels
+        .iter()
+        .zip(place)
+        .flat_map(|(l, place)| {
+            place.or_else(|| folio_draw::place_labels(std::slice::from_ref(&l.request), &[]).pop())
+        })
+        .collect();
     let mut bounds: Option<folio_draw::Rect> = None;
     let mut grow = |r: folio_draw::Rect| bounds = Some(bounds.map_or(r, |b| b.union(r)));
     for legend in &legends {
@@ -1098,7 +1436,7 @@ fn resolve_in(
         .items
         .iter()
         .zip(&worked)
-        .filter(|(item, _)| item.hidden)
+        .filter(|(item, _)| away(item))
         .flat_map(|(_, w)| w.marks.iter());
     for (mark, _, _) in visible().chain(hidden) {
         if let Some(r) = mark.bounds() {
@@ -1185,6 +1523,10 @@ fn resolve_in(
                 points: points(&ps),
             },
             Kind::Label(p) => ResolvedKind::Label { at: at(p) },
+            Kind::GridPaper(from, to) => ResolvedKind::GridPaper {
+                from: at(from),
+                to: at(to),
+            },
             Kind::Axis { from, to, ticks } => ResolvedKind::Axis {
                 from: at(from),
                 to: at(to),
@@ -1255,7 +1597,7 @@ fn resolve_in(
         index.push(items.len());
         items.push(resolve_item(
             w,
-            item.hidden,
+            away(item),
             item.groups.clone(),
             Provenance {
                 location: item.location,
@@ -1281,6 +1623,7 @@ fn resolve_in(
             paragraph: pending.paragraph,
             origin: Point::new(Abs::pt(place.rect.x0 + dx), Abs::pt(place.rect.y0 + dy)),
             size: folio_component::Size::new(pending.alone.size.width, pending.alone.size.height),
+            side: place.side,
             free: place.free,
             items: pending.alone.items,
         });
@@ -1294,6 +1637,7 @@ fn resolve_in(
             paragraph: text.paragraph,
             origin: Point::new(Abs::pt(text.rect.x0 + dx), Abs::pt(text.rect.y0 + dy)),
             size: folio_component::Size::new(text.alone.size.width, text.alone.size.height),
+            side: Side::Center,
             free: true,
             items: text.alone.items,
         });
@@ -1524,6 +1868,9 @@ fn legends(
             groups: of.groups.clone(),
             hidden: of.hidden,
             legend: None,
+            states: of.states.clone(),
+            held_back: of.held_back,
+            nth: None,
         };
         let pt = |x: f64, y: f64| {
             (
@@ -1561,8 +1908,9 @@ fn legends(
                 let item = &drawing.items[index];
                 let (x0, x1) = (x, x + SAMPLE_WIDTH);
                 let kind = match &item.kind {
-                    // A shape is a swatch of its fill and line.
-                    DrawKind::Shape { .. } => {
+                    // A shape is a swatch of its fill and line, and so is
+                    // graph paper.
+                    DrawKind::Shape { .. } | DrawKind::GridPaper { .. } => {
                         let half = (height * 0.35).min(4.0);
                         DrawKind::Shape {
                             geometry: "rect".into(),
@@ -1591,7 +1939,7 @@ fn legends(
                 // no line keeps its one point's symbol; a shape's swatch
                 // has none.
                 let symbol = match &item.kind {
-                    DrawKind::Shape { .. } => {
+                    DrawKind::Shape { .. } | DrawKind::GridPaper { .. } => {
                         look.symbol = None;
                         None
                     }
@@ -1775,7 +2123,8 @@ fn page_height(drawing: &TextDrawing, ux: f64, uy: f64) -> f64 {
             }
             DrawKind::Path { points, .. }
             | DrawKind::Arrow { points }
-            | DrawKind::Axis { points, .. } => {
+            | DrawKind::Axis { points, .. }
+            | DrawKind::GridPaper { points, .. } => {
                 for (_, y) in points {
                     see(y.get(), 0.0);
                 }
@@ -1823,7 +2172,8 @@ fn extent(drawing: &TextDrawing, ratio: f64) -> (f64, f64) {
             }
             DrawKind::Path { points, .. }
             | DrawKind::Arrow { points }
-            | DrawKind::Axis { points, .. } => {
+            | DrawKind::Axis { points, .. }
+            | DrawKind::GridPaper { points, .. } => {
                 for (x, y) in points {
                     see(x.get(), y.get());
                 }
@@ -1882,6 +2232,7 @@ fn draw_item(
                 let pts = to_points(points);
                 let geometry = match (geometry.as_str(), pts.as_slice()) {
                     ("rect", [a, b]) => Geometry::Rect(*a, *b),
+                    ("rounded-rect", [a, b]) => Geometry::RoundedRect(*a, *b, radii.0.get()),
                     ("circle", [c]) => Geometry::Circle(*c, radii.0.get()),
                     ("ellipse", [c]) => Geometry::Ellipse(*c, radii.0.get(), radii.1.get()),
                     ("polygon", _) => Geometry::Polygon(pts),
@@ -1891,6 +2242,14 @@ fn draw_item(
                     Geometry::Rect(a, b) => {
                         PageGeometry::Rect(frame.point(a.x, a.y), frame.point(b.x, b.y))
                     }
+                    // Its corners: what draws it as a shape of its own takes
+                    // the outline (`office_shapes`), which has them round.
+                    Geometry::RoundedRect(a, b, _) => PageGeometry::Polygon(on_page(&[
+                        *a,
+                        folio_draw::Point::new(b.x, a.y),
+                        *b,
+                        folio_draw::Point::new(a.x, b.y),
+                    ])),
                     Geometry::Circle(c, r) => {
                         PageGeometry::Circle(frame.point(c.x, c.y), r * frame.unit_x)
                     }
@@ -2139,7 +2498,68 @@ fn draw_item(
                 };
                 (outline, None, 1.0, kind)
             }
+            DrawKind::GridPaper {
+                points,
+                levels,
+                fill,
+            } => {
+                let pts = to_points(points);
+                let (a, b) = match pts.as_slice() {
+                    [a, .., b] => (*a, *b),
+                    _ => (folio_draw::Point::ZERO, folio_draw::Point::ZERO),
+                };
+                let (from, to) = (frame.point(a.x, a.y), frame.point(b.x, b.y));
+                let paper = folio_draw::GridPaper {
+                    from,
+                    to,
+                    spacings: levels.iter().map(|l| l.spacing.to_pt()).collect(),
+                    fill: *fill,
+                };
+                match paper.lines() {
+                    Some(paths) => {
+                        if !levels.is_empty() && paths.iter().all(|p| p.elements().is_empty()) {
+                            problems.push(Diagnostic::warning(
+                                item.span,
+                                "this graph paper is smaller than one of its squares, so \
+                                 nothing of it is drawn",
+                            ));
+                        }
+                        for (i, (path, level)) in paths.into_iter().zip(levels).enumerate() {
+                            if !path.elements().is_empty() {
+                                push(
+                                    MarkRole::Grid(i + 1),
+                                    Mark {
+                                        path,
+                                        fill: None,
+                                        line: line_of(&level.look),
+                                    },
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                    None => problems.push(Diagnostic::warning(
+                        item.span,
+                        eco_format!(
+                            "this graph paper would take more than {} lines, so it is left out; \
+                             make its squares larger",
+                            folio_draw::MAX_GRID_LINES
+                        ),
+                    )),
+                }
+                // The paper's own `stroke` is what its levels take theirs from.
+                style.stroke = None;
+                let outline = Geometry::Rect(a, b).outline(frame);
+                (outline, None, -1.0, Kind::GridPaper(from, to))
+            }
         };
+    // Labels keep clear of none of a primitive's lines where it says they
+    // may stand on them, as on graph paper (`label-avoid`, SPEC §9.3).
+    if !look.avoid {
+        for (_, avoid, _) in &mut marks {
+            *avoid = false;
+        }
+    }
     let worked = |marks| Worked { kind, style, marks };
     let Some(DrawLabel {
         paragraph,
@@ -2163,7 +2583,7 @@ fn draw_item(
     let preferred = side
         .or(kind_side)
         .unwrap_or_else(|| match (&item.kind, default_at) {
-            (DrawKind::Shape { .. }, _) => Side::Center,
+            (DrawKind::Shape { .. } | DrawKind::GridPaper { .. }, _) => Side::Center,
             // An axis's label stands beyond its end.
             (DrawKind::Axis { .. }, _) => beyond(direction),
             _ => beside(direction),
@@ -2450,6 +2870,7 @@ mod tests {
             head: HeadSpec::Auto(None),
             tail: HeadSpec::None,
             tick_length: Abs::pt(2.0),
+            avoid: true,
         }
     }
 
@@ -2469,6 +2890,9 @@ mod tests {
             groups: EcoVec::new(),
             hidden: false,
             legend: None,
+            states: EcoVec::new(),
+            held_back: false,
+            nth: None,
         }
     }
 

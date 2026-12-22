@@ -3,7 +3,7 @@
 //!
 //! - a trigger `on(<label>)` names a dynamic element that publishes a
 //!   press count;
-//! - a published-value reference, `<timer:task>.remaining`, names a value
+//! - a published-value reference, `<quiz:score>.points`, names a value
 //!   its element's signature declares;
 //! - a trigger or reference whose element the variant hides follows SPEC
 //!   §4.5: an error in strict mode, a warning otherwise, and the trigger
@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, BODY, Registered, RuntimeSignature};
+use folio_component::{Abs, BODY, QualifiedName, Registered, RuntimeSignature};
 use folio_syntax::Span;
 
 use crate::component::ComponentHost;
@@ -30,10 +30,16 @@ use crate::model::document;
 use crate::project::FormattingMode;
 
 mod animate;
+
+mod scenes;
 mod sites;
+mod timed;
 
 pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
+pub use self::scenes::{Scene, SceneDrawing, Schedule, drawn, hidden_at_start, scene, schedule};
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
+pub(crate) use self::timed::moments;
+pub use self::timed::{follows, left_still, playable, restyled_by};
 
 /// The code of the checks' diagnostics.
 pub const CODE: &str = "dynamic-element";
@@ -55,7 +61,7 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
     ) else {
         return;
     };
-    let runtime = |name: &folio_component::QualifiedName| {
+    let runtime = |name: &QualifiedName| {
         name.namespace.as_ref().is_some_and(|namespace| {
             host.components()
                 .find(|c| &c.manifest.namespace() == namespace)
@@ -184,9 +190,330 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
             }
         }
     });
+    // The dynamic elements of packages, as the build tried them.
+    walk(root, &mut |element, _| {
+        let Some(found) = crate::eval::dynamic::found(db, project, element) else {
+            return;
+        };
+        if let Some(problem) = &found.problem {
+            if !out.contains(problem) {
+                out.push(problem.clone());
+            }
+        } else if let Some(state) = found.missing.first() {
+            out.push(
+                Diagnostic::error(
+                    element.span,
+                    eco_format!(
+                        "`{}` did not reach its state `{state}` in the events a build tries, so \
+                         its slide cannot keep room for it",
+                        element.name
+                    ),
+                )
+                .with_code(CODE)
+                .with_hint(
+                    "a build runs its timed events, clicks on it and sets the values it binds to \
+                     the ends of their ranges, 64 events at most; bring the state nearer, or \
+                     leave it out of the element's `states`",
+                ),
+            );
+        }
+    });
+    out.extend(static_states(db, build, host, root));
+    if build.target(db) == folio_component::Target::Live {
+        let mut live = Vec::new();
+        let mut rendered = HashSet::new();
+        walk(root, &mut |element, _| {
+            let builtin = element.name.namespace.is_none();
+            if dynamic(element).is_some()
+                || (builtin && matches!(element.name.name.as_str(), "live" | "animate"))
+            {
+                live.push(element);
+            }
+            if builtin && element.name.name.as_str() == "live" {
+                walk(element, &mut |inner, _| {
+                    rendered.insert(inner.location);
+                });
+                rendered.remove(&element.location);
+            }
+        });
+        out.extend(unseen(db, build, &live));
+        out.extend(unpainted(db, build, &rendered));
+    }
     for diagnostic in out {
         diag::report(db, diagnostic);
     }
+}
+
+/// The errors of `static-state` on the elements that a build shows (SPEC
+/// §10.5, D-1712-2), at its declaration: a name that is no state the element
+/// declares, and a state of a package's element that no event a build tries
+/// brings it to; and a warning where the element has no states at all.
+fn static_states(
+    db: &dyn Db,
+    build: Build<'_>,
+    host: &ComponentHost,
+    root: &Element,
+) -> Vec<Diagnostic> {
+    let property = crate::style::builtin_id!("static-state");
+    let mut out = Vec::new();
+    let Some(styled) = crate::style::styles(db, build).as_ref() else {
+        return out;
+    };
+    let mut set = HashMap::new();
+    fn find<'a>(
+        node: &'a crate::style::StyledNode,
+        props: &crate::style::Properties,
+        property: crate::style::PropId,
+        out: &mut HashMap<folio_component::Location, &'a folio_component::Value>,
+    ) {
+        if matches!(node.name, crate::style::NodeName::Element(_))
+            && let Some(value) = node.style.value(props, property)
+            && !matches!(value, folio_component::Value::Auto)
+        {
+            out.entry(node.location).or_insert(value);
+        }
+        for child in &node.children {
+            find(child, props, property, out);
+        }
+    }
+    find(&styled.root, &styled.properties, property, &mut set);
+    if set.is_empty() {
+        return out;
+    }
+    walk(root, &mut |element, _| {
+        let Some(value) = set.remove(&element.location) else {
+            return;
+        };
+        let name = &element.name;
+        let states: Vec<&str> = name
+            .namespace
+            .as_ref()
+            .and_then(|namespace| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+            })
+            .filter(|c| c.runtime_decl(name.name.as_str()).is_some())
+            .map(|c| c.states(name.name.as_str()))
+            .unwrap_or_default()
+            .iter()
+            .map(|state| state.as_str())
+            // The core's own, which no package declares.
+            .filter(|state| {
+                *state != crate::package::dynamic::PAUSED
+                    || element.field(crate::eval::dynamic::SUBJECT).is_none()
+            })
+            .collect();
+        let at = || {
+            let explained = crate::style::explain(db, build, element.location)?;
+            let mut entries = explained.entries.into_iter();
+            entries.find(|e| e.property == property)?.declaration
+        };
+        // Checked where it is computed.
+        let folio_component::Value::Keyword(state) = value else {
+            return;
+        };
+        let diagnostic = if states.is_empty() {
+            Diagnostic::warning(
+                Span::detached(),
+                eco_format!("`{name}` has no states, so `static-state` does nothing on it"),
+            )
+            .with_hint("set it on the element whose state changes")
+        } else if states.contains(&state.as_str()) {
+            let unmet = element.field(crate::eval::dynamic::SUBJECT).is_some()
+                && crate::eval::dynamic::view_in(db, build.project(db), element, state).is_none();
+            if !unmet {
+                return;
+            }
+            Diagnostic::error(
+                Span::detached(),
+                eco_format!(
+                    "no event a build tries brings this `{name}` to its state `{state}`, so \
+                     nothing can show it there"
+                ),
+            )
+            .with_related(element.span, "it is here")
+        } else {
+            let listed: Vec<String> = states.iter().map(|state| format!("`{state}`")).collect();
+            Diagnostic::error(
+                Span::detached(),
+                eco_format!("`{name}` has no state `{state}`"),
+            )
+            .with_hint(eco_format!("its states are {}", listed.join(", ")))
+        };
+        let mut diagnostic = diagnostic.with_code(CODE);
+        diagnostic.span = at().map_or(element.span, |at| at.span).into();
+        if !out.contains(&diagnostic) {
+            out.push(diagnostic);
+        }
+    });
+    out
+}
+
+/// The errors of the elements `live` of a live build, which change on their
+/// own, that `visibility: hidden` hides, by a rule or by one on component
+/// states (SPEC §10.5, D-1712-1): they would still run and take clicks where
+/// nothing is seen.
+fn unseen(db: &dyn Db, build: Build<'_>, live: &[&Element]) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    if live.is_empty() {
+        return out;
+    }
+    let Some(selected) = crate::pipeline::select(db, build) else {
+        return out;
+    };
+    let props = &selected.styled.properties;
+    let root = &selected.styled.root;
+    let hint = "show and hide it with `#only` or `#uncover`, or hide what stands beside it";
+    let hidden = crate::style::invisible(props, root, &HashMap::new());
+    for element in live.iter().filter(|e| hidden.contains(&e.location)) {
+        out.push(
+            Diagnostic::error(
+                element.span,
+                eco_format!(
+                    "`visibility: hidden` hides this `{}`, which would still run",
+                    element.name
+                ),
+            )
+            .with_code(CODE)
+            .with_hint(hint),
+        );
+    }
+    let Some(states) = crate::style::state_styles(db, build) else {
+        return out;
+    };
+    let visibility = crate::style::builtin_id!("visibility");
+    let index = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+    for group in &states.groups {
+        for (e, element) in group.elements.iter().enumerate() {
+            for (r, rule) in element.rules.iter().enumerate() {
+                let mut declarations = rule.rule.rule.declarations.iter();
+                let Some(decl) = declarations.rfind(|d| d.prop == visibility) else {
+                    continue;
+                };
+                // What the rule hides alone.
+                let alone = [(index(e), index(r))].into_iter().collect();
+                let style = crate::style::state_style(db, build, group.root, alone);
+                let restyled = style.iter().flat_map(|style| &style.restyled);
+                let restyled = restyled.map(|(at, style)| (*at, style)).collect();
+                let hides = crate::style::invisible(props, root, &restyled);
+                let found = live
+                    .iter()
+                    .find(|e| hides.contains(&e.location) && !hidden.contains(&e.location));
+                let Some(found) = found else {
+                    continue;
+                };
+                let error = Diagnostic::error(
+                    decl.span,
+                    eco_format!(
+                        "this hides a `{}`, which would still run while it is hidden",
+                        found.name
+                    ),
+                )
+                .with_code(CODE)
+                .with_related(found.span, "it is here")
+                .with_hint(hint);
+                if !out.contains(&error) {
+                    out.push(error);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A warning for each rule on component states that matches content of a live
+/// region, `rendered`: the region shows its own rendering of its values,
+/// which no state restyles (SPEC §10.6, D-1712-1).
+fn unpainted(
+    db: &dyn Db,
+    build: Build<'_>,
+    rendered: &HashSet<folio_component::Location>,
+) -> Vec<Diagnostic> {
+    let mut out: Vec<Diagnostic> = Vec::new();
+    let Some(states) = crate::style::state_styles(db, build) else {
+        return out;
+    };
+    let elements = states.groups.iter().flat_map(|group| &group.elements);
+    for element in elements.filter(|e| rendered.contains(&e.location)) {
+        for rule in &element.rules {
+            let span = rule.rule.rule.selector_span;
+            if out.iter().any(|d| d.span == span.into()) {
+                continue;
+            }
+            out.push(
+                Diagnostic::warning(
+                    span,
+                    "this rule matches content of a live region, which a state does not restyle",
+                )
+                .with_code(CODE)
+                .with_hint("bind the element's value in the region and choose the look there"),
+            );
+        }
+    }
+    out
+}
+
+/// The state of a dynamic element of a package after an event (SPEC
+/// §10.5): what the package's `on` answers, from the element's fields and
+/// the state it had. Where the package fails, or draws what the build did
+/// not lay out, the state it had, with why in its view's `problem`.
+pub fn respond(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+    state: &folio_component::StateBlob,
+    event: &folio_component::Event,
+) -> folio_component::StateBlob {
+    match &element.namespace {
+        Some(namespace) => crate::eval::dynamic::respond(
+            db,
+            project,
+            namespace,
+            &element.name,
+            fields,
+            state,
+            event,
+        ),
+        None => state.clone(),
+    }
+}
+
+/// The state of a dynamic element of a package that an edit kept, with the
+/// words it shows after the edit; any other element's as it is.
+pub fn reworded(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+    state: &folio_component::StateBlob,
+) -> folio_component::StateBlob {
+    match &element.namespace {
+        Some(namespace) => {
+            crate::eval::dynamic::reworded(db, project, namespace, &element.name, fields, state)
+        }
+        None => state.clone(),
+    }
+}
+
+/// Makes a dynamic element of a package ready to answer events: what
+/// [`respond`] reads of the build's trying it is worked out now and not at
+/// its first event, while an audience waits.
+pub fn ready(
+    db: &dyn Db,
+    project: Project,
+    element: &QualifiedName,
+    fields: &folio_component::Instance,
+) {
+    if let Some(namespace) = &element.namespace {
+        crate::eval::dynamic::ready(db, project, namespace, &element.name, fields);
+    }
+}
+
+/// The views a dynamic element of a package was tried in as its document
+/// was built, the first the one it starts in; empty for any other element.
+pub fn tried_views(db: &dyn Db, project: Project, site: &Site) -> Vec<folio_component::View> {
+    crate::eval::dynamic::views(db, project, &site.element)
 }
 
 /// What the checks of triggers and references read.
@@ -225,9 +552,7 @@ impl Cx<'_> {
                 )
                 .with_code(CODE)
                 .with_related(element.span, "it is here")
-                .with_hint(
-                    "triggers and `bind:` read dynamic elements, such as a countdown or an input",
-                ),
+                .with_hint("triggers and `bind:` read dynamic elements, such as an input"),
             );
         };
         match r {
@@ -360,7 +685,7 @@ fn refs<'v>(value: &'v Value, seen: &mut Seen, f: &mut impl FnMut(Ref<'v>)) {
 
 /// Calls `f` on every element of a tree, an element before what it holds,
 /// with the element that holds it.
-fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Option<&'e Element>)) {
+pub(crate) fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Option<&'e Element>)) {
     fn inner<'e>(
         element: &'e Element,
         parent: Option<&'e Element>,
@@ -443,7 +768,7 @@ fn scope_walk<'e>(
 #[non_exhaustive]
 pub struct InputSite {
     /// The input's element, such as `inputs.slider`.
-    pub element: folio_component::QualifiedName,
+    pub element: QualifiedName,
     /// Its name, unique in its scope.
     pub name: EcoString,
     /// Where it was made.
@@ -655,7 +980,8 @@ pub(crate) fn is_dynamic(db: &dyn Db, project: Project, element: &Element) -> bo
 
 /// The texts a dynamic element shows at the extremes of its published
 /// values, its words in the document's language `lang`, as evaluation
-/// lowers them, and its numbers in the format `format` of its text, as
+/// lowers them, and its numbers in the format `format` of its text and its
+/// quantities in the form `keyword` chooses (D-1647-1), as
 /// plain text that the text stage measures for `reserve` (SPEC §10.5);
 /// `None` for an element that is not dynamic or whose text does not depend
 /// on its values. States change paint only (§3.5), so one rendering
@@ -666,8 +992,12 @@ pub(crate) fn renderings(
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
+    keyword: &dyn Fn(&str) -> Option<EcoString>,
 ) -> Option<Vec<EcoString>> {
     use folio_component::{Value as Plain, ValueKind};
+    if let Some(texts) = crate::eval::dynamic::tried_texts(db, project, element) {
+        return Some(texts);
+    }
     let namespace = element.name.namespace.as_ref()?;
     let host = component_host(db, project).as_ref()?;
     let behaviour = host
@@ -735,7 +1065,7 @@ pub(crate) fn renderings(
     let mut texts: Vec<EcoString> = Vec::new();
     for combination in &combinations {
         let pieces = behaviour.text(&view, combination)?;
-        let text = plain_pieces(&pieces, element, lang, format, db, project);
+        let text = plain_pieces(&pieces, element, lang, format, keyword, db, project);
         if !texts.contains(&text) {
             texts.push(text);
         }
@@ -750,6 +1080,7 @@ fn plain_pieces(
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
+    keyword: &dyn Fn(&str) -> Option<EcoString>,
     db: &dyn Db,
     project: Project,
 ) -> EcoString {
@@ -770,6 +1101,7 @@ fn plain_pieces(
                     *value,
                     unit.as_deref(),
                     format,
+                    keyword,
                 ) {
                     out.push_str(&text);
                 }

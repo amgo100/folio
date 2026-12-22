@@ -86,9 +86,11 @@ pub fn flow_end(page: &super::Page) -> Option<Abs> {
         .items
         .iter()
         .find_map(|(at, item)| match item {
-            // The body, at the master's body's place.
+            // The body, at the master's body's place, which the backdrop of
+            // the master may share, an artifact (SPEC §7.1).
             FragmentItem::Group(body)
-                if near(at.x, page.master.body.origin.x)
+                if !body.artifact
+                    && near(at.x, page.master.body.origin.x)
                     && near(at.y, page.master.body.origin.y) =>
             {
                 Some((*at, body))
@@ -145,7 +147,8 @@ pub fn placed(pages: &Pages, lines: &super::Lines) -> HashMap<usize, usize> {
 
 /// Which paragraphs of a build's text the fast path may set again, by
 /// index: those of the document's flow whose text nothing else reads, in
-/// no block whose height its style sets (`min-height`, `rule-lines`). A
+/// no block whose height its style sets (`min-height`, `rule-lines`) or
+/// whose width its text sets (`width: fit-content`, D-1632-1). A
 /// heading's text is read by outlines and running marks, and so is the
 /// first paragraph of a block that sets a running mark (SPEC §7.8); where
 /// the document holds an outline or a list (`listed`), an element's part
@@ -183,11 +186,20 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
         } || !matches!(
             value("rule-lines"),
             None | Some(folio_component::Value::None)
-        );
+        ) || matches!(value("display"),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "overlay")
+        // A line more or less moves aligned content, above it too, and a
+        // whole slide's (SPEC §7.2).
+        || super::master::AlignContent::of(&block.style, props).unwrap_or_default()
+            != super::master::AlignContent::Start;
+        // A block as wide as its widest line is as wide as its text makes
+        // it (D-1632-1): a word more or less moves its edges.
+        let fitted = matches!(value("width"),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "fit-content");
         // An element's part (a caption) is an entry's title in a list; the
         // parts a render template makes (its box, grid and cells) hold the
         // element's own content.
-        let read = read || heading || sized || listed && block.part.is_some();
+        let read = read || heading || sized || fitted || listed && block.part.is_some();
         let mut first = marks || titled;
         for child in &block.children {
             match child {
@@ -215,6 +227,11 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
     }
     let mut out = vec![false; text.paragraphs.len()];
     walk(&text.root, props, listed, false, &mut out);
+    // A paragraph that a run-in heading starts holds the heading's text
+    // (SPEC §7.2), which outlines and running marks read.
+    for (slot, paragraph) in out.iter_mut().zip(&text.paragraphs) {
+        *slot &= paragraph.run_ins.is_empty();
+    }
     out
 }
 
@@ -311,7 +328,9 @@ pub fn splice(
             .windows(2)
             .all(|w| w[0].range.end == w[1].range.start)
         && replaced.iter().all(|s| s.location == location);
-    if !whole {
+    // Hanging markers are not typed into: an edit among them takes the
+    // full path (SPEC §4.5).
+    if !whole || paragraph.hang.is_some_and(|h| range.start < h.end) {
         return None;
     }
     let mut sources: EcoVec<TextSource> = paragraph.sources[..first].iter().cloned().collect();
@@ -365,6 +384,26 @@ pub fn splice(
             return None;
         }
     }
+    // A box keeps its ends where the edit leaves them, and takes in what is
+    // typed inside it; an edit that one of its ends falls inside of is not
+    // typing.
+    let mut boxes = paragraph.boxes.clone();
+    for b in boxes.make_mut() {
+        let edge = |at: usize| {
+            if at >= range.end {
+                Some(moved(at))
+            } else if at > range.start {
+                None
+            } else {
+                Some(at)
+            }
+        };
+        b.range = edge(b.range.start)?..edge(b.range.end)?;
+    }
+    let hung_from = paragraph
+        .hung_from
+        .map(|t| if t >= range.end { moved(t) } else { t })
+        .filter(|&t| crate::text::hangs(&shaped, t));
     Some(TextParagraph {
         shaped,
         style: paragraph.style.clone(),
@@ -377,6 +416,11 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
+        hung_from,
+        boxes,
+        run_ins: EcoVec::new(),
+        // The markers come before any text typed: an edit leaves them.
+        hang: paragraph.hang,
     })
 }
 
@@ -523,7 +567,7 @@ fn info(
 ) -> ParagraphInfo {
     let mut input = input_with(paragraph, props, metrics);
     input.objects = object_metrics(objects);
-    let style = paragraph_style(&paragraph.style, props);
+    let style = paragraph_style(paragraph, props);
     let layout = match lines {
         Lines::Given(layout) => layout,
         Lines::Broken(deadline) => cache.layout(
@@ -567,6 +611,10 @@ fn info(
         notes: EcoVec::new(),
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
+        boxes: super::inline::boxes(paragraph, props),
+        // No paragraph over the lines of a space is set again ([`editable`]).
+        on_grid: None,
+        run_ins: EcoVec::new(),
     }
 }
 

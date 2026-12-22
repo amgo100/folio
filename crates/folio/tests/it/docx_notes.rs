@@ -885,3 +885,22 @@ fn a_figure_in_the_flow_holds_notes_and_backdrops_as_the_body_does() {
     assert!(!document.contains(r#"name="sidenote""#), "{document}");
     assert!(!document.contains(r#"name="shape.frame""#), "{document}");
 }
+
+#[test]
+fn a_note_the_project_declares_is_a_text_box_in_the_margin() {
+    // #1334: as a sidenote is, not a paragraph of the body.
+    let world = world(
+        "",
+        "#element hint() {\n  kind: note\n  body: inline\n}\n\n\
+         Beside the text.#hint[In the margin.] More text.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(!has(&parts, "word/footnotes.xml"));
+    let document = part(&parts, "word/document.xml");
+    let anchor = document.find("<wp:anchor").expect(document);
+    assert!(document.find("Beside the text.").unwrap() < anchor);
+    assert!(anchor < document.find("More text.").unwrap());
+    let boxed = &document[document.find("<w:txbxContent>").unwrap()..];
+    assert!(boxed.contains(">In the margin.</w:t>"), "{boxed}");
+}

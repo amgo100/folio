@@ -378,9 +378,10 @@ fn literal(expr: ast::Expr<'_>) -> Result<eval::Value, QueryError> {
         ast::Expr::Unary(unary) if unary.op() == ast::UnOp::Neg => match literal(unary.expr())? {
             eval::Value::Int(v) => eval::Value::Int(v.checked_neg().ok_or_else(not_literal)?),
             eval::Value::Float(v) => eval::Value::Float(Scalar::new(-v.get())),
-            eval::Value::Length(Length { abs, em }) => eval::Value::Length(Length {
+            eval::Value::Length(Length { abs, em, rem }) => eval::Value::Length(Length {
                 abs: Abs::pt(-abs.to_pt()),
                 em: Em::new(-em.get()),
+                rem: Em::new(-rem.get()),
             }),
             eval::Value::Ratio(v) => eval::Value::Ratio(Ratio::new(-v.get())),
             _ => return Err(not_literal()),
@@ -398,6 +399,7 @@ fn numeric(value: f64, unit: ast::Unit) -> Option<eval::Value> {
         Unit::Cm => eval::Value::Length(Length::abs(Abs::cm(value))),
         Unit::In => eval::Value::Length(Length::abs(Abs::inches(value))),
         Unit::Em => eval::Value::Length(Length::em(Em::new(value))),
+        Unit::Rem => eval::Value::Length(Length::rem(Em::new(value))),
         Unit::Percent => eval::Value::Ratio(Ratio::new(value / 100.0)),
         _ => return None,
     })
@@ -447,6 +449,8 @@ pub struct Queried {
     /// For each match, how many matches the document tree holds it in: 0
     /// for a question, 1 for its part (`folio::contributions`).
     pub(crate) depths: Vec<usize>,
+    /// For each match, its instance (`folio::outputs`).
+    pub(crate) instances: Vec<Location2>,
 }
 
 impl Queried {
@@ -461,7 +465,13 @@ impl Queried {
 /// gave them. Fails as the stage functions fail ([`Failed`]): when an
 /// edit cancels it, or, in a long-lived world, when a query panics.
 pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Failed> {
-    crate::stage(world, || {
+    crate::stage(world, || run_in(world, build, query))
+}
+
+/// [`run`], letting cancellation and panics unwind: for a caller that is
+/// a stage itself.
+pub(crate) fn run_in(world: &World, build: &BuildKey, query: &Query) -> Queried {
+    {
         let db = world.db();
         let key = folio_core::db::Build::versioned(
             db,
@@ -519,6 +529,7 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
                 columns,
                 out: Vec::new(),
                 depths: Vec::new(),
+                instances: Vec::new(),
                 within: 0,
                 too_large: Default::default(),
                 budget: std::cell::Cell::new(MAX_JSON_ITEMS),
@@ -531,11 +542,18 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             let root = Child::Element(drawn.as_deref().unwrap_or(&full.root));
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
-            Some((walk.out, walk.depths, walk.too_large.into_inner()))
+            Some((
+                walk.out,
+                walk.depths,
+                walk.instances,
+                walk.too_large.into_inner(),
+            ))
         });
         let mut depths = Vec::new();
-        let matches = matches.map(|(matches, found, too_large)| {
+        let mut instances = Vec::new();
+        let matches = matches.map(|(matches, found, located, too_large)| {
             depths = found;
+            instances = located;
             for (span, key) in too_large {
                 diagnostics.push(Diagnostic::warning(
                     span,
@@ -551,8 +569,9 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             matches,
             diagnostics,
             depths,
+            instances,
         }
-    })
+    }
 }
 
 /// A node of the tree a selector sees: an element, or a part (a content
@@ -643,6 +662,10 @@ fn elements(content: &Content) -> impl Iterator<Item = &Element> {
 /// The name of the element a number a script shows becomes (SPEC §4.4).
 const SCRIPT_NUMBER: &str = "script-number";
 
+/// The field that names the instance an entry of a list is for, which
+/// the document model gives it for its own use (D-1328-1).
+const LIST_ENTRY: &str = "list-entry";
+
 /// The element a date a script shows in markup is (#716).
 const SCRIPT_DATE: &str = "script-date";
 
@@ -661,6 +684,8 @@ struct Walk<'a> {
     out: Vec<Match>,
     /// How many matches the tree holds each of `out` in.
     depths: Vec<usize>,
+    /// The instance of each of `out`.
+    instances: Vec<Location2>,
     /// How many matches hold the node visited.
     within: usize,
     /// The elements one of whose fields was too large to write, with the
@@ -727,6 +752,7 @@ impl Walk<'_> {
                 );
                 self.out.push(self.matched(shown, &computed));
                 self.depths.push(self.within);
+                self.instances.push(element.location);
                 matched = true;
             }
         }
@@ -839,7 +865,9 @@ impl Walk<'_> {
             .map(|(key, value)| (key.clone(), value))
             .chain(computed)
             .filter(|(key, value)| {
-                !matches!(key.as_str(), "body" | "class") && **value != eval::Value::None
+                !matches!(key.as_str(), "body" | "class" | LIST_ENTRY)
+                    && !eval::is_core_field(key)
+                    && **value != eval::Value::None
             })
             .map(|(key, value)| {
                 let mut left = self.budget.get();
@@ -976,17 +1004,28 @@ fn source_form(value: &eval::Value) -> String {
     use eval::Value as V;
     let plain = |v: f64| shortest(v, v, |x| x);
     match value {
-        V::Length(Length { abs, em }) => match (abs.is_zero(), em.is_zero()) {
-            (false, false) => {
-                let (sign, em) = match em.get() < 0.0 {
-                    true => ('-', -em.get()),
-                    false => ('+', em.get()),
-                };
-                format!("{}pt {sign} {}em", plain(abs.to_pt()), plain(em))
+        V::Length(length) => {
+            // Each part that is not zero, in points, em and rem, the
+            // absolute part alone where the others are zero.
+            let mut out = String::new();
+            let parts = [
+                (length.abs.to_pt(), "pt", length.is_absolute()),
+                (length.em.get(), "em", false),
+                (length.rem.get(), "rem", false),
+            ];
+            for (value, unit, always) in parts {
+                if value == 0.0 && !always {
+                    continue;
+                }
+                if out.is_empty() {
+                    out = format!("{}{unit}", plain(value));
+                } else {
+                    let sign = if value < 0.0 { '-' } else { '+' };
+                    out += &format!(" {sign} {}{unit}", plain(value.abs()));
+                }
             }
-            (true, false) => format!("{}em", plain(em.get())),
-            _ => format!("{}pt", plain(abs.to_pt())),
-        },
+            out
+        }
         // As a literal evaluates them: `29%` is 29 / 100, `30deg` is 30
         // turned to radians.
         V::Ratio(v) => format!("{}%", shortest(v.get(), v.get() * 100.0, |x| x / 100.0)),
@@ -1048,8 +1087,15 @@ mod tests {
         let length = V::Length(Length {
             abs: Abs::pt(12.0),
             em: Em::new(-0.5),
+            ..Length::default()
         });
         assert_eq!(source_form(&length), "12pt - 0.5em");
+        let length = V::Length(Length {
+            em: Em::new(0.5),
+            rem: Em::new(-2.0),
+            ..Length::default()
+        });
+        assert_eq!(source_form(&length), "0.5em - 2rem");
         assert_eq!(source_form(&V::Length(Length::abs(Abs::pt(0.0)))), "0pt");
         let duration = V::Duration(Duration(Scalar::new(250.0 / 1000.0)));
         assert_eq!(source_form(&duration), "0.25s");

@@ -69,13 +69,40 @@ pub struct Selection {
     /// replaced, in the order Select met them: inner ones, within content
     /// kept for measuring, before outer ones.
     pub spaces: EcoVec<Space>,
-    /// In a build that shows what its variant hides ([`select_ghosts`]),
+    /// In a build that shows what its variant hides (`select_ghosts`),
     /// the elements kept that it would leave out, outer ones before inner
     /// ones; empty in every other build.
     pub ghosts: EcoVec<Location>,
     /// The elements whose content a placeholder replaced (`display:
     /// placeholder(..)`), which keep their location with no content.
     pub replaced: EcoVec<Location>,
+    /// A warning for each mode that would keep the space of inline content,
+    /// which is left out, as only blocks keep their space. Whoever selects
+    /// for a build reports them ([`crate::diag::report_shown`]).
+    pub spaceless: EcoVec<Diagnostic>,
+}
+
+impl Selection {
+    /// The elements that `root`, the selected root, shows: those in it but
+    /// the ones whose content `hidden` or `space` left out.
+    fn shown(&self, root: &Element, out: &mut HashSet<Location>) {
+        fn walk(element: &Element, out: &mut HashSet<Location>) {
+            out.insert(element.location);
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for node in content.nodes() {
+                        if let Node::Element(child) = node {
+                            walk(child, out);
+                        }
+                    }
+                }
+            }
+        }
+        walk(root, out);
+        for space in self.spaces.iter().filter(|space| space.part.is_none()) {
+            out.remove(&space.location);
+        }
+    }
 }
 
 /// What keeps the space of content that a variant does not show (SPEC
@@ -124,9 +151,9 @@ pub enum Measure {
 /// live region and input, it keeps the rendering at `sample`, 0 for the
 /// defaults, where it has one, and else its rendering at the defaults
 /// (§10.6).
-/// Reports inline content that `hidden` or `space` leaves out,
-/// as only blocks keep their space, and variant conditions that name no
-/// declared variant.
+/// Reports variant conditions that name no declared variant; inline
+/// content that `hidden` or `space` leaves out, as only blocks keep their
+/// space, is in [`Selection::spaceless`].
 pub fn select(
     db: &dyn Db,
     manifest: &Manifest,
@@ -155,7 +182,17 @@ pub fn select_in(
     handout: bool,
 ) -> Selection {
     select_ghosts(
-        db, manifest, variant, props, root, node, sample, handout, None,
+        db,
+        manifest,
+        variant,
+        props,
+        root,
+        node,
+        sample,
+        handout,
+        Unseen::None,
+        None,
+        None,
     )
 }
 
@@ -168,9 +205,13 @@ pub fn select_in(
 /// where another variant shows it, its location one of `ghosts`. What no
 /// variant shows, parts, placeholders, `show-only`, speaker notes a
 /// handout leaves out and live regions' renderings are selected as the
-/// variant shows them.
+/// variant shows them. `unseen` keeps the elements that `visibility:
+/// hidden` hides, for a live build, whose states may show them (D-1712-1).
+/// `entries` is the document, where it holds entries of
+/// lists with a body: only those of instances the variant shows are kept
+/// (SPEC §4.5).
 #[allow(clippy::too_many_arguments)]
-pub fn select_ghosts(
+pub(crate) fn select_ghosts(
     db: &dyn Db,
     manifest: &Manifest,
     variant: Option<&Name>,
@@ -179,72 +220,32 @@ pub fn select_ghosts(
     node: &StyledNode,
     sample: u32,
     handout: bool,
+    unseen: Unseen<'_>,
     ghosts: Option<&HashSet<Location>>,
+    entries: Option<&Element>,
 ) -> Selection {
-    let mut select = Select {
-        db,
-        manifest,
-        variant,
-        sample,
-        grid: false,
-        props,
-        display: builtin_id!("display"),
-        show_only: builtin_id!("show-only"),
-        handout,
-        warned: HashSet::new(),
-        spaces: EcoVec::new(),
-        ghosts,
-        ghosted: EcoVec::new(),
-        replaced: EcoVec::new(),
+    // The entries of lists with a body whose instances the variant does
+    // not show (D-1328-1): what it shows is known once all of it is
+    // selected, so a document with such lists is selected twice.
+    let unlisted = if let Some(document) = entries {
+        let first = Select {
+            quiet: true,
+            unseen,
+            ..Select::new(db, manifest, variant, props, sample, handout, None)
+        }
+        .run(root, node);
+        let mut shown = HashSet::new();
+        first.shown(first.root.as_ref().unwrap_or(root), &mut shown);
+        crate::model::listed::unlisted(document, &shown)
+    } else {
+        HashSet::new()
     };
-    let out = select.element(root, node, None);
-    let spaces = select.spaces;
-    let ghosts = select.ghosted;
-    let replaced = select.replaced;
-    match out {
-        Out::Same => Selection {
-            root: None,
-            styled: node.clone(),
-            spaces,
-            ghosts,
-            replaced,
-        },
-        // A variant that hides the whole document shows an empty one.
-        Out::Removed => {
-            let mut root = root.clone();
-            let content: Vec<EcoString> = root
-                .fields
-                .iter()
-                .filter(|(_, value)| matches!(value, Value::Content(_)))
-                .map(|(key, _)| key.clone())
-                .collect();
-            for key in content {
-                root.fields.remove(&key);
-            }
-            root.fields
-                .insert(BODY.into(), Value::Content(Content::new()));
-            Selection {
-                root: Some(root),
-                styled: StyledNode {
-                    children: Default::default(),
-                    ..node.clone()
-                },
-                spaces,
-                ghosts,
-                replaced,
-            }
-        }
-        Out::Changed(changed) => {
-            let (root, styled) = *changed;
-            Selection {
-                root: Some(root),
-                styled,
-                spaces,
-                ghosts,
-                replaced,
-            }
-        }
+    Select {
+        unlisted,
+        unseen,
+        ..Select::new(db, manifest, variant, props, sample, handout, ghosts)
     }
+    .run(root, node)
 }
 
 /// What Select does with an element or part.
@@ -347,6 +348,28 @@ impl Edits {
     }
 }
 
+/// The elements that `visibility: hidden` hides which Select keeps, as a
+/// state may show them (D-1712-1).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Unseen<'a> {
+    /// None, for a file that shows every element in one state.
+    None,
+    /// All, for a live build.
+    All,
+    /// Those a moment of a deck shows ([`crate::runtime::moments`]).
+    Some(&'a HashSet<Location>),
+}
+
+impl Unseen<'_> {
+    fn keeps(self, element: Location) -> bool {
+        match self {
+            Self::None => false,
+            Self::All => true,
+            Self::Some(kept) => kept.contains(&element),
+        }
+    }
+}
+
 struct Select<'a> {
     db: &'a dyn Db,
     manifest: &'a Manifest,
@@ -359,9 +382,17 @@ struct Select<'a> {
     props: &'a Properties,
     display: PropId,
     show_only: PropId,
+    visibility: PropId,
+    /// Which elements that `visibility: hidden` hides to keep.
+    unseen: Unseen<'a>,
     /// Whether the build is a handout (`presentation: handout`), which
     /// leaves out speaker notes (D-1014-4).
     handout: bool,
+    /// Whether to report nothing.
+    quiet: bool,
+    /// The blocks of lists' entries whose instances the variant does not
+    /// show, which are left out ([`crate::model::listed`]).
+    unlisted: HashSet<Location>,
     /// The display modes already warned of in this build.
     warned: HashSet<&'static str>,
     /// The spaces found so far.
@@ -373,9 +404,106 @@ struct Select<'a> {
     ghosted: EcoVec<Location>,
     /// The elements whose content a placeholder replaced, so far.
     replaced: EcoVec<Location>,
+    /// Warnings of inline content whose space nothing keeps, so far.
+    spaceless: EcoVec<Diagnostic>,
 }
 
-impl Select<'_> {
+impl<'a> Select<'a> {
+    fn new(
+        db: &'a dyn Db,
+        manifest: &'a Manifest,
+        variant: Option<&'a Name>,
+        props: &'a Properties,
+        sample: u32,
+        handout: bool,
+        ghosts: Option<&'a HashSet<Location>>,
+    ) -> Self {
+        Self {
+            db,
+            manifest,
+            variant,
+            sample,
+            grid: false,
+            props,
+            display: builtin_id!("display"),
+            show_only: builtin_id!("show-only"),
+            visibility: builtin_id!("visibility"),
+            unseen: Unseen::None,
+            handout,
+            quiet: false,
+            unlisted: HashSet::new(),
+            warned: HashSet::new(),
+            spaceless: EcoVec::new(),
+            spaces: EcoVec::new(),
+            ghosts,
+            ghosted: EcoVec::new(),
+            replaced: EcoVec::new(),
+        }
+    }
+
+    /// Selects an element, the root of what is selected.
+    fn run(mut self, root: &Element, node: &StyledNode) -> Selection {
+        let out = self.element(root, node, None);
+        let spaces = self.spaces;
+        let ghosts = self.ghosted;
+        let replaced = self.replaced;
+        let spaceless = self.spaceless;
+        match out {
+            Out::Same => Selection {
+                root: None,
+                styled: node.clone(),
+                spaces,
+                ghosts,
+                replaced,
+                spaceless,
+            },
+            // A variant that hides the whole document shows an empty one.
+            Out::Removed => {
+                let mut root = root.clone();
+                let content: Vec<EcoString> = root
+                    .fields
+                    .iter()
+                    .filter(|(_, value)| matches!(value, Value::Content(_)))
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in content {
+                    root.fields.remove(&key);
+                }
+                root.fields
+                    .insert(BODY.into(), Value::Content(Content::new()));
+                Selection {
+                    root: Some(root),
+                    styled: StyledNode {
+                        children: Default::default(),
+                        ..node.clone()
+                    },
+                    spaces,
+                    ghosts,
+                    replaced,
+                    spaceless,
+                }
+            }
+            Out::Changed(changed) => {
+                let (root, styled) = *changed;
+                Selection {
+                    root: Some(root),
+                    styled,
+                    spaces,
+                    ghosts,
+                    replaced,
+                    spaceless,
+                }
+            }
+        }
+    }
+
+    /// Reports a diagnostic, unless what this makes is only looked at.
+    fn report(&self, diagnostic: Diagnostic) {
+        if !self.quiet {
+            diag::report(self.db, diagnostic);
+        }
+    }
+
     /// Selects an element. `only` is the `show-only` of an element around
     /// it that condenses it, when the element is not one of its names.
     fn element(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
@@ -407,7 +535,7 @@ impl Select<'_> {
         kind: SpaceKind,
     ) -> Out {
         if !is_block(element) {
-            self.warn_inline(kind, node.span);
+            self.warn_inline(kind, node);
             return Out::Removed;
         }
         let measure = if self.measures(kind, node) {
@@ -531,7 +659,7 @@ impl Select<'_> {
                     && let Shown::Space(kind) = self.shown(None, part)
                     && !is_block(element)
                 {
-                    self.warn_inline(kind, part.span);
+                    self.warn_inline(kind, part);
                 }
                 if rules.is_empty() {
                     edits.parts.insert(key.clone(), None);
@@ -586,6 +714,13 @@ impl Select<'_> {
                 formula,
             );
             edits.parts.insert(NUMBERS.into(), None);
+        }
+        // A formula's calls are set in the forms its style chooses: a unit
+        // with a solidus where `units.unit-form` is `solidus` (D-1647-1).
+        if let Some(formula) = call_forms(element, fields.as_ref(), node, self.props) {
+            fields
+                .get_or_insert_with(|| element.fields.clone())
+                .insert("tree".into(), Value::Math(formula));
         }
         let Some(fields) = fields else {
             return Out::Same;
@@ -653,7 +788,7 @@ impl Select<'_> {
                 Some(Some(Content::new()))
             }
             Shown::Space(kind) => {
-                self.warn_inline(kind, node.span);
+                self.warn_inline(kind, node);
                 edits.parts.insert(key.clone(), None);
                 Some(None)
             }
@@ -860,6 +995,9 @@ impl Select<'_> {
         {
             return Shown::Removed;
         }
+        if element.is_some_and(|element| self.unlisted.contains(&element.location)) {
+            return Shown::Removed;
+        }
         // A rendering the overflow check measures, in the build it
         // measures them in alone (SPEC §10.6).
         if let Some(element) = element
@@ -876,9 +1014,20 @@ impl Select<'_> {
         // leak check reports (SPEC §6.4, D-1014-4).
         if self.handout
             && element.is_some_and(|e| crate::model::is_speaker(&e.name))
-            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline"))
+            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline" | "overlay"))
         {
             return Shown::Removed;
+        }
+        // What `visibility: hidden` hides reaches no output that shows no
+        // element in a state (D-1712-1): its space is kept as `display:
+        // hidden` keeps it. A live build lays it out and leaves it out of
+        // the page after; a part, which no state shows, is hidden alike.
+        if matches!(display, Some(Style::Keyword(_) | Style::Auto) | None)
+            && !matches!(display, Some(Style::Keyword(k)) if k.as_str() == "hidden")
+            && !(element.is_some() && self.unseen.keeps(node.location))
+            && crate::style::is_invisible(&node.style, self.props, self.visibility)
+        {
+            return Shown::Space(SpaceKind::Hidden);
         }
         match display {
             Some(Style::None) => Shown::Removed,
@@ -900,8 +1049,19 @@ impl Select<'_> {
     /// Warns, once per build and mode, that the content of an inline
     /// element is left out where a display mode asks for its space, which
     /// only blocks keep.
-    fn warn_inline(&mut self, kind: SpaceKind, span: Span) {
+    fn warn_inline(&mut self, kind: SpaceKind, node: &StyledNode) {
         let (mode, message, hint) = match kind {
+            SpaceKind::Hidden
+                if crate::style::is_invisible(&node.style, self.props, self.visibility) =>
+            {
+                (
+                    "visibility",
+                    "`visibility: hidden` keeps the space of blocks only in a file, so the \
+                     content of this element, which is not a block, is left out and takes no \
+                     space",
+                    "hide a block around it; in `folio present` its space is kept",
+                )
+            }
             SpaceKind::Hidden => (
                 "hidden",
                 "`display: hidden` keeps the space of blocks only, so the content of this \
@@ -918,7 +1078,8 @@ impl Select<'_> {
             SpaceKind::Measure => return,
         };
         if self.warned.insert(mode) {
-            diag::report(self.db, Diagnostic::warning(span, message).with_hint(hint));
+            self.spaceless
+                .push(Diagnostic::warning(node.span, message).with_hint(hint));
         }
     }
 
@@ -966,16 +1127,11 @@ impl Select<'_> {
                     }
                 ),
             );
-            diag::report(
-                self.db,
-                if declared.is_empty() {
-                    diagnostic
-                        .with_hint("variants are declared as `[variants.<name>]` in folio.toml")
-                } else {
-                    diagnostic
-                        .with_hint(eco_format!("the manifest declares {}", declared.join(", ")))
-                },
-            );
+            self.report(if declared.is_empty() {
+                diagnostic.with_hint("variants are declared as `[variants.<name>]` in folio.toml")
+            } else {
+                diagnostic.with_hint(eco_format!("the manifest declares {}", declared.join(", ")))
+            });
         }
         let here = self.variant.is_some_and(|v| v.as_str() == name.as_str());
         here == inside
@@ -1070,6 +1226,64 @@ fn text_content(text: EcoString) -> Content {
 /// as its body.
 fn placeholder(element: &Element, text: EcoString) -> Element {
     replaced(element, text_content(text))
+}
+
+/// The formula of a `math` element with each call that has other forms
+/// ([`folio_math::MathCall::forms`]) set in the form the element's
+/// computed style chooses: the form whose keyword property has its value,
+/// else the call's own (D-1647-1). `fields` are the element's fields as
+/// Select changed them, if it did. `None` for an element that is no
+/// formula, or one without such calls.
+fn call_forms(
+    element: &Element,
+    fields: Option<&crate::eval::Dict>,
+    node: &StyledNode,
+    props: &Properties,
+) -> Option<folio_math::Formula> {
+    if element.name.namespace.is_some() || element.name.name.as_str() != "math" {
+        return None;
+    }
+    let tree = match fields {
+        Some(fields) => fields.get("tree"),
+        None => element.field("tree"),
+    };
+    let Some(Value::Math(formula)) = tree else {
+        return None;
+    };
+    if !formula.has_forms() {
+        return None;
+    }
+    let mut values: HashMap<EcoString, Option<EcoString>> = HashMap::new();
+    let mut value_of = |property: &EcoString| -> Option<EcoString> {
+        values
+            .entry(property.clone())
+            .or_insert_with(|| keyword_of(&node.style, props, property))
+            .clone()
+    };
+    Some(formula.with_forms(|call| {
+        call.forms
+            .iter()
+            .position(|form| value_of(&form.property).as_ref() == Some(&form.value))
+    }))
+}
+
+/// The computed keyword of the component property `property`, qualified
+/// (`units.unit-form`), in `style`: the value that chooses a maths call's
+/// form (SPEC §8.4, D-1647-1).
+pub(crate) fn keyword_of(
+    style: &crate::style::ComputedStyle,
+    props: &Properties,
+    property: &str,
+) -> Option<EcoString> {
+    let (namespace, name) = property.split_once('.')?;
+    let name = QualifiedName {
+        namespace: Some(Name::new(namespace)?),
+        name: Name::new(name)?,
+    };
+    match style.value(props, props.find(&name)?)? {
+        folio_component::Value::Keyword(keyword) => Some(keyword.as_str().into()),
+        _ => None,
+    }
 }
 
 /// The field of a `math` element that holds a `script-number` element for
@@ -1198,7 +1412,7 @@ fn replaced(element: &Element, body: Content) -> Element {
         let shown: &[&str] = match element.name.name.as_str() {
             "raw" => &["text"],
             "math" => &["tree", "tex"],
-            "image" => &["path", "alt"],
+            "image" | "icon" => &["path", "alt"],
             "link" => &["dest"],
             crate::eval::SCRIPT_NUMBER | crate::eval::SCRIPT_DATE => &["value"],
             _ => &[],

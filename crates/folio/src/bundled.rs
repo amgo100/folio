@@ -20,6 +20,12 @@ pub struct BundledPackage {
     /// The component's name, a first-party component's
     /// (`folio_core::project::FIRST_PARTY_COMPONENTS`).
     pub name: &'static str,
+    /// The names of the elements its content files declare, in the order
+    /// they are declared, from its entry file through the files it imports
+    /// and includes. A project that does not declare the component is told
+    /// to declare it where it uses one (D-1557-1), from this list, so that
+    /// the package's files are never parsed in such a project (#1623).
+    pub elements: &'static [&'static str],
     /// Its files, by their paths in the package, with their contents.
     pub files: &'static [(&'static str, &'static [u8])],
 }
@@ -28,13 +34,14 @@ pub struct BundledPackage {
 /// every world has unless its builder sets others
 /// ([`crate::WorldBuilder::bundled_packages`]). None yet: the exam becomes
 /// one (#1588).
-pub const PACKAGES: &[BundledPackage] = &[];
+pub const PACKAGES: &[BundledPackage] = &[EXAM];
 
 /// The exam written as a package (SPEC §13.1, #1588), beside the native
 /// component it is to replace: a world that leaves the native `exam` out
 /// of its components and bundles this uses it.
 pub const EXAM: BundledPackage = BundledPackage {
     name: "exam",
+    elements: &["question", "part", "answer", "mark", "markscheme-note"],
     files: &[
         (
             "folio-package.toml",

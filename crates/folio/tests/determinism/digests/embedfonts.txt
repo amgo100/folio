@@ -1,0 +1,3 @@
+59a65ac434591e35aa05d1d49c3b5966fd3573c89ffd608c20f7d9d610c8fb6f  embedfonts-handout.docx
+6f2346c7aa40dca9d519c902f3dbd33232393c3d53654fa45e79424bf9f70f9f  embedfonts-handout.pdf
+6cd2ac38c723149a9b09c8310199aa85cdabab8e2991a3095c504aedfc680eaf  embedfonts-slides.pptx

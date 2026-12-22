@@ -1546,6 +1546,7 @@ impl Numeric<'_> {
             "deg" => Unit::Deg,
             "rad" => Unit::Rad,
             "em" => Unit::Em,
+            "rem" => Unit::Rem,
             "fr" => Unit::Fr,
             "%" => Unit::Percent,
             "ms" => Unit::Ms,
@@ -1575,6 +1576,9 @@ pub enum Unit {
     Deg,
     /// Font-relative: `1em` is the same as the font size.
     Em,
+    /// Relative to the root font size: `1rem` is the same as the font size
+    /// of the document's root (SPEC §4.4).
+    Rem,
     /// Fractions: `fr`.
     Fr,
     /// Percentage: `%`.
@@ -2560,6 +2564,14 @@ impl<'a> ScopedRule<'a> {
             .try_cast_first::<RuleBlock<'a>>()
             .into_iter()
             .flat_map(RuleBlock::declarations)
+    }
+
+    /// The tokens it sets for the subtree of what it matches.
+    pub fn tokens(self) -> impl DoubleEndedIterator<Item = TokenDecl<'a>> {
+        self.0
+            .try_cast_first::<RuleBlock<'a>>()
+            .into_iter()
+            .flat_map(RuleBlock::tokens)
     }
 }
 

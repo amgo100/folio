@@ -110,14 +110,36 @@ enum BoxItem {
     If(Cond, EcoVec<BoxItem>, EcoVec<BoxItem>),
 }
 
-/// A primitive of a backdrop, its geometry in the element's border box.
+/// A primitive of a backdrop, its geometry in the element's border box, or
+/// of a page master's `backdrop`, its geometry on the page (SPEC §7.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-struct BoxGraphic {
-    name: Name,
-    geometry: BoxGeometry<eval::Length>,
-    classes: EcoVec<EcoString>,
-    children: EcoVec<BoxGraphic>,
-    span: Span,
+pub(super) struct BoxGraphic {
+    pub(super) name: Name,
+    pub(super) geometry: BoxGeometry<eval::Length>,
+    pub(super) classes: EcoVec<EcoString>,
+    pub(super) children: EcoVec<BoxGraphic>,
+    pub(super) span: Span,
+    /// What only a page's backdrop gives a primitive.
+    pub(super) on_page: super::page_backdrop::OnPage,
+}
+
+/// What a graphic primitive placed in a box is part of.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum BoxOf {
+    /// A render template's `backdrop` (SPEC §5.3).
+    Backdrop,
+    /// A page master's `backdrop` (SPEC §7.1).
+    Page,
+}
+
+impl BoxOf {
+    /// It, for a message.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Backdrop => "backdrop",
+            Self::Page => "page backdrop",
+        }
+    }
 }
 
 /// A coordinate or radius of a backdrop (SPEC §5.3): a ratio of the box's
@@ -138,6 +160,10 @@ pub type BoxPoint<L> = (BoxLen<L>, BoxLen<L>);
 pub enum BoxGeometry<L> {
     /// A rectangle by two opposite corners.
     Rect(BoxPoint<L>, BoxPoint<L>),
+    /// A rectangle with rounded corners, by two opposite corners and the
+    /// radius of all four, a ratio of the box's shorter side: in the backdrop
+    /// of a page master alone (SPEC §7.1).
+    RoundedRect(BoxPoint<L>, BoxPoint<L>, BoxLen<L>),
     /// A circle: its centre and radius, a ratio of the box's shorter side.
     Circle(BoxPoint<L>, BoxLen<L>),
     /// An ellipse: its centre and radii, ratios of the width and height.
@@ -157,6 +183,11 @@ pub enum BoxGeometry<L> {
     },
     /// An arrow through points.
     Arrow(EcoVec<BoxPoint<L>>),
+    /// The middle of a label's box: in the backdrop of a page master alone.
+    Label(BoxPoint<L>),
+    /// The grid that fills a block's box (`background-grid`, SPEC §7.2),
+    /// which no template writes.
+    Grid,
     /// A group, which holds the primitives after it.
     Group,
 }
@@ -238,7 +269,8 @@ struct Graphic {
 }
 
 /// The text of a template drawing's label (SPEC §5.3, §9.3): text in
-/// quotes, or the value of one of the element's fields (`field(title)`).
+/// quotes, the value of one of the element's fields (`field(title)`), or
+/// its number or marker (`counter()`, `marker()`, D-1644-1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub enum LabelSource {
     /// Text in quotes.
@@ -246,6 +278,23 @@ pub enum LabelSource {
     /// The value of a field of the element: a content field's content, or
     /// a plain value's text.
     Field(Name),
+    /// The element's number, as `counter()` shows it.
+    Number,
+    /// The element's marker, as numbering sets it (`1.`, `(a)`).
+    Marker,
+}
+
+/// A template drawing's label as the Style stage gives it (SPEC §5.3):
+/// its text, or the element's number or marker, which Resolve gives after
+/// styling and the text stage sets (D-1644-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum LabelText {
+    /// Its text.
+    Text(EcoString),
+    /// The element's number, as `counter()` shows it.
+    Number,
+    /// The element's marker.
+    Marker,
 }
 
 /// An inline primitive.
@@ -519,6 +568,26 @@ impl Compile<'_> {
                 text_fields(items, &mut text);
                 label_fields(items, &mut labels);
             }
+            // The element's number in a label, as a step's disc shows it,
+            // is drawn and not read either (D-1644-1).
+            let numbered = header.iter().chain(&body).any(|items| shows_number(items));
+            let mut numbers = Vec::new();
+            for items in header.iter().chain(&body) {
+                label_numbers(items, &mut numbers);
+            }
+            for at in numbers.into_iter().filter(|_| !numbered) {
+                self.report(
+                    Diagnostic::warning(
+                        at,
+                        "this label shows the element's number, which is drawn but not read: a \
+                         template's drawing is decoration",
+                    )
+                    .with_code(UNREAD_LABEL)
+                    .with_hint(
+                        "show it as text too, with `counter()`, so that a screen reader reads it",
+                    ),
+                );
+            }
             for (field, at) in labels {
                 if !text.contains(&field) {
                     self.report(
@@ -636,7 +705,7 @@ impl Compile<'_> {
                 }
                 ok
             }
-            ast::Expr::FuncCall(call) => match self.box_graphic(call) {
+            ast::Expr::FuncCall(call) => match self.box_graphic(call, BoxOf::Backdrop) {
                 Some(graphic) => {
                     out.push(BoxItem::Graphic(Box::new(graphic)));
                     true
@@ -657,8 +726,8 @@ impl Compile<'_> {
         }
     }
 
-    /// Compiles a primitive of a backdrop.
-    fn box_graphic(&self, call: ast::FuncCall<'_>) -> Option<BoxGraphic> {
+    /// Compiles a primitive of a backdrop or of a page's backdrop.
+    pub(super) fn box_graphic(&self, call: ast::FuncCall<'_>, of: BoxOf) -> Option<BoxGraphic> {
         let ast::Expr::Ident(callee) = call.callee() else {
             self.error(
                 call.callee().span(),
@@ -669,14 +738,21 @@ impl Compile<'_> {
         };
         let span = call.span();
         let name = callee.get().as_str();
-        if !matches!(name, "shape" | "path" | "arrow" | "group") {
+        let label = of == BoxOf::Page && name == "label";
+        if !label && !matches!(name, "shape" | "path" | "arrow" | "group") {
             self.error(
                 callee.span(),
-                eco_format!("a backdrop does not draw `{name}`"),
-                Some(
-                    "a backdrop draws `shape`, `path`, `arrow` and `group`; an element's text \
-                     belongs in its header and body",
-                ),
+                eco_format!("a {} does not draw `{name}`", of.name()),
+                Some(match of {
+                    BoxOf::Backdrop => {
+                        "a backdrop draws `shape`, `path`, `arrow` and `group`; an element's \
+                         text belongs in its header and body"
+                    }
+                    BoxOf::Page => {
+                        "a page's backdrop draws `shape`, `path`, `arrow`, `group` and `label`, \
+                         and what the backdrop functions of packages give"
+                    }
+                }),
             );
             return None;
         }
@@ -684,6 +760,7 @@ impl Compile<'_> {
         let mut classes = EcoVec::new();
         let mut closed = false;
         let mut smooth = false;
+        let mut on_page = super::page_backdrop::OnPage::default();
         for arg in call.args().items() {
             match arg {
                 ast::Arg::Pos(expr) => positional.push(expr),
@@ -691,6 +768,11 @@ impl Compile<'_> {
                     let key = n.name().get();
                     let expr = n.expr();
                     match key.as_str() {
+                        "of" | "region" | "rotate"
+                            if of == BoxOf::Page && super::page_backdrop::takes(name, key) =>
+                        {
+                            self.page_argument(key, expr, &mut on_page)?;
+                        }
                         "class" => {
                             let Some(Declared::Value(eval::Value::Str(text))) =
                                 self.values.single(expr)
@@ -721,7 +803,7 @@ impl Compile<'_> {
                                 smooth = b;
                             }
                         }
-                        "label" => {
+                        "label" if of == BoxOf::Backdrop => {
                             self.error(
                                 n.name().span(),
                                 "a backdrop takes no `label`",
@@ -732,7 +814,7 @@ impl Compile<'_> {
                         _ => {
                             self.error(
                                 n.name().span(),
-                                eco_format!("a backdrop's `{name}` has no argument `{key}`"),
+                                eco_format!("a {}'s `{name}` has no argument `{key}`", of.name()),
                                 None,
                             );
                             return None;
@@ -742,7 +824,7 @@ impl Compile<'_> {
                 ast::Arg::Spread(spread) => {
                     self.error(
                         spread.span(),
-                        "a backdrop's primitive takes no spread",
+                        eco_format!("a {}'s primitive takes no spread", of.name()),
                         None,
                     );
                     return None;
@@ -757,9 +839,21 @@ impl Compile<'_> {
                         self.error(expr.span(), "a `group` holds graphic primitives only", None);
                         return None;
                     };
-                    children.push(self.box_graphic(inner)?);
+                    children.push(self.box_graphic(inner, of)?);
                 }
                 BoxGeometry::Group
+            }
+            "label" => {
+                let [at, text] = positional[..] else {
+                    self.arity(
+                        span,
+                        "a backdrop's `label` takes a point and its text, such as \
+                         `label((50%, 10mm), \"Do not write below\")`",
+                    );
+                    return None;
+                };
+                on_page.text = Some(self.page_text(text)?);
+                BoxGeometry::Label(self.box_point(at, of)?)
             }
             "shape" => {
                 let [geometry] = positional[..] else {
@@ -769,12 +863,12 @@ impl Compile<'_> {
                     );
                     return None;
                 };
-                self.box_geometry(geometry)?
+                self.box_geometry(geometry, of)?
             }
             _ => {
                 let points = positional
                     .iter()
-                    .map(|p| self.box_point(*p))
+                    .map(|p| self.box_point(*p, of))
                     .collect::<Option<EcoVec<_>>>()?;
                 if points.len() < 2 {
                     self.error(
@@ -801,12 +895,14 @@ impl Compile<'_> {
             classes,
             children,
             span,
+            on_page,
         })
     }
 
     /// A shape's geometry in a backdrop: `rect(a, b)`, `circle(c, r)`,
-    /// `ellipse(c, rx, ry)`, `polygon(..)` or `polyline(..)`.
-    fn box_geometry(&self, expr: ast::Expr<'_>) -> Option<BoxGeometry<eval::Length>> {
+    /// `ellipse(c, rx, ry)`, `polygon(..)` or `polyline(..)`; in a page's
+    /// backdrop, `rect` takes a `radius:` too.
+    fn box_geometry(&self, expr: ast::Expr<'_>, of: BoxOf) -> Option<BoxGeometry<eval::Length>> {
         let ast::Expr::FuncCall(call) = expr else {
             self.error(
                 expr.span(),
@@ -820,14 +916,23 @@ impl Compile<'_> {
             return None;
         };
         let mut args: Vec<ast::Expr<'_>> = Vec::new();
+        let mut radius = None;
         for arg in call.args().items() {
             match arg {
                 ast::Arg::Pos(e) => args.push(e),
+                ast::Arg::Named(n)
+                    if of == BoxOf::Page
+                        && callee.get().as_str() == "rect"
+                        && n.name().get().as_str() == "radius" =>
+                {
+                    radius = Some(self.box_len(n.expr(), of)?);
+                }
                 other => {
                     self.error(
                         other.span(),
                         eco_format!(
-                            "a backdrop's `{}` takes only points and radii",
+                            "a {}'s `{}` takes only points and radii",
+                            of.name(),
                             callee.get()
                         ),
                         None,
@@ -838,15 +943,25 @@ impl Compile<'_> {
         }
         let span = call.span();
         let geometry = match (callee.get().as_str(), &args[..]) {
-            ("rect", [a, b]) => BoxGeometry::Rect(self.box_point(*a)?, self.box_point(*b)?),
-            ("circle", [c, r]) => BoxGeometry::Circle(self.box_point(*c)?, self.box_len(*r)?),
-            ("ellipse", [c, rx, ry]) => {
-                BoxGeometry::Ellipse(self.box_point(*c)?, self.box_len(*rx)?, self.box_len(*ry)?)
+            ("rect", [a, b]) => {
+                let (a, b) = (self.box_point(*a, of)?, self.box_point(*b, of)?);
+                match radius {
+                    Some(radius) => BoxGeometry::RoundedRect(a, b, radius),
+                    None => BoxGeometry::Rect(a, b),
+                }
             }
+            ("circle", [c, r]) => {
+                BoxGeometry::Circle(self.box_point(*c, of)?, self.box_len(*r, of)?)
+            }
+            ("ellipse", [c, rx, ry]) => BoxGeometry::Ellipse(
+                self.box_point(*c, of)?,
+                self.box_len(*rx, of)?,
+                self.box_len(*ry, of)?,
+            ),
             ("polygon" | "polyline", points) => {
                 let points = points
                     .iter()
-                    .map(|p| self.box_point(*p))
+                    .map(|p| self.box_point(*p, of))
                     .collect::<Option<EcoVec<_>>>()?;
                 let least = if callee.get().as_str() == "polygon" {
                     3
@@ -899,7 +1014,7 @@ impl Compile<'_> {
     }
 
     /// A point of a backdrop: `(x, y)`, each a ratio, a length or both.
-    fn box_point(&self, expr: ast::Expr<'_>) -> Option<BoxPoint<eval::Length>> {
+    fn box_point(&self, expr: ast::Expr<'_>, of: BoxOf) -> Option<BoxPoint<eval::Length>> {
         if let ast::Expr::Array(array) = expr {
             let items: Option<Vec<ast::Expr<'_>>> = array
                 .items()
@@ -910,12 +1025,15 @@ impl Compile<'_> {
                 .collect();
             if let Some([x, y]) = items.as_deref() {
                 let (x, y) = (*x, *y);
-                return Some((self.box_len(x)?, self.box_len(y)?));
+                return Some((self.box_len(x, of)?, self.box_len(y, of)?));
             }
         }
         self.error(
             expr.span(),
-            "a backdrop's point is two coordinates, such as `(100% - 6pt, 50%)`",
+            eco_format!(
+                "a {}'s point is two coordinates, such as `(100% - 6pt, 50%)`",
+                of.name()
+            ),
             None,
         );
         None
@@ -923,24 +1041,25 @@ impl Compile<'_> {
 
     /// A coordinate or radius of a backdrop: a ratio of the box, a length,
     /// or the two added or subtracted (`100% - 6pt`).
-    fn box_len(&self, expr: ast::Expr<'_>) -> Option<BoxLen<eval::Length>> {
+    fn box_len(&self, expr: ast::Expr<'_>, of: BoxOf) -> Option<BoxLen<eval::Length>> {
         match expr {
-            ast::Expr::Parenthesized(p) => self.box_len(p.expr()),
+            ast::Expr::Parenthesized(p) => self.box_len(p.expr(), of),
             ast::Expr::Unary(unary) if unary.op() == ast::UnOp::Neg => {
-                let a = self.box_len(unary.expr())?;
+                let a = self.box_len(unary.expr(), of)?;
                 Some(BoxLen {
                     ratio: folio_component::Scalar::new(-a.ratio.get()),
                     length: eval::Length {
                         abs: a.length.abs * -1.0,
                         em: -a.length.em,
+                        rem: -a.length.rem,
                     },
                 })
             }
             ast::Expr::Binary(binary)
                 if matches!(binary.op(), ast::BinOp::Add | ast::BinOp::Sub) =>
             {
-                let a = self.box_len(binary.lhs())?;
-                let b = self.box_len(binary.rhs())?;
+                let a = self.box_len(binary.lhs(), of)?;
+                let b = self.box_len(binary.rhs(), of)?;
                 let sign = if binary.op() == ast::BinOp::Sub {
                     -1.0
                 } else {
@@ -951,6 +1070,7 @@ impl Compile<'_> {
                     length: eval::Length {
                         abs: a.length.abs + b.length.abs * sign,
                         em: a.length.em + b.length.em * sign,
+                        rem: a.length.rem + b.length.rem * sign,
                     },
                 })
             }
@@ -966,9 +1086,17 @@ impl Compile<'_> {
                 _ => {
                     self.error(
                         expr.span(),
-                        "a backdrop's coordinate is a ratio of its box, a length, or both: \
-                         `50%`, `6pt`, `100% - 6pt`",
-                        Some("a plain number has no unit in a backdrop, which has none"),
+                        eco_format!(
+                            "a {}'s coordinate is a ratio of its box, a length, or both: \
+                             `50%`, `6pt`, `100% - 6pt`",
+                            of.name()
+                        ),
+                        Some(match of {
+                            BoxOf::Backdrop => {
+                                "a plain number has no unit in a backdrop, which has none"
+                            }
+                            BoxOf::Page => "a plain number has no unit in a page's backdrop",
+                        }),
                     );
                     None
                 }
@@ -1585,9 +1713,69 @@ impl Compile<'_> {
         true
     }
 
-    /// A label's text: text in quotes, or `field(name)`, a field of the
-    /// element.
+    /// The text of a label of a page's backdrop: text in quotes.
+    fn page_text(&self, expr: ast::Expr<'_>) -> Option<EcoString> {
+        match self.values.single(expr)? {
+            Declared::Value(eval::Value::Str(text)) => Some(text),
+            _ => {
+                self.error(
+                    expr.span(),
+                    "the text of a backdrop's label is text in quotes",
+                    Some("a page's backdrop is the same on every page of its master"),
+                );
+                None
+            }
+        }
+    }
+
+    /// A label's text: text in quotes, `field(name)`, a field of the
+    /// element, or `counter()` and `marker()`, its number and marker
+    /// (D-1644-1). `counter` may name the element's own counter, which is
+    /// the element's name: `counter(step)` in `step`'s template.
     fn label_source(&self, expr: ast::Expr<'_>) -> Option<LabelSource> {
+        if let ast::Expr::FuncCall(call) = expr
+            && let ast::Expr::Ident(callee) = call.callee()
+            && matches!(callee.get().as_str(), "counter" | "marker")
+        {
+            let args: Vec<_> = call.args().items().collect();
+            let marker = callee.get().as_str() == "marker";
+            match args[..] {
+                [] => {}
+                [ast::Arg::Pos(name)] if !marker => {
+                    let own = self.schema.map(|s| s.name.as_str());
+                    let named = match name {
+                        ast::Expr::Ident(i) => Some(i.get().clone()),
+                        _ => None,
+                    };
+                    if named.is_none() || named.as_deref() != own {
+                        self.error(
+                            name.span(),
+                            "a label shows the element's own number",
+                            Some(match own {
+                                Some(own) => format!("write `counter()` or `counter({own})`"),
+                                None => "write `counter()`".into(),
+                            })
+                            .as_deref(),
+                        );
+                        return None;
+                    }
+                }
+                _ => {
+                    let message = if marker {
+                        "`marker` takes no arguments"
+                    } else {
+                        "`counter` takes no arguments, or the element's own name"
+                    };
+                    self.arity(call.span(), message);
+                    return None;
+                }
+            }
+            return Some(if marker {
+                LabelSource::Marker
+            } else {
+                LabelSource::Number
+            });
+        }
         if let ast::Expr::FuncCall(call) = expr
             && matches!(call.callee(), ast::Expr::Ident(i) if i.get() == "field")
         {
@@ -1607,7 +1795,8 @@ impl Compile<'_> {
             _ => {
                 self.error(
                     expr.span(),
-                    "a label's text is text in quotes or a field, `field(title)`",
+                    "a label's text is text in quotes, a field, `field(title)`, or the \
+                     element's number, `counter()` or `marker()`",
                     None,
                 );
                 None
@@ -1919,7 +2108,7 @@ impl Compile<'_> {
         false
     }
 
-    fn error(&self, span: Span, message: impl Into<EcoString>, hint: Option<&str>) {
+    pub(super) fn error(&self, span: Span, message: impl Into<EcoString>, hint: Option<&str>) {
         let mut diagnostic = Diagnostic::error(span, message);
         if let Some(hint) = hint {
             diagnostic = diagnostic.with_hint(hint);
@@ -1929,7 +2118,10 @@ impl Compile<'_> {
 
     /// Reports a diagnostic, naming the component and the place when the
     /// template is a component's: its values know which (#777).
-    fn report(&self, diagnostic: Diagnostic) {
+    pub(super) fn report(&self, diagnostic: Diagnostic) {
+        if self.values.quiet {
+            return;
+        }
         let diagnostic = match &self.values.sheet {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -2195,6 +2387,44 @@ fn label_fields(items: &[Item], out: &mut Vec<(Name, Span)>) {
     }
 }
 
+/// Whether items show the element's number as text, `counter()`, under
+/// any condition.
+fn shows_number(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Counter => true,
+        Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => shows_number(inner),
+        Item::Layout(_, cells, _, _) => cells.iter().any(|c| shows_number(c)),
+        Item::If(_, then, otherwise) => shows_number(then) || shows_number(otherwise),
+        _ => false,
+    })
+}
+
+/// The primitives whose labels show the element's number or marker.
+fn label_numbers(items: &[Item], out: &mut Vec<Span>) {
+    fn graphic(g: &Graphic, out: &mut Vec<Span>) {
+        if matches!(g.label, Some(LabelSource::Number | LabelSource::Marker)) {
+            out.push(g.span);
+        }
+        for child in &g.children {
+            graphic(child, out);
+        }
+    }
+    for item in items {
+        match item {
+            Item::Graphic(g) => graphic(g, out),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                label_numbers(inner, out)
+            }
+            Item::Layout(_, cells, _, _) => cells.iter().for_each(|c| label_numbers(c, out)),
+            Item::If(_, then, otherwise) => {
+                label_numbers(then, out);
+                label_numbers(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Whether items draw graphic primitives, which make a template's Office
 /// class `Graphic` unless they are editable shapes (SPEC §5.3).
 fn holds_graphic(items: &[Item]) -> bool {
@@ -2451,8 +2681,9 @@ pub struct Drawn {
     /// Its label: its text, and the style of its part `label` (a `label`
     /// primitive's text is its body, in its own style). A field's value is
     /// its text: a content field's plain text, so that the label, which is
-    /// decoration, places none of its content (D-960-1).
-    pub label: Option<(EcoString, ComputedStyle)>,
+    /// decoration, places none of its content (D-960-1). The element's
+    /// number or marker is resolved after styling (D-1644-1).
+    pub label: Option<(LabelText, ComputedStyle)>,
     /// Its fields, as content's call of it would give them.
     pub fields: eval::Dict,
     /// Its computed style.
@@ -2688,20 +2919,21 @@ pub(super) fn expand<R: Restyle>(
     expansion
 }
 
-/// A backdrop's geometry with its lengths in `em` made absolute at the
-/// font size `size`.
-fn absolute(
+/// A backdrop's geometry with its lengths in `em` and `rem` made absolute
+/// at the font sizes `sizes`.
+pub(super) fn absolute(
     geometry: &BoxGeometry<eval::Length>,
-    size: folio_component::Abs,
+    sizes: super::Sizes,
 ) -> BoxGeometry<folio_component::Abs> {
     let len = |l: &BoxLen<eval::Length>| BoxLen {
         ratio: l.ratio,
-        length: l.length.abs + l.length.em.at(size),
+        length: l.length.at(sizes.font, sizes.root),
     };
     let point = |(x, y): &BoxPoint<eval::Length>| (len(x), len(y));
     let points = |ps: &EcoVec<BoxPoint<eval::Length>>| ps.iter().map(point).collect();
     match geometry {
         BoxGeometry::Rect(a, b) => BoxGeometry::Rect(point(a), point(b)),
+        BoxGeometry::RoundedRect(a, b, r) => BoxGeometry::RoundedRect(point(a), point(b), len(r)),
         BoxGeometry::Circle(c, r) => BoxGeometry::Circle(point(c), len(r)),
         BoxGeometry::Ellipse(c, rx, ry) => BoxGeometry::Ellipse(point(c), len(rx), len(ry)),
         BoxGeometry::Polygon(ps) => BoxGeometry::Polygon(points(ps)),
@@ -2716,6 +2948,8 @@ fn absolute(
             smooth: *smooth,
         },
         BoxGeometry::Arrow(ps) => BoxGeometry::Arrow(points(ps)),
+        BoxGeometry::Label(at) => BoxGeometry::Label(point(at)),
+        BoxGeometry::Grid => BoxGeometry::Grid,
         BoxGeometry::Group => BoxGeometry::Group,
     }
 }
@@ -2790,6 +3024,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Field(name) => match self.element.get(name) {
                 None | Some(eval::Value::None) => {}
                 Some(eval::Value::Content(content)) if content.is_empty() => {}
+                // Content that a dynamic element's fallback shows.
+                Some(eval::Value::Array(items)) if items.is_empty() => {}
                 Some(eval::Value::Content(_)) => out.push(Piece::Field {
                     name: name.clone(),
                     style: at.inline.clone(),
@@ -2917,10 +3153,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Image(path, width, alt, span) => {
                 let width = width
                     .as_ref()
-                    .and_then(|w| {
-                        let size = self.font_size(&at.inline);
-                        super::value::compute(w, size).ok()
-                    })
+                    .and_then(|w| super::value::compute_sized(w, self.sizes(&at.inline)).ok())
                     .unwrap_or(folio_component::Value::Auto);
                 out.push(Piece::Image {
                     path: path.clone(),
@@ -2949,9 +3182,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
     /// drawing.
     fn drawing(&mut self, graphic: &Graphic, at: &At<R::Cx>, out: &mut EcoVec<Piece>) {
         let size = self.font_size(&at.inline);
-        let unit = graphic
-            .unit
-            .map_or(size, |length| length.abs + length.em.at(size));
+        let root = at.inline.root_size();
+        let unit = graphic.unit.map_or(size, |length| length.at(size, root));
         let joins =
             !self.seam && matches!(out.last(), Some(Piece::Drawing(last)) if last.unit == unit);
         let nth = match out.last() {
@@ -3007,15 +3239,19 @@ impl<R: Restyle> Expander<'_, '_, R> {
         // content's labels are (SPEC §9.3); a `label` primitive's text in
         // its own.
         let text = graphic.label.as_ref().and_then(|source| match source {
-            LabelSource::Text(text) => Some(text.clone()),
+            LabelSource::Text(text) => Some(LabelText::Text(text.clone())),
             LabelSource::Field(name) => match self.element.get(name)? {
                 eval::Value::None => None,
-                eval::Value::Content(content) => {
-                    Some(content.plain_text()).filter(|t| !t.trim().is_empty())
-                }
-                eval::Value::Str(s) => Some(s.clone()),
-                other => Some(other.repr()),
+                // Content that a dynamic element's fallback shows.
+                eval::Value::Array(items) if items.is_empty() => None,
+                eval::Value::Content(content) => Some(content.plain_text())
+                    .filter(|t| !t.trim().is_empty())
+                    .map(LabelText::Text),
+                eval::Value::Str(s) => Some(LabelText::Text(s.clone())),
+                other => Some(LabelText::Text(other.repr())),
             },
+            LabelSource::Number => Some(LabelText::Number),
+            LabelSource::Marker => Some(LabelText::Marker),
         });
         let label = match text {
             Some(text) if graphic.name.as_str() == "label" => Some((text, style.clone())),
@@ -3094,10 +3330,10 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }
             return;
         }
-        let size = self.font_size(&style);
+        let sizes = self.sizes(&style);
         out.push(BackdropDrawn {
             name: graphic.name.clone(),
-            geometry: absolute(&graphic.geometry, size),
+            geometry: absolute(&graphic.geometry, sizes),
             classes: graphic.classes.clone(),
             style,
             nth: place,
@@ -3377,13 +3613,27 @@ impl<R: Restyle> Expander<'_, '_, R> {
             _ => folio_component::Abs::pt(11.0),
         }
     }
+
+    /// The font size of a style and its root size (D-1635-1).
+    fn sizes(&self, style: &ComputedStyle) -> super::Sizes {
+        super::Sizes {
+            font: self.font_size(style),
+            root: style.root_size(),
+        }
+    }
 }
 
 /// Whether a length can be a drawing's unit, as `#draw`'s `unit` can:
-/// positive, of at most 1000pt and 100em.
+/// positive, of at most 1000pt, 100em and 100rem.
 fn unit_fits(length: &eval::Length) -> bool {
-    let (abs, em) = (length.abs.to_pt(), length.em.get());
-    abs >= 0.0 && em >= 0.0 && (abs > 0.0 || em > 0.0) && abs <= 1000.0 && em <= 100.0
+    let (abs, em, rem) = (length.abs.to_pt(), length.em.get(), length.rem.get());
+    abs >= 0.0
+        && em >= 0.0
+        && rem >= 0.0
+        && (abs > 0.0 || em > 0.0 || rem > 0.0)
+        && abs <= 1000.0
+        && em <= 100.0
+        && rem <= 100.0
 }
 
 /// The items of a cell with its conditions decided for an element.

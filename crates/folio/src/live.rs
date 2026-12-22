@@ -33,6 +33,7 @@ use crate::{Failed, Page, Slide, Slides, World, stage};
 
 mod animate;
 mod dynamic;
+mod package;
 mod region;
 pub(crate) mod sent;
 
@@ -146,28 +147,28 @@ fn live_slide(
         // A step that lays nothing out is a blank page of the slide's
         // master, as PDF's step page of it is.
         if pages.is_empty() {
-            let master = stepped
-                .iter()
-                .flatten()
-                .next()
-                .map(|page| page.master)
-                .or_else(|| {
+            let blank = match stepped.iter().flatten().next() {
+                Some(page) => page.emptied(),
+                None => {
                     let plain = folio_core::layout::pages(db, build).as_ref()?;
                     let first = plain.pages_of(&[slide.start])[0].unwrap_or(0);
-                    Some(
-                        plain
-                            .pages
-                            .get(first)
-                            .map_or(plain.master, |page| page.master),
-                    )
-                })?;
-            pages.push(blank(master));
+                    plain
+                        .pages
+                        .get(first)
+                        .map_or_else(|| Page::empty(plain.master), Page::emptied)
+                }
+            };
+            pages.push(blank);
         }
         let lists: Vec<Arc<DisplayList>> = pages
             .iter()
             .map(|page| Arc::new(DisplayList::from_fragment(&page.fragment)))
             .collect();
-        let at = match layouts.iter().position(|seen| seen.lists == lists) {
+        let at = match layouts.iter().position(|seen| {
+            // Steps that look the same may differ in what a state shows.
+            let whole = |pages: &[Page]| pages.iter().map(|p| p.whole.clone()).collect::<Vec<_>>();
+            seen.lists == lists && whole(&seen.pages) == whole(&pages)
+        }) {
             Some(at) => at,
             None => {
                 let holders = pages
@@ -394,20 +395,6 @@ pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_
         for step in 1..=slide.steps.max(1) {
             folio_core::layout::slide_step_pages(db, build, i, step);
         }
-    }
-}
-
-/// A blank page of a master: its body, empty.
-fn blank(master: folio_core::layout::PageMaster) -> Page {
-    let mut fragment = Fragment::new(master.size);
-    fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
-    Page {
-        fragment,
-        lines: Default::default(),
-        contained: Default::default(),
-        master,
-        baselines: Default::default(),
-        rebroken: Default::default(),
     }
 }
 

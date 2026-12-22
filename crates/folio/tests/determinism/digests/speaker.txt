@@ -1,0 +1,3 @@
+4afda8f7e2c402ec46832e7ca9b29fa93c29ee30c35ed0c6272ff07a004d17ed  speaker-handout.pdf
+d159d988a7e9836b05970ab69567027fb4c8ebc3d40326a1faaffbd5cd5f0e65  speaker-slides.pdf
+917999ee7cbd3acc7e6f90628fa21e42e3e72c83cc8027e0e4a1479bb5745587  speaker-slides.pptx

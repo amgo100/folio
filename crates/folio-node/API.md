@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.49
+
+`Editor.mathFormula(path, at, project?)` takes the `Project` the buffer is
+open on: given it, each slot that is an argument of a component's maths
+function carries `param`, the name of the parameter it binds to (`value`
+and `unit` in `qty(9.81, "m s^-2")`), else `null` (#1584). A quantity,
+`{kind: "quantity"}` in `mathEdit`, is now the call of the maths function
+`qty` that a component in use declares (the `units` component), written
+from its declaration, and refused where no component declares it.
+
 ## 0.2.48
 
 Adds the components a new project can declare (D-1602-1). `components()`
@@ -181,11 +191,11 @@ writes another value (a function's name) or none. Hosts that drew
 
 Adds `wraps` to each entry of `Project.insertMenu` (SPEC §12.4, #160):
 whether the entry may wrap the selection in its body, false for an
-element whose body its component or function makes (a countdown, an
+element whose body its component or function makes (a slider, an
 input, `#live`, `#animate`). Built-in step controls, live regions and
 animations come with values that evaluate, a *Deck section* entry writes
-a heading placed as a slide is, and the timer and inputs components list
-a countdown and each control. A call's content block after fields given
+a heading placed as a slide is, and the inputs component lists
+each control. A call's content block after fields given
 by name now fills the body (`#only(on: "2-")[..]`) in evaluation,
 `Editor.transact` and `Project.inspect`. Breaks nothing.
 

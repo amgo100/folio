@@ -3,6 +3,9 @@
 //! (#1029). Run one module with
 //! `cargo test -p folio-component-inputs --test it <module>::`.
 
+// The example package with a countdown, shared with `folio`'s tests.
+#[path = "../../../folio/tests/it/clock.rs"]
+mod clock;
 mod controls;
 mod dependency_direction;
 mod golden;

@@ -31,6 +31,7 @@ const SHEET: &str = "question { numbering: \"1\"; }\n";
 /// components, so that nothing stands for it.
 const EXAM: BundledPackage = BundledPackage {
     name: "exam",
+    elements: &["question"],
     files: &[
         ("folio-package.toml", PACKAGE.as_bytes()),
         ("lib.fol", LIB.as_bytes()),
@@ -103,6 +104,90 @@ fn an_undeclared_bundled_package_says_to_declare_it() {
     assert!(!undeclared.is_empty(), "{:?}", compile(&world));
     assert!(undeclared[0].message.contains("exam"), "{undeclared:?}");
     assert!(!undeclared[0].fixes.is_empty());
+}
+
+/// A bundled `exam` that cannot be read as a package: its manifest names a
+/// stylesheet it lacks.
+const BROKEN: BundledPackage = BundledPackage {
+    name: "exam",
+    elements: &["question"],
+    files: &[
+        (
+            "folio-package.toml",
+            b"[package]\nname = \"exam\"\nversion = \"0.0.0\"\nfolio-component = \"1\"\n\
+              edition = \"2027\"\nstyle = \"missing.fsty\"\n\n\
+              [properties.marks-colour]\ntype = \"color\"\ninitial = \"#000000\"\n\n\
+              [furniture.turn-over]\nfunction = \"turn-over\"\n\n\
+              [aggregates.total-marks]\nfunction = \"total-marks\"\n",
+        ),
+        ("lib.fol", LIB.as_bytes()),
+    ],
+};
+
+#[test]
+fn an_undeclared_bundled_package_gives_its_names_without_being_read() {
+    // #1624: a project that does not declare the package reads only its
+    // names, so the package's own errors do not reach the build, and each
+    // kind of name still says to declare it.
+    let mut world = World::builder()
+        .components(Registry::new())
+        .bundled_packages([BROKEN])
+        .build(
+            &manifest("").replace(
+                "lang = \"en\"\n",
+                "lang = \"en\"\nstyles = [\"main.fsty\"]\n",
+            ),
+            None,
+        )
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("{MAIN}\nTotal: #total-marks()\n"))
+        .unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "question { marks-colour: #ff0000; }\npage footer { content: turn-over(); }\n",
+        )
+        .unwrap();
+    let diagnostics = compile(&world);
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|d| d.message.contains("missing.fsty")),
+        "{diagnostics:?}"
+    );
+    let undeclared: Vec<&str> = diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("component-undeclared"))
+        .map(|d| d.message.as_str())
+        .collect();
+    for name in [
+        "`question`",
+        "`total-marks`",
+        "`marks-colour`",
+        "`turn-over()`",
+    ] {
+        assert!(
+            undeclared
+                .iter()
+                .any(|m| m.contains(name) && m.contains("`exam`")),
+            "{name}: {diagnostics:?}"
+        );
+    }
+    // Declared, it is read, and its error is reported.
+    let mut world = World::builder()
+        .components(Registry::new())
+        .bundled_packages([BROKEN])
+        .build(&manifest("exam = {}\n"), None)
+        .unwrap();
+    world.set_source("main.fol", MAIN).unwrap();
+    let diagnostics = compile(&world);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("missing.fsty")),
+        "{diagnostics:?}"
+    );
 }
 
 #[test]

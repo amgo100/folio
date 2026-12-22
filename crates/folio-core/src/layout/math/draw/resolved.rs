@@ -55,6 +55,22 @@ pub struct ResolvedDrawing {
     pub decorative: bool,
 }
 
+impl ResolvedDrawing {
+    /// A drawing of nothing, of no size and one point a unit, which
+    /// writers can add their own shapes to.
+    pub fn empty() -> Self {
+        Self {
+            size: Size::zero(),
+            offset: Point::zero(),
+            unit: [Scalar::new(1.0); 2],
+            items: EcoVec::new(),
+            labels: EcoVec::new(),
+            alt: None,
+            decorative: true,
+        }
+    }
+}
+
 /// A primitive of a resolved drawing.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct ResolvedItem {
@@ -81,7 +97,8 @@ pub struct ResolvedItem {
     pub provenance: Provenance,
     /// Whether a variant hides it (`hidden`, `space`): it keeps its
     /// place in the drawing's size and draws nothing, label included
-    /// (§6.3).
+    /// (§6.3). A primitive that the state its dynamic element shows leaves
+    /// out (§10.5) is hidden too, with its label among the drawing's.
     pub hidden: bool,
 }
 
@@ -102,6 +119,8 @@ pub enum MarkRole {
     Symbol,
     /// An axis's tick marks.
     Ticks,
+    /// The lines of a level of graph paper, counted from 1, the finest.
+    Grid(usize),
 }
 
 /// Where a primitive comes from.
@@ -156,6 +175,15 @@ pub enum ResolvedKind {
         /// then its minor ticks where they are shown (its part
         /// `minor-tick`, hidden by default).
         ticks: EcoVec<ResolvedTick>,
+    },
+    /// Graph paper between two opposite corners as its call gives them; its
+    /// lines, which reach the second as nearly as whole squares do, are its
+    /// marks, one for each level.
+    GridPaper {
+        /// The corner its lines are counted from.
+        from: Point,
+        /// The corner across it.
+        to: Point,
     },
 }
 
@@ -271,6 +299,8 @@ pub struct ResolvedLabel {
     pub origin: Point,
     /// The size of its box.
     pub size: Size,
+    /// The side of its anchor it stands on.
+    pub side: folio_draw::Side,
     /// Whether its place was free: a label with no free place stands at
     /// its first, with a warning.
     pub free: bool,

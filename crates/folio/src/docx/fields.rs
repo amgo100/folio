@@ -7,9 +7,12 @@
 //! - **Bookmarks**: each label the build shows, and not as content it
 //!   replaces, names a bookmark at the first paragraph its element writes,
 //!   as the leak check compares labels and bookmarks' names (letters,
-//!   digits and underscores, at most 40, other characters `_`); a heading
-//!   an outline lists without a label takes a hidden `_Toc` bookmark. A
-//!   captioned figure's bookmark holds its caption's `SEQ` field, so that
+//!   digits and underscores, at most 40, other characters `_`). Each
+//!   element an outline or list names takes a hidden `_Toc` bookmark for
+//!   that outline or list too, around its label's, which only its entry
+//!   there names: Word deletes the bookmarks a `TOC` field's entries name
+//!   when it makes the entries again, and a label's would leave its
+//!   references without their target (#1735). A captioned figure's bookmark holds its caption's `SEQ` field, so that
 //!   a `REF` to it shows the number, as a display equation's and its
 //!   numbered lines' hold theirs; a line of a numbered equation array
 //!   has its bookmark around its number in its row (#1040); any other
@@ -67,6 +70,10 @@ const CONTENTS: &str = "\u{1}contents:";
 pub(super) struct State {
     /// The bookmark's name of each target that has one.
     names: HashMap<Target, String>,
+    /// The hidden bookmarks of each element that outlines and lists name:
+    /// one for each outline or list, by its location, which only its
+    /// entry names.
+    listed: HashMap<Location, Vec<(Location, String)>>,
     /// The element instances that have bookmarks.
     wanted: HashSet<Location>,
     /// The instances whose number is their caption's: their bookmark is
@@ -152,7 +159,7 @@ enum Kind {
 
 impl State {
     /// The bookmarks of a build: of its labels, and of the targets of its
-    /// outlines and lists without one.
+    /// outlines and lists, one for each outline or list.
     pub(super) fn new(resolution: Option<&Resolution>) -> Self {
         let mut state = Self {
             ids: FIRST_ID,
@@ -174,13 +181,10 @@ impl State {
                 continue;
             };
             for entry in entries {
-                let target = Target::element(entry.target);
-                if state.names.contains_key(&target) {
-                    continue;
-                }
                 toc += 1;
                 let name = unique(format!("_Toc{toc}"), &mut taken, &mut refs);
-                state.names.insert(target, name);
+                let listed = state.listed.entry(entry.target).or_default();
+                listed.push((query.location, name));
                 state.wanted.insert(entry.target);
             }
         }
@@ -191,6 +195,13 @@ impl State {
             .map(|m| m.location)
             .collect();
         state
+    }
+
+    /// The bookmark of `target` that the entry of the outline or list at
+    /// `list` names.
+    fn entry(&self, list: Location, target: Location) -> Option<&String> {
+        let listed = self.listed.get(&target)?;
+        listed.iter().find(|(l, _)| *l == list).map(|(_, n)| n)
     }
 
     /// Notes a field to a bookmark, and returns its provisional
@@ -509,11 +520,17 @@ fn bookmarks(
         {
             continue;
         }
-        let target = Target::element(location);
-        let Some(name) = cx.fields.names.get(&target).cloned() else {
-            continue;
-        };
-        if cx.fields.placed.contains_key(&name) {
+        // Its label's, and around it those the entries of outlines and
+        // lists name, as Word sets its own.
+        let own = cx.fields.names.get(&Target::element(location));
+        let listed = cx.fields.listed.get(&location).into_iter().flatten();
+        let names: Vec<String> = own
+            .into_iter()
+            .chain(listed.map(|(_, name)| name))
+            .filter(|name| !cx.fields.placed.contains_key(*name))
+            .cloned()
+            .collect();
+        if names.is_empty() {
             continue;
         }
         let mut range = 0..items.len();
@@ -548,29 +565,32 @@ fn bookmarks(
                     .to_owned(),
             };
         }
-        let id = cx.fields.ids;
-        cx.fields.ids += 1;
-        items.insert(
-            range.end,
-            Item::Inline(Inline::Mark(Mark::BookmarkEnd { id })),
-        );
-        items.insert(
-            range.start,
-            Item::Inline(Inline::Mark(Mark::BookmarkStart {
-                id,
-                name: name.clone(),
-            })),
-        );
         let level = cx.fields.outlined.get(&location).copied();
         let boxed = cx.render.floats.open > 0 || cx.note_style;
-        cx.fields.placed.insert(
-            name,
-            Placed {
-                kind: placed,
-                level,
-                boxed,
-            },
-        );
+        for name in names {
+            let id = cx.fields.ids;
+            cx.fields.ids += 1;
+            items.insert(
+                range.end,
+                Item::Inline(Inline::Mark(Mark::BookmarkEnd { id })),
+            );
+            items.insert(
+                range.start,
+                Item::Inline(Inline::Mark(Mark::BookmarkStart {
+                    id,
+                    name: name.clone(),
+                })),
+            );
+            range.end += 2;
+            cx.fields.placed.insert(
+                name,
+                Placed {
+                    kind: placed.clone(),
+                    level,
+                    boxed,
+                },
+            );
+        }
     }
 }
 
@@ -775,7 +795,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     let run = super::styles::run_format(cx.props, &block.style, &cx.refs);
     let look = ParagraphFormat {
         align: super::styles::paragraph_format(cx.props, &block.style).align,
-        line_at_least: Some(super::styles::line_height(cx.props, &block.style, cx.faces)),
+        line: Some(super::styles::line_height(cx.props, &block.style, cx.faces).at_least()),
         ..ParagraphFormat::default()
     };
     for (k, entry) in entries.iter().enumerate() {
@@ -789,6 +809,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             &cx.enclosing,
             cx.enclosing.len().checked_sub(1),
             cx.cell,
+            None,
         );
         let style = cx.styles.body_paragraph(
             super::styles::StyleSource::Builtin(builtin),
@@ -856,7 +877,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         }
         title.push(run("\t"));
         title.retain(|item| !matches!(item, Item::Inline(Inline::Run(r)) if r.text.is_empty()));
-        match cx.fields.names.get(&Target::element(entry.target)).cloned() {
+        match cx.fields.entry(block.location, entry.target).cloned() {
             Some(name) => {
                 let link = cx.fields.pending(Pending {
                     name: name.clone(),
@@ -897,7 +918,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         .iter()
         .map(|e| Listed {
             target: e.target,
-            name: cx.fields.names.get(&Target::element(e.target)).cloned(),
+            name: cx.fields.entry(block.location, e.target).cloned(),
             level: e.level,
         })
         .collect();

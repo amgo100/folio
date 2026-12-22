@@ -21,32 +21,39 @@
 //! therefore names the package and the file (`@school/house/lib.fol`).
 //!
 //! A package runs nothing but its functions (lints, aggregates, computed
-//! fields, page furniture and Office mappings), which the
+//! fields, page furniture, page backdrops and Office mappings), which the
 //! evaluator runs in its sandbox, with its limits (SPEC §14.3): a lint
 //! calls a function of the package's entry file with each instance of its
 //! element, as a dictionary of the instance's fields ([`lint`]), and an
 //! aggregate calls one with all the package's instances ([`aggregate`]).
 
+mod backdrops;
 mod computed;
+pub(crate) mod dynamic;
 mod furniture;
 mod insert;
 mod mappings;
+mod outputs;
 
+pub(crate) use self::backdrops::backdrop;
 pub use self::computed::compute;
-pub use self::furniture::furniture;
+pub use self::furniture::{FurnitureRuns, furniture};
 pub use self::mappings::export;
+pub use self::outputs::{PackageOutputFile, package_output};
 
 use std::borrow::Cow;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree,
-    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, Registered, Registry, Target,
-    Value as Plain,
+    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, QualifiedName, Registered,
+    Registry, RuntimeBehaviour, Target, Value as Plain,
 };
-use folio_syntax::{DiagSpan, FileId};
+use folio_syntax::{DiagSpan, FileId, Span};
 
-use crate::db::{BuildMode, Db, FileKind, Project, data_file, report_read, source_file};
+use crate::db::{
+    BuildMode, Db, FileKind, Project, component_host, data_file, report_read, source_file,
+};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Array, Dict, Value};
 use crate::project::{
@@ -65,6 +72,9 @@ pub struct Package {
     pub entry: ProjectPath,
     /// The component that hosts it.
     pub registered: Registered,
+    /// The qualified element names in its elements' counters, where they
+    /// are written.
+    pub counted: EcoVec<(QualifiedName, Span)>,
     /// Whether the compiler carries it as a first-party component (SPEC
     /// §3.4, D-1588-1): declared without a source (`exam = {}`), versioned
     /// with the compiler and never locked.
@@ -116,14 +126,44 @@ pub fn package_of<'a>(packages: &'a [Package], path: &ProjectPath) -> Option<&'a
 
 /// The package whose files hold a path in the world, among those the
 /// project uses ([`packages`]) and the first-party components the compiler
-/// carries as packages, declared or not ([`bundled`]), whose files are
-/// never the project's either.
-pub fn package_or_bundled_of<'a>(
-    db: &'a dyn Db,
+/// carries as packages, declared or not, whose files are never the
+/// project's either: its name and root. An undeclared one is found by its
+/// root alone, without reading it (#1624).
+pub fn package_or_bundled_of(
+    db: &dyn Db,
     project: Project,
     path: &ProjectPath,
-) -> Option<&'a Package> {
-    package_of(packages(db, project), path).or_else(|| package_of(bundled(db, project), path))
+) -> Option<PackageFiles> {
+    if let Some(package) = package_of(packages(db, project), path) {
+        return Some(PackageFiles {
+            name: package.manifest.name.v.clone(),
+            root: package.root.clone(),
+        });
+    }
+    project.bundled(db).keys().find_map(|name| {
+        let root = carried_root(db, project, name)?;
+        is_under(path, &root).then(|| PackageFiles {
+            name: name.clone(),
+            root,
+        })
+    })
+}
+
+/// Where the files of a package are in the world, with its name
+/// ([`package_or_bundled_of`]).
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct PackageFiles {
+    /// The package's name.
+    pub name: ComponentName,
+    /// Its root in the world ([`package_root`]).
+    pub root: ProjectPath,
+}
+
+impl PackageFiles {
+    /// Whether a path in the world is one of its files.
+    pub fn contains(&self, path: &ProjectPath) -> bool {
+        is_under(path, &self.root)
+    }
 }
 
 /// The packages a project declares in `[components]` by a path, that no
@@ -145,10 +185,7 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
     let manifest = project.manifest(db);
     let mut out: EcoVec<Package> = EcoVec::new();
     for decl in &manifest.components.first_party {
-        if let Some(package) = bundled(db, project)
-            .iter()
-            .find(|p| p.manifest.name.v == decl.v)
-        {
+        if let Some(package) = bundled_package(db, project, decl.v.clone()) {
             out.push(package.clone());
         }
     }
@@ -217,6 +254,7 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
     }
     check_formatting(db, project, &out);
     check_bindings(db, project, &out);
+    check_uses(db, project, &out);
     // Locks of components the project no longer declares.
     let manifest = project.manifest(db);
     for locked in &project.lockfile(db).components {
@@ -343,35 +381,158 @@ fn served_package(
 
 /// The first-party components the compiler carries as packages (SPEC
 /// §3.4, D-1588-1), declared by the project or not, each read and checked
-/// as a package from its root in the world ([`served_root`]: `@exam`),
-/// where the host keeps its files ([`Project::bundled`]). A name that a
-/// native component has, or whose manifest the world lacks, is left out.
+/// as a package ([`bundled_package`]). A name that a native component has,
+/// or whose manifest the world lacks, is left out.
 ///
-/// The compiler versions them with itself, so they are never locked, and
-/// one that cannot be read is a bug in the compiler, reported as a
-/// package's errors are. The project's undeclared uses of their names are
-/// errors that say to declare them ([`crate::component::ComponentHost`]).
+/// Builds read only the ones the project declares, through [`packages`],
+/// and the names of the others through [`undeclared_bundled`]; this is for
+/// listings of every component a project can use.
 #[salsa::tracked(returns(ref))]
 pub fn bundled(db: &dyn Db, project: Project) -> EcoVec<Package> {
-    let registry = project.components(db);
-    let declared = &project.manifest(db).components.first_party;
+    project
+        .bundled(db)
+        .keys()
+        .filter_map(|name| bundled_package(db, project, name.clone()).clone())
+        .collect()
+}
+
+/// The first-party component the compiler carries as a package under
+/// `name` (SPEC §3.4, D-1588-1), read and checked as a package from its
+/// root in the world ([`served_root`]: `@exam`), where the host keeps its
+/// files ([`Project::bundled`]); `None` for a name the compiler does not
+/// carry as a package, that a native component has, or whose manifest the
+/// world lacks.
+///
+/// The compiler versions it with itself, so it is never locked, and one
+/// that cannot be read is a bug in the compiler, reported as a package's
+/// errors are. The project's undeclared uses of its names are errors that
+/// say to declare it ([`undeclared_bundled`],
+/// [`crate::component::ComponentHost`]).
+#[salsa::tracked(returns(ref))]
+pub fn bundled_package(db: &dyn Db, project: Project, name: ComponentName) -> Option<Package> {
+    let root = carried_root(db, project, &name)?;
+    let at = project
+        .manifest(db)
+        .components
+        .first_party
+        .iter()
+        .find(|d| d.v == name)
+        .map_or_else(DiagSpan::detached, |d| d.span);
+    let shown = root.as_str().to_owned();
+    let mut package = read_package(db, project, &name, at, &shown, root)?;
+    package.bundled = true;
+    Some(package)
+}
+
+/// The root in the world of a first-party package the compiler carries
+/// under `name` ([`served_root`]), unless a native component has the name
+/// or the world lacks its manifest.
+fn carried_root(db: &dyn Db, project: Project, name: &ComponentName) -> Option<ProjectPath> {
+    if !project.bundled(db).contains_key(name)
+        || project.components(db).get(name.as_str()).is_some()
+        || !is_served(db, project, name)
+    {
+        return None;
+    }
+    served_root(name)
+}
+
+/// The names of a first-party component that a project does not declare,
+/// which the error about a use of one of them names (D-1557-1): its
+/// elements, properties, maths functions and page-furniture functions.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct UndeclaredNames {
+    /// The component.
+    pub name: ComponentName,
+    /// Its elements, those of its aggregates included (D-72-1).
+    pub elements: EcoVec<Name>,
+    /// Its stylesheet properties.
+    pub properties: EcoVec<Name>,
+    /// Its maths functions.
+    pub math_functions: EcoVec<Name>,
+    /// Its page-furniture functions.
+    pub furniture: EcoVec<Name>,
+}
+
+impl UndeclaredNames {
+    /// The names of a registered component.
+    pub fn of(registered: &Registered) -> Self {
+        let declarations = &registered.declarations;
+        Self {
+            name: registered.name().clone(),
+            elements: registered.elements().map(|e| e.name.clone()).collect(),
+            properties: declarations
+                .properties
+                .iter()
+                .map(|p| p.name.clone())
+                .collect(),
+            math_functions: declarations
+                .math_functions
+                .iter()
+                .map(|m| m.name.clone())
+                .collect(),
+            furniture: declarations
+                .furniture
+                .iter()
+                .map(|f| f.name.clone())
+                .collect(),
+        }
+    }
+
+    /// Its namespace.
+    pub fn namespace(&self) -> Name {
+        self.name.namespace()
+    }
+}
+
+/// The first-party components the compiler carries as packages that the
+/// project does not declare, with their names only (#1624): their
+/// manifests and the element declarations of their content files, read
+/// from the syntax. Nothing about them is checked or reported, and no
+/// build reads them as packages; a use of one of their names is an error
+/// that says to declare the component ([`crate::component::ComponentHost`]).
+#[salsa::tracked(returns(ref))]
+pub fn undeclared_bundled(db: &dyn Db, project: Project) -> EcoVec<UndeclaredNames> {
+    let components = &project.manifest(db).components;
     let mut out = EcoVec::new();
-    for name in project.bundled(db) {
-        if registry.get(name.as_str()).is_some() || !is_served(db, project, name) {
+    for (name, declared) in project.bundled(db) {
+        if components.is_enabled(name.as_str()) {
             continue;
         }
-        let Some(root) = served_root(name) else {
+        let Some(root) = carried_root(db, project, name) else {
             continue;
         };
-        let at = declared
-            .iter()
-            .find(|d| &d.v == name)
-            .map_or_else(DiagSpan::detached, |d| d.span);
-        let shown = root.as_str().to_owned();
-        if let Some(mut package) = read_package(db, project, name, at, &shown, root) {
-            package.bundled = true;
-            out.push(package);
-        }
+        let join = |rel: &str| ProjectPath::new(&format!("{}/{rel}", root.as_str()));
+        let Some(file) = join(PACKAGE_MANIFEST).and_then(|path| data_file(db, project, path))
+        else {
+            continue;
+        };
+        let Some(manifest) = std::str::from_utf8(file.bytes(db))
+            .ok()
+            .and_then(|text| PackageManifest::parse(text, FileId::DETACHED).ok())
+        else {
+            continue;
+        };
+        // The elements from the list the host gives with the package, not
+        // its content files, which are then never parsed (#1623).
+        let mut elements = declared.clone();
+        // An aggregate is an element too (D-72-1): `#total-marks()`.
+        elements.extend(manifest.aggregates.iter().map(|a| a.name.v.clone()));
+        out.push(UndeclaredNames {
+            name: name.clone(),
+            elements,
+            properties: manifest
+                .properties
+                .iter()
+                .map(|p| p.name.v.clone())
+                .collect(),
+            math_functions: EcoVec::new(),
+            furniture: manifest
+                .furniture
+                .iter()
+                .map(|f| f.name.v.clone())
+                .collect(),
+        });
     }
     out
 }
@@ -511,6 +672,103 @@ fn check_bindings(db: &dyn Db, project: Project, packages: &[Package]) {
                     forms.join(" or ")
                 )),
             );
+        }
+    }
+}
+
+/// Checks what each package names of other components (`package.uses`,
+/// D-1338-1): the project declares every component a package uses, and the
+/// elements of others that a lint or a counter names are elements of
+/// components it uses.
+fn check_uses(db: &dyn Db, project: Project, packages: &[Package]) {
+    let manifest = project.manifest(db);
+    let registry = project.components(db);
+    let components: Vec<&Registered> = registry
+        .components()
+        .filter(|c| manifest.components.is_enabled(c.name().as_str()))
+        .chain(packages.iter().map(|p| &p.registered))
+        .collect();
+    for package in packages {
+        let name = &package.manifest.name.v;
+        let own = package.namespace();
+        let report = |diagnostic| diag::report(db, prefixed(name, diagnostic));
+        let mut used: Vec<&Registered> = Vec::new();
+        let mut missing: Vec<Name> = Vec::new();
+        for uses in &package.manifest.uses {
+            if uses.v == *name {
+                report(Diagnostic::error(uses.span, "a package cannot use itself"));
+                continue;
+            }
+            match components.iter().find(|c| c.name() == &uses.v) {
+                Some(component) => used.push(component),
+                None => {
+                    missing.push(uses.v.namespace());
+                    let declare = match crate::project::is_first_party(&uses.v) {
+                        true => eco_format!("add `{} = {{}}` to `[components]`", uses.v),
+                        false => eco_format!("declare `{}` in `[components]` too", uses.v),
+                    };
+                    report(
+                        Diagnostic::error(
+                            uses.span,
+                            eco_format!("it uses `{}`, which the project does not declare", uses.v),
+                        )
+                        .with_hint(eco_format!("{declare} in `folio.toml`")),
+                    );
+                }
+            }
+        }
+        // The schema of an element the package names, where it is another
+        // component's; reported at `span` where there is none.
+        let element = |named: &QualifiedName, span: DiagSpan| {
+            let namespace = named.namespace.as_ref().filter(|n| **n != own)?;
+            if missing.contains(namespace) {
+                return None;
+            }
+            let Some(component) = used.iter().find(|c| c.manifest.namespace() == *namespace) else {
+                report(
+                    Diagnostic::error(
+                        span,
+                        eco_format!("`{named}` is not an element of this package"),
+                    )
+                    .with_hint(eco_format!(
+                        "to name elements of `{namespace}`, list it under `[package]`: `uses = \
+                         [\"{namespace}\"]`"
+                    )),
+                );
+                return None;
+            };
+            let schema = component.element(named.name.as_str());
+            if schema.is_none() {
+                report(Diagnostic::error(
+                    span,
+                    eco_format!(
+                        "component `{}` has no element `{}`",
+                        component.name(),
+                        named.name
+                    ),
+                ));
+            }
+            schema
+        };
+        for lint in &package.manifest.lints {
+            for named in &lint.elements {
+                let Some(schema) = element(&named.v, named.span) else {
+                    continue;
+                };
+                for field in lint.reads.iter().flatten() {
+                    if schema.field(field.v.as_str()).is_none()
+                        && !folio_component::UNIVERSAL_FIELDS.contains(&field.v.as_str())
+                    {
+                        report(Diagnostic::error(
+                            field.span,
+                            eco_format!("`{}` has no field `{}`", named.v, field.v),
+                        ));
+                    }
+                }
+            }
+        }
+        for (named, span) in &package.counted {
+            element(named, (*span).into());
         }
     }
 }
@@ -1009,7 +1267,16 @@ fn read_package(
     for lint in &manifest.lints {
         let mut schemas = Vec::new();
         for element in &lint.elements {
-            match declarations.elements.iter().find(|e| e.name == element.v) {
+            // Another component's element is checked with every component
+            // known ([`check_uses`]).
+            if !is_own(&element.v, &name.namespace()) {
+                continue;
+            }
+            match declarations
+                .elements
+                .iter()
+                .find(|e| e.name == element.v.name)
+            {
                 Some(schema) => schemas.push(schema),
                 None => {
                     diag::report(
@@ -1023,9 +1290,6 @@ fn read_package(
                     lints_ok = false;
                 }
             }
-        }
-        if schemas.len() != lint.elements.len() {
-            continue;
         }
         match &lint.reads {
             None => reads = None,
@@ -1110,6 +1374,9 @@ fn read_package(
     if !aggregates_ok {
         return None;
     }
+    // Its dynamic elements, with the elements the core makes in them
+    // (D-1641-1).
+    let dynamic = dynamic::declare(db, name, &manifest, &mut declarations)?;
     // Its page-furniture functions (#1562).
     declarations.furniture = manifest
         .furniture
@@ -1142,6 +1409,7 @@ fn read_package(
             FormattingMode::Strict => Formatting::Strict,
         }),
         declarations,
+        dynamic,
     };
     let mut registry = Registry::new();
     if let Err(errors) = registry.register(component) {
@@ -1162,6 +1430,7 @@ fn read_package(
         manifest,
         entry,
         registered,
+        counted: elements.qualified.clone(),
         bundled: false,
     })
 }
@@ -1183,6 +1452,7 @@ fn prefixed(name: &ComponentName, mut diagnostic: Diagnostic) -> Diagnostic {
 struct PackageComponent {
     manifest: ComponentManifest,
     declarations: Declarations,
+    dynamic: Vec<dynamic::DynamicElement>,
 }
 
 impl Component for PackageComponent {
@@ -1193,6 +1463,13 @@ impl Component for PackageComponent {
     fn declarations(&self) -> Declarations {
         self.declarations.clone()
     }
+
+    fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
+        self.dynamic
+            .iter()
+            .find(|d| d.element.as_str() == element)
+            .map(|d| d as &dyn RuntimeBehaviour)
+    }
 }
 
 /// Whether a hosted component is a package's.
@@ -1202,14 +1479,39 @@ pub fn is_package(db: &dyn Db, project: Project, component: &Registered) -> bool
         .any(|p| p.registered.name() == component.name())
 }
 
+/// Whether a component is a package that uses the component `name`
+/// (`package.uses`, D-1338-1), whose elements its lints then read too.
+pub(crate) fn is_used(
+    db: &dyn Db,
+    project: Project,
+    component: &Registered,
+    name: &ComponentName,
+) -> bool {
+    packages(db, project)
+        .iter()
+        .filter(|p| p.registered.name() == component.name())
+        .any(|p| p.manifest.uses.iter().any(|used| used.v == *name))
+}
+
+/// Whether a component is a package with lints of elements of the
+/// components it uses.
+pub(crate) fn lints_used(db: &dyn Db, project: Project, component: &Registered) -> bool {
+    packages(db, project)
+        .iter()
+        .filter(|p| p.registered.name() == component.name())
+        .any(|p| !p.manifest.uses.is_empty() && !p.manifest.lints.is_empty())
+}
+
 /// Runs the lints of the package with namespace `namespace` over a view of
 /// its instances (SPEC §3.2, D-1148-1): for each lint, the function it
 /// names, of the package's entry file, is called with each instance of its
 /// element, in document order, as a dictionary: the instance's fields by
-/// name, `element` (its element's name, unqualified), `label` (its label,
+/// name, `element` (its element's name, unqualified, or qualified for one of
+/// a component the package uses, `exam.part`; D-1338-1), `label` (its label,
 /// or `none`), and each of its parts (its body,
 /// slots and content fields) as `none` when it holds no content and as an
-/// array of the package's instances inside it otherwise, each such a
+/// array of the instances inside it, of the package and the components it
+/// uses, otherwise, each such a
 /// dictionary too. The function returns `none`, a message, or an array of
 /// messages, where a message is a string (a warning) or a dictionary with
 /// `message` and optionally `severity` (`"warning"` or `"error"`),
@@ -1232,13 +1534,22 @@ pub fn lint(
     for lint in &package.manifest.lints {
         let instances: Vec<&Instance> = view
             .iter()
-            .filter(|i| lint.elements.iter().any(|e| i.name.name == e.v))
+            .filter(|i| {
+                let namespace = i.name.namespace.as_ref();
+                lint.elements.iter().any(|e| {
+                    i.name.name == e.v.name
+                        && namespace.is_some_and(|n| match &e.v.namespace {
+                            Some(named) => named == n,
+                            None => n == &package.namespace(),
+                        })
+                })
+            })
             .collect();
         if instances.is_empty() {
             continue;
         }
         for instance in instances {
-            let arg = instance_value(instance);
+            let arg = instance_value(instance, namespace);
             let result = crate::eval::call_package_function(
                 db,
                 project,
@@ -1259,8 +1570,12 @@ pub fn lint(
                     break;
                 }
             };
-            let schema = package.registered.element(instance.name.name.as_str());
-            match messages(lint, instance, &value, schema) {
+            let schema = component_host(db, project).as_ref().and_then(|host| {
+                host.components()
+                    .find(|c| instance.name.namespace == Some(c.manifest.namespace()))?
+                    .element(instance.name.name.as_str())
+            });
+            match messages(lint, instance, namespace, &value, schema) {
                 Ok(found) => out.extend(found),
                 Err(message) => {
                     diag::report(
@@ -1317,7 +1632,7 @@ pub fn aggregate(
     let arg = Value::Array(
         view.roots
             .iter()
-            .map(|root| instance_numbered(root, &mut index))
+            .map(|root| instance_numbered(root, namespace, &mut index))
             .collect::<Array>(),
     );
     let report = |message: EcoString| {
@@ -1369,6 +1684,7 @@ pub fn aggregate(
 fn messages(
     lint: &PackageLint,
     instance: &Instance,
+    namespace: &Name,
     value: &Value,
     schema: Option<&folio_component::ElementSchema>,
 ) -> Result<Vec<LintDiagnostic>, EcoString> {
@@ -1435,7 +1751,7 @@ fn messages(
                                     item.repr()
                                 ));
                             };
-                            let Some(place) = instance_in(instance, at) else {
+                            let Some(place) = instance_in(instance, namespace, at) else {
                                 return Err(
                                     "`at` in `related` is not an instance inside the one checked"
                                         .into(),
@@ -1491,14 +1807,19 @@ fn messages(
 /// The instance, `instance` or one inside it, whose dictionary `value`
 /// ([`instance_value`]) is, by its `index` and `element`: where a lint's
 /// related place is.
-fn instance_in<'a>(instance: &'a Instance, value: &Value) -> Option<&'a Instance> {
+fn instance_in<'a>(
+    instance: &'a Instance,
+    namespace: &Name,
+    value: &Value,
+) -> Option<&'a Instance> {
     let mut index = 0;
-    instance_found(instance, value, &mut index)
+    instance_found(instance, namespace, value, &mut index)
 }
 
 /// [`instance_in`] from the instance numbered `index`.
 fn instance_found<'a>(
     instance: &'a Instance,
+    namespace: &Name,
     value: &Value,
     index: &mut i64,
 ) -> Option<&'a Instance> {
@@ -1510,22 +1831,40 @@ fn instance_found<'a>(
     // By its number and element alone: a whole dictionary need not equal
     // itself (a NaN field).
     if dict.get("index") == Some(&Value::Int(own))
-        && dict.get("element") == Some(&Value::Str(instance.name.name.as_str().into()))
+        && dict.get("element") == Some(&Value::Str(element_key(instance, namespace)))
     {
         return Some(instance);
     }
     instance
         .children()
-        .find_map(|child| instance_found(child, value, index))
+        .find_map(|child| instance_found(child, namespace, value, index))
 }
 
-/// An instance as the dictionary a lint function receives.
-fn instance_value(instance: &Instance) -> Value {
-    instance_numbered(instance, &mut 0)
+/// The name of an instance's element as a function of the package with
+/// namespace `namespace` reads it: unqualified for one of its own, and
+/// qualified for one of a component it uses (`exam.part`; D-1338-1).
+fn element_key(instance: &Instance, namespace: &Name) -> EcoString {
+    if is_own(&instance.name, namespace) {
+        instance.name.name.as_str().into()
+    } else {
+        eco_format!("{}", instance.name)
+    }
+}
+
+/// Whether a name, in a manifest or of an instance, is of an element of
+/// the package with namespace `namespace`.
+fn is_own(name: &QualifiedName, namespace: &Name) -> bool {
+    name.namespace.as_ref().is_none_or(|n| n == namespace)
+}
+
+/// An instance as the dictionary a lint function of the package with
+/// namespace `namespace` receives.
+fn instance_value(instance: &Instance, namespace: &Name) -> Value {
+    instance_numbered(instance, namespace, &mut 0)
 }
 
 /// [`instance_value`], numbering the instances from `index` on.
-fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
+fn instance_numbered(instance: &Instance, namespace: &Name, index: &mut i64) -> Value {
     let own = *index;
     *index += 1;
     let mut dict = Dict::new();
@@ -1539,18 +1878,18 @@ fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
             Value::Array(
                 part.children
                     .iter()
-                    .map(|child| instance_numbered(child, index))
+                    .map(|child| instance_numbered(child, namespace, index))
                     .collect::<Array>(),
             )
         };
         dict.insert(part.name.as_str().into(), value);
     }
-    // The element's name, unqualified: an aggregate's instances are of
+    // The element's name ([`element_key`]): an aggregate's instances are of
     // several elements. No field of a package's element is named
     // `element` ([`read_package`]).
     dict.insert(
         "element".into(),
-        Value::Str(instance.name.name.as_str().into()),
+        Value::Str(element_key(instance, namespace)),
     );
     // Its number in document order within the instance the function was
     // given, which is 0: what tells look-alike instances apart (D-1588-2).
@@ -1566,7 +1905,7 @@ fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
 }
 
 /// A component's plain value as a script's.
-fn from_plain(value: &Plain) -> Value {
+pub(crate) fn from_plain(value: &Plain) -> Value {
     use crate::eval::{Angle, Duration, Fraction, Length};
     match value {
         Plain::None => Value::None,
@@ -1576,14 +1915,8 @@ fn from_plain(value: &Plain) -> Value {
         Plain::Number(n) => Value::Float(*n),
         Plain::Str(s) => Value::Str(s.clone()),
         Plain::Keyword(k) => Value::Str(k.as_str().into()),
-        Plain::Length(abs) => Value::Length(Length {
-            abs: *abs,
-            em: folio_component::Em::new(0.0),
-        }),
-        Plain::Em(em) => Value::Length(Length {
-            abs: folio_component::Abs::pt(0.0),
-            em: *em,
-        }),
+        Plain::Length(abs) => Value::Length(Length::abs(*abs)),
+        Plain::Em(em) => Value::Length(Length::em(*em)),
         Plain::Ratio(r) => Value::Ratio(*r),
         Plain::Color(c) => Value::Color(*c),
         Plain::Duration(d) => Value::Duration(Duration(*d)),

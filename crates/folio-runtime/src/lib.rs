@@ -1,5 +1,5 @@
 //! The live runtime of Folio (SPEC §10.5): it runs the dynamic elements of a
-//! live presentation, such as countdowns and sliders, through the live half
+//! live presentation, such as scores and sliders, through the live half
 //! of their components' [`RuntimeBehaviour`]s.
 //!
 //! A [`Runtime`] keeps each dynamic element's [`StateBlob`], made by

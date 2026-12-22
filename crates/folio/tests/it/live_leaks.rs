@@ -200,3 +200,126 @@ fn samples_that_set_every_input_leak_nothing() {
         }
     }
 }
+
+#[test]
+fn what_a_package_draws_for_another_variant_is_not_sent() {
+    // An element of a package (SPEC §10.5) that writes, in the state a
+    // click brings it to, a line that only the answers show.
+    let manifest = MANIFEST.replace(
+        "[variants.lesson]",
+        "[components]\n\"@school/theme\" = { path = \"theme\" }\n\n[variants.lesson]",
+    );
+    let mut world = World::new(&manifest).unwrap();
+    let package = "[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\n\
+                   folio-component = \"1\"\nedition = \"2027\"\n\n\
+                   [dynamic.card]\nstates = [\"front\", \"back\"]\n\
+                   init = \"init\"\non = \"on\"\ndraw = \"draw\"\nalt = \"alt\"\n";
+    world
+        .set_file("theme/folio-package.toml", package.as_bytes().to_vec())
+        .unwrap();
+    for (path, text) in [
+        (
+            "theme/lib.fol",
+            format!(
+                "#element card() {{ kind: block }}\n\
+                 #let init(it) = (state: \"front\")\n\
+                 #let on(it, now, event) = if event.kind == \"click\" {{ (state: \"back\") }} \
+                 else {{ now }}\n\
+                 #let draw(it, now) = label((0, 0))[#if now.state == \"back\" [Up \
+                 #in-variant(\"answers\")[{ANSWER}]] else [Work]]\n\
+                 #let alt(it, now) = \"A card\"\n"
+            ),
+        ),
+        ("deck.fsty", STYLE.into()),
+        ("main.fol", "#slide[\n#card()\n]\n".into()),
+    ] {
+        world.set_source(path, &text).unwrap();
+    }
+    assert_eq!(live_leaks(&world, "lesson"), []);
+    assert_eq!(live_leaks(&world, "answers"), []);
+    let up = |variant: &str| {
+        let variant = Name::new(variant).unwrap();
+        let slide = folio::live::slide(&world, Some(&variant), 0)
+            .unwrap()
+            .unwrap();
+        let dynamics =
+            folio::live::Dynamics::new(&world, Some(&variant), |_| Ok(Some(slide.clone().into())))
+                .unwrap();
+        let mut session = dynamics.session();
+        session.start();
+        let card = &dynamics.elements()[0];
+        let at = card.placement.rect.origin;
+        session.pointer(folio_component::PointerKind::Click, at);
+        let page = dynamics
+            .paint(&world, &slide.at(1).pages[0], 0, 1, |id| {
+                session.runtime().view(id)
+            })
+            .unwrap()
+            .unwrap();
+        text(&page.fragment)
+    };
+    assert_eq!(up("lesson").trim(), "Up");
+    assert!(up("answers").contains("The ball lands"));
+}
+
+/// The text a page shows.
+fn text(fragment: &folio_component::Fragment) -> String {
+    use folio_component::FragmentItem;
+    let mut out = String::new();
+    for (_, item) in fragment.items.iter() {
+        match item {
+            FragmentItem::Group(inner) => out.push_str(&text(inner)),
+            FragmentItem::Text(run) => {
+                out.push_str(&run.text);
+                out.push(' ');
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn what_an_element_says_in_a_later_state_is_searched() {
+    // A package's element in a line whose later text is the answer, with a
+    // character its first text's font lacks: no page can show it, but the
+    // mirror would read it to a window.
+    let manifest = MANIFEST.replace(
+        "[variants.lesson]",
+        "[components]\n\"@school/theme\" = { path = \"theme\" }\n\n[variants.lesson]",
+    );
+    let mut world = World::new(&manifest).unwrap();
+    let package = "[package]\nname = \"@school/theme\"\nversion = \"1.0.0\"\n\
+                   folio-component = \"1\"\nedition = \"2027\"\n\n\
+                   [dynamic.card]\nstates = [\"front\", \"back\"]\n\
+                   init = \"init\"\non = \"on\"\ntext = \"words\"\n";
+    world
+        .set_file("theme/folio-package.toml", package.as_bytes().to_vec())
+        .unwrap();
+    for (path, text) in [
+        (
+            "theme/lib.fol",
+            format!(
+                "#element card() {{ kind: inline }}\n\
+                 #let init(it) = (state: \"front\")\n\
+                 #let on(it, now, event) = if event.kind == \"click\" {{ (state: \"back\") }} \
+                 else {{ now }}\n\
+                 #let words(it, now) = if now.state == \"back\" {{ \"\u{2200} {ANSWER}\" }} \
+                 else {{ \"0\" }}\n"
+            ),
+        ),
+        ("deck.fsty", STYLE.into()),
+        (
+            "main.fol",
+            format!("#slide[\n#card()\n\n#figure(class: \"answer\")[{ANSWER}.]\n]\n"),
+        ),
+    ] {
+        world.set_source(path, &text).unwrap();
+    }
+    let found = live_leaks(&world, "lesson");
+    assert!(
+        found.iter().any(|d| d.code.as_deref() == Some(LEAK_TEXT)),
+        "{found:?}"
+    );
+    assert_eq!(live_leaks(&world, "answers"), []);
+}

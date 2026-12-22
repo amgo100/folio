@@ -43,6 +43,7 @@ pub mod diag;
 mod docx;
 pub mod docx_outline;
 pub mod drag;
+mod dynamic;
 pub mod edit;
 pub mod editable;
 pub mod explain;
@@ -62,14 +63,17 @@ pub mod loader;
 pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
+mod office_backdrops;
 mod office_shapes;
 pub mod outline;
+pub mod outputs;
 mod pipeline;
 pub mod portable;
 mod pptx;
 mod pptx_template;
 pub mod promote;
 pub mod query;
+pub mod regions;
 pub mod rename;
 pub mod served;
 pub mod span_map;
@@ -84,14 +88,14 @@ pub mod typing;
 mod world;
 
 use std::any::Any;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
 use std::panic::{self, AssertUnwindSafe};
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_core::db::Read;
-use folio_core::diag::Reported;
+use folio_core::diag::{Reported, ReportedShown};
 use rayon::prelude::*;
 
 pub use folio_component::{
@@ -200,6 +204,7 @@ fn kept_compile(
                 sources,
                 files,
                 output: last.output,
+                packages: EcoVec::new(),
                 diagnostics: EcoVec::from([internal_error(
                     &panic,
                     kept_output.then_some("the last output this build was compiled to is kept"),
@@ -219,17 +224,36 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
         build,
         collect(pipeline::compile_build::accumulated::<Reported>(db, build)),
     );
+    let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
+    add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, true));
     strict_a11y(world, build, &mut diagnostics);
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
     read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
-    let files = files(read);
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: None,
+        target,
+    };
+    let found = outputs::package_files(
+        world,
+        build,
+        &key,
+        built.output.is_some(),
+        &diagnostics,
+        runs_leak_check(world, true),
+    );
+    diagnostics.extend(found.diagnostics);
+    read.extend(found.reads);
+    let packages = found.files;
+    let files = files(world, read);
     Compiled {
         sources: built.sources.clone(),
         files,
         output: built.output.clone(),
+        packages,
         diagnostics,
     }
 }
@@ -358,15 +382,27 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
         build,
         collect(pipeline::check_build::accumulated::<Reported>(db, build)),
     );
+    let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
+    add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, false));
     strict_a11y(world, build, &mut diagnostics);
+    // A check computes the packages' files as the build would, to report
+    // their problems, but does not search them for leaks.
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: None,
+        target,
+    };
+    let found = outputs::package_files(world, build, &key, checked.writes, &diagnostics, false);
+    diagnostics.extend(found.diagnostics);
     Checked {
         sources: checked.sources.clone(),
-        files: files({
+        files: files(world, {
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
             read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
+            read.extend(found.reads);
             read
         }),
         writes: checked.writes,
@@ -594,12 +630,36 @@ fn collect(reported: Vec<&Reported>) -> EcoVec<Diagnostic> {
         .collect()
 }
 
+/// Adds to a build's diagnostics those about what it shows, each once: of
+/// all that were `found`, only those of the build whose slides its deck
+/// has, as making a deck looks at others too ([`ReportedShown`]). They are
+/// the build's own, whatever other variants report ([`own`]).
+fn add_shown(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    found: Vec<&ReportedShown>,
+    diagnostics: &mut EcoVec<Diagnostic>,
+) {
+    if found.is_empty() {
+        return;
+    }
+    let made = pipeline::pptx_build(db, build).shown_id(db);
+    for shown in found.into_iter().filter(|s| s.build == made) {
+        if !diagnostics.contains(&shown.diagnostic) {
+            diagnostics.push(shown.diagnostic.clone());
+        }
+    }
+}
+
 /// The files a query and the queries it depends on read, each once: a
 /// file read twice, or read as a source and as data, is listed where it
 /// was first read.
-fn files(read: Vec<&Read>) -> EcoVec<FileRead> {
+fn files(world: &World, read: Vec<&Read>) -> EcoVec<FileRead> {
     let mut seen = HashSet::new();
+    // A bundled package's files are the compiler's, not the project's
+    // (D-1588-4): nothing watches or lists them.
     read.into_iter()
+        .filter(|r| !world.is_bundled(r.0.path.as_str()))
         .filter(|r| seen.insert(&r.0.path))
         .map(|r| r.0.clone())
         .collect()
@@ -647,6 +707,10 @@ pub struct Compiled {
     /// the document could not be styled, or the target writes no file or
     /// has no writer yet (DOCX and PPTX until M4 and M5, live until M7).
     pub output: Option<Bytes>,
+    /// The files packages write beside a PDF where its variant asks for
+    /// them (`outputs`, D-1645-1), in the order the variant names them:
+    /// none when the PDF is not written.
+    pub packages: EcoVec<outputs::PackageFile>,
     /// Every problem found, errors and warnings, in the order the queries
     /// that reported them first ran.
     pub diagnostics: EcoVec<Diagnostic>,
@@ -716,7 +780,7 @@ pub fn sources_read(
         reported.extend(eval::evaluate::accumulated::<Reported>(
             db, project, variant, version,
         ));
-        (files(read), collect(reported))
+        (files(world, read), collect(reported))
     })
 }
 
@@ -853,9 +917,9 @@ pub fn steps(
 
 /// The elements that the rules on component states (SPEC §3.2, §3.5)
 /// match in a variant of the world's document for a target, with the
-/// rules each matches and the elements it holds; or `None` when the
+/// rules each matches and when they apply; or `None` when the
 /// document could not be styled. Static outputs show no element in a
-/// state; [`state_style`] gives an element's style in some, and
+/// state; [`state_styles`] gives their styles in some, and
 /// [`repaint`] a page for them.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
@@ -935,43 +999,67 @@ fn input_key((tag, scope): (u8, u64), instance: u64, name: &str) -> u64 {
     hash | 1 << 63
 }
 
-/// The style of an element that state rules match in a variant of the
-/// world's document for a target, while it is in some states, as its view
-/// reports them, in any order (SPEC §3.2, §10.5): every rule whose states
-/// are among them applies ([`style::state_style`]). `None` where no rule
-/// applies, or the document could not be styled.
+/// Dynamic elements, each with the states its view reports, in any order.
+pub type InStates<'a> = [(folio_component::Location, &'a [&'a str])];
+
+/// The names of some elements' states, by location; a text that is no name
+/// is no state.
+fn state_names(states: &InStates<'_>) -> HashMap<folio_component::Location, Vec<Name>> {
+    states
+        .iter()
+        .map(|(element, names)| {
+            (
+                *element,
+                names.iter().filter_map(|name| Name::new(name)).collect(),
+            )
+        })
+        .collect()
+}
+
+/// What the rules on component states make of a variant of the world's
+/// document for a target while elements are in some states (SPEC §3.2,
+/// §10.5): the style of each group of elements that a rule which then
+/// applies matches ([`style::state_style`]), in document order. Empty where
+/// none does, or the document could not be styled.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
 /// long-lived world ([`Failed`]).
-pub fn state_style(
+pub fn state_styles(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-    element: folio_component::Location,
-    states: &[&str],
-) -> Result<Option<style::StateStyle>, Failed> {
+    states: &InStates<'_>,
+) -> Result<Vec<style::StateStyle>, Failed> {
+    let states = state_names(states);
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
-        let active = style::state_styles(db, build)
-            .as_ref()?
-            .element(element)?
-            .active(states);
-        style::state_style(db, build, element, active).clone()
+        let Some(matched) = style::state_styles(db, build) else {
+            return Vec::new();
+        };
+        let states = states.iter().map(|(l, names)| (*l, &names[..])).collect();
+        let styled = matched.groups.iter().filter_map(|group| {
+            let active = group.active(&states);
+            if active.is_empty() {
+                return None;
+            }
+            style::state_style(db, build, group.root, active).clone()
+        });
+        styled.collect()
     })
 }
 
-/// A page of a variant of the world's document for a target repainted for
-/// an element in some states, as its view reports them (SPEC §3.5,
+/// A page of a variant of the world's document for a target repainted while
+/// elements are in some states, as their views report them (SPEC §3.5,
 /// §10.5): the page as [`deck_pages`] shows it, with what the rules on
-/// those states change painted anew, and the element's box on the page,
-/// which covers what any change of its states repaints
-/// ([`style::repaint`]). A change of state runs no layout query: it reads
-/// the pages laid out before, and styles the element in its states once
-/// for each set of them ([`state_style`]), so that coming back to states
-/// styled before runs no query at all. An element no state rule matches is
-/// the page unchanged, with no box. `None` when the page does not exist or
-/// the document could not be laid out.
+/// those states change painted anew, and the box on the page of what the
+/// rules on these elements' states match, which covers what any change of
+/// them repaints ([`style::repaint`]). A change of state runs no layout
+/// query: it reads the pages laid out before, and styles what the rules
+/// match once for each set of them that applies ([`style::state_style`]),
+/// so that coming back to states styled before runs no query at all. A page
+/// that no rule on their states reaches is unchanged, with no box. `None`
+/// when the page does not exist or the document could not be laid out.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
 /// long-lived world ([`Failed`]).
@@ -980,29 +1068,36 @@ pub fn repaint(
     target: Target,
     variant: Option<&Name>,
     page: usize,
-    element: folio_component::Location,
-    states: &[&str],
+    states: &InStates<'_>,
 ) -> Result<Option<style::Repainted>, Failed> {
+    let states = state_names(states);
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         let fragment = &layout::deck_pages(db, build)?.pages.get(page)?.fragment;
-        let Some(matched) = style::state_styles(db, build)
-            .as_ref()
-            .and_then(|s| s.element(element))
-        else {
-            return Some(style::Repainted {
-                fragment: fragment.clone(),
-                area: None,
-            });
+        let mut out = style::Repainted {
+            fragment: fragment.clone(),
+            area: None,
         };
-        let active = matched.active(states);
-        let state = if active.is_empty() {
-            None
-        } else {
-            style::state_style(db, build, element, active).as_ref()
-        };
-        Some(style::repaint(fragment, matched, state))
+        let states: HashMap<_, _> = states.iter().map(|(l, names)| (*l, &names[..])).collect();
+        for group in style::state_styles(db, build)
+            .iter()
+            .flat_map(|matched| matched.groups.iter())
+            .filter(|group| states.keys().any(|element| group.reads(*element)))
+        {
+            let active = group.active(&states);
+            let state = match active.is_empty() {
+                true => None,
+                false => style::state_style(db, build, group.root, active).as_ref(),
+            };
+            let painted = style::repaint(&out.fragment, group, state);
+            out.fragment = painted.fragment;
+            out.area = match (out.area, painted.area) {
+                (Some(a), Some(b)) => Some(a.union(b)),
+                (a, b) => a.or(b),
+            };
+        }
+        Some(out)
     })
 }
 
@@ -1419,16 +1514,35 @@ pub fn compile_versioned(
             build,
             collect(pipeline::compile_build::accumulated::<Reported>(db, build)),
         );
+        let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
+        add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, true));
         strict_a11y(world, build, &mut diagnostics);
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
+        let key = BuildKey {
+            variant: variant.cloned(),
+            version: Some(version.clone()),
+            target,
+        };
+        let found = outputs::package_files(
+            world,
+            build,
+            &key,
+            built.output.is_some(),
+            &diagnostics,
+            runs_leak_check(world, true),
+        );
+        diagnostics.extend(found.diagnostics);
+        read.extend(found.reads);
+        let packages = found.files;
         Compiled {
             sources: built.sources.clone(),
-            files: files(read),
+            files: files(world, read),
             output: built.output.clone(),
+            packages,
             diagnostics,
         }
     };
@@ -1466,15 +1580,25 @@ pub fn check_versioned(
             build,
             collect(pipeline::check_build::accumulated::<Reported>(db, build)),
         );
+        let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
+        add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, false));
         strict_a11y(world, build, &mut diagnostics);
+        let key = BuildKey {
+            variant: variant.cloned(),
+            version: Some(version.clone()),
+            target,
+        };
+        let found = outputs::package_files(world, build, &key, checked.writes, &diagnostics, false);
+        diagnostics.extend(found.diagnostics);
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));
+        read.extend(found.reads);
         Checked {
             sources: checked.sources.clone(),
-            files: files(read),
+            files: files(world, read),
             writes: checked.writes,
             diagnostics,
         }
@@ -1697,6 +1821,31 @@ pub fn text_versioned(
             version.cloned(),
         );
         folio_core::text::text(db, build).clone()
+    })
+}
+
+/// The faces, as indices into [`fonts`]' faces, that a build's page backdrops
+/// set their labels in (SPEC §7.1), which [`text_versioned`] does not hold.
+///
+/// # Errors
+///
+/// As [`text_versioned`].
+pub fn page_backdrop_faces(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<std::collections::BTreeSet<usize>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        folio_core::fonts::page_backdrop_faces(db, build)
     })
 }
 
@@ -2016,6 +2165,7 @@ impl ExportReport {
             sum.splits += c.splits.len() as u32;
             sum.motions += c.motions;
             sum.flipbooks += c.flipbooks;
+            sum.timed += c.timed;
             sum.frame_slides += c.frame_slides;
             sum.samples += c.samples;
             sum.transitions += u32::from(c.transition.is_some());
@@ -2051,6 +2201,8 @@ pub struct CoverageSummary {
     pub motions: u32,
     /// The flipbooks played on one slide.
     pub flipbooks: u32,
+    /// The dynamic elements played on one slide.
+    pub timed: u32,
     /// The slides of flipbooks' frames.
     pub frame_slides: u32,
     /// The slides of live regions' samples.
@@ -2134,7 +2286,11 @@ pub fn export_report(
                         ReportItem::Unsupported { first, .. }
                         | ReportItem::Direct { first, .. }
                         | ReportItem::Picture { first, .. }
-                        | ReportItem::FromPages { first, .. } => span_of(first),
+                        | ReportItem::FromPages { first, .. }
+                        | ReportItem::FixedLines { first, .. }
+                        | ReportItem::Grid { first, .. }
+                        | ReportItem::Placed { first, .. }
+                        | ReportItem::OverText { first, .. } => span_of(first),
                         _ => None,
                     },
                     item: item.clone(),

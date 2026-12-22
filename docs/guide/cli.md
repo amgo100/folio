@@ -121,7 +121,7 @@ A Word or PowerPoint file cannot say everything a stylesheet says. `--report exp
 - drawings asked for as editable shapes, such as a template's backdrop, that are pictures instead, with why;
 - for Word, each element whose backdrop frame is drawn as Folio's pages set it: the frame follows Folio's page breaks, not Word's, and can drift from the text after edits in Word;
 - the fonts the file uses, which recipients need installed;
-- for PowerPoint, how each slide with steps or animation plays: the clicks and native effects of its build sequence, each step that starts a slide of its own and why, its motion paths, flipbooks, sample slides and transition, and what PowerPoint does not play, such as a countdown, which shows its static fallback. The deck's totals end the list.
+- for PowerPoint, how each slide with steps or animation plays: the clicks and native effects of its build sequence, each step that starts a slide of its own and why, its motion paths, flipbooks, timed elements, sample slides and transition, and what PowerPoint does not play, such as a slider, which shows its static fallback. The deck's totals end the list.
 
 ```text
 $ folio check --report export

@@ -15,9 +15,7 @@ folio-edit.workspace = true
 # Spell checking (`spell::misspellings`) with the dictionaries a host
 # loads; the crate carries none (D-1587-1).
 folio-spell.workspace = true
-folio-component-exam.workspace = true
 folio-component-plot.workspace = true
-folio-component-timer.workspace = true
 folio-component-physics.workspace = true
 folio-component-units.workspace = true
 folio-component-citations.workspace = true

@@ -24,13 +24,7 @@ use folio_core::style::{
 fn registry() -> Registry {
     let mut registry = Registry::new();
     registry
-        .register(folio_component_exam::Exam::new())
-        .unwrap();
-    registry
         .register(folio_component_plot::Plot::new())
-        .unwrap();
-    registry
-        .register(folio_component_timer::Timer::new())
         .unwrap();
     registry
         .register(folio_component_inputs::Inputs::new())

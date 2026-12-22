@@ -1,0 +1,17 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/rounded.fsty"]
+
+# Rounded corners (`border-radius`, SPEC §7.2, #1630): fields with a
+# background and borders, a pill-shaped tag, unequal corners, a template's
+# header tab above its body, a table's outer corners and its corner cells,
+# and a field broken across pages, each slice rounded only at the corners
+# it has. In Word, a block on one page is a rounded text box of its own,
+# its template's header a box in front of it; the field across pages is
+# a table whose background Word breaks across pages itself, with a shape
+# for its rounded top and bottom; the table's corners are square.
+[variants.notes]
+targets = ["pdf", "docx"]

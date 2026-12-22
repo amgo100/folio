@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock};
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Body, Effect, FieldType, Name, PropertyType, QualifiedName, Target};
 use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
-use folio_syntax::{Source, Span, SyntaxNode};
+use folio_syntax::{FileId, Source, Span, SyntaxKind, SyntaxNode};
 
 use super::base::Precompiled;
 use super::props::{
@@ -17,7 +17,8 @@ use super::props::{
     not_implemented,
 };
 use super::selector::{
-    AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity, Subject,
+    Asked, AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity,
+    Subject,
 };
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
@@ -25,6 +26,7 @@ use crate::component::{ComponentHost, ComponentText, Kind, Reason, Undeclared};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval;
+use crate::layout::AlignContent;
 use crate::model::{builtin, builtins};
 use crate::pipeline::slides::{
     Area, DEFAULT_SLIDE_SIZE, Placeholder, PptxTemplate, SlideLayout, SlideMaster, SlideSheet,
@@ -122,18 +124,30 @@ pub struct StepRule {
 /// range is open.
 pub type Steps = EcoVec<(Option<u64>, Option<u64>)>;
 
-/// A rule on component states (SPEC §3.2, §3.5): a rule whose subject
-/// names states its element declares (`countdown:warning`), collected by
-/// the style stage and applied to an element only while it is in all of
-/// them ([`super::state_styles`]). It sets paint properties and
+/// The states that a compound names, by the compound they stand on: its own
+/// under `None`, those of the child of a `:has(..)` under the index of that
+/// pseudo-class.
+type NamedStates = Vec<(Option<usize>, EcoVec<Name>)>;
+
+/// The compounds of a selector that name states, from the left, each with
+/// those its element must be in.
+pub type AskedStates = EcoVec<(Asked, EcoVec<Name>)>;
+
+/// A rule on component states (SPEC §3.2, §3.5, D-1712-1): a rule whose
+/// selector names states that an element's component declares, on its
+/// subject (`slider:dragging`), on an earlier compound (`score:won +
+/// paragraph`) or in a `:has(..)`. The style stage collects it, and it
+/// applies to an element only while the elements it names are in all their
+/// states ([`super::state_styles`]). It sets paint properties and
 /// `state-effect` only, so a change of state repaints without layout.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct StateRule {
     /// The rule, with the state pseudo-classes removed from its selector
     /// and counted in its specificity.
     pub rule: Rule,
-    /// The states its element must be in, each once, as written.
-    pub states: EcoVec<Name>,
+    /// The compounds that name states, from the left, each with those its
+    /// element must be in, each once, as written. Never empty.
+    pub states: AskedStates,
 }
 
 /// The rules of a build, in cascade order.
@@ -182,6 +196,75 @@ pub struct Cascade {
     /// build's slide masters make, in the order of [`SlideSheet::masters`]
     /// (SPEC §11.3).
     pub(super) slide_placeholders: EcoVec<MasterRules>,
+    /// The tokens each rule sets for the subtree of what it matches, by
+    /// the rule's span (SPEC §5.1, D-1636-1).
+    pub(super) scoped_tokens: Arc<HashMap<Span, EcoVec<ScopedToken>>>,
+    /// The declarations whose values use tokens, by their span: those a
+    /// token set for a subtree may change there ([`TokenUse`]).
+    pub(super) token_uses: Arc<HashMap<UseKey, TokenUse>>,
+    /// The render templates whose values use tokens, by their
+    /// [`TemplateKey`]: those a token set for a subtree may change there
+    /// ([`ScopedTemplate`]).
+    pub(super) scoped_templates: Arc<HashMap<TemplateKey, ScopedTemplate>>,
+}
+
+/// What a render template whose values use tokens is found by: its span,
+/// with its element and name, since components' default sheets can share
+/// spans with each other (#1662).
+pub(super) type TemplateKey = (Span, QualifiedName, Option<Name>);
+
+/// The [`TemplateKey`] of a compiled template.
+pub(super) fn template_key(template: &Template) -> TemplateKey {
+    (
+        template.span,
+        template.element.clone(),
+        template.name.clone(),
+    )
+}
+
+/// A render template whose values use tokens, which the style walk
+/// compiles again for a subtree that sets one of them (D-1636-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct ScopedTemplate {
+    /// The `RenderBlock` node.
+    pub(super) node: SyntaxNode,
+    /// The stylesheet it is in, or its component's sheet's path.
+    pub(super) file: ProjectPath,
+}
+
+/// What a declaration that uses tokens is found by ([`Cascade::token_uses`]):
+/// its span, and for a declaration of a component's default sheet, whose
+/// spans every other such sheet may share, its rule's place in source
+/// order.
+pub(super) type UseKey = (Span, Option<u32>);
+
+/// The [`UseKey`] of a declaration at `span` in the rule at `order`.
+pub(super) fn use_key(span: Span, order: Option<u32>) -> UseKey {
+    (span, order.filter(|_| span.id() == Some(FileId::DETACHED)))
+}
+
+/// A token that a rule sets for the subtree of the elements it matches:
+/// `slide.solo { $mode: $mode-solo; }` (SPEC §5.1, D-1636-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct ScopedToken {
+    /// Its name, without the `$`.
+    pub(super) name: EcoString,
+    /// The `TokenDecl` node.
+    pub(super) node: SyntaxNode,
+    /// The stylesheet it is in.
+    pub(super) file: ProjectPath,
+}
+
+/// A declaration whose value uses tokens, which the style walk evaluates
+/// again at an element whose subtree sets one of them (D-1636-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct TokenUse {
+    /// The `Declaration` node.
+    pub(super) node: SyntaxNode,
+    /// The stylesheet it is in.
+    pub(super) file: ProjectPath,
+    /// Whether the rule applies to the build.
+    pub(super) applies: bool,
 }
 
 impl Cascade {
@@ -390,11 +473,16 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        scoped_tokens: RefCell::default(),
+        token_uses: RefCell::default(),
+        rule_order: Cell::new(None),
+        quiet: Cell::new(false),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -437,6 +525,41 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             pending.order,
             rule.span(),
         );
+        // A token is set for the subtree of the elements a rule matches:
+        // pages, steps and component states are no subtree (D-1636-1).
+        let misplaced = if !compiled.steps.is_empty() {
+            Some("a `:step` rule")
+        } else if !compiled.states.is_empty() {
+            Some("a rule on component states")
+        } else if compiled
+            .rules
+            .iter()
+            .any(|r| r.selector.subject().name == Some(NodeName::Page))
+        {
+            Some("a page rule")
+        } else {
+            None
+        };
+        if let Some(what) = misplaced {
+            for token in rule.tokens() {
+                cx.report(
+                    Diagnostic::error(
+                        token.name().span(),
+                        eco_format!("{what} cannot set a token"),
+                    )
+                    .with_hint(
+                        "write the property's value in this rule, or set the token in a rule \
+                         on the elements whose subtree takes it",
+                    ),
+                );
+            }
+        } else if pending.applies {
+            cx.scope_tokens(rule.span(), rule.tokens(), &values);
+        } else {
+            for token in rule.tokens() {
+                values.clone().applying(false).token_value(token);
+            }
+        }
         if pending.applies {
             cx.lint_rule(&compiled);
             rules.extend(compiled.rules);
@@ -550,6 +673,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     rules.sort_by_key(|r| r.priority);
 
     let mut templates = EcoVec::new();
+    let mut scoped_templates = HashMap::new();
     for pending in &gather.renders {
         let render = pending
             .node
@@ -568,8 +692,19 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             (pending.origin, pending.order),
             pending.applies,
         );
-        if pending.applies {
-            templates.extend(compiled.map(Arc::new));
+        if pending.applies
+            && let Some(compiled) = compiled
+        {
+            if has_token(render.to_untyped()) {
+                scoped_templates.insert(
+                    template_key(&compiled),
+                    ScopedTemplate {
+                        node: render.to_untyped().clone(),
+                        file: pending.file.clone(),
+                    },
+                );
+            }
+            templates.push(Arc::new(compiled));
         }
     }
     // The default templates of the components in use, through the
@@ -590,7 +725,18 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         *cx.sheet.borrow_mut() = Some(ComponentText::Template(component_template.clone()));
         let values = values.in_sheet(cx.sheet.borrow().clone());
         let compiled = cx.compile_template(&values, render, (Origin::ComponentDefault, 0), true);
-        templates.extend(compiled.map(Arc::new));
+        if let Some(compiled) = compiled {
+            if has_token(render.to_untyped()) {
+                scoped_templates.insert(
+                    template_key(&compiled),
+                    ScopedTemplate {
+                        node: render.to_untyped().clone(),
+                        file: values.file.clone(),
+                    },
+                );
+            }
+            templates.push(Arc::new(compiled));
+        }
     }
     *cx.own.borrow_mut() = None;
     *cx.sheet.borrow_mut() = None;
@@ -624,7 +770,20 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 
     let reported = cx.reported.take();
     let width_reported = cx.width_reported.take();
+    let scoped_tokens = Arc::new(cx.scoped_tokens.take());
+    // Only declarations that a set token can reach are kept.
+    let token_uses = if scoped_tokens.is_empty() {
+        HashMap::new()
+    } else {
+        cx.token_uses.take()
+    };
+    if scoped_tokens.is_empty() {
+        scoped_templates.clear();
+    }
     Cascade {
+        scoped_tokens,
+        token_uses: Arc::new(token_uses),
+        scoped_templates: Arc::new(scoped_templates),
         properties,
         rules: rules.into_iter().collect(),
         step_rules: step_rules.into_iter().collect(),
@@ -641,6 +800,11 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         slide_placeholders,
         target_overlays: targeted,
     }
+}
+
+/// Whether a syntax node writes a token.
+pub(super) fn has_token(node: &SyntaxNode) -> bool {
+    node.cast::<ast::TokenName<'_>>().is_some() || node.children().any(has_token)
 }
 
 /// The name that the rules of a slide master's `title` placeholder have as
@@ -682,11 +846,16 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        scoped_tokens: RefCell::default(),
+        token_uses: RefCell::default(),
+        rule_order: Cell::new(None),
+        quiet: Cell::new(false),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -775,11 +944,16 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        in_page: Cell::new(false),
         sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        scoped_tokens: RefCell::default(),
+        token_uses: RefCell::default(),
+        rule_order: Cell::new(None),
+        quiet: Cell::new(false),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -842,6 +1016,9 @@ fn sheet_items<'a>(
                     if decl.namespace().is_none() && Properties::is_office(decl.property().get()) {
                         refuse(decl.to_untyped().span(), "an Office property");
                     }
+                }
+                for token in rule.tokens() {
+                    refuse(token.to_untyped().span(), "a token set for a subtree");
                 }
                 let compiled = cx.compile_rule(
                     values,
@@ -1054,6 +1231,7 @@ impl Gather<'_> {
             );
             return;
         };
+        report_misplaced_tokens(self.db, root, None);
         let items: Vec<_> = sheet.items().collect();
         self.items(path, &items, origin, true);
     }
@@ -1282,7 +1460,11 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     // The parts render templates make (SPEC §5.3).
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
     // A page's header and footer (SPEC §7.1).
+    // Their items and pieces are parts only in selectors that start at
+    // `page` (D-1331-1, `Compile::is_part`).
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
+    // A page's backdrop (SPEC §7.1).
+    out.extend(Name::new(super::BACKDROP_PART));
     // An axis's ticks (SPEC §9.1).
     out.extend(
         [super::TICK_PART, super::MINOR_TICK_PART]
@@ -1326,6 +1508,9 @@ pub(super) struct Compiler<'a> {
     /// rule being compiled: its unqualified names resolve there first, then
     /// to the built-in ones, never through the lockfile (SPEC §3.2).
     pub(super) own: RefCell<Option<Name>>,
+    /// Whether the selector being compiled starts at `page`, where the
+    /// items and pieces of headers and footers are parts (D-1331-1).
+    pub(super) in_page: Cell<bool>,
     /// The component's text whose rules or template are being compiled:
     /// its default stylesheet or one of its render templates, which what
     /// is reported about them names (#386, #777).
@@ -1346,6 +1531,20 @@ pub(super) struct Compiler<'a> {
     /// of their own, each with its own compiler, and reports the first of
     /// each across the document.
     pub(super) held: RefCell<Option<Vec<(Once, Diagnostic)>>>,
+    /// The tokens each rule compiled sets for a subtree, by the rule's
+    /// span ([`Cascade::scoped_tokens`]).
+    pub(super) scoped_tokens: RefCell<HashMap<Span, EcoVec<ScopedToken>>>,
+    /// The declarations compiled whose values use tokens
+    /// ([`Cascade::token_uses`]).
+    pub(super) token_uses: RefCell<HashMap<UseKey, TokenUse>>,
+    /// The place in source order of the rule whose declarations are being
+    /// compiled, which tells apart declarations of component sheets that
+    /// share a span ([`use_key`]).
+    pub(super) rule_order: Cell<Option<u32>>,
+    /// Whether nothing is reported: a declaration compiled again at an
+    /// element whose subtree sets tokens, whose errors its compilation for
+    /// the whole build reports (D-1636-1).
+    pub(super) quiet: Cell<bool>,
 }
 
 /// What a diagnostic given once per build is given once for.
@@ -1382,11 +1581,56 @@ impl<'a> Compiler<'a> {
             },
             applies: Cell::new(true),
             own: RefCell::new(None),
+            in_page: Cell::new(false),
             sheet: RefCell::new(None),
             reported: RefCell::new(cascade.reported.clone()),
             width_reported: RefCell::new(cascade.width_reported.clone()),
             overrides_reported: RefCell::new(BTreeSet::new()),
             held: RefCell::new(None),
+            scoped_tokens: RefCell::default(),
+            token_uses: RefCell::default(),
+            rule_order: Cell::new(None),
+            quiet: Cell::new(false),
+        }
+    }
+
+    /// Records the tokens a rule at `span` sets for the subtree of what it
+    /// matches (D-1636-1). A token the build does not define is an error,
+    /// as a use of it is: a rule sets a token's value for a subtree, and
+    /// the stylesheets give its value everywhere else.
+    pub(super) fn scope_tokens<'s>(
+        &self,
+        span: Span,
+        tokens: impl Iterator<Item = ast::TokenDecl<'s>>,
+        values: &Values<'_>,
+    ) {
+        let mut out = EcoVec::new();
+        for token in tokens {
+            if token.to_untyped().diagnosis().errors {
+                continue;
+            }
+            let name: EcoString = token.name().get().into();
+            if !values.tokens.defines(values, &name) {
+                self.report(Diagnostic::error(
+                    token.name().span(),
+                    eco_format!("unknown token `${name}`"),
+                ).with_hint(eco_format!(
+                    "define `${name}` at the top level of a stylesheet: a rule sets its value \
+                     for what it matches, and the definition gives it everywhere else"
+                )));
+                continue;
+            }
+            // Checked once for the whole build, where its errors are
+            // reported; the style walk evaluates it again at each element.
+            values.token_value(token);
+            out.push(ScopedToken {
+                name,
+                node: token.to_untyped().clone(),
+                file: values.file.clone(),
+            });
+        }
+        if !out.is_empty() {
+            self.scoped_tokens.borrow_mut().insert(span, out);
         }
     }
 
@@ -1409,6 +1653,9 @@ impl<'a> Compiler<'a> {
     /// Reports a diagnostic given once per build for `once`, or holds it
     /// ([`Self::hold_once`]).
     pub(super) fn report_once(&self, once: Once, diagnostic: Diagnostic) {
+        if self.quiet.get() {
+            return;
+        }
         let diagnostic = match &*self.sheet.borrow() {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -1432,7 +1679,9 @@ impl<'a> Compiler<'a> {
         order: u32,
         span: Span,
     ) -> Compiled {
+        let before = self.rule_order.replace(Some(order));
         let declarations = self.declarations(values, declarations);
+        self.rule_order.set(before);
         let mut out = Compiled::default();
         for selector in selectors.iter() {
             if selector.to_untyped().diagnosis().errors {
@@ -1462,17 +1711,34 @@ impl<'a> Compiler<'a> {
                     );
                     continue;
                 }
+                let subject = rule.selector.steps.last();
+                if let Some(NodeName::Part(part)) = subject.and_then(|(_, c)| c.name.as_ref())
+                    && self.is_part(part)
+                {
+                    self.report(
+                        Diagnostic::error(
+                            selector_span,
+                            eco_format!(
+                                "a state rule restyles elements, and `{part}` is a part of one"
+                            ),
+                        )
+                        .with_hint("restyle the element that holds it, or an element inside it"),
+                    );
+                    continue;
+                }
                 out.states.push(self.state_rule(rule, states));
                 continue;
             }
             match steps {
                 Some(steps) => {
                     // Steps are numbered before they are styled, so a step
-                    // rule cannot reveal or give a step (SPEC §10.1).
+                    // rule cannot reveal or give a step (SPEC §10.1); nor
+                    // can it hide or show, which steps do themselves.
                     let mut rule = rule;
                     let numbering = [
                         ("reveal", super::builtin_id!("reveal")),
                         ("step", super::builtin_id!("step")),
+                        ("visibility", super::builtin_id!("visibility")),
                     ];
                     let numbers = |prop| numbering.iter().find(|(_, id)| *id == prop);
                     if rule.declarations.iter().any(|d| numbers(d.prop).is_some()) {
@@ -1485,10 +1751,19 @@ impl<'a> Compiler<'a> {
                                     decl.span,
                                     eco_format!("`{name}` cannot be set in a `:step` rule"),
                                 )
-                                .with_hint(eco_format!(
-                                    "steps are numbered before `:step` rules apply; set \
-                                     `{name}` in a rule without `:step`"
-                                )),
+                                .with_hint(match *name {
+                                    // Office files and PDF leave out what
+                                    // is hidden before their steps are
+                                    // styled.
+                                    "visibility" => "show and hide what a slide holds step by \
+                                                     step with `#only`, `#uncover` or the \
+                                                     `steps:` field"
+                                        .into(),
+                                    _ => eco_format!(
+                                        "steps are numbered before `:step` rules apply; set \
+                                         `{name}` in a rule without `:step`"
+                                    ),
+                                }),
                             );
                         }
                         rule.declarations = rule
@@ -1515,10 +1790,11 @@ impl<'a> Compiler<'a> {
     /// and each property a graphic generator reads, and leaves them out,
     /// so that a change of state only repaints. Each state counts in its
     /// specificity as a pseudo-class does.
-    fn state_rule(&self, mut rule: Rule, states: EcoVec<Name>) -> StateRule {
-        let state = |states: &EcoVec<Name>| {
+    fn state_rule(&self, mut rule: Rule, states: AskedStates) -> StateRule {
+        let state = |states: &AskedStates| {
             states
                 .iter()
+                .flat_map(|(_, names)| names)
                 .map(|s| eco_format!(":{s}"))
                 .collect::<EcoString>()
         };
@@ -1568,7 +1844,8 @@ impl<'a> Compiler<'a> {
                 .collect();
         }
         self.drop_generator_reads(&mut rule, Dynamic::State);
-        let count = u16::try_from(states.len()).unwrap_or(u16::MAX);
+        let count = states.iter().map(|(_, names)| names.len()).sum::<usize>();
+        let count = u16::try_from(count).unwrap_or(u16::MAX);
         rule.priority.specificity.1 = rule.priority.specificity.1.saturating_add(count);
         StateRule { rule, states }
     }
@@ -1718,7 +1995,14 @@ impl<'a> Compiler<'a> {
         }
         let reasons: Vec<Option<Inapplicable>> = selectors
             .iter()
-            .map(|selector| self.inapplicable(applies, selector))
+            .map(|selector| {
+                // A core property, by its name; a component's by none.
+                let name = match &property.name.namespace {
+                    None => property.name.name.as_str(),
+                    Some(_) => "",
+                };
+                self.inapplicable(applies, name, selector)
+            })
             .collect();
         if reasons.iter().all(Option::is_none) || self.is_initial(property, value, false) {
             return false;
@@ -1797,7 +2081,12 @@ impl<'a> Compiler<'a> {
     }
 
     /// Why a property cannot apply to what a selector matches, if it cannot.
-    fn inapplicable(&self, applies: Applies, selector: &Selector) -> Option<Inapplicable> {
+    fn inapplicable(
+        &self,
+        applies: Applies,
+        property: &str,
+        selector: &Selector,
+    ) -> Option<Inapplicable> {
         let (_, subject) = selector.steps.last()?;
         let page = subject.name == Some(NodeName::Page);
         // A compound selector with `page` in it was left out (`selector`).
@@ -1816,7 +2105,15 @@ impl<'a> Compiler<'a> {
         }
         // A page's header and footer take `content` and the text and
         // paragraph properties; their boxes are not drawn.
-        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Images) {
+        if is_furniture(&selector.steps)
+            && matches!(
+                applies,
+                Applies::Blocks | Applies::Width | Applies::ImageFit | Applies::Boxes
+            )
+            && !(matches!(applies, Applies::Blocks | Applies::Boxes)
+                && is_furniture_piece(&selector.steps)
+                && PIECE_BOX.contains(&property))
+        {
             return Some(Inapplicable::Furniture);
         }
         match applies {
@@ -1832,20 +2129,33 @@ impl<'a> Compiler<'a> {
                 }
                 _ => None,
             },
-            // `width` sizes images and drawings: `#draw`, and the drawings
-            // a component generates, such as a plot (SPEC §9.2, §13.3);
-            // and the picture of a slide in a handout (§10.4).
-            Applies::Images => match &subject.name {
+            // `width` sizes blocks (D-1632-1), images and drawings: `#draw`,
+            // and the drawings a component generates, such as a plot (SPEC
+            // §9.2, §13.3); and the picture of a slide in a handout (§10.4).
+            // An inline element that draws neither takes none.
+            Applies::Width => match &subject.name {
                 Some(NodeName::Element(element))
-                    if !(element.namespace.is_none()
-                        && matches!(element.name.as_str(), "image" | "draw" | "slide"))
+                    if self.always_inline(element)
+                        && !(element.namespace.is_none()
+                            && matches!(
+                                element.name.as_str(),
+                                "image" | "icon" | "draw" | "slide"
+                            ))
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
                 }
                 _ => None,
             },
-            Applies::Elements | Applies::Anywhere | Applies::Unjudged => None,
+            Applies::ImageFit => match &subject.name {
+                Some(NodeName::Element(element))
+                    if !(element.namespace.is_none() && element.name.as_str() == "image") =>
+                {
+                    Some(Inapplicable::NotImage(vec![element.clone()]))
+                }
+                _ => None,
+            },
+            Applies::Elements | Applies::Boxes | Applies::Anywhere | Applies::Unjudged => None,
         }
     }
 
@@ -1988,6 +2298,16 @@ impl<'a> Compiler<'a> {
                         ),
                     );
                     continue;
+                }
+                if has_token(decl.to_untyped()) {
+                    self.token_uses.borrow_mut().insert(
+                        use_key(span, self.rule_order.get()),
+                        TokenUse {
+                            node: decl.to_untyped().clone(),
+                            file: values.file.clone(),
+                            applies: values.applies,
+                        },
+                    );
                 }
                 DeclValue::Value(value)
             };
@@ -2300,6 +2620,7 @@ impl<'a> Compiler<'a> {
                     y: folio_component::Scalar::new(p[1]),
                     width: folio_component::Scalar::new(p[2]),
                     height: folio_component::Scalar::new(p[3]),
+                    align: None,
                 }),
                 Some(_) => self.error(
                     span,
@@ -2314,11 +2635,66 @@ impl<'a> Compiler<'a> {
                 ),
             }
         }
+        for rule in layout.rules() {
+            self.area_rule(values, rule, &mut areas);
+        }
         Some(SlideLayout {
             name: layout.name().get(),
             span: layout.span(),
             areas,
         })
+    }
+
+    /// Compiles the rule of an area of a slide layout, `timer {
+    /// align-content: center; }`, into the last of `areas` of its name (SPEC
+    /// §11.3, D-1640-1): `align-content`, where the area's content stands in
+    /// it. What it holds is styled by rules on its elements.
+    fn area_rule(
+        &self,
+        values: &Values<'_>,
+        rule: ast::PlaceholderRule<'_>,
+        areas: &mut EcoVec<Area>,
+    ) {
+        let name = rule.name().get();
+        let align = crate::style::builtin_id_of("align-content");
+        let mut found = None;
+        for decl in &self.declarations(values, rule.declarations()) {
+            if decl.prop != align {
+                self.report(
+                    Diagnostic::error(
+                        decl.span,
+                        "the rule of a slide layout's area sets `align-content` only",
+                    )
+                    .with_hint(
+                        "style what stands in the area by a rule on its elements, or on \
+                         `slide`",
+                    ),
+                );
+                continue;
+            }
+            if let DeclValue::Value(declared) = &decl.value
+                && let Ok(value) = compute(declared, folio_component::Abs::pt(12.0))
+            {
+                found = AlignContent::of_value(&value);
+            }
+        }
+        match areas
+            .make_mut()
+            .iter_mut()
+            .rev()
+            .find(|area| area.name.as_str() == name.as_str())
+        {
+            Some(area) => area.align = found,
+            None => self.report(
+                Diagnostic::warning(
+                    rule.name().span(),
+                    eco_format!("the slide layout has no area `{name}`, so this rule does nothing"),
+                )
+                .with_hint(eco_format!(
+                    "give the layout the area: `{name}: area(x, y, width, height);`"
+                )),
+            ),
+        }
     }
 
     /// Warns that a declaration sets a property no stage reads yet, so it
@@ -2472,35 +2848,44 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Compiles a selector, and the steps of a `:step(..)` pseudo-class
-    /// and the component states on its subject.
+    /// Compiles a selector, and the steps of a `:step(..)` pseudo-class on
+    /// its subject and the component states on each of its compounds.
     fn selector(
         &self,
         values: &Values<'_>,
         selector: ast::Selector<'_>,
-    ) -> Option<(Selector, Option<Steps>, EcoVec<Name>)> {
+    ) -> Option<(Selector, Option<Steps>, AskedStates)> {
         let steps_ast: Vec<_> = selector.steps().collect();
         let mut steps = EcoVec::new();
         let mut step_spec = None;
         let mut states = EcoVec::new();
         let last = steps_ast.len().checked_sub(1)?;
+        self.in_page.set(
+            steps_ast
+                .first()
+                .and_then(|(_, c)| c.element())
+                .is_some_and(|ident| ident.get() == "page"),
+        );
         for (i, (combinator, compound)) in steps_ast.into_iter().enumerate() {
-            let (compound, spec, named) = self.compound_in_states(values, compound, i == last)?;
+            let (compound, spec, named) = self.compound(values, compound, i == last)?;
             if spec.is_some() {
                 step_spec = spec;
             }
-            if i == last {
-                states = named;
-            }
+            states.extend(named.into_iter().map(|(has, names)| {
+                let asked = Asked { step: i, has };
+                (asked, names)
+            }));
             steps.push((combinator, compound));
         }
         // A page stands alone: no element is its parent or child, so a
         // selector that relates it to another cannot match (SPEC §5.1),
         // but for its header and footer (`page footer`, `page:first >
-        // header`; §7.1).
+        // header`) and its backdrop and what that draws (`page backdrop
+        // shape.edge`; §7.1).
         if steps.len() > 1
             && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page))
             && !is_furniture(&steps)
+            && !super::page_backdrop::is_page_backdrop(&steps)
         {
             let message = "a page is not inside the document or around its elements, \
                            so this selector cannot match and the rule is ignored";
@@ -2515,39 +2900,22 @@ impl<'a> Compiler<'a> {
         Some((Selector { steps }, step_spec, states))
     }
 
-    /// Compiles a compound selector that names no component state, and
-    /// the steps of its `:step(..)` pseudo-class.
+    /// Compiles a compound selector, with the steps of its `:step(..)`
+    /// pseudo-class, which only the `subject` of a selector may have, and
+    /// the states it names (SPEC §3.2): those of its element
+    /// (`slider:dragging`) under `None`, and those of the child of a
+    /// `:has(..)` under that pseudo-class's index.
     fn compound(
         &self,
         values: &Values<'_>,
         compound: ast::CompoundSelector<'_>,
         subject: bool,
-    ) -> Option<(Compound, Option<Steps>)> {
-        let (out, steps, states) = self.compound_in_states(values, compound, subject)?;
-        if !states.is_empty() {
-            self.error(
-                compound.span(),
-                "a component state belongs on the subject of a style rule",
-            );
-            return None;
-        }
-        Some((out, steps))
-    }
-
-    /// Compiles a compound selector, with the steps of its `:step(..)`
-    /// pseudo-class and the states of its element that it names
-    /// (`countdown:warning`, SPEC §3.2), which only the subject of a
-    /// selector may name.
-    fn compound_in_states(
-        &self,
-        values: &Values<'_>,
-        compound: ast::CompoundSelector<'_>,
-        subject: bool,
-    ) -> Option<(Compound, Option<Steps>, EcoVec<Name>)> {
+    ) -> Option<(Compound, Option<Steps>, NamedStates)> {
         let mut parts: Vec<SimpleSelector<'_>> = compound.parts().collect();
         let mut out = Compound::default();
         let mut steps = None;
-        let mut states: EcoVec<Name> = EcoVec::new();
+        let mut own: EcoVec<Name> = EcoVec::new();
+        let mut states = NamedStates::new();
 
         if let Some(ident) = compound.element() {
             let qualified = match parts.first() {
@@ -2681,7 +3049,7 @@ impl<'a> Compiler<'a> {
                                 );
                                 return None;
                             };
-                            let (inner, _) = self.compound(values, inner, false)?;
+                            let (inner, _, named) = self.compound(values, inner, false)?;
                             if !inner.pseudos.is_empty() {
                                 self.error(
                                     span,
@@ -2689,6 +3057,8 @@ impl<'a> Compiler<'a> {
                                 );
                                 return None;
                             }
+                            let has = Some(out.pseudos.len());
+                            states.extend(named.into_iter().map(|(_, names)| (has, names)));
                             out.pseudos.push(Pseudo::Has(Box::new(inner)));
                         }
                         "step" => {
@@ -2708,19 +3078,8 @@ impl<'a> Compiler<'a> {
                         other => {
                             let declared = self.element_states(out.name.as_ref());
                             if let Some(state) = declared.iter().find(|s| s.as_str() == other) {
-                                if !subject {
-                                    self.error(
-                                        span,
-                                        eco_format!(
-                                            "`:{other}`, a component state, belongs on the \
-                                             subject of a selector: its last compound, \
-                                             outside `:has(..)`"
-                                        ),
-                                    );
-                                    return None;
-                                }
-                                if !states.contains(state) {
-                                    states.push(state.clone());
+                                if !own.contains(state) {
+                                    own.push(state.clone());
                                 }
                                 continue;
                             }
@@ -2745,7 +3104,7 @@ impl<'a> Compiler<'a> {
                                 return None;
                             }
                             self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `countdown:warning`"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `slider:dragging`"),
                             );
                             return None;
                         }
@@ -2775,6 +3134,9 @@ impl<'a> Compiler<'a> {
             );
             return None;
         }
+        if !own.is_empty() {
+            states.push((None, own));
+        }
         Some((out, steps, states))
     }
 
@@ -2790,6 +3152,14 @@ impl<'a> Compiler<'a> {
         host.components()
             .find(|c| c.manifest.namespace() == *namespace)
             .map_or(&[], |c| c.states(element.name.as_str()))
+    }
+
+    /// Whether a name is a part in use: a part of every element, or the
+    /// item or piece of a header or footer in a selector that starts at
+    /// `page` (D-1331-1).
+    fn is_part(&self, name: &Name) -> bool {
+        self.parts.contains(name)
+            || (self.in_page.get() && FURNITURE_PARTS.contains(&name.as_str()))
     }
 
     /// Whether a name, unqualified, names an element or part in use: the
@@ -2863,7 +3233,7 @@ impl<'a> Compiler<'a> {
         }
         if own.is_some() {
             // A component's sheet never resolves through the lockfile.
-            if !self.parts.contains(&name) {
+            if !self.is_part(&name) {
                 self.warn(
                     span,
                     eco_format!("unknown element `{name}`; the rule matches nothing"),
@@ -2887,7 +3257,7 @@ impl<'a> Compiler<'a> {
             }
             _ => {}
         }
-        if !self.parts.contains(&name) {
+        if !self.is_part(&name) {
             let message = eco_format!("unknown element `{name}`; the rule matches nothing");
             // An element of a first-party component the project does not
             // declare (D-1557-1).
@@ -3058,7 +3428,10 @@ impl<'a> Compiler<'a> {
                     .map(|&(_, f)| EcoString::from(f)),
             );
         }
-        if known.contains(field) {
+        // A slide takes any field it says of itself (D-1638-1).
+        if known.contains(field)
+            || (element.namespace.is_none() && element.name.as_str() == "slide")
+        {
             return;
         }
         let mut diagnostic = Diagnostic::warning(
@@ -3122,6 +3495,9 @@ impl<'a> Compiler<'a> {
     /// Reports a diagnostic, naming the component and the place in its
     /// default stylesheet or template when it is about one (#386, #777).
     fn report(&self, diagnostic: Diagnostic) {
+        if self.quiet.get() {
+            return;
+        }
         let diagnostic = match &*self.sheet.borrow() {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -3142,6 +3518,31 @@ impl<'a> Compiler<'a> {
 
     fn warn(&self, span: Span, message: impl Into<EcoString>) {
         self.report(Diagnostic::warning(span, message));
+    }
+}
+
+/// Reports each token set in a block that is not a style rule's: a render
+/// template's, an `@export` block's, a slide layout's or a slide master's
+/// placeholder rule. Only a style rule sets a token, for the subtree of
+/// what it matches (SPEC §5.1, D-1636-1).
+fn report_misplaced_tokens(db: &dyn Db, node: &SyntaxNode, parent: Option<SyntaxKind>) {
+    for child in node.children() {
+        if child.kind() == SyntaxKind::TokenDecl
+            && node.kind() == SyntaxKind::RuleBlock
+            && parent != Some(SyntaxKind::StyleRule)
+            && !child.diagnosis().errors
+            && let Some(decl) = child.cast::<ast::TokenDecl<'_>>()
+        {
+            diag::report(
+                db,
+                Diagnostic::error(decl.name().span(), "only a style rule can set a token")
+                    .with_hint(
+                        "define the token at the top level, or set it in a rule on the \
+                         elements whose subtree takes it",
+                    ),
+            );
+        }
+        report_misplaced_tokens(db, child, Some(node.kind()));
     }
 }
 
@@ -3196,23 +3597,131 @@ pub(super) fn page_view() -> NodeView {
     }
 }
 
-/// Whether a selector of two steps names a page's header or footer:
-/// `page header`, `page.landscape > footer`. The page's furniture is
-/// matched as a part of the page, and only so.
+/// Whether a selector names a page's header or footer, or an item or a
+/// piece of one: `page header`, `page.landscape > footer`, `page header
+/// start`, `page footer piece.stamp`, `page header end piece.stamp`
+/// (D-1331-1). The page's furniture is matched as parts of the page, and
+/// only so.
 pub(super) fn is_furniture(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
-    let [
-        (_, page),
-        (Some(ast::Combinator::Descendant | ast::Combinator::Child), part),
-    ] = steps
-    else {
+    let related = |c: &Option<ast::Combinator>| {
+        matches!(
+            c,
+            Some(ast::Combinator::Descendant | ast::Combinator::Child)
+        )
+    };
+    let named = |compound: &Compound, names: &[&str]| matches!(&compound.name, Some(NodeName::Part(name)) if names.contains(&name.as_str()));
+    let Some(((_, page), rest)) = steps.split_first() else {
         return false;
     };
-    page.name == Some(NodeName::Page)
-        && matches!(&part.name, Some(NodeName::Part(name)) if FURNITURE.contains(&name.as_str()))
+    if page.name != Some(NodeName::Page) || !rest.iter().all(|(c, _)| related(c)) {
+        return false;
+    }
+    match rest {
+        [(_, part)] => named(part, &FURNITURE),
+        [(_, part), (_, item)] => named(part, &FURNITURE) && named(item, &FURNITURE_PARTS),
+        [(_, part), (_, item), (_, piece)] => {
+            named(part, &FURNITURE)
+                && named(item, &FURNITURE_ITEMS)
+                && named(piece, &[FURNITURE_PIECE])
+        }
+        _ => false,
+    }
 }
 
 /// The parts of a page (SPEC §7.1).
 pub(crate) const FURNITURE: [&str; 2] = ["header", "footer"];
+
+/// The items of a header or footer, set at the start, the centre and the
+/// end of its line (SPEC §7.8, D-1331-1).
+pub(crate) const FURNITURE_ITEMS: [&str; 3] = ["start", "center", "end"];
+
+/// The part of a header or footer that `piece(..)` prints (D-1331-1).
+pub(crate) const FURNITURE_PIECE: &str = "piece";
+
+/// The parts inside a header or footer: its items and its pieces.
+const FURNITURE_PARTS: [&str; 4] = ["start", "center", "end", FURNITURE_PIECE];
+
+/// The box properties a piece of furniture takes (D-1331-1).
+const PIECE_BOX: [&str; 14] = [
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "padding-start",
+    "padding-end",
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "background",
+    "border-radius",
+];
+
+/// The fields of slides that the stylesheets' headers and footers print
+/// with `field(slide.<name>)`, or that attribute tests on slides read
+/// (D-1638-1); `None` where one calls a
+/// component's furniture function, which is given every field of the slide,
+/// so that any may be read.
+pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>> {
+    fn visit(value: &Declared, out: &mut HashSet<EcoString>) -> bool {
+        match value {
+            Declared::Call(name, args) => {
+                if name.as_str() == "field"
+                    && let [Declared::Keyword(field), Declared::Keyword(of)] = args.as_slice()
+                    && of.as_str() == "slide"
+                {
+                    out.insert(field.as_str().into());
+                    return true;
+                }
+                if !folio_component::is_reserved_furniture(name.as_str())
+                    && name.as_str() != FURNITURE_PIECE
+                {
+                    return false;
+                }
+                args.iter().all(|arg| visit(arg, out))
+            }
+            Declared::List(items) => items.iter().all(|item| visit(item, out)),
+            Declared::Value(_) | Declared::Keyword(_) => true,
+        }
+    }
+    let content = super::builtin(&cascade.properties, "content");
+    let mut out = HashSet::new();
+    // What attribute tests on slides read: `slide[mode="solo"]`.
+    for rule in &cascade.rules {
+        for (_, compound) in &rule.selector.steps {
+            if matches!(&compound.name, Some(NodeName::Element(e))
+                if e.namespace.is_none() && e.name.as_str() == "slide")
+            {
+                out.extend(compound.attrs.iter().map(|a| a.field.clone()));
+            }
+        }
+    }
+    for rule in &cascade.rules {
+        if !is_furniture(&rule.selector.steps) {
+            continue;
+        }
+        for decl in &rule.declarations {
+            if decl.prop == content
+                && let DeclValue::Value(value) = &decl.value
+                && !visit(value, &mut out)
+            {
+                return None;
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Whether a furniture selector's subject is a piece, which takes a box:
+/// padding, borders and a background (D-1331-1).
+pub(super) fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+    is_furniture(steps)
+        && steps.last().is_some_and(
+            |(_, c)| matches!(&c.name, Some(NodeName::Part(name)) if name.as_str() == FURNITURE_PIECE),
+        )
+}
 
 /// A subject compound written out for a warning: its element's name, its
 /// first class or its label, in code.
@@ -3242,8 +3751,10 @@ enum Inapplicable {
     SomePages,
     /// A block property on elements that are always inline.
     Inline(Vec<QualifiedName>),
-    /// `width` on elements other than an image or a drawing.
+    /// `width` on inline elements other than an image or a drawing.
     Width(Vec<QualifiedName>),
+    /// A property of an image's box on elements other than an image.
+    NotImage(Vec<QualifiedName>),
 }
 
 impl Inapplicable {
@@ -3254,7 +3765,9 @@ impl Inapplicable {
     /// Adds the names of another reason of the same kind.
     fn merge(&mut self, other: Self) {
         match (self, other) {
-            (Self::Inline(names), Self::Inline(more)) | (Self::Width(names), Self::Width(more)) => {
+            (Self::Inline(names), Self::Inline(more))
+            | (Self::Width(names), Self::Width(more))
+            | (Self::NotImage(names), Self::NotImage(more)) => {
                 for name in more {
                     if !names.contains(&name) {
                         names.push(name);
@@ -3370,17 +3883,35 @@ impl Inapplicable {
                 })
             }
             Self::Width(elements) => {
+                let which = if elements.len() == 1 {
+                    "which is"
+                } else {
+                    "which are"
+                };
                 let names = list(elements);
                 Diagnostic::warning(
                     span,
                     eco_format!(
-                        "`width` is not implemented yet for {names}, {}",
+                        "`width` does not apply to {names}, {which} inline, {}",
                         effect(&names)
                     ),
                 )
                 .with_hint(
-                    "only images, drawings and the slides of a handout are sized by `width` so far",
+                    "`width` sizes blocks, images, drawings and the slides of a handout; \
+                     inline content is as wide as its text",
                 )
+            }
+            Self::NotImage(elements) => {
+                let names = list(elements);
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`{}` applies only to images, not to {names}, {}",
+                        property.name,
+                        effect(&names)
+                    ),
+                )
+                .with_hint("it shapes an image's box and how the image fills it")
             }
         }
     }

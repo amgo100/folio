@@ -397,7 +397,7 @@ fn painted(
 ///
 /// [`StepFrames::step`] is what `folio present`'s runtime does when the
 /// presenter moves to the next step, before a window can draw it: the
-/// session moved there (which starts the countdowns that start on it),
+/// session moved there (which starts the elements that start on it),
 /// the dynamic elements' views painted into the step's page and the live
 /// regions rendered at what they read and composed in, the page encoded
 /// where that changed it. The step's own display list was sent ahead, as

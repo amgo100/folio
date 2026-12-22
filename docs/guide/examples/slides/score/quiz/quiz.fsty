@@ -1,0 +1,16 @@
+score-drawing {
+  width: 1.5cm;
+}
+
+score-drawing:won {
+  background: #cfe8d5;
+}
+
+hint {
+  visibility: hidden;
+}
+
+score:won + hint {
+  visibility: visible;
+  color: #1a7f37;
+}

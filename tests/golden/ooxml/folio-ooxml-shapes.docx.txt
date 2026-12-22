@@ -459,7 +459,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0"/>
+                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -482,7 +482,52 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="13" name="arrow.velocity label"/>
+                        <wps:cNvPr id="13" name="shape.disc"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="1270000" y="127000"/>
+                            <a:ext cx="203200" cy="203200"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="ellipse">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:solidFill>
+                            <a:srgbClr val="1F5FA8"/>
+                          </a:solidFill>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0" w:line="200" w:lineRule="exact"/>
+                                <w:jc w:val="center"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="DejaVu Sans" w:cs="DejaVu Sans" w:eastAsia="DejaVu Sans" w:hAnsi="DejaVu Sans"/>
+                                  <w:b/>
+                                  <w:bCs/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="FFFFFF"/>
+                                  <w:sz w:val="20"/>
+                                  <w:szCs w:val="20"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">3</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" tIns="0" wrap="square">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="14" name="arrow.velocity label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -501,7 +546,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0"/>
+                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>

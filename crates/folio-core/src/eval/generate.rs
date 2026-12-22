@@ -18,7 +18,7 @@
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, AxisTitleForm, BODY, Geometry, GraphicCx, GraphicItem, Instance, LabelPiece, LabelText,
-    Location, Name, Part, Primitive, QualifiedName, Scalar, Size, Value as Plain,
+    Location, Name, Part, Primitive, QualifiedName, Scalar, Size, StateBlob, Value as Plain, View,
 };
 use folio_syntax::Span;
 use folio_text::{Paragraph, Segment, SegmentKind};
@@ -75,6 +75,13 @@ pub(crate) struct DrawInputs {
     /// The families of the computed `font` of the instance first, then of
     /// each child, which text is measured in.
     pub fonts: EcoVec<EcoVec<EcoString>>,
+    /// The case letters are set in (`text-transform`, D-1339-1) and the
+    /// language whose case mappings set them, of the instance first, then
+    /// of each child, in which text is measured.
+    pub cases: EcoVec<(folio_text::Case, Option<folio_text::Lang>)>,
+    /// The state a static target shows of the dynamic element whose drawing
+    /// it is (`static-state`, SPEC §10.5), where not the one it starts in.
+    pub state: Option<Name>,
 }
 
 /// What [`drawing`] keys on.
@@ -102,8 +109,10 @@ pub(crate) struct DrawKey<'db> {
 /// each child's joined to the child's body, the instance's own first.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(crate) enum Drawn {
-    /// The body, its new elements located from the instance's location.
-    Body(Content),
+    /// The body, its new elements located from the instance's location, and
+    /// the scale it is drawn to where the generator gives one
+    /// ([`DRAWN_UNIT`]).
+    Body(Content, Option<Value>),
     /// The component draws nothing for the instance.
     Nothing,
     /// A function the generator sampled reads `variant` or `version`: the
@@ -125,12 +134,12 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
         None => Mode::Shared,
     };
     let mut vm = Vm::new(db, project, key.file(db).clone(), mode, 0, Scope::default());
-    let outcome = vm.drawing(element, inputs);
+    let outcome = vm.drawing(element, inputs, None);
     for error in std::mem::take(&mut vm.recovered) {
         diag::report(db, error.into());
     }
     match outcome {
-        Ok(Some(body)) => Drawn::Body(locate(body, element.location, element.origin)),
+        Ok(Some((body, unit))) => Drawn::Body(locate(body, element.location, element.origin), unit),
         Ok(None) => Drawn::Nothing,
         Err(Stop::NeedsVariant) => Drawn::NeedsVariant,
         Err(Stop::Error(error)) => {
@@ -148,6 +157,8 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
 /// The calls the generator samples are forgotten once it has drawn, as
 /// [`drawing`]'s are. `None` where the component draws nothing or fails,
 /// which the final state's drawing has reported where it fails there.
+/// `view` is the view it is drawn for where it shows a dynamic element of a
+/// package (SPEC §10.5).
 pub(crate) fn drawing_at_once(
     db: &dyn Db,
     project: Project,
@@ -155,18 +166,48 @@ pub(crate) fn drawing_at_once(
     mode: Option<(Option<Name>, Option<Name>)>,
     element: &Element,
     inputs: &DrawInputs,
+    view: Option<&View>,
 ) -> Option<Content> {
     let mode = match mode {
         Some((variant, version)) => Mode::Variant(variant, version),
         None => Mode::Shared,
     };
     let mut vm = Vm::new(db, project, file, mode, 0, Scope::default());
-    let outcome = vm.drawing(element, inputs);
+    let outcome = vm.drawing(element, inputs, view);
     vm.forget_made();
     match outcome {
-        Ok(Some(body)) => Some(locate(body, element.location, element.origin)),
+        Ok(Some((body, _))) => Some(locate(body, element.location, element.origin)),
         _ => None,
     }
+}
+
+/// What a view shows, as [`state_drawing`] keys on it: its states and its
+/// published values, with the state a package's function draws.
+pub(crate) type ViewKey = (EcoVec<Name>, EcoVec<(Name, Plain)>, Option<StateBlob>);
+
+/// What a generator draws of a dynamic element in a view (SPEC §10.5),
+/// memoised: a PowerPoint file shows the few states of the element's
+/// schedule, which an edit elsewhere does not change.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn state_drawing<'db>(
+    db: &'db dyn Db,
+    key: DrawKey<'db>,
+    view: ViewKey,
+) -> Option<Content> {
+    let (states, values, kept) = view;
+    let mut view = View::new();
+    view.kept = kept;
+    view.states = states;
+    view.values = values;
+    drawing_at_once(
+        db,
+        key.project(db),
+        key.file(db).clone(),
+        key.mode(db).clone(),
+        key.instance(db),
+        key.inputs(db),
+        Some(&view),
+    )
 }
 
 /// The field the core gives a primitive of a generated group that is drawn
@@ -174,6 +215,50 @@ pub(crate) fn drawing_at_once(
 /// child's instance ([`drawn_from`]). It is the core's own, which no schema
 /// declares and no markup writes.
 pub(crate) const DRAWN_FROM: &str = "drawn-from";
+
+/// The field the core gives a primitive of a dynamic element that is shown
+/// in some of its states only (SPEC §10.5): the names of those states. The
+/// core's own, as [`DRAWN_FROM`] is.
+pub(crate) const SHOWN_IN: &str = "shown-in";
+
+/// The field that says whether a primitive with [`SHOWN_IN`] is left out of
+/// the view it was drawn for. The core's own, as [`DRAWN_FROM`] is.
+pub(crate) const HELD_BACK: &str = "held-back";
+
+/// The names a field of the core's own lists.
+pub(crate) fn state_names(element: &Element, field: &str) -> EcoVec<EcoString> {
+    match element.fields.get(field) {
+        Some(Value::Array(names)) => names
+            .as_slice()
+            .iter()
+            .filter_map(|name| match name {
+                Value::Str(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => EcoVec::new(),
+    }
+}
+
+/// The field the core gives a generated instance whose drawing has a scale
+/// of its own (`Graphic::unit`): how long its units along `x` and `y` are.
+/// It is the core's own, as [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_UNIT: &str = "drawn-unit";
+
+/// The field the core gives a generated `grid-paper`: that it fills the box
+/// between its corners, so that the paper under a plot covers it all,
+/// rather than being whole squares. It is the core's own, as
+/// [`DRAWN_FROM`] is.
+pub(crate) const DRAWN_FILL: &str = "drawn-fill";
+
+/// Whether a field is one the core keeps on a drawn element for itself, which
+/// lists of an element's fields leave out.
+pub fn is_core_field(name: &str) -> bool {
+    matches!(
+        name,
+        DRAWN_FROM | DRAWN_UNIT | DRAWN_FILL | SHOWN_IN | HELD_BACK | super::dynamic::SUBJECT
+    )
+}
 
 /// The value of [`DRAWN_FROM`] for a child: its instance, exactly.
 pub(crate) fn drawn_from(location: Location) -> Value {
@@ -199,8 +284,15 @@ pub(crate) fn instance_children(element: &Element) -> Vec<(Element, bool)> {
 
 impl Vm<'_> {
     /// The body of `element`, an instance of an element a component draws,
-    /// with what the component draws for it; `None` where it draws nothing.
-    fn drawing(&mut self, element: &Element, inputs: &DrawInputs) -> EvalResult<Option<Content>> {
+    /// with what the component draws for it, for the view `shown` of a
+    /// dynamic element where one is given, and the scale it gives; `None`
+    /// where it draws nothing.
+    fn drawing(
+        &mut self,
+        element: &Element,
+        inputs: &DrawInputs,
+        shown: Option<&View>,
+    ) -> EvalResult<Option<(Content, Option<Value>)>> {
         let Some(host) = component_host(self.db, self.project) else {
             return Ok(None);
         };
@@ -210,6 +302,17 @@ impl Vm<'_> {
         let Some(namespace) = element.name.namespace.clone() else {
             return Ok(None);
         };
+        // The drawing of a dynamic element of a package.
+        if element.field(super::dynamic::SUBJECT).is_some() {
+            let fixed = match (shown, &inputs.state) {
+                (None, Some(state)) => {
+                    super::dynamic::view_in(self.db, self.project, element, state)
+                }
+                _ => None,
+            };
+            let body = self.dynamic_drawing(element, shown.or(fixed.as_ref()))?;
+            return Ok(body.map(|body| (body, None)));
+        }
         let span = element.span;
         let all = children(element, &namespace);
         // The children the view holds: those some variant shows, each by
@@ -241,6 +344,14 @@ impl Vm<'_> {
                         .map(|(i, _, _)| inputs.fonts.get(i + 1).unwrap_or(&no_fonts)),
                 )
                 .collect();
+        let as_written = (folio_text::Case::AsWritten, None);
+        let cases: Vec<&(folio_text::Case, Option<folio_text::Lang>)> =
+            std::iter::once(inputs.cases.first().unwrap_or(&as_written))
+                .chain(
+                    held.iter()
+                        .map(|(i, _, _)| inputs.cases.get(i + 1).unwrap_or(&as_written)),
+                )
+                .collect();
         let (graphic, fatal, failed) = {
             let mut cx = Cx {
                 vm: self,
@@ -248,6 +359,7 @@ impl Vm<'_> {
                 some: &some,
                 properties: &properties,
                 fonts: &fonts,
+                cases: &cases,
                 span,
                 samples: vec![0; children.len()],
                 fatal: None,
@@ -313,7 +425,22 @@ impl Vm<'_> {
         // Gridlines and axes are drawn first, the children's lines over them.
         let mut drawn = own;
         drawn.extend(out);
-        Ok(Some(drawn))
+        let unit = graphic
+            .unit
+            .filter(|(x, y)| {
+                [x, y]
+                    .iter()
+                    .all(|l| l.to_pt().is_finite() && **l > Abs::zero())
+            })
+            .map(|(x, y)| {
+                Value::Array(
+                    [x, y]
+                        .into_iter()
+                        .map(|l| Value::Length(l.into()))
+                        .collect(),
+                )
+            });
+        Ok(Some((drawn, unit)))
     }
 
     /// A primitive a generator drew, as a built-in primitive element,
@@ -439,6 +566,10 @@ impl Vm<'_> {
                 fields.push(("points", points(at)));
                 "arrow"
             }
+            Primitive::GridPaper { from, to } => {
+                fields.push(("points", points(&[*from, *to])));
+                "grid-paper"
+            }
             Primitive::Group { items } => {
                 if depth >= MAX_GROUP_DEPTH {
                     self.warn(EvalError::warning(
@@ -538,6 +669,11 @@ impl Vm<'_> {
             && let Some(element) = content.last_element_mut()
         {
             element.fields.insert(DRAWN_FROM.into(), drawn_from(from));
+        }
+        if name == "grid-paper"
+            && let Some(element) = content.last_element_mut()
+        {
+            element.fields.insert(DRAWN_FILL.into(), Value::Bool(true));
         }
         let Some(wrapper) = &item.element else {
             return Ok(content);
@@ -838,7 +974,7 @@ pub(crate) fn plain(value: &Value) -> Option<Plain> {
         Value::Int(i) => Plain::Int(*i),
         Value::Float(f) => Plain::Number(*f),
         Value::Str(s) | Value::Label(s) => Plain::Str(s.clone()),
-        Value::Length(length) if length.em.is_zero() => Plain::Length(length.abs),
+        Value::Length(length) if length.is_absolute() => Plain::Length(length.abs),
         Value::Ratio(ratio) => Plain::Ratio(*ratio),
         Value::Color(color) => Plain::Color(*color),
         Value::Duration(duration) => Plain::Duration(Scalar::new(duration.seconds())),
@@ -873,6 +1009,9 @@ struct Cx<'a, 'v> {
     /// The families of the computed `font`: the instance's, then each
     /// child's.
     fonts: &'a [&'a EcoVec<EcoString>],
+    /// The case letters are set in and its language: the instance's, then
+    /// each child's.
+    cases: &'a [&'a (folio_text::Case, Option<folio_text::Lang>)],
     span: Span,
     /// The samples taken of each child's function.
     samples: Vec<usize>,
@@ -956,13 +1095,14 @@ impl GraphicCx for Cx<'_, '_> {
 
     fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
         let families = self.fonts.first().copied();
-        measure(self.vm, families, text, size)
+        measure(self.vm, families, self.cases.first().copied(), text, size)
     }
 
     fn measure_for(&mut self, child: Option<usize>, text: &str, size: Abs) -> Option<Size> {
         let at = child.map_or(0, |c| c + 1);
         let families = self.fonts.get(at).or(self.fonts.first()).copied();
-        measure(self.vm, families, text, size)
+        let case = self.cases.get(at).or(self.cases.first()).copied();
+        measure(self.vm, families, case, text, size)
     }
 
     fn property(&self, child: Option<usize>, name: &str) -> Option<Plain> {
@@ -985,6 +1125,7 @@ impl GraphicCx for Cx<'_, '_> {
 fn measure(
     vm: &Vm<'_>,
     families: Option<&EcoVec<EcoString>>,
+    case: Option<&(folio_text::Case, Option<folio_text::Lang>)>,
     text: &str,
     size: Abs,
 ) -> Option<Size> {
@@ -1009,8 +1150,10 @@ fn measure(
             kind: SegmentKind::Text {
                 font: Some(shaping),
                 features: EcoVec::new(),
+                case: case.map_or(folio_text::Case::AsWritten, |(case, _)| *case),
             },
-            lang: None,
+            // The language decides only the case mappings here.
+            lang: case.and_then(|(_, lang)| lang.clone()),
             hyphenate: false,
         }]),
     };

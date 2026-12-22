@@ -454,7 +454,7 @@ fn typst_styling_keywords_are_plain_names() {
 #[test]
 fn durations_and_other_units() {
     use ast::Unit;
-    let text = "#f(5min, 2.4s, 250ms, 12pt, 3mm, 1cm, 1in, 90deg, 1rad, 2em, 1fr, 50%)";
+    let text = "#f(5min, 2.4s, 250ms, 12pt, 3mm, 1cm, 1in, 90deg, 1rad, 2em, 1.5rem, 1fr, 50%)";
     ok(text);
     let root = root(text);
     let units: Vec<Unit> = nodes(&root)
@@ -475,6 +475,7 @@ fn durations_and_other_units() {
             Unit::Deg,
             Unit::Rad,
             Unit::Em,
+            Unit::Rem,
             Unit::Fr,
             Unit::Percent
         ]

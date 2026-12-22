@@ -173,11 +173,20 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
 /// applies to it (`own`, else its PDF build), so that their Style and
 /// Select results are reused, and otherwise the build styled without them
 /// ([`Build::without_target_overlays`]). Every format of a variant gets
-/// the same tree.
+/// the same tree, but for a live build, which keeps what `visibility:
+/// hidden` hides.
 pub fn common_build<'db>(db: &'db dyn Db, own: Build<'db>) -> Build<'db> {
     let own = own.base(db);
+    // A deck counts as the other formats do, with every dynamic element in
+    // its static state, whichever PowerPoint plays (D-1712-2).
+    let own = own.with_played(db, None);
     if !has_target_overlays(db, own) {
         return own;
+    }
+    // A live build counts what it hides until a state shows it, which every
+    // other target leaves out (D-1712-1).
+    if own.target(db) == folio_component::Target::Live {
+        return own.without_target_overlays(db);
     }
     let pdf = Build::versioned(
         db,

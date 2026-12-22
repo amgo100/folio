@@ -260,7 +260,7 @@ fn width_on_the_slides_of_a_deck_is_warned_of() {
     let deck = messages(&world, "deck");
     assert!(
         deck.iter()
-            .any(|m| m.contains("`width` is not implemented yet for `slide`")),
+            .any(|m| m.contains("`width` does not size `slide`")),
         "{deck:?}"
     );
     let handout = messages(&world, "handout");

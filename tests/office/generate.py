@@ -2417,6 +2417,131 @@ def decorations() -> None:
                      docx_styles(), namespaces=WPG_NS)
 
 
+# --- #1730: answer space (ruled lines, frames, what stands behind them) -----
+
+SPACE_MATH = ('<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+              '<m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr><m:oMath><m:r>'
+              '<m:t>s=ut</m:t></m:r></m:oMath></m:oMathPara>')
+RULE, FRAME, BEHIND = "1D4ED8", "DC2626", "FDE68A"
+
+
+def answer_space() -> None:
+    """Answer space as Folio writes it, a case on each page, which
+    `measure_space.py` measures: ruled lines 454 twips apart with the rules
+    in RULE (R*), a frame in FRAME with a filled shape BEHIND it, sent up
+    by the frame's border and padding (4.5pt; A*), or by nothing (Z*), and
+    frames around a display formula (F*). Each case's name starts its page
+    and a line of 454 twips stands before and after it."""
+    ids = DocPr()
+    body: list[str] = []
+
+    def edge(name: str, colour: str, space: int) -> str:
+        return f'<w:{name} w:val="single" w:sz="4" w:space="{space}" w:color="{colour}"/>'
+
+    def spacing(before: int, after: int, line: int, rule: str) -> str:
+        return (f'<w:spacing w:before="{before}" w:after="{after}" w:line="{line}" '
+                f'w:lineRule="{rule}"/>')
+
+    def frame(space: int = 4) -> str:
+        sides = "".join(edge(n, FRAME, space) for n in ("top", "left", "bottom", "right"))
+        return f"<w:pBdr>{sides}</w:pBdr>"
+
+    def start(name: str, after: int = 0) -> None:
+        body.append(para(run(name), "<w:pageBreakBefore/>" + spacing(0, 0, 454, "exact")))
+        body.append(para(run("before"), spacing(0, after, 454, "exact")))
+
+    def end() -> None:
+        body.append(para(run("after"), spacing(0, 0, 454, "exact")))
+
+    def rules(name: str, space: int, line: int, content: str = "", between: bool = True,
+              kinds: tuple[str, ...] = ("", "", "", "", "", "")) -> None:
+        start(name)
+        border = edge("bottom", RULE, space) + (edge("between", RULE, space) if between else "")
+        for kind in kinds:
+            least = "atLeast" if kind in ("math", "least") else "exact"
+            ind = '<w:ind w:left="360" w:hanging="360"/>' if kind == "indent" else ""
+            text = SPACE_MATH if kind == "math" else run(content) if content or kind else ""
+            body.append(para(text, f"<w:pBdr>{border}</w:pBdr>{spacing(0, 0, line, least)}{ind}"))
+        end()
+
+    rules("R1", 1, 454)
+    rules("R2", 0, 444)
+    rules("R3", 0, 444, "text")
+    rules("R4", 0, 444, "text", kinds=("", "least", "indent", "", "math", ""))
+    rules("R5", 1, 424)
+    rules("R6", 0, 444, between=False)
+
+    def shape(height: float, up: float, left: float = 0) -> str:
+        box = Group("behind", left, -up, 200, height, (0, 0, 200, height),
+                    (Shape("behind box", 0, 0, 200, height, fill=BEHIND, stroke=None),))
+        return w_anchor(box, ids, behind=True, rel_h="column", rel_v="paragraph")
+
+    indent = '<w:ind w:left="90" w:right="90"/>'
+
+    def framed(name: str, up: float, before: int, after: int, line: int, rule: str,
+               text: str = "text", borders: str | None = None, second: bool = False) -> None:
+        start(name, after)
+        borders = frame() if borders is None else borders
+        body.append(para(shape(60, up) + (run(text) if text else ""),
+                         borders + spacing(before, 0, line, rule) + indent))
+        if second:
+            body.append(para("", borders + spacing(0, 0, 600, "exact") + indent))
+        end()
+
+    framed("A1", 4.5, 40, 60, 1417, "exact", text="")
+    framed("A2", 4.5, 110, 60, 445, "atLeast", second=True)
+    framed("Z0", 0, 0, 0, 445, "atLeast")
+    framed("Z1", 0, 0, 0, 445, "exact")
+    framed("Z2", 0, 0, 0, 240, "auto")
+    framed("Z3", 0, 200, 0, 445, "atLeast")
+    framed("Z4", 0, 200, 60, 445, "atLeast")
+    framed("Z5", 0, 60, 200, 445, "atLeast")
+    framed("Z6", 0, 200, 0, 445, "atLeast", borders="")
+    framed("Z7", 0, 200, 60, 445, "atLeast", borders="")
+    framed("Z8", 0, 200, 60, 445, "exact")
+    framed("Z9", 0, 0, 0, 1417, "exact", text="")
+
+    def cell(name: str, before: int, line: int, rule: str, content: list[str]) -> None:
+        start(name)
+        width = PAGE_W - 2 * MARGIN
+        margins = "".join(f'<w:{n} w:w="80" w:type="dxa"/>'
+                          for n in ("top", "left", "bottom", "right"))
+        edges = "".join(edge(n, FRAME, 0) for n in ("top", "left", "bottom", "right"))
+        inner = "".join(
+            para((shape(60, 4.5, -4.5) if i == 0 else "") + c, spacing(before, 0, line, rule))
+            for i, c in enumerate(content))
+        body.append(
+            f'<w:tbl><w:tblPr><w:tblW w:w="{width}" w:type="dxa"/>'
+            f'<w:tblInd w:w="0" w:type="dxa"/><w:tblBorders>{edges}</w:tblBorders>'
+            f'<w:tblLayout w:type="fixed"/><w:tblCellMar>{margins}</w:tblCellMar></w:tblPr>'
+            f'<w:tblGrid><w:gridCol w:w="{width}"/></w:tblGrid><w:tr><w:tc><w:tcPr>'
+            f'<w:tcW w:w="{width}" w:type="dxa"/></w:tcPr>{inner}</w:tc></w:tr></w:tbl>')
+        end()
+
+    cell("T1", 0, 445, "atLeast", [run("text"), SPACE_MATH, run("text")])
+    cell("T2", 110, 445, "atLeast", [run("text")])
+
+    def formula(name: str, ppr: str, math: str = SPACE_MATH) -> None:
+        start(name)
+        line = spacing(0, 0, 445, "atLeast")
+        body.append(para(run("text"), frame() + line + indent))
+        body.append(para(math, frame() + line + ppr))
+        body.append(para(run("text"), frame() + line + indent))
+        end()
+
+    formula("F1", indent)
+    formula("F2", indent + '<w:jc w:val="center"/>')
+    formula("F3", '<w:ind w:left="180" w:right="180"/>')
+    formula("F4", "")
+    inline = SPACE_MATH[SPACE_MATH.index("<m:oMath>"):SPACE_MATH.index("</m:oMathPara>")].replace(
+        "<m:oMath>",
+        '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">')
+    formula("F5", indent + '<w:jc w:val="center"/>', inline + run("\u200b"))
+    body.append(sect_pr(kind="nextPage"))
+    docx_package(HERE / "docx" / "answer-space.docx", "".join(body), docx_styles(),
+                 namespaces=WPG_NS)
+
+
 # --- The probe's self-test ------------------------------------------------
 #
 # probe-drawing.ps1 first exports these trivial files (in selftest/, apart
@@ -2718,6 +2843,76 @@ def flipbook() -> None:
     pptx_package(HERE / "pptx" / "flipbook.pptx", slides)
 
 
+# --- #1728: where PowerPoint sets a line's baseline -------------------------
+
+
+def line_spacing() -> None:
+    """20pt text in five fonts at exact and relative line spacings, and list
+    items with other margins and indents (#1728), to export as PDF."""
+    ids = iter(range(2, 1000))
+
+    def box(name: str, x: float, y: float, paras: str) -> str:
+        return (
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{next(ids)}" name="{name}"/>'
+            f'<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm>'
+            f'<a:off x="{emu(x)}" y="{emu(y)}"/><a:ext cx="{emu(150)}" cy="{emu(84)}"/>'
+            f'</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
+            f'<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t">'
+            f'<a:noAutofit/></a:bodyPr><a:lstStyle/>{paras}</p:txBody></p:sp>'
+        )
+
+    def text(words: str, font: str, size: int) -> str:
+        return (
+            f'<a:r><a:rPr lang="en-GB" sz="{size}"><a:latin typeface="{font}"/></a:rPr>'
+            f"<a:t>{words}</a:t></a:r>"
+        )
+
+    def line(words: str, font: str, spacing: str, before: int = 0, small: str = "") -> str:
+        return (
+            f'<a:p><a:pPr marL="0" indent="0"><a:lnSpc>{spacing}</a:lnSpc>'
+            f'<a:spcBef><a:spcPts val="{before}"/></a:spcBef><a:buNone/></a:pPr>'
+            + text(words, font, 2000)
+            + (text(small, font, 1000) if small else "")
+            + "</a:p>"
+        )
+
+    spacings = [(f"E{pt}", f'<a:spcPts val="{pt}00"/>') for pt in (16, 24, 30, 40)]
+    spacings += [(f"P{pct}", f'<a:spcPct val="{pct}000"/>') for pct in (100, 150)]
+    shapes = ""
+    fonts = ["Source Serif 4", "Calibri", "Arial", "Cambria", "Times New Roman"]
+    for row, font in enumerate(fonts):
+        for column, (tag, spacing) in enumerate(spacings):
+            name = f"{chr(65 + row)}{tag}"
+            paras = (
+                line(f"H{name}a", font, spacing)
+                + line(f"H{name}b", font, spacing)
+                + line(f"H{name}c", font, spacing, 600, "Hs")
+            )
+            shapes += box(name, 20 + column * 155, 10 + row * 88, paras)
+
+    bullet = '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>'
+    number = '<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/>'
+    items = [
+        (22, 0, None, bullet),
+        (22, 0, 40, bullet),
+        (40, -18, None, bullet),
+        (0, 22, None, bullet),
+        (22, 0, 30, bullet),
+        (22, 0, 40, number),
+    ]
+    for column, (margin, indent, tab, marker) in enumerate(items):
+        tag = f"L{chr(65 + column)}"
+        stops = f'<a:tabLst><a:tab pos="{emu(tab)}" algn="l"/></a:tabLst>' if tab else ""
+        item = (
+            f'<a:p><a:pPr marL="{emu(margin)}" indent="{emu(indent)}"><a:lnSpc>'
+            f'<a:spcPts val="2400"/></a:lnSpc>{marker}{stops}</a:pPr>'
+            + text(f"{tag}one wrapping {tag}two words {tag}three", "Arial", 1600)
+            + "</a:p>"
+        )
+        shapes += box(f"list{column}", 20 + column * 155, 450, item)
+    pptx_package(HERE / "pptx" / "line-spacing.pptx", [(slide_xml(shapes), [])])
+
+
 def main() -> None:
     columns_balance()
     baseline_grid()
@@ -2729,11 +2924,13 @@ def main() -> None:
     drawingml_docx()
     drawingml_pptx()
     decorations()
+    answer_space()
     selftest()
     sections()
     group_effects()
     group_children()
     flipbook()
+    line_spacing()
 
 
 if __name__ == "__main__":

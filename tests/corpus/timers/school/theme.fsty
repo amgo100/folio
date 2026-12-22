@@ -1,0 +1,115 @@
+// The look of the package's elements: each is its drawing, an element
+// named after it, and a block for each of its content fields, all of them
+// in its states.
+timer {
+  space-before: 1em;
+  width: fit-content;
+  background: #eaf1f8;
+  border-radius: 0.65em;
+  padding: 1.2em 1.6em 0.9em;
+}
+
+timer-drawing {
+  width: 5cm;
+}
+
+timer-drawing shape {
+  stroke: 0.525em #ffffff;
+}
+
+timer-drawing path {
+  stroke: 0.525em #1f5fa8;
+  line-cap: round;
+}
+
+timer-drawing path.last {
+  stroke-color: #1a1a1a;
+}
+
+timer-drawing label {
+  font-size: 0.8em;
+}
+
+timer-drawing label.figures {
+  font-size: 2.1em;
+  font-weight: 700;
+}
+
+timer-drawing label.up {
+  font-size: 1.3em;
+  font-weight: 700;
+}
+
+timer-drawing label.state {
+  font-weight: 700;
+}
+
+timer-after {
+  align: center;
+  space-before: 0.6em;
+  padding: 0.2em 0.6em;
+  border: 1pt solid #eaf1f8;
+  font-size: 0.8em;
+}
+
+timer-after:over {
+  background: #ffffff;
+  border-color: #1a1a1a;
+}
+
+score {
+  width: fit-content;
+}
+
+score-drawing {
+  width: 1.5cm;
+}
+
+score-drawing shape {
+  stroke: 1.5pt #1f5fa8;
+}
+
+score-drawing shape.won {
+  fill: #cfe8d5;
+}
+
+hint {
+  visibility: hidden;
+}
+
+score:won + hint {
+  visibility: visible;
+  color: #1a7f37;
+}
+
+traffic-light-drawing {
+  width: 1cm;
+}
+
+traffic-light-drawing shape.case {
+  fill: #1a1a1a;
+}
+
+traffic-light-drawing shape.unlit {
+  fill: #555555;
+}
+
+traffic-light-drawing shape.red {
+  fill: #d62828;
+}
+
+traffic-light-drawing shape.amber {
+  fill: #f4a300;
+}
+
+traffic-light-drawing shape.green {
+  fill: #2a9d4b;
+}
+
+stopwatch-drawing {
+  width: 3cm;
+}
+
+stopwatch-drawing shape.running {
+  stroke-color: #1f5fa8;
+}

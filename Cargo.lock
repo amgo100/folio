@@ -682,12 +682,10 @@ dependencies = [
  "ed25519-dalek",
  "folio-component",
  "folio-component-citations",
- "folio-component-exam",
  "folio-component-inputs",
  "folio-component-multicol",
  "folio-component-physics",
  "folio-component-plot",
- "folio-component-timer",
  "folio-component-units",
  "folio-core",
  "folio-draw",
@@ -758,17 +756,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "folio-component-exam"
-version = "0.0.0"
-dependencies = [
- "ecow",
- "folio",
- "folio-component",
- "folio-testkit",
- "semver",
-]
-
-[[package]]
 name = "folio-component-inputs"
 version = "0.0.0"
 dependencies = [
@@ -816,18 +803,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "folio-component-timer"
-version = "0.0.0"
-dependencies = [
- "ecow",
- "folio",
- "folio-component",
- "folio-runtime",
- "folio-testkit",
- "semver",
-]
-
-[[package]]
 name = "folio-component-units"
 version = "0.0.0"
 dependencies = [
@@ -844,11 +819,9 @@ dependencies = [
  "ecow",
  "foldhash",
  "folio-component",
- "folio-component-exam",
  "folio-component-inputs",
  "folio-component-multicol",
  "folio-component-plot",
- "folio-component-timer",
  "folio-draw",
  "folio-fonts",
  "folio-math",
@@ -973,6 +946,7 @@ version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+ "folio-draw",
  "folio-fonts",
  "gif",
  "hayro-svg",

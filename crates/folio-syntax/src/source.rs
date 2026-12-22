@@ -5,8 +5,9 @@
 //! Source file management.
 
 use std::fmt::{self, Debug, Formatter};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::lines::Lines;
 use crate::reparser::reparse;
@@ -24,23 +25,66 @@ use crate::{FileId, LinkedNode, Span, SpanNumber, SubRange, SyntaxNode, parse, p
 pub struct Source(Arc<SourceInner>);
 
 /// The internal representation of a [`Source`].
-#[derive(Clone, Hash)]
+#[derive(Clone)]
 struct SourceInner {
     id: FileId,
-    root: SyntaxNode,
+    /// Whether the text is a stylesheet's, for a tree parsed on first use.
+    stylesheet: bool,
+    /// The syntax tree: set when the source is made, except for a source
+    /// made by [`Source::deferred`], whose tree is parsed the first time
+    /// something asks for it.
+    root: OnceLock<SyntaxNode>,
     lines: Lines<String>,
+}
+
+impl Hash for SourceInner {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+        self.root().hash(state);
+        self.lines.hash(state);
+    }
+}
+
+impl SourceInner {
+    fn new(id: FileId, stylesheet: bool, text: String, root: Option<SyntaxNode>) -> Self {
+        Self {
+            id,
+            stylesheet,
+            root: root.map(OnceLock::from).unwrap_or_default(),
+            lines: Lines::new(text),
+        }
+    }
+
+    /// The tree, parsed and numbered now if it was not yet.
+    fn root(&self) -> &SyntaxNode {
+        self.root
+            .get_or_init(|| parsed(self.id, self.stylesheet, self.lines.text()))
+    }
+}
+
+/// The numbered tree of a file's text.
+fn parsed(id: FileId, stylesheet: bool, text: &str) -> SyntaxNode {
+    let mut root = match stylesheet {
+        true => parse_stylesheet(text),
+        false => parse(text),
+    };
+    root.numberize(id, Span::FULL).unwrap();
+    root
 }
 
 impl Source {
     /// Create a new source file.
     pub fn new(id: FileId, text: String) -> Self {
-        let mut root = parse(&text);
-        root.numberize(id, Span::FULL).unwrap();
-        Self(Arc::new(SourceInner {
-            id,
-            lines: Lines::new(text),
-            root,
-        }))
+        let root = parsed(id, false, &text);
+        Self(Arc::new(SourceInner::new(id, false, text, Some(root))))
+    }
+
+    /// Create a source file whose text is parsed, as a stylesheet's when
+    /// `stylesheet` is set and as content otherwise, only the first time
+    /// something asks for its tree, for a file the world holds that a build
+    /// may never read. Its clones share that tree.
+    pub fn deferred(id: FileId, stylesheet: bool, text: String) -> Self {
+        Self(Arc::new(SourceInner::new(id, stylesheet, text, None)))
     }
 
     /// Create a source file that belongs to no project, usually for testing.
@@ -52,13 +96,8 @@ impl Source {
     /// Create a new stylesheet (`.fsty`) source file. Edits reparse it as a
     /// stylesheet.
     pub fn stylesheet(id: FileId, text: String) -> Self {
-        let mut root = parse_stylesheet(&text);
-        root.numberize(id, Span::FULL).unwrap();
-        Self(Arc::new(SourceInner {
-            id,
-            lines: Lines::new(text),
-            root,
-        }))
+        let root = parsed(id, true, &text);
+        Self(Arc::new(SourceInner::new(id, true, text, Some(root))))
     }
 
     /// Create a stylesheet source file that belongs to no project, usually
@@ -69,16 +108,19 @@ impl Source {
 
     /// Create a new source file with an already created syntax tree.
     pub fn with_root(id: FileId, text: String, root: SyntaxNode) -> Self {
-        Self(Arc::new(SourceInner {
-            id,
-            lines: Lines::new(text),
-            root,
-        }))
+        let stylesheet = root.kind() == crate::SyntaxKind::Stylesheet;
+        Self(Arc::new(SourceInner::new(id, stylesheet, text, Some(root))))
     }
 
     /// The root node of the file's untyped syntax tree.
     pub fn root(&self) -> &SyntaxNode {
-        &self.0.root
+        self.0.root()
+    }
+
+    /// Whether the tree has been parsed: always, except for a source made
+    /// by [`Self::deferred`] whose tree nothing has asked for yet.
+    pub fn is_parsed(&self) -> bool {
+        self.0.root.get().is_some()
     }
 
     /// The id of the source file.
@@ -123,12 +165,15 @@ impl Source {
     #[track_caller]
     pub fn edit(&mut self, replace: Range<usize>, with: &str) -> Range<usize> {
         let inner = Arc::make_mut(&mut self.0);
+        // A deferred tree is parsed before the edit, which reparses it.
+        inner.root();
 
         // Update the text and lines.
         inner.lines.edit(replace.clone(), with);
 
         // Incrementally reparse the replaced range.
-        reparse(&mut inner.root, inner.lines.text(), replace, with.len())
+        let root = inner.root.get_mut().expect("the tree was parsed above");
+        reparse(root, inner.lines.text(), replace, with.len())
     }
 
     /// Find the node with the given span.
@@ -197,5 +242,35 @@ mod test {
         assert_eq!(get(root, SubRange::new(3, 10)), "ead <la");
         assert_eq!(get(root, SubRange::new(0, 10)), "= head <la");
         assert_eq!(get(root, SubRange::new(3, 14)), "ead <label>");
+    }
+
+    #[test]
+    fn a_deferred_source_is_parsed_when_its_tree_is_first_asked_for() {
+        let id = crate::FileId::DETACHED;
+        let text = "= Forces\n\nA *bold* claim.\n";
+        let source = Source::deferred(id, false, text.to_owned());
+        let clone = source.clone();
+        assert_eq!(source.text(), text);
+        assert!(!source.is_parsed());
+        assert_eq!(source.root(), Source::new(id, text.to_owned()).root());
+        // Its clones share the tree.
+        assert!(clone.is_parsed());
+        assert!(std::ptr::eq(clone.root(), source.root()));
+
+        let sheet = "page { margin: 2cm; }\n";
+        let deferred = Source::deferred(id, true, sheet.to_owned());
+        assert_eq!(
+            deferred.root(),
+            Source::stylesheet(id, sheet.to_owned()).root()
+        );
+
+        // An edit parses the tree first and then reparses it.
+        let mut edited = Source::deferred(id, false, text.to_owned());
+        let mut eager = Source::new(id, text.to_owned());
+        edited.edit(15..19, "thin");
+        eager.edit(15..19, "thin");
+        assert!(edited.is_parsed());
+        assert_eq!(edited.text(), eager.text());
+        assert_eq!(edited.root(), eager.root());
     }
 }

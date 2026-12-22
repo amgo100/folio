@@ -17,10 +17,10 @@
 //! without laying anything out.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ecow::EcoString;
-use folio_component::{Location, Name, Rect, Target, View};
+use folio_component::{Component, Location, Name, Rect, Target, View};
 use folio_runtime::{
     Behaviour, Binding, ElementId, Entry, Placement, Retrigger, Session, Slide as RuntimeSlide,
     Start,
@@ -137,6 +137,9 @@ impl Dynamics {
         let components = stage(world, || {
             folio_core::db::component_host(world.db(), world.project()).clone()
         })?;
+        // The world the functions of packages are called in, where the deck
+        // has dynamic elements of packages.
+        let mut calls: Option<super::package::Calls> = None;
         let mut laid: HashMap<usize, Option<Arc<LiveSlide>>> = HashMap::new();
         let mut taken: HashSet<u64> = HashSet::new();
         let mut placed: Vec<(Dynamic, Option<EcoString>)> = Vec::new();
@@ -147,10 +150,21 @@ impl Dynamics {
             }) else {
                 continue;
             };
-            let Some(behaviour) = Behaviour::new(
-                component.component().clone(),
-                site.element.name.name.clone(),
-            ) else {
+            let packaged = stage(world, || {
+                folio_core::package::is_package(world.db(), world.project(), component)
+            })?;
+            let hosted: Arc<dyn Component> = if packaged {
+                let calls = calls.get_or_insert_with(|| Arc::new(Mutex::new(world.detached())));
+                super::package::ready(calls, &site.element.name, &site.fields)?;
+                Arc::new(super::package::LivePackage::new(
+                    component.component().clone(),
+                    site.element.name.clone(),
+                    calls.clone(),
+                ))
+            } else {
+                component.component().clone()
+            };
+            let Some(behaviour) = Behaviour::new(hosted, site.element.name.name.clone()) else {
                 continue;
             };
             let live = match laid.get(&site.slide) {
@@ -306,9 +320,10 @@ impl Dynamics {
     }
 
     /// The page of a step of a slide painted for the views of the elements
-    /// on it that the step shows (SPEC §10.5): each one's states by the
-    /// stylesheet's state rules, and its text at its published values in
-    /// its reserved box ([`folio_core::runtime::paint`]). `view` gives an
+    /// on it that the step shows (SPEC §10.5): what the stylesheet's state
+    /// rules make of their states, on the elements themselves and on any
+    /// other, and each one's text at its published values in its reserved
+    /// box ([`folio_core::runtime::paint`]). `view` gives an
     /// element's view; an element without one, or whose view publishes its
     /// defaults in no state, is drawn as laid out. `None` where nothing on
     /// the page changes. Fails when an edit to the world cancels it, or a
@@ -333,15 +348,8 @@ impl Dynamics {
             let db = world.db();
             let build =
                 folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
-            let mut fragment: Option<folio_component::Fragment> = None;
-            for (dynamic, view) in &views {
-                let base = fragment.as_ref().unwrap_or(&page.fragment);
-                if let Some(painted) =
-                    folio_core::runtime::paint(db, build, base, &dynamic.site, view)
-                {
-                    fragment = Some(painted);
-                }
-            }
+            let views: Vec<_> = views.iter().map(|(d, view)| (&d.site, view)).collect();
+            let fragment = folio_core::runtime::paint(db, build, slide, step, page, &views);
             fragment.map(|fragment| Page {
                 fragment,
                 ..page.clone()

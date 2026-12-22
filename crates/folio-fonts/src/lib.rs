@@ -50,7 +50,7 @@ pub use self::discover::{
 };
 pub use self::file::{FontError, FontFile, FontOrigin};
 pub use self::font::{
-    Coverage, Embedding, Font, FontInfo, FontStyle, FontVariant, Metrics, Permission,
+    Coverage, Embedding, Font, FontInfo, FontStyle, FontVariant, Metrics, OutlineItem, Permission,
 };
 pub use self::hash::FontHash;
 pub use self::office::{EmbedError, OfficeFace, OfficeStyle, office_face};

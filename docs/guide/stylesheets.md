@@ -92,7 +92,7 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
 - `:step(..)` styles the steps of a slide (`arrow:step(3-) { color: $accent; }`): each step of a slide takes the rules of its steps. Folio records every step's style; PDF shows one page per slide at present, so step pages come later.
-- A component's element can have states, such as a countdown's `warning`, written as pseudo-classes on the last compound: `countdown:warning { color: $warn; }`. A state rule may set colours and other paint properties and `state-effect` only, so a change of state never moves anything; a size or spacing in one is an error. Printed and Office outputs show no element in a state.
+- A component's element can have states, such as a slider's `dragging`, written as pseudo-classes: `slider:dragging { color: $accent; }`. The state may also be another element's: `toggle:on + .hint` is what follows a toggle that is on, and `paragraph:has(toggle:on) + .hint` what follows a paragraph that holds one. A state rule may set colours and other paint properties and `state-effect` only, so a change of state never moves anything; a size or spacing in one is an error. `visibility: hidden` and `visible` hide and show text in its place. PDF and Word show each element in the state it starts in, or the one `static-state` names (`score { static-state: won; }`), and so does PowerPoint where it cannot play the element. PowerPoint plays what the states of a timed element of a package restyle on its slide: whole paragraphs that change colour or come into view, and shapes that are painted otherwise.
 
 The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
 
@@ -102,7 +102,7 @@ Values are written as in the scripting language of content:
 
 | Kind | Examples |
 | --- | --- |
-| Length | `11pt`, `20mm`, `2cm`, `1in`, `1.2em`, `0` (a zero needs no unit) |
+| Length | `11pt`, `20mm`, `2cm`, `1in`, `1.2em`, `1.5rem`, `0` (a zero needs no unit) |
 | Ratio | `60%` |
 | Colour | `rgb("1f5fa8")`, `#1f5fa8` |
 | String | `"Source Serif 4"`, `"1."` |
@@ -114,6 +114,7 @@ Values are written as in the scripting language of content:
 - Colour names such as `red` are keywords, not colours, so `color: red;` is an error.
 - A property that takes a list takes a single item as a list of one.
 - A length in `em` is relative to the element's font size. For `font-size` it is relative to the parent's font size, so `font-size: 1.2em` makes text 20% larger than its surroundings.
+- A length in `rem` is relative to the document's font size, the font size of `doc`, wherever it is written: `padding: 0.6rem` gives a box in small print the same padding as one in body text, and `page { margin-top: 3rem; }` sets the margin from the body size too. On slides it is the font size of the slide master's body text. Use `em` for what should grow with the text it belongs to (the space after a heading, a list's indent) and `rem` for what should be the same throughout a document (paddings, rules, tabs, answer lines), so that a large-print copy changes only `doc { font-size: .. }`. `em` and `rem` add up: `1rem + 0.5em`. In `doc`'s own `font-size`, `rem` is the initial font size, 11pt.
 - A value that does not fit its property is an error at the declaration, and the declaration is ignored. So is an unknown property:
 
 ```
@@ -148,6 +149,24 @@ figure > caption { font-size: $body-size * 0.9; }
 - A token defined twice takes the definition from the higher [origin](#the-cascade), and the later one among those. A variant's stylesheet can therefore redefine a project token for that variant.
 - In content, outside a `#rule`, a token is written `tok.accent`, because `$` starts maths there: `#styled(color: tok.accent)[..]`. See [local overrides](#local-overrides).
 - An unknown token is an error at the declaration that uses it. In a rule that only applies to one variant or target, a token only that variant or target defines is fine.
+
+
+### Tokens for part of a document
+
+A rule can set a token for what it matches and everything inside it, as CSS custom properties do:
+
+```
+$mode-listen: #2060c0;
+$mode-solo: #c03020;
+$mode: $mode-listen;
+$mode-ink: $mode;
+
+slide.solo { $mode: $mode-solo; }
+heading { color: $mode; }
+strong { color: $mode-ink; }
+```
+
+Every heading on a `solo` slide takes the solo colour, and so does its strong text, through `$mode-ink`, which is defined from `$mode`. Render templates and trailers that use the token draw with the slide's value too. Define the token at the top level as well: that is its value everywhere else. Only a rule on elements can set a token, not a page rule, a `:step` rule or a render template. Word and PowerPoint keep the top-level value in their theme.
 
 ## The cascade
 
@@ -233,7 +252,71 @@ page:first header { content: none; }
 page footer { content: "Page " page-number(); align: center; }
 ```
 
-The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1.
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1. `page-count()` is how many pages the document has, so `content: "Page " page-number() " of " page-count();` prints *Page 2 of 5*; in Word it is a `NUMPAGES` field. In a deck, `section-number()` is the number of the deck section the slide is in and `section-count()` how many sections the deck has, so `"Part " section-number() " of " section-count()` prints *Part 2 of 3*.
+
+A header or footer can set text at the start, the centre and the end of its line, each part styled on its own:
+
+```
+page header start { content: "Physics"; }
+page header center { content: field(doc.title); }
+page header end { content: piece("TEACHER COPY", class: "stamp"); }
+page header piece.stamp { border: 0.5pt solid #c00; padding: 2pt; color: #c00; }
+```
+
+`field(doc.title)` prints the title the document's `#doc` gives, and `field(doc.subject)` its subject. `piece(..)` prints its text in a box of its own, which `page header piece` rules style by its classes. When any item prints something, the header's own `content` is not printed, with a warning. In Word the items are one line with Word's alignment tabs, the title and subject are Word's `TITLE` and `SUBJECT` fields, and a piece is a character style named by its `export-name` or its class, with its border around the text; Word cannot pad a run above and below or round its corners, which the export report lists.
+
+A slide says what it is in fields of its own, `#slide(eyebrow: [Worked example], mode: "solo", keywords: ("momentum", "impulse"))[..]`, and a slide's header and footer print them with `field(slide.eyebrow)`, a list joined by commas, or as a piece, `piece(field(slide.mode), class: "chip")`. A field no header or footer prints is warned of. A slide's header, footer and backdrop take the tokens the slide sets, so `slide.solo { $mode: $mode-solo; }` and `page footer piece.chip { background: $mode; }` colour the chip of each solo slide. A package's page backdrop is told the slide's deck section and the deck's sections, so it can draw a mark per section with the slide's of class `current`.
+
+### A background layer on every page
+
+`backdrop` on a page master draws shapes and short labels behind everything else on each of its pages: a border, a coloured bar, a note along an edge. It is to a page what a template's `backdrop` is to a block. [`examples/stylesheets/page-backdrop`](examples/stylesheets/page-backdrop/) holds this one:
+
+```
+page {
+  page-size: A4;
+  backdrop:
+    shape(rect((10mm, 10mm), (100% - 10mm, 100% - 10mm), radius: 2mm), class: "border")
+    label((10mm, 50%), "Mock paper", rotate: 90deg);
+}
+
+page backdrop shape.border {
+  stroke: 0.5pt solid #7a7a7a;
+  fill: none;
+}
+
+page backdrop label {
+  font-size: 7pt;
+  color: #7a7a7a;
+  background: #ffffff;
+  padding: 0.4mm 2mm;
+}
+
+page.cover {
+  backdrop: path((0%, 0%), (100%, 0%), of: body, class: "rule");
+}
+
+page.cover backdrop path.rule {
+  stroke: 1pt solid #b4632d;
+}
+
+.cover {
+  break-before: page(cover);
+}
+
+.questions {
+  break-before: page;
+}
+```
+
+- The layer is a list of `shape`, `path`, `arrow`, `group` and `label`. A coordinate is a length, a ratio of the page, or both (`100% - 10mm`), measured from the page's bottom left corner with `y` going up. `of: body` measures from the text area instead, and `rect` takes a `radius`.
+- Rules that start with `page backdrop` give it its look, by class where a layer has several shapes. A master without one says `backdrop: none;`.
+- A label is one line of text, the same on every page, centred at its point. `rotate` turns it by quarter turns only (`90deg` reads upwards), as Word and PowerPoint can do no other. With a `background` it hides the line it stands on.
+- The layer takes no room from the text, so set the margins to keep clear of it.
+- A slide master takes a `backdrop` too, drawn on each of its slides and styled by the same `page backdrop` rules.
+- `region: "name"` on a shape or label gives its box a name for packages that read the laid-out pages. It draws nothing itself.
+- A package can compute a layer, from measurements in a data file say: its manifest names a function in `[backdrops.<name>]`, and a stylesheet calls it, `backdrop: house.margin-marks();`.
+
+### Not done yet
 
 What Folio does not do yet, each with a warning:
 

@@ -1,0 +1,844 @@
+//! Grids as shapes (SPEC §11.3, #1639): a grid whose `pptx-grid` asks for
+//! shapes, or that is `auto` and holds what a PowerPoint table cannot, is
+//! written as Folio's layout sets it: each cell a text box at its laid-out
+//! box, with its background, borders and corners, its text in the styles of
+//! the master's body, and what a table drops (pictures, drawings, display
+//! formulas, grids and elements grouped themselves) as shapes of their own
+//! above it.
+//!
+//! The boxes are one group, which PowerPoint moves and sizes as one. A
+//! grid that a step changes inside is not grouped, as PowerPoint plays no
+//! effect on part of a group (#1402): each cell is then a group of its
+//! own, and a cell a step changes inside has its text apart from its box,
+//! so that each comes in by its own effect.
+
+use super::*;
+
+/// What a grid's cells draw together, or, where a step changes the grid,
+/// what one of them does ([`FreeKind::Cells`]).
+pub(super) struct Cells {
+    /// What it is, which names its group.
+    name: String,
+    /// The grid, and where it is written.
+    grid: Location,
+    span: Span,
+    /// The grid's own look, whose rounded corners its cells follow, and
+    /// whether this draws it.
+    look: Look,
+    draws_grid: bool,
+    /// The rule below its header rows, with the cells it stands below.
+    rule: Option<(folio_ooxml::deck::Outline, Vec<Location>)>,
+    /// How many rows and columns it has.
+    tracks: (usize, usize),
+    cells: Vec<Cell>,
+    /// Whether its text is in the styles of the master's body.
+    master_text: bool,
+}
+
+/// The rounded corners of a grid that a cell stands in, whose inner edge
+/// the cell follows there (SPEC §7.2).
+pub(super) struct Corners {
+    /// The grid, its look, and which of its corners the cell stands in.
+    grid: Location,
+    look: Look,
+    stands: [bool; 4],
+}
+
+impl Corners {
+    /// Those of a cell at `place` in a grid of `tracks` rows and columns.
+    fn of(
+        grid: Location,
+        look: Look,
+        place: &folio_core::layout::Place,
+        tracks: (usize, usize),
+    ) -> Self {
+        Self {
+            grid,
+            look,
+            stands: stands(place, tracks),
+        }
+    }
+
+    /// Rounds the corners of a cell's own `radius` that follow the grid's.
+    pub(super) fn follow(&self, boxes: &Boxes, radius: &mut [folio_core::layout::Radius; 4]) {
+        // At Folio's size, as the backdrop is drawn before it is scaled.
+        if let Some((_, _, grid)) = boxes.get(&self.grid) {
+            let frame = Frame {
+                x: 0,
+                y: 0,
+                width: emu(grid.size.width),
+                height: emu(grid.size.height),
+            };
+            follow(&self.look, frame, self.stands, radius);
+        }
+    }
+}
+
+/// Which corners of its grid a cell at `place` stands in: top left, top
+/// right, bottom right and bottom left.
+fn stands(place: &folio_core::layout::Place, (rows, columns): (usize, usize)) -> [bool; 4] {
+    let (top, left) = (place.row == 0, place.column == 0);
+    let bottom = place.row + place.rowspan >= rows;
+    let right = place.column + place.colspan >= columns;
+    [top && left, top && right, bottom && right, bottom && left]
+}
+
+/// Rounds the corners of a cell, where it rounds none itself, in the
+/// corners of its grid that it `stands` in: they follow the inner edge of
+/// the grid, of `look` at `frame`.
+fn follow(
+    look: &Look,
+    frame: Frame,
+    stands: [bool; 4],
+    radius: &mut [folio_core::layout::Radius; 4],
+) {
+    if !radius.iter().all(folio_core::layout::Radius::is_zero) {
+        return;
+    }
+    let corners = look.radii(frame);
+    let [l, t, r, b] = look.padding;
+    let insets = [(l, t), (r, t), (r, b), (l, b)];
+    for i in 0..4 {
+        let inset = insets[i].0.max(insets[i].1) as f64 / EMU_PER_PT;
+        if stands[i] && corners[i] > inset {
+            radius[i].length = Abs::pt(corners[i] - inset);
+        }
+    }
+}
+
+/// Shares the box of a grid or a cell between its panel, of `look`, and
+/// the `backdrop` over it. Where the backdrop has a grid
+/// (`background-grid`), which lies between the box's colour and its
+/// borders, it draws them all, whichever step is shown; else the panel
+/// draws the box.
+fn share_box(look: &mut Look, backdrop: &mut Backdrop) {
+    let fill = look.fill.take();
+    match backdrop.drawn.layers().0 {
+        Some(_) => {
+            look.borders = Default::default();
+            backdrop.fill = match fill {
+                Some(Color::Rgb(rgb)) => Some(rgb),
+                _ => None,
+            };
+        }
+        None => {
+            look.fill = fill;
+            backdrop.fill = None;
+            backdrop.boxed.border = Default::default();
+        }
+    }
+}
+
+/// A cell of [`Cells`].
+struct Cell {
+    /// The cell, whose laid-out box it fills.
+    at: Location,
+    place: folio_core::layout::Place,
+    look: Look,
+    /// Whether this draws its box, or only its text.
+    draws_box: bool,
+    text: Option<CellText>,
+}
+
+/// The text of a cell.
+struct CellText {
+    body: TextBody,
+    /// The block each of its paragraphs is the content of.
+    owners: Vec<Location>,
+    /// The blocks of the cell inside list items.
+    listed: HashSet<Location>,
+    /// Whether the boxes of inline elements stand on its lines.
+    lined: bool,
+    /// What stands in the cell but not in its text.
+    elsewhere: Vec<Location>,
+    /// How far below the top of the cell it starts, in EMU, once layout is
+    /// known ([`settle`]).
+    top: Option<i64>,
+    /// How far in from the cell's left and right its text stands, likewise.
+    sides: Option<(i64, i64)>,
+}
+
+impl Cells {
+    /// The boxes it is placed at.
+    pub(super) fn boxes(&self) -> impl Iterator<Item = Location> + '_ {
+        let below = self.rule.iter().flat_map(|(_, cells)| cells);
+        std::iter::once(self.grid)
+            .chain(below.copied())
+            .chain(self.cells.iter().map(|c| c.at))
+    }
+
+    /// The blocks that hold its paragraphs.
+    pub(super) fn owners(&self) -> impl Iterator<Item = Location> + '_ {
+        let texts = self.cells.iter().filter_map(|c| c.text.as_ref());
+        texts.flat_map(|t| t.owners.iter().copied())
+    }
+
+    /// Every box [`settle`] measures.
+    pub(super) fn measured(&self) -> impl Iterator<Item = Location> + '_ {
+        let texts = self.cells.iter().filter_map(|c| c.text.as_ref());
+        self.boxes()
+            .chain(texts.flat_map(|t| t.owners.iter().chain(&t.elsewhere).copied()))
+    }
+
+    /// Its group of shapes, each box where `boxes` has it, else its share
+    /// of `fallback`; `None` where it draws nothing.
+    pub(super) fn placed(self, boxes: &Boxes, fallback: Frame) -> Option<Shape> {
+        let frame_at = |at: &Location| boxes.get(at).map(|(o, s, _)| frame_of(*o, *s));
+        let grid = frame_at(&self.grid).unwrap_or(fallback);
+        let (rows, columns) = self.tracks;
+        let mut panels = Vec::new();
+        let mut lines = Vec::new();
+        let drawn = |p: &folio_ooxml::deck::Panel| {
+            p.fill.is_some() || p.outline.is_some() || !p.body.is_empty()
+        };
+        if self.draws_grid {
+            let panel = self.look.panel(grid, None, TextBody::default(), &mut lines);
+            panels.extend(drawn(&panel).then_some(panel));
+        }
+        for cell in self.cells {
+            let place = &cell.place;
+            let share = |from: i64, size: i64, first: usize, span: usize, of: usize| {
+                let of = of.max(1) as i64;
+                let at = size * first as i64 / of;
+                (from + at, size * (first + span) as i64 / of - at)
+            };
+            let frame = frame_at(&cell.at).unwrap_or_else(|| {
+                let (x, width) = share(grid.x, grid.width, place.column, place.colspan, columns);
+                let (y, height) = share(grid.y, grid.height, place.row, place.rowspan, rows);
+                Frame {
+                    x,
+                    y,
+                    width,
+                    height,
+                }
+            });
+            let mut look = match cell.draws_box {
+                true => cell.look,
+                false => Look {
+                    padding: cell.look.padding,
+                    ..Look::default()
+                },
+            };
+            if cell.draws_box {
+                let stands = stands(place, self.tracks);
+                follow(&self.look, grid, stands, &mut look.radius);
+            }
+            if let Some((left, right)) = cell.text.as_ref().and_then(|t| t.sides) {
+                (look.padding[0], look.padding[2]) = (left, right);
+            }
+            let (body, top) = cell.text.map(|t| (t.body, t.top)).unwrap_or_default();
+            let has_text = !body.is_empty();
+            let panel = folio_ooxml::deck::Panel {
+                master_text: self.master_text && has_text,
+                ..look.panel(frame, top, body, &mut lines)
+            };
+            panels.extend(drawn(&panel).then_some(panel));
+        }
+        if let Some((outline, header)) = self.rule {
+            let foot = header
+                .iter()
+                .filter_map(frame_at)
+                .map(|f| f.y + f.height)
+                .max();
+            if let Some(foot) = foot {
+                let [l, _, r, _] = self.look.padding;
+                // Its foot at the header's, as layout draws it.
+                let y = foot - outline.width / 2;
+                lines.push(folio_ooxml::deck::Line {
+                    from: (grid.x + l, y),
+                    to: (grid.x + (grid.width - r).max(l), y),
+                    outline,
+                    path: Vec::new(),
+                });
+            }
+        }
+        // The group's frame is everything in it.
+        let edges = panels
+            .iter()
+            .map(|p| {
+                let f = p.frame;
+                (f.x, f.y, f.x + f.width, f.y + f.height)
+            })
+            .chain(lines.iter().map(|l| {
+                let ((a, b), (c, d)) = (l.from, l.to);
+                (a.min(c), b.min(d), a.max(c), b.max(d))
+            }))
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+        Some(Shape::Group {
+            frame: Frame {
+                x: edges.0,
+                y: edges.1,
+                width: edges.2 - edges.0,
+                height: edges.3 - edges.1,
+            },
+            name: self.name,
+            panels,
+            lines,
+            backdrop: None,
+        })
+    }
+}
+
+/// Sets the text of the grids in `free` where layout has it in their
+/// cells: each cell's from where its first block starts, each later
+/// block's from where its own does, below what stands between them, as
+/// the slide's body keeps room for it (D-1432-1). Gives the grids that
+/// layout broke across pages, with no room on their slide. Text with
+/// shapes on its lines has them on layout's baselines.
+pub(super) fn settle(
+    free: &mut [Free],
+    measured: Measured<'_>,
+    scale: (f64, f64),
+    pad: &dyn Fn(Location) -> [i64; 4],
+) -> Vec<Span> {
+    let mut broken = Vec::new();
+    for item in free {
+        let FreeKind::Cells(cells) = &mut item.kind else {
+            continue;
+        };
+        let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
+        if boxes(&cells.grid).windows(2).any(|w| w[0].0 != w[1].0) {
+            broken.push(cells.span);
+        }
+        for cell in &mut cells.cells {
+            let Some(text) = &mut cell.text else {
+                continue;
+            };
+            let Some((page, whole)) = boxes(&cell.at).first().copied() else {
+                continue;
+            };
+            let laid: Vec<_> = measured
+                .laid(&text.owners, &text.elsewhere)
+                .into_iter()
+                .filter(|(_, p, _)| *p == page)
+                .collect();
+            // Each block's first paragraph, where its text starts and its
+            // box ends, or where the text itself does (`true`).
+            let mut blocks: Vec<(usize, Location, i64, i64, bool)> = Vec::new();
+            // The sides of the text, but for lists, which PowerPoint
+            // indents itself.
+            let mut sides: Option<(i64, i64)> = None;
+            for (i, owner) in text.owners.iter().enumerate() {
+                if text.owners[..i].contains(owner) {
+                    continue;
+                }
+                if let Some((_, f)) = boxes(owner).iter().find(|(p, _)| *p == page) {
+                    let [left, top, right, _] = pad(*owner);
+                    let inside = Frame { y: f.y + top, ..*f };
+                    if !text.listed.contains(owner) {
+                        let (l, r) = (f.x + left, f.x + f.width - right);
+                        sides = Some(sides.map_or((l, r), |(a, b)| (a.min(l), b.max(r))));
+                    }
+                    let on_lines = measured
+                        .on_lines(*owner)
+                        .filter(|(p, ..)| text.lined && *p == page);
+                    let exact = text
+                        .body
+                        .paragraphs
+                        .get(i)
+                        .is_some_and(|p| p.math.is_empty())
+                        && !text.owners[i + 1..].contains(owner);
+                    let alone = !text.owners[i + 1..].contains(owner);
+                    let line = measured
+                        .on_first_line(*owner)
+                        .filter(|(p, ..)| !text.lined && *p == page);
+                    let (top, foot, fits) = match (on_lines.filter(|_| exact), line) {
+                        (Some((_, top, foot)), _) => (top, foot, true),
+                        (None, Some((_, top, foot))) if alone => (top, foot, true),
+                        (None, Some((_, top, _))) => (top, f.y + f.height, false),
+                        (None, None) => {
+                            let top = measured.text_top(*owner, page, inside, &laid);
+                            (top, f.y + f.height, false)
+                        }
+                    };
+                    blocks.push((i, *owner, top, foot, fits));
+                }
+            }
+            if text.lined {
+                // Not where a formula may make a line taller.
+                for (paragraph, owner) in text.body.paragraphs.iter_mut().zip(&text.owners) {
+                    if paragraph.math.is_empty() {
+                        paragraph.line_spacing = measured.line_spacing(*owner);
+                    }
+                }
+            }
+            text.sides = sides.map(|(left, right)| {
+                let x = |v: i64| (v.max(0) as f64 * scale.0).round() as i64;
+                (x(left - whole.x), x(whole.x + whole.width - right))
+            });
+            if text.lined {
+                let own = pad(cell.at);
+                let (left, right) = text.sides.unwrap_or((own[0], own[2]));
+                let x = |v: i64| (v as f64 * scale.0).round() as i64;
+                let across = (x(whole.x) + left, x(whole.width) - left - right);
+                hang_items(&mut text.body, &text.owners, across, measured, scale);
+            }
+            let mut reached = None;
+            for (k, (i, owner, top, bottom, fits)) in blocks.iter().enumerate() {
+                match reached {
+                    None => {
+                        let down = (top - whole.y).max(0);
+                        text.top = Some((down as f64 * scale.1).round() as i64);
+                    }
+                    Some(reached) if *top > reached => {
+                        text.body.paragraphs[*i].space_before =
+                            Some(space_points(top - reached, scale));
+                    }
+                    Some(_) => {}
+                }
+                // How tall PowerPoint sets it, less what is laid in it.
+                let end = blocks
+                    .get(k + 1)
+                    .map_or(*bottom, |next| (*bottom).min(next.2));
+                let within = laid_within(&laid, page, *top, end);
+                let height = (end - top - within).max(0) as f64;
+                let tighter = match text.lined || *fits {
+                    true => 1.0,
+                    false => measured.tighter.get(owner).copied().unwrap_or(1.0),
+                };
+                let height = height * tighter;
+                reached = Some(reached.map_or(*top, |r: i64| r.max(*top)) + height as i64);
+            }
+        }
+    }
+    broken
+}
+
+/// The elements a slide's steps change, for the grids that hold them.
+#[derive(Default)]
+pub(super) struct Changed {
+    /// What a control shows, hides or emphasises, or a `:step` rule
+    /// restyles.
+    at: HashSet<Location>,
+    /// What holds one of them.
+    around: HashSet<Location>,
+}
+
+impl Changed {
+    pub(super) fn new(
+        slide: &Slide,
+        styles: Option<&folio_core::pipeline::steps::SlideSteps>,
+        parents: &HashMap<Location, Location>,
+    ) -> Self {
+        let restyled = styles.iter().flat_map(|s| &s.steps);
+        let at: HashSet<Location> = slide
+            .controls
+            .iter()
+            .map(|c| c.location)
+            .chain(restyled.flat_map(|s| s.restyled.iter().map(|(l, _)| *l)))
+            .collect();
+        let mut around = HashSet::new();
+        for location in &at {
+            let mut up = parents.get(location);
+            while let Some(here) = up {
+                if !around.insert(*here) {
+                    break;
+                }
+                up = parents.get(here);
+            }
+        }
+        Self { at, around }
+    }
+
+    /// Whether a step changes something inside `block`, through its
+    /// template's own blocks too.
+    fn inside(&self, block: &TextBlock) -> bool {
+        if self.at.is_empty() {
+            return false;
+        }
+        self.around.contains(&block.location)
+            || block.children.iter().any(|child| match child {
+                TextFlow::Block(b) => self.at.contains(&b.location) || self.inside(b),
+                TextFlow::Paragraph(_) => false,
+            })
+    }
+}
+
+impl<'a> Cx<'a> {
+    /// Whether a grid is written as shapes (`pptx-grid`), and what in it a
+    /// table cannot hold, which makes `auto` shapes.
+    pub(super) fn as_shapes(&self, block: &'a TextBlock) -> Option<Option<String>> {
+        let value = block
+            .style
+            .value(self.props, self.props.builtin("pptx-grid"));
+        match value {
+            Some(Value::Keyword(k)) if k.as_str() == "table" => None,
+            Some(Value::Keyword(k)) if k.as_str() == "shapes" => Some(None),
+            _ => block
+                .children
+                .iter()
+                .find_map(|child| match child {
+                    TextFlow::Block(cell) => self.beyond_text(cell),
+                    TextFlow::Paragraph(_) => None,
+                })
+                .map(Some),
+        }
+    }
+
+    /// The first element in a block of a grid that a table's cell, which
+    /// holds text only, would leave out, whichever step is shown.
+    fn beyond_text(&self, block: &'a TextBlock) -> Option<String> {
+        let name = |block: &TextBlock| Some(block.element.name.to_string());
+        if matches!(block.table, Some(TableRole::Grid { .. }))
+            || (block.part.is_none() && block.backdrop.is_some())
+        {
+            return name(block);
+        }
+        let own = block.part.is_none();
+        if own && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location)) {
+            fn beyond(blocks: &[ExportBlock]) -> bool {
+                blocks.iter().any(|b| match b {
+                    ExportBlock::Table { .. } | ExportBlock::Image { .. } => true,
+                    ExportBlock::List { items, .. } => items.iter().any(|i| beyond(i)),
+                    _ => false,
+                })
+            }
+            if beyond(blocks) {
+                return name(block);
+            }
+        }
+        match self.mappings.and_then(|m| m.get(&block.location)) {
+            Some(Mapping::Picture) if own => return name(block),
+            Some(Mapping::Placeholder) if own => return None,
+            None | Some(Mapping::Template(folio_component::ExportClass::HeaderBody))
+                if own && self.grouped_header(block).is_some() =>
+            {
+                return name(block);
+            }
+            _ => {}
+        }
+        let math = |m: &folio_core::text::TextMath| m.display && m.location == block.location;
+        if own && self.collected.maths.iter().any(math) {
+            return name(block);
+        }
+        block.children.iter().find_map(|child| match child {
+            TextFlow::Paragraph(index) => {
+                let paragraph = &self.collected.paragraphs[*index];
+                let placed = paragraph
+                    .objects
+                    .iter()
+                    .find(|o| o.image.is_some() || o.drawing.is_some())
+                    .map(|o| o.element.name.to_string());
+                // An inline element's box with a border is a shape.
+                placed.or_else(|| {
+                    let boxed = paragraph.boxes.iter().find(|b| {
+                        let style = &b.style;
+                        let look = Look::styled(self.props, style, b.span, self.under);
+                        look.borders.iter().any(Option::is_some)
+                    });
+                    boxed.map(|b| b.element.name.to_string())
+                })
+            }
+            TextFlow::Block(b) => self.beyond_text(b),
+        })
+    }
+
+    /// A grid as shapes: `holds` what it holds that made it so, where
+    /// `pptx-grid` did not ask.
+    pub(super) fn grid_shapes(
+        &mut self,
+        block: &'a TextBlock,
+        header_rows: usize,
+        holds: Option<String>,
+        fonts: &ThemeFonts,
+        free: &mut Vec<Free>,
+    ) {
+        let (blocks, places, columns, rows) = self.grid_cells(block);
+        let apart = self.changed.inside(block);
+        if self.grids_seen.insert(block.location) {
+            let at = self.id(block.span, block.location);
+            self.grids.push(folio_ooxml::deck::GridShapes {
+                at,
+                holds,
+                ungrouped: apart,
+            });
+        }
+        let mut look = Look::styled(
+            self.props,
+            self.step_style(block.location, &block.style),
+            block.span,
+            self.under,
+        );
+        let slide_under = self.under;
+        let filled = |look: &Look, under: Rgb| match look.fill {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => under,
+        };
+        let grid_under = filled(&look, slide_under);
+        // The rule below the header rows, those that cells spanning from
+        // them join to them included.
+        let rule = Look::outline(
+            &block
+                .style
+                .value(self.props, self.props.builtin("header-rule"))
+                .and_then(folio_core::layout::stroke),
+            grid_under,
+        )
+        .filter(|_| header_rows > 0)
+        .map(|outline| {
+            let mut headers = header_rows;
+            while let Some(more) = places
+                .iter()
+                .filter(|p| p.row < headers && p.row + p.rowspan > headers)
+                .map(|p| p.row + p.rowspan)
+                .max()
+            {
+                headers = more;
+            }
+            let above = blocks.iter().zip(&places).filter(|(_, p)| p.row < headers);
+            (outline, above.map(|(c, _)| c.location).collect())
+        });
+        // The grid's backdrop over its box, below its cells.
+        let mut own = match block.part {
+            None => self.backdrop(block),
+            Some(_) => None,
+        };
+        if let Some(backdrop) = &mut own {
+            share_box(&mut look, backdrop);
+        }
+        let master_text = self.cell_base.is_some();
+        let base = self.cell_base.clone().unwrap_or_default();
+        let grid_look = look.clone();
+        let group = |name: &str, cells: Vec<Cell>| Cells {
+            name: name.to_owned(),
+            grid: block.location,
+            span: block.span,
+            look: grid_look.clone(),
+            draws_grid: false,
+            rule: None,
+            tracks: (rows, columns),
+            cells,
+            master_text,
+        };
+        let name = block.element.name.as_str();
+        let put = |cells: Cells, location: Location| Free {
+            location,
+            kind: FreeKind::Cells(Box::new(cells)),
+        };
+        let split_grid = apart || own.is_some();
+        if split_grid {
+            let mut cells = group(name, Vec::new());
+            cells.draws_grid = true;
+            free.push(put(cells, block.location));
+        }
+        free.extend(own.map(|backdrop| Free {
+            location: block.location,
+            kind: FreeKind::Over(Box::new(backdrop)),
+        }));
+
+        // A cell's paragraphs are its own, not the slide body's, and a
+        // list item's marker waits for a paragraph of the body.
+        let pending = self.pending.take();
+        let owners = self.owners.take();
+        let owner_columns = std::mem::take(&mut self.owner_columns);
+        let set_span = self.set_span.take();
+        let set_columns = self.columns.take();
+        let grouping = std::mem::replace(&mut self.grouping, false);
+        let in_cell = std::mem::replace(&mut self.in_cell, true);
+        let mut together = Vec::new();
+        let mut backdrops = Vec::new();
+        let mut contents = Vec::new();
+        for (cell, place) in blocks.into_iter().zip(places) {
+            if cell.part.is_none() && !matches!(self.shown(cell.location), Shown::Visible(_)) {
+                self.away.push(cell.location);
+                continue;
+            }
+            let mut look = Look::styled(
+                self.props,
+                self.step_style(cell.location, &cell.style),
+                cell.span,
+                grid_under,
+            );
+            self.under = filled(&look, grid_under);
+            self.owners = Some(Vec::new());
+            let away = self.away.len();
+            let mut body = TextBody::default();
+            let mut inside = Vec::new();
+            let (spacers, behind) = (self.in_text_spacers, self.behind);
+            self.block(cell, &base, fonts, 0, &mut body, &mut inside, true);
+            // Icons among the cell's words keep their room in its lines,
+            // which are then set where layout sets them, as the cell's own
+            // and not the slide body's (D-1642-3).
+            let in_text = self.in_text_spacers != spacers;
+            self.in_text_spacers = spacers;
+            self.behind = behind;
+            body.columns = self.body_columns();
+            let owners = self.owners.take().unwrap_or_default();
+            for (paragraph, owner) in body.paragraphs.iter_mut().zip(&owners) {
+                let style = self.blocks.get(owner).map_or(&cell.style, |b| &b.style);
+                if paragraph.align.is_none() {
+                    paragraph.align = alignment(self.props, style);
+                }
+            }
+            // The backdrops of the cell and of what it holds, and the boxes
+            // of inline elements, stand below its text.
+            let lined = in_text || inside.iter().any(|f| matches!(f.kind, FreeKind::Inline(_)));
+            let (below, inside): (Vec<Free>, Vec<Free>) = inside
+                .into_iter()
+                .partition(|f| matches!(f.kind, FreeKind::Backdrop(_) | FreeKind::Inline(_)));
+            let below: Vec<Free> = below
+                .into_iter()
+                .map(|f| Free {
+                    location: f.location,
+                    kind: match f.kind {
+                        FreeKind::Backdrop(mut b) => {
+                            if f.location == cell.location {
+                                share_box(&mut look, &mut b);
+                                let grid = grid_look.clone();
+                                let tracks = (rows, columns);
+                                b.corners = Some(Corners::of(block.location, grid, &place, tracks));
+                            }
+                            FreeKind::Over(b)
+                        }
+                        FreeKind::Inline(b) => FreeKind::OverInline(b),
+                        kind => kind,
+                    },
+                })
+                .collect();
+            // Text a step hides whole is a shape that is not there yet.
+            let hidden = body.paragraphs.iter().all(|p| p.hidden);
+            let text = (!hidden).then(|| CellText {
+                body,
+                lined,
+                listed: {
+                    let mut listed = HashSet::new();
+                    in_lists(self.props, cell, false, &mut listed);
+                    listed
+                },
+                elsewhere: inside
+                    .iter()
+                    .map(|f| f.location)
+                    .filter(|location| !self.in_text.contains(location))
+                    .chain(self.away[away..].iter().copied())
+                    .collect(),
+                owners,
+                top: None,
+                sides: None,
+            });
+            let made = |draws_box: bool, text: Option<CellText>| Cell {
+                at: cell.location,
+                place: folio_core::layout::Place { ..place },
+                look: look.clone(),
+                draws_box,
+                text,
+            };
+            if !apart {
+                together.push(made(true, text));
+                backdrops.extend(below);
+                contents.extend(inside);
+                continue;
+            }
+            let name = cell.element.name.as_str();
+            if below.is_empty() && !self.changed.inside(cell) {
+                free.push(put(group(name, vec![made(true, text)]), cell.location));
+            } else {
+                free.push(put(group(name, vec![made(true, None)]), cell.location));
+                free.extend(below);
+                // Its text comes in as its first block does.
+                let at = self.first_text(cell).unwrap_or(cell.location);
+                free.extend(text.map(|t| put(group(name, vec![made(false, Some(t))]), at)));
+            }
+            free.extend(inside);
+        }
+        self.pending = pending;
+        self.owners = owners;
+        self.owner_columns = owner_columns;
+        self.set_span = set_span;
+        self.columns = set_columns;
+        self.grouping = grouping;
+        self.in_cell = in_cell;
+        self.under = slide_under;
+        if apart {
+            if rule.is_some() {
+                let mut cells = group(name, Vec::new());
+                cells.rule = rule;
+                free.push(put(cells, block.location));
+            }
+            return;
+        }
+        // The boxes and their text together, unless a backdrop stands
+        // between them.
+        let texts: Vec<Cell> = match backdrops.is_empty() {
+            true => Vec::new(),
+            false => together
+                .iter_mut()
+                .filter_map(|cell| {
+                    let text = cell.text.take()?;
+                    Some(Cell {
+                        at: cell.at,
+                        place: folio_core::layout::Place { ..cell.place },
+                        look: cell.look.clone(),
+                        draws_box: false,
+                        text: Some(text),
+                    })
+                })
+                .collect(),
+        };
+        // What stands over backdrops goes by its first and last cells, not
+        // by the grid: the planner counts the shapes of an element, and the
+        // grid's boxes are a shape only on steps that give them something
+        // to draw.
+        let ends = together.first().zip(together.last());
+        let (first, last) = ends.map_or((block.location, block.location), |(a, b)| (a.at, b.at));
+        let mut cells = group(name, together);
+        cells.draws_grid = !split_grid;
+        // The rule below the headers lies over what their backdrops fill.
+        let mut over = group(name, Vec::new());
+        match backdrops.is_empty() {
+            true => cells.rule = rule,
+            false => over.rule = rule,
+        }
+        free.push(put(cells, block.location));
+        free.extend(backdrops);
+        if over.rule.is_some() {
+            free.push(put(over, first));
+        }
+        if !texts.is_empty() {
+            free.push(put(group(name, texts), last));
+        }
+        free.extend(contents);
+    }
+
+    /// The first block in a cell that holds a paragraph, whose control, if
+    /// any, brings the cell's text in.
+    fn first_text(&self, block: &TextBlock) -> Option<Location> {
+        block.children.iter().find_map(|child| match child {
+            TextFlow::Paragraph(_) => Some(block.location),
+            TextFlow::Block(b) => self.first_text(b),
+        })
+    }
+}
+
+/// How a block's paragraphs are aligned, where not at their start.
+pub(super) fn alignment(
+    props: &Properties,
+    style: &ComputedStyle,
+) -> Option<folio_ooxml::deck::Align> {
+    match style.value(props, props.builtin("align")) {
+        Some(Value::Keyword(k)) => match k.as_str() {
+            "center" => Some(folio_ooxml::deck::Align::Center),
+            "end" => Some(folio_ooxml::deck::Align::End),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Collects the blocks in a block that are, or stand in, list items or
+/// elements whose markers hang (SPEC §4.5): their paragraphs' own indents
+/// set them in.
+fn in_lists(props: &Properties, block: &TextBlock, listed: bool, out: &mut HashSet<Location>) {
+    let item = matches!(
+        block.element.name.as_str(),
+        "list-item" | "enum-item" | "term-item"
+    ) || folio_core::layout::hanging(&block.style, props).is_some();
+    let listed = listed || item;
+    if listed {
+        out.insert(block.location);
+    }
+    for child in &block.children {
+        if let TextFlow::Block(child) = child {
+            in_lists(props, child, listed, out);
+        }
+    }
+}

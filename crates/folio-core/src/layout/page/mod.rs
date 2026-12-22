@@ -63,6 +63,8 @@ use folio_component::{
 };
 use folio_syntax::Span;
 
+pub(crate) use self::assemble::redecorated;
+pub use self::assemble::rounded_shapes;
 use self::cache::RunPage;
 use self::floats::{Limits, Waiting};
 use super::cache::Cache;
@@ -88,13 +90,14 @@ use crate::text::{FurnitureKey, SpaceKind, Text, TextBlock, TextObject, furnitur
 
 mod assemble;
 mod cache;
-mod container;
-mod floats;
+pub(super) mod container;
+pub(super) mod floats;
 mod margin;
 mod run;
 
 pub use self::cache::{PageCache, PageStats};
-pub(super) use self::run::{PageRequest, Run};
+pub(super) use self::container::alone_height;
+pub(super) use self::run::{PageRequest, Placing, Reach, Run};
 
 /// How much a page's emptiness costs: an empty page would cost this much.
 pub const FILL: f64 = 1_000.0;
@@ -145,6 +148,47 @@ pub struct Pages {
     /// Office writers lay pages out, whatever master the page that shows
     /// one has in PDF (SPEC §7.1).
     pub spaces: EcoVec<SpaceHeight>,
+    /// The room that blocks with a `min-height` keep around their content
+    /// where their `align-content` moves it (SPEC §7.2, D-1634-2), for the
+    /// Office writers, measured as [`Self::spaces`] are.
+    pub rooms: EcoVec<Room>,
+    /// Where the content of each slide with an `align-content` other than
+    /// `start` stands (SPEC §11.3, D-1634-1), in the order of the pages:
+    /// those that a page holds whole.
+    pub aligned: EcoVec<Aligned>,
+}
+
+/// The room a block with a `min-height` keeps around its content where its
+/// `align-content` moves it (SPEC §7.2, D-1634-1). The spaces at the edges
+/// of the content are none of it: layout drops them.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Room {
+    /// The block's element.
+    pub location: Location,
+    /// The part of the element the block holds; `None` for its own block.
+    pub part: Option<Name>,
+    /// The room above the content, below the header a render template
+    /// makes.
+    pub above: Abs,
+    /// The room below it.
+    pub below: Abs,
+}
+
+/// Where the content of a slide stands on its page (`align-content`, SPEC
+/// §11.3, D-1634-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Aligned {
+    /// The slide ([`crate::pipeline::slides::Slide::start`]).
+    pub slide: Location,
+    /// The area of its layout the content stands in, on a slide whose areas
+    /// each hold blocks of their own (D-1640-1); `None` for content in the
+    /// box around them.
+    pub area: Option<Name>,
+    /// The top of its content, what follows its title, from the top of the
+    /// page's body.
+    pub top: Abs,
+    /// How far down it moved from where it would stand at the top.
+    pub moved: Abs,
 }
 
 /// Equal when every field is: the pages' content hashes first, which a
@@ -163,6 +207,8 @@ impl PartialEq for Pages {
             hashes,
             page_refs,
             spaces,
+            rooms,
+            aligned,
         } = self;
         *hashes == other.hashes
             && *master == other.master
@@ -171,6 +217,8 @@ impl PartialEq for Pages {
             && *transitions == other.transitions
             && *page_refs == other.page_refs
             && *spaces == other.spaces
+            && *rooms == other.rooms
+            && *aligned == other.aligned
     }
 }
 
@@ -187,6 +235,8 @@ impl Hash for Pages {
             hashes,
             page_refs,
             spaces,
+            rooms,
+            aligned,
         } = self;
         master.hash(state);
         pages.hash(state);
@@ -195,6 +245,8 @@ impl Hash for Pages {
         hashes.hash(state);
         page_refs.hash(state);
         spaces.hash(state);
+        rooms.hash(state);
+        aligned.hash(state);
     }
 }
 
@@ -203,7 +255,8 @@ impl Hash for Pages {
 pub const MAX_ANSWER_SCALE: f64 = 100.0;
 
 /// The height layout gave a block whose content `hidden` or `space`
-/// left out (SPEC §6.3).
+/// left out, or the height the content of one with `display: overlay`
+/// leaves empty (SPEC §6.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct SpaceHeight {
     /// The element instance of the block.
@@ -218,8 +271,33 @@ pub struct SpaceHeight {
     /// `space-scale`. At most the body's height, less the padding and
     /// borders of the block and of the blocks open around it, but for
     /// hidden content, ruled lines and answer space with
-    /// `space-breakable: true`, which may be broken across pages.
+    /// `space-breakable: true`, which may be broken across pages. For
+    /// `display: overlay`, what is left of it below the content: whole
+    /// ruled lines, where it has them.
     pub height: Abs,
+    /// For `display: overlay` over ruled lines, what lies over them, in
+    /// order.
+    pub over: EcoVec<Overlaid>,
+}
+
+/// A paragraph, a display or anything else, such as a row of a table, that
+/// lies over the ruled lines of its block's space (`display: overlay`,
+/// SPEC §6.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Overlaid {
+    /// A paragraph's source node.
+    pub span: Span,
+    /// A display's element instance, detached for anything else.
+    pub location: Location,
+    /// A paragraph's lines, as they stand on the ruled lines.
+    pub lines: Option<Arc<ParagraphLayout>>,
+    /// The width a paragraph's lines are set in.
+    pub width: Abs,
+    /// How far below the top of the block's content it starts.
+    pub top: Abs,
+    /// How far below it it ends, with what a block that it ends leaves
+    /// empty of its `min-height`.
+    pub end: Abs,
 }
 
 impl Pages {
@@ -358,6 +436,27 @@ pub struct Page {
     /// into the build's text: the typing fast path leaves them to the full
     /// path.
     pub rebroken: EcoVec<usize>,
+    /// The boxes its master's backdrop reserves by name (`region:`, SPEC
+    /// §7.1). Not part of the page's content hash.
+    pub regions: EcoVec<super::ReservedRegion>,
+    /// The name of its master (SPEC §7.1): the named master its content
+    /// asks for, `blank` for a padding page, `None` for the default
+    /// master. Not part of the page's content hash.
+    pub master_name: Option<EcoString>,
+    /// Its furniture, part by part, as it is drawn in [`Page::fragment`]
+    /// (#1638): what PowerPoint writes as text boxes of each slide. Not
+    /// part of the page's content hash, which its fragment gives.
+    pub furniture: EcoVec<super::FurniturePart>,
+    /// The backdrop its master draws (SPEC §7.1), as the style stage computed
+    /// it for the page's master: what PowerPoint writes on a slide whose
+    /// backdrop is not its PowerPoint master's (#1638). Not part of the
+    /// page's content hash, which its fragment gives.
+    pub backdrop: Option<Arc<crate::style::PageBackdrop>>,
+    /// The page with what `visibility: hidden` hides still on it, where it
+    /// hides something of a live build's page (SPEC §10.5, D-1712-1): what
+    /// a state that shows it is painted from. It is never shown itself. Not
+    /// part of the page's content hash, which its fragment gives.
+    pub whole: Option<Fragment>,
 }
 
 /// A line of a build's text.
@@ -394,6 +493,11 @@ pub(super) struct State {
     /// around a float (SPEC §7.7), the slot of each of its lines, which
     /// keep their breaks; else empty.
     pub(in crate::layout) slots: EcoVec<super::paragraph::LineSlot>,
+    /// Inside content over the ruled lines of a space (SPEC §6.3), how tall
+    /// each layout container in it was on the pages before, by how many
+    /// leaves before the one the page starts in it is: the space's empty
+    /// lines after it are counted by it.
+    pub(in crate::layout) sets: EcoVec<(usize, Abs)>,
 }
 
 /// The layout part of the flow state coming into a page (SPEC §2.3): what
@@ -494,6 +598,7 @@ impl State {
         band: EcoVec::new(),
         container: None,
         slots: EcoVec::new(),
+        sets: EcoVec::new(),
     };
 
     /// The end of a flow of `len` leaves.
@@ -589,6 +694,9 @@ struct PageOut {
     /// The blocks on the page that ask for a margin column it does not
     /// have on their side, by their source (SPEC §7.1).
     unextended: EcoVec<Span>,
+    /// Where the content of the slide it holds stands, if it aligns it
+    /// (`align-content`, SPEC §11.3).
+    aligned: EcoVec<Aligned>,
     /// The stretches of the margin column that blocks reaching into it
     /// cover, from the top of the body: no margin note stands there
     /// (SPEC §7.6).
@@ -735,14 +843,24 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         );
         furniture_text(db, key).as_ref()
     };
+    let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
+        crate::text::text_page_backdrop(
+            db,
+            crate::text::PageBackdropKey::new(db, build, backdrop.clone()),
+        )
+        .as_ref()
+    };
     let host = component_host(db, project);
+    let doc = doc_fields(db, build);
+    let deck = deck_sections(db, build);
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
-    let containers = Containers::new(host.as_ref(), props);
+    let containers = Containers::new(host.as_ref(), styled);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
+    let slides = aligning(db, build);
     let input = Input {
         text,
         lines,
@@ -751,10 +869,14 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         master,
         styled,
         furnish: Some(&furnish),
+        backdrop: Some(&backdrop),
         containers: &containers,
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", project.manifest(db).project.lang.v),
+        slides: slides.as_ref(),
+        doc: &doc,
+        deck: deck.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -821,13 +943,15 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                      `margin-column`"
                         .into(),
                     "give the page a margin column, such as \
-                     `page { margin-outer: 45mm; margin-column: outer, width 32mm; }`",
+                     `page { margin-outer: 45mm; margin-column: outer, width 32mm; }`, or set \
+                     the note in the text with `placement: here`",
                 ),
                 Unplaced::Narrow => (
                     "this margin note does not fit its page's margin column, which is narrower \
                      than its `note-min-width`"
                         .into(),
-                    "widen the `margin-column`, or lower `note-min-width`",
+                    "widen the `margin-column`, lower `note-min-width`, or set the note in the text \
+                     with `placement: here`",
                 ),
                 Unplaced::Nested => (
                     "this margin note is inside another note, a table cell or a layout \
@@ -965,6 +1089,44 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     Some(Pages { page_refs, ..pages })
 }
 
+/// The slides whose content a build aligns (`align-content`, SPEC §11.3,
+/// D-1634-1).
+struct Aligning<'a> {
+    slides: &'a Slides,
+    /// Where the content stands at each slide's last step, which every step
+    /// takes, so that content stays still as steps add to it; a slide that
+    /// is not among them stays at the top at every step. `None` where each
+    /// slide places its own.
+    last: Option<EcoVec<Aligned>>,
+}
+
+/// The slides whose content a build aligns, if it has any. The build of the
+/// last step places its own, and so does a layout pass, which the last
+/// step's build is resolved after: where a slide's content stands on its
+/// page changes no page number.
+fn aligning<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<Aligning<'db>> {
+    let slides = crate::pipeline::sequence(db, build)
+        .as_ref()?
+        .slides
+        .as_ref()?;
+    let last = slides
+        .slides
+        .iter()
+        .filter(|slide| slide.aligns())
+        .map(|slide| slide.steps)
+        .max()?;
+    let own =
+        last <= 1 || build.pass(db).is_some() || build.step(db).is_some_and(|step| step >= last);
+    // A step past a slide's last is its last ([`Build::step`]).
+    let last = (!own).then(|| {
+        pages(db, build.base(db).with_step(db, last))
+            .as_ref()
+            .map(|pages| pages.aligned.clone())
+            .unwrap_or_default()
+    });
+    Some(Aligning { slides, last })
+}
+
 /// The first pages of a build ([`pages_through`]).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct FirstPages {
@@ -1077,24 +1239,129 @@ pub fn slide_step_pages(
     let pages = pages(db, stepped).as_ref()?;
     let tree = step_styled(db, stepped)?;
     let range = slide_ranges(pages, slides).get(slide)?.clone();
-    let hidden = crate::pipeline::steps::hidden(of, at, &tree.root);
-    let state = of.state(at);
-    let after_pause = if state.pauses.is_empty() || range.is_empty() {
-        AfterPause::new()
-    } else {
-        PauseIndex::new(db, stepped).after(&state.pauses)
+    let hides = StepHides::new(db, stepped, of, at, !range.is_empty())?;
+    // Select left it out of every other target.
+    let unseen = match build.target(db) {
+        folio_component::Target::Live => {
+            crate::style::invisible(&tree.properties, &tree.root, &HashMap::new())
+        }
+        _ => HashSet::new(),
     };
     Some(
         range
             .map(|i| {
                 let mut page = pages.pages[i].clone();
-                if !hidden.is_empty() || !after_pause.is_empty() {
-                    page.fragment = hide(&page.fragment, &hidden, &after_pause);
+                if !hides.is_empty() {
+                    page.fragment = hide(&page.fragment, &hides.hidden, &hides.after_pause);
+                }
+                if !unseen.is_empty() {
+                    let seen = without(&page.fragment, &unseen);
+                    if seen != page.fragment {
+                        page.whole = Some(std::mem::replace(&mut page.fragment, seen));
+                    }
                 }
                 page
             })
             .collect(),
     )
+}
+
+/// What a step of a slide leaves out of the slide's pages (SPEC §10.1): what
+/// it hides, and the text after the pauses it has not reached.
+pub(crate) struct StepHides {
+    hidden: HashSet<Location>,
+    after_pause: AfterPause,
+}
+
+impl StepHides {
+    /// That of step `step` of `slide`, whose step build is `stepped`; its
+    /// pauses only where the slide has `pages`.
+    fn new(
+        db: &dyn Db,
+        stepped: Build<'_>,
+        slide: &crate::pipeline::slides::Slide,
+        step: u32,
+        pages: bool,
+    ) -> Option<Self> {
+        let tree = step_styled(db, stepped)?;
+        let pauses = &slide.state(step).pauses;
+        Some(Self {
+            hidden: crate::pipeline::steps::hidden(slide, step, &tree.root),
+            after_pause: match pages && !pauses.is_empty() {
+                true => PauseIndex::new(db, stepped).after(pauses),
+                false => AfterPause::new(),
+            },
+        })
+    }
+
+    /// That of step `step` of the slide `slide` (counted from 0) of a deck.
+    pub(crate) fn of(db: &dyn Db, build: Build<'_>, slide: usize, step: u32) -> Option<Self> {
+        let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
+        let of = sequenced.slides.as_ref()?.slides.get(slide)?;
+        let at = step.clamp(1, of.steps.max(1));
+        Self::new(db, build.base(db).with_step(db, at), of, at, true)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.hidden.is_empty() && self.after_pause.is_empty()
+    }
+
+    /// The items of a drawing drawn again, the element at `location`,
+    /// without what the step leaves out of them.
+    pub(crate) fn leave_out(
+        &self,
+        location: Location,
+        items: EcoVec<(Point, FragmentItem)>,
+    ) -> EcoVec<(Point, FragmentItem)> {
+        if self.is_empty() {
+            return items;
+        }
+        let size = Size::new(Abs::zero(), Abs::zero());
+        let mut drawn = Fragment::new(size).with_location(location);
+        drawn.items = items;
+        hide(&drawn, &self.hidden, &self.after_pause).items
+    }
+}
+
+/// The primitives of a page master's backdrop, each placed alone on the pages
+/// of `master` (SPEC §7.1): what Word's headers and PowerPoint's masters
+/// repeat (§11.2, §11.3). Empty where the backdrop draws nothing.
+pub fn page_backdrop_pieces(
+    db: &dyn Db,
+    build: Build<'_>,
+    backdrop: &Arc<crate::style::PageBackdrop>,
+    master: &PageMaster,
+) -> Vec<super::PageBackdropPiece> {
+    let Some(styled) = step_styled(db, build) else {
+        return Vec::new();
+    };
+    let key = crate::text::PageBackdropKey::new(db, build, backdrop.clone());
+    let Some(text) = crate::text::text_page_backdrop(db, key) else {
+        return Vec::new();
+    };
+    let project = build.project(db);
+    let host = component_host(db, project);
+    let props = &styled.properties;
+    let cache = db.page_cache();
+    // Its labels are set already: it asks for no other furniture.
+    let furnish = |_: &ComputedStyle, _: Option<&Name>, _: &str| None;
+    Furnisher {
+        furnish: &furnish,
+        props,
+        fonts: fonts(db, project),
+        caches: Caches {
+            cache: db.layout_cache(),
+            shared: &cache.shared,
+            now: cache.now(),
+            containers: &Containers::new(host.as_ref(), styled),
+        },
+        host: host.as_ref(),
+        call: None,
+        // A backdrop prints no fields nor a deck's sections.
+        doc: &[],
+        deck: None,
+    }
+    .page_backdrop_pieces(text, master)
 }
 
 /// The pictures of the slides of a handout (SPEC §10.4), by the location
@@ -1120,7 +1387,7 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
     let ranges = slide_ranges(pages, slides);
     let mut pause_index = None;
     let mut out = HashMap::new();
-    for (slide, range) in slides.slides.iter().zip(&ranges) {
+    for (index, (slide, range)) in slides.slides.iter().zip(&ranges).enumerate() {
         let fragment = match pages.pages.get(range.start).filter(|_| !range.is_empty()) {
             Some(page) => {
                 let at = slide.steps;
@@ -1139,7 +1406,17 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
                     hide(&page.fragment, &hidden, &after_pause)
                 }
             }
-            None => Fragment::new(slides.size),
+            // A blank page of the slide's master, as the deck places it.
+            None => self::pages(db, deck)
+                .as_ref()
+                .and_then(|plain| {
+                    let range = slide_ranges(plain, slides).get(index)?.clone();
+                    plain.pages.get(range.start)
+                })
+                .map_or_else(
+                    || Fragment::new(slides.size),
+                    |page| page.emptied().fragment,
+                ),
         };
         out.insert(slide.start, fragment);
     }
@@ -1194,7 +1471,8 @@ fn slide_page_numbers(
             crate::resolve::query::QueryResult::List(entries) => {
                 entries.iter().map(|e| e.target).collect()
             }
-            crate::resolve::query::QueryResult::Total(_) => Vec::new(),
+            crate::resolve::query::QueryResult::Total(_)
+            | crate::resolve::query::QueryResult::Value(_) => Vec::new(),
         });
     let footnotes = resolution
         .footnotes
@@ -1461,29 +1739,19 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
             // A slide of which the step lays nothing out is a blank page of
             // its master, as the plain build places it.
             if range.is_empty() {
-                let master = slide_ranges(plain, &slides)
+                let mut page = slide_ranges(plain, &slides)
                     .get(s)
                     .and_then(|range| plain.pages.get(range.start))
-                    .map_or(plain.master, |page| page.master);
-                let mut fragment = Fragment::new(master.size);
-                fill(&mut fragment, &master);
-                fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+                    .map_or_else(|| Page::empty(plain.master), Page::emptied);
                 if copy {
-                    for (_, item) in fragment.items.make_mut() {
+                    for (_, item) in page.fragment.items.make_mut() {
                         if let FragmentItem::Group(group) = item {
                             group.artifact = true;
                         }
                     }
                 }
-                hashes.push(page_hash(content_hash(&fragment), &master));
-                out.push(Page {
-                    fragment,
-                    lines: EcoVec::new(),
-                    contained: EcoVec::new(),
-                    master,
-                    baselines: EcoVec::new(),
-                    rebroken: EcoVec::new(),
-                });
+                hashes.push(page_hash(content_hash(&page.fragment), &page.master));
+                out.push(page);
                 labels.push(label(at, None));
                 places.push(place);
                 continue;
@@ -2050,6 +2318,12 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, after_pause: &AfterPaus
     hide_in(fragment, &cx, around, None)
 }
 
+/// `fragment` without the elements `hidden`, whose space is kept: the boxes
+/// and glyphs of each, as a step's hidden elements are left out.
+pub(crate) fn without(fragment: &Fragment, hidden: &HashSet<Location>) -> Fragment {
+    hide(fragment, hidden, &AfterPause::new())
+}
+
 /// The text a step leaves out after the pauses it has not reached (SPEC
 /// §10.1), for each paragraph that holds such a pause, by its location. A
 /// pause splits the text around it into nodes of their own, so the glyphs
@@ -2445,11 +2719,21 @@ fn report_slide_overflow(db: &dyn Db, build: Build<'_>, pages: &Pages) {
 /// among them (SPEC §7.6). An edit stops it between pages, as it does
 /// [`pages()`]. A build whose page-number references need the bounded
 /// fixpoint (SPEC §2.3) runs its layout passes first, as the build's
-/// styled tree depends on them.
+/// styled tree depends on them. A build whose furniture prints the count
+/// of pages gives all of them, the pages [`pages()`] gives, since the
+/// first need the count (D-1330-1).
 pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<FirstPages> {
     let lines = lines(db, build).as_ref()?;
     let text = text(db, build).as_ref()?;
     let styled = step_styled(db, build)?;
+    // Furniture that prints the count needs every page (D-1330-1): they
+    // are the build's pages, laid out once.
+    if super::furniture::counts_pages(styled) {
+        return pages(db, build).clone().map(|pages| FirstPages {
+            pages,
+            complete: true,
+        });
+    }
     let props = &styled.properties;
     let fonts = fonts(db, build.project(db));
     let (master, _) = PageMaster::checked(&styled.page, props);
@@ -2463,11 +2747,21 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         );
         furniture_text(db, key).as_ref()
     };
+    let backdrop = |backdrop: &Arc<crate::style::PageBackdrop>| {
+        crate::text::text_page_backdrop(
+            db,
+            crate::text::PageBackdropKey::new(db, build, backdrop.clone()),
+        )
+        .as_ref()
+    };
     let host = component_host(db, build.project(db));
     let project = build.project(db);
+    let doc = doc_fields(db, build);
+    let deck = deck_sections(db, build);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
+    let slides = aligning(db, build);
     let input = Input {
         text,
         lines,
@@ -2476,10 +2770,14 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
-        containers: &Containers::new(host.as_ref(), props),
+        backdrop: Some(&backdrop),
+        containers: &Containers::new(host.as_ref(), styled),
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
+        slides: slides.as_ref(),
+        doc: &doc,
+        deck: deck.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -2522,10 +2820,14 @@ pub fn paginate(
         styled,
         // Test hooks lay out the flow; furniture is drawn by the queries.
         furnish: None,
+        backdrop: None,
         containers: &Containers::default(),
         host: None,
         call_furniture: None,
         lang: EcoString::new(),
+        slides: None,
+        doc: &[],
+        deck: None,
     };
     build_pages(
         &input,
@@ -2558,6 +2860,25 @@ impl Drop for Sweep<'_> {
     }
 }
 
+/// The backdrop of a page master placed on its pages: the backdrop, the master,
+/// what it draws with its content hash, and the boxes it reserves.
+type PlacedOnce = (
+    Arc<crate::style::PageBackdrop>,
+    PageMaster,
+    Option<(u64, Fragment)>,
+    EcoVec<super::ReservedRegion>,
+);
+
+/// Gives the text of the backdrop of a page master (SPEC §7.1).
+type PageBackdropText<'a> =
+    dyn Fn(&Arc<crate::style::PageBackdrop>) -> Option<&'a crate::text::TextPageBackdrop> + 'a;
+
+/// Draws a block's background and borders into a fragment the size of its
+/// border box, whole.
+pub(super) fn decorate(fragment: &mut Fragment, block: &super::BlockBox) {
+    assemble::decorate(fragment, block, true, true, false);
+}
+
 /// What the page builder reads of the stages before it.
 struct Input<'a> {
     text: &'a Text,
@@ -2569,6 +2890,8 @@ struct Input<'a> {
     styled: &'a Styled,
     /// The text of the furniture of pages, where they print any.
     furnish: Option<&'a Furnish<'a>>,
+    /// The backdrops of the masters, where the pages draw any.
+    backdrop: Option<&'a PageBackdropText<'a>>,
     /// The layout containers of the components in use (SPEC §3.3).
     containers: &'a Containers,
     /// The components in use, whose furniture functions headers and
@@ -2579,6 +2902,157 @@ struct Input<'a> {
     call_furniture: Option<&'a super::furniture::CallFurniture<'a>>,
     /// The manifest's language, which `lang: auto` stands for.
     lang: EcoString,
+    /// The slides whose content it aligns ([`aligning`]).
+    slides: Option<&'a Aligning<'a>>,
+    /// The fields of the document's `#doc` call as plain text, which
+    /// `field(doc.<name>)` prints (D-1331-1).
+    doc: &'a [(EcoString, EcoString)],
+    /// The deck sections of a deck, which `section-number()` and
+    /// `section-count()` print (#1638).
+    deck: Option<&'a super::furniture::DeckSections>,
+}
+
+/// The fields of the document's `#doc` call as the variant shows them, as
+/// plain text, by name (D-1331-1). Content reads as its text.
+fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
+    let Some(root) = crate::pipeline::selected_root(db, build) else {
+        return Vec::new();
+    };
+    root.fields
+        .iter()
+        .filter_map(|(name, value)| {
+            let text = match value {
+                crate::eval::Value::Content(content) => crate::model::reading(db, build, content),
+                crate::eval::Value::Str(text) => text.clone(),
+                _ => return None,
+            };
+            // One line, its words joined by single spaces, without the
+            // places of inline objects, as the file's metadata reads it.
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            Some((name.clone(), EcoString::from(words.join(" "))))
+        })
+        .collect()
+}
+
+/// The deck sections of a build of slides as its furniture reads them
+/// (#1638): `None` for a document.
+/// What the furniture of each slide of a deck reads (D-1638-1, D-1638-2),
+/// by the slide's index in its [`crate::pipeline::slides::Slides`]: the
+/// number, from 1, of its outermost deck section and its own fields, as
+/// text where they print; and the titles of the deck's outermost
+/// sections. `None` for a document.
+pub fn slide_furniture(db: &dyn Db, build: Build<'_>) -> Option<SlideFurniture> {
+    let deck = deck_sections(db, build)?;
+    Some(SlideFurniture {
+        slides: deck
+            .slides
+            .iter()
+            .map(|slide| {
+                let fields = slide
+                    .fields
+                    .iter()
+                    .filter_map(|(name, value)| {
+                        Some((name.clone(), super::furniture::slide_text(value)?))
+                    })
+                    .collect();
+                (slide.section, fields)
+            })
+            .collect(),
+        sections: deck.titles.clone(),
+    })
+}
+
+/// A slide's fields as text, by name.
+pub type SlideFields = Vec<(EcoString, EcoString)>;
+
+/// What the furniture of a deck's slides reads ([`slide_furniture`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SlideFurniture {
+    /// Each slide's outermost deck section, from 1, and its fields as
+    /// text, by name.
+    pub slides: Vec<(Option<usize>, SlideFields)>,
+    /// The titles of the deck's outermost sections.
+    pub sections: EcoVec<EcoString>,
+}
+
+fn deck_sections(db: &dyn Db, build: Build<'_>) -> Option<super::furniture::DeckSections> {
+    let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    let root = crate::pipeline::selected_root(db, build)?;
+    let wanted: HashSet<Location> = slides.sections.iter().map(|s| s.heading).collect();
+    let headings: HashMap<Location, &crate::eval::Element> =
+        crate::mapping::elements_at(root, &wanted)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    // Each heading's text on one line, as `field(doc.title)` reads.
+    let titles: Vec<EcoString> = slides
+        .sections
+        .iter()
+        .map(|section| {
+            let text = match headings.get(&section.heading).and_then(|h| h.field("body")) {
+                Some(crate::eval::Value::Content(body)) => crate::model::reading(db, build, body),
+                _ => EcoString::new(),
+            };
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            EcoString::from(words.join(" "))
+        })
+        .collect();
+    // Each slide's named fields (D-1638-1), content as its text.
+    let starts: HashSet<Location> = slides.slides.iter().map(|s| s.start).collect();
+    let elements: HashMap<Location, &crate::eval::Element> =
+        crate::mapping::elements_at(root, &starts)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    let fields = |start: Location| -> EcoVec<(EcoString, Value)> {
+        let Some(element) = elements.get(&start) else {
+            return EcoVec::new();
+        };
+        let schema = crate::model::schema(db, build.project(db), &element.name);
+        element
+            .fields
+            .iter()
+            .filter(|(name, _)| crate::pipeline::slides::is_own_field(schema, name))
+            .filter_map(|(name, value)| Some((name.clone(), slide_value(db, build, value)?)))
+            .collect()
+    };
+    Some(super::furniture::DeckSections::new(
+        slides, &titles, &fields,
+    ))
+}
+
+/// A slide's field as furniture and packages read it (D-1638-1): content
+/// as its text on one line.
+fn slide_value(db: &dyn Db, build: Build<'_>, value: &crate::eval::Value) -> Option<Value> {
+    use crate::eval::Value as V;
+    Some(match value {
+        V::Content(content) => {
+            let text = crate::model::reading(db, build, content);
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            Value::Str(EcoString::from(words.join(" ")))
+        }
+        V::Str(text) => Value::Str(text.clone()),
+        V::Int(n) => Value::Int(*n),
+        V::Float(n) => Value::Number(*n),
+        V::Bool(b) => Value::Bool(*b),
+        V::Array(items) => Value::Array(
+            items
+                .iter()
+                .filter_map(|item| slide_value(db, build, item))
+                .collect(),
+        ),
+        _ => return None,
+    })
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -2611,6 +3085,8 @@ fn build_pages(
         containers,
         host,
         call_furniture,
+        doc,
+        deck,
         ..
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
@@ -2650,25 +3126,74 @@ fn build_pages(
         caches,
         host,
         call: call_furniture,
+        doc,
+        deck,
     });
-    // A page with its furniture (SPEC §7.1), and the hash of what it shows.
+    // The backdrops of the masters placed, each once for its pages (SPEC
+    // §7.1): what it draws with its hash, and the boxes it reserves.
+    let mut backdrops: Vec<PlacedOnce> = Vec::new();
+    // Draws the backdrop of a page's master on it, behind its body; the hash
+    // of what the page then shows, and the boxes the backdrop reserves.
+    let mut backed = |page: &mut Fragment, hash: u64, master: &PageMaster, style: &MasterStyle| {
+        let (Some(backdrop), Some(furnisher), Some(text_of)) =
+            (&style.backdrop, furnisher.as_ref(), input.backdrop)
+        else {
+            return (hash, EcoVec::new());
+        };
+        let at = backdrops
+            .iter()
+            .position(|(f, m, ..)| Arc::ptr_eq(f, backdrop) && m == master)
+            .unwrap_or_else(|| {
+                let placed =
+                    text_of(backdrop).map(|text| furnisher.place_page_backdrop(text, master));
+                let group = placed
+                    .as_ref()
+                    .and_then(|placed| placed.fragment(master.size, fonts));
+                let drawn = group.map(|group| (content_hash(&group), group));
+                let regions = placed.map(|placed| placed.regions).unwrap_or_default();
+                backdrops.push((backdrop.clone(), *master, drawn, regions));
+                backdrops.len() - 1
+            });
+        let (_, _, drawn, regions) = &backdrops[at];
+        let Some((drawn_hash, group)) = drawn else {
+            return (hash, regions.clone());
+        };
+        assemble::insert_backdrop(page, master, group.clone());
+        let mut mixed = Fx::default();
+        mixed.write_u64(hash);
+        mixed.write_u64(*drawn_hash);
+        (mixed.finish(), regions.clone())
+    };
+    // Furniture that prints how many pages the build has is set once they
+    // are all laid out (D-1330-1): each page's waits, by its index, with
+    // what it is set from.
+    let counts = furnisher.is_some() && super::furniture::counts_pages(styled);
+    let mut unfurnished: Vec<(usize, PageView, PageMaster, MasterStyle, bool)> = Vec::new();
+    // A page with its furniture (SPEC §7.1), and the hash of what it shows;
+    // the page as it is where its furniture waits for the count.
     let furnished = |mut fragment: Fragment,
                      hash: u64,
                      view: &PageView,
                      master: &PageMaster,
                      style: &MasterStyle,
-                     blank: bool| {
-        let Some(group) = furnisher
+                     blank: bool,
+                     unfurnished: &mut Vec<(usize, PageView, PageMaster, MasterStyle, bool)>,
+                     at: usize| {
+        if counts {
+            unfurnished.push((at, view.clone(), *master, style.clone(), blank));
+            return (fragment, hash, EcoVec::new());
+        }
+        let Some((group, parts)) = furnisher
             .as_ref()
-            .and_then(|f| f.furniture(view, master, style, blank))
+            .and_then(|f| f.furniture(view, None, master, style, blank))
         else {
-            return (fragment, hash);
+            return (fragment, hash, EcoVec::new());
         };
         let mut mixed = Fx::default();
         mixed.write_u64(hash);
         mixed.write_u64(content_hash(&group));
         fragment.push_fragment(Point::default(), group);
-        (fragment, mixed.finish())
+        (fragment, mixed.finish(), parts)
     };
     let sizes = Sizes {
         inline: regions.object,
@@ -2775,6 +3300,7 @@ fn build_pages(
             let style = styled.master(name.map(|n| n.as_str()), first, left);
             let master = PageMaster {
                 background: style.background,
+                body_area: style.body_area,
                 ..PageMaster::of(&style.page, props)
             };
             if two_sided && left {
@@ -2832,6 +3358,7 @@ fn build_pages(
     // by the page they are on (SPEC §5.3).
     let mut sliced: Vec<(usize, EcoVec<assemble::Slice>)> = Vec::new();
     let mut hashes = EcoVec::new();
+    let mut aligned = EcoVec::new();
     let mut layout = LayoutPart {
         state: State::START,
         queue: EcoVec::new(),
@@ -2911,7 +3438,8 @@ fn build_pages(
         if state.item >= flow.items.len() && queue.is_empty() && floats.is_empty() {
             break;
         }
-        if last.is_some_and(|last| pages.len() > last) {
+        // A count needs every page (D-1330-1).
+        if !counts && last.is_some_and(|last| pages.len() > last) {
             complete = false;
             // The markers of notes moved on name the next page, which
             // sets them when it has a margin column, as the whole run
@@ -2940,13 +3468,17 @@ fn build_pages(
             let body = Fragment::new(page_master.body.size);
             let style = master_style(&blank);
             let hash = page_hash(content_hash(&body), &page_master);
-            let (fragment, hash) = furnished(
-                dress(&body, root, &page_master),
+            let mut page = dress(&body, root, &page_master);
+            let (hash, reserved) = backed(&mut page, hash, &page_master, style);
+            let (fragment, hash, furniture) = furnished(
+                page,
                 hash,
                 &view_of(pages.len() + 1, &carried, &[]).with_lang(lang.clone()),
                 &page_master,
                 style,
                 true,
+                &mut unfurnished,
+                pages.len(),
             );
             hashes.push(keyed(hash));
             pages.push(Page {
@@ -2956,6 +3488,11 @@ fn build_pages(
                 master: page_master,
                 baselines: EcoVec::new(),
                 rebroken: EcoVec::new(),
+                regions: reserved,
+                master_name: blank.master.clone(),
+                furniture,
+                backdrop: style.backdrop.clone(),
+                whole: None,
             });
             // The page after it may have another master, and so another
             // flow.
@@ -3020,8 +3557,17 @@ fn build_pages(
             container_floats: None,
             column_breaks: false,
             until: None,
+            align: input.slides.and_then(|slides| {
+                run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
+            }),
+            area_grid: None,
+            area_tops: input
+                .slides
+                .map(|slides| run::area_tops(flow, state.item, slides))
+                .unwrap_or_default(),
         };
         let (key, out) = cache.page(&page, follow.as_ref());
+        aligned.extend(out.aligned.iter().cloned());
         unextended.extend(out.unextended.iter().copied());
         follow = runs
             .get(&Arc::as_ptr(&out))
@@ -3220,13 +3766,21 @@ fn build_pages(
             .with_last(last)
             .with_lang(lang.clone())
             .with_open(open);
-        let (fragment, hash) = furnished(
-            fragment,
+        let (hash, reserved) = backed(
+            &mut fragment,
             page_hash(body_hash, &page_master),
+            &page_master,
+            style,
+        );
+        let (fragment, hash, furniture) = furnished(
+            fragment,
+            hash,
             &view,
             &page_master,
             style,
             false,
+            &mut unfurnished,
+            pages.len(),
         );
         for mark in set {
             match carried.iter_mut().find(|m| m.element == mark.element) {
@@ -3295,7 +3849,12 @@ fn build_pages(
                 .map(|&b| page_master.body.origin.y + b)
                 .collect(),
             rebroken: rebroken_paragraphs,
+            regions: reserved,
+            master_name: dressing.master.clone(),
             master: page_master,
+            furniture,
+            backdrop: style.backdrop.clone(),
+            whole: None,
         });
         if !out.slices.is_empty() {
             sliced.push((pages.len() - 1, out.slices.clone()));
@@ -3324,8 +3883,12 @@ fn build_pages(
                 .any(|(a, b)| a.float != b.float);
         let deferring = layout.floats != start.floats
             && layout.floats.iter().any(|w| w.waited <= w.float.max_defer);
-        let progressed =
-            layout.state != start.state || layout.queue != start.queue || floats_moved || deferring;
+        // How tall a container was so far says nothing of where it stands.
+        let moved = State {
+            sets: start.state.sets.clone(),
+            ..layout.state.clone()
+        } != start.state;
+        let progressed = moved || layout.queue != start.queue || floats_moved || deferring;
         if !progressed {
             // Layout leaves out what it is stuck on, and reports it there.
             // In the flow, that is the leaf it stands at: a page must place
@@ -3383,8 +3946,10 @@ fn build_pages(
         let body = Fragment::new(page_master.body.size);
         let style = master_style(&blank);
         let hash = page_hash(content_hash(&body), &page_master);
-        let (fragment, hash) = furnished(
-            dress(&body, root, &page_master),
+        let mut page = dress(&body, root, &page_master);
+        let (hash, reserved) = backed(&mut page, hash, &page_master, style);
+        let (fragment, hash, furniture) = furnished(
+            page,
             hash,
             &view_of(pages.len() + 1, &carried, &[])
                 .with_last(true)
@@ -3392,6 +3957,8 @@ fn build_pages(
             &page_master,
             style,
             true,
+            &mut unfurnished,
+            pages.len(),
         );
         hashes.push(keyed(hash));
         pages.push(Page {
@@ -3401,7 +3968,33 @@ fn build_pages(
             master: page_master,
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
+            regions: reserved,
+            master_name: blank.master.clone(),
+            furniture,
+            backdrop: style.backdrop.clone(),
+            whole: None,
         });
+    }
+    // The furniture that waited for the count, mixed into its page's hash.
+    if let Some(furnisher) = furnisher.as_ref() {
+        let count = Some(pages.len());
+        for (at, view, master, style, blank) in unfurnished {
+            let Some((group, parts)) = furnisher.furniture(&view, count, &master, &style, blank)
+            else {
+                continue;
+            };
+            let (Some(page), Some(hash)) =
+                (pages.make_mut().get_mut(at), hashes.make_mut().get_mut(at))
+            else {
+                continue;
+            };
+            let mut mixed = Fx::default();
+            mixed.write_u64(*hash);
+            mixed.write_u64(content_hash(&group));
+            *hash = mixed.finish();
+            page.fragment.push_fragment(Point::default(), group);
+            page.furniture = parts;
+        }
     }
     // The backdrops of blocks broken across pages, cut at their breaks.
     slice_backdrops(&mut pages, &mut hashes, &sliced);
@@ -3410,12 +4003,16 @@ fn build_pages(
     if last.is_none() {
         cache.record(run);
     }
+    let mut rooms = EcoVec::new();
+    flows[0].1.all_rooms(&mut rooms);
     let pages = Pages {
         master,
         pages,
         hashes,
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
+        rooms,
+        aligned,
         labels: EcoVec::new(),
         transitions: EcoVec::new(),
     };
@@ -3457,18 +4054,35 @@ fn slice_backdrops(
     if sliced.is_empty() {
         return;
     }
-    // Each block's slices, in page order: their pages and heights.
-    let mut blocks: HashMap<Location, Vec<Abs>> = HashMap::new();
-    for (_, slices) in sliced {
-        for slice in slices {
-            blocks
-                .entry(slice.location)
-                .or_default()
-                .push(slice.size.height);
+    // Each block's slices, in page order: their heights, and the corners
+    // of the box they make, those of its first and last slice. The parts of
+    // an element share its location, one after another at the same depth,
+    // and a block's first slice starts it.
+    let mut blocks: Vec<(Vec<Abs>, [Abs; 4])> = Vec::new();
+    let mut open: HashMap<(Location, usize), usize> = HashMap::new();
+    // The block of each slice, and which of its slices it is.
+    let mut places = Vec::new();
+    for slice in sliced.iter().flat_map(|(_, slices)| slices) {
+        let key = (slice.location, slice.depth);
+        let block = match open.get(&key) {
+            Some(&block) if !slice.starts => block,
+            _ => {
+                blocks.push(Default::default());
+                open.insert(key, blocks.len() - 1);
+                blocks.len() - 1
+            }
+        };
+        let (heights, corners) = &mut blocks[block];
+        places.push((block, heights.len()));
+        heights.push(slice.size.height);
+        for (corner, radius) in corners.iter_mut().zip(slice.radii) {
+            *corner = (*corner).max(radius);
         }
     }
-    let mut seen: HashMap<Location, usize> = HashMap::new();
+    let mut places = places.into_iter();
     for (page, slices) in sliced {
+        // Its slices' places, taken whether or not the page is there.
+        let places: Vec<_> = places.by_ref().take(slices.len()).collect();
         let (Some(page_out), Some(hash)) = (
             pages.make_mut().get_mut(*page),
             hashes.make_mut().get_mut(*page),
@@ -3477,73 +4091,94 @@ fn slice_backdrops(
         };
         let mut mixed = Fx::default();
         mixed.write_u64(*hash);
-        for slice in slices {
-            let heights = &blocks[&slice.location];
-            let k = seen.entry(slice.location).or_default();
-            let offset = heights[..*k].iter().fold(Abs::zero(), |a, b| a + *b);
+        for (slice, (block, k)) in slices.iter().zip(places) {
+            let (heights, corners) = &blocks[block];
+            let offset = heights[..k].iter().fold(Abs::zero(), |a, b| a + *b);
             let total = heights.iter().fold(Abs::zero(), |a, b| a + *b);
-            *k += 1;
-            let items = super::math::backdrop_slice(
-                &slice.backdrop,
-                Size::new(slice.size.width, total),
-                offset,
-                slice.size.height,
-                slice.starts,
-                slice.ends,
-            );
-            if items.is_empty() {
-                continue;
-            }
-            let mut drawn = Fragment::new(slice.size);
-            for (at, item) in &items {
-                drawn.push(*at, item.clone());
-            }
-            let found = insert_into(&mut page_out.fragment, slice, items);
-            debug_assert!(found, "the slice of {:?} is on its page", slice.location);
-            if found {
-                mixed.write_u64(content_hash(&drawn));
+            let (grid, backdrop) = slice.backdrop.layers();
+            // The later place first, which the other's items then move.
+            let corners = corners.map(Abs::to_pt);
+            for (layer, index, radii) in [
+                (backdrop, slice.index, [0.0; 4]),
+                (grid, slice.below, corners),
+            ] {
+                let Some(layer) = layer else {
+                    continue;
+                };
+                let items = super::math::grid_slice(
+                    &layer,
+                    Size::new(slice.size.width, total),
+                    offset,
+                    slice.size.height,
+                    (slice.starts, slice.ends),
+                    radii,
+                );
+                if items.is_empty() {
+                    continue;
+                }
+                let mut drawn = Fragment::new(slice.size);
+                for (at, item) in &items {
+                    drawn.push(*at, item.clone());
+                }
+                let found = insert_into(&mut page_out.fragment, slice, slice.depth, index, items);
+                debug_assert!(found, "the slice of {:?} is on its page", slice.location);
+                if found {
+                    mixed.write_u64(content_hash(&drawn));
+                }
             }
         }
         *hash = mixed.finish();
     }
 }
 
-/// Inserts `items` into the outermost fragment of `fragment`'s tree that is
-/// the box of `slice`'s block, as tall and wide as the slice, at the
-/// slice's index; whether it found it.
+/// Inserts `items` into the fragment of `fragment`'s tree that is the box
+/// of `slice`'s block, as tall and wide as the slice and inside `depth`
+/// more boxes of the same instance, at the item `index`; whether it found
+/// it. Of an element's parts alike in all of that, the one that goes on
+/// from the page before is the first on the page, and the one that goes on
+/// to the next page the last.
 fn insert_into(
     fragment: &mut Fragment,
     slice: &assemble::Slice,
+    depth: usize,
+    index: usize,
     items: Vec<(Point, FragmentItem)>,
 ) -> bool {
-    if fragment.location() == slice.location && fragment.size == slice.size {
-        let at = slice.index.min(fragment.items.len());
-        let mut all: Vec<(Point, FragmentItem)> = fragment.items.iter().cloned().collect();
-        all.splice(at..at, items);
-        fragment.items = all.into_iter().collect();
-        return true;
-    }
-    let mut items = Some(items);
-    for (_, item) in fragment.items.make_mut() {
-        if let FragmentItem::Group(group) = item
-            && let Some(taken) = items.take()
-        {
-            if contains(group, slice) {
-                return insert_into(group, slice, taken);
-            }
-            items = Some(taken);
+    let depth = match fragment.location() == slice.location {
+        true if depth == 0 && fragment.size == slice.size => {
+            assemble::insert(fragment, index, items);
+            return true;
         }
+        // Past the page's and its body's, which are the root's too.
+        true => depth.saturating_sub(1),
+        false => depth,
+    };
+    let holds = |(_, item): &(Point, FragmentItem)| match item {
+        FragmentItem::Group(group) => contains(group, slice, depth),
+        _ => false,
+    };
+    let at = match slice.starts {
+        true => fragment.items.iter().rposition(holds),
+        false => fragment.items.iter().position(holds),
+    };
+    match at.map(|at| &mut fragment.items.make_mut()[at].1) {
+        Some(FragmentItem::Group(group)) => insert_into(group, slice, depth, index, items),
+        _ => false,
     }
-    false
 }
 
-/// Whether `fragment`'s tree holds the box of `slice`'s block.
-fn contains(fragment: &Fragment, slice: &assemble::Slice) -> bool {
-    (fragment.location() == slice.location && fragment.size == slice.size)
-        || fragment.items.iter().any(|(_, item)| match item {
-            FragmentItem::Group(group) => contains(group, slice),
-            _ => false,
-        })
+/// Whether `fragment`'s tree holds the box of `slice`'s block, inside
+/// `depth` more boxes of the same instance.
+fn contains(fragment: &Fragment, slice: &assemble::Slice, depth: usize) -> bool {
+    let depth = match fragment.location() == slice.location {
+        true if depth == 0 && fragment.size == slice.size => return true,
+        true => depth.saturating_sub(1),
+        false => depth,
+    };
+    fragment.items.iter().any(|(_, item)| match item {
+        FragmentItem::Group(group) => contains(group, slice, depth),
+        _ => false,
+    })
 }
 
 /// Draws the marker of a margin note moved on (SPEC §7.6), pointing to
@@ -3870,6 +4505,10 @@ fn content_hash(fragment: &Fragment) -> u64 {
                     4u8.hash(h);
                     image.size.hash(h);
                     image.image.hash(h);
+                    // Its crop and corners (#1633).
+                    image.view.hash(h);
+                    image.view_size.hash(h);
+                    image.radii.hash(h);
                 }
                 // A kind of item added to the interface later must be hashed
                 // here, without its sources, before any stage makes it.
@@ -3991,7 +4630,7 @@ fn call_furniture(
     component: &folio_component::Registered,
     function: &str,
     page: &PageView,
-) -> Option<EcoString> {
+) -> Option<crate::package::FurnitureRuns> {
     if crate::package::is_package(db, project, component) {
         return crate::package::furniture(
             db,
@@ -4001,7 +4640,9 @@ fn call_furniture(
             page,
         );
     }
-    component.furniture(function, page)
+    component
+        .furniture(function, page)
+        .map(|text| vec![(text, None)])
 }
 
 fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Span) {
@@ -4173,7 +4814,7 @@ fn report(db: &dyn Db, out: &PageOut) {
 #[cfg(test)]
 mod tests {
     use super::super::flow::{Boundary, Part, Walk};
-    use super::super::master::BlockBox;
+    use super::super::master::{AlignContent, BlockBox};
     use super::*;
 
     fn boundary(parts: Vec<Part>) -> Boundary {
@@ -4195,16 +4836,23 @@ mod tests {
             padding: Default::default(),
             border: Default::default(),
             background: None,
+            radius: Default::default(),
             keep_with_next: false,
             keep_together: false,
             breakable: true,
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),
+            align_content: AlignContent::Start,
             rules: None,
+            overlay: false,
+            squares: None,
             extend: Default::default(),
             grid_snap: Default::default(),
             grid_align: Default::default(),
             backdrop: None,
+            fit: None,
+            in_body: false,
+            frames: false,
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

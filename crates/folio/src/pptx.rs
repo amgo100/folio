@@ -16,7 +16,8 @@
 //!   formatting that differs from the master's, so it restyles from the
 //!   master (§11.3).
 //! - **Other content**: tables become PowerPoint tables in its default
-//!   table style, images pictures, both placed in the slide's body area.
+//!   table style, or shapes where `pptx-grid` or their content asks
+//!   (`grid`, #1639), and images pictures, placed where layout has them.
 //!   Text outside a placeholder is formatted directly, in the theme's
 //!   fonts where it uses them.
 //! - **Theme**: the master's title and body fonts are the theme's heading
@@ -28,14 +29,17 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{
-    Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Mapping, Value,
+    Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Mapping,
+    SourceRef, Value,
 };
-use folio_core::db::{Build, Db};
+use folio_core::db::{Build, Db, Played};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
+use folio_core::layout::AlignContent;
 use folio_core::mapping::ComponentExports;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::steps::Effect;
@@ -46,15 +50,17 @@ use folio_core::text::{
     Collected, CollectedParagraph, TableRole, TextBlock, TextFlow, collect_text,
 };
 use folio_ooxml::deck::{
-    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, InlineMath,
-    Layout, LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
-    TextBody, TextStyle,
+    AreaPlaceholder, AreaText, Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef,
+    FooterPiece, Frame, InlineMath, Layout, LayoutPlaceholder, Master, Paragraph, PlaceholderKind,
+    Shape, Shrink, Table, TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::SplitReason;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
+
+use crate::dynamic::{self, Drawn, Dynamic};
 
 /// EMU per point.
 const EMU_PER_PT: f64 = 12_700.0;
@@ -111,6 +117,9 @@ pub(crate) struct Made {
     /// What the step planner made of each slide's steps, by the slide's
     /// index, for the animation coverage ([`coverage`], #127).
     pub plannings: Vec<coverage::Recorded>,
+    /// What PowerPoint does not play of each element (SPEC §10.5), by the
+    /// element's location.
+    pub dynamics: clock::Stills,
     /// The boxes of Folio's layout drawn as pictures on the slides, in
     /// order: drawings, formulas and fallbacks (D-92-2), which the leak
     /// check reads as it reads a PDF's pages (SPEC §6.4).
@@ -124,6 +133,37 @@ pub(crate) struct Made {
     /// style than the text stage did, by a `:step` rule or an alert's
     /// emphasis, with what it is set in: the faces it needs (#1038).
     pub stepped: Vec<crate::docx::embed::Extra>,
+    /// What of the dynamic elements it was to play by time (SPEC §10.5) it
+    /// could not: a deck that has some is made again without
+    /// ([`Self::newly_unplayed`]).
+    pub unplayed: Unplayed,
+    /// The dynamic elements the deck was made to play by time
+    /// ([`Build::played`]), whose build its slides are of.
+    pub played: Option<Played>,
+}
+
+/// What a deck could not play by time ([`Made::unplayed`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Unplayed {
+    /// The dynamic elements themselves.
+    pub plays: Vec<Location>,
+    /// The elements their states restyle.
+    pub targets: Vec<Location>,
+}
+
+impl Made {
+    /// The dynamic elements that the deck was to play and did not, and what
+    /// it was to restyle and did not, to make it again without; none where
+    /// it played all it was to.
+    pub(crate) fn newly_unplayed(&self) -> (Vec<Location>, Vec<Location>) {
+        let Some(played) = &self.played else {
+            return (Vec::new(), Vec::new());
+        };
+        let Unplayed { plays, targets } = &self.unplayed;
+        let plays = plays.iter().filter(|at| played.plays.contains(at));
+        let targets = targets.iter().filter(|at| !played.still.contains(at));
+        (plays.copied().collect(), targets.copied().collect())
+    }
 }
 
 /// A piece of a run's text and where it comes from ([`Made::pieces`]).
@@ -185,11 +225,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         render: Render::new(db, build),
         mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
         step: None,
+        redrawn: HashSet::new(),
+        boxed_steps: HashSet::new(),
+        graphics: HashMap::new(),
         changes: false,
         parents: HashMap::new(),
         hiding: 0,
         grouping: false,
+        row_cells: None,
+        in_cell: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
+        slots: Default::default(),
         owners: None,
         columns: None,
         owner_columns: Vec::new(),
@@ -198,13 +244,38 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pieces: Vec::new(),
         stepped: Vec::new(),
         opened: HashMap::new(),
+        beside: HashSet::new(),
+        left_out: HashSet::new(),
+        rooms: Vec::new(),
+        around: HashSet::new(),
+        behind: 0,
+        boxed_in: HashMap::new(),
+        fitted: HashSet::new(),
+        boxes_left_out: HashSet::new(),
+        grouped: None,
+        in_text: HashSet::new(),
+        in_text_spacers: 0,
         enclosing: Vec::new(),
+        enclosing_blocks: Vec::new(),
+        enclosing_names: Vec::new(),
+        styled_root: &styled.root,
+        names: OnceCell::new(),
+        direct: Vec::new(),
+        grids: Vec::new(),
+        grids_seen: HashSet::new(),
+        markers: HashMap::new(),
+        first_paragraphs: HashMap::new(),
+        changed: grid::Changed::default(),
+        cell_base: None,
         title_part: None,
         title_font: None,
         on_template: false,
         number,
         faces: folio_core::fonts::fonts(db, build.project(db)),
         inline_math: Vec::new(),
+        shaped: folio_core::runtime::drawn(db, build),
+        hidden_at_start: folio_core::runtime::hidden_at_start(db, build),
+        dynamics: HashMap::new(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -318,6 +389,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         theme.set_font(FontSlot::Minor, minor);
     }
     let mapped = mapped_slots(exported);
+    cx.slots = mapped.clone().into();
     for (slot, rgb) in &mapped {
         theme.set_color(*slot, *rgb);
     }
@@ -356,13 +428,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     if let Some(Color::Rgb(rgb)) = slide_background {
         cx.under = rgb;
     }
-    let master = Master {
+    let mut master = Master {
         name: master_decl
             .map(|m| m.name.to_string())
             .unwrap_or_else(|| "Folio".to_owned()),
         background: slide_background,
         title: title_master.clone(),
         body: body_master.clone(),
+        // Read from its slides once they are made.
+        space_before: None,
     };
     // The other slide masters the slides are on (SPEC §11.3, #1321), in
     // the order the stylesheets define them, each with the styles the
@@ -414,6 +488,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     background: background(other),
                     title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
                     body: fonts.refer(&slide_base),
+                    space_before: None,
                 },
             ));
         }
@@ -449,6 +524,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .collect(),
     };
 
+    // The blocks in the margin, with all they hold.
+    let mut in_margin = HashSet::new();
+    margin_blocks(&collected.root, false, &mut in_margin);
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
     // The background of the deck's master, under what has none of its own,
     // and the slide masters other than the deck's already warned of.
@@ -457,13 +535,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The speaker notes of slides that are no slides, waiting for one.
     let mut carried: Vec<Location> = Vec::new();
     // Where the last slide's first step slide is.
+    // The figures that picture placeholders hold whole, with their pictures.
+    let mut vacated: HashSet<Location> = HashSet::new();
     let mut last_slide = 0;
     // The steps of each slide (SPEC §10.1, §10.4), and each element's
-    // parent, for what a step shows of what an element holds.
+    // parent, for what a step shows of what an element holds and what holds
+    // a slide's picture.
     let step_styles = folio_core::pipeline::step_styles(db, build).clone();
     // The slides a step of which changes a drawing on them (#1269).
     let mut changed: HashSet<usize> = HashSet::new();
-    if slides.slides.iter().any(|s| s.steps > 1) {
+    if (slides.slides.iter()).any(|s| s.steps > 1 || !s.pictures.is_empty()) {
         cx.parents = folio_core::mapping::parents_of(root);
     }
     // The last slide that held nothing but notes, for a slide of their own
@@ -483,6 +564,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         let layout = layout_of(slide.layout.as_ref());
         let deck_layout = layouts.get(layout);
+        // The stylesheets' own, and what stands in its areas where the
+        // slide is set by them (D-1640-1).
+        let named = slide.layout.as_ref();
+        let sheet_layout = named
+            .and_then(|name| sheet.layouts.iter().rfind(|l| l.name == *name))
+            .or(sheet.layouts.first());
+        let placing = slide.areas.as_deref();
+        // The area each block stands in, with what the block holds.
+        let mut within: HashMap<Location, usize> = HashMap::new();
+        for (block, area) in placing.iter().flat_map(|a| &a.blocks) {
+            if let Some(block) = cx.blocks.get(block) {
+                stand_in(block, *area, &mut within);
+            }
+        }
+        // Where not `body`.
+        let area_of = |l: &Location| {
+            let area = within.get(l).copied();
+            area.filter(|&area| placing.is_some_and(|a| a.body() != Some(area)))
+        };
         // Its slide master (SPEC §11.3, #1321): the deck's, or another one
         // the stylesheets define, with its text styles and background.
         let other = slide
@@ -529,14 +629,74 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // one animated slide (SPEC §10.4).
         let steps = slide.steps.max(1);
         last_slide = deck_slides.len();
-        for step in 1..=steps {
-            cx.step = (steps > 1).then(|| {
+        cx.cell_base = template.is_none().then(|| slide_body.clone());
+        cx.changed = match steps > 1 {
+            true => grid::Changed::new(
+                slide,
+                step_styles.as_ref().and_then(|s| s.slides.get(index)),
+                &cx.parents,
+            ),
+            false => grid::Changed::default(),
+        };
+        cx.boxed_steps = step_styles
+            .as_ref()
+            .and_then(|s| s.slides.get(index))
+            .into_iter()
+            .flat_map(|s| s.steps.iter().flat_map(|step| &step.restyled))
+            .filter(|(_, style)| {
+                let look = Look::styled(props, style, slide.span, cx.under);
+                look.fill.is_some() || look.borders.iter().any(Option::is_some)
+            })
+            .map(|(location, _)| *location)
+            .collect();
+        let placeholders: Vec<Frame> = deck_layout.map_or_else(Vec::new, |l| {
+            l.placeholders
+                .iter()
+                .filter(|p| p.kind == PlaceholderKind::Picture)
+                .map(|p| p.frame)
+                .collect()
+        });
+        let step_view = |step: u32| {
+            (steps > 1).then(|| {
                 let styles = step_styles
                     .as_ref()
                     .and_then(|s| s.slides.get(index))
                     .and_then(|s| s.steps.get(step as usize - 1));
                 StepView::new(slide, step, styles)
-            });
+            })
+        };
+        // The figures of one picture that a placeholder holds on every step
+        // that shows them.
+        let mut holding: HashMap<Location, bool> = HashMap::new();
+        for step in (1..=steps).filter(|_| !placeholders.is_empty() && placing.is_none()) {
+            cx.step = step_view(step);
+            let mut held = 0;
+            for location in slide.pictures.iter().filter(|l| !in_margin.contains(l)) {
+                let Some(block) = cx.blocks.get(location).copied() else {
+                    continue;
+                };
+                let mut pictures = Vec::new();
+                cx.images(block, &mut pictures);
+                let alone = pictures.len() == 1;
+                let shows = matches!(cx.shown(*location), Shown::Visible(_))
+                    && holds_words(block, collected);
+                for (picture, _) in pictures {
+                    if !matches!(cx.shown(picture), Shown::Visible(_)) {
+                        // A caption shown before its picture has none to
+                        // stand under.
+                        if shows {
+                            holding.insert(*location, false);
+                        }
+                        continue;
+                    }
+                    let holds = held < placeholders.len();
+                    held += usize::from(holds);
+                    *holding.entry(*location).or_insert(alone) &= holds;
+                }
+            }
+        }
+        for step in 1..=steps {
+            cx.step = step_view(step);
             let mut out = DeckSlide::new(layout);
             out.background = slide_background;
             out.master = slide_master.map_or(0, |k| k + 1);
@@ -544,6 +704,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
                 .unwrap_or_else(|| default_body(size));
             let mut free = Vec::new();
+            let mut pictured = Vec::new();
 
             cx.skip.clear();
             cx.pictures.clear();
@@ -551,7 +712,33 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // element has it, the first part of a template that does, such
             // as the exam's question on slides (SPEC §13.1).
             cx.title_part = None;
-            let title_block = match slide.title {
+            // On a slide set by areas without such an element, the first
+            // that names the area `title`.
+            let title = slide.title.or_else(|| {
+                let areas = placing?;
+                let area = areas
+                    .areas
+                    .iter()
+                    .position(|a| a.name.as_str() == "title")?;
+                areas
+                    .blocks
+                    .iter()
+                    .find(|(l, a)| *a == area && !slide.pictures.contains(l))
+                    .map(|(l, _)| *l)
+            });
+            // The area its title stands in, and whether anything else does.
+            let titled = title.and_then(|title| {
+                let areas = placing?;
+                let at = areas.of(title)?;
+                let mut blocks = areas.blocks.iter();
+                let shared = blocks.any(|(l, area)| *area == at && *l != title);
+                Some((at, &areas.areas[at], shared))
+            });
+            let moved_title = titled
+                .filter(|(_, area, _)| area.name.as_str() != "title")
+                .and_then(|(_, area, _)| area_frame(sheet_layout?, area.name.as_str(), size));
+            out.title_frame = moved_title;
+            let title_block = match title {
                 Some(title) => cx.blocks.get(&title).copied(),
                 // Only the `#slide` or the first block it holds gives one,
                 // so a second question on a slide keeps its own heading.
@@ -599,47 +786,116 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         run.style = TextStyle {
                             bold: run.style.bold,
                             italic: run.style.italic,
+                            caps: run.style.caps,
                             hidden: run.style.hidden,
                             baseline: run.style.baseline,
+                            // The room kept for an icon (D-1642-3).
+                            spacing: run.style.spacing,
                             ..TextStyle::default()
                         };
                     }
                 }
                 cx.title_part = part;
-                out.title = Some(body);
+                // PowerPoint centres a title in its placeholder; layout sets
+                // one that shares its area, or has another's, at its top.
+                if let Some((_, area, shared)) = titled {
+                    body.anchor = match anchor(area.align) {
+                        _ if shared => Some(folio_ooxml::deck::Anchor::Top),
+                        None if moved_title.is_some() => Some(folio_ooxml::deck::Anchor::Top),
+                        anchor => anchor,
+                    };
+                }
+                // What stands in the area `title` may hold no text.
+                if slide.title.is_some() || title.is_none() || !body.is_empty() {
+                    out.title = Some(body);
+                }
             }
             // Pictures: into the layout's picture placeholders, or placed
             // with the slide's other content where it has none.
-            let placeholders = deck_layout.map_or(0, |l| {
-                l.placeholders
-                    .iter()
-                    .filter(|p| p.kind == PlaceholderKind::Picture)
-                    .count()
-            });
+            // The figures whose captions stand there with their pictures
+            // (D-1734-1).
+            let mut captioned: Vec<Location> = Vec::new();
+            let mut captions: Vec<Caption> = Vec::new();
             // A picture without an image (a drawing, a formula, a table) is
             // written as the body writes it.
             let mut with_images = Vec::new();
             let mut placed = Vec::new();
+            // Of what leaves the text, what stands in an area.
+            let mut in_areas: Vec<(usize, Location, bool)> = Vec::new();
             for location in &slide.pictures {
+                // One in the margin is a shape there, with its caption, and
+                // one in a block there is part of it.
+                if in_margin.contains(location) {
+                    continue;
+                }
                 if let Some(block) = cx.blocks.get(location).copied() {
+                    let area = area_of(location);
+                    // On a slide set by areas, a picture without a caption
+                    // alone in the area `picture`: others stand where
+                    // layout sets them, with what is beside them.
+                    let fills = match (placing, area) {
+                        (Some(areas), Some(area)) => {
+                            areas.areas[area].name.as_str() == "picture"
+                                && areas.of(*location) == Some(area)
+                                && areas.blocks.iter().filter(|(_, a)| *a == area).count() == 1
+                                && !holds_text(block, collected)
+                        }
+                        (Some(_), None) => false,
+                        (None, _) => true,
+                    };
                     let mut pictures = Vec::new();
                     cx.images(block, &mut pictures);
                     if !pictures.is_empty() {
                         with_images.push(*location);
                     }
+                    let held = holding.get(location) == Some(&true);
+                    let whole = held && cx.stands_free(block);
+                    let caption = match whole {
+                        true => cx.caption_of(block),
+                        false => Vec::new(),
+                    };
+                    if !caption.is_empty() {
+                        captioned.push(*location);
+                    }
+                    // A figure that goes to the placeholders whole leaves
+                    // no room in the text.
+                    if whole && (!caption.is_empty() || !holds_words(block, collected)) {
+                        vacated.insert(*location);
+                        vacated.extend(pictures.iter().map(|(l, _)| *l));
+                    }
                     for (location, picture) in pictures {
                         // A picture a step does not show is left off its slide.
-                        if !matches!(cx.shown(location), Shown::Visible(_)) {
+                        let shown = matches!(cx.shown(location), Shown::Visible(_));
+                        let place = placeholders.get(out.pictures.len()).copied();
+                        let place = place.filter(|_| shown && fills);
+                        let holds = place.is_some();
+                        if let Some(area) = area {
+                            in_areas.push((area, location, shown && !holds));
+                        }
+                        if !shown {
                             placed.push(location);
                             continue;
                         }
-                        if out.pictures.len() < placeholders {
+                        if let Some(place) = place {
                             placed.push(location);
-                            out.pictures.push((picture, body_frame));
+                            pictured.push(location);
+                            if !caption.is_empty() {
+                                captions.push(Caption {
+                                    location: caption[0].location,
+                                    body: cx.caption(&caption, &fonts, &mut free),
+                                    paragraphs: caption
+                                        .iter()
+                                        .flat_map(|b| paragraphs_of(b))
+                                        .collect(),
+                                    align: grid::alignment(props, &caption[0].style),
+                                    picture: out.pictures.len(),
+                                });
+                            }
+                            out.pictures.push((picture, place));
                         } else {
                             free.push(Free {
                                 location,
-                                kind: FreeKind::Picture(picture),
+                                kind: FreeKind::Picture(picture, None),
                             });
                         }
                     }
@@ -648,41 +904,166 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // The body: every other block of the slide, each paragraph
             // with the block it is the content of, whose box measures it.
             let mut body = TextBody::default();
-            cx.skip = slide.title.iter().chain(&with_images).copied().collect();
-            cx.pictures = with_images.iter().copied().collect();
-            cx.owners = Some(Vec::new());
-            cx.owner_columns.clear();
-            cx.set_span = None;
-            cx.away.clear();
-            for location in &slide.blocks {
-                if let Some(block) = cx.blocks.get(location).copied() {
-                    cx.block(block, slide_body, &fonts, 0, &mut body, &mut free, true);
-                }
-            }
-            body.columns = cx.body_columns();
-            let owners = cx.owners.take().unwrap_or_default();
+            cx.skip = title
+                .iter()
+                .chain(&with_images)
+                .chain(placing.iter().flat_map(|a| a.blocks.iter().map(|(l, _)| l)))
+                .copied()
+                .collect();
+            cx.pictures = with_images
+                .iter()
+                .filter(|l| !captioned.contains(l))
+                .copied()
+                .collect();
+            // Without the figures whose captions leave it with their
+            // pictures. On a slide set by areas, what stands in none and in
+            // the area `body`.
+            let flowing: Vec<Location> = slide
+                .blocks
+                .iter()
+                .filter(|l| placing.is_none_or(|a| a.of(**l).is_none()))
+                .chain(placing.iter().flat_map(|a| {
+                    let blocks = a.blocks.iter();
+                    blocks
+                        .filter(|(_, at)| Some(*at) == a.body())
+                        .map(|(l, _)| l)
+                }))
+                .copied()
+                .filter(|l| !captioned.contains(l))
+                .collect();
+            let pictures = free.len();
+            let spacers = (cx.in_text_spacers, cx.behind);
+            let owners = cx.text(&flowing, title, (slide_body, &fonts), &mut body, &mut free);
             if !body.is_empty() {
                 out.body = Some(body);
+            }
+            let away: Vec<Location> = cx.away.drain(..).collect();
+            // The title leaves the text of its own area, which stands clear
+            // of it as of what layout places there.
+            let title_in = |area: Option<usize>| match titled {
+                Some((at, _, shared)) => {
+                    let at = Some(at).filter(|at| placing.and_then(|a| a.body()) != Some(*at));
+                    title.filter(|_| shared && at == area)
+                }
+                None => None,
+            };
+            let laid: Vec<Location> = free
+                .iter()
+                // A box the text stands in is behind it.
+                .filter(|f| !cx.holds_text(f))
+                .map(|f| f.location)
+                .filter(|l| !in_areas.iter().any(|(_, at, _)| at == l))
+                // A picture among words stands on its line (D-1642-3).
+                .filter(|l| !cx.in_text.contains(l))
+                // One in the margin stands beside the text, not above it.
+                .filter(|l| !cx.beside.contains(l))
+                .chain(title_in(None))
+                .collect();
+            let lined =
+                (cx.in_text_spacers, cx.behind) != spacers || free.iter().any(Free::under_text);
+            cx.report_rooms(lined);
+            // Each other area's text, in its placeholder.
+            let mut parts = Vec::new();
+            for (n, area) in placing.iter().flat_map(|a| a.areas.iter().enumerate()) {
+                let blocks: Vec<Location> = placing
+                    .iter()
+                    .flat_map(|a| &a.blocks)
+                    .filter(|(l, at)| *at == n && area_of(l) == Some(n))
+                    .map(|(l, _)| *l)
+                    .collect();
+                if blocks.is_empty() {
+                    continue;
+                }
+                let mut text = TextBody::default();
+                let before = free.len();
+                let spacers = (cx.in_text_spacers, cx.behind);
+                let owners = cx.text(&blocks, title, (slide_body, &fonts), &mut text, &mut free);
+                let away: Vec<Location> = cx.away.drain(..).collect();
+                if text.is_empty() {
+                    continue;
+                }
+                let own = &free[before..];
+                let pictures = in_areas.iter().filter(|(at, ..)| *at == n);
+                let laid: Vec<Location> = pictures
+                    .clone()
+                    .filter(|(.., free)| *free)
+                    .map(|(_, l, _)| *l)
+                    .chain(
+                        own.iter()
+                            .filter(|f| !cx.holds_text(f))
+                            .map(|f| f.location)
+                            .filter(|l| !cx.in_text.contains(l) && !cx.beside.contains(l)),
+                    )
+                    .chain(title_in(Some(n)))
+                    .collect();
+                let lined =
+                    (cx.in_text_spacers, cx.behind) != spacers || own.iter().any(Free::under_text);
+                cx.report_rooms(lined);
+                parts.push(Part {
+                    area: n,
+                    owners,
+                    elsewhere: away
+                        .into_iter()
+                        .chain(pictures.map(|(_, l, _)| *l))
+                        .chain(
+                            with_images
+                                .iter()
+                                .filter(|l| area_of(l) == Some(n))
+                                .copied(),
+                        )
+                        .chain(laid.iter().copied())
+                        .filter(|l| !cx.beside.contains(l))
+                        .collect(),
+                    laid,
+                    lined,
+                });
+                out.areas.push(AreaText {
+                    name: area.name.to_string(),
+                    // Found once every step is made, below.
+                    placeholder: None,
+                    frame: body_frame,
+                    moved: true,
+                    body: text,
+                });
+            }
+            // The slide's pictures above the boxes of a grid that holds them.
+            if free[pictures..]
+                .iter()
+                .any(|f| matches!(f.kind, FreeKind::Cells(_)))
+            {
+                free.rotate_left(pictures);
             }
             let notes = cx.notes(&note_elements, &notes_of, notes_font.as_deref());
             if !notes.is_empty() {
                 out.notes = Some(notes);
             }
-            // What leaves the body, whose boxes are not its text's.
+            // What leaves the body, whose boxes are not its text's; what
+            // stands in the margin takes none of its room.
             let elsewhere = placed
                 .into_iter()
-                .chain(slide.title)
-                .chain(cx.away.drain(..))
-                .chain(with_images.iter().copied())
-                .chain(free.iter().map(|f| f.location))
+                .filter(|l| !in_areas.iter().any(|(_, at, _)| at == l))
+                .chain(title.filter(|_| titled.is_none()))
+                .chain(away)
+                .chain(with_images.iter().filter(|l| area_of(l).is_none()).copied())
+                .chain(laid.iter().copied())
+                .filter(|l| !cx.beside.contains(l))
                 .collect();
             deck_slides.push(Draft {
                 out,
+                title: title_block.map(|block| block.location),
+                pictured,
+                captions,
                 elsewhere,
                 free,
+                laid,
+                lined,
+                areas: parts,
                 body_frame,
-                title_frame: deck_layout
-                    .and_then(|l| l.frame(&PlaceholderKind::Title))
+                title_in: titled
+                    .map(|_| (moved_title, title.filter(|_| titled.is_some_and(|t| t.2)))),
+                own_title: title,
+                title_frame: moved_title
+                    .or_else(|| deck_layout.and_then(|l| l.frame(&PlaceholderKind::Title)))
                     .unwrap_or_else(|| default_frame(size, &PlaceholderKind::Title)),
                 owners,
                 fitting: Fitting::of(
@@ -697,7 +1078,50 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             });
         }
         cx.step = None;
-        if std::mem::take(&mut cx.changes) {
+        // The placeholder of each area on the slide's layout, or, on a
+        // template's that lacks it, a text box where the area is.
+        if let Some(areas) = placing {
+            let drafts = &mut deck_slides[last_slide..];
+            let flows = sheet_layout.is_some_and(|l| l.area("body").is_some())
+                || drafts.iter().any(|d| d.out.body.is_some());
+            let on = template
+                .as_ref()
+                .and_then(|(_, read)| Some((&**read, read.layouts.get(layout)?)));
+            let places = area_places(on, deck_layout, sheet_layout, flows);
+            let mut reported = HashSet::new();
+            for draft in drafts {
+                for (text, part) in draft.out.areas.iter_mut().zip(&draft.areas) {
+                    if let Some((placeholder, frame)) = places.get(&text.name) {
+                        text.placeholder = Some(placeholder.clone());
+                        text.frame = *frame;
+                        text.moved = false;
+                        continue;
+                    }
+                    if let Some(frame) = sheet_layout.and_then(|l| area_frame(l, &text.name, size))
+                    {
+                        text.frame = frame;
+                    }
+                    if reported.insert(part.area)
+                        && let Some((block, _)) =
+                            areas.blocks.iter().find(|(_, area)| *area == part.area)
+                    {
+                        let span = cx.blocks.get(block).map_or(slide.span, |b| b.span);
+                        let element = cx.element_name(*block).unwrap_or_default();
+                        let at = cx.id(span, *block);
+                        cx.direct.push(folio_ooxml::docx::Direct {
+                            property: "slide-area".to_owned(),
+                            element,
+                            reason: folio_ooxml::report::DirectReason::FixedPlace,
+                            at,
+                        });
+                    }
+                }
+            }
+        }
+        // So are those of an aligned slide, whose content stands where its
+        // last step sets it (SPEC §11.3, D-1634-1).
+        let aligned = slide.steps > 1 && slide.aligns();
+        if std::mem::take(&mut cx.changes) || aligned {
             changed.insert(index);
         }
     }
@@ -712,12 +1136,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let layout = layout_of(slide.layout.as_ref());
         deck_slides.push(Draft {
             out: DeckSlide::new(layout),
+            title: None,
+            pictured: Vec::new(),
+            captions: Vec::new(),
             elsewhere: Vec::new(),
             free: Vec::new(),
+            laid: Vec::new(),
+            lined: false,
+            areas: Vec::new(),
             body_frame: layouts
                 .get(layout)
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
                 .unwrap_or_else(|| default_body(size)),
+            title_in: None,
+            own_title: None,
             title_frame: default_frame(size, &PlaceholderKind::Title),
             owners: Vec::new(),
             fitting: Fitting::of(props, &styled.root.style, None),
@@ -745,21 +1177,44 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let wanted: HashSet<Location> = deck_slides
         .iter()
         .flat_map(|made| made.free.iter())
-        .flat_map(|f| {
-            let cells = match &f.kind {
-                FreeKind::Table(_, cells) => cells.iter().map(|(_, _, l)| *l).collect(),
-                _ => Vec::new(),
-            };
-            std::iter::once(f.location).chain(cells)
-        })
+        .flat_map(Free::placed_at)
         .collect();
     // And the blocks of the body's paragraphs, which measure whether the
     // body fits its placeholder (SPEC §11.3): only where they are.
-    let measured: HashSet<Location> = deck_slides
+    let measured: HashSet<Location> = deck_slides.iter().flat_map(Draft::measured).collect();
+    // The nodes of the inline boxes drawn as shapes (SPEC §7.2).
+    let inline_wanted: HashSet<SourceRef> = deck_slides
         .iter()
-        .flat_map(|made| made.owners.iter().chain(&made.elsewhere).copied())
+        .flat_map(|made| made.free.iter())
+        .filter_map(|f| match &f.kind {
+            FreeKind::Inline(boxed) | FreeKind::OverInline(boxed) => Some(boxed.source),
+            _ => None,
+        })
         .collect();
-    let (boxes, extents) = match wanted.is_empty() && measured.is_empty() {
+    // How far down layout moves the content of each aligned slide, by its
+    // index, where it has several, its step, and its area where not `body`,
+    // in EMU on the slide.
+    let mut moves: HashMap<(usize, u32, Option<usize>), i64> = HashMap::new();
+    let mut note_moves = |pages: &folio_core::layout::Pages, only: Option<(usize, u32)>| {
+        for aligned in &pages.aligned {
+            let Some(group) = slides.slides.iter().position(|s| s.start == aligned.slide) else {
+                continue;
+            };
+            let step = match only {
+                None => 0,
+                Some((of, step)) if of == group => step,
+                Some(_) => continue,
+            };
+            let moved = (aligned.moved.to_pt() * EMU_PER_PT * scale.1).round() as i64;
+            let area = aligned.area.as_ref().and_then(|name| {
+                let areas = slides.slides[group].areas.as_deref()?;
+                let area = areas.areas.iter().position(|a| a.name == *name)?;
+                (Some(area) != areas.body()).then_some(area)
+            });
+            moves.insert((group, step, area), moved);
+        }
+    };
+    let (mut boxes, mut extents, inline) = match wanted.is_empty() && measured.is_empty() {
         true => Default::default(),
         false => {
             // The last layout pass of the page-number fixpoint, which lays
@@ -770,7 +1225,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let pass = build.pass_of(db, settled);
             folio_core::layout::pages(db, pass)
                 .as_ref()
-                .map(|pages| boxes(pages, &wanted, &measured, scale))
+                .map(|pages| {
+                    note_moves(pages, None);
+                    let (boxes, extents) = boxes(pages, &wanted, &measured, &cx.markers, scale);
+                    let inline = match inline_wanted.is_empty() {
+                        true => InlineParts::new(),
+                        false => inline_parts(pages, &inline_wanted, scale),
+                    };
+                    (boxes, extents, inline)
+                })
                 .unwrap_or_default()
         }
     };
@@ -779,8 +1242,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let natives: Vec<Location> = deck_slides
         .iter()
         .flat_map(|made| made.free.iter())
-        .filter(|f| matches!(f.kind, FreeKind::Native(_)))
-        .map(|f| f.location)
+        .flat_map(|f| match &f.kind {
+            FreeKind::Native(_) => vec![f.location],
+            FreeKind::Dynamic(dynamic) => dynamic.drawings.iter().copied().collect(),
+            _ => Vec::new(),
+        })
         .collect();
     let mut drawings: Drawings = match natives.is_empty() {
         true => Drawings::new(),
@@ -805,6 +1271,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // is left out of the pictures with its space kept, and its alerts and
     // `:step` rules apply. Only those slides' steps are laid out.
     let mut step_boxes: HashMap<(usize, u32), Boxes> = HashMap::new();
+    let mut step_inline: HashMap<(usize, u32), InlineParts> = HashMap::new();
     // And their text's blocks, so that each step's body starts below that
     // step's own pictures (D-907-1, #1274).
     let mut step_extents: HashMap<(usize, u32), Extents> = HashMap::new();
@@ -819,17 +1286,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .iter()
             .filter(|made| made.step != 0 && changed.contains(&made.group))
         {
-            let wanted: HashSet<Location> = made
-                .free
-                .iter()
-                .flat_map(|f| {
-                    let cells = match &f.kind {
-                        FreeKind::Table(_, cells) => cells.iter().map(|(_, _, l)| *l).collect(),
-                        _ => Vec::new(),
-                    };
-                    std::iter::once(f.location).chain(cells)
-                })
-                .collect();
+            let wanted: HashSet<Location> = made.free.iter().flat_map(Free::placed_at).collect();
             // Where the step cannot be laid out, the slide keeps the
             // build's own layout.
             let (Some(plain), Some(pages)) = (
@@ -840,22 +1297,30 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             };
             let mut on = plain.clone();
             on.pages = pages.into_iter().collect();
-            let wanted_extents: HashSet<Location> =
-                made.owners.iter().chain(&made.elsewhere).copied().collect();
+            let wanted_extents: HashSet<Location> = made.measured().collect();
             step_boxes.insert(
                 (made.group, made.step),
-                self::boxes(&on, &wanted, &HashSet::new(), scale).0,
+                self::boxes(&on, &wanted, &HashSet::new(), &cx.markers, scale).0,
             );
+            // And the inline boxes on the step's pages, all of them this
+            // slide's.
+            if !inline_wanted.is_empty() {
+                step_inline.insert(
+                    (made.group, made.step),
+                    inline_parts(&on, &inline_wanted, scale),
+                );
+            }
             // Measured on the step build's own pages, before what the
             // step hides is left out of them: a picture it hides keeps its
             // space there, as on its PDF step page.
             let at = pass.base(db).with_step(db, made.step);
             if let Some(laid) = folio_core::layout::pages(db, at).as_ref() {
+                note_moves(laid, Some((made.group, made.step)));
                 let measured: HashSet<Location> =
                     wanted.iter().chain(&wanted_extents).copied().collect();
                 step_extents.insert(
                     (made.group, made.step),
-                    self::boxes(laid, &HashSet::new(), &measured, scale).1,
+                    self::boxes(laid, &HashSet::new(), &measured, &cx.markers, scale).1,
                 );
             }
             let stepped = build.base(db).with_step(db, made.step);
@@ -863,27 +1328,150 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 folio_core::layout::lines(db, stepped).as_ref(),
                 collect_text(db, stepped).as_ref(),
             ) {
-                for free in made
-                    .free
-                    .iter()
-                    .filter(|f| matches!(f.kind, FreeKind::Native(_)))
-                {
-                    if let (Some(drawing), Some(plain)) = (
-                        lines.maths.drawing(free.location),
-                        drawings.get(&(free.location, 0)),
-                    ) {
+                let natives = made.free.iter().flat_map(|f| match &f.kind {
+                    FreeKind::Native(_) => vec![f.location],
+                    FreeKind::Dynamic(dynamic) => dynamic.drawings.iter().copied().collect(),
+                    _ => Vec::new(),
+                });
+                for location in natives {
+                    if let (Some(drawing), Some(plain)) =
+                        (lines.maths.drawing(location), drawings.get(&(location, 0)))
+                    {
                         let drawing = with_paragraphs_of(drawing, step_text, plain, collected);
-                        drawings.insert((free.location, made.step), std::sync::Arc::new(drawing));
+                        drawings.insert((location, made.step), std::sync::Arc::new(drawing));
                     }
                 }
             }
         }
+    }
+    // How the lines of each block stand in Folio's layout, where shapes
+    // stand on lines or layout places anything beside text: what those
+    // slides set in PowerPoint (SPEC §7.2, §11.3).
+    let line_sets: HashMap<Location, LineSet> = {
+        let lined = deck_slides.iter().any(|made| {
+            made.lined || made.areas.iter().any(|part| part.lined) || !made.free.is_empty()
+        });
+        let settled = lined.then(|| folio_core::pipeline::settle(db, build).clone());
+        let set = settled.and_then(|s| {
+            let pass = build.pass_of(db, s);
+            let lines = folio_core::layout::lines(db, pass).as_ref()?;
+            Some((lines, folio_core::text::text(db, pass).as_ref()?))
+        });
+        set.map_or_else(HashMap::new, |(lines, text)| {
+            let set = |(owner, (index, block)): (&Location, &(usize, &TextBlock))| {
+                let length = |name: &str| match block.style.value(props, props.builtin(name)) {
+                    Some(Value::Length(l)) => *l,
+                    _ => Abs::zero(),
+                };
+                let lines = &lines.paragraphs.get(*index)?.lines;
+                let (size, leading) = (length("font-size"), length("leading"));
+                let paragraph = text.paragraphs.get(*index)?;
+                let input = folio_core::layout::input(paragraph, props, cx.render.fonts);
+                // Its text on the line, not raised, and no objects, which
+                // have no face.
+                let texts = || {
+                    let ranges = paragraph.shaped.paragraph.segments.iter();
+                    let segments = paragraph.segments.iter().zip(&input.segments);
+                    ranges
+                        .zip(segments)
+                        .filter(|(_, (s, m))| s.face.is_some() && m.shift == Abs::zero())
+                        .map(|(t, (_, m))| (&t.range, TextLine::of(m.size, m.ascent, m.descent)))
+                };
+                // The largest text on a line is what PowerPoint spaces it by.
+                let on = |line: &folio_core::layout::Line| {
+                    texts()
+                        .filter(|(range, _)| {
+                            range.start < line.content_end && range.end > line.range.start
+                        })
+                        .map(|(_, text)| text)
+                        .reduce(|a, b| if b.size > a.size { b } else { a })
+                };
+                let own = texts()
+                    .map(|(_, text)| text)
+                    .find(|t| t.size == size.to_pt());
+                let set = LineSet::of(lines, on, own, size, leading, scale)?;
+                Some((*owner, set))
+            };
+            cx.first_paragraphs.iter().filter_map(set).collect()
+        })
+    };
+    // A slide taller than its page, whose pictures would run past its foot.
+    let smaller = tall::fit_pictures(
+        &deck_slides,
+        scale,
+        (&mut boxes, &mut extents),
+        (&mut step_boxes, &mut step_extents),
+        (&cx.in_text, &cx.opened),
+        (
+            |picture| {
+                let block = cx.blocks.get(&picture);
+                match block.and_then(|block| grid::alignment(props, &block.style)) {
+                    Some(folio_ooxml::deck::Align::Center) => 0.5,
+                    Some(folio_ooxml::deck::Align::End) => 1.0,
+                    _ => 0.0,
+                }
+            },
+            |text, opens| {
+                let block = cx.blocks.get(&text);
+                let leading = block.and_then(|b| leading_of(props, b)).unwrap_or(0);
+                let half = if opens { 0 } else { leading / 2 };
+                half + line_sets.get(&text).map_or(0, LineSet::lower)
+            },
+        ),
+    );
+    for (location, group) in smaller {
+        // Shapes' text keeps its size as they are made smaller, so a
+        // drawing written as shapes is its picture here.
+        let drafts = deck_slides.iter_mut().filter(|made| made.group == group);
+        for item in drafts.flat_map(|made| &mut made.free) {
+            if item.location == location
+                && let FreeKind::Native(native) = &item.kind
+            {
+                item.kind = FreeKind::Laid {
+                    alt: native.alt.clone(),
+                    provenance: native.id,
+                    math: None,
+                };
+            }
+        }
+        let span = cx.blocks.get(&location).map_or_else(
+            || {
+                slides
+                    .slides
+                    .get(group)
+                    .map_or(Span::detached(), |s| s.span)
+            },
+            |block| block.span,
+        );
+        let element = cx.element_name(location).unwrap_or_default();
+        let at = cx.id(span, location);
+        cx.direct.push(folio_ooxml::docx::Direct {
+            property: "width".to_owned(),
+            element,
+            reason: folio_ooxml::report::DirectReason::FittedToSlide,
+            at,
+        });
     }
     // Drawings written as shapes whose animation plays a flipbook show
     // its state at `from` before its start (SPEC §10.3).
     // A change of one of those drawings splits its slide, so that the
     // flipbook's split slides start there.
     let flipbooks = flipbook::before_planning(db, build, &deck_slides, &mut drawings);
+    // The boxes behind text that is on another slide or page than they are.
+    let mut left_boxes: Vec<Location> = Vec::new();
+    // The dynamic elements the deck is to play by time, by their slides,
+    // and what their states restyle (SPEC §10.5).
+    let played = build.played(db).clone();
+    let playing: Vec<(usize, Location)> = match &played {
+        None => Vec::new(),
+        Some(played) => folio_core::runtime::sites(db, build)
+            .into_iter()
+            .map(|site| (site.slide, site.element.location))
+            .filter(|(_, at)| played.plays.contains(at))
+            .collect(),
+    };
+    let restyled = folio_core::runtime::restyled_by(db, build);
+    let mut unplayed = Unplayed::default();
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     // What the step planner made of each slide's steps, for the animation
@@ -896,9 +1484,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // lines are as tall as their text and `leading` apart (D-1432-1).
     let tighter: HashMap<Location, f64> = deck_slides
         .iter()
-        .flat_map(|made| made.owners.iter())
+        .flat_map(|made| made.blocks().copied().chain(made.cell_owners()))
         .filter_map(|owner| {
-            let block = cx.blocks.get(owner)?;
+            let block = cx.blocks.get(&owner)?;
             let length = |name: &str| match block.style.value(props, props.builtin(name)) {
                 Some(Value::Length(l)) => Some(l.to_pt()),
                 _ => None,
@@ -906,18 +1494,164 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let size = length("font-size")?;
             let leading = length("leading").unwrap_or(0.0).max(0.0);
             let single = 1.2 * size;
-            (single > 0.0).then(|| (*owner, single / (single + leading)))
+            (single > 0.0).then(|| (owner, single / (single + leading)))
         })
         .collect();
+    // The leading of each block's lines, which Folio sets half above and
+    // half below each and PowerPoint's single spacing leaves out: part of
+    // the space between two blocks.
+    let leadings: HashMap<Location, i64> = deck_slides
+        .iter()
+        .flat_map(|made| made.blocks().copied().chain(made.grouped_owners()))
+        .filter_map(|owner| Some((owner, leading_of(props, cx.blocks.get(&owner)?)?)))
+        .collect();
+    // Where the text of each block stands in its box.
+    let insides: HashMap<Location, Inside> = deck_slides
+        .iter()
+        .flat_map(|made| made.blocks().copied().chain(made.grouped_owners()))
+        .flat_map(|owner| std::iter::once(owner).chain(cx.boxed_in.get(&owner).copied()))
+        .filter_map(|at| {
+            let block = cx.blocks.get(&at)?;
+            let size = match block.style.value(props, props.builtin("font-size")) {
+                Some(Value::Length(l)) => emu(*l),
+                _ => 0,
+            };
+            let leading = leading_of(props, block).unwrap_or(0);
+            let pitch = (1.2 * size as f64).round() as i64 + leading;
+            let inside = Inside::of(props, block, cx.around.contains(&at), pitch);
+            Some((at, inside))
+        })
+        .collect();
+    let inner = inner_extents(&extents, &insides);
+    // Where the content of each page but the first starts.
+    let mut tops: HashMap<usize, i64> = HashMap::new();
+    for (page, f) in extents.values().flatten().filter(|(page, _)| *page > 0) {
+        let top = tops.entry(*page).or_insert(f.y);
+        *top = f.y.min(*top);
+    }
+    let step_inner: HashMap<(usize, u32), Extents> = step_extents
+        .iter()
+        .map(|(at, extents)| (*at, inner_extents(extents, &insides)))
+        .collect();
+    // The blocks of each text on any step, and what leaves it, by its slide
+    // and its area; the space layout keeps above each block, and the sides
+    // of each text, alike on every step.
+    let mut whole: BTreeMap<(usize, Option<usize>), [Vec<Location>; 2]> = BTreeMap::new();
+    // The blocks whose text is aligned.
+    let mut aligned_text: HashSet<Location> = HashSet::new();
+    for made in &deck_slides {
+        let areas = made.areas.iter().zip(&made.out.areas);
+        let texts = areas.map(|(part, text)| {
+            (
+                Some(part.area),
+                &part.owners,
+                &part.elsewhere,
+                Some(&text.body),
+            )
+        });
+        let body = (None, &made.owners, &made.elsewhere, made.out.body.as_ref());
+        for (area, owners, elsewhere, text) in std::iter::once(body).chain(texts) {
+            let paragraphs = text.map_or(&[][..], |t| &t.paragraphs);
+            for (paragraph, owner) in paragraphs.iter().zip(owners) {
+                if paragraph.align.is_some() {
+                    aligned_text.insert(*owner);
+                }
+            }
+            let of = whole.entry((made.group, area)).or_default();
+            for (of, more) in of.iter_mut().zip([owners, elsewhere]) {
+                for location in more {
+                    if !of.contains(location) {
+                        of.push(*location);
+                    }
+                }
+            }
+        }
+    }
+    let mut spaces: HashMap<Location, i64> = HashMap::new();
+    let mut sides: HashMap<(usize, Option<usize>), (i64, i64)> = HashMap::new();
+    for (at, [owners, elsewhere]) in &whole {
+        // Folio does not know how far apart a template sets paragraphs, and
+        // leaves them to it.
+        if !on_template {
+            spaces.extend(natural_spaces(owners, elsewhere, &inner, &leadings));
+        }
+        let x = |v: i64| (v as f64 * scale.0).round() as i64;
+        let across = owners.iter().filter_map(|owner| {
+            let around = cx.boxed_in.get(owner).unwrap_or(owner);
+            let (_, f) = inner.get(around)?.first()?;
+            // PowerPoint may set a line a little wider than Folio does,
+            // which a box as wide as its text would break.
+            let right = match cx.fitted.contains(around) && !aligned_text.contains(owner) {
+                true => size.0,
+                false => x(f.x + f.width),
+            };
+            Some((x(f.x), right))
+        });
+        if let Some(of) = across.reduce(|(a, b), (c, d)| (a.min(c), b.max(d))) {
+            sides.insert(*at, of);
+        }
+    }
+    // Text that shapes stand on or behind, or that content layout places is
+    // beside, keeps layout's places, the room of the figures between it with
+    // them.
+    let placed = |made: &&Draft| made.lined || !made.laid.is_empty();
+    for made in deck_slides.iter().filter(placed) {
+        vacated.retain(|l| !made.elsewhere.contains(l));
+    }
     let measured = Measured {
-        extents: &extents,
+        extents: &inner,
         opened: &cx.opened,
         tighter: &tighter,
+        leadings: &leadings,
+        tops: &tops,
+        exact: &[],
+        line_sets: &line_sets,
         keep_room: true,
+        spaces: (!on_template).then_some(&spaces),
+        vacated: &vacated,
+        boxed_in: &cx.boxed_in,
+        fitted: &cx.fitted,
     };
+    // The slides whose text PowerPoint's own anchor would not set where
+    // layout does on every step: those that place content beside their text
+    // on any step, and those whose steps hold different paragraphs. Each
+    // with its area, `None` for the body.
+    let mut uneven: HashSet<(usize, Option<usize>)> = deck_slides
+        .iter()
+        .flat_map(|made| {
+            let beside = made.parts().filter(|(.., beside)| *beside);
+            beside.map(|(area, ..)| (made.group, area))
+        })
+        .collect();
+    // A step that shows none of a text sets none of it elsewhere.
+    let mut texts: HashMap<(usize, Option<usize>), &[Location]> = HashMap::new();
+    for made in &deck_slides {
+        for (area, owners, _) in made.parts().filter(|(_, owners, _)| !owners.is_empty()) {
+            if *texts.entry((made.group, area)).or_insert(owners) != owners {
+                uneven.insert((made.group, area));
+            }
+        }
+    }
+    // The slides whose text stands where layout aligns it, for the export
+    // report.
+    let mut fixed: Vec<&Slide> = Vec::new();
+    // The grids written as shapes already warned of as too tall.
+    let mut overflowing: HashSet<Span> = HashSet::new();
+    // The lines of the captions that stand under pictures in placeholders.
+    let caption_lines = deck_slides
+        .iter()
+        .any(|made| !made.captions.is_empty())
+        .then(|| {
+            let settled = folio_core::pipeline::settle(db, build).clone();
+            folio_core::layout::lines(db, build.pass_of(db, settled))
+        });
+    // Those too long for their places, already reported.
+    let mut long_captions: HashSet<Location> = HashSet::new();
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
+        let (moved_title, shared_title) = first.title_in.unwrap_or_default();
+        let title_at = first.own_title;
         let (first_frame, title_frame, fitting, span, group, text) = (
             first.body_frame,
             first.title_frame,
@@ -932,88 +1666,201 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // step at the lowest place a step needs (D-907-1); on a slide whose
         // steps change a drawing, each step below its own pictures, as its
         // step page sets its text (#1274).
-        let mut lifted: Option<Frame> = None;
-        let mut own_lifts: Vec<Lift> = Vec::new();
+        let mut own_lifts: Vec<Option<Lift>> = Vec::new();
+        // And each area's text, by its area: its step, its place among the
+        // step's areas and its lift.
+        let mut area_lifts: BTreeMap<usize, Vec<(usize, usize, Lift)>> = BTreeMap::new();
+        let mut placed_areas: HashSet<usize> = HashSet::new();
+        // Whether its text stands where layout aligns it, rather than as
+        // PowerPoint anchors it.
+        let mut placed_text = false;
         // Whether every step with a body has its own step layout.
         let mut stepped = true;
         // The element of each shape each step places, for the planner.
         let mut placements = Vec::new();
-        // And the number of each step.
+        // And the number of each step, its title and pictures, whether shapes
+        // stand on its body's lines, and its areas' texts.
         let mut numbers = Vec::new();
+        let mut step_lined: Vec<bool> = Vec::new();
+        let mut step_parts: Vec<Vec<Part>> = Vec::new();
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
             let Draft {
                 mut out,
-                free,
+                title,
+                pictured,
+                captions,
+                mut free,
                 body_frame,
                 owners,
                 elsewhere,
+                laid,
+                lined,
+                areas,
                 step,
                 ..
             } = made;
-            let mut own_lift = Lift::Nothing;
-            if out.body.is_some() {
-                let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
-                let measured = match step_extents.get(&(group, step)) {
-                    Some(extents) => Measured {
-                        extents,
-                        opened: &cx.opened,
-                        tighter: &tighter,
-                        keep_room: true,
-                    },
-                    None => {
-                        stepped = false;
-                        measured
-                    }
-                };
-                own_lift = body_at_text(body_frame, &owners, &laid, measured, scale);
-                if let Lift::At(at) = own_lift
-                    && lifted.is_none_or(|l| at.y > l.y)
-                {
-                    lifted = Some(at);
+            // A box layout sets on a later page of the slide, in part or
+            // whole, has no place on the one slide PowerPoint has.
+            let at = step_extents.get(&(group, step)).unwrap_or(&extents);
+            let page = |l: Location| at.get(&l)?.first().map(|(page, _)| *page);
+            let last_page = |l: Location| at.get(&l)?.last().map(|(page, _)| *page);
+            let all = owners.iter().chain(areas.iter().flat_map(|a| &a.owners));
+            let all = all.copied().chain(free.iter().map(|f| f.location));
+            let first_page = all.filter_map(page).min();
+            free.retain(|item| {
+                let on = !matches!(item.kind, FreeKind::Backdrop(_))
+                    || last_page(item.location).is_none_or(|p| Some(p) == first_page);
+                if !on {
+                    left_boxes.push(item.location);
                 }
-                // The room of what layout sets between two of its
-                // paragraphs, such as a display formula or a drawing, before
-                // the second (D-1432-1).
-                if let Some(body) = &mut out.body
-                    && body.paragraphs.len() == owners.len()
-                {
-                    for (paragraph, gap) in body
-                        .paragraphs
-                        .iter_mut()
-                        .zip(measured.gaps(&owners, &elsewhere))
-                    {
-                        if let Some((_, from, to, _)) = gap {
-                            paragraph.space_before = Some(space_points(to - from, scale));
-                        }
+                on
+            });
+            let mut own_lift = None;
+            let align = slides
+                .slides
+                .get(group)
+                .map_or(AlignContent::Start, |s| s.align_content);
+            // The boxes of a grid's cells as they are.
+            let outer = Measured {
+                extents: step_extents.get(&(group, step)).unwrap_or(&extents),
+                spaces: None,
+                ..measured
+            };
+            let measured = match step_inner.get(&(group, step)) {
+                Some(extents) => Measured {
+                    extents,
+                    ..measured
+                },
+                None => {
+                    stepped &= out.body.is_none() && areas.is_empty();
+                    measured
+                }
+            };
+            // Where layout aligns the slide's content (SPEC §11.3,
+            // D-1634-2): how far down it moves it.
+            let moved_in = |area| {
+                let moved = moves.get(&(group, step, area)).copied();
+                moved.map(|moved| (moved, uneven.contains(&(group, area))))
+            };
+            let pad = |at: Location| match cx.blocks.get(&at) {
+                Some(block) => Look::of(props, block, master_under).padding,
+                None => [0; 4],
+            };
+            for span in grid::settle(&mut free, outer, scale, &pad) {
+                if !overflowing.insert(span) {
+                    continue;
+                }
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        span,
+                        "this grid is taller than its slide, so its shapes on the PowerPoint \
+                         slide overlap where the PDF slide continues on another page",
+                    )
+                    .with_code("pptx-grid-overflow"),
+                );
+            }
+            if !on_template {
+                for item in &mut free {
+                    if let FreeKind::Group(grouped) = &mut item.kind {
+                        grouped.space(item.location, measured, scale);
                     }
                 }
             }
+            if let Some(body) = &mut out.body {
+                let part = Seat {
+                    owners: &owners,
+                    laid: &laid,
+                    elsewhere: &elsewhere,
+                    lined,
+                    sides: sides.get(&(group, None)).copied(),
+                    align,
+                    moved: moved_in(None),
+                    least: LEAST_BODY,
+                };
+                own_lift = Some(part.set(body, body_frame, measured, scale));
+                placed_text |= moved_in(None).is_some_and(|(_, uneven)| uneven);
+            }
+            for (n, (text, part)) in out.areas.iter_mut().zip(&areas).enumerate() {
+                let align = slides
+                    .slides
+                    .get(group)
+                    .and_then(|s| s.areas.as_ref()?.areas.get(part.area))
+                    .map_or(AlignContent::Start, |a| a.align);
+                let seat = Seat {
+                    owners: &part.owners,
+                    laid: &part.laid,
+                    elsewhere: &part.elsewhere,
+                    lined: part.lined,
+                    sides: sides.get(&(group, Some(part.area))).copied(),
+                    align,
+                    moved: moved_in(Some(part.area)),
+                    least: LEAST_AREA,
+                };
+                let lift = seat.set(&mut text.body, text.frame, measured, scale);
+                if seat.moved.is_some_and(|(_, uneven)| uneven) {
+                    placed_areas.insert(part.area);
+                }
+                let lifts = area_lifts.entry(part.area).or_default();
+                lifts.push((steps.len(), n, lift));
+            }
             own_lifts.push(own_lift);
-            let placed = place(
+            let cells: Vec<Location> = free.iter().flat_map(Free::measured).collect();
+            let mut placed = place(
                 &mut out,
                 free,
                 body_frame,
                 (&boxes, step_boxes.get(&(group, step))),
                 (&drawings, step),
+                match step_inline.get(&(group, step)) {
+                    Some(parts) => (parts, None),
+                    // The slide's page of the build's own layout.
+                    None => (
+                        &inline,
+                        Some(
+                            owners
+                                .iter()
+                                .chain(areas.iter().flat_map(|part| &part.owners))
+                                .chain(&cells)
+                                .find_map(|o| extents.get(o)?.first().map(|(page, _)| *page))
+                                .unwrap_or(usize::MAX),
+                        ),
+                    ),
+                },
                 scale,
                 &mut cx.render,
             );
+            for caption in captions {
+                placed.note(&out, Some(caption.location));
+                let location = caption.location;
+                let lines = |index: usize| {
+                    let laid = caption_lines.and_then(|l| l.as_ref())?;
+                    let text = &collected.paragraphs.get(index)?.paragraph.text;
+                    Some((text.as_str(), &**laid.paragraphs.get(index)?))
+                };
+                if let Some(ratio) = caption.set(&mut out, lines, fitting)
+                    && long_captions.insert(location)
+                {
+                    report_long_caption(db, ratio, fitting, span);
+                }
+                placed.note(&out, None);
+            }
             placements.push(placed);
-            numbers.push(step);
+            numbers.push((step, title, pictured));
+            step_lined.push(lined);
             steps.push((out, owners, elsewhere));
+            step_parts.push(areas);
         }
-        if let Some(lifted) = lifted {
+        let lifts: Vec<Lift> = own_lifts.iter().flatten().copied().collect();
+        // The highest of what must stand clear of the title: a lifted body,
+        // on any step.
+        let mut highest: Option<i64> = None;
+        if let Some(lifted) = lowest(&lifts) {
             for ((out, ..), own) in steps.iter_mut().zip(&own_lifts) {
-                if out.body.is_some() {
-                    // A step too cramped below its own pictures takes the
-                    // frame the others share, as before steps had their own.
-                    out.body_frame = match (stepped, own) {
-                        (true, Lift::At(own)) => Some(*own),
-                        (true, Lift::Nothing) => out.body_frame,
-                        _ => Some(lifted),
-                    };
+                if let Some(own) = own {
+                    out.body_frame = own.frame(stepped, lifted);
                 }
             }
             // Fitted to the smallest frame a step gives its body.
@@ -1025,30 +1872,162 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .unwrap_or(lifted);
             // The title clear of the highest body a step has, on every
             // step alike, so that the steps still look like one slide.
-            let highest = steps
-                .iter()
-                .filter(|(out, ..)| out.body.is_some())
-                .map(|(out, ..)| out.body_frame.unwrap_or(first_frame).y)
-                .min();
-            if let Some(title) = highest.and_then(|top| title_above(title_frame, top)) {
-                for (out, ..) in &mut steps {
-                    if out.title.is_some() {
-                        out.title_frame = Some(title);
-                    }
+            // Not a title beside the body.
+            if across(title_frame, first_frame) {
+                highest = steps
+                    .iter()
+                    .filter(|(out, ..)| out.body.is_some())
+                    .map(|(out, ..)| out.body_frame.unwrap_or(first_frame).y)
+                    .min();
+            }
+        }
+        // And what layout sets below the title, which stands where layout
+        // sets it while the title stands where the master does.
+        let y = |v: i64| (v as f64 * scale.1).round() as i64;
+        let laid_title = title_at
+            .and_then(|title| extents.get(&title)?.first().copied())
+            .map(|(_, f)| (y(f.y + f.height), y(f.height)));
+        let below = laid_title.map_or(title_frame.y + 1, |(foot, _)| foot - TEXT_SLACK);
+        let shapes = steps
+            .iter()
+            .flat_map(|(out, ..)| out.shapes.iter().chain(&out.behind))
+            .map(native::frame_of)
+            .filter(|f| across(title_frame, *f) && f.y >= below)
+            .map(|f| f.y);
+        let highest = shapes.chain(highest).min();
+        // As tall as layout sets it, where it takes several lines.
+        let least = laid_title.map_or(0, |(_, height)| height + 2 * INSET_Y);
+        if let Some(title) = highest.and_then(|top| title_above(title_frame, top, least)) {
+            for (out, ..) in &mut steps {
+                if out.title.is_some() {
+                    out.title_frame = Some(title);
                 }
             }
         }
+        // Text that layout moved down is fitted to the room it had above,
+        // and its frame ends where its placeholder does.
+        if placed_text {
+            let foot = first_frame.y + first_frame.height + INSET_Y;
+            for (out, ..) in &mut steps {
+                if let Some(at) = &mut out.body_frame {
+                    at.height = at.height.min(foot - at.y);
+                }
+            }
+        }
+        // The areas' texts likewise, each in its own area, and shrunk to
+        // it where they are too long.
+        for (area, lifts) in &area_lifts {
+            let own: Vec<Lift> = lifts.iter().map(|(.., lift)| *lift).collect();
+            // The foot of each step's area.
+            let mut feet = Vec::with_capacity(lifts.len());
+            for &(at, n, own_lift) in lifts {
+                let text = &mut steps[at].0.areas[n];
+                feet.push(text.frame.y + text.frame.height + INSET_Y);
+                if let Some(frame) = lowest(&own).and_then(|l| own_lift.frame(stepped, l)) {
+                    text.frame = frame;
+                    text.moved = true;
+                }
+            }
+            let texts: Vec<(usize, usize)> = lifts.iter().map(|&(at, n, _)| (at, n)).collect();
+            fit_area(db, &mut steps, &step_parts, &texts, fitting, span, measured);
+            // Fitted to the room it had above, as the body is.
+            if placed_areas.contains(area) {
+                for (&(at, n, _), foot) in lifts.iter().zip(feet) {
+                    let frame = &mut steps[at].0.areas[n].frame;
+                    frame.height = frame.height.min(foot - frame.y);
+                }
+            }
+        }
+        // The list items of the texts shapes stand on hang from where
+        // layout sets them, now that their frames are known.
+        for (at, (out, owners, _)) in steps.iter_mut().enumerate() {
+            let measured = Measured {
+                extents: step_inner
+                    .get(&(group, numbers[at].0))
+                    .unwrap_or(measured.extents),
+                ..measured
+            };
+            if step_lined[at]
+                && let Some(body) = &mut out.body
+            {
+                let frame = out.body_frame.unwrap_or(first_frame);
+                let across = (frame.x + INSET_X, frame.width - 2 * INSET_X);
+                hang_items(body, owners, across, measured, scale);
+            }
+            for (text, part) in out.areas.iter_mut().zip(&step_parts[at]) {
+                if part.lined {
+                    let across = (text.frame.x + INSET_X, text.frame.width - 2 * INSET_X);
+                    hang_items(&mut text.body, &part.owners, across, measured, scale);
+                }
+            }
+        }
+        // A title that shares its area stands where layout sets it.
+        let own_title = shared_title
+            .and_then(|title| extents.get(&title)?.first().copied())
+            .map(|(_, laid)| {
+                let down = |v: i64| (v as f64 * scale.1).round() as i64;
+                Frame {
+                    y: (down(laid.y) - INSET_Y).max(0),
+                    height: down(laid.height) + 2 * INSET_Y,
+                    ..title_frame
+                }
+            })
+            .or(moved_title);
+        if let Some(own_title) = own_title {
+            for (out, ..) in &mut steps {
+                if out.title.is_some() && (shared_title.is_some() || out.title_frame.is_none()) {
+                    out.title_frame = Some(own_title);
+                }
+            }
+        }
+        // What the slides of a slide split by its text's length keep: its
+        // title's place, and its body's below a title in the same area.
+        let body_shared = shared_title.is_some()
+            && slides
+                .slides
+                .get(group)
+                .and_then(|s| s.areas.as_deref())
+                .zip(shared_title)
+                .is_some_and(|(areas, title)| areas.of(title) == areas.body());
+        let kept = Kept {
+            title: own_title,
+            body: body_shared.then_some(frame),
+        };
+        if placed_text || !placed_areas.is_empty() {
+            fixed.extend(slides.slides.get(group));
+        }
         let start = fitted.len();
         let owners_of: Vec<Vec<Location>> = steps.iter().map(|(_, o, _)| o.clone()).collect();
-        fit(
+        let later = fit(
             db,
             steps,
-            [frame, first_frame],
+            [frame, if body_shared { frame } else { first_frame }],
+            kept,
             fitting,
             span,
             measured,
             &mut fitted,
         );
+        // The first part of a split slide keeps its boxes but for those of
+        // text that a later part holds.
+        if !later.is_empty() {
+            // Whether a box holds text of a later part.
+            let gone = |location: &Location| {
+                cx.around.contains(location)
+                    && later.iter().any(|text| {
+                        std::iter::successors(Some(text), |l| cx.parents.get(l))
+                            .any(|l| l == location)
+                    })
+            };
+            for (slide, placed) in fitted[start..].iter_mut().zip(&placements) {
+                let mut at = placed.behind.iter();
+                slide.behind.retain(|_| {
+                    let of = at.next().copied().flatten().filter(gone);
+                    left_boxes.extend(of);
+                    of.is_none()
+                });
+            }
+        }
         let source = slides.slides.get(group);
         // The steps PowerPoint can show on one slide are one slide with a
         // click build sequence (SPEC §10.4), where `slide-overflow` has
@@ -1059,6 +2038,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             build.sample(db).is_some()
                 || source.is_some_and(|s| !folio_core::live::sample_pages(db, build, s).is_empty())
         };
+        // The dynamic elements it plays by time, and what they restyle.
+        let plays_here: HashSet<Location> = playing
+            .iter()
+            .filter(|(slide, _)| *slide == group)
+            .map(|(_, at)| *at)
+            .collect();
+        let restyled_here: Vec<Location> = restyled
+            .iter()
+            .filter(|(play, _)| plays_here.contains(play))
+            .map(|(_, target)| *target)
+            .collect();
         // What the coverage says of the slide where the planner does not
         // join its steps (#127).
         let mut planning = match () {
@@ -1073,36 +2063,83 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let made = fitted
                 .drain(start..)
                 .zip(owners_of)
+                .zip(step_parts)
                 .zip(placements)
                 .zip(numbers)
-                .map(|(((slide, owners), placed), step)| native::Made {
-                    slide,
-                    owners,
-                    placed,
-                    alerted: source.state(step).alerted,
-                    step,
-                })
+                .map(
+                    |((((slide, owners), parts), placed), (step, title, pictured))| native::Made {
+                        slide,
+                        title,
+                        pictures: pictured,
+                        owners,
+                        areas: parts.into_iter().map(|p| (p.area, p.owners)).collect(),
+                        placed,
+                        alerted: source.state(step).alerted,
+                        step,
+                    },
+                )
                 .collect();
             let controls = native::Controls {
                 controls: &source.controls,
                 parents: &cx.parents,
                 text,
                 flipbooks: &flipbooks,
+                restyled: &restyled_here,
             };
-            let (joined, planned) = native::join(made, &controls);
-            for (slide, steps) in joined {
+            let at: Vec<u32> = source.moments.iter().map(|m| clock::millis(m.at)).collect();
+            let moments = native::Moments {
+                at: &at,
+                plays: &plays_here,
+            };
+            let joined = native::join(made, &moments, &controls);
+            for (slide, steps) in joined.slides {
                 shown.insert(fitted.len(), steps);
                 fitted.push(slide);
             }
-            planning = coverage::Planning::Joined(planned);
+            if !joined.timed.is_empty()
+                && let Some(last) = fitted.last_mut()
+            {
+                last.timelines.push(clock::waiting(joined.timed));
+            }
+            // And the backdrops a moment would draw another way.
+            for at in &cx.redrawn {
+                unplayed.targets.extend(cx.related(*at, &restyled_here));
+            }
+            for culprit in joined.unplayed {
+                let targets = culprit.map(|at| cx.related(at, &restyled_here));
+                match targets.filter(|targets| !targets.is_empty()) {
+                    Some(targets) => unplayed.targets.extend(targets),
+                    // Whose change it is, nothing says: any of them.
+                    None if !restyled_here.is_empty() => {
+                        unplayed.targets.extend(&restyled_here);
+                    }
+                    None => unplayed.plays.extend(plays_here.iter().copied()),
+                }
+            }
+            planning = coverage::Planning::Joined(joined.planned);
+        } else if source.is_some_and(|s| !s.moments.is_empty()) {
+            // Its steps are slides of their own, which no clock spans.
+            unplayed.plays.extend(plays_here.iter().copied());
         }
-        let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
+        let steps = source.map_or(1, Slide::last_step) as usize;
         groups.push((group, start..fitted.len(), steps));
         plannings.push(coverage::Recorded {
             group,
             planning,
             fitted: (fitted.len() - start) as u32,
             samples: 0,
+        });
+    }
+    for location in left_boxes {
+        cx.leave_box(location);
+    }
+    for slide in fixed {
+        let at = cx.id(slide.span, slide.start);
+        cx.direct.push(folio_ooxml::docx::Direct {
+            property: "align-content".to_owned(),
+            element: "slide".to_owned(),
+            reason: folio_ooxml::report::DirectReason::FixedPlace,
+            at,
         });
     }
     // The motion paths of continuous animations (SPEC §10.3), on the
@@ -1119,6 +2156,27 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             provenance: &mut cx.provenance,
             render: &mut cx.render,
         },
+    );
+    // The dynamic elements (SPEC §10.5).
+    let drawn: Drawn = drawings
+        .iter()
+        .filter(|((_, step), _)| *step == 0)
+        .map(|((location, _), drawing)| (*location, drawing.clone()))
+        .collect();
+    let dynamics = clock::apply(
+        db,
+        build,
+        &mut fitted,
+        &groups,
+        &shown,
+        &clock::Cx {
+            provenance: &cx.provenance,
+            dynamics: &cx.dynamics,
+            boxes: &boxes,
+            drawn: &drawn,
+            restyled: &restyled,
+        },
+        &mut unplayed.plays,
     );
     // And the flipbooks of their sampled frames (SPEC §10.3).
     let fitted = flipbook::apply(
@@ -1170,6 +2228,33 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             first.transition = transition;
         }
     }
+    // The space most of a master's paragraphs keep above them is their
+    // style's, on the master, and only what differs direct formatting.
+    if build.sample(db).is_none() {
+        for (n, master) in std::iter::once(&mut master)
+            .chain(others.iter_mut().map(|(_, master)| master))
+            .enumerate()
+        {
+            master.space_before = common_space(&mut deck_slides, &layouts, n);
+        }
+    }
+    // Each slide's page furniture, as Folio sets it (SPEC §7.8, #1638).
+    let furniture_text = {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        match folio_core::layout::pages(db, pass).as_ref() {
+            Some(pages) => furniture::apply(
+                &mut cx,
+                pages,
+                &slides,
+                &mut deck_slides,
+                &groups,
+                scale,
+                &fonts,
+            ),
+            None => Vec::new(),
+        }
+    };
     // The overflow check of live regions (SPEC §10.6).
     if build.sample(db).is_none() {
         folio_core::live::check_overflow(db, build);
@@ -1177,14 +2262,79 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     let language = lang(db, build, styled, props);
     // The master's footer (SPEC §11.3).
-    let footer = master_decl
+    let (footer, slide_footers) = master_decl
         .filter(|_| template.is_none())
-        .map(|m| footer(db, build, m))
+        .map(|m| footer(db, build, m, deck_slides.len()))
         .unwrap_or_default();
+    // A footer that reads its slide is each slide's own (#1638).
+    if let Some(each) = &slide_footers {
+        for (group, range, _) in &groups {
+            let Some(own) = each.get(*group) else {
+                continue;
+            };
+            for slide in deck_slides.get_mut(range.clone()).into_iter().flatten() {
+                slide.footer = Some(own.clone());
+            }
+        }
+    }
     // The footer's text, in the theme's body font, and the master's
     // slide-number prompt, which the deck's fonts take too (#1075).
+    // The graphics of the masters' backdrops (SPEC §7.1, D-1637-4), and the
+    // faces their labels need.
+    let deck_master = sheet.deck_master(
+        styled
+            .root
+            .style
+            .value(props, props.builtin("slide-master")),
+    );
+    let masters: Vec<Option<usize>> = std::iter::once(deck_master)
+        .chain(others.iter().map(|(name, _)| sheet.named(name)))
+        .collect();
+    let mut backdrop_ids = backdrops::Ids::new();
+    let backdrops = backdrops::backdrops(
+        &mut cx,
+        sheet,
+        &masters,
+        &layouts,
+        scale,
+        on_template,
+        &mut backdrop_ids,
+    );
+    // The slides whose backdrops are not their masters' (#1638).
+    if !on_template {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        if let Some(pages) = folio_core::layout::pages(db, pass).as_ref() {
+            backdrops::slide_backdrops(
+                &mut cx,
+                pages,
+                &slides,
+                &mut deck_slides,
+                &groups,
+                &backdrops,
+                scale,
+                &mut backdrop_ids,
+            );
+        }
+    }
+    let mut backdrop_text = Vec::new();
+    for shape in backdrops
+        .iter()
+        .flat_map(|f| f.master.iter().chain(f.layouts.iter().flatten()))
+        .chain(deck_slides.iter().flat_map(|s| s.backdrop.iter().flatten()))
+    {
+        crate::docx::embed::labels(&shape.drawing.items, &mut backdrop_text);
+    }
     let footer_text = notes_font.as_deref().and_then(|family| {
-        let text = footer_text(&footer)?;
+        // The deck's, and each slide's own (#1638).
+        let text: String = std::iter::once(&footer)
+            .chain(slide_footers.iter().flatten())
+            .filter_map(|pieces| footer_text(pieces))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if text.is_empty() {
+            return None;
+        }
         Some(crate::docx::embed::Extra {
             family: family.to_owned(),
             bold: false,
@@ -1216,18 +2366,34 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 db,
                 build,
                 &slides,
-                cx.stepped.iter().chain(&footer_text),
+                cx.stepped
+                    .iter()
+                    .chain(&footer_text)
+                    .chain(&backdrop_text)
+                    .chain(&furniture_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
+            placed: std::mem::take(&mut cx.render.placed),
+            over_text: std::mem::take(&mut cx.render.over_text),
+            unsupported: std::mem::take(&mut cx.render.unsupported)
+                .into_iter()
+                .map(|(property, element, at)| (property.to_owned(), element, at))
+                .collect(),
+            direct: std::mem::take(&mut cx.direct),
+            grids: std::mem::take(&mut cx.grids),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
+            backdrops,
         },
         provenance: cx.provenance,
         groups,
         plannings,
+        dynamics,
         exported: cx.render.exported,
         pieces: cx.pieces,
         stepped: cx.stepped,
+        unplayed,
+        played,
     };
     // Colours of the slots the stylesheets map are the slots themselves,
     // so that a theme change in PowerPoint restyles them (SPEC §11.2).
@@ -1298,6 +2464,7 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
             .iter_mut()
             .chain(&mut slide.body)
             .chain(&mut slide.notes)
+            .chain(slide.areas.iter_mut().map(|a| &mut a.body))
             .for_each(body);
         for shape in &mut slide.shapes {
             match shape {
@@ -1340,7 +2507,9 @@ fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
     let mut text = String::from("\u{2039}#\u{203a}");
     for piece in pieces {
         match piece {
-            FooterPiece::Text(t) | FooterPiece::Field(t) => text.push_str(t),
+            FooterPiece::Text(t) | FooterPiece::Field(t) | FooterPiece::Count(t) => {
+                text.push_str(t)
+            }
             _ => {}
         }
     }
@@ -1351,10 +2520,70 @@ fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
 /// `content` holds, `footer { content: field(doc.title) " · "
 /// slide-number(); }`: text, the document's title or subject
 /// (`field(doc.title)`, `field(doc.subject)`), and the slide's number
-/// (`slide-number()`, or `page-number()`, which a slide's page number is).
+/// (`slide-number()`, or `page-number()`, which a slide's page number is),
+/// and the deck's `slide_count` as text (`page-count()`, D-1330-1).
 /// `content: none`, or no footer, gives none; anything else is left out
 /// with a warning.
-fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiece> {
+/// A piece of the master's footer, which may read its slide (#1638).
+enum FooterPart {
+    /// The same on every slide.
+    Fixed(FooterPiece),
+    /// A field of the slide (`field(slide.name)`, D-1638-1).
+    Slide(EcoString),
+    /// The number of the slide's outermost deck section
+    /// (`section-number()`, D-1638-2).
+    Section,
+}
+
+/// The master's footer (SPEC §11.3): the deck's, and where it reads its
+/// slide, each slide's by its index among the build's slides.
+fn footer(
+    db: &dyn Db,
+    build: Build<'_>,
+    master: &SlideMaster,
+    slide_count: usize,
+) -> (Vec<FooterPiece>, Option<Vec<Vec<FooterPiece>>>) {
+    let parts = footer_parts(db, build, master, slide_count);
+    let fixed = |parts: &[FooterPart],
+                 slide: Option<(Option<usize>, &folio_core::layout::SlideFields)>| {
+        let mut out: Vec<FooterPiece> = Vec::new();
+        for part in parts {
+            match (part, slide) {
+                (FooterPart::Fixed(piece), _) => out.push(piece.clone()),
+                (FooterPart::Slide(name), Some((_, fields))) => {
+                    if let Some((_, text)) = fields.iter().find(|(n, _)| n == name) {
+                        out.push(FooterPiece::Field(text.to_string()));
+                    }
+                }
+                (FooterPart::Section, Some((Some(section), _))) => {
+                    out.push(FooterPiece::Text(section.to_string()));
+                }
+                _ => {}
+            }
+        }
+        out
+    };
+    let deck = fixed(&parts, None);
+    if parts.iter().all(|p| matches!(p, FooterPart::Fixed(_))) {
+        return (deck, None);
+    }
+    let Some(read) = folio_core::layout::slide_furniture(db, build) else {
+        return (deck, None);
+    };
+    let slides = read
+        .slides
+        .iter()
+        .map(|(section, fields)| fixed(&parts, Some((*section, fields))))
+        .collect();
+    (deck, Some(slides))
+}
+
+fn footer_parts(
+    db: &dyn Db,
+    build: Build<'_>,
+    master: &SlideMaster,
+    slide_count: usize,
+) -> Vec<FooterPart> {
     use folio_syntax::ast::{self, AstNode};
     let Some(rule) = master
         .placeholder("footer")
@@ -1394,8 +2623,9 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
     let unsupported = |span: Span| {
         warn(
             span,
-            "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)` and \
-             `slide-number()`, so this is left out of it",
+            "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)`, \
+             `field(slide.<name>)`, `slide-number()`, `page-count()`, `section-number()` and \
+             `section-count()`, so this is left out of it",
         );
     };
     let mut groups = content.groups().into_iter();
@@ -1409,7 +2639,9 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
     }
     for expr in first {
         match expr {
-            ast::Expr::Str(text) => out.push(FooterPiece::Text(text.get().to_string())),
+            ast::Expr::Str(text) => {
+                out.push(FooterPart::Fixed(FooterPiece::Text(text.get().to_string())))
+            }
             ast::Expr::FuncCall(call) => {
                 let name = match call.callee() {
                     ast::Expr::Ident(ident) => ident.get().clone(),
@@ -1422,10 +2654,12 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                     // PowerPoint's slide-number placeholder holds one
                     // number (#1067).
                     "slide-number" | "page-number"
-                        if out.iter().any(|p| matches!(p, FooterPiece::SlideNumber)) =>
+                        if out
+                            .iter()
+                            .any(|p| matches!(p, FooterPart::Fixed(FooterPiece::SlideNumber))) =>
                     {
                         // The words that went with it go with it.
-                        while matches!(out.last(), Some(FooterPiece::Text(_))) {
+                        while matches!(out.last(), Some(FooterPart::Fixed(FooterPiece::Text(_)))) {
                             out.pop();
                         }
                         warn(
@@ -1435,20 +2669,46 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                              left out of it",
                         );
                     }
-                    "slide-number" | "page-number" => out.push(FooterPiece::SlideNumber),
+                    "slide-number" | "page-number" => {
+                        out.push(FooterPart::Fixed(FooterPiece::SlideNumber))
+                    }
+                    "section-number" => out.push(FooterPart::Section),
+                    // The deck's outermost sections, the same on every
+                    // slide (D-1638-2).
+                    "section-count" => {
+                        let count = folio_core::layout::slide_furniture(db, build)
+                            .map_or(0, |read| read.sections.len());
+                        if count > 0 {
+                            out.push(FooterPart::Fixed(FooterPiece::Text(count.to_string())));
+                        }
+                    }
+                    // PowerPoint has no field for the slide count, so it is
+                    // written as text (D-1330-1).
+                    "page-count" => out.push(FooterPart::Fixed(FooterPiece::Count(
+                        slide_count.to_string(),
+                    ))),
                     "field" => {
                         let field = call.args().items().next().and_then(|arg| match arg {
                             ast::Arg::Pos(ast::Expr::FieldAccess(access)) => {
                                 match access.target() {
-                                    ast::Expr::Ident(of) if of.get() == "doc" => {
-                                        Some(access.field().get().clone())
+                                    ast::Expr::Ident(of)
+                                        if matches!(of.get().as_str(), "doc" | "slide") =>
+                                    {
+                                        Some((of.get().clone(), access.field().get().clone()))
                                     }
                                     _ => None,
                                 }
                             }
                             _ => None,
                         });
-                        let value = match field.as_deref() {
+                        // A slide's field, on each slide (D-1638-1).
+                        if let Some((of, name)) = &field
+                            && of == "slide"
+                        {
+                            out.push(FooterPart::Slide(name.clone()));
+                            continue;
+                        }
+                        let value = match field.as_ref().map(|(_, name)| name.as_str()) {
                             Some("title") => &title,
                             Some("subject") => &subject,
                             _ => {
@@ -1457,7 +2717,9 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                             }
                         };
                         match value {
-                            Some(text) => out.push(FooterPiece::Field(text.to_string())),
+                            Some(text) => {
+                                out.push(FooterPart::Fixed(FooterPiece::Field(text.to_string())))
+                            }
                             None => warn(
                                 expr.span(),
                                 "the document gives no such field (`#doc(title: ..)`, \
@@ -1478,15 +2740,33 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
 /// body fitted to its placeholder.
 struct Draft {
     out: DeckSlide,
+    /// The element that is its title, or whose part is.
+    title: Option<Location>,
+    /// The elements in its picture placeholders.
+    pictured: Vec<Location>,
+    /// The captions that stand under them.
+    captions: Vec<Caption>,
     free: Vec<Free>,
     body_frame: Frame,
     /// The frame of its layout's title placeholder, or of the text box
     /// that stands for it.
     title_frame: Frame,
+    /// On a slide set by areas, the frame of the title's area where it is
+    /// not `title`, and the title where its area holds more than it.
+    title_in: Option<(Option<Frame>, Option<Location>)>,
+    /// The title where an element is one, not a part of a template, whose
+    /// box is its element's.
+    own_title: Option<Location>,
     /// The block each body paragraph is the content of.
     owners: Vec<Location>,
     /// The pictures, tables and formulas that leave the body.
     elsewhere: Vec<Location>,
+    /// Those of [`Self::free`] that leave the body, not another area.
+    laid: Vec<Location>,
+    /// Whether shapes stand on the body's lines (SPEC §7.2).
+    lined: bool,
+    /// The texts of the slide's other areas, as [`DeckSlide::areas`].
+    areas: Vec<Part>,
     fitting: Fitting,
     span: Span,
     /// The index of the source slide, whose steps are fitted together.
@@ -1495,6 +2775,73 @@ struct Draft {
     step: u32,
     /// The colour of its body text that sets none, where Folio knows it.
     text: Option<Color>,
+}
+
+impl Draft {
+    /// The blocks of all its text's paragraphs, the body's first.
+    fn blocks(&self) -> impl Iterator<Item = &Location> {
+        self.owners
+            .iter()
+            .chain(self.areas.iter().flat_map(|part| &part.owners))
+    }
+
+    /// What layout measures of it: its text's blocks and what leaves them.
+    fn measured(&self) -> impl Iterator<Item = Location> {
+        self.blocks()
+            .chain(&self.elsewhere)
+            .chain(self.areas.iter().flat_map(|part| &part.elsewhere))
+            .copied()
+            .chain(self.own_title)
+            .chain(self.free.iter().flat_map(Free::measured))
+    }
+
+    /// Its text's parts: the body, `None`, and each area, with the block of
+    /// each paragraph and whether layout places anything beside the text.
+    fn parts(&self) -> impl Iterator<Item = (Option<usize>, &[Location], bool)> {
+        std::iter::once((None, &self.owners[..], !self.laid.is_empty() || self.lined)).chain(
+            self.areas.iter().map(|part| {
+                (
+                    Some(part.area),
+                    &part.owners[..],
+                    !part.laid.is_empty() || part.lined,
+                )
+            }),
+        )
+    }
+
+    /// The blocks that hold the text of its grouped elements.
+    fn grouped_owners(&self) -> impl Iterator<Item = Location> + '_ {
+        self.free.iter().flat_map(|f| match &f.kind {
+            FreeKind::Group(grouped) => {
+                let head = grouped.header.as_ref().and_then(|header| header.owner);
+                grouped.owners.iter().copied().chain(head).collect()
+            }
+            _ => Vec::new(),
+        })
+    }
+
+    /// The blocks that hold the text of its grids written as shapes.
+    fn cell_owners(&self) -> impl Iterator<Item = Location> + '_ {
+        self.free.iter().flat_map(|f| match &f.kind {
+            FreeKind::Cells(cells) => cells.owners().collect(),
+            _ => Vec::new(),
+        })
+    }
+}
+
+/// The text of an area of a slide other than its body (SPEC §11.3,
+/// D-1640-1), as a step makes it.
+struct Part {
+    /// The area, as an index in the slide's areas.
+    area: usize,
+    /// The block each of its paragraphs is the content of.
+    owners: Vec<Location>,
+    /// The pictures, tables and formulas that leave it.
+    elsewhere: Vec<Location>,
+    /// Those of them layout places, not in a placeholder.
+    laid: Vec<Location>,
+    /// Whether shapes stand on its lines (SPEC §7.2).
+    lined: bool,
 }
 
 /// What a slide does with text too long for its body placeholder (SPEC
@@ -1554,6 +2901,14 @@ impl Fitting {
     }
 }
 
+/// The leading of a block's lines, in EMU.
+fn leading_of(props: &Properties, block: &TextBlock) -> Option<i64> {
+    match block.style.value(props, props.builtin("leading")) {
+        Some(Value::Length(l)) => Some(emu(*l).max(0)),
+        _ => None,
+    }
+}
+
 /// Every box of the settled layout pass, with its page.
 #[derive(Clone, Copy)]
 struct Measured<'a> {
@@ -1564,12 +2919,483 @@ struct Measured<'a> {
     /// The share of its height in Folio's layout that each block's text
     /// takes in PowerPoint, by its lines' spacing.
     tighter: &'a HashMap<Location, f64>,
+    /// The leading of each block's lines, half of which layout sets above
+    /// its first.
+    leadings: &'a HashMap<Location, i64>,
+    /// Where the content of each page but the first starts: layout leaves
+    /// out half the leading above a line there.
+    tops: &'a HashMap<usize, i64>,
+    /// Whether each of the text's paragraphs has its lines as far apart as
+    /// layout has them, their leading with them; empty where none has.
+    exact: &'a [bool],
+    /// How each block's lines stand in Folio's layout, where shapes stand
+    /// on lines.
+    line_sets: &'a HashMap<Location, LineSet>,
     /// Whether fitting counts the room paragraphs keep for what layout
     /// sets between them ([`Self::gaps`]).
     keep_room: bool,
+    /// The space layout keeps above each block below another, in EMU, where
+    /// the deck writes it ([`natural_spaces`]).
+    spaces: Option<&'a HashMap<Location, i64>>,
+    /// The figures that picture placeholders hold whole, and their
+    /// pictures: the text around them closes up.
+    vacated: &'a HashSet<Location>,
+    /// The box drawn behind the text of each block that stands in one, and
+    /// which of them are as wide as their text.
+    boxed_in: &'a HashMap<Location, Location>,
+    fitted: &'a HashSet<Location>,
+}
+
+/// Where a block's text stands in its box ([`inner_extents`]).
+struct Inside {
+    /// Its borders and padding: left, top, right, bottom. Either side only
+    /// for one whose box is drawn, as PowerPoint indents lists itself.
+    padding: [i64; 4],
+    /// Where its lines stand in a box taller than they are, where they are
+    /// all it holds.
+    align: AlignContent,
+    /// How tall a line is in PowerPoint.
+    pitch: i64,
+}
+
+impl Inside {
+    fn of(props: &Properties, block: &TextBlock, drawn: bool, pitch: i64) -> Self {
+        let [left, top, right, bottom] = Look::of(props, block, Rgb(0xff, 0xff, 0xff)).padding;
+        let boxed = folio_core::layout::BlockBox::for_office(&block.style, props, block.span);
+        let alone = block
+            .children
+            .iter()
+            .all(|child| matches!(child, TextFlow::Paragraph(_)));
+        Self {
+            padding: match drawn {
+                true => [left, top, right, bottom],
+                false => [0, top, 0, bottom],
+            },
+            align: match alone && boxed.min_height > Abs::zero() {
+                true => boxed.align_content,
+                false => AlignContent::Start,
+            },
+            pitch,
+        }
+    }
+}
+
+/// The boxes of `extents` with those of text less what stands around the
+/// text: the borders and padding of its block, and the room above and
+/// below its lines (`baselines`) in a block that places them by
+/// `align-content`.
+fn inner_extents(extents: &Extents, insides: &HashMap<Location, Inside>) -> Extents {
+    let mut out = extents.clone();
+    for (location, inside) in insides {
+        let Some(boxes) = out.boxes.get_mut(location) else {
+            continue;
+        };
+        let broken = boxes.windows(2).any(|w| w[0].0 != w[1].0);
+        let Some((_, frame)) = boxes.first_mut() else {
+            continue;
+        };
+        let [left, top, right, bottom] = inside.padding;
+        let bottom = if broken { 0 } else { bottom };
+        frame.x += left;
+        frame.y += top;
+        frame.width = (frame.width - left - right).max(0);
+        frame.height = (frame.height - top - bottom).max(0);
+        let Some(line) = out.first_lines.get(location).filter(|_| !broken) else {
+            continue;
+        };
+        let height = line.reach + inside.pitch;
+        let free = frame.height - height;
+        if free > 0 && inside.align != AlignContent::Start {
+            frame.y += match inside.align {
+                AlignContent::Center => free / 2,
+                _ => free,
+            };
+            frame.height = height;
+        }
+    }
+    out
+}
+
+/// The space layout keeps above each block of a text, in EMU, but for the
+/// topmost: down from the foot of what is nearest above it, another block
+/// or something that leaves the text (`elsewhere`), on its page, with the
+/// half of its lines' leading (`leadings`) above its first line and, below
+/// another block, the half below that one's last.
+fn natural_spaces(
+    owners: &[Location],
+    elsewhere: &[Location],
+    extents: &Extents,
+    leadings: &HashMap<Location, i64>,
+) -> Vec<(Location, i64)> {
+    let half = |l: &Location| leadings.get(l).map_or(0, |leading| leading / 2);
+    let boxes = |l: &Location| extents.get(l).map_or(&[][..], |e| e.as_slice());
+    let first = |l: &Location| boxes(l).first().copied();
+    let topmost = owners
+        .iter()
+        .filter_map(|o| first(o).map(|(page, f)| (page, f.y)))
+        .min();
+    let mut out: Vec<(Location, i64)> = Vec::with_capacity(owners.len());
+    for (i, owner) in owners.iter().enumerate() {
+        if owners[..i].contains(owner) {
+            continue;
+        }
+        let Some((page, frame)) = first(owner) else {
+            continue;
+        };
+        if topmost == Some((page, frame.y)) {
+            continue;
+        }
+        let foot = owners
+            .iter()
+            .chain(elsewhere)
+            .filter(|l| *l != owner)
+            .flat_map(|l| boxes(l).iter().map(move |(p, f)| (l, p, f)))
+            .filter(|(_, p, f)| **p == page && across(**f, frame))
+            .map(|(l, _, f)| (f.y + f.height, half(l)))
+            .filter(|(foot, _)| *foot <= frame.y + TEXT_SLACK)
+            .max();
+        let space = match foot {
+            Some((foot, below)) => (frame.y - foot).max(0) + below + half(owner),
+            // Layout drops the space at the top of the pages after the
+            // first, which are one slide here.
+            None => match out.last() {
+                Some((_, last)) if topmost.is_some_and(|(first, _)| page > first) => *last,
+                _ => half(owner),
+            },
+        };
+        out.push((*owner, space));
+    }
+    out
+}
+
+/// A space above a paragraph in hundredths of a point, to a tenth of one.
+fn rounded_space(emu: i64, scale: (f64, f64)) -> u32 {
+    space_points(emu, scale).saturating_add(5) / 10 * 10
+}
+
+impl Grouped {
+    /// Gives the paragraphs of its body the space layout keeps above their
+    /// blocks, and finds where its text and its header's start.
+    fn space(&mut self, element: Location, measured: Measured<'_>, scale: (f64, f64)) {
+        let (extents, leadings) = (measured.extents, measured.leadings);
+        // On the page its box starts on, which is the shape's.
+        let starts = extents.get(&element).and_then(|e| e.first());
+        let top = |owner: Location| {
+            let (page, top, _) = measured.on_first_line(owner)?;
+            starts.is_none_or(|(p, _)| *p == page).then_some(())?;
+            Some((top as f64 * scale.1).round() as i64)
+        };
+        // Text that `align-content` moves in its box PowerPoint moves too,
+        // and text the element's template writes in both its header and its
+        // body has only the header's line measured.
+        let shared = self.header.as_ref().and_then(|header| header.owner);
+        if self.body.0.anchor.is_none() {
+            let owner = self.owners.first().copied();
+            self.top = owner.filter(|o| shared != Some(*o)).and_then(top);
+        }
+        if let Some(header) = &mut self.header {
+            header.top = header.owner.and_then(top);
+        }
+        if self.body.0.paragraphs.len() != self.owners.len() {
+            return;
+        }
+        let spaces = natural_spaces(&self.owners, &[], extents, leadings);
+        for (i, paragraph) in self.body.0.paragraphs.iter_mut().enumerate() {
+            let owner = self.owners[i];
+            if let Some((_, space)) = spaces.iter().find(|(l, _)| *l == owner)
+                && !self.owners[..i].contains(&owner)
+                && *space > 0
+            {
+                paragraph.own_space = Some(rounded_space(*space, scale));
+            }
+        }
+    }
+}
+
+/// How the lines of a block's text are set, at any width.
+#[derive(Debug, Clone)]
+struct LineSet {
+    /// The baselines of its lines in layout, below the first, in points.
+    baselines: Vec<f64>,
+    /// The space between its lines, in points.
+    leading: f64,
+    /// From one line's baseline to the next's, in points, where no line is
+    /// taller than its text: its height and `leading`.
+    pitch: f64,
+    /// Its line's ascent as a share of the line's height.
+    ascent: f64,
+    /// Its font size, in points.
+    size: f64,
+    /// How many times the size of layout's the slide is, down it.
+    scale: f64,
+    /// The text of its first line, and that of the lines after it.
+    first: TextLine,
+    rest: TextLine,
+    /// How far above its text's ascent its first line reaches, and below
+    /// its text's descent its last, for a tall object in it, in points.
+    raised: f64,
+    lowered: f64,
+}
+
+/// A line of text alone, of one size, in points.
+#[derive(Debug, Clone, Copy)]
+struct TextLine {
+    /// The font size.
+    size: f64,
+    /// How far it reaches above its baseline and below it.
+    ascent: f64,
+    descent: f64,
+}
+
+impl TextLine {
+    fn of(size: Abs, ascent: Abs, descent: Abs) -> Self {
+        Self {
+            size: size.to_pt(),
+            ascent: ascent.to_pt(),
+            descent: descent.to_pt(),
+        }
+    }
+
+    fn height(&self) -> f64 {
+        self.ascent + self.descent
+    }
+
+    /// Its height in PowerPoint's own single spacing, 1.2 times the font's
+    /// size, and how far below its top its baseline is there: the font's
+    /// ascent and descent share it. In points of layout's page, on a slide
+    /// `scale` times its size.
+    fn single(&self, scale: f64) -> (f64, f64) {
+        let single = 1.2 * self.size / scale;
+        (single, single * self.ascent / self.height())
+    }
+}
+
+/// The share of an exact line spacing above the baseline in PowerPoint, in
+/// every font (measured, `tests/office/README.md`).
+const EXACT_DROP: f64 = 0.75;
+
+impl LineSet {
+    /// The lines of a paragraph set at `size`, on a slide `scale` times the
+    /// size of layout's: `on` gives the text of a line, where it has any,
+    /// and `own` is the text at the paragraph's own size.
+    fn of(
+        lines: &[folio_core::layout::Line],
+        on: impl Fn(&folio_core::layout::Line) -> Option<TextLine>,
+        own: Option<TextLine>,
+        size: Abs,
+        leading: Abs,
+        scale: (f64, f64),
+    ) -> Option<Self> {
+        let (line, last) = (lines.first()?, lines.last()?);
+        let tall = (line.ascent + line.descent).to_pt();
+        let pitch = tall + leading.to_pt();
+        let plain = |text: &TextLine| text.height() > 0.0;
+        let first = on(line)
+            .or(own)
+            .filter(plain)
+            .unwrap_or_else(|| TextLine::of(size, line.ascent, line.descent));
+        let ending = on(last).or(own).filter(plain).unwrap_or(first);
+        (pitch > 0.0 && tall > 0.0).then(|| Self {
+            baselines: lines
+                .iter()
+                .map(|l| (l.baseline - line.baseline).to_pt())
+                .collect(),
+            leading: leading.to_pt(),
+            pitch,
+            ascent: line.ascent.to_pt() / tall,
+            size: size.to_pt(),
+            scale: scale.1,
+            first,
+            rest: own.filter(plain).unwrap_or(first),
+            raised: (line.ascent.to_pt() - first.ascent).max(0.0),
+            lowered: (last.descent.to_pt() - ending.descent).max(0.0),
+        })
+    }
+
+    /// How many lines stand where `first` was measured: those of the
+    /// paragraph down to its last baseline there, where they are as wide as
+    /// layout first broke them, else as many as its runs seem to be on.
+    fn count(&self, first: &FirstLine) -> usize {
+        let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
+        let last = self.baselines.iter().position(|b| (b - reach).abs() < 0.1);
+        last.map_or(first.lines, |last| last + 1)
+    }
+
+    /// How far below the top of a line of its text in layout the top of
+    /// PowerPoint's is, for both to have one baseline, in EMU of layout's
+    /// page.
+    fn lower(&self) -> i64 {
+        emu(Abs::pt(self.first.ascent - self.first.single(self.scale).1))
+    }
+
+    /// From one line's baseline to the next's, in points, where the last
+    /// of `lines` is `reach` below the first: alike, as PowerPoint sets
+    /// them, where a tall object in one spaces them unevenly in layout.
+    fn pitch(&self, reach: f64, lines: usize) -> f64 {
+        match lines {
+            0 | 1 => self.pitch,
+            _ => reach / (lines - 1) as f64,
+        }
+    }
+
+    /// A pitch as a slide's exact line spacing, in hundredths of a point.
+    fn spacing(&self, pitch: f64) -> u32 {
+        (pitch * self.scale * 100.0).round() as u32
+    }
+
+    /// How far below its top PowerPoint sets the baseline of a line of this
+    /// exact spacing, as a share of the spacing. It takes 1.2 times the
+    /// font size for its own single spacing, which shares the line as the
+    /// font does.
+    fn drop(&self, pitch: f64) -> f64 {
+        match self.spacing(pitch) == (self.size * 120.0).round() as u32 {
+            true => self.ascent,
+            false => EXACT_DROP,
+        }
+    }
 }
 
 impl Measured<'_> {
+    /// The part of a block's leading that layout sets above its first line
+    /// and PowerPoint does not, its text starting at `top` on `page`.
+    fn half_leading(&self, owner: &Location, page: usize, top: i64) -> i64 {
+        if self.tops.get(&page).is_some_and(|first| top <= *first) {
+            return 0;
+        }
+        self.leadings.get(owner).map_or(0, |leading| leading / 2)
+    }
+
+    /// Whether the lines of the text's `i`th paragraph are set exactly as
+    /// far apart as layout has them.
+    fn is_exact(&self, i: usize) -> bool {
+        self.exact.get(i).copied().unwrap_or(false)
+    }
+
+    /// Where a text starts, on its first page, beside what is laid out
+    /// (`laid`): the page, the top of its first block's text, and how far
+    /// below it PowerPoint's line starts, below its leading there.
+    /// Layout's baselines say where it starts, where they are known.
+    fn start(
+        &self,
+        owners: &[Location],
+        laid: &[(Location, usize, Frame)],
+    ) -> Option<(usize, i64, i64)> {
+        let boxes = |l: &Location| self.extents.get(l).map_or(&[][..], |e| e.as_slice());
+        owners
+            .iter()
+            .enumerate()
+            .flat_map(|(i, o)| boxes(o).iter().map(move |(p, f)| (i, *o, *p, *f)))
+            .map(|(i, owner, page, f)| {
+                // Shapes on its lines meet them where its baselines are.
+                let exact = self.on_lines(owner).filter(|_| self.is_exact(i));
+                if let Some((_, top, _)) = exact.filter(|(p, ..)| *p == page) {
+                    return (page, top, 0);
+                }
+                let top = self.text_top(owner, page, f, laid);
+                let line = self.on_first_line(owner).filter(|_| !self.is_exact(i));
+                let above = match line.filter(|(p, ..)| *p == page) {
+                    Some((_, line, _)) => line - top,
+                    None if self.is_exact(i) => 0,
+                    None => self.half_leading(&owner, page, top),
+                };
+                (page, top, above)
+            })
+            .min_by_key(|(page, top, _)| (*page, *top))
+    }
+
+    /// How far apart the lines of a block stand on its first page, in
+    /// points, with where they start and how they are set.
+    fn lines_of(&self, owner: Location) -> Option<(f64, &FirstLine, &LineSet)> {
+        let set = self.line_sets.get(&owner)?;
+        let first = self.extents.first_lines.get(&owner)?;
+        let reach = first.reach as f64 / folio_ooxml::content::EMU_PER_PT as f64;
+        Some((set.pitch(reach, set.count(first)), first, set))
+    }
+
+    /// The exact line spacing of a block's text on a slide, in hundredths
+    /// of a point, which sets its lines as far apart as layout does.
+    fn line_spacing(&self, owner: Location) -> Option<u32> {
+        let (pitch, _, set) = self.lines_of(owner)?;
+        Some(set.spacing(pitch))
+    }
+
+    /// Where PowerPoint's text of a block starts and ends down layout's
+    /// page, in EMU, for its lines, set exactly as far apart as layout
+    /// sets them, to stand on layout's baselines: with its page.
+    fn on_lines(&self, owner: Location) -> Option<(usize, i64, i64)> {
+        let (pitch, first, set) = self.lines_of(owner)?;
+        let drop = set.drop(pitch);
+        let above = emu(Abs::pt(pitch * drop));
+        let below = first.reach + emu(Abs::pt(pitch * (1.0 - drop)));
+        Some((first.page, first.baseline - above, first.baseline + below))
+    }
+
+    /// Where PowerPoint's text of a block starts and ends down layout's
+    /// page, in EMU, for its first line, in PowerPoint's own spacing, to
+    /// stand on layout's baseline: with its page. A line is as much taller
+    /// there as an object in it makes it in layout.
+    fn on_first_line(&self, owner: Location) -> Option<(usize, i64, i64)> {
+        let set = self.line_sets.get(&owner)?;
+        let first = self.extents.first_lines.get(&owner)?;
+        let (single, drop) = set.first.single(set.scale);
+        let (after, _) = set.rest.single(set.scale);
+        let points = |pt: f64| emu(Abs::pt(pt));
+        let more = set.count(first).saturating_sub(1);
+        // What tall objects and larger text add to the lines after the first.
+        let evenly = match more {
+            0 => 0,
+            _ => {
+                let (from, to) = (set.first.descent, set.rest.ascent);
+                let between = (more - 1) as f64 * set.rest.height();
+                points(from + between + to + more as f64 * set.leading)
+            }
+        };
+        let taller = (first.reach - evenly).max(0) + points(set.lowered);
+        let top = first.baseline - points(set.raised + drop);
+        let foot = first.baseline + points(single - drop + more as f64 * after) + taller;
+        Some((first.page, top, foot))
+    }
+
+    /// Where a column set starts across a slide and how wide it is, in EMU,
+    /// from the boxes of the blocks in it, which may start further in than
+    /// their column does, as list items do.
+    fn column_set(
+        &self,
+        owners: &[Location],
+        columns: folio_ooxml::deck::TextColumns,
+        scale: (f64, f64),
+    ) -> Option<(i64, i64)> {
+        let x = |v: i64| (v as f64 * scale.0).round() as i64;
+        let boxes: Vec<(i64, i64)> = owners
+            .iter()
+            .filter_map(|o| self.extents.get(o)?.first())
+            .map(|(_, f)| (x(f.x), x(f.x + f.width)))
+            .collect();
+        let near = |a: i64, b: i64| (a - b).abs() <= TEXT_SLACK;
+        let first = *boxes.iter().min_by_key(|(l, r)| (*l, -*r))?;
+        let next = boxes.iter().filter(|(l, _)| *l >= first.1);
+        let next = next.min_by_key(|(l, r)| (*l, -*r));
+        let widest = *boxes.iter().max_by_key(|(l, r)| (r - l, -*l))?;
+        let (left, width) = match next {
+            // Boxes alike in both columns, such as a list's items: they are
+            // as far apart as the columns are, and end where those do.
+            Some(next) if near(next.0 - first.0, next.1 - first.1) => {
+                let width = next.0 - first.0 - columns.space;
+                (first.1 - width, width)
+            }
+            // Else the widest is as wide as its column.
+            _ => {
+                let width = widest.1 - widest.0;
+                let step = (width + columns.space).max(1);
+                // To the nearest column, past any indent.
+                let at = (widest.0 - first.0 + step / 2) / step;
+                (widest.0 - at * step, width)
+            }
+        };
+        let count = i64::from(columns.count.max(1));
+        Some((left, width * count + columns.space * (count - 1)))
+    }
+
     /// Where the text of a block starts on a page whose box of it is
     /// `frame`: at its top, or below what is laid out at its top and opens
     /// it, such as the picture of a figure whose caption is its text.
@@ -1646,6 +3472,7 @@ impl Measured<'_> {
         let laid: Vec<(Location, usize, Frame)> = self
             .laid(owners, elsewhere)
             .into_iter()
+            .filter(|(l, ..)| !self.vacated.contains(l))
             .filter(|(_, _, f)| {
                 // Wholly beside the text's middle half, a box stands beside
                 // it, not across it.
@@ -1653,26 +3480,6 @@ impl Measured<'_> {
                 f.x < right - quarter && f.x + f.width > left + quarter
             })
             .collect();
-        // The height of what is laid within a stretch of a page, merged.
-        let within = |page: usize, from: i64, to: i64| -> i64 {
-            let mut cuts: Vec<(i64, i64)> = laid
-                .iter()
-                .filter(|(_, p, _)| *p == page)
-                .map(|(_, _, f)| (f.y.max(from), (f.y + f.height).min(to)))
-                .filter(|(a, b)| b > a)
-                .collect();
-            cuts.sort_unstable();
-            let mut height = 0;
-            let mut reached = i64::MIN;
-            for (a, b) in cuts {
-                let a = a.max(reached);
-                if b > a {
-                    height += b - a;
-                    reached = b;
-                }
-            }
-            height
-        };
         let mut out = vec![None; owners.len()];
         // Each run of paragraphs of one block: its first paragraph, its
         // block, and where its text starts and its box ends, on the page
@@ -1703,9 +3510,9 @@ impl Measured<'_> {
         };
         // Where PowerPoint's text has reached, in layout's place down the
         // page: it sets the paragraphs of a block one after another, with
-        // the spaces between blocks its master's, none in Folio's own
-        // masters, so the text before what is laid out may end above where
-        // layout ends it. The paragraph after takes the room down to its
+        // the spaces between blocks that the deck writes, and its lines
+        // closer than Folio's, so the text before what is laid out may end
+        // above where layout ends it. The paragraph after takes the room down to its
         // place in layout.
         let mut reached = None;
         for (k, (i, owner, top, bottom)) in runs.iter().enumerate() {
@@ -1714,18 +3521,35 @@ impl Measured<'_> {
             let end = runs
                 .get(k + 1)
                 .map_or(*bottom, |next| (*bottom).min(next.2));
-            let height = (end - top - within(page, *top, end)).max(0);
-            let height = (height as f64 * self.tighter.get(owner).copied().unwrap_or(1.0)) as i64;
+            let height = (end - top - laid_within(&laid, page, *top, end)).max(0);
+            let exact = self.is_exact(*i);
+            let tighter = self.tighter.get(owner).filter(|_| !exact);
+            let height = (height as f64 * tighter.copied().unwrap_or(1.0)) as i64;
+            let space = self.spaces.and_then(|s| s.get(owner)).copied();
+            let set = self
+                .on_first_line(*owner)
+                .filter(|(p, ..)| !exact && *p == page);
+            // Not the lines of one paragraph for a block of several.
+            let alone = owners.iter().filter(|o| *o == owner).count() == 1;
+            let height = match set.filter(|_| alone) {
+                Some((_, top, foot)) => foot - top,
+                None => height,
+            };
+            let line = match (exact, set) {
+                (true, _) => *top,
+                (_, Some((_, line, _))) => line,
+                _ => top + self.half_leading(owner, page, *top),
+            };
             let Some(at) = reached else {
-                reached = Some(top + height);
+                reached = Some(line + height);
                 continue;
             };
             let (_, _, before_top, _) = runs[k - 1];
-            if within(page, before_top, *top) > TEXT_SLACK && *top > at {
-                out[*i] = Some((page, at, *top, before_top));
-                reached = Some(top + height);
+            if laid_within(&laid, page, before_top, *top) > TEXT_SLACK && line > at {
+                out[*i] = Some((page, at, line, before_top));
+                reached = Some(line + height);
             } else {
-                reached = Some(at + height);
+                reached = Some(at + space.unwrap_or(0) + height);
             }
         }
         out
@@ -1821,6 +3645,17 @@ impl Measured<'_> {
     }
 }
 
+/// Where text stands in its shape, for the `align-content` of the slide,
+/// block or cell it is the content of (D-1634-2).
+fn anchor(align: AlignContent) -> Option<folio_ooxml::deck::Anchor> {
+    use folio_ooxml::deck::Anchor;
+    match align {
+        AlignContent::Start => None,
+        AlignContent::Center => Some(Anchor::Middle),
+        AlignContent::End => Some(Anchor::Bottom),
+    }
+}
+
 /// Where a slide's body starts relative to where Folio's layout sets its
 /// text ([`body_at_text`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1835,6 +3670,200 @@ enum Lift {
     Cramped,
 }
 
+impl Lift {
+    /// The frame of a step's text whose lift this is, where a step of the
+    /// slide is lifted to `lowest`: its own where every step has its own
+    /// layout (`stepped`). A step too cramped below its own pictures takes
+    /// the frame the others share, as before steps had their own.
+    fn frame(self, stepped: bool, lowest: Frame) -> Option<Frame> {
+        match (stepped, self) {
+            (true, Self::At(own)) => Some(own),
+            (true, Self::Nothing) => None,
+            _ => Some(lowest),
+        }
+    }
+}
+
+/// The lowest frame a step's text is lifted to, if one is.
+fn lowest(lifts: &[Lift]) -> Option<Frame> {
+    let mut lowest: Option<Frame> = None;
+    for lift in lifts {
+        if let Lift::At(at) = lift
+            && lowest.is_none_or(|l| at.y > l.y)
+        {
+            lowest = Some(*at);
+        }
+    }
+    lowest
+}
+
+/// The least height of a body lifted to its text, half an inch, and of an
+/// area's text, a small line, in EMU inside the insets.
+const LEAST_BODY: i64 = 457_200;
+const LEAST_AREA: i64 = 101_600;
+
+/// A text of a step's slide, its body or an area's, and where layout sets
+/// it and what is beside it.
+struct Seat<'a> {
+    /// The block each of its paragraphs is the content of.
+    owners: &'a [Location],
+    /// What layout places beside it, not in a placeholder.
+    laid: &'a [Location],
+    /// All that leaves it.
+    elsewhere: &'a [Location],
+    /// Whether shapes stand on its lines, or behind them.
+    lined: bool,
+    /// Where its blocks start and end across the slide on any step.
+    sides: Option<(i64, i64)>,
+    /// Where it stands in its area.
+    align: AlignContent,
+    /// How far down layout moves it to align it, if it does, and whether
+    /// PowerPoint's own anchor would not set it there on every step.
+    moved: Option<(i64, bool)>,
+    /// How tall its frame must be inside its insets.
+    least: i64,
+}
+
+impl Seat<'_> {
+    /// Anchors the text and gives its paragraphs the room of what layout
+    /// sets between them; where it starts relative to `frame`.
+    fn set(
+        &self,
+        text: &mut TextBody,
+        frame: Frame,
+        measured: Measured<'_>,
+        scale: (f64, f64),
+    ) -> Lift {
+        let owners = self.owners;
+        // The paragraphs whose lines are set exactly where shapes stand on
+        // them: not where a formula may make a line taller, which an exact
+        // spacing would not let it be.
+        let exact: Vec<bool> = text
+            .paragraphs
+            .iter()
+            .map(|p| self.lined && p.math.is_empty())
+            .collect();
+        let measured = Measured {
+            exact: &exact,
+            ..measured
+        };
+        let lift = body_at_text(
+            frame,
+            owners,
+            (self.laid, self.lined.then_some(self.sides)),
+            measured,
+            scale,
+            self.moved,
+            self.least,
+        );
+        // Text in columns spans its column set, which PowerPoint divides.
+        let lift = match (lift, text.columns) {
+            (Lift::At(at), Some(columns)) if self.lined => {
+                let (left, width) = measured
+                    .column_set(owners, columns, scale)
+                    .map_or((at.x, at.width), |(left, width)| {
+                        ((left - INSET_X).max(0), width + 2 * INSET_X)
+                    });
+                Lift::At(Frame {
+                    x: left,
+                    width,
+                    ..at
+                })
+            }
+            (lift, _) => lift,
+        };
+        // Text alone in its area stands in its placeholder as PowerPoint's
+        // own anchor sets it, and follows edits; text beside what layout
+        // places stands where layout sets it.
+        if let Some((_, uneven)) = self.moved {
+            text.anchor = match uneven {
+                true => Some(folio_ooxml::deck::Anchor::Top),
+                false => anchor(self.align),
+            };
+        }
+        // The room of what layout sets between two of its paragraphs, such
+        // as a display formula or a drawing, before the second (D-1432-1).
+        if text.paragraphs.len() != owners.len() {
+            return lift;
+        }
+        // The space layout keeps above each block, and none between the
+        // paragraphs of one.
+        if let Some(spaces) = measured.spaces {
+            for (i, (paragraph, owner)) in text.paragraphs.iter_mut().zip(owners).enumerate() {
+                paragraph.own_space = match owners[..i].contains(owner) {
+                    true => Some(0),
+                    false => spaces.get(owner).map(|space| rounded_space(*space, scale)),
+                };
+            }
+        }
+        // Text in a box drawn behind it stands inside the box.
+        if self.lined {
+            let across = match lift {
+                Lift::At(at) => at,
+                _ => frame,
+            };
+            let (left, right) = (across.x + INSET_X, across.x + across.width - INSET_X);
+            let x = |v: i64| (v as f64 * scale.0).round() as i64;
+            let past = |inset: i64| if inset > TEXT_SLACK { inset } else { 0 };
+            // The column a box is in, whose sides PowerPoint measures from.
+            let columns = text.columns.map(|c| {
+                let count = i64::from(c.count.max(1));
+                let width = (right - left - c.space * (count - 1)) / count;
+                (width, (width + c.space).max(1), count)
+            });
+            let column = |at: i64| match columns {
+                Some((width, step, count)) => {
+                    let n = ((at - left + TEXT_SLACK) / step).clamp(0, count - 1);
+                    (left + n * step, left + n * step + width)
+                }
+                None => (left, right),
+            };
+            for (paragraph, owner) in text.paragraphs.iter_mut().zip(owners) {
+                let Some(around) = measured.boxed_in.get(owner) else {
+                    continue;
+                };
+                let Some((_, f)) = measured.extents.get(around).and_then(|e| e.first()) else {
+                    continue;
+                };
+                let (left, right) = column(x(f.x));
+                let end = match measured.fitted.contains(around) && paragraph.align.is_none() {
+                    true => 0,
+                    false => right - x(f.x + f.width),
+                };
+                paragraph.inset = (past(x(f.x) - left), past(end));
+            }
+        }
+        for (paragraph, gap) in text
+            .paragraphs
+            .iter_mut()
+            .zip(measured.gaps(owners, self.elsewhere))
+        {
+            if let Some((_, from, to, _)) = gap {
+                paragraph.space_before = Some(space_points(to - from, scale));
+            }
+        }
+        // Where shapes stand on the text's lines, its lines as far apart as
+        // layout sets them, and each block's text as far below the one
+        // before as takes them to layout's baselines.
+        if self.lined {
+            let spaces = block_spaces(owners, measured);
+            for ((paragraph, space), owner) in text.paragraphs.iter_mut().zip(spaces).zip(owners) {
+                // Without exact lines, the room of what stands between is
+                // reckoned as on any slide, above.
+                if let Some((space, on_lines)) = space
+                    && (on_lines || paragraph.space_before.is_none())
+                {
+                    paragraph.space_before = Some(space_points(space, scale));
+                }
+                if paragraph.math.is_empty() {
+                    paragraph.line_spacing = measured.line_spacing(*owner);
+                }
+            }
+        }
+        lift
+    }
+}
+
 /// How far below the top of a block what is laid out there may start and
 /// still open it, such as a figure's padding above its picture: 12pt, in
 /// EMU.
@@ -1843,6 +3872,32 @@ const OPENS: i64 = 152_400;
 /// How far the top of the text may stand from the placeholder's and leave
 /// the placeholder where its layout puts it: 1pt, in EMU.
 const TEXT_SLACK: i64 = 12_700;
+
+/// The height of what is laid out within a stretch of a page, what overlaps
+/// counted once.
+fn laid_within(laid: &[(Location, usize, Frame)], page: usize, from: i64, to: i64) -> i64 {
+    let mut cuts: Vec<(i64, i64)> = laid
+        .iter()
+        .filter(|(_, p, _)| *p == page)
+        .map(|(_, _, f)| (f.y.max(from), (f.y + f.height).min(to)))
+        .filter(|(a, b)| b > a)
+        .collect();
+    cuts.sort_unstable();
+    let mut height = 0;
+    let mut reached = i64::MIN;
+    for (a, b) in cuts {
+        let a = a.max(reached);
+        if b > a {
+            height += b - a;
+            reached = b;
+        }
+    }
+    height
+}
+
+/// The left edge and the width of the text of a slide whose lines shapes stand
+/// on, across the slide, where layout says.
+type Sides = Option<(i64, i64)>;
 
 /// Where a slide's body starts on a slide where content is placed where
 /// Folio's layout puts it (D-92-2): at the top of its text there, so that
@@ -1853,27 +3908,34 @@ const TEXT_SLACK: i64 = 12_700;
 /// is on the slide or the text starts where the placeholder does; `Cramped`
 /// where what stands above the text leaves the body too little room.
 /// `laid` are the slide's free items, placed where layout puts them.
+/// `sides` is there where shapes stand on the text's own lines, as inline
+/// boxes do (SPEC §7.2), or behind them, which the text must then start
+/// where layout starts it to meet: where layout sets the text across the
+/// slide.
+/// On a slide whose content layout aligns (`align-content`), `aligned` is
+/// how far down it moved it and whether text alone is placed too; the frame
+/// is then as tall as before the move, as far as the slide's body can be.
+/// `least` is how tall the frame must be inside its insets.
+#[allow(clippy::too_many_arguments)]
 fn body_at_text(
     frame: Frame,
     owners: &[Location],
-    laid: &[Location],
+    (laid, sides): (&[Location], Option<Sides>),
     measured: Measured<'_>,
     scale: (f64, f64),
+    aligned: Option<(i64, bool)>,
+    least: i64,
 ) -> Lift {
-    let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
     let laid = measured.laid(owners, laid);
-    if laid.is_empty() {
+    let lined = sides.is_some();
+    let (moved, alone) = aligned.unwrap_or_default();
+    if laid.is_empty() && !lined && !alone {
         return Lift::Nothing;
     }
     // The top of the text, on the first page it is on: below what is laid
     // out at the top of its block, such as the picture of a figure whose
     // caption is the text.
-    let top_of_text = owners
-        .iter()
-        .flat_map(|o| boxes(o).iter().map(move |(p, f)| (*o, *p, *f)))
-        .map(|(owner, page, f)| (page, measured.text_top(owner, page, f, &laid)))
-        .min();
-    let Some((page, top)) = top_of_text else {
+    let Some((page, top, above)) = measured.start(owners, &laid) else {
         return Lift::Nothing;
     };
     // Layout's positions on the slide, as `boxes` scales them.
@@ -1890,18 +3952,32 @@ fn body_at_text(
         })
         .map(|(_, f)| y(f.y + f.height))
         .max();
+    // Its first line is below half its leading, which PowerPoint leaves out
+    // but where the lines have layout's spacing.
+    let top = top + above;
     // The placeholder's text starts its inset below its top.
     let at = foot.map_or(y(top) - INSET_Y, |foot| foot.max(y(top) - INSET_Y));
     let at = at.max(0);
-    if (at - frame.y).abs() <= TEXT_SLACK {
+    // Where shapes stand on the text's lines, across the page too, as wide
+    // as layout sets the text, its inset either side.
+    let (left, width) = match sides.flatten() {
+        Some((l, r)) => {
+            // Text in a box as wide as it may run on, to the frame's end.
+            let r = r.min((frame.x + frame.width - INSET_X).max(l));
+            ((l - INSET_X).max(0), r - l + 2 * INSET_X)
+        }
+        None => (frame.x, frame.width),
+    };
+    if (at - frame.y).abs() <= TEXT_SLACK && (left - frame.x).abs() <= TEXT_SLACK {
         return Lift::Nothing;
     }
-    let end = frame.y + frame.height;
-    match end - at > 2 * INSET_Y + 457_200 {
+    let end = frame.y + frame.height + moved;
+    match end - at > 2 * INSET_Y + least {
         true => Lift::At(Frame {
+            x: left,
             y: at,
+            width,
             height: end - at,
-            ..frame
         }),
         false if foot.is_some_and(|foot| foot > frame.y) => Lift::Cramped,
         // Too little room below where layout sets the text, though nothing
@@ -1910,18 +3986,131 @@ fn body_at_text(
     }
 }
 
-/// The title's frame on a slide whose body starts above the foot of its
-/// title placeholder ([`body_at_text`]): the placeholder's frame, ending
-/// where the body starts, so that the title, centred in it, keeps clear of
-/// the body as on the PDF slide, and starting higher where it would be
-/// thinner than a line. `None` where the body starts below it or above
+/// For each body paragraph that starts a block after another on the same
+/// page, how far below the end of the text before PowerPoint must start it
+/// for its lines to stand where layout sets them ([`Measured::on_lines`]),
+/// in EMU; `None` for the first and for a later paragraph of a block.
+/// Where a paragraph's spacing is not `exact`, its box stands for it.
+/// With each, whether both texts' lines are set exactly.
+fn block_spaces(owners: &[Location], measured: Measured<'_>) -> Vec<Option<(i64, bool)>> {
+    let on_lines = |i: usize| {
+        let alone = owners.iter().filter(|o| **o == owners[i]).count() == 1;
+        (alone && measured.is_exact(i))
+            .then(|| measured.on_lines(owners[i]))
+            .flatten()
+    };
+    let boxed = |i: usize| measured.extents.get(&owners[i]);
+    // The half leading that PowerPoint leaves out above and below lines in
+    // its own spacing.
+    let half = |i: usize| match measured.is_exact(i) {
+        true => 0,
+        false => measured.leadings.get(&owners[i]).map_or(0, |l| l / 2),
+    };
+    (0..owners.len())
+        .map(|i| {
+            let before = i.checked_sub(1).filter(|b| owners[*b] != owners[i])?;
+            let own = on_lines(i);
+            let (page, top) = match own {
+                Some((page, top, _)) => (page, top),
+                None => {
+                    let (page, f) = boxed(i)?.first()?;
+                    let line = measured.on_first_line(owners[i]);
+                    let line = line.filter(|(p, ..)| p == page);
+                    (*page, line.map_or(f.y + half(i), |(_, top, _)| top))
+                }
+            };
+            let above = on_lines(before).filter(|(p, ..)| *p == page);
+            let foot = match above {
+                Some((.., foot)) => foot,
+                None => boxed(before)?
+                    .iter()
+                    .filter(|(p, _)| *p == page)
+                    .map(|(_, f)| f.y + f.height - half(before))
+                    .max()?,
+            };
+            Some(((top - foot).max(0), own.is_some() && above.is_some()))
+        })
+        .collect()
+}
+
+/// Sets the list items of a text whose lines shapes stand on where layout
+/// sets them, its text starting `left` EMU from the slide's left: each
+/// marker and what follows it where layout has them, and the lines after
+/// under the one or the other, as the marker hangs or stands in the line,
+/// rather than at the indents of the slide master's levels, which are
+/// PowerPoint's own (#1728). `width` is how wide the text is inside its
+/// box, whose columns, if it has them, PowerPoint indents items in.
+fn hang_items(
+    text: &mut TextBody,
+    owners: &[Location],
+    (left, width): (i64, i64),
+    measured: Measured<'_>,
+    scale: (f64, f64),
+) {
+    if text.paragraphs.len() != owners.len() {
+        return;
+    }
+    // From one column's left to the next's.
+    let step = text.columns.map(|c| {
+        let count = i64::from(c.count.max(1));
+        (width - c.space * (count - 1)) / count + c.space
+    });
+    for (i, (paragraph, owner)) in text.paragraphs.iter_mut().zip(owners).enumerate() {
+        let Some((_, frame)) = measured.extents.get(owner).and_then(|e| e.first()) else {
+            continue;
+        };
+        let x = |v: i64| (v as f64 * scale.0).round() as i64 - left;
+        // Where its column starts.
+        let column = match step.filter(|step| *step > 0) {
+            Some(step) => (x(frame.x).max(0) + TEXT_SLACK) / step * step,
+            None => 0,
+        };
+        // From the box it stands in, whose side it is as far in from too.
+        let inside = paragraph.inset.0.max(0);
+        let x = |v: i64| x(v) - column - inside;
+        let first = !owners[..i].contains(owner);
+        let marker = measured.extents.first_lines.get(owner);
+        let marker = marker.and_then(|line| line.marker).filter(|_| first);
+        if let Some((start, after)) = marker {
+            // The left side of a box that starts the words is the spacing
+            // of a zero-width space before them.
+            let side = paragraph.runs.first().filter(|r| r.text == "\u{200B}");
+            let side = side.and_then(|r| r.style.spacing).unwrap_or(0);
+            let after = x(after) - i64::from(side) * folio_ooxml::content::EMU_PER_PT / 100;
+            let (start, after) = (x(start).max(0), after.max(0));
+            let gutter = (after - start).max(0);
+            paragraph.hang = Some(match paragraph.hang {
+                Some(_) => (after, gutter),
+                None => (start, -gutter),
+            });
+        } else if paragraph.level > 0
+            && paragraph.bullet == Bullet::None
+            && paragraph.hang.is_none()
+        {
+            // A later paragraph of an item, under its text.
+            paragraph.hang = Some((x(frame.x).max(0), 0));
+        }
+    }
+}
+
+/// Whether two frames stand one above the other, not side by side.
+fn across(a: Frame, b: Frame) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width
+}
+
+/// The title's frame on a slide whose body ([`body_at_text`]), or a shape
+/// layout sets below the title, starts above the foot of its title
+/// placeholder: the placeholder's frame, ending where that starts, so that
+/// the title, centred in it, keeps clear of it as on the PDF slide, and
+/// starting higher where it would be thinner than a line or than `least`.
+/// `None` where the body starts below it or above
 /// its top.
-fn title_above(title: Frame, body_top: i64) -> Option<Frame> {
+fn title_above(title: Frame, body_top: i64, least: i64) -> Option<Frame> {
     // Never thinner than a line of a large title with its insets: a frame
     // that would be starts higher, as far as the slide's top.
     const THINNEST: i64 = 2 * INSET_Y + 304_800;
     (body_top > title.y && body_top < title.y + title.height).then(|| {
-        let y = title.y.min(body_top - THINNEST).max(0);
+        let y = title.y.min(body_top - least.max(THINNEST)).max(0);
         Frame {
             y,
             height: body_top - y,
@@ -1930,29 +4119,178 @@ fn title_above(title: Frame, body_top: i64) -> Option<Frame> {
     })
 }
 
+/// Whether each paragraph of a text was given layout's spacing of its lines.
+fn exact_lines(text: &TextBody) -> Vec<bool> {
+    let lines = text.paragraphs.iter();
+    lines.map(|p| p.line_spacing.is_some()).collect()
+}
+
+/// Takes the room of what layout sets before a paragraph off it, on a slide
+/// too full for it: its block's space is left, without the leading where its
+/// lines have it.
+fn drop_room(paragraph: &mut Paragraph) {
+    let room = paragraph.space_before.take();
+    if let Some((room, own)) = room.zip(paragraph.own_space)
+        && paragraph.line_spacing.is_some()
+    {
+        paragraph.own_space = Some(own.min(room));
+    }
+}
+
+/// The room text has in a frame, less the share `slide-fit-margin` keeps
+/// free.
+fn room(frame: Frame, fitting: Fitting) -> i64 {
+    ((frame.height - 2 * INSET_Y).max(0) as f64 * (1.0 - fitting.margin)).floor() as i64
+}
+
+/// Where each paragraph of a text starts and how tall it is
+/// ([`Measured::measure`]) in a frame: text set in a narrower one than
+/// layout's takes more lines, in proportion. One `lifted` to where layout
+/// sets its first line does without the leading above it.
+fn measure_in(
+    frame: Frame,
+    lifted: bool,
+    (owners, elsewhere): (&[Location], &[Location]),
+    measured: Measured<'_>,
+) -> (Vec<i64>, i64) {
+    let width = (frame.width - 2 * INSET_X).max(1);
+    let (mut starts, mut total, laid_width) = measured.measure(owners, elsewhere);
+    if lifted && let Some((.., above)) = measured.start(owners, &measured.laid(owners, elsewhere)) {
+        starts.iter_mut().for_each(|s| *s = (*s - above).max(0));
+        total = (total - above).max(0);
+    }
+    if laid_width > width {
+        let ratio = laid_width as f64 / width as f64;
+        let widen = |h: i64| (h as f64 * ratio).ceil() as i64;
+        starts.iter_mut().for_each(|s| *s = widen(*s));
+        total = widen(total);
+    }
+    (starts, total)
+}
+
+/// Fits the text of an area, `texts` by step and place among the step's
+/// areas, to its frame (SPEC §11.3): shrunk by one scale on every step, as
+/// a body is, but never split, as its slide's other areas would be too.
+fn fit_area(
+    db: &dyn Db,
+    steps: &mut [(DeckSlide, Vec<Location>, Vec<Location>)],
+    parts: &[Vec<Part>],
+    texts: &[(usize, usize)],
+    fitting: Fitting,
+    span: Span,
+    measured: Measured<'_>,
+) {
+    let mut ratio = 1.0_f64;
+    let mut keeps = false;
+    for &(at, n) in texts {
+        let (text, part) = (&steps[at].0.areas[n], &parts[at][n]);
+        let exact = exact_lines(&text.body);
+        let measured = Measured {
+            exact: &exact,
+            ..measured
+        };
+        let of = (&part.owners[..], &part.elsewhere[..]);
+        let (_, needed) = measure_in(text.frame, text.moved, of, measured);
+        // What its paragraphs keep between them for what layout sets there
+        // does not shrink.
+        let kept: i64 = text
+            .body
+            .paragraphs
+            .iter()
+            .filter_map(|p| p.space_before)
+            .map(|space| i64::from(space) * 127)
+            .sum::<i64>()
+            .min(needed);
+        let available = room(text.frame, fitting);
+        if needed > available {
+            keeps |= kept > 0;
+            ratio = ratio.min(shrink_scale(available - kept, needed - kept));
+        }
+    }
+    if ratio >= 1.0 {
+        return;
+    }
+    // An area too full even so keeps no room between its paragraphs, as a
+    // body does not ([`fit`]).
+    if keeps && (ratio < MIN_AUTO_SCALE || fitting.overflow == Overflow::Error) {
+        for &(at, n) in texts {
+            for paragraph in &mut steps[at].0.areas[n].body.paragraphs {
+                drop_room(paragraph);
+            }
+        }
+        let measured = Measured {
+            keep_room: false,
+            ..measured
+        };
+        return fit_area(db, steps, parts, texts, fitting, span, measured);
+    }
+    let name = texts
+        .first()
+        .map(|&(at, n)| steps[at].0.areas[n].name.clone())
+        .unwrap_or_default();
+    if fitting.overflow == Overflow::Error {
+        diag::report(
+            db,
+            Diagnostic::error(
+                span,
+                eco_format!("the text of this slide's area `{name}` does not fit it"),
+            )
+            .with_hint("shorten it, or set `slide-overflow: shrink` on the slide (SPEC §11.3)")
+            .with_code("pptx-slide-overflow"),
+        );
+        return;
+    }
+    let shrunk = shrinking(ratio.max(MIN_AUTO_SCALE));
+    if f64::from(shrunk.font_scale) / 100_000.0 < WARN_SCALE {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                span,
+                eco_format!(
+                    "the text of this slide's area `{name}` is shrunk to {}% of its size to fit \
+                     it in PowerPoint",
+                    shrunk.font_scale / 1_000,
+                ),
+            )
+            .with_hint("shorten it, or make the area taller in its `slide-layout`")
+            .with_code("pptx-slide-shrunk"),
+        );
+    }
+    for &(at, n) in texts {
+        shrink_text(&mut steps[at].0.areas[n].body, shrunk);
+    }
+}
+
+/// The frames that the later parts of a slide `split` divides keep, where
+/// not their placeholders': on a slide set by areas, its title's in another
+/// area, and its body's below a title in the same area.
+#[derive(Debug, Clone, Copy, Default)]
+struct Kept {
+    title: Option<Frame>,
+    body: Option<Frame>,
+}
+
 /// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
 /// slides, one per step, or the slides they are split into, to `out`: the
 /// text as Folio lays it out, at the width of the placeholder, against the
 /// placeholder's height less `slide-fit-margin`. The steps of a slide are
 /// fitted as their tallest is: they shrink by one scale and split at the
 /// same blocks, each part a slide per step, so that the steps still build
-/// one slide up.
+/// one slide up. Gives the blocks that later parts of a split slide hold.
+#[allow(clippy::too_many_arguments)]
 fn fit(
     db: &dyn Db,
     steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
     [frame, rest]: [Frame; 2],
+    kept_frames: Kept,
     fitting: Fitting,
     span: Span,
     measured: Measured<'_>,
     out: &mut Vec<DeckSlide>,
-) {
-    let room =
-        |f: Frame| ((f.height - 2 * INSET_Y).max(0) as f64 * (1.0 - fitting.margin)).floor() as i64;
+) -> HashSet<Location> {
+    let room = |f: Frame| room(f, fitting);
     let available = room(frame);
-    // Each step's paragraphs' starts and its text's height: text set in a
-    // narrower placeholder than layout's body takes more lines, in
-    // proportion.
-    let width = (frame.width - 2 * INSET_X).max(1);
+    // Each step's paragraphs' starts and its text's height.
     let measures: Vec<Option<(Vec<i64>, i64)>> = steps
         .iter()
         .map(|(slide, owners, elsewhere)| {
@@ -1960,24 +4298,23 @@ fn fit(
             if owners.len() != body.paragraphs.len() {
                 return None;
             }
-            let (mut starts, mut total, laid_width) = measured.measure(owners, elsewhere);
-            if laid_width > width {
-                let ratio = laid_width as f64 / width as f64;
-                let widen = |h: i64| (h as f64 * ratio).ceil() as i64;
-                starts.iter_mut().for_each(|s| *s = widen(*s));
-                total = widen(total);
-            }
-            Some((starts, total))
+            let lifted = slide.body_frame.is_some();
+            let exact = exact_lines(body);
+            let measured = Measured {
+                exact: &exact,
+                ..measured
+            };
+            Some(measure_in(frame, lifted, (owners, elsewhere), measured))
         })
         .collect();
     let needed = |i: usize| measures[i].as_ref().map_or(0, |m| m.1);
     let Some(tallest) = (0..steps.len()).max_by_key(|&i| (needed(i), usize::MAX - i)) else {
-        return;
+        return HashSet::new();
     };
     let most = needed(tallest);
     if most <= available {
         out.extend(steps.into_iter().map(|(slide, ..)| slide));
-        return;
+        return HashSet::new();
     }
     // The room the tallest step keeps between its paragraphs for what
     // layout sets there (D-1432-1), which no shrinking of its text makes
@@ -2014,14 +4351,23 @@ fn fit(
         let mut steps = steps;
         for (slide, ..) in &mut steps {
             for paragraph in slide.body.iter_mut().flat_map(|b| &mut b.paragraphs) {
-                paragraph.space_before = None;
+                drop_room(paragraph);
             }
         }
         let measured = Measured {
             keep_room: false,
             ..measured
         };
-        return fit(db, steps, [frame, rest], fitting, span, measured, out);
+        return fit(
+            db,
+            steps,
+            [frame, rest],
+            kept_frames,
+            fitting,
+            span,
+            measured,
+            out,
+        );
     }
     if fitting.overflow == Overflow::Error {
         diag::report(
@@ -2062,15 +4408,23 @@ fn fit(
         }
         for (mut slide, ..) in steps {
             if let Some(body) = &mut slide.body {
-                body.shrink = Some(shrunk);
+                shrink_text(body, shrunk);
             }
             out.push(slide);
         }
     } else {
         // Parts after the first have the layout's frame, not the first's,
         // which starts below its pictures.
-        split(steps, &measures, tallest, [available, room(rest)], out);
+        return split(
+            steps,
+            &measures,
+            tallest,
+            [available, room(rest)],
+            kept_frames,
+            out,
+        );
     }
+    HashSet::new()
 }
 
 /// Splits the slides of a slide's steps whose body is too long into parts
@@ -2078,14 +4432,16 @@ fn fit(
 /// (`measures`: where each step's paragraphs start and how tall its text
 /// is): each part a slide per step, with the slide's title and notes, the
 /// first part with its pictures and shapes. A block taller than the
-/// placeholder is a part of its own, shrunk to fit.
+/// placeholder is a part of its own, shrunk to fit. Gives the blocks of the
+/// parts after the first.
 fn split(
     steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
     measures: &[Option<(Vec<i64>, i64)>],
     tallest: usize,
     [first_room, rest_room]: [i64; 2],
+    kept: Kept,
     out: &mut Vec<DeckSlide>,
-) {
+) -> HashSet<Location> {
     let room = |k: usize| if k == 0 { first_room } else { rest_room };
     let (starts, total) = measures[tallest].clone().unwrap_or_default();
     // The part each block of the tallest step is in: a new part starts at
@@ -2129,6 +4485,7 @@ fn split(
             body,
             body_frame,
             title_frame,
+            areas,
             pictures,
             shapes,
             behind,
@@ -2139,13 +4496,18 @@ fn split(
             transition,
             motions: _,
             flipbooks: _,
+            timelines: _,
             advance: _,
+            footer,
+            furniture,
+            backdrop,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
         let mut bodies: Vec<Vec<Paragraph>> = (0..tops.len()).map(|_| Vec::new()).collect();
         let mut part = 0;
         let columns = body.as_ref().and_then(|b| b.columns);
+        let anchor = body.as_ref().and_then(|b| b.anchor);
         let paragraphs = body.map(|b| b.paragraphs).unwrap_or_default();
         for (i, paragraph) in paragraphs.into_iter().enumerate() {
             if let Some(owner) = owners.get(i) {
@@ -2159,21 +4521,28 @@ fn split(
             slide.notes = notes.clone();
             slide.background = background;
             slide.master = master;
+            slide.footer = footer.clone();
+            slide.furniture = furniture.clone();
+            slide.backdrop = backdrop.clone();
             if k == 0 {
                 slide.transition = transition;
+                slide.areas = areas.clone();
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
                 slide.behind = behind.clone();
                 slide.body_frame = body_frame;
                 slide.title_frame = title_frame;
             } else {
+                slide.title_frame = kept.title.filter(|_| slide.title.is_some());
+                slide.body_frame = kept.body.filter(|_| !paragraphs.is_empty());
                 // The shapes the room is for stay on the first part.
                 for paragraph in &mut paragraphs {
-                    paragraph.space_before = None;
+                    drop_room(paragraph);
                 }
             }
             if !paragraphs.is_empty() {
                 slide.body = Some(TextBody {
+                    anchor,
                     paragraphs,
                     shrink: None,
                     columns,
@@ -2186,6 +4555,8 @@ fn split(
         }
     }
     out.extend(parts.into_iter().flatten());
+    part_of.retain(|_, part| *part > 0);
+    part_of.into_keys().collect()
 }
 
 /// The scale text set `needed` tall shrinks by to be `available` tall:
@@ -2199,7 +4570,19 @@ fn shrink_scale(available: i64, needed: i64) -> f64 {
 /// Shrinks a slide's body text to `ratio` of its height.
 fn shrink(slide: &mut DeckSlide, ratio: f64) {
     if let Some(body) = &mut slide.body {
-        body.shrink = Some(shrinking(ratio));
+        shrink_text(body, shrinking(ratio));
+    }
+}
+
+/// Shrinks a text, with the spaces above its paragraphs, which PowerPoint
+/// leaves as they are.
+fn shrink_text(text: &mut TextBody, shrunk: Shrink) {
+    text.shrink = Some(shrunk);
+    for paragraph in &mut text.paragraphs {
+        if let Some(space) = &mut paragraph.own_space {
+            let scaled = u64::from(*space) * u64::from(shrunk.font_scale) / 100_000;
+            *space = (scaled as u32).saturating_add(5) / 10 * 10;
+        }
     }
 }
 
@@ -2309,6 +4692,8 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        highlight: over.highlight.or(base.highlight),
+        caps: over.caps.or(base.caps),
     }
 }
 
@@ -2336,6 +4721,10 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        highlight: style.highlight,
+        caps: (style.caps.unwrap_or(false) != base.caps.unwrap_or(false))
+            .then_some(style.caps)
+            .flatten(),
     }
 }
 
@@ -2387,6 +4776,12 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         Some(Value::Length(shift)) if shift.to_pt() < 0.0 => Some(SUBSCRIPT),
         _ => None,
     };
+    // PowerPoint shows capitals itself; small letters are written so
+    // (D-1339-1).
+    let caps = match value("text-transform") {
+        Some(Value::Keyword(k)) => Some(k.as_str() == "uppercase"),
+        _ => None,
+    };
     TextStyle {
         font,
         size,
@@ -2396,6 +4791,8 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         hidden: false,
         spacing: None,
         baseline,
+        highlight: None,
+        caps,
     }
 }
 
@@ -2449,6 +4846,101 @@ fn space_points(emu: i64, scale: (f64, f64)) -> u32 {
     (emu.max(0) as f64 * scale.1 / 127.0).round() as u32
 }
 
+/// Where an area of a layout is on a slide of `size`.
+fn frame_of_area(area: &folio_core::pipeline::slides::Area, size: (i64, i64)) -> Frame {
+    let fraction = |s: f64, side: i64| (s * side as f64).round() as i64;
+    Frame {
+        x: fraction(area.x.get(), size.0),
+        y: fraction(area.y.get(), size.1),
+        width: fraction(area.width.get(), size.0),
+        height: fraction(area.height.get(), size.1),
+    }
+}
+
+/// Where the area `name` of a layout is, if the layout has it.
+fn area_frame(layout: &SlideLayout, name: &str, size: (i64, i64)) -> Option<Frame> {
+    layout.area(name).map(|area| frame_of_area(area, size))
+}
+
+/// The placeholder each area of a slide's layout fills, and its frame (SPEC
+/// §11.3, D-1640-3), without `title`, `body` and `picture`, which have
+/// placeholders of their own: on Folio's own layouts (`made`) the area's;
+/// on a template's, by name and then by type, `body` saying whether the
+/// slide's body takes one.
+fn area_places(
+    template: Option<(
+        &folio_ooxml::template::Template,
+        &folio_ooxml::template::TemplateLayout,
+    )>,
+    made: Option<&Layout>,
+    sheet: Option<&SlideLayout>,
+    body: bool,
+) -> HashMap<String, (AreaPlaceholder, Frame)> {
+    let mut names: Vec<&str> = Vec::new();
+    for area in sheet.iter().flat_map(|l| &l.areas) {
+        let name = area.name.as_str();
+        if !matches!(name, "title" | "body" | "picture") && !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let found: Vec<Option<(AreaPlaceholder, Frame)>> = match template {
+        Some((read, layout)) => read
+            .areas(layout, &names, body)
+            .into_iter()
+            .map(|found| {
+                let (ph, frame) = found?;
+                let placeholder = AreaPlaceholder {
+                    kind: ph.kind.clone(),
+                    idx: ph.idx,
+                };
+                Some((placeholder, frame))
+            })
+            .collect(),
+        None => names.iter().map(|name| made?.area(name)).collect(),
+    };
+    names
+        .into_iter()
+        .zip(found)
+        .filter_map(|(name, found)| Some((name.to_owned(), found?)))
+        .collect()
+}
+
+/// Notes that a block and what it holds stand in `area`, over what is noted
+/// of an area around it.
+fn stand_in(block: &TextBlock, area: usize, within: &mut HashMap<Location, usize>) {
+    within.insert(block.location, area);
+    for child in &block.children {
+        if let TextFlow::Block(child) = child {
+            stand_in(child, area, within);
+        }
+    }
+}
+
+/// Whether a block or what it holds has text of its own, not only images.
+fn holds_text(block: &TextBlock, collected: &Collected) -> bool {
+    block.children.iter().any(|child| match child {
+        TextFlow::Paragraph(index) => collected.paragraphs[*index]
+            .paragraph
+            .text
+            .chars()
+            .any(|c| !c.is_whitespace() && c != '\u{FFFC}'),
+        TextFlow::Block(child) => holds_text(child, collected),
+    })
+}
+
+/// Whether a block holds text or formulas.
+fn holds_words(block: &TextBlock, collected: &Collected) -> bool {
+    block.children.iter().any(|child| match child {
+        TextFlow::Paragraph(index) => {
+            let paragraph = &collected.paragraphs[*index];
+            let mut text = paragraph.paragraph.text.chars();
+            text.any(|c| !c.is_whitespace() && c != '\u{FFFC}')
+                || paragraph.objects.iter().any(|o| o.math.is_some())
+        }
+        TextFlow::Block(child) => holds_words(child, collected),
+    })
+}
+
 /// The deck's layouts from the stylesheets', the last definition of each
 /// name winning, in the order each name first appears, and where each
 /// name is.
@@ -2459,22 +4951,14 @@ fn layouts(sheet: &[SlideLayout], size: (i64, i64)) -> (Vec<Layout>, HashMap<Eco
         let placeholders = layout
             .areas
             .iter()
-            .map(|area| {
-                let fraction = |s: f64, side: i64| (s * side as f64).round() as i64;
-                LayoutPlaceholder {
-                    kind: match area.name.as_str() {
-                        "title" => PlaceholderKind::Title,
-                        "body" => PlaceholderKind::Body,
-                        "picture" => PlaceholderKind::Picture,
-                        other => PlaceholderKind::Other(other.to_owned()),
-                    },
-                    frame: Frame {
-                        x: fraction(area.x.get(), size.0),
-                        y: fraction(area.y.get(), size.1),
-                        width: fraction(area.width.get(), size.0),
-                        height: fraction(area.height.get(), size.1),
-                    },
-                }
+            .map(|area| LayoutPlaceholder {
+                kind: match area.name.as_str() {
+                    "title" => PlaceholderKind::Title,
+                    "body" => PlaceholderKind::Body,
+                    "picture" => PlaceholderKind::Picture,
+                    other => PlaceholderKind::Other(other.to_owned()),
+                },
+                frame: frame_of_area(area, size),
             })
             .collect();
         let made = Layout {
@@ -2500,14 +4984,24 @@ fn one_slide(collected: &Collected) -> Slides {
         .children
         .iter()
         .filter_map(|child| match child {
-            TextFlow::Block(block) => Some(block.location),
-            TextFlow::Paragraph(_) => None,
+            // A part of the document itself, such as its title, is left
+            // out, as on the slides of a deck: it shares the root's
+            // location, which would name the whole document (#1687). The
+            // parts of other elements, such as a template's header, stay.
+            TextFlow::Block(block)
+                if block.part.is_none() || block.location != collected.root.location =>
+            {
+                Some(block.location)
+            }
+            TextFlow::Block(_) | TextFlow::Paragraph(_) => None,
         })
         .collect();
     Slides {
         master: None,
         size: folio_core::pipeline::slides::DEFAULT_SLIDE_SIZE,
         slides: [Slide {
+            align_content: AlignContent::Start,
+            areas: None,
             start: collected.root.location,
             span: collected.root.span,
             blocks,
@@ -2518,10 +5012,13 @@ fn one_slide(collected: &Collected) -> Slides {
             handout_notes: Default::default(),
             section: None,
             steps: 1,
+            moments: Default::default(),
+            start_hidden: Default::default(),
             controls: Default::default(),
             transition: None,
             master: None,
             background: None,
+            scope: None,
         }]
         .into_iter()
         .collect(),
@@ -2538,6 +5035,19 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
     for child in &block.children {
         if let TextFlow::Block(child) = child {
             index_blocks(child, index);
+        }
+    }
+}
+
+/// The elements that stand in the margin (SPEC §7.6), and those they hold.
+fn margin_blocks(block: &TextBlock, inside: bool, out: &mut HashSet<Location>) {
+    let inside = inside || block.margin;
+    if inside {
+        out.insert(block.location);
+    }
+    for child in &block.children {
+        if let TextFlow::Block(child) = child {
+            margin_blocks(child, inside, out);
         }
     }
 }
@@ -2605,6 +5115,13 @@ struct Cx<'a> {
     /// The step being written, for a slide split into a slide per step
     /// (SPEC §10.4).
     step: Option<StepView>,
+    /// The elements that a moment restyles in what their backdrop inherits,
+    /// which keeps its look.
+    redrawn: HashSet<Location>,
+    /// The elements a step or moment of the slide gives a box of their own.
+    boxed_steps: HashSet<Location>,
+    /// What the backdrop of each element inherits on the last step written.
+    graphics: HashMap<Location, std::sync::Arc<folio_core::style::PropertyGroup>>,
     /// Whether a step of the slide being written changes a drawing on it,
     /// which then takes its place and look from the step's pages (#1269).
     changes: bool,
@@ -2616,8 +5133,17 @@ struct Cx<'a> {
     /// Whether the blocks being written are those of grouped shapes, in
     /// which a template's row is a line of text, its cells side by side.
     grouping: bool,
+    /// Where a grouped element's header row writes each cell's text as a
+    /// text box of its own, set in its cell (#1689): the cells' locations
+    /// and text.
+    row_cells: Option<Vec<(Location, TextBody)>>,
+    /// Whether the text being written is a cell's of a grid written as
+    /// shapes, beside which layout sets no margin note (SPEC §7.6).
+    in_cell: bool,
     /// The colour of the slides, which translucent fills show over.
     under: Rgb,
+    /// The slots of the theme that `@export theme` maps, with their colours.
+    slots: Rc<[(ColorSlot, Rgb)]>,
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
@@ -2639,8 +5165,69 @@ struct Cx<'a> {
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
+    /// The free content of notes and blocks in the margin (SPEC §7.6),
+    /// which stand beside the slide's text.
+    beside: HashSet<Location>,
+    /// The aligned blocks whose room is left out, noted for the export
+    /// report.
+    left_out: HashSet<Location>,
+    /// The aligned blocks of the text being written, whose room is left out
+    /// unless the text is set where layout sets it: their instance, node
+    /// and element.
+    rooms: Vec<(Location, Span, String)>,
+    /// The elements whose own box, or backdrop, is drawn behind the text
+    /// that stands in it (SPEC §11.3).
+    around: HashSet<Location>,
+    /// How many times one of them was met, on steps that hide it too.
+    behind: usize,
+    /// The innermost of them around each block of a slide's text.
+    boxed_in: HashMap<Location, Location>,
+    /// Those whose box is as wide as their text.
+    fitted: HashSet<Location>,
+    /// The elements noted for the export report as having a box that is
+    /// not drawn.
+    boxes_left_out: HashSet<Location>,
+    /// While a grouped element's text is written, the block each of its
+    /// paragraphs is the content of.
+    grouped: Option<Vec<Location>>,
+    /// The pictures among words, such as icons, placed over the text where
+    /// layout sets them (D-1642-3): a slide with one sets its text where
+    /// layout does, as a slide with inline boxes' shapes does.
+    in_text: HashSet<Location>,
+    /// How many no-break spaces have kept a picture's width in a line, by
+    /// which a slide knows it sets its text where layout does (D-1642-3).
+    in_text_spacers: usize,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
+    /// The same blocks, where the text of hanging markers starts is read
+    /// from (SPEC §4.5).
+    enclosing_blocks: Vec<&'a TextBlock>,
+    /// Their elements' names, for the export report.
+    enclosing_names: Vec<String>,
+    /// The styled tree, whose elements' names the export report reads.
+    styled_root: &'a folio_core::style::StyledNode,
+    /// Each element's name by its location, made the first time the
+    /// export report needs one.
+    names: OnceCell<HashMap<Location, String>>,
+    /// What the slides hold as fixed text, for the export report.
+    direct: Vec<folio_ooxml::docx::Direct>,
+    /// The grids written as shapes, for the export report, and where they
+    /// are, so that a grid on several steps is one.
+    grids: Vec<folio_ooxml::deck::GridShapes>,
+    grids_seen: HashSet<Location>,
+    /// The marker of each list item that PowerPoint sets as its own bullet
+    /// or number, by the block whose text it starts.
+    markers: HashMap<Location, EcoString>,
+    /// The first paragraph of each block or part written as text, by the
+    /// block its paragraphs are owned by, with the block that styles it.
+    first_paragraphs: HashMap<Location, (usize, &'a TextBlock)>,
+    /// What the steps of the slide being written change, which a grid
+    /// written as shapes keeps apart.
+    changed: grid::Changed,
+    /// The style of body text on the slide being written, which the text
+    /// of a grid's shapes takes; `None` on a template, whose styles Folio
+    /// does not know.
+    cell_base: Option<TextStyle>,
     /// The part of a template that is the slide's title, which its body
     /// leaves out.
     title_part: Option<&'a TextBlock>,
@@ -2660,6 +5247,12 @@ struct Cx<'a> {
     /// The formulas of the paragraph [`Cx::runs`] writes now, which go
     /// with its runs into its [`Paragraph`] (SPEC §8.3).
     inline_math: Vec<InlineMath>,
+    /// The block elements whose states follow a clock (SPEC §10.5), and
+    /// the dynamic elements made of them, as the last step that shows each does.
+    shaped: HashSet<Location>,
+    /// What those that play by time hide of themselves as they start.
+    hidden_at_start: HashSet<Location>,
+    dynamics: clock::Dynamics,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -2707,6 +5300,8 @@ struct StepView {
     restyled: HashMap<Location, ComputedStyle>,
     /// Its number, from 1.
     number: u32,
+    /// Whether it is a moment after the slide's steps ([`Slide::moments`]).
+    moment: bool,
 }
 
 impl StepView {
@@ -2737,8 +5332,179 @@ impl StepView {
                 .map(|s| s.restyled.iter().cloned().collect())
                 .unwrap_or_default(),
             number: step,
+            moment: step > slide.last_step(),
         }
     }
+}
+
+/// The caption of a figure whose picture is in a picture placeholder, which
+/// stands in a text box of its own under the picture, inside the
+/// placeholder's area (SPEC §11.3, D-1734-1).
+struct Caption {
+    /// Its block.
+    location: Location,
+    body: TextBody,
+    /// Its paragraphs, by their index in the build's text.
+    paragraphs: Vec<usize>,
+    align: Option<folio_ooxml::deck::Align>,
+    /// Its picture, by its place among the slide's.
+    picture: usize,
+}
+
+impl Caption {
+    /// Sets it on its slide under its picture, which is fitted in what it
+    /// leaves of the placeholder's area, at least half. Gives how much of
+    /// the height its text needs it then has, where that is not all.
+    fn set<'l>(
+        mut self,
+        slide: &mut DeckSlide,
+        lines: impl Fn(usize) -> Option<(&'l str, &'l folio_core::layout::ParagraphLayout)>,
+        fitting: Fitting,
+    ) -> Option<f64> {
+        use folio_ooxml::deck::Align;
+        let (picture, area) = slide.pictures.get_mut(self.picture)?;
+        let whole = *area;
+        // In line with the picture's side its text is aligned to.
+        let under = |room: i64| {
+            let area = Frame {
+                height: whole.height - room,
+                ..whole
+            };
+            let picture = folio_ooxml::deck::fit(picture, area);
+            let (left, right) = (whole.x, whole.x + whole.width);
+            let (left, right) = match self.align {
+                Some(Align::Center) => (left, right),
+                Some(Align::End) => (left, picture.x + picture.width + INSET_X),
+                _ => (picture.x - INSET_X, right),
+            };
+            let frame = Frame {
+                x: left,
+                y: picture.y + picture.height,
+                width: right - left,
+                height: room,
+            };
+            (area, frame)
+        };
+        // A smaller picture may leave the text less width, so it is measured
+        // again until its room holds.
+        let mut needed = 0;
+        let mut room = 0;
+        for _ in 0..4 {
+            let more = self.height(under(room).1.width, &lines);
+            if more <= needed {
+                break;
+            }
+            needed = more;
+            room = needed.min(whole.height / 2);
+        }
+        let (left, frame) = under(room);
+        *area = left;
+        let tall = |h: i64| (h - 2 * INSET_Y).max(0) as f64;
+        let ratio = (needed > room).then(|| tall(room) / tall(needed).max(1.0));
+        if fitting.overflow != Overflow::Error {
+            self.body.shrink = ratio.map(shrinking);
+        }
+        // A text box takes no alignment from a placeholder.
+        for paragraph in &mut self.body.paragraphs {
+            paragraph.align = paragraph.align.or(self.align);
+        }
+        slide.shapes.push(Shape::Text {
+            frame,
+            body: self.body,
+        });
+        ratio
+    }
+
+    /// How tall its text box is at a width, by its lines in Folio's layout.
+    fn height<'l>(
+        &self,
+        width: i64,
+        lines: &impl Fn(usize) -> Option<(&'l str, &'l folio_core::layout::ParagraphLayout)>,
+    ) -> i64 {
+        let width = (width - 2 * INSET_X).max(1) as f64;
+        let tall: f64 = self
+            .paragraphs
+            .iter()
+            .filter_map(|&index| {
+                let (text, laid) = lines(index)?;
+                // The lines from one forced break to the next, by the length
+                // of their text, which PowerPoint may set a little wider: no
+                // more than in layout where each of those fits, else no fewer.
+                let mut count = 0.0;
+                let mut stretch: Vec<f64> = Vec::new();
+                for (i, line) in laid.lines.iter().enumerate() {
+                    stretch.push(emu(line.width) as f64);
+                    let ends = text.get(..line.range.end);
+                    if i + 1 < laid.lines.len() && !ends.is_some_and(|t| t.ends_with('\u{2028}')) {
+                        continue;
+                    }
+                    let own = stretch.len() as f64;
+                    let widest = stretch.iter().copied().fold(0.0, f64::max);
+                    let long = 1.05 * stretch.iter().sum::<f64>() / width;
+                    count += match widest <= width {
+                        true => (long + 0.15).ceil().min(own),
+                        false => long.ceil().max(own),
+                    };
+                    stretch.clear();
+                }
+                let line = laid.lines.iter().map(|l| emu(l.ascent + l.descent) as f64);
+                Some(count * LINE_ROOM * line.fold(0.0, f64::max))
+            })
+            .sum();
+        tall.round() as i64 + 2 * INSET_Y
+    }
+}
+
+/// Reports a caption that needs more than its share of its placeholder's
+/// area, of which it has `ratio`, as other text too long for its place is.
+fn report_long_caption(db: &dyn Db, ratio: f64, fitting: Fitting, span: Span) {
+    let shrunk = shrinking(ratio);
+    let scale = shrunk.font_scale;
+    // PowerPoint's smallest text, at its closest lines, is still too tall.
+    let lines = 1.0 - f64::from(shrunk.line_reduction) / 100_000.0;
+    let too_long = ratio < MIN_SCALE * lines;
+    let diagnostic = if fitting.overflow == Overflow::Error {
+        Diagnostic::error(
+            span,
+            "a caption on this slide does not fit under its picture in the picture placeholder",
+        )
+        .with_hint("shorten it, or set `slide-overflow: shrink` on the slide (SPEC §11.3)")
+        .with_code("pptx-slide-overflow")
+    } else if too_long {
+        Diagnostic::warning(
+            span,
+            "a caption on this slide does not fit under its picture in PowerPoint, even at the \
+             smallest size PowerPoint shrinks text to",
+        )
+        .with_hint("shorten it, or make the area `picture` taller in its `slide-layout`")
+        .with_code("pptx-slide-overflow")
+    } else if f64::from(scale) / 100_000.0 < WARN_SCALE {
+        Diagnostic::warning(
+            span,
+            eco_format!(
+                "a caption on this slide is shrunk to {}% of its size to fit under its picture \
+                 in PowerPoint",
+                scale / 1_000,
+            ),
+        )
+        .with_hint("shorten it, or make the area `picture` taller in its `slide-layout`")
+        .with_code("pptx-slide-shrunk")
+    } else {
+        return;
+    };
+    diag::report(db, diagnostic);
+}
+
+/// How tall a line of PowerPoint's single spacing is at most, as a share of
+/// a line of the same text in Folio's layout without its leading.
+const LINE_ROOM: f64 = 1.2;
+
+/// The paragraphs a block holds itself, by their index in the build's text.
+fn paragraphs_of(block: &TextBlock) -> impl Iterator<Item = usize> + '_ {
+    block.children.iter().filter_map(|child| match child {
+        TextFlow::Paragraph(index) => Some(*index),
+        TextFlow::Block(_) => None,
+    })
 }
 
 /// Content of a slide that goes in no placeholder: placed after the text.
@@ -2752,8 +5518,9 @@ enum FreeKind {
     /// A table, with the instance of each cell that starts at a row and
     /// column, to size its tracks as layout does.
     Table(Table, Vec<(usize, usize, Location)>),
-    /// A picture of an image.
-    Picture(DeckPicture),
+    /// A picture of an image, with the image where its box crops or
+    /// rounds it, which is fitted again to the box layout gives it (#1633).
+    Picture(DeckPicture, Option<Box<folio_core::text::TextImage>>),
     /// A display formula or a drawing, exported as a picture of its
     /// laid-out box (SPEC §9.4), with its reading or `alt` as its
     /// description; where layout has no box, its description as text.
@@ -2772,9 +5539,63 @@ enum FreeKind {
     /// box (SPEC §5.3, §11.3): a group of shapes behind the placeholders,
     /// at the element's laid-out box.
     Backdrop(Box<Backdrop>),
+    /// The backdrop of a grid written as shapes, or of an element in one
+    /// of its cells, above the boxes placed before it.
+    Over(Box<Backdrop>),
+    /// The box of an inline element in such a cell, likewise.
+    OverInline(Box<InlineShape>),
+    /// The cells of a grid written as shapes (SPEC §11.3).
+    Cells(Box<grid::Cells>),
+    /// The box of an inline element with a border (SPEC §7.2): a shape
+    /// behind the placeholders for each part of it on the slide's lines,
+    /// where Folio's layout sets it (D-1631-2).
+    Inline(Box<InlineShape>),
     /// A drawing with `export-as: native` (SPEC §9.4): a group of shapes
     /// at its laid-out box, or its picture where they cannot express it.
     Native(Box<Native>),
+    /// A dynamic element (SPEC §10.5): a group of shapes of its start state at its
+    /// laid-out box, or its picture where shapes cannot show it.
+    Dynamic(Rc<Dynamic>),
+}
+
+impl Free {
+    /// The boxes that place it: its own, and those of the cells it holds.
+    fn placed_at(&self) -> Vec<Location> {
+        let mut out = vec![self.location];
+        match &self.kind {
+            FreeKind::Table(_, cells) => out.extend(cells.iter().map(|(_, _, l)| *l)),
+            FreeKind::Cells(cells) => out.extend(cells.boxes()),
+            _ => {}
+        }
+        out
+    }
+
+    /// The boxes that measure the text of the cells it holds.
+    fn measured(&self) -> Vec<Location> {
+        match &self.kind {
+            FreeKind::Cells(cells) => cells.measured().collect(),
+            FreeKind::Group(grouped) => {
+                let head = grouped.header.as_ref().and_then(|header| header.owner);
+                grouped.owners.iter().copied().chain(head).collect()
+            }
+            FreeKind::Backdrop(_) => vec![self.location],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether it is a shape behind the text, which then stands where
+    /// layout sets it (SPEC §7.2, §11.3).
+    fn under_text(&self) -> bool {
+        matches!(self.kind, FreeKind::Inline(_) | FreeKind::Backdrop(_))
+    }
+
+    /// Whether it stands in its element's whole box, whatever else does.
+    fn whole(&self) -> bool {
+        matches!(
+            self.kind,
+            FreeKind::Cells(_) | FreeKind::Over(_) | FreeKind::OverInline(_)
+        )
+    }
 }
 
 /// A drawing written as editable shapes, with what the walk knows of it
@@ -2827,6 +5648,255 @@ impl Native {
     }
 }
 
+/// The box of an inline element that a slide draws as a shape: a run
+/// cannot have a border, and slide text does not break again unless it
+/// is edited (SPEC §7.2, §11.3, D-1631-2).
+struct InlineShape {
+    /// The shape's name, `Folio: ` and the element's.
+    name: String,
+    /// The shapes layout draws for the box come from this node.
+    source: SourceRef,
+    /// The box's background.
+    fill: Option<folio_ooxml::shapes::Rgba>,
+    /// Its border, the first side it has.
+    line: folio_ooxml::shapes::Line,
+    /// The element's provenance.
+    provenance: ProvenanceId,
+}
+
+impl InlineShape {
+    /// The shapes of its parts on `page`, or on every page of a step's own.
+    fn shapes<'s>(
+        &'s self,
+        parts: &'s InlineParts,
+        page: Option<usize>,
+    ) -> impl Iterator<Item = Shape> + 's {
+        parts
+            .get(&self.source)
+            .into_iter()
+            .flatten()
+            .filter(move |p| page.is_none_or(|page| p.page == page))
+            .map(|part| self.shape(part))
+    }
+
+    /// The shape of a part of the box on a slide: its frame, and the
+    /// outlines layout draws for it there, its fill and its borders, so
+    /// that only the sides the part closes are drawn and its corners are
+    /// rounded as layout rounds them (`border-radius`).
+    fn shape(&self, part: &InlinePart) -> Shape {
+        let frame = part.frame;
+        let item = folio_ooxml::shapes::Item::Shape(folio_ooxml::shapes::Shape {
+            name: self.name.clone(),
+            geometry: folio_ooxml::shapes::Geometry::Custom(part.paths.clone()),
+            fill: self.fill,
+            line: Some(self.line.clone()),
+            provenance: self.provenance,
+            text: None,
+        });
+        Shape::Drawing {
+            frame,
+            drawing: Box::new(folio_ooxml::shapes::Drawing {
+                width: frame.width,
+                height: frame.height,
+                name: self.name.clone(),
+                alt: String::new(),
+                items: vec![item],
+                provenance: self.provenance,
+            }),
+        }
+    }
+}
+
+/// A part of an inline box on one line of a page, as layout draws it.
+#[derive(Debug, Clone)]
+struct InlinePart {
+    /// Its page.
+    page: usize,
+    /// Where it is on the slide: the union of its shapes.
+    frame: Frame,
+    /// Its fill's outline, filled, and its borders, stroked, in EMU from
+    /// the frame's top-left corner.
+    paths: Vec<folio_ooxml::shapes::Path>,
+}
+
+/// The parts of inline boxes on a build's pages, by the node their
+/// shapes come from (SPEC §7.2).
+type InlineParts = HashMap<SourceRef, Vec<InlinePart>>;
+
+/// The parts on `pages` of the inline boxes whose shapes come from the
+/// nodes in `wanted`, at the slide's `scale`. A part is the shapes of one
+/// line that touch: its fill and its sides.
+fn inline_parts(
+    pages: &folio_core::layout::Pages,
+    wanted: &HashSet<SourceRef>,
+    scale: (f64, f64),
+) -> InlineParts {
+    /// A part's shapes with where each stands on the page, in points, and
+    /// the union of their points.
+    struct Found {
+        source: SourceRef,
+        page: usize,
+        shapes: Vec<(folio_component::Shape, (f64, f64))>,
+        union: (f64, f64, f64, f64),
+    }
+    fn walk(
+        fragment: &Fragment,
+        origin: folio_component::Point,
+        page: usize,
+        wanted: &HashSet<SourceRef>,
+        out: &mut Vec<Found>,
+    ) {
+        // The parts of this fragment's own line.
+        let mut own: Vec<Found> = Vec::new();
+        for (at, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, origin + *at, page, wanted, out),
+                FragmentItem::Shape { shape, source, .. } if wanted.contains(source) => {
+                    let Some((x0, y0, x1, y1)) = path_bounds(&shape.path) else {
+                        continue;
+                    };
+                    let (dx, dy) = ((origin.x + at.x).to_pt(), (origin.y + at.y).to_pt());
+                    let (x0, y0, x1, y1) = (x0 + dx, y0 + dy, x1 + dx, y1 + dy);
+                    let touching = own.iter_mut().rev().find(|f| {
+                        f.source == *source && x0 <= f.union.2 + 0.01 && x1 >= f.union.0 - 0.01
+                    });
+                    match touching {
+                        Some(f) => {
+                            let u = f.union;
+                            f.union = (u.0.min(x0), u.1.min(y0), u.2.max(x1), u.3.max(y1));
+                            f.shapes.push((shape.clone(), (dx, dy)));
+                        }
+                        None => own.push(Found {
+                            source: *source,
+                            page,
+                            shapes: vec![(shape.clone(), (dx, dy))],
+                            union: (x0, y0, x1, y1),
+                        }),
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.extend(own);
+    }
+    let mut found = Vec::new();
+    for (i, page) in pages.pages.iter().enumerate() {
+        walk(
+            &page.fragment,
+            folio_component::Point::zero(),
+            i,
+            wanted,
+            &mut found,
+        );
+    }
+    let mut out: InlineParts = HashMap::new();
+    for part in found {
+        let parts = out.entry(part.source).or_default();
+        let (x0, y0, x1, y1) = part.union;
+        let origin = folio_component::Point::new(Abs::pt(x0) * scale.0, Abs::pt(y0) * scale.1);
+        let size =
+            folio_component::Size::new(Abs::pt(x1 - x0) * scale.0, Abs::pt(y1 - y0) * scale.1);
+        let emu = |x: f64, y: f64| -> folio_ooxml::shapes::Pt {
+            (
+                ((x - x0) * scale.0 * EMU_PER_PT).round() as i64,
+                ((y - y0) * scale.1 * EMU_PER_PT).round() as i64,
+            )
+        };
+        let paths = part
+            .shapes
+            .iter()
+            .map(|(shape, (dx, dy))| {
+                let at = |p: folio_component::Point| emu(p.x.to_pt() + dx, p.y.to_pt() + dy);
+                let segments = shape
+                    .path
+                    .0
+                    .iter()
+                    .map(|item| match *item {
+                        folio_component::PathItem::MoveTo(p) => {
+                            folio_ooxml::shapes::Segment::Move(at(p))
+                        }
+                        folio_component::PathItem::LineTo(p) => {
+                            folio_ooxml::shapes::Segment::Line(at(p))
+                        }
+                        folio_component::PathItem::CubicTo(a, b, p) => {
+                            folio_ooxml::shapes::Segment::Cubic(at(a), at(b), at(p))
+                        }
+                        folio_component::PathItem::ClosePath => folio_ooxml::shapes::Segment::Close,
+                    })
+                    .collect();
+                folio_ooxml::shapes::Path {
+                    segments,
+                    filled: shape.fill.is_some(),
+                    stroked: shape.stroke.is_some(),
+                }
+            })
+            .collect();
+        parts.push(InlinePart {
+            page: part.page,
+            frame: frame_of(origin, size),
+            paths,
+        });
+    }
+    out
+}
+
+/// The space above most paragraphs of the body text on the slides of the
+/// `master`th master, in hundredths of a point, taken off those that have
+/// it; `None` where most have none.
+fn common_space(slides: &mut [DeckSlide], layouts: &[Layout], master: usize) -> Option<u32> {
+    let mut counts: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut texts: Vec<&mut TextBody> = slides
+        .iter_mut()
+        .filter(|slide| slide.master == master)
+        .flat_map(|slide| {
+            // Text in a box of its own does not follow the master.
+            let layout = layouts.get(slide.layout);
+            let follows = layout.is_none_or(|l| l.frame(&PlaceholderKind::Body).is_some());
+            let areas = slide.areas.iter_mut();
+            let held = areas.filter(|area| area.placeholder.is_some());
+            let body = slide.body.iter_mut().filter(move |_| follows);
+            body.chain(held.map(|area| &mut area.body))
+        })
+        .collect();
+    let paragraphs = |text: &&mut TextBody| -> Vec<u32> {
+        let written = text.paragraphs.iter().filter(|p| p.space_before.is_none());
+        written.filter_map(|p| p.own_space).collect()
+    };
+    for space in texts.iter().flat_map(paragraphs) {
+        *counts.entry(space).or_default() += 1;
+    }
+    // The smallest of those as common.
+    let (common, _) = counts
+        .into_iter()
+        .max_by_key(|(space, count)| (*count, std::cmp::Reverse(*space)))?;
+    for paragraph in texts.iter_mut().flat_map(|text| &mut text.paragraphs) {
+        if paragraph.own_space == Some(common) {
+            paragraph.own_space = None;
+        }
+    }
+    (common > 0).then_some(common)
+}
+
+/// The box around a path's points, in points; `None` for an empty path.
+fn path_bounds(path: &folio_component::Path) -> Option<(f64, f64, f64, f64)> {
+    let mut points = path.0.iter().flat_map(|item| match *item {
+        folio_component::PathItem::MoveTo(p) | folio_component::PathItem::LineTo(p) => vec![p],
+        folio_component::PathItem::CubicTo(a, b, p) => vec![a, b, p],
+        _ => Vec::new(),
+    });
+    let first = points.next()?;
+    let start = (
+        first.x.to_pt(),
+        first.y.to_pt(),
+        first.x.to_pt(),
+        first.y.to_pt(),
+    );
+    Some(points.fold(start, |(x0, y0, x1, y1), p| {
+        let (x, y) = (p.x.to_pt(), p.y.to_pt());
+        (x0.min(x), y0.min(y), x1.max(x), y1.max(y))
+    }))
+}
+
 /// An element's backdrop, with the provenance of what it draws, which the
 /// walk names before layout sizes it.
 struct Backdrop {
@@ -2837,9 +5907,38 @@ struct Backdrop {
     id: ProvenanceId,
     /// The provenance of each primitive, by its node and instance.
     ids: HashMap<(Span, Location), ProvenanceId>,
+    /// The element's own box, whose corners its grid keeps inside and
+    /// whose borders lie over the grid; without borders where the element
+    /// is written as grouped shapes, whose panel has them.
+    boxed: Box<folio_core::layout::BlockBox>,
+    /// The colour under it, the element's `background`; the panel of an
+    /// element written as grouped shapes, which lies over it, has none.
+    /// `None` where the panel of a grid or a cell below it has the colour.
+    fill: Option<Rgb>,
+    /// The slots `@export theme` maps, as which its box is written.
+    slots: Rc<[(ColorSlot, Rgb)]>,
+    /// The corners of its grid that a cell with none of its own follows.
+    corners: Option<grid::Corners>,
 }
 
 impl Backdrop {
+    /// The element's box, `size` large, as layout draws it: its outline
+    /// filled with the colour under the backdrop, and its borders.
+    fn frame(
+        &self,
+        size: folio_component::Size,
+    ) -> (Option<folio_component::Shape>, Vec<folio_component::Shape>) {
+        let mut boxed = (*self.boxed).clone();
+        boxed.background = self.fill.map(|Rgb(r, g, b)| {
+            folio_component::Paint::Solid(folio_component::Color { r, g, b, a: 255 })
+        });
+        let radii = boxed.radii(size, true, true);
+        let mut shapes = folio_core::layout::rounded_shapes(&boxed, size, radii, true, true);
+        // The filled outline comes first.
+        let borders = shapes.split_off(usize::from(self.fill.is_some()));
+        (shapes.pop(), borders)
+    }
+
     /// Its shapes in a box of `size`, as layout fits it to the element's
     /// box: `None` where it draws nothing, an error where it holds what the
     /// shapes writer cannot write, which [`Backdrop::picture`] draws.
@@ -2847,13 +5946,49 @@ impl Backdrop {
         &self,
         size: folio_component::Size,
     ) -> Option<Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback>> {
-        let (resolved, origin) = folio_core::layout::resolve_backdrop(&self.drawn, size)?;
+        // The element's own grid lies below what its template draws.
+        let (grid, drawn) = self.drawn.layers();
+        let resolved = drawn.and_then(|d| folio_core::layout::resolve_backdrop(&d, size));
+        let mut under: Vec<_> = grid
+            .iter()
+            .flat_map(|grid| {
+                let radii = self.boxed.radii(size, true, true);
+                crate::office_shapes::background_grid(grid, size, radii, None, self.id)
+            })
+            .collect();
+        let (fill, borders) = self.frame(size);
+        // The box of an element that draws nothing else is still its to
+        // draw.
+        let boxed = fill.is_some() || !borders.is_empty();
+        if resolved.is_none() && under.is_empty() && !boxed {
+            return None;
+        }
+        let scheme = |color: &mut folio_ooxml::shapes::Rgba| {
+            let slot = self.slots.iter().find(|(_, c)| *c == color.rgb);
+            color.slot = slot.map(|(slot, _)| *slot);
+        };
+        let mark = |shape: &folio_component::Shape, part: &str| {
+            let at = |p: folio_component::Point| (emu(p.x), emu(p.y));
+            let name = format!("{} {part}", self.name);
+            let mut shape = crate::office_shapes::mark_shape(shape, name, self.id, &at)?;
+            shape.fill.iter_mut().for_each(scheme);
+            shape.line.iter_mut().for_each(|l| scheme(&mut l.color));
+            Some(folio_ooxml::shapes::Item::Shape(shape))
+        };
+        under.splice(0..0, fill.and_then(|s| mark(&s, "background")));
+        under.extend(borders.iter().filter_map(|s| mark(s, "border")));
+        let (resolved, origin) = resolved.unwrap_or_else(|| {
+            (
+                folio_core::layout::resolved::ResolvedDrawing::empty(),
+                folio_component::Point::zero(),
+            )
+        });
         let fallback = self.id;
         let mut id = |span: Span, location: Location| {
             self.ids.get(&(span, location)).copied().unwrap_or(fallback)
         };
         let mut label = |_: &folio_core::layout::resolved::ResolvedLabel| None;
-        let drawing = crate::office_shapes::drawing(
+        let mut drawing = crate::office_shapes::drawing(
             &resolved,
             size,
             origin,
@@ -2864,6 +5999,7 @@ impl Backdrop {
                 label: &mut label,
             },
         );
+        drawing.items.splice(0..0, under);
         Some(match folio_ooxml::shapes::coverage(&drawing) {
             Ok(()) => Ok(Box::new(drawing)),
             Err(uncovered) => Err(folio_ooxml::shapes::Fallback {
@@ -2881,9 +6017,29 @@ impl Backdrop {
         render: &mut Render<'_>,
     ) -> Option<Shape> {
         let mut fragment = Fragment::new(size);
-        fragment
-            .items
-            .extend(folio_core::layout::backdrop_items(&self.drawn, size));
+        let source = folio_core::span_map::source_ref(Span::detached());
+        let mark = |fragment: &mut Fragment, shape| {
+            let item = FragmentItem::shape(shape, source);
+            fragment.push(folio_component::Point::zero(), item);
+        };
+        let (fill, borders) = self.frame(size);
+        if let Some(fill) = fill {
+            mark(&mut fragment, fill);
+        }
+        let (grid, drawn) = self.drawn.layers();
+        if let Some(grid) = grid {
+            let radii = self.boxed.radii(size, true, true);
+            let lines = folio_core::layout::background_grid(&grid, size, radii);
+            fragment.items.extend(lines);
+        }
+        for border in borders {
+            mark(&mut fragment, border);
+        }
+        if let Some(drawn) = drawn {
+            fragment
+                .items
+                .extend(folio_core::layout::backdrop_items(&drawn, size));
+        }
         let image = render.export(&fragment, "")?;
         Some(Shape::Picture {
             frame,
@@ -2893,6 +6049,7 @@ impl Backdrop {
                 height: frame.height,
                 alt: String::new(),
                 provenance: self.id,
+                clip: None,
             },
         })
     }
@@ -2915,14 +6072,34 @@ impl Backdrop {
     }
 }
 
+/// The header of a [`Grouped`] element.
+struct GroupHeader {
+    /// Its text and look.
+    text: TextBody,
+    look: Look,
+    /// The boxes its blocks draw, with the path to each.
+    inner: Vec<(Vec<Location>, Look)>,
+    /// The text of each cell of its row, with the path to it.
+    cells: Vec<(Vec<Location>, TextBody)>,
+    /// The block of its first paragraph, and where its text starts down
+    /// the slide for its first line to stand where layout sets it.
+    owner: Option<Location>,
+    top: Option<i64>,
+}
+
 /// What [`FreeKind::Group`] holds.
 struct Grouped {
     /// What the element is, which names the group.
     name: String,
-    /// The header's text and look.
-    header: (TextBody, Look),
+    /// The header; `None` for a block in the margin without one.
+    header: Option<GroupHeader>,
     /// The body's text and the element's look.
     body: (TextBody, Look),
+    /// The block each paragraph of the body's text is the content of.
+    owners: Vec<Location>,
+    /// Where its text starts down the slide for its first line to stand
+    /// where layout sets it.
+    top: Option<i64>,
     /// The element's backdrop, behind its panels.
     backdrop: Option<Backdrop>,
 }
@@ -2936,22 +6113,21 @@ struct Look {
     /// How far in its text starts, its borders and padding: left, top,
     /// right, bottom.
     padding: [i64; 4],
+    /// The radii of its corners (`border-radius`, SPEC §7.2).
+    radius: [folio_core::layout::Radius; 4],
 }
 
 impl Look {
     /// The look of a block's box, its colours as they show over `under`,
     /// the opaque colour beneath it.
     fn of(props: &Properties, block: &TextBlock, under: Rgb) -> Self {
-        let boxed = folio_core::layout::BlockBox::of(
-            &block.style,
-            props,
-            block.span,
-            Abs::zero(),
-            Abs::zero(),
-        );
-        // A translucent colour is written as it shows over what is under
-        // it, so the text on it reads as it does in the PDF.
-        let solid = |paint: &folio_component::Paint| match paint {
+        Self::styled(props, &block.style, block.span, under)
+    }
+
+    /// A translucent colour as it shows over `under`, so that the text on
+    /// it reads as it does in the PDF; `None` for a transparent one.
+    fn solid(paint: &folio_component::Paint, under: Rgb) -> Option<Color> {
+        match paint {
             folio_component::Paint::Solid(c) if c.a == 0 => None,
             folio_component::Paint::Solid(c) => {
                 let a = u32::from(c.a);
@@ -2964,22 +6140,33 @@ impl Look {
                     over(c.b, under.2),
                 )))
             }
-        };
-        let outline = |side: &Option<folio_component::Stroke>| {
-            side.as_ref().and_then(|s| {
-                // A dash pattern as PowerPoint's nearest: dots where the
-                // dashes are no longer than the line is wide.
-                let dash = s.dash.as_ref().map(|d| match d.array.first() {
-                    Some(on) if *on <= s.thickness => folio_ooxml::deck::LineDash::Dot,
-                    _ => folio_ooxml::deck::LineDash::Dash,
-                });
-                Some(folio_ooxml::deck::Outline {
-                    color: solid(&s.paint)?,
-                    width: emu(s.thickness),
-                    dash,
-                })
-            })
-        };
+        }
+    }
+
+    /// A border or rule as PowerPoint's outline.
+    fn outline(
+        side: &Option<folio_component::Stroke>,
+        under: Rgb,
+    ) -> Option<folio_ooxml::deck::Outline> {
+        let s = side.as_ref()?;
+        // A dash pattern as PowerPoint's nearest: dots where the dashes are
+        // no longer than the line is wide.
+        let dash = s.dash.as_ref().map(|d| match d.array.first() {
+            Some(on) if *on <= s.thickness => folio_ooxml::deck::LineDash::Dot,
+            _ => folio_ooxml::deck::LineDash::Dash,
+        });
+        Some(folio_ooxml::deck::Outline {
+            color: Self::solid(&s.paint, under)?,
+            width: emu(s.thickness),
+            dash,
+        })
+    }
+
+    /// The look of a box in `style`, as [`Look::of`].
+    fn styled(props: &Properties, style: &ComputedStyle, span: Span, under: Rgb) -> Self {
+        let boxed = folio_core::layout::BlockBox::for_office(style, props, span);
+        let solid = |paint: &folio_component::Paint| Self::solid(paint, under);
+        let outline = |side: &Option<folio_component::Stroke>| Self::outline(side, under);
         let b = &boxed.border;
         let p = &boxed.padding;
         // A border takes up its width inside the box, before the padding.
@@ -3000,7 +6187,21 @@ impl Look {
                 inside(&b.right, p.right),
                 inside(&b.bottom, p.bottom),
             ],
+            radius: boxed.radius,
         }
+    }
+
+    /// The radii of its corners on a box `frame` large, in points, fitted
+    /// to it (SPEC §7.2): a ratio of the box's shorter side.
+    fn radii(&self, frame: Frame) -> folio_draw::Radii {
+        let pt = |v: i64| v as f64 / EMU_PER_PT;
+        let (w, h) = (pt(frame.width), pt(frame.height));
+        if self.radius.iter().all(folio_core::layout::Radius::is_zero) {
+            return [0.0; 4];
+        }
+        let side = Abs::pt(w.min(h).max(0.0));
+        let r = self.radius.map(|r| r.resolve(side).to_pt());
+        folio_draw::fit_radii(w, h, r)
     }
 
     /// A panel of this look at `frame`, with its text, which starts
@@ -3018,9 +6219,60 @@ impl Look {
         let whole = (top.is_some() && [right, bottom, left].iter().all(|s| *s == top))
             .then_some(top)
             .flatten();
+        let radii = self.radii(frame);
+        let rounded = !folio_draw::is_square(&radii);
+        // Rounded corners with borders that are not alike: each run of
+        // sides stroked alike a line along the middle of its border, round
+        // the corners as layout draws it (SPEC §7.2).
+        if whole.is_none() && rounded {
+            use folio_ooxml::shapes::Segment;
+            let pt = |v: i64| v as f64 / EMU_PER_PT;
+            let to_emu = |p: folio_draw::Point| {
+                (
+                    frame.x + (p.x * EMU_PER_PT).round() as i64,
+                    frame.y + (p.y * EMU_PER_PT).round() as i64,
+                )
+            };
+            let sides = self.borders.map(|o| o.map(|o| (pt(o.width), o)));
+            let sides = [0, 1, 2, 3].map(|i| sides[i].as_ref().map(|(w, o)| (*w, o)));
+            for (path, i) in
+                folio_draw::border_paths(pt(frame.width), pt(frame.height), radii, sides)
+            {
+                let Some(outline) = self.borders[i] else {
+                    continue;
+                };
+                let mut segments = Vec::new();
+                for el in path.elements() {
+                    segments.push(match *el {
+                        folio_draw::PathEl::MoveTo(p) => Segment::Move(to_emu(p)),
+                        folio_draw::PathEl::LineTo(p) => Segment::Line(to_emu(p)),
+                        folio_draw::PathEl::CurveTo(a, b, c) => {
+                            Segment::Cubic(to_emu(a), to_emu(b), to_emu(c))
+                        }
+                        folio_draw::PathEl::QuadTo(_, p) => Segment::Line(to_emu(p)),
+                        folio_draw::PathEl::ClosePath => Segment::Close,
+                    });
+                }
+                let ends = |s: &Segment| match *s {
+                    Segment::Move(p) | Segment::Line(p) | Segment::Cubic(_, _, p) => Some(p),
+                    Segment::Close => None,
+                };
+                let from = segments
+                    .first()
+                    .and_then(ends)
+                    .unwrap_or((frame.x, frame.y));
+                let to = segments.iter().rev().find_map(ends).unwrap_or(from);
+                lines.push(folio_ooxml::deck::Line {
+                    from,
+                    to,
+                    outline,
+                    path: segments,
+                });
+            }
+        }
         // Layout draws a border inside the box and PowerPoint centres a
         // line on its path: each line runs half its width inside the edge.
-        if whole.is_none() {
+        if whole.is_none() && !rounded {
             let (x0, y0) = (frame.x, frame.y);
             let (x1, y1) = (frame.x + frame.width, frame.y + frame.height);
             let half = |o: &folio_ooxml::deck::Outline| o.width / 2;
@@ -3035,7 +6287,12 @@ impl Look {
                     2 => ((x0, y1 - h), (x1, y1 - h)),
                     _ => ((x0 + h, y0), (x0 + h, y1)),
                 };
-                lines.push(folio_ooxml::deck::Line { from, to, outline });
+                lines.push(folio_ooxml::deck::Line {
+                    from,
+                    to,
+                    outline,
+                    path: Vec::new(),
+                });
             }
         }
         // A whole outline: the shape drawn half its width inside the box,
@@ -3049,13 +6306,48 @@ impl Look {
         };
         let [l, t, r, b] = self.padding;
         let inset = |v: i64| (v - half).max(0);
+        // The shape's outline runs along the middle of the border, so its
+        // corners are rounded by the radius less half the border.
+        let radii = radii.map(|r| ((r * EMU_PER_PT).round() as i64 - half).max(0));
         folio_ooxml::deck::Panel {
             frame,
             fill: self.fill,
             outline: whole,
+            radii,
             insets: [inset(l), inset(above.unwrap_or(t)), inset(r), inset(b)],
             body,
+            master_text: false,
         }
+    }
+}
+
+/// What makes a deck's dynamic elements of its blocks.
+struct DynamicHost<'c, 'a, 'f> {
+    cx: &'c mut Cx<'a>,
+    fonts: &'f ThemeFonts,
+}
+
+impl dynamic::Host for DynamicHost<'_, '_, '_> {
+    fn id(&mut self, span: Span, location: Location) -> ProvenanceId {
+        self.cx.id(span, location)
+    }
+
+    fn drawing(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        drawing: &folio_core::text::TextDrawing,
+    ) -> dynamic::DrawingParts {
+        let id = self.cx.id(object.span, object.location);
+        // A step that changes it lays its slide out anew, as any drawing.
+        self.cx.changes |= self.cx.step_changes(drawing);
+        let native = self
+            .cx
+            .native(object, drawing, id, String::new(), self.fonts);
+        (native.ids, native.labels)
+    }
+
+    fn pieces(&mut self, paragraph: usize) -> Option<Vec<folio_ooxml::shapes::Piece>> {
+        self.cx.label_pieces(paragraph, self.fonts)
     }
 }
 
@@ -3083,6 +6375,49 @@ impl<'a> Cx<'a> {
         });
     }
 
+    /// Those of `of` that are an element, hold it or are in it: the elements
+    /// whose restyling may be a change of it.
+    fn related(&self, element: Location, of: &[Location]) -> Vec<Location> {
+        let within = |inner: Location, outer: Location| {
+            let mut at = Some(inner);
+            // A tree, so the walk ends at the root; bounded all the same.
+            for _ in 0..=self.parents.len() {
+                match at {
+                    Some(here) if native::same_element(here, outer) => return true,
+                    Some(here) => at = self.parents.get(&here).copied(),
+                    None => return false,
+                }
+            }
+            false
+        };
+        of.iter()
+            .copied()
+            .filter(|&at| within(element, at) || within(at, element))
+            .collect()
+    }
+
+    /// The name of the element at `location`, for the export report.
+    fn element_name(&self, location: Location) -> Option<String> {
+        fn walk(node: &folio_core::style::StyledNode, out: &mut HashMap<Location, String>) {
+            if let folio_core::style::NodeName::Element(name) = &node.name
+                && node.location != Location::DETACHED
+            {
+                out.entry(node.location).or_insert_with(|| name.to_string());
+            }
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+        self.names
+            .get_or_init(|| {
+                let mut out = HashMap::new();
+                walk(self.styled_root, &mut out);
+                out
+            })
+            .get(&location)
+            .cloned()
+    }
+
     /// The style of the element at `location` on the step being written:
     /// its style on it where a `:step` rule restyles it or what it
     /// inherits (SPEC §10.4), else `style`, as the text stage set it.
@@ -3091,6 +6426,37 @@ impl<'a> Cx<'a> {
             .as_ref()
             .and_then(|step| step.restyled.get(&location))
             .unwrap_or(style)
+    }
+
+    /// How text of `location` in `style` is set on the step being written.
+    /// At a moment, text of a part of its template keeps the part's own
+    /// style, in the colour the element's states give where it has the
+    /// element's.
+    fn step_text(&self, location: Location, style: &ComputedStyle) -> TextStyle {
+        let now = run_style(self.props, self.step_style(location, style));
+        let moment = self.step.as_ref().is_some_and(|step| step.moment);
+        let Some(block) = self.blocks.get(&location).filter(|_| moment) else {
+            return now;
+        };
+        if block.style == *style {
+            return now;
+        }
+        let mut own = run_style(self.props, style);
+        if own.color == run_style(self.props, &block.style).color {
+            own.color = now.color;
+        }
+        own
+    }
+
+    /// The look of a block's box ([`Look::of`]) on the step being written.
+    fn look_of(&self, block: &TextBlock, under: Rgb) -> Look {
+        match block.part {
+            Some(_) => Look::of(self.props, block, under),
+            None => {
+                let style = self.step_style(block.location, &block.style);
+                Look::styled(self.props, style, block.span, under)
+            }
+        }
     }
 
     /// The family a run in `style` is written in, where Folio knows it:
@@ -3453,7 +6819,11 @@ impl<'a> Cx<'a> {
             }
         }
         self.enclosing.push(block.location);
+        self.enclosing_blocks.push(block);
+        self.enclosing_names.push(block.element.to_string());
         self.block_inner(block, base, fonts, depth, body, free, lists);
+        self.enclosing_names.pop();
+        self.enclosing_blocks.pop();
         self.enclosing.pop();
         self.columns = columns;
         if hides {
@@ -3472,6 +6842,11 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
         lists: bool,
     ) {
+        // A part's own grid: a slide sets the text of an element's parts
+        // together, and no shape stands behind one alone.
+        if block.part.is_some() && block.backdrop.is_some() && self.hiding == 0 {
+            self.backdrop_left_out(block);
+        }
         // The template part that is the slide's title.
         if self
             .title_part
@@ -3479,10 +6854,25 @@ impl<'a> Cx<'a> {
         {
             return;
         }
+        if self.grouping && is_row(block) && self.row_cells.is_some() {
+            // A header's row: each cell's text by itself, set in its cell.
+            for child in &block.children {
+                let TextFlow::Block(cell) = child else {
+                    continue;
+                };
+                let mut cell_body = TextBody::default();
+                self.block(cell, base, fonts, depth, &mut cell_body, free, lists);
+                if let Some(cells) = &mut self.row_cells {
+                    cells.push((cell.location, cell_body));
+                }
+            }
+            return;
+        }
         if self.grouping && is_row(block) {
             // A template's row in grouped shapes: its cells' text on one
             // line, a space between them.
             let mut line: Option<Paragraph> = None;
+            let before = self.grouped.as_ref().map_or(0, Vec::len);
             for child in &block.children {
                 let TextFlow::Block(cell) = child else {
                     continue;
@@ -3516,15 +6906,45 @@ impl<'a> Cx<'a> {
                     }
                 }
             }
+            // The line stands where layout sets the first cell's text.
+            let mut owner = block.location;
+            if let Some(grouped) = &mut self.grouped {
+                owner = grouped.get(before).copied().unwrap_or(owner);
+                grouped.truncate(before);
+            }
             if let Some(line) = line {
-                self.push(body, line, block.location);
+                self.push(body, line, owner);
             }
             return;
         }
-        if let Some(TableRole::Grid { header_rows }) = &block.table {
+        let left_out = block.part.is_none() && self.skip.contains(&block.location);
+        // In the margin (SPEC §7.6), where nothing holds it: beside the
+        // text, whatever it is written as.
+        let in_margin = !left_out
+            && block.part.is_none()
+            && block.margin
+            && self.owners.is_some()
+            && !self.in_cell;
+        if in_margin {
+            self.beside.insert(block.location);
+        }
+        let placed = free.len();
+        if !left_out && let Some(TableRole::Grid { header_rows }) = &block.table {
+            // As shapes, where a table cannot hold it (SPEC §11.3).
+            if self.hiding == 0
+                && let Some(holds) = self.as_shapes(block)
+            {
+                self.grid_shapes(block, *header_rows, holds, fonts, free);
+                if in_margin {
+                    self.beside
+                        .extend(free[placed..].iter().map(|f| f.location));
+                }
+                return;
+            }
             if block.part.is_none() && block.backdrop.is_some() && self.hiding == 0 {
                 self.backdrop_left_out(block);
             }
+            self.room_left_out(block);
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
                 self.away.push(block.location);
@@ -3537,7 +6957,7 @@ impl<'a> Cx<'a> {
             }
             return;
         }
-        if block.part.is_none() && self.skip.contains(&block.location) {
+        if left_out {
             if self.pictures.contains(&block.location) {
                 for child in &block.children {
                     if let TextFlow::Block(part) = child
@@ -3549,11 +6969,18 @@ impl<'a> Cx<'a> {
             }
             return;
         }
+        // A run-in element is text of the paragraph it starts (SPEC §7.2),
+        // whatever its component's own output is.
+        if block.run_in.is_some() {
+            return;
+        }
         // A component's own output for the instance, in place of its
         // content (D-92-1).
         if block.part.is_none()
+            && !in_margin
             && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location))
         {
+            self.room_left_out(block);
             self.export_blocks(blocks, block, base, fonts, depth, body, free, lists);
             return;
         }
@@ -3566,6 +6993,9 @@ impl<'a> Cx<'a> {
                     self.away.push(block.location);
                     return;
                 }
+                if self.step.as_ref().is_some_and(|step| step.moment) {
+                    self.changes |= self.step_changes_block(block);
+                }
                 let provenance = self.id(block.span, block.location);
                 free.push(Free {
                     location: block.location,
@@ -3575,22 +7005,69 @@ impl<'a> Cx<'a> {
                         math: None,
                     },
                 });
+                // What stands in the margin beside it is outside the
+                // picture.
+                if !in_margin {
+                    self.beside_picture(block, base, fonts, body, free);
+                }
                 return;
             }
-            Some(Mapping::Placeholder) if block.part.is_none() => {
-                let provenance = self.id(block.span, block.location);
-                let text = format!("[{}]", block.element);
-                self.piece(block.span, block.location, &text);
-                self.piece(Span::detached(), Location::DETACHED, "");
-                let paragraph = Paragraph::new(vec![DeckRun {
-                    text,
-                    style: TextStyle::default(),
-                    provenance,
-                }]);
-                self.push(body, paragraph, block.location);
+            Some(Mapping::Placeholder) if block.part.is_none() && !in_margin => {
+                self.named(block, body);
                 return;
             }
             _ => {}
+        }
+        // A note or block in the margin: a shape where layout sets it
+        // (SPEC §7.6, #966), with a header where its template gives it one.
+        // In a table's cell, inside a grouped element or in the title it is
+        // text, as what holds it is.
+        if in_margin {
+            if self.hiding > 0 {
+                self.away.push(block.location);
+                return;
+            }
+            let at = free.len();
+            let header = self.grouped_header(block);
+            let kind = self.group(block, header, fonts, free);
+            free.insert(
+                at,
+                Free {
+                    location: block.location,
+                    kind,
+                },
+            );
+            self.beside.extend(free[at..].iter().map(|f| f.location));
+            return;
+        }
+        // An element its package draws: shapes of its first state, which its
+        // other states play over (SPEC §10.5). Only on the slide, as a group
+        // is.
+        if block.part.is_none()
+            && self.owners.is_some()
+            && !self.grouping
+            && self.shaped.contains(&block.location)
+        {
+            if self.hiding > 0 {
+                self.away.push(block.location);
+                return;
+            }
+            self.changes |= self.step_changes_block(block);
+            let (props, collected) = (self.props, self.collected);
+            let hidden = self.hidden_at_start.clone();
+            let mut host = DynamicHost { cx: self, fonts };
+            let dynamic = Rc::new(Dynamic::of(props, collected, block, &hidden, &mut host));
+            // As the slide's own steps have it: its moments keep it so.
+            if !self.step.as_ref().is_some_and(|step| step.moment) {
+                self.dynamics.insert(block.location, dynamic.clone());
+            }
+            free.push(Free {
+                location: block.location,
+                kind: FreeKind::Dynamic(dynamic),
+            });
+            // What stands in the margin beside it is no part of it.
+            self.beside_picture(block, base, fonts, body, free);
+            return;
         }
         // An element shown with a template of a header and a body: grouped
         // shapes (SPEC §5.3).
@@ -3610,7 +7087,7 @@ impl<'a> Cx<'a> {
                 // The group is drawn below what it holds that is placed
                 // on its own (a picture, a table, another group).
                 let at = free.len();
-                let kind = self.group(block, header, fonts, free);
+                let kind = self.group(block, Some(header), fonts, free);
                 free.insert(
                     at,
                     Free {
@@ -3623,11 +7100,40 @@ impl<'a> Cx<'a> {
         }
         // Any other element's backdrop: shapes behind the placeholder or
         // text box that holds its text (SPEC §11.3).
-        if block.part.is_none()
-            && self.owners.is_some()
-            && self.hiding == 0
-            && let Some(backdrop) = self.backdrop(block)
-        {
+        // So is the box it draws itself.
+        let under = self.under;
+        let on_slide = block.part.is_none() && self.owners.is_some();
+        let own_box = on_slide
+            && !matches!(block.table, Some(TableRole::Cell(_)))
+            && !self.box_of(block).is_slide()
+            && self.boxed_ever(block);
+        if own_box || (on_slide && block.backdrop.is_some()) {
+            // On a step that hides it too, so that its text stands in the
+            // same place on every step.
+            self.behind += 1;
+            self.around.insert(block.location);
+        }
+        let backdrop = match &block.backdrop {
+            _ if self.hiding > 0 => None,
+            Some(_) if on_slide => self.backdrop(block),
+            _ if own_box && self.boxed(block).is_some() => {
+                let nothing = folio_core::text::TextBackdrop {
+                    items: Default::default(),
+                    slice: true,
+                };
+                Some(self.backdrop_of(block, std::sync::Arc::new(nothing)))
+            }
+            _ => None,
+        };
+        if let Some(backdrop) = backdrop {
+            if matches!(
+                block.style.value(self.props, self.props.builtin("width")),
+                Some(Value::Keyword(k)) if k.as_str() == "fit-content"
+            ) {
+                self.fitted.insert(block.location);
+            }
+            // What it holds shows over its colour.
+            self.under = backdrop.fill.unwrap_or(under);
             free.push(Free {
                 location: block.location,
                 kind: FreeKind::Backdrop(Box::new(backdrop)),
@@ -3641,8 +7147,17 @@ impl<'a> Cx<'a> {
             // title, where its text is the cell's, the group's or the
             // title placeholder's.
             self.backdrop_left_out(block);
+        } else {
+            self.box_left_out(block);
         }
+        self.room_waits(block);
         let element = block.element.name.as_str();
+        // One aligned in the body's box leaves the levels of the lists
+        // around it (D-1646-1).
+        let depth = match folio_core::layout::in_body(block, self.props) {
+            true => 0,
+            false => depth,
+        };
         let item = block.part.is_none()
             && lists
             && matches!(element, "list-item" | "enum-item" | "term-item");
@@ -3673,6 +7188,12 @@ impl<'a> Cx<'a> {
                         // at the item's level.
                         None => (Bullet::None, depth.saturating_sub(1), None),
                     };
+                    self.first_paragraphs
+                        .entry(block.location)
+                        .or_insert((*index, block));
+                    if let Some(marker) = &strip {
+                        self.markers.insert(block.location, marker.as_str().into());
+                    }
                     let before = free.len();
                     let runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
                     let around = self.enclosing.iter().rev().nth(1).copied();
@@ -3681,6 +7202,19 @@ impl<'a> Cx<'a> {
                             .insert(item.location, [Some(block.location), around]);
                     }
                     let math = std::mem::take(&mut self.inline_math);
+                    // The margin notes anchored in it, each a shape of its
+                    // own.
+                    self.margin_notes(paragraph, base, fonts, body, free);
+                    let hang = paragraph.hang.map(|h| h.gutter);
+                    // A marker that stays text hangs with the tab that
+                    // takes its text to where the lines after it start,
+                    // in place of the no-break space that ends it.
+                    let mut runs = runs;
+                    if let Some(h) = paragraph.hang
+                        && bullet == Bullet::None
+                    {
+                        tab_after_marker(&mut runs, h.end);
+                    }
                     // A paragraph whose text a step hides hides its marker.
                     let hidden = self.hiding > 0
                         || ((!runs.is_empty() || !math.is_empty())
@@ -3696,6 +7230,19 @@ impl<'a> Cx<'a> {
                             math,
                             tabs: Vec::new(),
                             space_before: None,
+                            own_space: None,
+                            inset: (0, 0),
+                            line_spacing: None,
+                            // A hanging marker (SPEC §4.5): the text where
+                            // Folio starts it in its list, the first line
+                            // its gutter before.
+                            hang: hang.map(|gutter| {
+                                let start = crate::docx::hanging_start(
+                                    self.props,
+                                    self.enclosing_blocks.iter().copied(),
+                                );
+                                (emu(start.max(gutter)), emu(gutter))
+                            }),
                         };
                         self.push(body, paragraph, block.location);
                     }
@@ -3705,6 +7252,7 @@ impl<'a> Cx<'a> {
                 }
             }
         }
+        self.under = under;
         if item {
             // An item without a paragraph leaves no marker waiting.
             self.pending = None;
@@ -3718,7 +7266,8 @@ impl<'a> Cx<'a> {
             && self.hiding == 0
         {
             let provenance = self.id(math.span, math.location);
-            let style = fonts.refer(&run_style(self.props, &block.style));
+            let style = self.step_style(block.location, &block.style);
+            let style = fonts.refer(&run_style(self.props, style));
             let body = folio_ooxml::omml::fits(&math.formula)
                 .then(|| self.display_math(math, &style, provenance));
             if body.is_none() {
@@ -3819,6 +7368,10 @@ impl<'a> Cx<'a> {
         };
         TextBody {
             paragraphs,
+            // PowerPoint keeps room inside a text box and above a formula,
+            // which would set it below its laid-out box; in the middle of
+            // the box, as much of that room is above it as below (#1756).
+            anchor: Some(folio_ooxml::deck::Anchor::Middle),
             ..TextBody::default()
         }
     }
@@ -3886,6 +7439,35 @@ impl<'a> Cx<'a> {
             .collect()
     }
 
+    /// Whether the step being written changes a drawing.
+    fn step_changes(&self, drawing: &folio_core::text::TextDrawing) -> bool {
+        self.step.is_some()
+            && (!self.unshown(drawing).is_empty()
+                || !self.restyled_items(drawing).is_empty()
+                || self.label_changes(drawing))
+    }
+
+    /// Whether the step being written restyles, emphasises, leaves out or
+    /// hides a block, or one inside it, or text in them.
+    fn step_changes_block(&self, block: &TextBlock) -> bool {
+        let Some(step) = &self.step else {
+            return false;
+        };
+        let changed = |location: Location| {
+            step.restyled.contains_key(&location)
+                || !matches!(self.shown(location), Shown::Visible(None))
+        };
+        changed(block.location)
+            || block.children.iter().any(|child| match child {
+                TextFlow::Block(child) => self.step_changes_block(child),
+                TextFlow::Paragraph(index) => self
+                    .collected
+                    .paragraphs
+                    .get(*index)
+                    .is_some_and(|p| p.sources.iter().any(|s| changed(s.location))),
+            })
+    }
+
     /// Whether the step being written leaves out or hides some of a
     /// drawing's labels' text, a formula or image in it included.
     fn label_changes(&self, drawing: &folio_core::text::TextDrawing) -> bool {
@@ -3942,6 +7524,11 @@ impl<'a> Cx<'a> {
     ) -> Option<Vec<folio_ooxml::shapes::Piece>> {
         use folio_ooxml::shapes::{Look, Piece};
         let paragraph = self.collected.paragraphs.get(index)?;
+        // A picture, shown or hidden on this step, keeps the label a
+        // picture too, with no room kept for it in text (D-1642-3).
+        if paragraph.objects.iter().any(|o| o.image.is_some()) {
+            return None;
+        }
         let full = run_style(self.props, &paragraph.style);
         let mut placed = Vec::new();
         // The formulas the paragraph that holds the drawing has collected
@@ -3963,6 +7550,8 @@ impl<'a> Cx<'a> {
                 },
                 bold: style.bold.or(full.bold).unwrap_or(false),
                 italic: style.italic.or(full.italic).unwrap_or(false),
+                caps: style.caps.or(full.caps).unwrap_or(false),
+                baseline: style.baseline.or(full.baseline).unwrap_or(0),
                 hidden: style.hidden,
             }
         };
@@ -4003,8 +7592,8 @@ impl<'a> Cx<'a> {
             "backdrop-left-out",
             block.span,
             "PowerPoint holds this element's text where no backdrop can go (a table, a \
-             table's cell, an element written as grouped shapes, or the slide's title), so its \
-             backdrop is left out of the PowerPoint file"
+             table's cell, an element written as grouped shapes or a part of one, or the slide's \
+             title), so its backdrop or grid is left out of the PowerPoint file"
                 .into(),
         );
     }
@@ -4012,6 +7601,23 @@ impl<'a> Cx<'a> {
     /// An element's backdrop, with the provenance of what it draws.
     fn backdrop(&mut self, block: &TextBlock) -> Option<Backdrop> {
         let drawn = block.backdrop.clone()?;
+        let graphics = folio_core::style::GroupId::GRAPHICS;
+        let style = self.step_style(block.location, &block.style);
+        let group = style.group(graphics).clone();
+        if !self.step.as_ref().is_some_and(|step| step.moment) {
+            self.graphics.insert(block.location, group);
+        } else if self.graphics.get(&block.location) != Some(&group) {
+            self.redrawn.insert(block.location);
+        }
+        Some(self.backdrop_of(block, drawn))
+    }
+
+    /// `drawn`, the backdrop of an element or nothing, over its own box.
+    fn backdrop_of(
+        &mut self,
+        block: &TextBlock,
+        drawn: std::sync::Arc<folio_core::text::TextBackdrop>,
+    ) -> Backdrop {
         let id = self.id(block.span, block.location);
         let ids = drawn
             .items
@@ -4021,12 +7627,98 @@ impl<'a> Cx<'a> {
                 (key, self.id(item.span, item.location))
             })
             .collect();
-        Some(Backdrop {
+        // The element's colour, as the step shows it, lies under it, over
+        // the slide's.
+        let style = self.step_style(block.location, &block.style);
+        let fill = match Look::styled(self.props, style, block.span, self.under).fill {
+            Some(Color::Rgb(rgb)) => Some(rgb),
+            _ => None,
+        };
+        Backdrop {
             drawn,
             name: block.element.name.to_string(),
             id,
             ids,
-        })
+            boxed: Box::new(folio_core::layout::BlockBox::of(
+                style,
+                self.props,
+                block.span,
+                Abs::zero(),
+                Abs::zero(),
+            )),
+            fill,
+            slots: self.slots.clone(),
+            corners: None,
+        }
+    }
+
+    /// Whether a block's own box shows on some step or moment of its slide,
+    /// so that its text is set the same way on all of them.
+    fn boxed_ever(&self, block: &TextBlock) -> bool {
+        self.boxed(block).is_some()
+            || self.boxed_steps.contains(&block.location)
+            || self.boxed_in_style(block, &block.style).is_some()
+    }
+
+    /// Whether a block's own box shows, by its background or a border, and
+    /// which of the two it is.
+    fn boxed(&self, block: &TextBlock) -> Option<&'static str> {
+        self.boxed_in_style(block, self.step_style(block.location, &block.style))
+    }
+
+    /// [`Self::boxed`] of the block in a style.
+    fn boxed_in_style(&self, block: &TextBlock, style: &ComputedStyle) -> Option<&'static str> {
+        let look = Look::styled(self.props, style, block.span, self.under);
+        match look.fill {
+            Some(_) => Some("background"),
+            None => look.borders.iter().any(Option::is_some).then_some("border"),
+        }
+    }
+
+    /// Notes for the export report that a block's box is not drawn: one of
+    /// a template's parts, or of an element whose text a table's cell, a
+    /// grouped element or the title holds.
+    fn box_left_out(&mut self, block: &TextBlock) {
+        // A grouped element's header is a panel of its own, with the boxes
+        // in it.
+        let drawn = self.row_cells.is_some()
+            || (self.grouping
+                && block.part.as_ref().map(|p| p.as_str()) == Some(folio_core::style::HEADER_PART))
+            || block.table.is_some();
+        if self.hiding == 0
+            && !drawn
+            && !self.box_of(block).is_slide()
+            && let Some(property) = self.boxed(block)
+            && self.boxes_left_out.insert(block.location)
+        {
+            let at = self.id(block.span, block.location);
+            let element = block.element.to_string();
+            self.render.unsupported.push((property, element, at));
+        }
+    }
+
+    /// Notes for the export report that the box behind an element's text is
+    /// not drawn, as its text is on another slide or page.
+    fn leave_box(&mut self, location: Location) {
+        let Some(block) = self.blocks.get(&location).copied() else {
+            return;
+        };
+        if self.boxes_left_out.insert(location) {
+            let property = self.boxed(block).unwrap_or("backdrop");
+            let at = self.id(block.span, location);
+            let element = block.element.to_string();
+            self.render.unsupported.push((property, element, at));
+        }
+    }
+
+    /// Whether an item is a box behind the slide's text, which the text
+    /// need not stand clear of. A drawing with a box of its own is none.
+    fn holds_text(&self, item: &Free) -> bool {
+        matches!(item.kind, FreeKind::Backdrop(_))
+            || self
+                .boxed_in
+                .values()
+                .any(|around| *around == item.location)
     }
 
     /// The header of an element's block that its template gives a header
@@ -4068,28 +7760,247 @@ impl<'a> Cx<'a> {
         (!title && !holds_grid(block)).then_some(header)
     }
 
+    /// Writes an element's placeholder: its name (SPEC §3.5).
+    fn named(&mut self, block: &TextBlock, body: &mut TextBody) {
+        let provenance = self.id(block.span, block.location);
+        let text = format!("[{}]", block.element);
+        self.piece(block.span, block.location, &text);
+        self.piece(Span::detached(), Location::DETACHED, "");
+        let paragraph = Paragraph::new(vec![DeckRun {
+            text,
+            style: TextStyle::default(),
+            provenance,
+        }]);
+        self.push(body, paragraph, block.location);
+    }
+
+    /// Writes the margin notes anchored in a paragraph, each a shape of its
+    /// own (SPEC §7.6).
+    fn margin_notes(
+        &mut self,
+        paragraph: &CollectedParagraph,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
+    ) {
+        let collected = self.collected;
+        let paused = self.paused_from(paragraph);
+        for anchor in &paragraph.notes {
+            let Some(note) = collected.notes.get(anchor.note).filter(|n| n.margin) else {
+                continue;
+            };
+            if self.owners.is_some() && !self.in_cell {
+                // One after a pause waits for its step, as the text there
+                // does.
+                let waits = paused.is_some_and(|from| anchor.range.start >= from);
+                self.hiding += u32::from(waits);
+                self.block(note, base, fonts, 0, body, free, true);
+                self.hiding -= u32::from(waits);
+            } else {
+                self.warn_once(
+                    "note-left-out",
+                    note.span,
+                    "PowerPoint gets no margin note from inside a table, a title or a grouped \
+                     element, so the slide leaves it out"
+                        .into(),
+                );
+            }
+        }
+    }
+
+    /// Writes what stands in the margin beside an element written as a
+    /// picture, which the picture leaves out: the margin notes anchored in
+    /// it, and the blocks in the margin it holds.
+    fn beside_picture(
+        &mut self,
+        block: &'a TextBlock,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
+    ) {
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(index) => {
+                    let paragraph = &self.collected.paragraphs[*index];
+                    self.margin_notes(paragraph, base, fonts, body, free);
+                }
+                TextFlow::Block(child) if child.margin => {
+                    self.block(child, base, fonts, 0, body, free, true);
+                }
+                TextFlow::Block(child) => self.beside_picture(child, base, fonts, body, free),
+            }
+        }
+    }
+
+    /// Whether no block around a figure on its slide draws a box, holds its
+    /// text in a shape of its own or is written as something else in its
+    /// place, which its caption would leave.
+    fn stands_free(&self, figure: &TextBlock) -> bool {
+        let mut at = self.parents.get(&figure.location).copied();
+        // A tree, so the walk ends at the root; bounded all the same.
+        for _ in 0..=self.parents.len() {
+            let Some(here) = at else { break };
+            if let Some(block) = self.blocks.get(&here).copied() {
+                if self.box_of(block).is_slide() {
+                    break;
+                }
+                if block.table.is_some()
+                    || block.backdrop.is_some()
+                    || self.boxed_ever(block)
+                    || self.grouped_header(block).is_some()
+                    || self.shaped.contains(&here)
+                    || self.exports.is_some_and(|e| e.get(&here).is_some())
+                    || matches!(
+                        self.mappings.and_then(|m| m.get(&here)),
+                        Some(Mapping::Picture | Mapping::Placeholder)
+                    )
+                {
+                    return false;
+                }
+            }
+            at = self.parents.get(&here).copied();
+        }
+        true
+    }
+
+    /// The parts of a figure that are its caption, where they can stand in a
+    /// text box of their own: paragraphs of text and formulas, without
+    /// boxes, pictures or margin notes, which layout places on its own page.
+    fn caption_of(&self, figure: &'a TextBlock) -> Vec<&'a TextBlock> {
+        let parts: Vec<&TextBlock> = figure
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                TextFlow::Block(part) if part.part.is_some() => Some(part),
+                _ => None,
+            })
+            .filter(|part| holds_words(part, self.collected))
+            .collect();
+        // The figure leaves the text whole, so all its text has to be here.
+        let elsewhere = figure.children.iter().any(|child| match child {
+            TextFlow::Paragraph(index) => {
+                let mut text = self.collected.paragraphs[*index].paragraph.text.chars();
+                text.any(|c| !c.is_whitespace() && c != '\u{FFFC}')
+            }
+            TextFlow::Block(child) => child.part.is_none() && holds_words(child, self.collected),
+        });
+        let plain = |part: &&TextBlock| {
+            part.backdrop.is_none()
+                && self.boxed_in_style(part, &part.style).is_none()
+                && paragraphs_of(part).count() == part.children.len()
+                && paragraphs_of(part).all(|index| {
+                    let paragraph = &self.collected.paragraphs[index];
+                    let mut notes = paragraph.notes.iter();
+                    paragraph.boxes.is_empty()
+                        && paragraph.objects.iter().all(|o| o.math.is_some())
+                        && !notes.any(|n| {
+                            let note = self.collected.notes.get(n.note);
+                            note.is_some_and(|note| note.margin)
+                        })
+                })
+        };
+        match !elsewhere && parts.iter().all(plain) {
+            true => parts,
+            false => Vec::new(),
+        }
+    }
+
+    /// The text of a figure's caption ([`Self::caption_of`]), formatted
+    /// directly, as it is no placeholder's.
+    fn caption(
+        &mut self,
+        parts: &[&'a TextBlock],
+        fonts: &ThemeFonts,
+        free: &mut Vec<Free>,
+    ) -> TextBody {
+        let owners = self.owners.take();
+        let grouping = std::mem::replace(&mut self.grouping, true);
+        let mut body = TextBody::default();
+        for part in parts {
+            self.block(
+                part,
+                &TextStyle::default(),
+                fonts,
+                0,
+                &mut body,
+                free,
+                false,
+            );
+        }
+        self.owners = owners;
+        self.grouping = grouping;
+        body
+    }
+
     /// The grouped shapes of an element shown with a template of a header
     /// and a body: the header's text, and everything else the element
     /// holds as the body's, each formatted directly as a table cell's is.
     fn group(
         &mut self,
         block: &'a TextBlock,
-        header: &'a TextBlock,
+        header: Option<&'a TextBlock>,
         fonts: &ThemeFonts,
         free: &mut Vec<Free>,
     ) -> FreeKind {
+        // The element's box over the slide's background; its header over
+        // the element's box.
+        let body_look = self.look_of(block, self.under);
+        let under = match body_look.fill {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => self.under,
+        };
+        let header_look = header.map(|header| self.look_of(header, under));
+        // The boxes of the header's own blocks that show (a template's
+        // `box(..)` with its background, a badge's border), which its one
+        // text box would leave out (#1689).
+        let mut inner = Vec::new();
+        if let Some((header, look)) = header.zip(header_look.as_ref()) {
+            let header_under = match look.fill {
+                Some(Color::Rgb(rgb)) => rgb,
+                _ => under,
+            };
+            self.inner_looks(header, &mut vec![header.location], header_under, &mut inner);
+        }
         let base = TextStyle::default();
         // The group's paragraphs are not the slide body's, and a list
         // item's marker waits for a paragraph of the body.
         let owners = self.owners.take();
         let pending = self.pending.take();
         let grouping = std::mem::replace(&mut self.grouping, true);
+        let grouped = self.grouped.replace(Vec::new());
         let mut head = TextBody::default();
         let mut body = TextBody::default();
-        for child in &block.children {
+        let mut cells = Vec::new();
+        let mut head_owner = None;
+        let placed = free.len();
+        // Its component's own output (D-92-1), or its name where it has a
+        // placeholder, in place of its content.
+        let export = self.exports.and_then(|e| e.get(&block.location));
+        let named = matches!(
+            self.mappings.and_then(|m| m.get(&block.location)),
+            Some(Mapping::Placeholder)
+        );
+        if let Some(blocks) = export {
+            self.export_blocks(blocks, block, &base, fonts, 0, &mut body, free, true);
+        } else if named {
+            self.named(block, &mut body);
+        }
+        for child in block.children.iter().filter(|_| export.is_none() && !named) {
             match child {
-                TextFlow::Block(b) if std::ptr::eq(b, header) => {
+                TextFlow::Block(b) if header.is_some_and(|h| std::ptr::eq(b, h)) => {
+                    // A row's cells set apart where the header draws boxes
+                    // inside it, else its text on one line.
+                    let outer =
+                        std::mem::replace(&mut self.row_cells, (!inner.is_empty()).then(Vec::new));
+                    let before = self.grouped.as_ref().map_or(0, Vec::len);
                     self.block(b, &base, fonts, 0, &mut head, free, true);
+                    if let Some(grouped) = &mut self.grouped {
+                        head_owner = grouped.get(before).copied();
+                        grouped.truncate(before);
+                    }
+                    cells = std::mem::replace(&mut self.row_cells, outer).unwrap_or_default();
                 }
                 TextFlow::Block(b) => self.block(b, &base, fonts, 0, &mut body, free, true),
                 TextFlow::Paragraph(index) => {
@@ -4099,11 +8010,12 @@ impl<'a> Cx<'a> {
                     if !runs.is_empty() || !math.is_empty() {
                         let hidden = runs.iter().all(|r| r.style.hidden)
                             && math.iter().all(|m| m.style.hidden);
-                        body.paragraphs.push(Paragraph {
+                        let paragraph = Paragraph {
                             hidden,
                             math,
                             ..Paragraph::new(runs)
-                        });
+                        };
+                        self.push(&mut body, paragraph, block.location);
                     }
                 }
             }
@@ -4111,20 +8023,152 @@ impl<'a> Cx<'a> {
         self.owners = owners;
         self.pending = pending;
         self.grouping = grouping;
-        // The element's box over the slide's background; its header over
-        // the element's box.
-        let body_look = Look::of(self.props, block, self.under);
-        let under = match body_look.fill {
-            Some(Color::Rgb(rgb)) => rgb,
-            _ => self.under,
-        };
-        let header_look = Look::of(self.props, header, under);
+        let owners = std::mem::replace(&mut self.grouped, grouped).unwrap_or_default();
+        let header = header
+            .filter(|_| export.is_none() && !named)
+            .zip(header_look)
+            .map(|(header, look)| GroupHeader {
+                text: head,
+                look,
+                inner,
+                cells: cells
+                    .into_iter()
+                    .filter_map(|(location, text)| {
+                        let mut path = vec![header.location];
+                        path_to(header, location, &mut path).then_some((path, text))
+                    })
+                    .collect(),
+                owner: head_owner,
+                top: None,
+            });
+        // Its text stands in a box taller than it as `align-content` says.
+        let boxed = self.box_of(block);
+        // Not where it holds what layout places, which would not move with
+        // its text.
+        if boxed.min_height > Abs::zero() && anchor(boxed.align_content).is_some() {
+            if free.len() == placed {
+                body.anchor = anchor(boxed.align_content);
+            } else {
+                self.room_left_out(block);
+            }
+        }
         FreeKind::Group(Box::new(Grouped {
             name: block.element.name.to_string(),
-            header: (head, header_look),
+            header,
             body: (body, body_look),
-            backdrop: self.backdrop(block),
+            owners,
+            top: None,
+            backdrop: self.backdrop(block).map(|mut b| {
+                b.boxed.border = Default::default();
+                b
+            }),
         }))
+    }
+
+    /// The looks of the blocks inside `block` that draw a box, with the
+    /// locations from the header down to each by which its box is found
+    /// in the element's ([`nested_box`]).
+    fn inner_looks(
+        &self,
+        block: &TextBlock,
+        path: &mut Vec<Location>,
+        under: Rgb,
+        out: &mut Vec<(Vec<Location>, Look)>,
+    ) {
+        for child in &block.children {
+            let TextFlow::Block(b) = child else {
+                continue;
+            };
+            // Not what the step or variant leaves out, nor what is written
+            // as a picture, which shows its own box.
+            let away = (b.part.is_none() && !matches!(self.shown(b.location), Shown::Visible(_)))
+                || (b.part.is_none() && self.skip.contains(&b.location))
+                || self
+                    .collected
+                    .spaces
+                    .iter()
+                    .any(|s| s.location == b.location && s.part == b.part);
+            if away {
+                continue;
+            }
+            let look = self.look_of(b, under);
+            path.push(b.location);
+            if look.fill.is_some() || look.borders.iter().any(Option::is_some) {
+                out.push((path.clone(), look.clone()));
+            }
+            let under = match look.fill {
+                Some(Color::Rgb(rgb)) => rgb,
+                _ => under,
+            };
+            self.inner_looks(b, path, under, out);
+            path.pop();
+        }
+    }
+
+    /// Notes for the export report that a block's `align-content` is left
+    /// out (SPEC §11.3, D-1634-2): text a placeholder or a cell holds, a
+    /// table and a component's own output stand in no box of the block's,
+    /// so nothing holds the room its content is placed in.
+    fn room_left_out(&mut self, block: &TextBlock) {
+        if self.has_room(block) && self.left_out.insert(block.location) {
+            let at = self.id(block.span, block.location);
+            let element = block.element.to_string();
+            self.render.unsupported.push(("align-content", element, at));
+        }
+    }
+
+    /// Whether a block is taller than its content and places it by
+    /// `align-content`.
+    fn has_room(&self, block: &TextBlock) -> bool {
+        let boxed = self.box_of(block);
+        self.hiding == 0
+            && !matches!(block.table, Some(TableRole::Cell(_)))
+            && !boxed.is_slide()
+            && boxed.min_height > Abs::zero()
+            && anchor(boxed.align_content).is_some()
+    }
+
+    /// As [`Self::room_left_out`], but for a block of the slide's text once
+    /// it is known whether the text is set where layout sets it, which
+    /// keeps the room ([`Self::report_rooms`]).
+    fn room_waits(&mut self, block: &TextBlock) {
+        if self.owners.is_none() || self.in_cell {
+            self.room_left_out(block);
+        } else if self.has_room(block) {
+            let element = block.element.to_string();
+            self.rooms.push((block.location, block.span, element));
+        }
+    }
+
+    /// Notes the aligned blocks of the text just written: as set in place
+    /// where the text is (`lined`), else as left out.
+    fn report_rooms(&mut self, lined: bool) {
+        for (location, span, element) in std::mem::take(&mut self.rooms) {
+            if !self.left_out.insert(location) {
+                continue;
+            }
+            let at = self.id(span, location);
+            match lined {
+                true => self.direct.push(folio_ooxml::docx::Direct {
+                    property: "align-content".to_owned(),
+                    element,
+                    reason: folio_ooxml::report::DirectReason::FixedPlace,
+                    at,
+                }),
+                false => self.render.unsupported.push(("align-content", element, at)),
+            }
+        }
+    }
+
+    /// The box of a block, its margins left out.
+    fn box_of(&self, block: &TextBlock) -> folio_core::layout::BlockBox {
+        folio_core::layout::BlockBox::of(
+            &block.style,
+            self.props,
+            block.span,
+            Abs::zero(),
+            Abs::zero(),
+        )
     }
 
     /// A component's output for the instance whose block is `owner`: its
@@ -4183,6 +8227,7 @@ impl<'a> Cx<'a> {
                     // and the cells' paragraphs are not the body's.
                     let pending = self.pending.take();
                     let owners = self.owners.take();
+                    let grouped = self.grouped.take();
                     let columns = rows.iter().map(|r| r.len()).max().unwrap_or(0).max(1);
                     let mut table_rows = Vec::with_capacity(rows.len());
                     for row in rows {
@@ -4224,6 +8269,7 @@ impl<'a> Cx<'a> {
                     });
                     self.pending = pending;
                     self.owners = owners;
+                    self.grouped = grouped;
                 }
                 ExportBlock::Image { image, alt } => {
                     // Read and checked as a document's own image is.
@@ -4241,11 +8287,12 @@ impl<'a> Cx<'a> {
                         loaded,
                         width: Value::Auto,
                         alt: Some(alt.clone()),
+                        fit: std::array::from_fn(|_| Value::Auto),
                     };
                     if let Some(picture) = self.picture(owner.span, owner.location, &text_image) {
                         free.push(Free {
                             location: owner.location,
-                            kind: FreeKind::Picture(picture),
+                            kind: FreeKind::Picture(picture, None),
                         });
                     }
                 }
@@ -4260,6 +8307,9 @@ impl<'a> Cx<'a> {
                                 self.block(part, base, fonts, depth, body, free, lists);
                             }
                             TextFlow::Paragraph(index) if own => {
+                                self.first_paragraphs
+                                    .entry(owner.location)
+                                    .or_insert((*index, owner));
                                 let paragraph = &self.collected.paragraphs[*index];
                                 let runs = self.runs(paragraph, base, fonts, None, free);
                                 let math = std::mem::take(&mut self.inline_math);
@@ -4290,11 +8340,34 @@ impl<'a> Cx<'a> {
     /// Adds a paragraph to a text body, noting, in the slide's body, the
     /// block whose box measures it.
     fn push(&mut self, body: &mut TextBody, paragraph: Paragraph, owner: Location) {
-        body.paragraphs.push(paragraph);
+        body.paragraphs.push(Paragraph {
+            align: paragraph.align.or_else(|| self.aligned()),
+            ..paragraph
+        });
         if let Some(owners) = &mut self.owners {
             owners.push(owner);
             self.owner_columns.push(self.columns);
+            if let Some(around) = self
+                .enclosing
+                .iter()
+                .rev()
+                .find(|l| self.around.contains(l))
+            {
+                self.boxed_in.insert(owner, *around);
+            }
+        } else if let Some(grouped) = &mut self.grouped {
+            grouped.push(owner);
         }
+    }
+
+    /// How the paragraphs of the block being written are aligned, where not
+    /// as the placeholder's text is. Folio does not know how a template
+    /// aligns its text, so there only what differs from the document's says
+    /// so.
+    fn aligned(&self) -> Option<folio_ooxml::deck::Align> {
+        let own = grid::alignment(self.props, &self.enclosing_blocks.last()?.style);
+        let document = || grid::alignment(self.props, &self.styled_root.style);
+        own.filter(|_| !self.on_template || own != document())
     }
 
     /// The columns of a slide's body (SPEC §13.2): those of the column set
@@ -4321,6 +8394,40 @@ impl<'a> Cx<'a> {
             );
         }
         None
+    }
+
+    /// The text of `blocks`, elements of a slide that stand in one area, in
+    /// a text body, and the block of each of its paragraphs. What stands in
+    /// other areas of the slide, and its `title`, are left out of it
+    /// ([`Self::skip`]).
+    fn text(
+        &mut self,
+        blocks: &[Location],
+        title: Option<Location>,
+        (base, fonts): (&TextStyle, &ThemeFonts),
+        text: &mut TextBody,
+        free: &mut Vec<Free>,
+    ) -> Vec<Location> {
+        self.owners = Some(Vec::new());
+        self.owner_columns.clear();
+        self.set_span = None;
+        self.away.clear();
+        for location in blocks {
+            let Some(block) = self.blocks.get(location).copied() else {
+                continue;
+            };
+            // Itself is not left out, but for the title and the parts of a
+            // picture's block.
+            let own = title != Some(*location)
+                && !self.pictures.contains(location)
+                && self.skip.remove(location);
+            self.block(block, base, fonts, 0, text, free, true);
+            if own {
+                self.skip.insert(*location);
+            }
+        }
+        text.columns = self.body_columns();
+        self.owners.take().unwrap_or_default()
     }
 
     /// The number of an enum item: its marker's number, where it is one.
@@ -4377,7 +8484,7 @@ impl<'a> Cx<'a> {
             ImageFormat::Png => Image::Png(bytes),
             ImageFormat::Jpeg if upright => Image::Jpeg(bytes),
             other => match self.render.image(&loaded.image, loaded.size) {
-                Some(image) => image,
+                Some(image) => vector(image, &loaded.image),
                 None => {
                     self.warn_once(
                         "image-format",
@@ -4392,13 +8499,39 @@ impl<'a> Cx<'a> {
             },
         };
         let id = self.id(span, location);
+        // Its box's shape, as layout gives it (`aspect-ratio`), and how the
+        // box crops and rounds it (#1633); the frame it is fitted to is
+        // its laid-out box.
+        let shape =
+            folio_core::layout::image_size(image, loaded.size.width.max(Abs::pt(1.0)), Abs::zero());
+        let crate::office_shapes::OfficePicture { size, clip, .. } =
+            crate::office_shapes::picture_clip(image, shape);
         Some(DeckPicture {
             image: stored,
-            width: emu(loaded.size.width),
-            height: emu(loaded.size.height),
+            width: emu(size.width),
+            height: emu(size.height),
             alt: image.alt.as_deref().unwrap_or("").to_owned(),
             provenance: id,
+            clip,
         })
+    }
+
+    /// The width a picture keeps in its line's text on a slide, as Folio's
+    /// layout sizes it, where it stands among words (an icon, D-1642-3):
+    /// `None` for a picture alone in its paragraph, such as a figure's, and
+    /// for one sized by a share of the line or by its natural width, which
+    /// layout narrows to the line, as only layout knows.
+    fn in_text_width(text: &str, image: &folio_core::text::TextImage) -> Option<Abs> {
+        let words = text
+            .chars()
+            .any(|c| c != folio_text::OBJECT && !c.is_whitespace());
+        if !words {
+            return None;
+        }
+        match &image.width {
+            Value::Length(width) => Some(*width),
+            _ => None,
+        }
     }
 
     /// The runs of a paragraph, formatted as they differ from `base`;
@@ -4434,6 +8567,7 @@ impl<'a> Cx<'a> {
                 style.size = paragraph_size;
             }
         };
+        let (highlights, insets) = self.inline_boxes(paragraph, paused_from, free);
         let mut runs: Vec<DeckRun> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
         // The runs before the last formula, which no run after it joins.
@@ -4462,8 +8596,17 @@ impl<'a> Cx<'a> {
                         if paused_from.is_some_and(|at| object.at >= at) && shown != Shown::Absent {
                             shown = Shown::Hidden;
                         }
+                        // A picture among words keeps its width in the line
+                        // on the steps that hide it too (D-1642-3).
+                        let in_text = object
+                            .image
+                            .as_ref()
+                            .filter(|_| object.spacer.is_none())
+                            .and_then(|image| Self::in_text_width(text, image));
                         if shown == Shown::Absent
-                            || (object.math.is_none() && shown == Shown::Hidden)
+                            || (object.math.is_none()
+                                && in_text.is_none()
+                                && shown == Shown::Hidden)
                         {
                             continue;
                         }
@@ -4497,12 +8640,89 @@ impl<'a> Cx<'a> {
                                 barrier,
                             );
                         } else if let Some(image) = &object.image {
-                            if let Some(picture) = self.picture(object.span, object.location, image)
-                            {
+                            let picture = if shown == Shown::Hidden {
+                                None
+                            } else {
+                                self.picture(object.span, object.location, image)
+                            };
+                            let placed = picture.is_some();
+                            if let Some(picture) = picture {
+                                let image = Some(Box::new(image.clone()));
                                 free.push(Free {
                                     location: object.location,
-                                    kind: FreeKind::Picture(picture),
+                                    kind: FreeKind::Picture(picture, image),
                                 });
+                            }
+                            if shown == Shown::Hidden || placed {
+                                // A picture among words, such as an icon
+                                // (SPEC §7.2, D-1642-3), stands over the text
+                                // where Folio's layout sets it, as a run
+                                // cannot hold it: a no-break space keeps its
+                                // width in the line, as a dynamic element's
+                                // box is kept above.
+                                if let Some(width) = in_text {
+                                    self.in_text.insert(object.location);
+                                    self.in_text_spacers += 1;
+                                    let computed = self.step_style(object.location, &style.style);
+                                    let mut style = fonts.refer(&run_style(self.props, computed));
+                                    shown.apply(&mut style);
+                                    style.baseline = None;
+                                    let size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
+                                    let width = (width.to_pt() - size / 4.0).max(0.0);
+                                    let mut spacing = (width * 100.0).round() as i32;
+                                    // In an inline box, as the box's text: its
+                                    // highlight behind the icon, and its side's
+                                    // padding where the box ends at the icon.
+                                    let (from, to) =
+                                        (object.at, object.at + folio_text::OBJECT.len_utf8());
+                                    if let Some((_, color)) = highlights
+                                        .iter()
+                                        .rev()
+                                        .find(|(lit, _)| lit.start <= from && to <= lit.end)
+                                    {
+                                        style.highlight = Some(*color);
+                                    }
+                                    spacing += insets
+                                        .iter()
+                                        .filter(|(at, _)| *at == to)
+                                        .map(|(_, inset)| *inset)
+                                        .sum::<i32>();
+                                    // A box that starts the paragraph at the
+                                    // icon: a zero-width space takes its side.
+                                    if runs.is_empty()
+                                        && let Some((_, left)) =
+                                            insets.iter().find(|(at, _)| *at == from)
+                                    {
+                                        let mut side = style.clone();
+                                        side.highlight = None;
+                                        side.spacing = Some(*left);
+                                        runs.push(DeckRun {
+                                            text: "\u{200B}".into(),
+                                            style: diff(&side, base),
+                                            provenance: self.id(object.span, object.location),
+                                        });
+                                    }
+                                    style.spacing = Some(spacing);
+                                    push_run_after(
+                                        &mut runs,
+                                        DeckRun {
+                                            text: "\u{a0}".into(),
+                                            style: diff(&style, base),
+                                            provenance: self.id(object.span, object.location),
+                                        },
+                                        barrier,
+                                    );
+                                    if self
+                                        .render
+                                        .reported_boxes
+                                        .insert((object.span, object.location))
+                                    {
+                                        let provenance = self.id(object.span, object.location);
+                                        self.render
+                                            .over_text
+                                            .push((object.element.to_string(), provenance));
+                                    }
+                                }
                             }
                         } else if let Some(chunk) = object.math
                             && !seen_math.contains(&chunk.formula)
@@ -4519,6 +8739,9 @@ impl<'a> Cx<'a> {
                                 let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
                                 raised_size(&mut style);
+                                // Set as written (D-1339-1): `mm` in
+                                // capitals would be another unit.
+                                style.caps = style.caps.and(Some(false));
                                 let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
@@ -4556,6 +8779,7 @@ impl<'a> Cx<'a> {
                             let computed = self.step_style(math.location, &style.style);
                             let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
+                            style.caps = style.caps.and(Some(false));
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
                             if folio_ooxml::omml::fits(&math.formula) {
@@ -4605,13 +8829,7 @@ impl<'a> Cx<'a> {
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
                             // A step that changes it lays its slide out
                             // anew (#1269).
-                            if self.step.is_some()
-                                && (!self.unshown(drawing).is_empty()
-                                    || !self.restyled_items(drawing).is_empty()
-                                    || self.label_changes(drawing))
-                            {
-                                self.changes = true;
-                            }
+                            self.changes |= self.step_changes(drawing);
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
                                     self.native(object, drawing, provenance, alt, fonts),
@@ -4629,7 +8847,7 @@ impl<'a> Cx<'a> {
                         }
                     }
                 }
-                folio_text::SegmentKind::Text { .. } => {
+                folio_text::SegmentKind::Text { case, .. } => {
                     if start >= range.end {
                         continue;
                     }
@@ -4652,16 +8870,51 @@ impl<'a> Cx<'a> {
                     {
                         cuts.push(at);
                     }
+                    // And where highlighted boxes start and end, and the
+                    // last character before a box's side.
+                    let before =
+                        |at: usize| text[..at].char_indices().next_back().map_or(at, |(i, _)| i);
+                    for at in highlights
+                        .iter()
+                        .flat_map(|(lit, _)| [lit.start, lit.end])
+                        .chain(insets.iter().flat_map(|(at, _)| [before(*at), *at]))
+                    {
+                        if at > start && at < range.end {
+                            cuts.push(at);
+                        }
+                    }
                     cuts.sort_unstable();
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
-                        let piece: String = text[from..to]
+                        // PowerPoint sets capitals itself (`cap`), but has
+                        // no small letters of its own: they are written so
+                        // (D-1339-1), with
+                        // the paragraph's text deciding where words end.
+                        let lowered = *case == folio_text::Case::Lower;
+                        let written = if lowered {
+                            std::borrow::Cow::Owned(folio_text::case::transform_range(
+                                text,
+                                from..to,
+                                *case,
+                                segment.lang.as_ref(),
+                            ))
+                        } else {
+                            std::borrow::Cow::Borrowed(&text[from..to])
+                        };
+                        let piece: String = written
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
                             .collect();
-                        if piece.is_empty() {
+                        // A hung trailer in a paragraph of its own starts
+                        // with the gap that keeps it off the text.
+                        let gap = paragraph.hung_from == Some(0) && from == 0;
+                        let piece = match gap {
+                            true => piece.trim_start_matches('\u{2003}').to_owned(),
+                            false => piece,
+                        };
+                        if piece.is_empty() && !gap {
                             continue;
                         }
                         let source = paragraph
@@ -4681,6 +8934,32 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        // PowerPoint has no margin beside its text: a hung
+                        // trailer stays in the placeholder (D-1343-1).
+                        if paragraph.hung_from.is_some_and(|at| from <= at && at < to) {
+                            let element = self
+                                .element_name(location)
+                                .or_else(|| self.enclosing_names.last().cloned())
+                                .unwrap_or_default();
+                            self.render
+                                .unsupported
+                                .push(("trailer-position", element, id));
+                        }
+                        if piece.is_empty() {
+                            continue;
+                        }
+                        if lowered {
+                            let element = self
+                                .element_name(location)
+                                .or_else(|| self.enclosing_names.last().cloned())
+                                .unwrap_or_default();
+                            self.direct.push(folio_ooxml::docx::Direct {
+                                property: "text-transform".to_owned(),
+                                element,
+                                reason: folio_ooxml::report::DirectReason::FixedText,
+                                at: id,
+                            });
+                        }
                         if let Some(source) = source {
                             let exact = source.within.len() == source.range.len();
                             let within = match exact {
@@ -4700,19 +8979,54 @@ impl<'a> Cx<'a> {
                         } else {
                             self.piece(Span::detached(), location, &piece);
                         }
-                        let computed = self.step_style(location, &style.style);
                         // As the text stage set it, where a step may
                         // set it otherwise.
                         let plain = self
                             .step
                             .is_some()
                             .then(|| fonts.refer(&run_style(self.props, &style.style)));
-                        let mut style = fonts.refer(&run_style(self.props, computed));
+                        let now = self.step_text(location, &style.style);
+                        let mut style = fonts.refer(&now);
                         shown.apply(&mut style);
                         raised_size(&mut style);
                         if let Some(plain) = plain {
                             let at = source.map_or(paragraph.span, |s| s.span);
                             self.stepped(&style, &plain, base, &piece, at, fonts);
+                        }
+                        // The innermost highlighted box around the text.
+                        if let Some((_, color)) = highlights
+                            .iter()
+                            .rev()
+                            .find(|(lit, _)| lit.start <= from && to <= lit.end)
+                        {
+                            style.highlight = Some(*color);
+                        }
+                        // A box's padding and border as the space after
+                        // the character before its side, so that the text
+                        // after it stands where layout sets it, at its
+                        // shape's side.
+                        let inset: i32 = insets
+                            .iter()
+                            .filter(|(at, _)| *at == to && before(to) == from)
+                            .map(|(_, inset)| *inset)
+                            .sum();
+                        // A box that starts the paragraph's text has no
+                        // character before it: a zero-width space takes
+                        // its left side.
+                        if runs.is_empty()
+                            && let Some((_, left)) = insets.iter().find(|(at, _)| *at == from)
+                        {
+                            let mut side = style.clone();
+                            side.highlight = None;
+                            side.spacing = Some(side.spacing.unwrap_or(0) + left);
+                            runs.push(DeckRun {
+                                text: "\u{200B}".into(),
+                                style: diff(&side, base),
+                                provenance: id,
+                            });
+                        }
+                        if inset != 0 {
+                            style.spacing = Some(style.spacing.unwrap_or(0) + inset);
                         }
                         push_run_after(
                             &mut runs,
@@ -4739,14 +9053,17 @@ impl<'a> Cx<'a> {
         let maths = &mut self.inline_math;
         // A paragraph that only spaces are left of, as where the `#only`
         // it held is not there, is no paragraph.
-        if maths.is_empty() && runs.iter().all(|r| r.text.trim().is_empty()) {
+        let blank = |c: char| c.is_whitespace() && c != '\u{a0}';
+        if maths.is_empty() && runs.iter().all(|r| r.text.trim_matches(blank).is_empty()) {
             runs.clear();
         }
         // Nor does a paragraph start with one.
         while maths.first().is_none_or(|m| m.at > 0)
             && let Some(first) = runs.first_mut()
         {
-            let trimmed = first.text.trim_start().to_owned();
+            // A no-break space stays: it keeps the room of a picture or a
+            // dynamic element's box (D-1642-3).
+            let trimmed = first.text.trim_start_matches(blank).to_owned();
             if trimmed.is_empty() {
                 runs.remove(0);
                 for math in maths.iter_mut() {
@@ -4762,7 +9079,7 @@ impl<'a> Cx<'a> {
         if maths.last().is_none_or(|m| m.at < runs.len())
             && let Some(last) = runs.last_mut()
         {
-            let trimmed = last.text.trim_end().len();
+            let trimmed = last.text.trim_end_matches(blank).len();
             last.text.truncate(trimmed);
             if last.text.is_empty() {
                 runs.pop();
@@ -4771,15 +9088,143 @@ impl<'a> Cx<'a> {
         runs
     }
 
-    /// A grid as a table.
-    fn table(
+    /// The boxes of a paragraph's inline elements (SPEC §7.2) as
+    /// PowerPoint has them (D-1631-2): a box with a border is a shape
+    /// behind the text where Folio's layout sets it, added to `free`; the
+    /// fill of one without is the highlight of its runs, returned with the
+    /// bytes it covers, outer boxes first. A run has no padding, so a
+    /// highlight's is left out and reported; a shape's padding and border
+    /// are returned as the space after the character that ends before
+    /// each side, by where it ends, in hundredths of a point. A box whose
+    /// text a step hides (after `paused_from`) is drawn on a later step.
+    #[allow(clippy::type_complexity)]
+    fn inline_boxes(
         &mut self,
+        paragraph: &CollectedParagraph,
+        paused_from: Option<usize>,
+        free: &mut Vec<Free>,
+    ) -> (Vec<(std::ops::Range<usize>, Color)>, Vec<(usize, i32)>) {
+        let mut highlights = Vec::new();
+        let mut insets = Vec::new();
+        for inline in &paragraph.boxes {
+            let shown = self.shown(inline.location);
+            if shown == Shown::Absent {
+                continue;
+            }
+            // Text a step hides keeps its place, its box's sides too, but
+            // the box is drawn from the step that shows it.
+            let hidden =
+                shown == Shown::Hidden || paused_from.is_some_and(|at| inline.range.start >= at);
+            let style = self.step_style(inline.location, &inline.style);
+            let laid = folio_core::layout::BlockBox::for_office(style, self.props, inline.span);
+            let border = [
+                &laid.border.top,
+                &laid.border.left,
+                &laid.border.bottom,
+                &laid.border.right,
+            ]
+            .into_iter()
+            .flatten()
+            .next();
+            let fill = laid.background.as_ref();
+            let provenance = self.id(inline.span, inline.location);
+            let first = !hidden
+                && self
+                    .render
+                    .reported_boxes
+                    .insert((inline.span, inline.location));
+            if first && !hidden && border.is_some() {
+                self.render
+                    .placed
+                    .push((inline.element.to_string(), provenance));
+            }
+            if border.is_some() {
+                let side = |padding: Abs, border: &Option<folio_component::Stroke>| {
+                    let width = padding + border.as_ref().map_or(Abs::zero(), |s| s.thickness);
+                    (width.to_pt() * 100.0).round() as i32
+                };
+                let (left, right) = (
+                    side(laid.padding.left, &laid.border.left),
+                    side(laid.padding.right, &laid.border.right),
+                );
+                if left != 0 {
+                    insets.push((inline.range.start, left));
+                }
+                if right != 0 {
+                    insets.push((inline.range.end, right));
+                }
+            }
+            if hidden {
+                continue;
+            }
+            match border {
+                Some(stroke) => free.push(Free {
+                    location: inline.location,
+                    kind: FreeKind::Inline(Box::new(InlineShape {
+                        name: format!("Folio: {}", inline.element.name),
+                        source: folio_core::span_map::source_ref(inline.span),
+                        fill: fill.map(crate::office_shapes::rgba),
+                        line: crate::office_shapes::stroke_line(stroke),
+                        provenance,
+                    })),
+                }),
+                None => {
+                    if let Some(folio_component::Paint::Solid(c)) = fill {
+                        highlights.push((inline.range.clone(), rgb_color(*c)));
+                        // Office Math in a slide's text takes no highlight.
+                        let text = &paragraph.paragraph.text;
+                        if first
+                            && text
+                                .get(inline.range.clone())
+                                .is_some_and(|t| t.contains(folio_text::OBJECT))
+                        {
+                            self.render.unsupported.push((
+                                "background",
+                                "math".to_owned(),
+                                provenance,
+                            ));
+                        }
+                    }
+                    let padding = laid.padding;
+                    if first
+                        && [padding.top, padding.right, padding.bottom, padding.left]
+                            .into_iter()
+                            .any(|p| p > Abs::zero())
+                    {
+                        self.render.unsupported.push((
+                            "padding",
+                            inline.element.to_string(),
+                            provenance,
+                        ));
+                    }
+                    // A highlight has square corners.
+                    if first && laid.radius.iter().any(|r| !r.is_zero()) {
+                        self.render.unsupported.push((
+                            "border-radius",
+                            inline.element.to_string(),
+                            provenance,
+                        ));
+                    }
+                }
+            }
+        }
+        (highlights, insets)
+    }
+
+    /// A grid's cells in order, where each stands, and how many columns and
+    /// rows the grid has.
+    #[allow(clippy::type_complexity)]
+    fn grid_cells(
+        &self,
         block: &'a TextBlock,
-        header_rows: usize,
-        fonts: &ThemeFonts,
-    ) -> (Table, Vec<(usize, usize, Location)>) {
+    ) -> (
+        Vec<&'a TextBlock>,
+        Vec<folio_core::layout::Place>,
+        usize,
+        usize,
+    ) {
         // Cells in order, placed row by row with their spans.
-        let cells: Vec<&TextBlock> = block
+        let cells: Vec<&'a TextBlock> = block
             .children
             .iter()
             .filter_map(|c| match c {
@@ -4822,6 +9267,17 @@ impl<'a> Cx<'a> {
             .unwrap_or(1);
         let columns = given.max(asked).clamp(1, MAX_TRACKS);
         let (places, row_count) = folio_core::layout::place(&specs, columns);
+        (cells, places, columns, row_count)
+    }
+
+    /// A grid as a table.
+    fn table(
+        &mut self,
+        block: &'a TextBlock,
+        header_rows: usize,
+        fonts: &ThemeFonts,
+    ) -> (Table, Vec<(usize, usize, Location)>) {
+        let (cells, places, columns, row_count) = self.grid_cells(block);
         let mut grid: Vec<Vec<Option<TableCell>>> = vec![vec![None; columns]; row_count];
         let mut placed = Vec::with_capacity(cells.len());
         let base = TextStyle::default();
@@ -4848,18 +9304,27 @@ impl<'a> Cx<'a> {
                 );
                 continue;
             }
-            let mut body = TextBody::default();
+            let mut body = TextBody {
+                anchor: anchor(AlignContent::of(&cell.style, self.props).unwrap_or_default()),
+                ..TextBody::default()
+            };
             let mut free = Vec::new();
             // A cell's paragraphs are not the slide body's.
             let owners = self.owners.take();
+            let grouped = self.grouped.take();
+            let grids = self.grids.len();
             self.block(cell, &base, fonts, 0, &mut body, &mut free, true);
             self.owners = owners;
+            self.grouped = grouped;
             if !free.is_empty() {
+                // With the grids among what is left out.
+                self.grids.truncate(grids);
                 self.warn_once(
                     "table-cell-content",
                     cell.span,
                     "PowerPoint tables hold text only, so a table, picture or display \
-                     formula in a table cell is left out"
+                     formula in a table cell is left out; `pptx-grid: auto` or `shapes` \
+                     writes the grid as shapes, which keep it"
                         .into(),
                 );
             }
@@ -5012,19 +9477,153 @@ fn push_run(runs: &mut Vec<DeckRun>, run: DeckRun) {
 
 /// Where layout puts boxes of element instances on the slides' pages:
 /// each box's top-left corner on its page and its size, and the box.
-type Boxes = HashMap<Location, (folio_component::Point, folio_component::Size, Fragment)>;
+type Boxes = HashMap<Location, BoxOf>;
+
+/// The first box of an element instance: its corner, its size and what it
+/// holds.
+type BoxOf = (folio_component::Point, folio_component::Size, Fragment);
 
 /// Every box of each element instance in [`Boxes`], with its page: an
 /// instance broken across pages has one on each.
-type Extents = HashMap<Location, Vec<(usize, Frame)>>;
+type Extent = Vec<(usize, Frame)>;
+
+/// The extents of the element instances measured on a layout pass, and how
+/// the first line of each stands in its first box.
+#[derive(Debug, Default, Clone)]
+struct Extents {
+    boxes: HashMap<Location, Extent>,
+    first_lines: HashMap<Location, FirstLine>,
+}
+
+impl std::ops::Deref for Extents {
+    type Target = HashMap<Location, Extent>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.boxes
+    }
+}
+
+/// The first line of a block's text on its first page, in EMU of layout's
+/// page.
+#[derive(Debug, Clone, Copy)]
+struct FirstLine {
+    /// Its page.
+    page: usize,
+    /// Its baseline, from the page's top.
+    baseline: i64,
+    /// How far below it the last baseline of its text on that page is.
+    reach: i64,
+    /// How many lines the text has there.
+    lines: usize,
+    /// Where its marker starts and where what follows the marker does,
+    /// from the page's left, in an item whose marker PowerPoint sets.
+    marker: Option<(i64, i64)>,
+}
+
+/// How many lines a fragment's own text has: a run is on the line of
+/// another within half the size of the larger, as a raised or lowered one
+/// is, and an image or a formula is on the line whose baseline its box
+/// holds. A line may hold only images and formulas. A note, which layout
+/// sets past the block's foot, is on none.
+fn line_count(fragment: &Fragment) -> usize {
+    let mut runs: Vec<(f64, f64)> = Vec::new();
+    let mut objects: Vec<(f64, f64)> = Vec::new();
+    for (at, item) in &fragment.items {
+        let height = match item {
+            FragmentItem::Text(run) => {
+                runs.push((at.y.to_pt(), run.size.to_pt()));
+                continue;
+            }
+            FragmentItem::Image(image) => image.size.height,
+            FragmentItem::Group(group) => group.size.height,
+            _ => continue,
+        };
+        if at.y >= fragment.size.height {
+            continue;
+        }
+        objects.push((at.y.to_pt(), (at.y + height).to_pt()));
+    }
+    // The largest first, whose baselines are their lines'.
+    runs.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    let mut lines: Vec<(f64, f64)> = Vec::new();
+    for (y, size) in runs {
+        if !lines.iter().any(|(line, s)| (line - y).abs() < 0.5 * s) {
+            lines.push((y, size));
+        }
+    }
+    // An image stands on the baseline.
+    let slack = 0.01;
+    objects.retain(|(top, foot)| {
+        !lines
+            .iter()
+            .any(|(line, _)| top - slack < *line && *line < foot + slack)
+    });
+    // Those of lines without text, which overlap where they share one.
+    objects.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut alone = 0;
+    let mut reached = f64::NEG_INFINITY;
+    for (top, foot) in objects {
+        if top >= reached - slack {
+            alone += 1;
+        }
+        reached = reached.max(foot);
+    }
+    lines.len() + alone
+}
+
+/// Where the first line of a fragment's own text starts, whose first
+/// characters are `marker`, and where what follows the marker does: words,
+/// a picture or a formula. `None` where its text does not start with it.
+fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
+    let line = fragment.first_baseline;
+    let mut items: Vec<_> = fragment
+        .items
+        .iter()
+        .filter(|(at, item)| match item {
+            FragmentItem::Text(_) => at.y <= line + Abs::pt(0.01),
+            FragmentItem::Image(_) | FragmentItem::Group(_) => at.y < line,
+            _ => false,
+        })
+        .collect();
+    items.sort_by(|(a, _), (b, _)| a.x.to_pt().total_cmp(&b.x.to_pt()));
+    let mut left = marker.trim_end();
+    let mut start = None;
+    let mut end = Abs::zero();
+    for (at, item) in items {
+        let FragmentItem::Text(run) = item else {
+            match left.is_empty() {
+                true => return Some((start?, at.x)),
+                false => return None,
+            }
+        };
+        start.get_or_insert(at.x);
+        let mut x = at.x;
+        for glyph in &run.glyphs {
+            let text = run
+                .text
+                .get(glyph.range.start as usize..glyph.range.end as usize)?;
+            if !left.is_empty() {
+                left = left.strip_prefix(text)?;
+            } else if !text.trim_start().is_empty() {
+                return Some((start?, x));
+            }
+            x += glyph.x_advance.at(run.size);
+        }
+        end = x;
+    }
+    // An item of a marker alone.
+    left.is_empty().then_some((start?, end))
+}
 
 /// The boxes of the element instances in `wanted` on a build's pages, the
 /// first of each (SPEC §11.3, D-92-2): the slides laid out as for PDF.
-/// Also every box, with its page, of each instance in `measured`.
+/// Also every box, with its page, of each instance in `measured`, and
+/// where its own lines stand.
 fn boxes(
     pages: &folio_core::layout::Pages,
     wanted: &HashSet<Location>,
     measured: &HashSet<Location>,
+    markers: &HashMap<Location, EcoString>,
     scale: (f64, f64),
 ) -> (Boxes, Extents) {
     type On = Vec<(
@@ -5036,8 +9635,10 @@ fn boxes(
     struct Walk<'w> {
         wanted: &'w HashSet<Location>,
         measured: &'w HashSet<Location>,
+        markers: &'w HashMap<Location, EcoString>,
         out: Boxes,
         on: On,
+        first_lines: HashMap<Location, FirstLine>,
     }
     impl Walk<'_> {
         fn walk(&mut self, fragment: &Fragment, origin: folio_component::Point, page: usize) {
@@ -5049,6 +9650,22 @@ fn boxes(
             }
             if self.measured.contains(&location) {
                 self.on.push((location, page, origin, fragment.size));
+            }
+            // The box that holds its lines itself, such as a caption's in
+            // its figure's.
+            let text = |(_, item): &(_, FragmentItem)| matches!(item, FragmentItem::Text(_));
+            if self.measured.contains(&location) && fragment.items.iter().any(text) {
+                self.first_lines.entry(location).or_insert_with(|| {
+                    let marker = self.markers.get(&location);
+                    let marker = marker.and_then(|marker| after_marker(fragment, marker));
+                    FirstLine {
+                        page,
+                        baseline: emu(origin.y + fragment.first_baseline),
+                        reach: emu(fragment.last_baseline - fragment.first_baseline),
+                        lines: line_count(fragment),
+                        marker: marker.map(|(a, b)| (emu(origin.x + a), emu(origin.x + b))),
+                    }
+                });
             }
             for (at, item) in &fragment.items {
                 match item {
@@ -5076,13 +9693,20 @@ fn boxes(
     let mut walk = Walk {
         wanted,
         measured,
+        markers,
         out: HashMap::new(),
         on: Vec::new(),
+        first_lines: HashMap::new(),
     };
     for (i, page) in pages.pages.iter().enumerate() {
         walk.walk(&page.fragment, folio_component::Point::zero(), i);
     }
-    let Walk { mut out, on, .. } = walk;
+    let Walk {
+        mut out,
+        on,
+        first_lines,
+        ..
+    } = walk;
     // On a slide of another size than layout's, at the same place in
     // proportion.
     let scaled = |origin: folio_component::Point, size: folio_component::Size| {
@@ -5096,10 +9720,14 @@ fn boxes(
             (*origin, *size) = scaled(*origin, *size);
         }
     }
-    let mut extents: Extents = HashMap::new();
+    let mut extents = Extents {
+        first_lines,
+        ..Extents::default()
+    };
     // Text is measured at its own size, which PowerPoint does not scale.
     for (location, page, origin, size) in on {
         extents
+            .boxes
             .entry(location)
             .or_default()
             .push((page, frame_of(origin, size)));
@@ -5203,17 +9831,30 @@ fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Fram
     }
 }
 
+/// The box drawn behind an element's text on a step: as tall as its last
+/// step makes it (`last`) where only its height differs, so that the steps
+/// that fill it are one slide with clicks.
+fn last_box<'b>(own: &'b BoxOf, last: Option<&'b BoxOf>) -> &'b BoxOf {
+    let near = |a: Abs, b: Abs| (a - b).to_pt().abs() <= 1.0;
+    last.filter(|last| {
+        near(last.0.x, own.0.x) && near(last.0.y, own.0.y) && near(last.1.width, own.1.width)
+    })
+    .unwrap_or(own)
+}
+
 /// Places a slide's free content where Folio's layout of the slide puts it
 /// (D-92-2); what layout has no box for goes in the slide's body area: in
 /// the right half of it beside body text, else all of it, each item a
 /// share of the height. A picture on a step's slide is of its box on the
 /// step's page, where `stepped` has it (SPEC §10.4).
+#[allow(clippy::too_many_arguments)]
 fn place(
     slide: &mut DeckSlide,
     free: Vec<Free>,
     body: Frame,
     (boxes, stepped): (&Boxes, Option<&Boxes>),
     (drawings, step): (&Drawings, u32),
+    (inline, page): (&InlineParts, Option<usize>),
     scale: (f64, f64),
     render: &mut Render<'_>,
 ) -> native::Placed {
@@ -5239,13 +9880,25 @@ fn place(
     // nothing, only where layout set the element on the slide.
     let (backdrops, free): (Vec<Free>, Vec<Free>) = free
         .into_iter()
-        .partition(|f| matches!(f.kind, FreeKind::Backdrop(_)));
+        .partition(|f| matches!(f.kind, FreeKind::Backdrop(_) | FreeKind::Inline(_)));
+    let mut drawn_inline: HashSet<SourceRef> = HashSet::new();
     for item in backdrops {
-        if let FreeKind::Backdrop(backdrop) = item.kind
-            && let Some((origin, size, fragment)) = boxes.get(&item.location)
+        if let FreeKind::Backdrop(backdrop) = &item.kind
+            && let Some((origin, size, fragment)) = boxes
+                .get(&item.location)
+                .map(|own| last_box(own, plain_boxes.get(&item.location)))
             && let Some(shape) = backdrop.placed(fragment.size, frame_of(*origin, *size), render)
         {
             slide.behind.push(shape);
+        }
+        // An inline box's parts on the slide's page, where its lines set
+        // them (all of them on a step's own pages, `None`; none where the
+        // slide's page is not known); once for content written twice,
+        // whose parts share a node.
+        if let FreeKind::Inline(boxed) = &item.kind
+            && drawn_inline.insert(boxed.source)
+        {
+            slide.behind.extend(boxed.shapes(inline, page));
         }
         placed
             .behind
@@ -5263,23 +9916,54 @@ fn place(
     } else {
         body
     };
-    let n = free.len() as i64;
+    // What stands in its element's whole box shares it with nothing.
+    let n = free.iter().filter(|f| !f.whole()).count().max(1) as i64;
     let share = area.height / n;
     // Items that share one box, such as the tables and images a
     // component's output gives for one instance, split it into rows.
     let mut sharing: HashMap<Location, (usize, usize)> = HashMap::new();
-    for item in &free {
+    for item in free.iter().filter(|f| !f.whole()) {
         sharing.entry(item.location).or_insert((0, 0)).0 += 1;
     }
-    for (i, item) in free.into_iter().enumerate() {
+    let mut next = 0;
+    for item in free {
+        let i = next;
+        next += usize::from(!item.whole());
         let location = item.location;
         placed.note(slide, Some(location));
         // What the build lays out but the step's pages do not, the step
         // hides or leaves out: not drawn.
-        if stepped.is_some_and(|stepped| !stepped.contains_key(&location))
+        // A cell's text goes by its cell, which the step shows, not by the
+        // block whose effects it takes, which it may hide.
+        if !matches!(item.kind, FreeKind::Cells(_))
+            && stepped.is_some_and(|stepped| !stepped.contains_key(&location))
             && plain_boxes.contains_key(&location)
         {
             continue;
+        }
+        match item.kind {
+            FreeKind::Cells(cells) => {
+                slide.shapes.extend(cells.placed(boxes, area));
+                continue;
+            }
+            FreeKind::Over(mut backdrop) => {
+                if let Some(corners) = backdrop.corners.take() {
+                    corners.follow(boxes, &mut backdrop.boxed.radius);
+                }
+                if let Some((origin, size, fragment)) = boxes.get(&location) {
+                    let frame = frame_of(*origin, *size);
+                    let shape = backdrop.placed(fragment.size, frame, render);
+                    slide.shapes.extend(shape);
+                }
+                continue;
+            }
+            FreeKind::OverInline(boxed) => {
+                if drawn_inline.insert(boxed.source) {
+                    slide.shapes.extend(boxed.shapes(inline, page));
+                }
+                continue;
+            }
+            _ => {}
         }
         let cell = Frame {
             y: area.y + share * i as i64,
@@ -5301,6 +9985,50 @@ fn place(
         // A native drawing as its shapes where layout resolved it and they
         // express it; else, reported, as its picture.
         let kind = match item.kind {
+            FreeKind::Dynamic(dynamic) => {
+                let drawn: Drawn = dynamic
+                    .drawings
+                    .iter()
+                    .filter_map(|at| {
+                        let drawing = drawings
+                            .get(&(*at, step))
+                            .or_else(|| drawings.get(&(*at, 0)))?;
+                        Some((*at, drawing.clone()))
+                    })
+                    .collect();
+                let made = boxes.get(&location).map(|(origin, size, fragment)| {
+                    (frame_of(*origin, *size), dynamic.drawing(fragment, &drawn))
+                });
+                match made {
+                    Some((frame, Ok(drawing))) => {
+                        // Trimmed to what it draws: its own box is as wide
+                        // as its column.
+                        if let Some(((x, y), drawing)) = drawing.trimmed() {
+                            let scaled = |v: i64, by: f64| (v as f64 * by).round() as i64;
+                            slide.shapes.push(Shape::Drawing {
+                                frame: Frame {
+                                    x: frame.x + scaled(x, scale.0),
+                                    y: frame.y + scaled(y, scale.1),
+                                    width: scaled(drawing.width, scale.0).max(1),
+                                    height: scaled(drawing.height, scale.1).max(1),
+                                },
+                                drawing: Box::new(drawing),
+                            });
+                        }
+                        continue;
+                    }
+                    outcome => {
+                        if let Some((_, Err(fallback))) = outcome {
+                            render.pictures.push(fallback);
+                        }
+                        FreeKind::Laid {
+                            alt: dynamic.alt.clone(),
+                            provenance: dynamic.id,
+                            math: None,
+                        }
+                    }
+                }
+            }
             FreeKind::Native(native) => {
                 // The drawing's own box: the innermost of its location, as
                 // its block may share it, measured in the whole box, scaled
@@ -5343,12 +10071,41 @@ fn place(
             kind => kind,
         };
         match kind {
-            // Placed above, before the rest.
-            FreeKind::Backdrop(_) => {}
+            // Placed above.
+            FreeKind::Backdrop(_)
+            | FreeKind::Over(_)
+            | FreeKind::OverInline(_)
+            | FreeKind::Cells(_)
+            | FreeKind::Inline(_) => {}
             // Made a picture above where not shapes.
-            FreeKind::Native(_) => {}
-            FreeKind::Picture(picture) => {
+            FreeKind::Native(_) | FreeKind::Dynamic(_) => {}
+            FreeKind::Picture(mut picture, image) => {
+                // Fitted to the box layout gives it, where `contain` makes it
+                // smaller, at the place `object-position` gives it there.
+                let mut placed_at = None;
+                if let (Some(image), Some((frame, true, _))) = (&image, &laid) {
+                    let size = folio_component::Size::new(
+                        Abs::pt(frame.width as f64 / EMU_PER_PT),
+                        Abs::pt(frame.height as f64 / EMU_PER_PT),
+                    );
+                    let fitted = crate::office_shapes::picture_clip(image, size);
+                    picture.width = emu(fitted.size.width);
+                    picture.height = emu(fitted.size.height);
+                    picture.clip = fitted.clip;
+                    placed_at = fitted.offset.map(|at| Frame {
+                        x: frame.x + emu(at.x),
+                        y: frame.y + emu(at.y),
+                        width: picture.width,
+                        height: picture.height,
+                    });
+                }
                 let frame = match laid {
+                    _ if placed_at.is_some() => placed_at.expect("a place"),
+                    // A picture of another shape than its laid-out box, an
+                    // image `contain` fits whole (#1633), centred in it.
+                    Some((frame, true, _)) if !same_shape(&picture, frame) => {
+                        folio_ooxml::deck::fit(&picture, frame)
+                    }
                     Some((frame, true, _)) => frame,
                     Some((frame, false, _)) => folio_ooxml::deck::fit(&picture, frame),
                     None => folio_ooxml::deck::fit(&picture, cell),
@@ -5382,13 +10139,22 @@ fn place(
             FreeKind::Group(grouped) => {
                 let Grouped {
                     name,
-                    header: (head, head_look),
-                    body: (body, body_look),
+                    header,
+                    body: (body, mut body_look),
+                    owners: _,
+                    top,
                     backdrop,
                 } = *grouped;
                 // Behind its panels; where it cannot be shapes, its
                 // picture behind the placeholders.
                 let size = boxes.get(&location).map(|(_, _, fragment)| fragment.size);
+                // The backdrop holds the element's fill, under what it
+                // draws, which its panel over it would hide.
+                if let Some(backdrop) = &backdrop
+                    && size.is_some_and(|size| backdrop.shapes(size).is_some())
+                {
+                    body_look.fill = None;
+                }
                 let backdrop = match backdrop.zip(size) {
                     Some((b, size)) => match b.shapes(size) {
                         Some(Ok(drawing)) => Some(drawing),
@@ -5414,26 +10180,31 @@ fn place(
                 let whole = boxes
                     .get(&location)
                     .map(|(origin, size, fragment)| (frame_of(*origin, *size), fragment));
+                let headed = header
+                    .as_ref()
+                    .is_some_and(|h| !h.text.paragraphs.is_empty() || !h.cells.is_empty());
                 let (frame, header_frame) = match whole {
-                    Some((frame, fragment)) if !head.paragraphs.is_empty() => (
-                        frame,
-                        inner_box(fragment, location, folio_component::Point::zero())
-                            // On a slide scaled to PowerPoint's sizes,
-                            // scaled as the element's box is.
-                            .map(|(at, size)| Frame {
-                                x: frame.x + emu(at.x * scale.0),
-                                y: frame.y + emu(at.y * scale.1),
-                                width: emu(size.width * scale.0),
-                                height: emu(size.height * scale.1),
-                            })
-                            .filter(|h| {
-                                h.x >= frame.x
-                                    && h.y >= frame.y
-                                    && h.height < frame.height
-                                    && h.x + h.width <= frame.x + frame.width
-                                    && h.y + h.height <= frame.y + frame.height
-                            }),
-                    ),
+                    Some((frame, fragment)) if headed => {
+                        (
+                            frame,
+                            inner_box(fragment, location, folio_component::Point::zero())
+                                // On a slide scaled to PowerPoint's sizes,
+                                // scaled as the element's box is.
+                                .map(|(at, size)| Frame {
+                                    x: frame.x + emu(at.x * scale.0),
+                                    y: frame.y + emu(at.y * scale.1),
+                                    width: emu(size.width * scale.0),
+                                    height: emu(size.height * scale.1),
+                                })
+                                .filter(|h| {
+                                    h.x >= frame.x
+                                        && h.y >= frame.y
+                                        && h.height < frame.height
+                                        && h.x + h.width <= frame.x + frame.width
+                                        && h.y + h.height <= frame.y + frame.height
+                                }),
+                        )
+                    }
                     Some((frame, _)) => (frame, None),
                     None => (cell, None),
                 };
@@ -5443,20 +10214,100 @@ fn place(
                         x: frame.x + l,
                         y: frame.y + t,
                         width: (frame.width - l - r).max(0),
-                        height: match head.paragraphs.is_empty() {
-                            true => 0,
-                            false => frame.height / 4,
+                        height: match headed {
+                            true => frame.height / 4,
+                            false => 0,
                         },
                     }
                 });
                 let mut lines = Vec::new();
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
-                let outer = body_look.panel(frame, Some(above), body, &mut lines);
-                let top = head_look.panel(header_frame, None, head, &mut lines);
+                // Its text starts where its first line stands on layout's
+                // baseline, inside its box.
+                let inside = |top: i64, of: Frame| {
+                    let down = top - of.y;
+                    (down >= 0 && down < of.height).then_some(down)
+                };
+                let above = top
+                    .and_then(|top| inside(top, frame))
+                    .or(header.is_some().then_some(above));
+                let mut panels = vec![body_look.panel(frame, above, body, &mut lines)];
+                if let Some(GroupHeader {
+                    text: head,
+                    look: head_look,
+                    inner,
+                    cells,
+                    owner: _,
+                    top,
+                }) = header
+                {
+                    // The boxes inside the header, between its own box and its
+                    // text, where layout sets them.
+                    let found = |path: &[Location]| {
+                        let (_, _, fragment) = boxes.get(&location)?;
+                        let (at, size) = nested_box(fragment, path)?;
+                        Some(Frame {
+                            x: frame.x + emu(at.x * scale.0),
+                            y: frame.y + emu(at.y * scale.1),
+                            width: emu(size.width * scale.0),
+                            height: emu(size.height * scale.1),
+                        })
+                    };
+                    let boxed: Vec<(Vec<Location>, Frame, Look)> = inner
+                        .into_iter()
+                        .filter_map(|(path, look)| Some((found(&path)?, path, look)))
+                        .map(|(at, path, look)| (path, at, look))
+                        .collect();
+                    let bare = |look: &Look| Look {
+                        fill: None,
+                        borders: [None; 4],
+                        ..look.clone()
+                    };
+                    if boxed.is_empty() && cells.is_empty() {
+                        let above = top.and_then(|top| inside(top, header_frame));
+                        panels.push(head_look.panel(header_frame, above, head, &mut lines));
+                    } else {
+                        panels.push(head_look.panel(
+                            header_frame,
+                            None,
+                            TextBody::default(),
+                            &mut lines,
+                        ));
+                        for (_, at, look) in &boxed {
+                            panels.push(look.panel(*at, None, TextBody::default(), &mut lines));
+                        }
+                        if !head.paragraphs.is_empty() {
+                            panels.push(bare(&head_look).panel(
+                                header_frame,
+                                None,
+                                head,
+                                &mut lines,
+                            ));
+                        }
+                        // Each cell's text in the one box it draws, inside that
+                        // box's padding, else in the cell; where layout has no
+                        // box for the cell, in the header's.
+                        for (path, text) in cells {
+                            let mut within = boxed.iter().filter(|(p, ..)| p.starts_with(&path));
+                            let one = match (within.next(), within.next()) {
+                                (Some(only), None) => Some(only),
+                                _ => None,
+                            };
+                            let (at, look) = match one {
+                                Some((_, at, look)) => (*at, bare(look)),
+                                None => match found(&path) {
+                                    Some(at) => (at, Look::default()),
+                                    None => (header_frame, bare(&head_look)),
+                                },
+                            };
+                            panels.push(look.panel(at, None, text, &mut lines));
+                        }
+                    }
+                }
                 slide.shapes.push(Shape::Group {
                     frame,
                     name,
-                    panels: vec![outer, top],
+                    panels,
                     lines,
                     backdrop,
                 });
@@ -5479,6 +10330,7 @@ fn place(
                                 height: frame.height,
                                 alt,
                                 provenance,
+                                clip: None,
                             },
                         },
                     ),
@@ -5522,6 +10374,53 @@ fn place(
 fn is_row(block: &TextBlock) -> bool {
     matches!(block.table, Some(TableRole::Grid { .. }))
         && block.part.as_ref().is_some_and(|p| p.as_str() == "row")
+}
+
+/// Whether `target` stands inside `block`, with the locations down to it
+/// pushed on `path`, its own last.
+fn path_to(block: &TextBlock, target: Location, path: &mut Vec<Location>) -> bool {
+    for child in &block.children {
+        let TextFlow::Block(b) = child else {
+            continue;
+        };
+        path.push(b.location);
+        if b.location == target || path_to(b, target, path) {
+            return true;
+        }
+        path.pop();
+    }
+    false
+}
+
+/// The box of the block that `path` ends at inside `fragment`, from its
+/// origin: each location found inside the box of the one before, so that
+/// a template part that shares its element's location is found in its
+/// cell.
+fn nested_box(
+    fragment: &Fragment,
+    path: &[Location],
+) -> Option<(folio_component::Point, folio_component::Size)> {
+    fn find(
+        fragment: &Fragment,
+        location: Location,
+        origin: folio_component::Point,
+    ) -> Option<(folio_component::Point, &Fragment)> {
+        fragment.items.iter().find_map(|(at, item)| match item {
+            FragmentItem::Group(group) if group.location() == location => {
+                Some((origin + *at, group))
+            }
+            FragmentItem::Group(group) => find(group, location, origin + *at),
+            _ => None,
+        })
+    }
+    let mut at = folio_component::Point::zero();
+    let mut here = fragment;
+    for location in path {
+        let (origin, group) = find(here, *location, at)?;
+        at = origin;
+        here = group;
+    }
+    Some((at, here.size))
 }
 
 /// The first box inside `fragment`, depth first, of the instance at
@@ -5597,6 +10496,16 @@ struct Render<'a> {
     /// The backdrops written as pictures where they could not be shapes,
     /// for the export report.
     pictures: Vec<folio_ooxml::shapes::Fallback>,
+    /// The inline boxes drawn as shapes, by element, for the export
+    /// report.
+    placed: Vec<(String, ProvenanceId)>,
+    /// The pictures placed over a slide's text, such as icons (D-1642-3).
+    over_text: Vec<(String, ProvenanceId)>,
+    /// What PowerPoint cannot express: the property, its element and
+    /// where, for the export report.
+    unsupported: Vec<(&'static str, String, ProvenanceId)>,
+    /// The inline boxes reported, which each step's slide meets again.
+    reported_boxes: HashSet<(Span, Location)>,
 }
 
 #[cfg(test)]
@@ -5619,6 +10528,10 @@ impl<'a> Render<'a> {
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
             pictures: Vec::new(),
+            placed: Vec::new(),
+            over_text: Vec::new(),
+            unsupported: Vec::new(),
+            reported_boxes: HashSet::new(),
         }
     }
 
@@ -5672,6 +10585,18 @@ impl<'a> Render<'a> {
             FragmentItem::Image(ImageBox::new(size, image.clone(), Location::DETACHED)),
         ));
         self.svg_of(&fragment, None)
+    }
+}
+
+/// An image's picture for an Office file with the SVG drawing itself,
+/// recoloured and written again, in place of the SVG of Folio's
+/// rendering, where it has no text, keeping the rendering's PNG fallback
+/// (SPEC §11.2, §11.3, #1642), so that Word and PowerPoint draw it as
+/// vectors.
+pub(crate) fn vector(exported: Image, image: &folio_component::Image) -> Image {
+    match (exported, folio_core::image::office_svg(image)) {
+        (Image::Svg { fallback, .. }, Some(svg)) => Image::Svg { svg, fallback },
+        (exported, _) => exported,
     }
 }
 
@@ -5766,10 +10691,15 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
+mod backdrops;
+mod clock;
 pub(crate) mod coverage;
 mod flipbook;
+mod furniture;
+mod grid;
 mod motion;
 mod native;
+mod tall;
 
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per
 /// sample of a region whose `live-static` is `samples`, after the slides
@@ -5875,6 +10805,42 @@ mod samples {
     }
 }
 
+/// Whether a picture has its frame's shape, to within a thousandth.
+fn same_shape(picture: &DeckPicture, frame: Frame) -> bool {
+    let (pw, ph) = (i128::from(picture.width), i128::from(picture.height));
+    let (fw, fh) = (i128::from(frame.width), i128::from(frame.height));
+    if pw <= 0 || ph <= 0 || fw <= 0 || fh <= 0 {
+        return true;
+    }
+    (pw * fh - ph * fw).abs() * 1000 <= pw * fh
+}
+
+/// Replaces the no-break space that ends a paragraph's hanging markers,
+/// the last in its first `end` bytes, with a tab (SPEC §4.5).
+fn tab_after_marker(runs: &mut [DeckRun], end: usize) {
+    let mut seen = 0;
+    let mut last = None;
+    for (i, run) in runs.iter().enumerate() {
+        for (at, c) in run.text.char_indices() {
+            if seen + at >= end {
+                break;
+            }
+            if c == folio_core::resolve::NBSP {
+                last = Some((i, at));
+            }
+        }
+        seen += run.text.len();
+        if seen >= end {
+            break;
+        }
+    }
+    if let Some((i, at)) = last {
+        runs[i]
+            .text
+            .replace_range(at..at + folio_core::resolve::NBSP.len_utf8(), "\t");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5956,5 +10922,25 @@ mod tests {
             .unwrap();
         let (_, exports) = deck(&world);
         assert_eq!(exports, 1);
+    }
+
+    /// A nested grid and the picture in it are both laid out in the block
+    /// that holds them: their room is counted once.
+    #[test]
+    fn what_is_laid_out_in_a_block_is_counted_once() {
+        let frame = |y, height| Frame {
+            x: 0,
+            y,
+            width: 10,
+            height,
+        };
+        let at = Location::DETACHED;
+        let laid = [
+            (at, 0, frame(20, 60)),
+            (at, 0, frame(30, 40)),
+            (at, 0, frame(90, 30)),
+            (at, 1, frame(0, 100)),
+        ];
+        assert_eq!(laid_within(&laid, 0, 10, 100), 70);
     }
 }

@@ -46,7 +46,7 @@ pub fn aggregate(db: &dyn Db, build: Build<'_>, namespace: Name, name: Name) -> 
         None => selected_root(db, build)?,
     };
     let reads = |field: &str| decl.reads.iter().any(|f| f.as_str() == field);
-    let tree = view(component, root, &reads, &mut HashMap::new());
+    let tree = view(component, &[], root, &reads, &mut HashMap::new());
     run_aggregate(db, project, namespace, name, tree).clone()
 }
 
@@ -71,6 +71,23 @@ pub fn run_aggregate(
         return crate::package::aggregate(db, project, &namespace, &name, &view);
     }
     component.aggregate(name.as_str(), &view)
+}
+
+/// The names of the fields a component computes for an element.
+pub(crate) fn computed_names<'db>(
+    db: &'db dyn Db,
+    project: Project,
+    element: &folio_component::QualifiedName,
+) -> Vec<&'db str> {
+    let Some(host) = component_host(db, project).as_ref() else {
+        return Vec::new();
+    };
+    host.components()
+        .filter(|c| Some(c.manifest.namespace()) == element.namespace)
+        .flat_map(|c| &c.declarations.computed_fields)
+        .filter(|decl| decl.element == element.name)
+        .map(|decl| decl.name.as_str())
+        .collect()
 }
 
 /// The computed fields among `reads` of an element of a component in use
@@ -109,7 +126,7 @@ pub fn computed_fields(
         .filter(|decl| decl.element == element.name.name && reads.contains(&decl.name))
         .filter_map(|decl| {
             let reads = |field: &str| decl.reads.iter().any(|f| f.as_str() == field);
-            let own = view(component, element, &reads, &mut HashMap::new())
+            let own = view(component, &[], element, &reads, &mut HashMap::new())
                 .roots
                 .into_iter()
                 .next()?;
@@ -227,7 +244,7 @@ fn group_views(
     };
     let doc = document(db, project, variant, version).as_ref()?;
     let reads = |f: &str| decl.reads.iter().any(|r| r.as_str() == f);
-    let tree = view(component, &doc.root, &reads, &mut HashMap::new());
+    let tree = view(component, &[], &doc.root, &reads, &mut HashMap::new());
     for instance in tree.iter() {
         if instance.name.name == element && instance.location != Location::DETACHED {
             out.entry(instance.location)

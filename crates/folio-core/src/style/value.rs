@@ -46,9 +46,36 @@ pub enum Declared {
     List(EcoVec<Declared>),
 }
 
-/// Computes a declared value for an element with a font size: lengths
-/// become absolute, and the result is plain data.
+/// The font sizes relative lengths are computed at: the element's, which
+/// `em` is, and the root's, which `rem` is (SPEC §4.4, D-1635-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Sizes {
+    /// The element's font size.
+    pub font: Abs,
+    /// The root font size.
+    pub root: Abs,
+}
+
+impl Sizes {
+    /// The sizes of a root, whose font size is the root size too.
+    pub fn root(size: Abs) -> Self {
+        Self {
+            font: size,
+            root: size,
+        }
+    }
+}
+
+/// Computes a declared value for an element with a font size, which is
+/// the root size too: lengths become absolute, and the result is plain
+/// data. [`compute_sized`] takes the root size apart.
 pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
+    compute_sized(value, Sizes::root(font_size))
+}
+
+/// Computes a declared value for an element at its font sizes: lengths
+/// become absolute, and the result is plain data.
+pub fn compute_sized(value: &Declared, sizes: Sizes) -> Result<Value, EcoString> {
     Ok(match value {
         // A value nested deeper than any property reads is refused before
         // it is walked: content's values share their parts, so `a = (a,
@@ -60,18 +87,18 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
                  {MAX_NESTING} deep"
             ));
         }
-        Declared::Value(value) => plain(value, font_size)?,
+        Declared::Value(value) => plain(value, sizes)?,
         Declared::Keyword(word) => Value::Keyword(word.clone()),
         Declared::Call(name, args) => Value::Call(
             name.clone(),
             args.iter()
-                .map(|a| compute(a, font_size))
+                .map(|a| compute_sized(a, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         Declared::List(items) => Value::Array(
             items
                 .iter()
-                .map(|a| compute(a, font_size))
+                .map(|a| compute_sized(a, sizes))
                 .collect::<Result<_, _>>()?,
         ),
     })
@@ -84,7 +111,7 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
 const MAX_NESTING: u32 = 3;
 
 /// A value of the evaluator as plain data.
-fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
+fn plain(value: &eval::Value, sizes: Sizes) -> Result<Value, EcoString> {
     use eval::Value as V;
     Ok(match value {
         V::None => Value::None,
@@ -95,7 +122,9 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         // Added as floats, so that a sum that is not a number (`inf - inf`)
         // is not first made zero, as a length makes it.
         V::Length(length) => Value::Length(Abs::pt(bounded(finite(
-            length.abs.to_pt() + length.em.get() * font_size.to_pt(),
+            length.abs.to_pt()
+                + length.em.get() * sizes.font.to_pt()
+                + length.rem.get() * sizes.root.to_pt(),
             "length",
         )?)?)),
         V::Angle(angle) => Value::Angle(Scalar::new(finite(angle.0.get(), "angle")?)),
@@ -107,7 +136,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         V::Array(items) => Value::Array(
             items
                 .iter()
-                .map(|v| plain(v, font_size))
+                .map(|v| plain(v, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         V::Dict(dict) => {
@@ -118,7 +147,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
                         "the key {key:?} is not a name, so it cannot be part of a property value"
                     ));
                 };
-                pairs.push((name, plain(v, font_size)?));
+                pairs.push((name, plain(v, sizes)?));
             }
             Value::Dict(pairs)
         }
@@ -127,7 +156,7 @@ fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
         V::Call(name, args) => Value::Call(
             name.clone(),
             args.iter()
-                .map(|v| plain(v, font_size))
+                .map(|v| plain(v, sizes))
                 .collect::<Result<_, _>>()?,
         ),
         // Resolved only as a whole value or an item of a list (SPEC §5.4).
@@ -334,16 +363,43 @@ pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
-/// The sign of a length wherever it applies: its absolute and em parts
-/// apart, since an em is the size of the element's font, which differs
-/// between elements. `None` for a value that is not a length.
+/// The sign of a length wherever it applies: its absolute and relative
+/// parts apart, since an em is the size of the element's font and a rem
+/// the root's, which differ between elements. The relative part is the
+/// lower of `em` and `rem` where one is negative, else the higher, so that
+/// it is negative where either is and zero only where both are. `None` for
+/// a value that is not a length.
 fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
     match declared {
-        Declared::Value(eval::Value::Length(l)) => Some((l.abs.to_pt(), l.em.get())),
+        Declared::Value(eval::Value::Length(l)) => {
+            let (em, rem) = (l.em.get(), l.rem.get());
+            let relative = if em < 0.0 || rem < 0.0 {
+                em.min(rem)
+            } else {
+                em.max(rem)
+            };
+            Some((l.abs.to_pt(), relative))
+        }
         _ => match computed {
             Value::Length(l) => Some((l.to_pt(), 0.0)),
             _ => None,
         },
+    }
+}
+
+/// Whether a value holds a length relative to a font size.
+fn relative(declared: &Declared) -> bool {
+    fn value(v: &eval::Value) -> bool {
+        match v {
+            eval::Value::Length(l) => l.em.get() != 0.0 || l.rem.get() != 0.0,
+            eval::Value::Array(items) => items.iter().any(value),
+            _ => false,
+        }
+    }
+    match declared {
+        Declared::Value(v) => value(v),
+        Declared::List(items) => items.iter().any(relative),
+        _ => false,
     }
 }
 
@@ -450,6 +506,16 @@ fn out_of_range(
             )),
             _ => None,
         },
+        // SPEC §11.3 (D-1640-1): an area's name is any name.
+        "slide-area" => match computed {
+            Value::Auto | Value::Keyword(_) => None,
+            Value::Str(name) if Name::new(name).is_some() => None,
+            _ => Some("`slide-area` takes `auto` or the name of an area of the layout".into()),
+        },
+        "static-state" => match computed {
+            Value::Auto | Value::Keyword(_) => None,
+            _ => Some("`static-state` takes `auto` or the name of a state of the element".into()),
+        },
         // SPEC §10.3: an animation samples 2 to 60 frames.
         "animation-frames" => match computed {
             Value::Int(n) if !(2..=60).contains(n) => Some(eco_format!(
@@ -470,6 +536,53 @@ fn out_of_range(
             )),
             _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
                 Some("padding must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        // SPEC §7.2 (#1630): one to four radii, none negative.
+        "border-radius" => match computed {
+            Value::Array(items) if items.is_empty() || items.len() > 4 => Some(eco_format!(
+                "`border-radius` takes one to four radii, not {}",
+                items.len()
+            )),
+            Value::Ratio(r) if r.get() < 0.0 => {
+                Some("a corner's radius must not be negative".into())
+            }
+            Value::Array(items)
+                if items
+                    .iter()
+                    .any(|item| matches!(item, Value::Ratio(r) if r.get() < 0.0)) =>
+            {
+                Some("a corner's radius must not be negative".into())
+            }
+            _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
+                Some("a corner's radius must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        // An image's box's width over its height (#1633).
+        "aspect-ratio" => match computed {
+            Value::Ratio(r) if r.get() <= 0.0 => {
+                Some("`aspect-ratio` must be greater than 0".into())
+            }
+            v @ (Value::Int(_) | Value::Number(_))
+                if number(v).is_some_and(|n| n <= 0.0) =>
+            {
+                Some("`aspect-ratio` must be greater than 0".into())
+            }
+            _ => None,
+        },
+        // Where an image stands across its box and down it (#1633).
+        "object-position" => match computed {
+            Value::Array(items) if items.is_empty() || items.len() > 2 => Some(eco_format!(
+                "`object-position` takes a place across the box and one down it, not {} values",
+                items.len()
+            )),
+            Value::Array(items)
+                if matches!(items.first(), Some(Value::Keyword(k)) if matches!(k.as_str(), "top" | "bottom"))
+                    || matches!(items.get(1), Some(Value::Keyword(k)) if matches!(k.as_str(), "left" | "right")) =>
+            {
+                Some("`object-position` takes the place across the box first: `left top`, not `top left`".into())
             }
             _ => None,
         },
@@ -504,6 +617,16 @@ fn out_of_range(
             ),
             _ => None,
         },
+        // The levels of a grid (SPEC §7.2, §9.2, D-1337-1).
+        "grid-levels" | "background-grid" => {
+            // Lengths in `em` are ordered at the element's own font size,
+            // which the text stage checks.
+            if relative(declared) {
+                None
+            } else {
+                folio_component::GridLevel::list(computed).err()
+            }
+        }
         // A symbol and optionally its size (SPEC §9.2).
         "symbol" => match computed {
             Value::Array(items)
@@ -666,6 +789,8 @@ fn out_of_range(
                 Value::Call(_, args) if crate::component::furniture_namespace(args).is_some() => {
                     None
                 }
+                // A document field and a styled piece (D-1331-1).
+                Value::Call(name, _) if matches!(name.as_str(), "field" | "piece") => None,
                 Value::Call(name, args) if !args.is_empty() => {
                     Some(eco_format!("`{name}()` takes no arguments"))
                 }
@@ -810,6 +935,17 @@ pub(super) struct TokenDef {
     pub(super) origin: Origin,
 }
 
+/// The tokens that the rules an element matches set for its subtree, by
+/// name, with their values there (SPEC §5.1, D-1636-1): `slide.solo {
+/// $mode: $mode-solo; }`. Each value is kept with the stylesheet of the
+/// definition it sets, as the setting rule's stylesheet resolves the name:
+/// a component's default sheet that defines a token of the same name for
+/// itself keeps its own (D-385-1).
+pub type TokenScope = std::collections::BTreeMap<EcoString, (ProjectPath, Declared)>;
+
+/// The token names a definition uses, directly or through others.
+type Reach = std::sync::Arc<std::collections::BTreeSet<EcoString>>;
+
 /// The tokens of a build, evaluated when first used.
 pub(super) struct Tokens {
     /// The definition of each name that wins in the build's own
@@ -830,6 +966,10 @@ pub(super) struct Tokens {
     /// The definitions in terms of themselves, by stylesheet and name,
     /// sorted ([`Self::cycles`]).
     cyclic: Vec<(ProjectPath, EcoString)>,
+    /// The names each definition uses, directly or through the definitions
+    /// it uses, by stylesheet and name, found when first asked
+    /// ([`Self::reach`]).
+    reached: RefCell<HashMap<(ProjectPath, EcoString), Reach>>,
 }
 
 impl Tokens {
@@ -853,6 +993,7 @@ impl Tokens {
             values: RefCell::default(),
             active: RefCell::default(),
             cyclic: Vec::new(),
+            reached: RefCell::default(),
         };
         // A token in a cycle has no value: [`Self::report_cycles`] reports
         // it where it is defined, so a use of it says nothing more. Most
@@ -934,6 +1075,78 @@ impl Tokens {
         out
     }
 
+    /// Whether a stylesheet in which `cx` evaluates values sees a
+    /// definition of `name`.
+    pub(super) fn defines(&self, cx: &Values<'_>, name: &str) -> bool {
+        self.definition(cx, name).is_some()
+    }
+
+    /// The stylesheet of the definition a name stands for in `cx`'s file.
+    pub(super) fn definition(&self, cx: &Values<'_>, name: &str) -> Option<ProjectPath> {
+        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
+        self.resolve(scope, name).map(|def| def.file.clone())
+    }
+
+    /// The token names a value written in `file` uses, directly or through
+    /// the definitions it names, each resolved as that file sees it: what
+    /// a token that a rule sets for a subtree changes there (D-1636-1).
+    pub(super) fn uses_in(
+        &self,
+        cx: &Values<'_>,
+        node: &SyntaxNode,
+        file: &ProjectPath,
+    ) -> std::collections::BTreeSet<EcoString> {
+        let mut out = std::collections::BTreeSet::new();
+        let scope = self.is_component_sheet(cx, file).then_some(file);
+        for name in token_names(node) {
+            if let Some(def) = self.resolve(scope, &name) {
+                out.extend(self.reach(cx, def, &name).iter().cloned());
+            }
+            out.insert(name);
+        }
+        out
+    }
+
+    /// The names a definition uses, directly or through the definitions
+    /// it uses (its own among them where it is in a cycle).
+    fn reach(
+        &self,
+        cx: &Values<'_>,
+        def: &TokenDef,
+        name: &str,
+    ) -> std::sync::Arc<std::collections::BTreeSet<EcoString>> {
+        let key = (def.file.clone(), EcoString::from(name));
+        if let Some(found) = self.reached.borrow().get(&key) {
+            return found.clone();
+        }
+        let mut out = std::collections::BTreeSet::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![(def.clone(), key.clone())];
+        while let Some((def, key)) = stack.pop() {
+            if !seen.insert(key) {
+                continue;
+            }
+            let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
+            let scope = scope.filter(|file| self.is_component_sheet(cx, file));
+            for value in def
+                .node
+                .cast::<ast::TokenDecl<'_>>()
+                .into_iter()
+                .flat_map(|decl| decl.values())
+            {
+                for used in token_names(value.to_untyped()) {
+                    if let Some(next) = self.resolve(scope, &used) {
+                        stack.push((next.clone(), (next.file.clone(), used.clone())));
+                    }
+                    out.insert(used);
+                }
+            }
+        }
+        let out = std::sync::Arc::new(out);
+        self.reached.borrow_mut().insert(key, out.clone());
+        out
+    }
+
     /// Reports each token defined in terms of itself where it is defined,
     /// whether or not a rule uses it (SPEC §5.1, #591).
     pub(super) fn report_cycles(&self, db: &dyn Db) {
@@ -961,8 +1174,16 @@ impl Tokens {
     /// [`Self::get`], with an unknown token named as `prefix` writes it:
     /// `$` in a stylesheet, `tok.` in content (SPEC §5.4).
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
+        // A token a rule sets for the element's subtree (D-1636-1), where
+        // the name here stands for the definition it sets.
         let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
-        let Some(def) = self.resolve(scope, name) else {
+        let def = self.resolve(scope, name);
+        if let Some((file, value)) = cx.scope.as_ref().and_then(|scope| scope.get(name))
+            && def.is_some_and(|def| def.file == *file)
+        {
+            return Ok(value.clone());
+        }
+        let Some(def) = def else {
             // A rule that does not apply leaves the value out quietly: the
             // token may be defined where the rule applies.
             if !cx.applies {
@@ -980,6 +1201,33 @@ impl Tokens {
             return Err(error.into());
         };
         let key = (def.file.clone(), EcoString::from(name));
+        // A definition that uses a token the element's subtree sets is
+        // evaluated again there, quietly: its errors are the definition's,
+        // reported where it is evaluated for the whole build.
+        let scoped = cx.scope.as_ref().filter(|scope| {
+            let reach = self.reach(cx, def, name);
+            scope.keys().any(|set| reach.contains(set))
+        });
+        if let Some(scope) = scoped {
+            if self.active.borrow().contains(&key) {
+                return Err(Fail::Reported);
+            }
+            let decl = def
+                .node
+                .cast::<ast::TokenDecl<'_>>()
+                .expect("a token definition");
+            let inner = Values {
+                file: def.file.clone(),
+                applies: true,
+                sheet: cx.sheet_of(&def.file),
+                scope: Some(scope.clone()),
+                ..cx.clone()
+            };
+            self.active.borrow_mut().push(key);
+            let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
+            self.active.borrow_mut().pop();
+            return result.map_err(|_| Fail::Reported);
+        }
         if let Some(value) = self.values.borrow().get(&key) {
             return value.clone().ok_or(Fail::Reported);
         }
@@ -1004,6 +1252,8 @@ impl Tokens {
             applies: true,
             // The definition's errors name the sheet it is in.
             sheet: cx.sheet_of(&def.file),
+            scope: None,
+            quiet: false,
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
@@ -1057,6 +1307,21 @@ impl Tokens {
             _ => Some(def),
         }
     }
+}
+
+/// The token names a syntax node writes, in order.
+fn token_names(node: &SyntaxNode) -> Vec<EcoString> {
+    fn walk(node: &SyntaxNode, out: &mut Vec<EcoString>) {
+        if let Some(token) = node.cast::<ast::TokenName<'_>>() {
+            out.push(token.get().into());
+        }
+        for child in node.children() {
+            walk(child, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, &mut out);
+    out
 }
 
 /// The name among `names` closest to `name`, if one is close.
@@ -1113,6 +1378,13 @@ pub(super) struct Values<'a> {
     /// stylesheet or one of its render templates, which what is reported
     /// about them names (#386, #777).
     pub(super) sheet: Option<crate::component::ComponentText>,
+    /// The tokens the element's subtree sets, where the values are
+    /// evaluated for one element (D-1636-1).
+    pub(super) scope: Option<std::sync::Arc<TokenScope>>,
+    /// Whether errors go unreported: values evaluated again at an element
+    /// whose subtree sets tokens, whose errors their evaluation for the
+    /// whole build reports (D-1636-1).
+    pub(super) quiet: bool,
 }
 
 impl<'a> Values<'a> {
@@ -1124,7 +1396,35 @@ impl<'a> Values<'a> {
             file,
             applies: true,
             sheet: None,
+            scope: None,
+            quiet: false,
         }
+    }
+
+    /// The same, for an element in a subtree that sets tokens.
+    pub(super) fn in_scope(mut self, scope: Option<std::sync::Arc<TokenScope>>) -> Self {
+        self.scope = scope;
+        self
+    }
+
+    /// The same, reporting no errors ([`Self::quiet`]).
+    pub(super) fn quietly(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    /// Evaluates a token definition's value at an element without
+    /// reporting errors, which its evaluation for the whole build reports.
+    pub(super) fn token_value_quietly(&self, decl: ast::TokenDecl<'_>) -> Option<Declared> {
+        self.items([decl.values().collect()].into(), decl.to_untyped().span())
+            .ok()
+    }
+
+    /// Evaluates a token definition's value, reporting errors, at an
+    /// element ([`Self::in_scope`]).
+    pub(super) fn token_value(&self, decl: ast::TokenDecl<'_>) -> Option<Declared> {
+        let result = self.items([decl.values().collect()].into(), decl.to_untyped().span());
+        self.report(result)
     }
 
     /// The same, for the values of a component's default stylesheet or
@@ -1137,6 +1437,9 @@ impl<'a> Values<'a> {
     /// Reports a diagnostic, naming the component and the place in its
     /// default stylesheet or template when it is about one (#386, #777).
     fn report_diagnostic(&self, diagnostic: diag::Diagnostic) {
+        if self.quiet {
+            return;
+        }
         let diagnostic = match &self.sheet {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -1514,11 +1817,101 @@ impl<'a> Values<'a> {
         Ok(Some(Declared::Call(name, EcoVec::from([marker]))))
     }
 
+    /// `field(doc.<name>)` and `field(slide.<name>)`: a field of the
+    /// document's `#doc` call (D-1331-1) or of the slide a page shows
+    /// (D-1638-1), which page furniture prints.
+    fn doc_field(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
+        let mut args = call.args().items();
+        let (Some(ast::Arg::Pos(ast::Expr::FieldAccess(access))), None) =
+            (args.next(), args.next())
+        else {
+            return bail(
+                call.args().span(),
+                "`field(..)` names a field of the document or of the slide, such as \
+                 `field(doc.title)` or `field(slide.eyebrow)`",
+            );
+        };
+        // The document's `#doc` call, or the slide the page shows
+        // (D-1638-1), whose name is the call's second argument.
+        let of = match access.target() {
+            ast::Expr::Ident(of) if of.get() == "doc" => None,
+            ast::Expr::Ident(of) if of.get() == "slide" => Some("slide"),
+            other => {
+                return bail(
+                    other.span(),
+                    "`field(..)` names a field of the document or of the slide, such as \
+                     `field(doc.title)` or `field(slide.eyebrow)`",
+                );
+            }
+        };
+        let field = keyword(access.field().get(), access.field().span())?;
+        let mut args = EcoVec::from([Declared::Keyword(field)]);
+        if let Some(of) = of {
+            args.push(Declared::Keyword(Name::new(of).expect("a name")));
+        }
+        Ok(Declared::Call(Name::new("field").expect("a name"), args))
+    }
+
+    /// `piece(text, class: "..")`: text of page furniture that rules on
+    /// `page header piece.<class>` style (D-1331-1). The text and its
+    /// classes, separated by spaces, as two strings.
+    fn piece(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
+        let mut text = None;
+        let mut classes = None;
+        let wrong = || {
+            bail(
+                call.args().span(),
+                "`piece(..)` takes its text and its class: `piece(\"TEACHER COPY\", class: \"stamp\")`",
+            )
+        };
+        for arg in call.args().items() {
+            match arg {
+                // Its text, or a field it prints (D-1638-1):
+                // `piece(field(slide.mode), class: "chip")`.
+                ast::Arg::Pos(ast::Expr::FuncCall(inner))
+                    if text.is_none()
+                        && matches!(inner.callee(), ast::Expr::Ident(i) if i.get() == "field") =>
+                {
+                    text = Some(self.doc_field(inner)?);
+                }
+                ast::Arg::Pos(expr) if text.is_none() => match self.operand(expr)? {
+                    eval::Value::Str(t) => text = Some(Declared::Value(eval::Value::Str(t))),
+                    _ => return wrong(),
+                },
+                ast::Arg::Named(named) if named.name().get() == "class" && classes.is_none() => {
+                    match self.operand(named.expr())? {
+                        eval::Value::Str(c) => classes = Some(c),
+                        _ => return wrong(),
+                    }
+                }
+                _ => return wrong(),
+            }
+        }
+        let Some(text) = text else {
+            return wrong();
+        };
+        let classes = classes.unwrap_or_default();
+        Ok(Declared::Call(
+            Name::new("piece").expect("a name"),
+            EcoVec::from([text, Declared::Value(eval::Value::Str(classes))]),
+        ))
+    }
+
     /// A call: of a function of the standard library, or a keyword with
     /// arguments.
     fn call(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
         let span = call.span();
         let callee = call.callee();
+        // Page furniture's document fields and styled pieces (SPEC §7.8,
+        // D-1331-1): `field(doc.title)`, `piece("TEACHER COPY", class:
+        // "stamp")`.
+        if let ast::Expr::Ident(ident) = callee {
+            match ident.get().as_str() {
+                "field" => return self.doc_field(call),
+                "piece" => return self.piece(call),
+                _ => {}
+            }
+        }
         // A page-furniture function qualified with its component:
         // `exam.turn-over()` (SPEC §3.2).
         if let ast::Expr::FieldAccess(access) = callee
@@ -1688,6 +2081,33 @@ mod tests {
             compute(&em, Abs::pt(11.0)).unwrap(),
             Value::Length(Abs::pt(22.0))
         );
+        // `rem` is the root's font size, whatever the element's.
+        let mut mixed = eval::Length::rem(folio_component::Em::new(1.5));
+        mixed.em = folio_component::Em::new(1.0);
+        let mixed = Declared::Value(eval::Value::Length(mixed));
+        let sizes = Sizes {
+            font: Abs::pt(8.0),
+            root: Abs::pt(10.0),
+        };
+        assert_eq!(
+            compute_sized(&mixed, sizes).unwrap(),
+            Value::Length(Abs::pt(23.0))
+        );
+    }
+
+    /// A `rem` part counts in the sign checks as an `em` part does: a font
+    /// size of `1rem - 1em` may be negative, so it is refused.
+    #[test]
+    fn rem_lengths_are_checked_for_sign() {
+        let range = |declared: &Declared| {
+            let computed = check(declared, &PropertyType::Length, false).unwrap();
+            out_of_range("font-size", declared, &computed, false)
+        };
+        let mut length = eval::Length::rem(folio_component::Em::new(1.0));
+        length.em = folio_component::Em::new(-1.0);
+        assert!(range(&Declared::Value(eval::Value::Length(length))).is_some());
+        let rem = eval::Length::rem(folio_component::Em::new(1.2));
+        assert!(range(&Declared::Value(eval::Value::Length(rem))).is_none());
     }
 
     #[test]

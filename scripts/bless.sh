@@ -14,7 +14,7 @@ export FOLIO_BLESS=1
 cargo test --locked -p folio-testkit --test it golden::
 cargo test --locked -p folio-text --test it golden::
 cargo test --locked -p folio-math --test it golden::
-for component in exam plot multicol timer inputs; do
+for component in plot multicol inputs; do
   cargo test --locked -p "folio-component-$component" --test it golden::
 done
 # In full: both child processes, compared with each other before the

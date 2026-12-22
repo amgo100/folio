@@ -1,0 +1,8 @@
+// The paper's scan frame: a frame the scanner finds the page by, and the
+// box of the page's code at its top, reserved by name for the marking
+// file (SPEC §7.1). Folio gives the names no meaning of its own.
+page {
+  backdrop:
+    shape(rect((10mm, 10mm), (200mm, 287mm)), region: "frame")
+    shape(rect((150mm, 288mm), (200mm, 294mm)), region: "page-code");
+}

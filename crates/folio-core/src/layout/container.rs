@@ -5,13 +5,14 @@
 
 use std::sync::Arc;
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Value};
 use folio_syntax::Span;
 
 use super::flow::Flow;
+use super::master::BreakBefore;
 use crate::component::ComponentHost;
-use crate::style::{ComputedStyle, PropId, Properties};
+use crate::style::{ComputedStyle, PropId, Properties, Styled};
 
 /// The layout containers of the components in use, each with the property
 /// that opens it (SPEC §3.2).
@@ -20,6 +21,8 @@ pub(crate) struct Containers {
     list: Vec<Host>,
     /// The build's properties, which containers read values of.
     props: Option<Arc<Properties>>,
+    /// The named page masters whose page opens one for the body (#1120).
+    masters: EcoVec<EcoString>,
 }
 
 /// A container in use.
@@ -37,7 +40,8 @@ struct Host {
 impl Containers {
     /// The containers the components in use declare whose trigger the
     /// build's properties know.
-    pub(crate) fn new(host: Option<&ComponentHost>, props: &Arc<Properties>) -> Self {
+    pub(crate) fn new(host: Option<&ComponentHost>, styled: &Styled) -> Self {
+        let props = &styled.properties;
         let mut list = Vec::new();
         for component in host.into_iter().flat_map(ComponentHost::components) {
             let namespace = component.manifest.namespace();
@@ -54,10 +58,26 @@ impl Containers {
                 });
             }
         }
-        Self {
+        let mut containers = Self {
             list,
             props: Some(props.clone()),
+            masters: EcoVec::new(),
+        };
+        // A later page's style, on the right, as the page builder reads it.
+        for name in styled.masters.iter().filter_map(|m| m.name.as_ref()) {
+            let page = &styled.master(Some(name), false, false).page;
+            if !containers.masters.contains(name) && containers.find(page, props).is_some() {
+                containers.masters.push(name.clone());
+            }
         }
+        containers
+    }
+
+    /// Whether a block that breaks as `before` starts the pages of a named
+    /// master whose page opens a container, which the block's content is
+    /// then laid out in (#1120).
+    pub(super) fn opens_on(&self, before: &BreakBefore) -> bool {
+        matches!(before, BreakBefore::Named(name) if self.masters.contains(name))
     }
 
     /// The container an element with `style` opens, with the computed
@@ -73,6 +93,11 @@ impl Containers {
         })
     }
 
+    /// Whether an element with `style` opens a container.
+    pub(crate) fn opened_by(&self, style: &ComputedStyle, props: &Properties) -> bool {
+        self.find(style, props).is_some()
+    }
+
     /// How many containers the components in use declare.
     pub(super) fn len(&self) -> usize {
         self.list.len()
@@ -82,6 +107,25 @@ impl Containers {
     pub(super) fn get(&self, index: usize) -> Option<&dyn LayoutContainer> {
         let host = self.list.get(index)?;
         host.component.layout_container(host.name.as_str())
+    }
+
+    /// Whether container `index` sets a block of `style` across its
+    /// columns rather than in one, by the property its declaration names
+    /// for that (`OfficeColumns::span`, SPEC §3.2), at the keyword `all`.
+    pub(super) fn spans(&self, index: usize, style: &ComputedStyle) -> bool {
+        let Some(host) = self.list.get(index) else {
+            return false;
+        };
+        let span = host
+            .component
+            .declarations
+            .containers
+            .iter()
+            .find(|d| d.name == host.name)
+            .and_then(|d| d.office_columns.as_ref())
+            .and_then(|c| c.span.clone());
+        span.and_then(|name| self.value_of(index, style, name.as_str()))
+            .is_some_and(|v| matches!(&v, Value::Keyword(k) if k.as_str() == "all"))
     }
 
     /// The qualified name of container `index`, for diagnostics.
@@ -237,6 +281,11 @@ pub(super) struct ContainerLeaf {
     pub body: Abs,
     /// How tall the child flow is, unbroken, as one column.
     pub height: Abs,
+    /// The lines of the space it lies over (`display: overlay`, SPEC §6.3).
+    pub over: Option<super::overlay::SetOver>,
+    /// Over such lines, how tall the container sets the whole of it in one
+    /// region, which the lines left empty below it are counted by.
+    pub alone: Option<Abs>,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -311,6 +360,7 @@ impl ContainerLeaf {
             || self.width != other.width
             || self.body != other.body
             || self.style != other.style
+            || self.over != other.over
         {
             return false;
         }
@@ -355,7 +405,7 @@ impl ContainerLeaf {
             (false, false) => return true,
         };
         let hi = if read.end {
-            if a.end != b.end || a.floats != b.floats {
+            if a.end != b.end || a.floats != b.floats || a.beside != b.beside {
                 return false;
             }
             a.items.len()
@@ -396,6 +446,8 @@ impl ContainerLeaf {
             width,
             body,
             height,
+            over: None,
+            alone: None,
         }
     }
 }

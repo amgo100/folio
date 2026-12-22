@@ -870,14 +870,27 @@ impl<'a> IntoIterator for &'a Array {
     }
 }
 
-/// A length: an absolute part and a part relative to the font size,
-/// `2em + 3pt`.
+/// A length: an absolute part, a part relative to the font size and a part
+/// relative to the root font size, `2em + 3pt + 1rem` (SPEC §4.4).
 #[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
 pub struct Length {
     /// The absolute part.
     pub abs: Abs,
     /// The part relative to the font size.
     pub em: Em,
+    /// The part relative to the root font size: the `doc` element's, or on
+    /// a slide on another master than the deck's, the slide's (D-1635-1).
+    pub rem: Em,
+}
+
+impl From<Abs> for Length {
+    fn from(abs: Abs) -> Self {
+        Self {
+            abs,
+            em: Em::zero(),
+            rem: Em::zero(),
+        }
+    }
 }
 
 impl Length {
@@ -885,28 +898,48 @@ impl Length {
     pub fn abs(abs: Abs) -> Self {
         Self {
             abs,
-            em: Em::zero(),
+            ..Self::default()
         }
     }
 
     /// A length relative to the font size.
     pub fn em(em: Em) -> Self {
         Self {
-            abs: Abs::zero(),
             em,
+            ..Self::default()
         }
     }
 
-    fn repr(&self) -> String {
-        match (self.abs.is_zero(), self.em.is_zero()) {
-            (false, false) => format!(
-                "{}pt + {}em",
-                repr_float(self.abs.to_pt()),
-                repr_float(self.em.get())
-            ),
-            (true, false) => format!("{}em", repr_float(self.em.get())),
-            _ => format!("{}pt", repr_float(self.abs.to_pt())),
+    /// A length relative to the root font size.
+    pub fn rem(rem: Em) -> Self {
+        Self {
+            rem,
+            ..Self::default()
         }
+    }
+
+    /// Whether it has no relative part, so that it is [`Self::abs`] alone.
+    pub fn is_absolute(&self) -> bool {
+        self.em.is_zero() && self.rem.is_zero()
+    }
+
+    /// The absolute length it is at a font size and a root font size.
+    pub fn at(&self, font_size: Abs, root_size: Abs) -> Abs {
+        self.abs + self.em.at(font_size) + self.rem.at(root_size)
+    }
+
+    fn repr(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.abs.is_zero() || self.is_absolute() {
+            parts.push(format!("{}pt", repr_float(self.abs.to_pt())));
+        }
+        if !self.em.is_zero() {
+            parts.push(format!("{}em", repr_float(self.em.get())));
+        }
+        if !self.rem.is_zero() {
+            parts.push(format!("{}rem", repr_float(self.rem.get())));
+        }
+        parts.join(" + ")
     }
 }
 

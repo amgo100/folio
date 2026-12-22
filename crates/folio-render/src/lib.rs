@@ -55,8 +55,8 @@ pub mod wire;
 
 pub use self::export::{ExportError, ExportOptions, Exported, MAX_FALLBACK_PIXELS, export};
 pub use self::list::{
-    Command, DisplayList, FRAME_THICKNESS, GlyphItem, GlyphSpan, Glyphs, Hit, ImageItem, Item,
-    PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,
+    Command, DisplayList, FRAME_THICKNESS, GlyphItem, GlyphSpan, Glyphs, Hit, ImageClip, ImageItem,
+    Item, PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,
 };
 pub use self::overlay::{
     ACCENT, Handle, HandleKind, MISSPELLING, Mark, OVERRIDE, Overlay, SELECTION, Severity,

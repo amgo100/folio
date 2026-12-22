@@ -52,10 +52,10 @@ pub use numbering::{
 };
 pub use sections::{Columns, HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
-    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders,
+    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, LineHeight, ParagraphBorders,
     ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
 };
-pub use tables::{Cell, Row, RowMerge, Table, TableStyle};
+pub use tables::{Cell, CellAlign, Row, RowMerge, Table, TableStyle};
 
 use crate::archive::ZipOptions;
 use crate::deck::Metadata;
@@ -117,6 +117,9 @@ pub struct Docx {
     /// each its element and where it was met, for the export report
     /// ([`crate::report::ReportItem::FromPages`]).
     pub from_pages: Vec<(String, ProvenanceId)>,
+    /// The blocks written a paragraph for each of their lines, by element
+    /// ([`crate::report::ReportItem::FixedLines`]).
+    pub fixed_lines: Vec<(String, ProvenanceId)>,
     /// The Word template the document is written on (SPEC §11.2,
     /// `docx-template`), if any.
     pub template: Option<DocxTemplate>,
@@ -177,6 +180,7 @@ impl Default for Docx {
             omitted: Vec::new(),
             pictures: Vec::new(),
             from_pages: Vec::new(),
+            fixed_lines: Vec::new(),
             template: None,
             fonts: Vec::new(),
             footnotes: Vec::new(),
@@ -238,13 +242,16 @@ impl Docx {
             pkg.relate_package(rel_type::CORE_PROPERTIES, core);
         }
         let mut used: Vec<String> = Vec::new();
-        // The styles of paragraphs that name a list themselves.
+        // The styles of paragraphs that name a list themselves, or that Enter
+        // repeats.
         let mut listed: Vec<String> = Vec::new();
         for paragraph in self.paragraphs() {
             if !used.contains(&paragraph.style) {
                 used.push(paragraph.style.clone());
             }
-            if paragraph.format.numbering.is_some() && !listed.contains(&paragraph.style) {
+            if (paragraph.format.numbering.is_some() || paragraph.stays)
+                && !listed.contains(&paragraph.style)
+            {
                 listed.push(paragraph.style.clone());
             }
         }
@@ -333,6 +340,9 @@ impl Docx {
         for (element, at) in &self.from_pages {
             report.from_pages(element, Some(*at));
         }
+        for (element, at) in &self.fixed_lines {
+            report.fixed_lines(element, Some(*at));
+        }
         crate::fonts::add_docx(&mut pkg, document, &self.fonts)?;
         crate::fonts::report(&self.fonts, &mut report);
         report.font(self.theme.font(FontSlot::Minor), false);
@@ -352,7 +362,17 @@ impl Docx {
         template: Option<&DocxTemplate>,
     ) -> Result<Vec<u8>, Error> {
         let sections = &self.kept_sections()[..];
-        let refs = sections::add_parts(pkg, document, sections, self.even_and_odd, log)?;
+        let mut media = Media::new("/word/media");
+        let mut drawing_id = 0u32;
+        let refs = sections::add_parts(
+            pkg,
+            document,
+            sections,
+            self.even_and_odd,
+            &mut media,
+            &mut drawing_id,
+            log,
+        )?;
         // The template's headers and footers, where the sections have none.
         let furniture = match template {
             Some(template) => {
@@ -366,8 +386,6 @@ impl Docx {
                 .find(|&s| sections[s].from == block + 1)
                 .map(|s| s - 1)
         };
-        let mut media = Media::new("/word/media");
-        let mut drawing_id = 0u32;
         let mut w = XmlWriter::new();
         w.start(
             "w:document",

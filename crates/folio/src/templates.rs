@@ -144,9 +144,9 @@ pub fn declarable(registry: &Registry) -> Vec<Declarable> {
 }
 
 /// [`declarable`] with `bundled` as the packages the compiler carries. A
-/// bundled package is described by its manifest: its version, properties
-/// and named constants; its elements, which its sources declare, are not
-/// read, and one whose manifest does not read is left out.
+/// bundled package is described by its manifest, its version, properties
+/// and named constants, and by the elements its sources declare; one whose
+/// manifest does not read is left out.
 pub fn declarable_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Declarable> {
     let mut out: Vec<Declarable> = registry
         .components()
@@ -177,7 +177,7 @@ pub fn declarable_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<D
         out.push(Declarable {
             name: manifest.name.v.clone(),
             version: manifest.version.v.clone(),
-            elements: Vec::new(),
+            elements: bundled_elements(registry, *package),
             properties: (manifest.properties.iter())
                 .map(|p| p.name.v.as_str().into())
                 .collect(),
@@ -185,6 +185,29 @@ pub fn declarable_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<D
         });
     }
     out
+}
+
+/// The elements a bundled package's sources declare, read in a world that
+/// holds it alone and declares it; none where they do not read.
+fn bundled_elements(registry: &Registry, package: BundledPackage) -> Vec<EcoString> {
+    let manifest = format!(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+         [components]\n{} = {{}}\n",
+        package.name
+    );
+    let Ok(world) = crate::World::builder()
+        .components(registry.clone())
+        .bundled_packages([package])
+        .build(&manifest, None)
+    else {
+        return Vec::new();
+    };
+    folio_core::package::bundled(world.db(), world.project())
+        .iter()
+        .filter(|p| p.manifest.name.v.as_str() == package.name)
+        .flat_map(|p| p.registered.declarations.elements.iter())
+        .map(|e| e.name.as_str().into())
+        .collect()
 }
 
 /// The components a template's manifest declares, first-party or not, in
@@ -773,8 +796,8 @@ mod tests {
         }
     }
 
-    /// The core's templates come first, then the exam component's, which
-    /// the core does not hold (D-1564-1).
+    /// The core's templates come first, then the exam's, which the core
+    /// does not hold: its bundled package's (D-1564-1, D-1588-1).
     #[test]
     fn the_exam_template_comes_from_its_component() {
         let all = first_party();
@@ -786,7 +809,11 @@ mod tests {
             names,
             [("notes", None), ("slides", None), ("exam", Some("exam"))]
         );
-        assert!(templates(&Registry::new()).iter().all(|t| t.name != "exam"));
+        assert!(
+            templates_with(&Registry::new(), &[])
+                .iter()
+                .all(|t| t.name != "exam")
+        );
     }
 
     /// The first-party components a new project can declare, described by
@@ -818,6 +845,7 @@ mod tests {
         static FILES: &[(&str, &[u8])] = &[("folio-package.toml", MANIFEST)];
         let bundled = [BundledPackage {
             name: "exam",
+            elements: &[],
             files: FILES,
         }];
         // The registry's own exam comes first; the package of its name is
@@ -1011,14 +1039,18 @@ mod tests {
         );
         let package = BundledPackage {
             name: "house",
+            elements: &[],
             files,
         };
-        let all = templates_with(&crate::WorldBuilder::first_party(), &[package]);
+        let all = templates_with(
+            &crate::WorldBuilder::first_party(),
+            &[crate::bundled::EXAM, package],
+        );
         let names: Vec<(&str, Option<&str>)> = all
             .iter()
             .map(|t| (t.name.as_str(), t.component.as_ref().map(|c| c.as_str())))
             .collect();
-        // Its `exam` is left out: the exam component's comes first.
+        // Its `exam` is left out: the exam package's comes first.
         assert_eq!(
             names,
             [
@@ -1045,17 +1077,12 @@ mod tests {
             .map(|t| t.name)
             .collect();
         assert_eq!(names, ["notes", "slides", "house-notes", "exam"]);
-        // A native component of its name stands for the package: none of
-        // its templates is listed.
+        // A package of a first-party name with no native component of its
+        // name offers its templates.
         let exam = BundledPackage {
             name: "exam",
             ..package
         };
-        let names: Vec<EcoString> = templates_with(&crate::WorldBuilder::first_party(), &[exam])
-            .into_iter()
-            .map(|t| t.name)
-            .collect();
-        assert_eq!(names, ["notes", "slides", "exam"]);
         let names: Vec<EcoString> = templates_with(&Registry::new(), &[exam])
             .into_iter()
             .map(|t| t.name)
@@ -1086,6 +1113,7 @@ mod tests {
         ]));
         let package = BundledPackage {
             name: "house",
+            elements: &[],
             files,
         };
         // The well-formed one is still listed.

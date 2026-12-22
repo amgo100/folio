@@ -244,17 +244,16 @@ impl Default for WorldBuilder {
 }
 
 impl WorldBuilder {
-    /// The first-party components (SPEC §13), registered in the order
-    /// their default stylesheets apply: those that exist so far, the exam
-    /// (`folio-component-exam`), the plot (`folio-component-plot`), the
-    /// timer (`folio-component-timer`), the inputs
-    /// (`folio-component-inputs`), multicol (`folio-component-multicol`),
+    /// The native first-party components (SPEC §13), registered in the
+    /// order their default stylesheets apply: the plot
+    /// (`folio-component-plot`), the inputs (`folio-component-inputs`), multicol (`folio-component-multicol`),
     /// physics (`folio-component-physics`), citations
     /// (`folio-component-citations`) and units (`folio-component-units`).
     /// A project uses each of them only where its `[components]` declares
     /// it (`units = {}`,
     /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
-    /// handed to the core (#438, #1558).
+    /// handed to the core (#438, #1558). The exam is not among them: the
+    /// compiler carries it as a package ([`crate::bundled`], #1588).
     pub fn first_party() -> Registry {
         Self::first_party_but(None)
     }
@@ -272,9 +271,7 @@ impl WorldBuilder {
         }
         folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
-        add(&mut registry, but, folio_component_exam::Exam::new());
         add(&mut registry, but, folio_component_plot::Plot::new());
-        add(&mut registry, but, folio_component_timer::Timer::new());
         add(&mut registry, but, folio_component_inputs::Inputs::new());
         add(
             &mut registry,
@@ -453,6 +450,24 @@ impl WorldBuilder {
     }
 }
 
+/// A bundled package's source file, shared by every world in the process
+/// that gives it the same id and kind (#1623) and parsed the first time a
+/// query of any of them asks for its tree ([`Source::deferred`]), so a
+/// project that does not declare the package never parses it. Parsing is
+/// a function of the id, the kind and the text, so a shared source is the
+/// one each world would parse.
+fn parsed_bundle_source(id: FileId, stylesheet: bool, text: &'static str) -> Source {
+    type Parsed = HashMap<(FileId, bool, &'static str), Source>;
+    static PARSED: std::sync::LazyLock<Mutex<Parsed>> = std::sync::LazyLock::new(Default::default);
+    let key = (id, stylesheet, text);
+    // A poisoned lock still holds whole sources: each is inserted at once.
+    let mut parsed = PARSED.lock().unwrap_or_else(|e| e.into_inner());
+    parsed
+        .entry(key)
+        .or_insert_with(|| Source::deferred(id, stylesheet, text.to_owned()))
+        .clone()
+}
+
 impl Debug for WorldBuilder {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("WorldBuilder")
@@ -526,7 +541,7 @@ impl World {
     /// component's, or whose files the world cannot take, is a bug in the
     /// compiler.
     fn bundle(&mut self, packages: &[crate::bundled::BundledPackage]) {
-        let mut names = BTreeSet::new();
+        let mut names = BTreeMap::new();
         for package in packages {
             let name = folio_core::project::ComponentName::new(package.name)
                 .filter(folio_core::project::is_first_party)
@@ -540,18 +555,44 @@ impl World {
                 let set = match crate::loader::is_source(&path) {
                     true => std::str::from_utf8(bytes)
                         .map_err(|_| WorldError::InvalidPath(path.as_str().into()))
-                        .and_then(|text| self.set_source(&path, text).map(|_| ())),
+                        .and_then(|text| self.bundle_source(&path, text)),
                     false => self.set_file(&path, bytes.to_vec()),
                 };
                 set.unwrap_or_else(|e| panic!("cannot bundle `{path}`: {e}"));
             }
             Arc::make_mut(&mut self.bundled_roots).insert(root);
-            names.insert(name);
+            let elements = package
+                .elements
+                .iter()
+                .map(|e| Name::new(e).unwrap_or_else(|| panic!("`{e}` is no element name")));
+            names.insert(name, elements.collect());
         }
         self.project
             .set_bundled(&mut self.db)
             .with_durability(Durability::HIGH)
             .to(names);
+    }
+
+    /// Adds a bundled package's source file. Its nodes get no identities
+    /// ([`Self::node_id`]): nothing edits the file, so they need none to
+    /// last across edits, and a world is built without giving every node
+    /// of the package's files one.
+    ///
+    /// The file is parsed when a query first reads its tree, once per
+    /// process, and shared by every world that gives it the same id
+    /// (#1623): its text is the compiler's own, and a
+    /// world bundles its packages first, so every world built with the same
+    /// packages numbers their files alike.
+    fn bundle_source(&mut self, path: &str, text: &'static str) -> Result<(), WorldError> {
+        let path = project_path(path)?;
+        let id = self.assign_id(&path)?;
+        let stylesheet = path.extension() == Some("fsty");
+        let source = parsed_bundle_source(id, stylesheet, text);
+        let file = SourceFile::builder(path.clone(), source)
+            .durability(Durability::HIGH)
+            .new(&self.db);
+        self.edit_sources(|sources| sources.insert(path, file));
+        Ok(())
     }
 
     /// Whether a path is under the root of a first-party component the
@@ -955,14 +996,22 @@ impl World {
         }
     }
 
-    /// The paths of the world's sources, in path order.
+    /// The paths of the project's sources, in path order: not a bundled
+    /// package's, which are the compiler's (D-1588-4).
     pub fn source_paths(&self) -> impl Iterator<Item = &ProjectPath> {
-        self.project.sources(&self.db).keys()
+        self.project
+            .sources(&self.db)
+            .keys()
+            .filter(|path| !self.is_bundled(path.as_str()))
     }
 
-    /// The paths of the world's image and data files, in path order.
+    /// The paths of the project's image and data files, in path order: not
+    /// a bundled package's (D-1588-4).
     pub fn file_paths(&self) -> impl Iterator<Item = &ProjectPath> {
-        self.project.files(&self.db).keys()
+        self.project
+            .files(&self.db)
+            .keys()
+            .filter(|path| !self.is_bundled(path.as_str()))
     }
 
     /// The paths of the world's sources, image and data files and
@@ -1161,7 +1210,9 @@ impl World {
     /// [`span_map::span`](crate::span_map::span) of its reference.
     ///
     /// Node ids depend on the order of edits. They serve selections, the
-    /// inspector and runtime state, never undo or anything saved.
+    /// inspector and runtime state, never undo or anything saved. The nodes
+    /// of a bundled package's files, which nothing edits, have none
+    /// ([`Self::is_bundled`]).
     pub fn node_id(&self, span: Span) -> Option<NodeId> {
         self.nodes.id(span)
     }
@@ -1857,6 +1908,7 @@ mod tests {
     use folio_component::{Name, Target};
     use folio_core::db::Build;
     use folio_core::style::{Origin, Rule, cascade, component_sheets_from_source};
+    use folio_syntax::Source;
 
     use super::World;
 
@@ -1875,10 +1927,12 @@ mod tests {
     /// that apply to it, their order following the base sheet's.
     #[test]
     fn handed_sheets_are_the_compiled_ones() {
-        // Every first-party component, each a sheet of its own.
+        // Every native first-party component, each a sheet of its own; a
+        // bundled package's sheet is compiled from its text, as any
+        // package's is.
         let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\n\n[components]\nexam = {}\ninputs = {}\n\
-                        multicol = {}\nplot = {}\ntimer = {}\n";
+                        compiler = \"0.0.0\"\n\n[components]\ninputs = {}\n\
+                        multicol = {}\nplot = {}\n";
         let mut world = World::new(manifest).unwrap();
         world.set_source("main.fol", "Text.\n").unwrap();
         let (db, project) = (world.db(), world.project());
@@ -1925,5 +1979,107 @@ mod tests {
                 assert_eq!(got, expected, "{variant:?} {target:?}");
             }
         }
+    }
+
+    /// Two worlds share the bundled packages' parsed sources, parsed once
+    /// per process (#1623), each the source the world would parse.
+    #[test]
+    fn worlds_share_the_bundled_packages_parsed_sources() {
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\n";
+        let (a, b) = (World::new(manifest).unwrap(), World::new(manifest).unwrap());
+        let mut shared = 0;
+        for package in crate::bundled::PACKAGES {
+            let root = format!("@{}", package.name);
+            for (path, _) in package.files {
+                let path = format!("{root}/{path}");
+                let (Some(x), Some(y)) = (a.source(&path), b.source(&path)) else {
+                    continue;
+                };
+                assert!(std::ptr::eq(x.text(), y.text()), "{path}");
+                let fresh = match path.ends_with(".fsty") {
+                    true => Source::stylesheet(x.id(), x.text().to_owned()),
+                    false => Source::new(x.id(), x.text().to_owned()),
+                };
+                assert_eq!(fresh.root(), x.root(), "{path}");
+                shared += 1;
+            }
+        }
+        assert!(shared > 0);
+    }
+
+    #[test]
+    fn a_bundled_package_lists_the_elements_its_files_declare() {
+        use folio_syntax::ast;
+        for package in crate::bundled::PACKAGES {
+            let mut declared = Vec::new();
+            for (path, bytes) in package.files {
+                if !path.ends_with(".fol") || path.contains('/') {
+                    continue;
+                }
+                let source = Source::detached(std::str::from_utf8(bytes).unwrap());
+                let markup = source.root().cast::<ast::Markup<'_>>().unwrap();
+                for expr in markup.exprs() {
+                    if let ast::Expr::ElementDecl(decl) = expr {
+                        declared.push(decl.name().get().to_string());
+                    }
+                }
+            }
+            assert_eq!(declared, package.elements, "{}", package.name);
+        }
+    }
+
+    #[test]
+    fn a_bundled_package_a_project_does_not_declare_is_never_parsed() {
+        // Texts of their own, so that no other test's world parses the
+        // sources this one shares (#1623).
+        const PACKAGE: crate::bundled::BundledPackage = crate::bundled::BundledPackage {
+            name: "exam",
+            elements: &["never-parsed"],
+            files: &[
+                (
+                    "folio-package.toml",
+                    b"[package]\nname = \"exam\"\nversion = \"0.0.0\"\n\
+                      folio-component = \"1\"\nedition = \"2027\"\n\
+                      style = \"never-parsed.fsty\"\n",
+                ),
+                ("lib.fol", b"#element never-parsed() { kind: block }\n"),
+                ("never-parsed.fsty", b"never-parsed { margin: 1pt; }\n"),
+            ],
+        };
+        let manifest = |components: &str| {
+            format!(
+                "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                 compiler = \"0.0.0\"\nlang = \"en\"\n\n[components]\n{components}"
+            )
+        };
+        let parsed = |world: &World| {
+            ["@exam/lib.fol", "@exam/never-parsed.fsty"]
+                .map(|path| world.source(path).unwrap().is_parsed())
+        };
+        let build = |components: &str, main: &str| {
+            let mut world = World::builder()
+                .components(folio_component::Registry::new())
+                .bundled_packages([PACKAGE])
+                .build(&manifest(components), None)
+                .unwrap();
+            world.set_source("main.fol", main).unwrap();
+            let compiled = crate::compile(&world, Target::Pdf, None).unwrap();
+            (world, compiled.diagnostics)
+        };
+        // Undeclared, its names come from the list, even where one is used.
+        let (world, diagnostics) = build("", "#never-parsed[A block.]\n");
+        assert_eq!(parsed(&world), [false, false]);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.code.as_deref() == Some("component-undeclared")
+                    && d.message.contains("`never-parsed`")),
+            "{diagnostics:?}"
+        );
+        // Declared, its content files are read; its stylesheet is read as
+        // a component's default sheet, from its text.
+        let (world, _) = build("exam = {}\n", "#never-parsed[A block.]\n");
+        assert_eq!(parsed(&world), [true, false]);
     }
 }

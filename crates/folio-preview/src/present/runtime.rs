@@ -1,12 +1,12 @@
 //! The dynamic elements of a presentation (SPEC §10.5, §10.6, #1303):
-//! countdowns, sliders and the other controls, run by the live runtime's
+//! packages' elements, sliders and the other controls, run by the live runtime's
 //! [`Session`] on a thread of their own and drawn in their reserved boxes.
 //!
 //! The thread owns the session and a handle on the world. It takes the
 //! moves of the deck and the windows' input on the controls (pointer
 //! input, keys, Tab, Escape and the presenter's start and pause keys),
 //! moving the session clock to the time the presentation has run before
-//! each, so that what a countdown counts from is the moment the input
+//! each, so that what a clock counts from is the moment the input
 //! came, and while an element wants ticks, every frame. After each batch
 //! it reads the views of the elements on the slide shown; where they
 //! changed, it paints the step's page for them ([`Dynamics::paint`]),
@@ -647,6 +647,10 @@ struct ElementMessage {
     focused: bool,
     /// The states it is in.
     states: Vec<String>,
+    /// Why its package could not answer the last event, which the
+    /// presenter view shows: the element is as it was before (SPEC §10.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
 }
 
 /// A live region of the slide shown, as the `views` message gives it.
@@ -736,6 +740,9 @@ fn views_message(
                     .view(d.id)
                     .map(|v| v.states.iter().map(|s| s.to_string()).collect())
                     .unwrap_or_default(),
+                problem: runtime
+                    .view(d.id)
+                    .and_then(|v| v.problem.as_ref().map(ToString::to_string)),
             }
         })
         .collect();
@@ -767,7 +774,7 @@ fn views_message(
                 Value::Int(n) => Some(*n as f64),
                 _ => None,
             };
-            let text = item.value.as_ref().map(|value| {
+            let value = item.value.as_ref().map(|value| {
                 let shown = match value {
                     Value::Number(n) => format_number(n.get()),
                     Value::Duration(s) => format!("{} s", format_number(s.get())),
@@ -782,6 +789,7 @@ fn views_message(
                     _ => shown,
                 }
             });
+            let text = item.words.as_ref().map(ToString::to_string).or(value);
             MirrorMessage {
                 id: item.element.0.to_string(),
                 role: item.role.aria(),

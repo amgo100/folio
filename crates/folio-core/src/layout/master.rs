@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use ecow::EcoString;
-use folio_component::{Abs, Color, Dash, LineCap, Paint, Point, Rect, Scalar, Size, Stroke, Value};
+use folio_component::{
+    Abs, Color, Dash, GridLevel, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
+};
 use folio_syntax::Span;
 
 use crate::style::{ComputedStyle, Properties};
@@ -38,6 +40,11 @@ pub struct PageMaster {
     /// slide's background (SPEC §11.3), which only the masters of slides
     /// have ([`crate::style::MasterStyle::background`]).
     pub background: Option<Color>,
+    /// The top and the foot of the `body` area of a slide's layout, from
+    /// the top of the page's body, between which `align-content` places
+    /// the slide's content (SPEC §11.3): the whole body where it is `None`
+    /// ([`crate::style::MasterStyle::body_area`]).
+    pub body_area: Option<(Abs, Abs)>,
 }
 
 /// A master's baseline grid (SPEC §7.3): `baseline-grid` and
@@ -243,6 +250,7 @@ impl PageMaster {
                 _ => None,
             },
             background: None,
+            body_area: None,
         };
         (master, clamped)
     }
@@ -359,6 +367,10 @@ pub struct BlockBox {
     pub border: Sides<Option<Stroke>>,
     /// The paint of its border box, if any.
     pub background: Option<Paint>,
+    /// The radii of its border box's corners (`border-radius`, SPEC §7.2):
+    /// top-left, top-right, bottom-right and bottom-left. Its background
+    /// and borders follow them; its layout does not.
+    pub radius: [Radius; 4],
     /// Whether a page break directly after it is avoided.
     pub keep_with_next: bool,
     /// Whether a page break inside it is avoided.
@@ -371,9 +383,19 @@ pub struct BlockBox {
     /// The height its content box has at least (`min-height`): a block
     /// whose content is shorter grows at its foot (SPEC §6.3).
     pub min_height: Abs,
+    /// Where its content stands in a box taller than it (`align-content`,
+    /// SPEC §7.2).
+    pub align_content: AlignContent,
     /// The ruled lines set after its content, as answer space has them
     /// (SPEC §6.3), if any.
     pub rules: Option<Rules>,
+    /// Whether its content lies over the space that stands for it
+    /// (`display: overlay`, SPEC §6.3, D-1327-1): its ruled lines are drawn
+    /// behind its content, not after it.
+    pub overlay: bool,
+    /// How far apart the lines of the finest level of its
+    /// `background-grid` are (SPEC §7.2), if it has one.
+    pub squares: Option<Abs>,
     /// The margin column its extent takes in besides the body (`extend`,
     /// SPEC §7.1): the page builder widens it, and the blocks inside it,
     /// on each page whose master has a margin column on that side.
@@ -387,6 +409,127 @@ pub struct BlockBox {
     /// Its template's backdrop (SPEC §5.3), drawn in each slice's border
     /// box after its background and borders, behind its content.
     pub backdrop: Option<Arc<crate::text::TextBackdrop>>,
+    /// How `width` sized it (SPEC §7.2, D-1632-1), where it did: what
+    /// places it again where its parent's content is wider or narrower
+    /// than in the flow, in a layout container's region or a block that
+    /// reaches into the margin column (#1649).
+    pub fit: Option<Fit>,
+    /// Whether it stands in the body's box and not in its parent's content
+    /// (`align-box: body`, D-1646-1), and is placed again with that.
+    pub in_body: bool,
+    /// Whether its content is that box for the blocks inside it, as a
+    /// float's is; the outermost block of a flow's always is.
+    pub frames: bool,
+}
+
+/// How `width` sized a block's border box in its parent's content, kept
+/// so that the block can be placed again in another width
+/// ([`Fit::place`], #1649).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Fit {
+    /// What `width` asks for.
+    asked: FitWidth,
+    /// Where its parent's content starts in the flow, from the left of
+    /// the body.
+    pub parent_x: Abs,
+    /// How wide its parent's content is in the flow.
+    pub available: Abs,
+    /// Where `align` places it in the free width: 0 at the start, 1 at
+    /// the end, ½ in the centre, from the left.
+    at: FitAt,
+}
+
+/// What `width` asks for, as [`Fit`] keeps it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+enum FitWidth {
+    /// Its max-content width, with its padding and borders, measured in
+    /// the flow.
+    Content(Abs),
+    /// A length.
+    Length(Abs),
+    /// A part of the width there is, as the bits of the `f64`.
+    Part(u64),
+}
+
+/// Where `align` places a sized block in the width left beside it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+enum FitAt {
+    Left,
+    Centre,
+    Right,
+}
+
+impl Fit {
+    /// Where its border box starts, from the left of the body, and how
+    /// wide it is, in a parent whose content starts at `parent_x` and is
+    /// `available` wide: as wide as `width` asks there, at most the width
+    /// there is and at least a point, placed by `align`.
+    pub fn place(&self, parent_x: Abs, available: Abs) -> (Abs, Abs) {
+        let width = match self.asked {
+            FitWidth::Content(width) | FitWidth::Length(width) => width,
+            FitWidth::Part(bits) => available * f64::from_bits(bits),
+        }
+        .min(available)
+        .max(Abs::pt(1.0));
+        let free = available - width;
+        let offset = match self.at {
+            FitAt::Left => Abs::zero(),
+            FitAt::Centre => free * 0.5,
+            FitAt::Right => free,
+        };
+        (parent_x + offset, width)
+    }
+}
+
+/// Where a block's content stands in a box taller than it
+/// (`align-content`, SPEC §7.2, D-1634-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum AlignContent {
+    /// At its top (`start`, and `auto`).
+    #[default]
+    Start,
+    /// Half of the height left above it and half below (`center`).
+    Center,
+    /// At its foot (`end`).
+    End,
+}
+
+impl AlignContent {
+    /// The value of `align-content` in `style`; `None` for `auto`.
+    pub fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
+        Self::of_value(style.value(props, super::builtin(props, "align-content"))?)
+    }
+
+    /// What a value of `align-content` says; `None` for `auto`.
+    pub fn of_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Keyword(k) => match k.as_str() {
+                "start" => Some(Self::Start),
+                "center" => Some(Self::Center),
+                "end" => Some(Self::End),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// Its keyword.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+        }
+    }
+
+    /// The part of the height left that goes above the content.
+    pub fn above(self, left: Abs) -> Abs {
+        match self {
+            Self::Start => Abs::zero(),
+            Self::Center => left / 2.0,
+            Self::End => left,
+        }
+    }
 }
 
 /// How a block's lines meet the page's baseline grid (`grid-snap`, SPEC
@@ -534,6 +677,54 @@ impl BlockBox {
         }
     }
 
+    /// The box of a block of a style as the Office writers read it, wherever
+    /// it stands and however wide it is: a border that draws no line
+    /// (`border-color: none`) is none, its room padding.
+    pub fn for_office(style: &ComputedStyle, props: &Properties, span: Span) -> Self {
+        let mut boxed = Self::of(style, props, span, Abs::zero(), Abs::zero());
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &mut boxed.border;
+        let padding = &mut boxed.padding;
+        for (stroke, padding) in [
+            (top, &mut padding.top),
+            (right, &mut padding.right),
+            (bottom, &mut padding.bottom),
+            (left, &mut padding.left),
+        ] {
+            if let Some(stroke) = stroke.take_if(|stroke| unseen(stroke)) {
+                *padding += stroke.thickness;
+            }
+        }
+        boxed
+    }
+
+    /// The lines of the space its content lies over (`display: overlay`,
+    /// SPEC §6.3), as a baseline grid from the top of its content: its
+    /// ruled lines, or, without any, those of the finest level of its
+    /// `background-grid`, which are counted from the top of its border box.
+    /// `None` where it lies over none.
+    pub(super) fn lines(&self) -> Option<BaselineGrid> {
+        if !self.overlay {
+            return None;
+        }
+        if let Some(rules) = &self.rules {
+            return Some(BaselineGrid {
+                step: rules.spacing,
+                offset: Abs::zero(),
+            });
+        }
+        let step = self.squares?;
+        let above = self.inset().top.to_pt();
+        Some(BaselineGrid {
+            step,
+            offset: Abs::pt((-above).rem_euclid(step.to_pt())),
+        })
+    }
+
     /// The box of a style, with no span and no width: what
     /// [`Self::of`] keeps with the style. It reads built-in properties
     /// only, as [`ComputedStyle::derived`] requires, and nothing of where
@@ -548,17 +739,37 @@ impl BlockBox {
             Some(Value::Auto) | None => all.clone(),
             Some(v) => stroke(v),
         };
+        // `border-color` paints the borders there are (D-1641-3): `none`
+        // keeps their room without a line.
+        let painted = |stroke: Option<Stroke>| {
+            let paint = match value("border-color") {
+                Some(Value::Color(color)) => *color,
+                Some(Value::None) => Color {
+                    a: 0,
+                    ..Color::BLACK
+                },
+                _ => return stroke,
+            };
+            stroke.map(|stroke| Stroke {
+                paint: Paint::Solid(paint),
+                ..stroke
+            })
+        };
+        let side = |name: &str| painted(side(name));
         Self {
             span,
             x,
             width,
             space_before: length(style, props, "space-before").max(Abs::zero()),
             space_after: length(style, props, "space-after").max(Abs::zero()),
-            padding: logical(
-                padding(value("padding")),
-                value("padding-start"),
-                value("padding-end"),
-                value("lang"),
+            padding: gutter(
+                logical(
+                    padding(value("padding")),
+                    value("padding-start"),
+                    value("padding-end"),
+                    value("lang"),
+                ),
+                hanging(style, props),
             ),
             border: Sides {
                 top: side("border-top"),
@@ -570,6 +781,7 @@ impl BlockBox {
                 Some(Value::Color(color)) => Some(Paint::Solid(*color)),
                 _ => None,
             },
+            radius: radii(value("border-radius")),
             keep_with_next: flag("keep-with-next"),
             keep_together: flag("keep-together"),
             breakable: !matches!(value("breakable"), Some(Value::Bool(false))),
@@ -588,7 +800,15 @@ impl BlockBox {
                 _ => BreakBefore::Auto,
             },
             min_height: length(style, props, "min-height").max(Abs::zero()),
+            align_content: AlignContent::of(style, props).unwrap_or_default(),
             rules: Rules::of(style, props),
+            overlay: matches!(
+                value("display"),
+                Some(Value::Keyword(k)) if k.as_str() == "overlay"
+            ),
+            squares: value("background-grid")
+                .and_then(|v| GridLevel::list(v).ok())
+                .and_then(|levels| levels.first().map(|level| level.spacing)),
             grid_snap: match value("grid-snap") {
                 Some(Value::None) => GridSnap::None,
                 Some(Value::Keyword(k)) if k.as_str() == "lines" => GridSnap::Lines,
@@ -613,6 +833,9 @@ impl BlockBox {
             // A template's, which no style alone gives
             // ([`crate::layout::flow`]).
             backdrop: None,
+            fit: None,
+            in_body: false,
+            frames: false,
             extend: match value("extend") {
                 Some(Value::Keyword(k)) => match k.as_str() {
                     "outer" => Extend::Outer,
@@ -623,6 +846,45 @@ impl BlockBox {
                 _ => Extend::None,
             },
         }
+    }
+
+    /// Whether it is the box of a slide (SPEC §11.3): of the block that
+    /// asks for the page master the Sequence stage makes for it
+    /// ([`crate::pipeline::slides::master_name`]). The boxes around a slide
+    /// ask for it too, so a slide's is the innermost.
+    pub fn is_slide(&self) -> bool {
+        matches!(&self.break_before, BreakBefore::Named(name) if name.starts_with("_slide-"))
+    }
+
+    /// The radii of the corners of a slice of its border box `size` large
+    /// (SPEC §7.2), in points, fitted to it: only the top corners where the
+    /// block `starts` in the slice and the bottom ones where it `ends`
+    /// there, as CSS's `box-decoration-break: slice` rounds them.
+    /// A ratio is of the slice's shorter side where the slice is the whole
+    /// block, and of its width where the block is broken (D-1630-1).
+    pub fn radii(&self, size: Size, starts: bool, ends: bool) -> folio_draw::Radii {
+        if self.radius.iter().all(Radius::is_zero) {
+            return [0.0; 4];
+        }
+        // A ratio is of the box's shorter side; a block broken across
+        // pages takes it of its width, the one side every slice shares, so
+        // that its corners are alike on every page (D-1630-1).
+        let side = if starts && ends {
+            size.width.min(size.height)
+        } else {
+            size.width
+        }
+        .max(Abs::zero());
+        let mut r = self.radius.map(|r| r.resolve(side).to_pt());
+        if !starts {
+            r[0] = 0.0;
+            r[1] = 0.0;
+        }
+        if !ends {
+            r[2] = 0.0;
+            r[3] = 0.0;
+        }
+        folio_draw::fit_radii(size.width.to_pt(), size.height.to_pt(), r)
     }
 
     /// How far its content is inset from its border box: its border and
@@ -640,9 +902,85 @@ impl BlockBox {
     /// The box of a block inside this one: its border box spans this
     /// one's content width.
     pub fn child(&self, style: &ComputedStyle, props: &Properties, span: Span) -> Arc<Self> {
-        let inset = self.inset();
-        let width = (self.width - inset.left - inset.right).max(Abs::pt(1.0));
-        Arc::new(Self::of(style, props, span, self.x + inset.left, width))
+        Self::within(self.content(), style, props, span)
+    }
+
+    /// The box of a block in the width `at`, a content box's: where it
+    /// starts, from the left of the body, and how wide it is.
+    pub(super) fn within(
+        at: (Abs, Abs),
+        style: &ComputedStyle,
+        props: &Properties,
+        span: Span,
+    ) -> Arc<Self> {
+        Arc::new(Self::of(style, props, span, at.0, at.1))
+    }
+
+    /// The box of a block in the width `at`, whose `width` sizes it (SPEC
+    /// §7.2, D-1632-1): its border box as wide as `width` asks, at most
+    /// that width and at least a point, placed in it
+    /// by its `align`. `fit` gives the width of its widest line with its
+    /// padding and borders, its max-content width, in a width `available`
+    /// wide, for `fit-content`; it is called for that alone.
+    pub(super) fn fitted_within(
+        at: (Abs, Abs),
+        style: &ComputedStyle,
+        props: &Properties,
+        span: Span,
+        asked: BlockWidth,
+        fit: impl FnOnce(Abs) -> Abs,
+    ) -> Arc<Self> {
+        let (x, available) = at;
+        let asked = match asked {
+            BlockWidth::Fit => FitWidth::Content(fit(available)),
+            BlockWidth::Length(length) => FitWidth::Length(length),
+            BlockWidth::Part(part) => FitWidth::Part(part.to_bits()),
+        };
+        let value = |name: &str| style.value(props, super::builtin(props, name));
+        let rtl = matches!(value("lang"), Some(Value::Str(tag))
+            if folio_text::Lang::new(tag).is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl));
+        let at = match value("align") {
+            Some(Value::Keyword(k)) if k.as_str() == "center" => FitAt::Centre,
+            Some(Value::Keyword(k)) if k.as_str() == "end" => {
+                if rtl {
+                    FitAt::Left
+                } else {
+                    FitAt::Right
+                }
+            }
+            _ if rtl => FitAt::Right,
+            _ => FitAt::Left,
+        };
+        let fit = Fit {
+            asked,
+            parent_x: x,
+            available,
+            at,
+        };
+        let (x, width) = fit.place(x, available);
+        Arc::new(Self {
+            fit: Some(fit),
+            ..Self::of(style, props, span, x, width)
+        })
+    }
+
+    /// It on a page where its parent's content starts `dx` further right
+    /// and is `dw` wider than in the flow (#1649): a block that `width`
+    /// sizes placed again in that content as `Fit::place` places it,
+    /// any other moved and widened with it.
+    pub fn moved(self: &Arc<Self>, dx: Abs, dw: Abs) -> Arc<Self> {
+        if dx == Abs::zero() && dw == Abs::zero() {
+            return self.clone();
+        }
+        let (x, width) = match &self.fit {
+            Some(fit) => fit.place(fit.parent_x + dx, fit.available + dw),
+            None => (self.x + dx, self.width + dw),
+        };
+        Arc::new(Self {
+            x,
+            width,
+            ..(**self).clone()
+        })
     }
 
     /// Where its content starts, from the left of the body, and how wide
@@ -656,11 +994,128 @@ impl BlockBox {
     }
 }
 
+/// How `width` sizes the border box of a block (SPEC §7.2, D-1632-1).
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) enum BlockWidth {
+    /// `fit-content`: as wide as its widest line, up to the width there is.
+    Fit,
+    /// A length.
+    Length(Abs),
+    /// A part of the width there is: a ratio, or a number of that width.
+    Part(f64),
+}
+
+impl BlockWidth {
+    /// How `width` sizes a block of `style`; `None` for `auto`, the width
+    /// there is, and for a width of zero or below, which the style stage
+    /// reports (`style::value::check_property`).
+    pub(super) fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
+        let asked = match style.value(props, super::builtin(props, "width"))? {
+            Value::Keyword(k) if k.as_str() == "fit-content" => Self::Fit,
+            Value::Length(length) if *length > Abs::zero() => Self::Length(*length),
+            Value::Ratio(ratio) if ratio.get() > 0.0 => Self::Part(ratio.get()),
+            value => match crate::style::number(value) {
+                Some(part) if part > 0.0 => Self::Part(part),
+                _ => return None,
+            },
+        };
+        Some(asked)
+    }
+}
+
+/// The gutter a hanging marker hangs in (SPEC §4.5, D-1332-1):
+/// `marker-position: hanging <length>` gives its width, and `hanging`
+/// alone [`HANGING_EMS`] of the element's font size. `None` for `auto` and
+/// `inside`, and in a language written right to left, whose markers stay
+/// in the first line. The gutter is the start of the element's box: its
+/// content starts after it, and its first paragraph's marker at its start.
+pub fn hanging(style: &ComputedStyle, props: &Properties) -> Option<Abs> {
+    let size = || length(style, props, "font-size");
+    let rtl = || {
+        matches!(style.value(props, super::builtin(props, "lang")), Some(Value::Str(tag))
+            if folio_text::Lang::new(tag).is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl))
+    };
+    match style.value(props, super::builtin(props, "marker-position"))? {
+        Value::Keyword(k) if k.as_str() == "hanging" => Some(size() * HANGING_EMS),
+        Value::Array(items) => {
+            let mut hanging = false;
+            let mut gutter = None;
+            for item in items {
+                match item {
+                    Value::Keyword(k) if k.as_str() == "hanging" => hanging = true,
+                    Value::Length(l) => gutter = Some((*l).max(Abs::zero())),
+                    _ => {}
+                }
+            }
+            hanging.then(|| gutter.unwrap_or_else(|| size() * HANGING_EMS))
+        }
+        _ => None,
+    }
+    .filter(|_| !rtl())
+}
+
+/// The width of the gutter of `marker-position: hanging` without a
+/// length, in ems of the element's font size: as wide as the base
+/// stylesheet indents a list (D-1332-2).
+pub const HANGING_EMS: f64 = 1.5;
+
 /// The value of a length property, or zero.
 pub(super) fn length(style: &ComputedStyle, props: &Properties, name: &str) -> Abs {
     match style.value(props, super::builtin(props, name)) {
         Some(Value::Length(abs)) => *abs,
         _ => Abs::zero(),
+    }
+}
+
+/// A corner's radius as `border-radius` gives it (SPEC §7.2): a length,
+/// or a ratio of the shorter side of the box it rounds (D-1630-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct Radius {
+    /// The length.
+    pub length: Abs,
+    /// The ratio of the box's shorter side.
+    pub ratio: Ratio,
+}
+
+impl Radius {
+    /// Whether it rounds nothing.
+    pub fn is_zero(&self) -> bool {
+        self.length <= Abs::zero() && self.ratio.get() <= 0.0
+    }
+
+    /// Its length in a box whose shorter side is `side`.
+    pub fn resolve(&self, side: Abs) -> Abs {
+        (self.length + self.ratio.of(side)).max(Abs::zero())
+    }
+}
+
+/// `border-radius`: one radius for every corner, or two to four in CSS
+/// order (top-left and bottom-right, then top-right and bottom-left;
+/// top-left, top-right and bottom-left, bottom-right; each corner from
+/// the top-left, clockwise). Negative radii count as zero.
+pub(crate) fn radii(value: Option<&Value>) -> [Radius; 4] {
+    let one = |v: &Value| match v {
+        Value::Length(l) => Radius {
+            length: (*l).max(Abs::zero()),
+            ratio: Ratio::zero(),
+        },
+        Value::Ratio(r) => Radius {
+            length: Abs::zero(),
+            ratio: Ratio::new(r.get().max(0.0)),
+        },
+        _ => Radius::default(),
+    };
+    let items: Vec<Radius> = match value {
+        Some(Value::Array(items)) => items.iter().map(one).collect(),
+        Some(v) => vec![one(v)],
+        None => Vec::new(),
+    };
+    match items.as_slice() {
+        [] => [Radius::default(); 4],
+        [a] => [*a; 4],
+        [a, b] => [*a, *b, *a, *b],
+        [a, b, c] => [*a, *b, *c, *b],
+        [a, b, c, d, ..] => [*a, *b, *c, *d],
     }
 }
 
@@ -727,10 +1182,22 @@ pub(crate) fn logical(
     sides
 }
 
-/// A border from its value: a thickness, a style keyword (`solid`,
-/// `dashed`, `dotted`, `none`) and a colour, in any order and each
-/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
-/// colour or style alone is a point thick. `None` for no border.
+/// Whether a border draws no line, only keeping its room (`border-color:
+/// none`).
+pub(super) fn unseen(stroke: &Stroke) -> bool {
+    matches!(stroke.paint, Paint::Solid(color) if color.a == 0)
+}
+
+/// `sides` with the gutter of a hanging marker added at the start of the
+/// block's lines (SPEC §4.5), the left: only text written left to right
+/// hangs its markers ([`hanging`]).
+fn gutter(mut sides: Sides<Abs>, gutter: Option<Abs>) -> Sides<Abs> {
+    if let Some(gutter) = gutter {
+        sides.left += gutter;
+    }
+    sides
+}
+
 /// The word of a keyword or string.
 fn item_word(value: &Value) -> &str {
     match value {
@@ -740,7 +1207,11 @@ fn item_word(value: &Value) -> &str {
     }
 }
 
-pub(super) fn stroke(value: &Value) -> Option<Stroke> {
+/// A border from its value: a thickness, a style keyword (`solid`,
+/// `dashed`, `dotted`, `none`) and a colour, in any order and each
+/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
+/// colour or style alone is a point thick. `None` for no border.
+pub fn stroke(value: &Value) -> Option<Stroke> {
     let items: &[Value] = match value {
         Value::Array(items) => items,
         Value::None | Value::Auto => return None,
@@ -810,6 +1281,7 @@ mod tests {
             grid: None,
             note_grid: None,
             background: None,
+            body_area: None,
         }
     }
 
@@ -910,6 +1382,56 @@ mod tests {
             Some(&he),
         );
         assert_eq!(p, base);
+    }
+
+    #[test]
+    fn radii_in_css_order_and_by_slice() {
+        let pt = |v: f64| Value::Length(Abs::pt(v));
+        let arr = |v: &[Value]| Value::Array(v.iter().cloned().collect::<EcoVec<_>>());
+        let len = |r: &Radius| r.length.to_pt();
+        let r = radii(Some(&arr(&[pt(1.0), pt(2.0)])));
+        assert_eq!(r.map(|r| len(&r)), [1.0, 2.0, 1.0, 2.0]);
+        let r = radii(Some(&arr(&[pt(1.0), pt(2.0), pt(3.0)])));
+        assert_eq!(r.map(|r| len(&r)), [1.0, 2.0, 3.0, 2.0]);
+        assert_eq!(radii(None), [Radius::default(); 4]);
+        // A ratio is of the shorter side: 50% of a box 20pt tall is 10pt.
+        let pill = BlockBox {
+            radius: radii(Some(&Value::Ratio(Ratio::new(0.5)))),
+            span: Span::detached(),
+            x: Abs::zero(),
+            width: Abs::pt(100.0),
+            space_before: Abs::zero(),
+            space_after: Abs::zero(),
+            padding: Sides::default(),
+            border: Sides::default(),
+            background: None,
+            keep_with_next: false,
+            keep_together: false,
+            breakable: true,
+            break_before: BreakBefore::Auto,
+            min_height: Abs::zero(),
+            align_content: AlignContent::Start,
+            rules: None,
+            overlay: false,
+            squares: None,
+            extend: Extend::None,
+            grid_snap: GridSnap::Auto,
+            grid_align: GridAlign::Below,
+            backdrop: None,
+            fit: None,
+            in_body: false,
+            frames: false,
+        };
+        let size = Size::new(Abs::pt(100.0), Abs::pt(20.0));
+        assert_eq!(pill.radii(size, true, true), [10.0; 4]);
+        // A slice continued from the page before has no top corners, and
+        // one that goes on has no bottom ones. A broken block takes its
+        // ratio of its width, fitted to the slice.
+        let tall = Size::new(Abs::pt(100.0), Abs::pt(400.0));
+        assert_eq!(pill.radii(tall, false, true), [0.0, 0.0, 50.0, 50.0]);
+        assert_eq!(pill.radii(tall, true, false), [50.0, 50.0, 0.0, 0.0]);
+        let short = Size::new(Abs::pt(100.0), Abs::pt(30.0));
+        assert_eq!(pill.radii(short, true, false), [30.0, 30.0, 0.0, 0.0]);
     }
 
     #[test]

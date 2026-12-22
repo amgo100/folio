@@ -1,0 +1,34 @@
+#doc(title: [Energy stores], subject: "Year 10 physics")
+
+#element keypoint(title: content = none) {
+  kind: block
+  body: blocks
+}
+
+= Stores and transfers
+
+Energy is never used up. It is moved from one store to another, by heating, by a force doing work or by an electric current, and the total stays the same.
+
+#keypoint(title: [Key point])[
+  In a closed system the total energy is the same before and after any change. Some of it is often moved to the thermal store of the surroundings, where it is no longer useful.
+]
+
+== The stores
+
+- Kinetic: anything that moves has energy in its kinetic store.
+- Gravitational potential: anything raised above the ground.
+- Elastic potential: anything stretched or squashed.
+- Thermal: anything warmer than its surroundings.
+- Chemical: fuels, food and batteries.
+
+== Efficiency
+
+The efficiency of a device is the fraction of the energy put in that ends up in useful stores. No device is fully efficient, because some energy is always moved to stores where it is not useful, most often by heating the surroundings.
+
+#keypoint(title: [Remember])[
+  Efficiency has no unit. Write it as a decimal or as a percentage, never above one or 100%.
+]
+
+== Reducing waste
+
+Lubrication reduces friction between moving parts, and thermal insulation reduces the rate at which energy is moved by heating. Both make a device more efficient. A house loses less energy through walls with cavity insulation, through windows with two panes and through a loft with a thick layer of mineral wool.

@@ -17,8 +17,9 @@ The examples on this page are the projects in
 [`examples/markup`](examples/markup/): [`basics`](examples/markup/basics/),
 [`maths`](examples/markup/maths/), [`figures`](examples/markup/figures/),
 [`citations`](examples/markup/citations/),
-[`scripting`](examples/markup/scripting/) and
-[`tables`](examples/markup/tables/). The markup follows
+[`scripting`](examples/markup/scripting/),
+[`tables`](examples/markup/tables/) and
+[`placement`](examples/markup/placement/). The markup follows
 [Typst](https://typst.app)'s where Folio has no reason to differ. The full
 rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 
@@ -178,6 +179,20 @@ it, and the build stops with an error at the note.
 `#marginfigure[...][caption]` is a figure set there in the same way,
 numbered with the figures and referred to as one.
 
+A project can declare notes of its own, such as hints:
+
+```
+#element hint() {
+  kind: note
+  body: inline
+}
+```
+
+`#hint[...]` then stands in the margin column as a sidenote does, and your
+stylesheet gives it its look (`hint { .. }`). Like a sidenote, it needs a
+page with a margin column, unless the stylesheet sets it in the text with
+`hint { placement: here; }`.
+
 ## Maths
 
 Maths goes between dollar signs. With no spaces inside the dollar signs it
@@ -269,6 +284,12 @@ Avogadro's number is #num(6.02e23).
 This prints *9.81 m s⁻²*, *3.00 × 10⁸ m s⁻¹*, *(2.31 ± 0.02) m*, *14.7 s*,
 *kg m s⁻¹* and *6.02 × 10²³*.
 
+Negative powers are written as powers. To write them after a solidus, as
+GCSE papers do (*9.81 m/s²*, *J/(kg K)*), set `unit-form: solidus` in a
+stylesheet, for the whole document or one variant:
+`@variant gcse { doc { unit-form: solidus; } }`. A unit with only
+negative powers has 1 above the line: *0.5 1/s*.
+
 - A unit is symbols separated by spaces, each with an optional power:
   `"kg m^2 s^-1"`. `ohm`, `deg`, `degC` and `micro` name symbols that are
   hard to type, and a prefix may stand before `ohm`: `kohm` is kΩ.
@@ -306,19 +327,50 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
-A figure stays where it is written when it fits there. One that does not
-fit on what is left of the page floats: it moves to the top or foot of a
-later page, and the text after it fills the space it would have left
-empty. A reader finds it by its number. `placement` chooses where a figure
-may go: `here` keeps it where it is written, `top` and `bottom` send it to
+`#icon("path")` sets a small picture beside words, as tall as their font
+and standing on the line. An SVG icon that paints in `currentColor`, as
+most icon sets do, is drawn in the colour of the text around it, so one
+file serves a grey line, a blue heading and a white tag:
+
+```fol
+#icon("assets/clock.svg", alt: "Time") Allow ten minutes for this task.
+```
+
+An `#image` of such a drawing takes its text's colour too. `height` sets
+the height of any image whose `width` does not size it, keeping its shape
+(`icon { height: 1.2em; }`).
+
+A figure stays where it is written, beside the question or the paragraph it
+belongs to. One that does not fit on what is left of the page starts the
+next page. In long notes you may prefer figures that float: with
+`placement: auto`, a figure that does not fit moves to the top or foot of a
+page, and the text after it fills the space it would have left empty. A
+reader finds it by its number. `top` and `bottom` always send a figure to
 the top or foot of a page, and `page` to a page of figures alone:
 
 ```fsty
 figure.wide { placement: page; }
 ```
 
-A figure inside an exam question always stays with its question. See
-[the property reference](properties.md#placement) for the limits on how
+`placement` works on your own blocks and margin notes too, so one source can
+set an equipment list in the margin of your notes and in the text of a
+worksheet. The stylesheet of the notes:
+
+```fsty
+/* Notes, on a page with a margin column. */
+page { margin-outer: 60mm; margin-column: outer, width 45mm; }
+
+equipment { placement: margin; }
+```
+
+and that of the worksheet:
+
+```fsty
+/* A worksheet, with everything in the text. */
+equipment, hint { placement: here; }
+```
+
+See [the property reference](properties.md#placement) for the limits on how
 much of a page floats take.
 
 ## Citations

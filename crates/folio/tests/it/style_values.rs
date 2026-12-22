@@ -87,6 +87,23 @@ fn values_that_would_draw_garbage_are_errors() {
             "grid { header-rule: banana; }",
             "`banana` is not a border style",
         ),
+        // SPEC §7.2, #1630: rounded corners.
+        (
+            "paragraph { border-radius: 1pt 2pt 3pt 4pt 5pt; }",
+            "`border-radius` takes one to four radii, not 5",
+        ),
+        (
+            "paragraph { border-radius: -2pt; }",
+            "a corner's radius must not be negative",
+        ),
+        (
+            "paragraph { border-radius: 2pt -10%; }",
+            "a corner's radius must not be negative",
+        ),
+        (
+            "paragraph { border-radius: 1em - 30pt; }",
+            "a corner's radius must not be negative",
+        ),
         // SPEC §6.3, #591: sized blocks.
         (
             "paragraph { padding: -3pt; }",
@@ -187,6 +204,8 @@ fn values_readers_can_use_are_accepted() {
         "$accent: #336699;\nparagraph { border-left: 1.5pt solid $accent; }",
         "paragraph { border-top: 0.5pt none; border-bottom: hidden; }",
         "grid { header-rule: 0.4pt solid; }",
+        "paragraph { border-radius: 6pt; } .tag { border-radius: 50%; }",
+        "paragraph { border-radius: 6pt 0pt 1em 10%; }",
         "paragraph { padding: 0pt; min-height: 0pt; rule-lines: 0; rule-spacing: 1pt; }",
         "paragraph { min-height: 2em; rule-lines: 3; rule-spacing: 1.5em; }",
         "paragraph { lang: \"en-GB\"; features: \"smcp\", \"-liga\", \"ss01=2\"; }",

@@ -1,8 +1,8 @@
 # Tests
 
 How Folio is tested (SPEC §14.1, §14.2): what lives where, what runs when,
-and how to update expected output. There is no hosted CI; every check runs
-from the scripts in `scripts/`.
+and how to update expected output. Every check runs from the scripts in
+`scripts/`, the per-PR gate on GitHub Actions too (Hosted CI, below).
 
 ## Layout
 
@@ -12,7 +12,7 @@ from the scripts in `scripts/`.
 | `tests/golden/layout/` | Layout golden files: `<project>-<variant>.<target>.txt` for each corpus build that goes through layout, a text dump of its pages and fragments, and `<project>-<variant>.<target>-<page>.png` for each of its pages, drawn by `folio-render`; `boxes.pdf.*` for a document with fixed-size object boxes; `footnotes.pdf.*` for a document with footnotes numbered per page, one of them continued; `columns.pdf.*` for a document set partly in the prototype column container's columns on a baseline grid, with notes under its columns. |
 | `crates/folio-testkit/` | The test infrastructure as a crate: corpus loading, golden-file checks and dumps, the fuzz harnesses, the reference document generator, the benchmarks. |
 | `crates/folio-testkit/benches/compile.rs` | The instruction-count benchmarks of the regression gate. |
-| `crates/folio/tests/determinism/digests.txt` | The SHA-256 digests of the corpus outputs (SPEC §2.4). |
+| `crates/folio/tests/determinism/digests/` | The SHA-256 digests of the corpus outputs (SPEC §2.4), one file per project. |
 | `crates/folio-text/tests/golden/` | Shaped paragraphs, golden files of the shaping stage. |
 | `crates/folio-component-*/tests/golden/` | Each first-party component's own golden files (#118): `<sample>-<variant>.pdf.txt`, the pages of the sample its conformance suite builds (`tests/it/suite.rs`), checked by `tests/it/golden.rs`. |
 | `crates/folio-syntax/tests/corpus/` | The parser's own corpus of `.fol` and `.fsty` files (round trips and incremental reparsing). |
@@ -43,10 +43,11 @@ A proptest's `<name>.proptest-regressions` file sits beside its module in
 
 These stay executables of their own, each for the reason its crate's
 `tests/it/main.rs` gives: `folio`'s `determinism` and `cancellation`,
-`folio-cli`'s `toolchain`, `folio-core`'s `memory` and `folio-text`'s
-`shaping_thread`. Crates with
-one test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it as
-it is.
+`folio-cli`'s `toolchain`, `folio-core`'s `memory`, `folio-text`'s
+`shaping_thread` and `folio-preview`'s `frames`, whose tests time frames in
+Chromium and so run beside no other test. Crates with
+one other test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it
+as it is.
 
 **Adding a test file.** Put it in `tests/it/<name>.rs` and add `mod
 <name>;` to `tests/it/main.rs`, in alphabetical order. A file left at
@@ -60,7 +61,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 
 | When | Command | What it checks |
 | --- | --- | --- |
-| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, the TypeScript packages (`npm run check` in the npm workspace of `packages/`: `tsc`, the viewer bundle check and each package's `node --test` suite, `npm ci` first when the lockfile changed), cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, the wasm32 check of `folio` (`tests/wasm` runs it, by hand), MSRV. |
+| On every pull request and every push to `main`, by hosted CI; locally to reproduce a failure | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, the TypeScript packages (`npm run check` in the npm workspace of `packages/`: `tsc`, the viewer bundle check and each package's `node --test` suite, `npm ci` first when the lockfile changed), cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, the wasm32 check of `folio` (`tests/wasm` runs it, by hand), MSRV. |
 | On main in each epic's profiling pass and at each milestone's close; on a branch when asked | `scripts/check.sh --full` | The same steps with every test in full (`FOLIO_TEST_FULL=1`). |
 | On a branch that is performance work or changes the incremental machinery (query boundaries, cache keys, what is memoised); on main at the end of each epic, with `--base <main at the epic's start>` | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks of the group `compile` against a base (by default where the branch started); fails above 3%. A regression is found by comparing the regressed benchmark's callgrind profiles at both ends, function by function, ranked by the growth in instructions. Needs Valgrind and `gungraun-runner`. |
 | When the gate runs on a branch that changes what every compile does past Style; on main at the end of each epic, with `--base <main at the epic's start>`; and at each milestone's close | `scripts/bench.sh --reference` | The same for the group `reference`: the full compiles of the reference document, which take long under Callgrind. |
@@ -70,7 +71,36 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 | After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
 | After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
 | When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
-| At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the digests of `digests.txt` on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
+| At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the recorded digests on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
+
+### Hosted CI
+
+`.github/workflows/ci.yml` runs the per-PR gate on GitHub Actions for every
+pull request, drafts included, as merged with `main`, and for every push to
+`main`. Each job runs one part of the gate through the same script, so a
+failure is reproduced locally by the command in the table:
+
+| Job | Command | Steps |
+| --- | --- | --- |
+| format and licences | `scripts/check.sh --only format` | rustfmt, cargo-deny for the three workspaces |
+| clippy and rustdoc | `scripts/check.sh --only lint` | clippy, rustdoc |
+| build and test | `scripts/check.sh --only test` | the TypeScript packages and Folio Studio, the build of every target, every test in its per-PR form, Studio in Electron and the browser tests in Chromium among them |
+| WebAssembly | `scripts/check.sh --only wasm` | the wasm32 builds, the module in Chromium against the native digests |
+| MSRV | `scripts/check.sh --only msrv` | `cargo check` with the `rust-version` of `Cargo.toml` |
+
+A pull request merges when every job passed on its head commit. A newer
+push to the pull request cancels the run of the one before. The jobs use
+the Rust version `RUST_TOOLCHAIN` names in the workflow; raise it there,
+with the lints a newer clippy brings fixed in the same pull request. Tests
+that are skipped where a tool is missing must run there, so the jobs fail
+when Playwright, its Chromium, Electron, `xvfb-run`, LibreOffice or
+Poppler is missing.
+
+Before a push, run `cargo fmt --all --check`, clippy on the crates you
+changed and the tests your change affects. CI has no Windows, macOS or
+aarch64 job and does not run the other rows of the table above: the full
+tests, the benchmarks, fuzzing, `tests/pdf/corpus.py` and
+`tests/office/check.py`. Run those locally when the table says so.
 
 ### Per-PR and full tests
 
@@ -89,7 +119,7 @@ sets) runs them as before:
 
 | Test | Per PR | In full |
 | --- | --- | --- |
-| `cargo test -p folio --test determinism` | One child process with the varied threads, time zone, locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds builds every build of each project in parallel on one world, once; its outputs are compared with `digests.txt`. | Two child processes, at the same time: each build in a fresh world, one thread, in reverse order; and every build of a project in parallel on one world after an edit and its revert, with the varied environment. Their outputs and diagnostics are compared byte for byte, then with `digests.txt`. |
+| `cargo test -p folio --test determinism` | One child process with the varied threads, time zone, locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds builds every build of each project in parallel on one world, once; its outputs are compared with the recorded digests. | Two child processes, at the same time: each build in a fresh world, one thread, in reverse order; and every build of a project in parallel on one world after an edit and its revert, with the varied environment. Their outputs and diagnostics are compared byte for byte, then with `digests.txt`. |
 | `cargo test -p folio-testkit --test it differential::` | 4 random sequences of edits, side by side. | 12 sequences. `FOLIO_DIFFERENTIAL_CASES` overrides both. |
 
 Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
@@ -195,12 +225,12 @@ dev-dependencies (the file imports `std`, `ecow`, `folio` and
 `folio_component`; samples with shuffled versions are not supported yet):
 
 ```bash
-cargo test -p folio-component-exam --test it suite::   # the exam runs the suite
+cargo test -p folio-component-plot --test it suite::   # the plot runs the suite
 cargo test -p folio-component --test it suite::        # the suite itself, on a toy host
 ```
 
-All five first-party components run it (`exam`, `plot`, `multicol`,
-`timer`, `inputs`, each in `tests/it/suite.rs`), so `scripts/check.sh`
+The native first-party components run it (`plot`, `multicol`,
+`inputs`, each in `tests/it/suite.rs`; the exam is a package, #1588), so `scripts/check.sh`
 runs it through their integration tests, and each also checks the pages
 of its sample against golden files of its own (`tests/it/golden.rs`,
 `tests/golden/`), which `scripts/bless.sh` rewrites. The components'
@@ -220,8 +250,8 @@ since an edit inside an instance's markup gives it a new location; a
 
 ## Office checks
 
-There is no hosted CI and no Windows runner (SPEC §14.2, decision
-D-88-1), so the Office checks run in three places:
+Hosted CI runs only the normal test suite and has no Windows runner (SPEC
+§14.2, decision D-88-1), so the Office checks run in three places:
 
 - **Golden files**, in the normal test suite: `cargo test -p folio-testkit
   --test it golden::ooxml` normalises every DOCX and PPTX output of every
@@ -299,9 +329,9 @@ done
 ```
 
 The command line names a project's outputs after its entry file
-(`main.pdf`, `main-exam.pdf`), the digests file after the project
-(`figures.pdf`, `exam-exam.pdf`); each digest must appear in
-`crates/folio/tests/determinism/digests.txt`.
+(`main.pdf`, `main-exam.pdf`), the digest files after the project
+(`figures.pdf`, `exam-exam.pdf`); each digest must appear in the
+project's file in `crates/folio/tests/determinism/digests/`.
 
 ## The acceptance exam
 

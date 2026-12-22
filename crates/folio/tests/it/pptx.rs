@@ -54,8 +54,9 @@ fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
-                    [components]\nunits = {}\ninputs = {}\nmulticol = {}\ntimer = {}\n";
+                    [components]\nunits = {}\ninputs = {}\nmulticol = {}\n\"@school/clock\" = { path = \"clock\" }\n";
     let mut world = World::new(manifest).unwrap();
+    super::clock::add(&mut world);
     world
         .set_source(
             "styles/main.fsty",
@@ -290,6 +291,37 @@ fn a_document_without_slides_is_one_slide() {
     assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("A paragraph."), "{slide}");
+}
+
+#[test]
+fn a_titled_document_without_slides_is_one_slide_of_its_content_once() {
+    // The title is a part of the document, which shares its location: it
+    // names no block of its own (#1687).
+    let world = world("", "#doc(title: [Momentum])\n\n= Notes\n\nA paragraph.\n");
+    let (parts, _) = compile(&world);
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("A paragraph.").count(), 1, "{slide}");
+}
+
+#[test]
+fn a_slide_inside_content_for_a_variant_is_a_slide() {
+    // `#in-variant` that stands as a block holds the slides in it, and the
+    // document's title is on none of them (D-1014-3, #1687).
+    let world = world(
+        "",
+        "#doc(title: [Momentum])\n\n#in-variant(\"slides\")[\n#slide[\n== Impulse\n\nA paragraph.\n]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("has no `#slide`")),
+        "{messages:?}"
+    );
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("A paragraph.").count(), 1, "{slide}");
+    assert_eq!(slide.matches("Impulse").count(), 1, "{slide}");
+    assert!(!slide.contains("Momentum"), "{slide}");
 }
 
 #[test]
@@ -1692,14 +1724,17 @@ fn a_grouped_header_keeps_the_slide_title_and_transparency() {
     );
     let (parts, _) = compile(&titled);
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    assert!(!slide.contains("<p:grpSp>"), "{slide}");
+    // Its box stands behind its text and the title (#1731).
+    assert_eq!(slide.matches("<p:grpSp>").count(), 1, "{slide}");
+    assert!(slide.contains("name=\"example backdrop\""), "{slide}");
 }
 
 #[test]
 fn a_grouped_element_may_hold_a_table_and_stays_text_in_a_cell() {
     // A table in a slot is the element's content, not its template's: the
     // element is still grouped, the table placed over it. In a table cell,
-    // which holds text only, the element is its text.
+    // which holds text only, the element is its text, where the grid is
+    // asked to be a table.
     let element = "#element example() {\n  kind: block\n  body: slots(statement: blocks)\n  \
                    counter: auto\n  ref-key: \"example\"\n  words: (en: \"Example\")\n}\n\n";
     let styles = format!(
@@ -1721,7 +1756,7 @@ fn a_grouped_element_may_hold_a_table_and_stays_text_in_a_cell() {
     assert!(group < table, "{slide}");
 
     let in_cell = world(
-        &styles,
+        &format!("{styles}grid {{ pptx-grid: table; }}\n"),
         &format!(
             "{element}== Motion\n\n#grid[\n  | #example[#statement[A ball is dropped.]] | b |\n]\n"
         ),
@@ -3027,4 +3062,134 @@ fn the_body_starts_where_layout_sets_the_text_beside_a_drawing() {
     assert!(body_y < picture_y, "{body_y} {picture_y}");
     // And the line after the drawing keeps room for it.
     assert!(body.contains("<a:spcBef>"), "{body}");
+}
+
+#[test]
+fn a_footer_s_slide_count_is_text_beside_the_number() {
+    // D-1330-1: PowerPoint has no field for the slide count, so it is the
+    // deck's count as text, kept with the number, and the export report
+    // says so.
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: \"Slide \" slide-number() \" of \" page-count(); }",
+    );
+    let world = world(
+        &styles,
+        "== One\n\nText.\n\n== Two\n\nMore.\n\n== Three\n\nLast.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    let number = &slide[slide.find(r#"type="sldNum""#).unwrap()..];
+    let number = &number[..number.find("</p:sp>").unwrap()];
+    assert!(number.contains("<a:t>Slide </a:t>"), "{number}");
+    assert!(number.contains("slidenum"), "{number}");
+    assert!(number.contains(" of 3</a:t>"), "{number}");
+    let key = folio::BuildKey {
+        variant: Some(Name::new("slides").unwrap()),
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Direct { property, reason, .. }
+                if property == "page-count" && *reason == folio::DirectReason::FixedText
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}
+
+/// A trailer that hangs in the margin on a page stays in the placeholder
+/// on a slide, listed in the export report: in a paragraph of its own, it
+/// starts at the paragraph's start (D-1343-1).
+#[test]
+fn a_hung_trailer_stays_on_its_slide() {
+    let world = world(
+        ".t { trailer: align-end(\"(2)\"); trailer-position: margin; }",
+        &explicit("== Marks\n\n#section(class: \"t\")[- An item.]\n"),
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>(2)</a:t>"), "{slide}");
+    assert!(!slide.contains("\u{2003}(2)"), "{slide}");
+    let key = folio::BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let left_out = reports[0].items.iter().filter(|item| {
+        matches!(&item.item, folio::ReportItem::Unsupported { property, .. }
+            if property == "trailer-position")
+    });
+    assert_eq!(left_out.count(), 1);
+}
+
+/// A slide's page furniture is a text box of the slide's own, named after
+/// its part, with the slide's fields as Folio sets them, and a footer that
+/// shows the slide's number alone is PowerPoint's field (#1638).
+#[test]
+fn a_slide_s_furniture_is_its_own_text_boxes() {
+    let (parts, messages) = compile(&world(
+        "page header { content: field(slide.eyebrow) \" \" piece(field(slide.mode), class: \"chip\"); }\n\
+         page footer { content: page-number(); }\n",
+        "#slide(eyebrow: [Worked example], mode: \"solo\")[Alpha.]\n\n\
+         #slide(eyebrow: [Practice])[Beta.]\n",
+    ));
+    let unexpected: Vec<&String> = messages
+        .iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(unexpected.is_empty(), "{unexpected:?}");
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(first.contains("name=\"Folio: header\""), "{first}");
+    assert!(first.contains(">Worked example <"), "{first}");
+    assert!(first.contains(">solo<"), "{first}");
+    assert!(
+        second.contains(">Practice<") && !second.contains("solo"),
+        "{second}"
+    );
+    // The footer is the slide's number, kept up to date.
+    assert!(first.contains("name=\"Folio: footer\""), "{first}");
+    let footer = &first[first.find("Folio: footer").unwrap()..];
+    assert!(footer.contains("type=\"slidenum\""), "{footer}");
+    assert!(
+        second[second.find("Folio: footer").unwrap()..].contains(">2<"),
+        "{second}"
+    );
+    // Never animated: no timing names them.
+    assert!(
+        !first.contains("<p:timing>") || !first.contains("spTgt"),
+        "{first}"
+    );
+}
+
+/// The master's footer may read its slide (#1638): a slide's field and
+/// its deck section's number are each slide's own footer text.
+#[test]
+fn the_master_s_footer_reads_its_slide() {
+    let world = world(
+        &MASTER.replace(
+            "body  { font-size: 20pt; }",
+            "body  { font-size: 20pt; }\n  footer { content: field(slide.eyebrow) \" \" section-number() \"/\" section-count(); }",
+        ),
+        "= Forces\n\n#slide(eyebrow: [Worked])[Alpha.]\n\n= Energy\n\n#slide(eyebrow: [Practice])[Beta.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    let unexpected: Vec<&String> = messages
+        .iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(unexpected.is_empty(), "{unexpected:?}");
+    let slides: Vec<&(String, String)> = parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+        .collect();
+    let all: String = slides.iter().map(|(_, x)| x.as_str()).collect();
+    assert!(all.contains("Worked 1/2"), "{all}");
+    assert!(all.contains("Practice 2/2"), "{all}");
 }

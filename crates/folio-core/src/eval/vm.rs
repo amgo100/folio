@@ -91,6 +91,10 @@ pub(crate) struct Vm<'a> {
     /// The calls those closures make are memoised as usual, so limits,
     /// reruns and reuse are what they are elsewhere.
     pub(crate) unmemoised: bool,
+    /// The limits of a call of a package's function in a live presentation
+    /// (SPEC §10.5), lower than a document's: the calls it makes itself
+    /// take what is left of them, and are made without the memo too.
+    pub(crate) bound: Option<Limits>,
     /// The calls made without the memo, by their call, arguments, depth
     /// and mode, kept while this evaluation runs (#901).
     made: Arc<std::sync::Mutex<Made>>,
@@ -162,6 +166,13 @@ pub(crate) struct Vm<'a> {
     /// Whether the call whose arguments are evaluated next is one of the
     /// built-in `grid`, whose content block is its body.
     grid_call: bool,
+    /// Whether the call evaluated next stands directly in a grid's body, so
+    /// that the pipe rows in the body of a `list-of` are the grid's rows,
+    /// as a loop's are (SPEC §4.5, D-1328-1). [`Vm::call_args`] takes it.
+    row_list: bool,
+    /// The call of `list-of` whose arguments [`Vm::args`] evaluates next:
+    /// whether it stands directly in a grid's body.
+    list_call: Option<bool>,
     /// Whether the arguments [`Vm::args`] evaluates next are a library
     /// function's, whose variables it reads without keeping them.
     peek_args: bool,
@@ -346,6 +357,7 @@ impl<'a> Vm<'a> {
             depth,
             reached: depth,
             unmemoised: false,
+            bound: None,
             made: Arc::default(),
             file_level: false,
             globals: globals(db, project),
@@ -374,6 +386,8 @@ impl<'a> Vm<'a> {
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
             grid_call: false,
+            row_list: false,
+            list_call: None,
             peek_args: false,
             top_items: false,
         }
@@ -1204,6 +1218,14 @@ impl<'a> Vm<'a> {
                     self.row_bodies = true;
                     let result = self.markup_expr(expr);
                     self.row_bodies = false;
+                    result
+                }
+                // A list of instances there, whose body's rows are the
+                // grid's, once for each instance.
+                ast::Expr::FuncCall(call) if rows && !callee_name(call).is_empty() => {
+                    self.row_list = true;
+                    let result = self.markup_expr(expr);
+                    self.row_list = false;
                     result
                 }
                 _ if top && self.item_on_its_own(expr) => self.memo_item(expr),
@@ -2644,9 +2666,14 @@ impl<'a> Vm<'a> {
         args: ast::Args<'_>,
         span: Span,
     ) -> EvalResult<Args> {
+        let rows = std::mem::take(&mut self.row_list);
         let Some(name) = callee.and_then(element_of) else {
             return self.args(args, span, false);
         };
+        if is_list_of(name) {
+            self.list_call = Some(rows);
+            return self.args(args, span, true);
+        }
         if grid::is_grid(name) {
             self.grid_call = true;
         }
@@ -2664,12 +2691,28 @@ impl<'a> Vm<'a> {
         result
     }
 
+    /// Evaluates the body of `#list-of(question)[..]`, where `counter()`,
+    /// `term()` and `field(..)` show the instance an entry is for (SPEC
+    /// §4.5, D-1328-1). Directly in a grid's body (`rows`), pipe rows in it
+    /// make cells.
+    fn list_body(&mut self, body: ast::Expr<'_>, rows: bool) -> EvalResult<Value> {
+        self.step(body.span())?;
+        self.enter();
+        for (name, func) in library::LIST_VALUES {
+            self.define((*name).into(), library::native(name, *func));
+        }
+        let result = self.nest(|vm| vm.branch_body(body, rows));
+        self.exit();
+        result
+    }
+
     fn args(&mut self, args: ast::Args<'_>, span: Span, element: bool) -> EvalResult<Args> {
         // The content block of a grid call is its body, where pipe rows make
         // cells; the calls nested in its arguments are not grid calls.
         let grid = std::mem::replace(&mut self.grid_call, false);
         // Variables passed by name to a library function ([`Vm::native_call`]).
         let peek = std::mem::replace(&mut self.peek_args, false);
+        let list = self.list_call.take();
         let mut header = None;
         let mut items = EcoVec::new();
         for arg in args.items() {
@@ -2683,6 +2726,15 @@ impl<'a> Vm<'a> {
                         name: None,
                         scope: None,
                         value: Value::Content(body),
+                        spelling: None,
+                    });
+                }
+                ast::Arg::Pos(expr @ ast::Expr::ContentBlock(_)) if let Some(rows) = list => {
+                    items.push(Arg {
+                        span: expr.span(),
+                        name: None,
+                        scope: None,
+                        value: self.list_body(expr, rows)?,
                         spelling: None,
                     });
                 }
@@ -2717,6 +2769,13 @@ impl<'a> Vm<'a> {
                             let (body, rows) = self.nest(|vm| vm.grid_body(block))?;
                             header = header.or(rows);
                             Value::Content(body)
+                        }
+                        expr @ ast::Expr::ContentBlock(_)
+                            if let Some(rows) = list
+                                && name == "body"
+                                && named.scope().is_none() =>
+                        {
+                            self.list_body(expr, rows)?
                         }
                         expr => self.expr(expr)?,
                     };
@@ -2836,6 +2895,12 @@ impl<'a> Vm<'a> {
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());
         let unmemoised = self.unmemoised.then(|| self.made.clone());
+        // What is left of the limits of a bounded call.
+        let left = self.bound.map(|bound| Limits {
+            steps: bound.steps.saturating_sub(self.cost.steps),
+            memory: bound.memory.saturating_sub(self.cost.bytes),
+            depth: bound.depth,
+        });
         // The call's memo, or where it is unmemoised the call made here,
         // once per evaluation and kept only for it (`made`): the same
         // evaluation either way, which a repeat reuses as it reuses a memo.
@@ -2861,6 +2926,7 @@ impl<'a> Vm<'a> {
                         args.clone(),
                         depth,
                         mode,
+                        left.map(|left| (left, made.clone())),
                     ));
                     lock(made).insert(key, memo.clone());
                     MemoRef::Made(memo)
@@ -3729,6 +3795,11 @@ fn element_of(value: &Value) -> Option<&QualifiedName> {
     }
 }
 
+/// Whether an element is the built-in `list-of`.
+fn is_list_of(name: &QualifiedName) -> bool {
+    name.namespace.is_none() && name.name.as_str() == "list-of"
+}
+
 /// Whether an element is an inline formula, which a label cannot name
 /// (D-700-1).
 fn is_inline_math(element: &super::content::Element) -> bool {
@@ -3788,7 +3859,7 @@ impl Vm<'_> {
                 _ => Value::None,
             });
         }
-        // `<timer:task>.remaining`: a value a dynamic element publishes
+        // `<quiz:score>.points`: a value a dynamic element publishes
         // (SPEC §10.6).
         if let Value::Label(label) = target {
             return Ok(super::runtime::published(label, name));
@@ -3870,6 +3941,7 @@ pub(crate) fn numeric(value: f64, unit: Unit) -> Value {
         Unit::Cm => Value::Length(Length::abs(Abs::cm(value))),
         Unit::In => Value::Length(Length::abs(Abs::inches(value))),
         Unit::Em => Value::Length(Length::em(Em::new(value))),
+        Unit::Rem => Value::Length(Length::rem(Em::new(value))),
         Unit::Rad => Value::Angle(Angle(Scalar::new(value))),
         Unit::Deg => Value::Angle(Angle(Scalar::new(value.to_radians()))),
         Unit::Fr => Value::Fraction(Fraction(Scalar::new(value))),
@@ -4200,13 +4272,22 @@ impl<T> Deref for MemoRef<'_, T> {
 
 /// The calls made without the memo of [`super::call_closure`], by what the
 /// memo is keyed on: the closure, the arguments, the depth and the mode.
-type Made = std::collections::HashMap<(Closure, Args, u32, Mode), Arc<Memo<Value>>>;
+pub(super) type Made = std::collections::HashMap<(Closure, Args, u32, Mode), Arc<Memo<Value>>>;
 
 impl Vm<'_> {
     /// Forgets the calls made without the memo (#901), once what made them,
     /// a plot's sampling, is done.
     pub(crate) fn forget_made(&mut self) {
         lock(&self.made).clear();
+    }
+
+    /// Bounds this evaluation and the calls it makes by `limits`, all of
+    /// them made without the memo and kept in `made` meanwhile.
+    pub(super) fn bound_by(&mut self, limits: Limits, made: Arc<std::sync::Mutex<Made>>) {
+        self.limits = limits;
+        self.bound = Some(limits);
+        self.unmemoised = true;
+        self.made = made;
     }
 }
 

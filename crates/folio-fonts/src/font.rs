@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec};
 use skrifa::raw::TableProvider;
+use skrifa::raw::tables::os2::SelectionFlags;
 use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider, Tag};
 
@@ -60,6 +61,32 @@ impl Font {
     /// Vertical metrics.
     pub fn metrics(&self) -> &Metrics {
         &self.0.metrics
+    }
+
+    /// The height of a line of its text at single spacing in Word, in ems:
+    /// its typographic ascent, descent and line gap where it asks for them
+    /// (OS/2's `USE_TYPO_METRICS`), else its Windows ascent and descent and
+    /// what the `hhea` table's line gap has beyond them. Measured in Word
+    /// with four faces whose metrics differ (`tests/office/README.md`).
+    pub fn office_spacing(&self) -> f64 {
+        let font = self.font_ref();
+        let units = |v: i32| f64::from(v) / f64::from(self.0.metrics.units_per_em.max(1));
+        let hhea = font.hhea().map_or((0, 0), |h| {
+            let height = i32::from(h.ascender().to_i16()) - i32::from(h.descender().to_i16());
+            (height, i32::from(h.line_gap().to_i16()).max(0))
+        });
+        let Ok(os2) = font.os2() else {
+            return units(hhea.0 + hhea.1);
+        };
+        if os2
+            .fs_selection()
+            .contains(SelectionFlags::USE_TYPO_METRICS)
+        {
+            let height = i32::from(os2.s_typo_ascender()) - i32::from(os2.s_typo_descender());
+            return units(height + i32::from(os2.s_typo_line_gap()).max(0));
+        }
+        let height = i32::from(os2.us_win_ascent()) + i32::from(os2.us_win_descent());
+        units(height + (hhea.1 - (height - hhea.0)).max(0))
     }
 
     /// The characters it has glyphs for.
@@ -139,6 +166,97 @@ impl Font {
                 Some(pen.0.map_or(0.0, depth))
             })
             .collect()
+    }
+
+    /// The outline of a glyph, as fractions of the em from its origin, `y`
+    /// up, in its default instance: what draws text that no writer can set
+    /// as text, such as a turned label (SPEC §7.1). Empty for a glyph that
+    /// draws nothing; `None` for one the face does not have or cannot draw.
+    pub fn outline(&self, glyph: u16) -> Option<Vec<OutlineItem>> {
+        let face = self.font_ref();
+        let mut pen = Tracer {
+            em: f64::from(self.0.metrics.units_per_em.max(1)),
+            at: (0.0, 0.0),
+            items: Vec::new(),
+        };
+        face.outline_glyphs()
+            .get(skrifa::GlyphId::new(u32::from(glyph)))?
+            .draw(
+                skrifa::outline::DrawSettings::unhinted(
+                    skrifa::instance::Size::unscaled(),
+                    skrifa::instance::LocationRef::default(),
+                ),
+                &mut pen,
+            )
+            .ok()?;
+        Some(pen.items)
+    }
+}
+
+/// A segment of a glyph's outline ([`Font::outline`]): its points as
+/// fractions of the em, `y` up.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub enum OutlineItem {
+    /// Starts a contour.
+    MoveTo((f64, f64)),
+    /// A straight line.
+    LineTo((f64, f64)),
+    /// A cubic curve through two control points.
+    CubicTo((f64, f64), (f64, f64), (f64, f64)),
+    /// Closes the contour.
+    Close,
+}
+
+/// A pen that keeps an outline, its quadratic curves as cubic ones.
+struct Tracer {
+    em: f64,
+    /// Where the pen stands, in ems.
+    at: (f64, f64),
+    items: Vec<OutlineItem>,
+}
+
+impl Tracer {
+    fn point(&self, x: f32, y: f32) -> (f64, f64) {
+        (f64::from(x) / self.em, f64::from(y) / self.em)
+    }
+}
+
+impl skrifa::outline::OutlinePen for Tracer {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.at = self.point(x, y);
+        self.items.push(OutlineItem::MoveTo(self.at));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.at = self.point(x, y);
+        self.items.push(OutlineItem::LineTo(self.at));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        let (from, control, to) = (self.at, self.point(cx0, cy0), self.point(x, y));
+        let toward = |end: (f64, f64)| {
+            (
+                end.0 + (control.0 - end.0) * (2.0 / 3.0),
+                end.1 + (control.1 - end.1) * (2.0 / 3.0),
+            )
+        };
+        self.items
+            .push(OutlineItem::CubicTo(toward(from), toward(to), to));
+        self.at = to;
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let to = self.point(x, y);
+        self.items.push(OutlineItem::CubicTo(
+            self.point(cx0, cy0),
+            self.point(cx1, cy1),
+            to,
+        ));
+        self.at = to;
+    }
+
+    fn close(&mut self) {
+        self.items.push(OutlineItem::Close);
     }
 }
 
@@ -573,6 +691,49 @@ mod tests {
             assert!(depths[2].unwrap() < 0.02, "{name}: {depths:?}");
             assert_eq!(depths[3], None, "{name}");
         }
+    }
+
+    #[test]
+    fn office_spacing_is_words_single_spacing() {
+        let file = crate::bundled()
+            .iter()
+            .find(|f| format!("{:?}", f.origin()).contains("STIXTwoText-Regular.ttf"))
+            .cloned()
+            .unwrap();
+        let font = file.faces().unwrap()[0].clone();
+        // It asks for its typographic metrics (0.762, 0.238 and a gap of
+        // 0.25 em), not its much higher Windows ones.
+        assert_eq!(font.office_spacing(), 1.25);
+
+        // The same face without that request takes the Windows ones.
+        let raw = font.font_ref();
+        let record = raw
+            .table_directory()
+            .table_records()
+            .iter()
+            .find(|r| r.tag() == Tag::new(b"OS/2"))
+            .unwrap();
+        let at = record.offset() as usize;
+        let mut bytes = font.data().to_vec();
+        // `fsSelection`, whose bit 7 is `USE_TYPO_METRICS`.
+        bytes[at + 63] &= !0x80;
+        let face = |bytes: &[u8]| Font::new(FontData::from(bytes.to_vec()), 0).unwrap();
+        let windows = face(&bytes);
+        let height = |f: &Font| {
+            let os2 = f.font_ref().os2().unwrap();
+            f64::from(os2.us_win_ascent()) + f64::from(os2.us_win_descent())
+        };
+        assert_eq!(windows.office_spacing(), height(&windows) / 1000.0);
+        assert!(windows.office_spacing() > 1.4);
+
+        // Windows metrics lower than the `hhea` ones take what that table's
+        // height and line gap have beyond them, never less than none.
+        bytes[at + 74..at + 78].copy_from_slice(&[0, 100, 0, 100]);
+        let low = face(&bytes);
+        let hhea = low.font_ref().hhea().unwrap();
+        let hhea = f64::from(hhea.ascender().to_i16()) - f64::from(hhea.descender().to_i16())
+            + f64::from(hhea.line_gap().to_i16());
+        assert_eq!(low.office_spacing(), hhea / 1000.0);
     }
 
     #[test]

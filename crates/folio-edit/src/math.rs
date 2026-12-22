@@ -691,9 +691,18 @@ pub enum Structure {
         /// Its columns, at least one.
         columns: usize,
     },
-    /// A quantity, `qty(, "")`: a value and a unit.
+    /// A quantity, `qty(, "")`: a call of the maths function `qty`, which
+    /// a component in use declares (SPEC §8.4), with its positional
+    /// parameters as its declaration gives them, the first in its first
+    /// slot and each of text between quotes. Refused with
+    /// [`EditError::UnknownElement`] where no component declares `qty`.
     Quantity,
 }
+
+/// The maths function a quantity calls, by its name alone: the core
+/// names no component (D-1558-1), so whichever component in use declares
+/// it answers.
+const QUANTITY: &str = "qty";
 
 /// The most arguments of a call, and rows or columns of a matrix, that an
 /// insertion writes, so that a host cannot ask for a structure too large to
@@ -743,7 +752,8 @@ impl Structure {
                 }
                 call("mat", cells(*rows, *columns))
             }
-            Self::Quantity => eco_format!("qty({fill}, \"\")"),
+            // Written from its declaration by `Transaction::source_of`.
+            Self::Quantity => return Err(EditError::UnknownElement(QUANTITY.into())),
         })
     }
 
@@ -790,6 +800,32 @@ impl Transaction<'_> {
         Formula::find(self.source().root(), at)
             .filter(|f| !f.tex)
             .ok_or(EditError::NotInMath(at))
+    }
+
+    /// A structure's source with `fill` in its first slot. A quantity is
+    /// written from the declaration of `qty` that the schemas answer: its
+    /// positional parameters in order, `fill` in the first, a parameter of
+    /// text as `""` and any other empty.
+    fn source_of(&self, structure: &Structure, fill: &str) -> Result<EcoString, EditError> {
+        if !matches!(structure, Structure::Quantity) {
+            return structure.source(fill);
+        }
+        let decl = self
+            .schemas()
+            .math_function(QUANTITY)
+            .ok_or_else(|| EditError::UnknownElement(QUANTITY.into()))?;
+        let mut args = Vec::new();
+        for (i, param) in decl.positional().enumerate() {
+            args.push(match (i, param.kind) {
+                (0, _) => fill,
+                (_, MathParamKind::Text) => "\"\"",
+                _ => "",
+            });
+        }
+        if args.is_empty() {
+            args.push(fill);
+        }
+        Ok(eco_format!("{QUANTITY}({})", args.join(", ")))
     }
 
     /// The formula and slot a caret names.
@@ -869,7 +905,8 @@ impl Transaction<'_> {
         // and in a component's maths function where its parameter takes a
         // number.
         let number = match (slot.kind, slot.function.as_deref()) {
-            (SlotKind::Argument { index: 0, .. }, Some("qty" | "num")) => true,
+            // `num` is the core's own.
+            (SlotKind::Argument { index: 0, .. }, Some("num")) => true,
             (SlotKind::Argument { index, .. }, Some(function)) => self
                 .schemas()
                 .math_function(function)
@@ -896,7 +933,7 @@ impl Transaction<'_> {
         structure: &Structure,
     ) -> Result<MathCaret, EditError> {
         self.caret_slot(caret)?;
-        let source = structure.source("")?;
+        let source = self.source_of(structure, "")?;
         let (gap, _) = self.place(
             caret,
             caret.at..caret.at,
@@ -925,7 +962,7 @@ impl Transaction<'_> {
         let source = if matches!(structure, Structure::Fraction) && count == 1 {
             eco_format!("{selection}/()")
         } else {
-            structure.source(&selection)?
+            self.source_of(structure, &selection)?
         };
         let (gap, _) = self.place(
             caret,

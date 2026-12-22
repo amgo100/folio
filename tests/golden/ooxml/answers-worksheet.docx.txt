@@ -141,10 +141,10 @@
         <w:pStyle w:val="Normal3"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -152,10 +152,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -163,20 +163,20 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -189,10 +189,10 @@
         <w:pStyle w:val="Normal3"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -200,10 +200,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -211,10 +211,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -222,10 +222,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -233,10 +233,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -244,10 +244,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -255,10 +255,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -266,20 +266,20 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -315,10 +315,10 @@
         <w:pStyle w:val="Normal3"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -326,10 +326,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -337,20 +337,20 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -363,10 +363,10 @@
         <w:pStyle w:val="Normal3"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -374,10 +374,10 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -385,20 +385,20 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -439,10 +439,10 @@
         <w:pStyle w:val="Normal3"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -450,20 +450,20 @@
         <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
         <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
         </w:pBdr>
-        <w:spacing w:line="454" w:lineRule="exact"/>
+        <w:spacing w:line="444" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -487,6 +487,332 @@
         <w:spacing w:line="1417" w:lineRule="exact"/>
         <w:ind w:left="90" w:right="90"/>
       </w:pPr>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>540000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>45085</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4248000" cy="1014300"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="figure backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                    <wpg:wgp>
+                      <wpg:cNvGrpSpPr/>
+                      <wpg:grpSpPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4248000" cy="1014300"/>
+                          <a:chOff x="0" y="0"/>
+                          <a:chExt cx="4248000" cy="1014300"/>
+                        </a:xfrm>
+                      </wpg:grpSpPr>
+                      <wps:wsp>
+                        <wps:cNvPr id="2" name="grid-paper level 1"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="1014300"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="1014300" w="4248000">
+                                <a:moveTo>
+                                  <a:pt x="180000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="180000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="360000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="360000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="540000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="540000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="720000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="720000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="1080000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1080000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="1260000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1260000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="1440000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1440000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="1620000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1620000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="1980000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1980000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="2160000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2160000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="2340000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2340000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="2520000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2520000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="2880000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2880000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="3060000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="3060000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="3240000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="3240000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="3420000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="3420000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="3780000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="3780000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="3960000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="3960000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="4140000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4140000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="0" y="180000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4248000" y="180000"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="0" y="360000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4248000" y="360000"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="0" y="540000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4248000" y="540000"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="0" y="720000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4248000" y="720000"/>
+                                </a:lnTo>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="3810">
+                            <a:solidFill>
+                              <a:srgbClr val="B0B0B0"/>
+                            </a:solidFill>
+                            <a:prstDash val="solid"/>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="3" name="grid-paper level 2"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="1014300"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="1014300" w="4248000">
+                                <a:moveTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="900000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="900000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="1800000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1800000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="2700000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2700000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="3600000" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="3600000" y="1014300"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4248000" y="0"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="0" y="900000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4248000" y="900000"/>
+                                </a:lnTo>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="6350">
+                            <a:solidFill>
+                              <a:srgbClr val="909090"/>
+                            </a:solidFill>
+                            <a:prstDash val="solid"/>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                    </wpg:wgp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+          <mc:Fallback>
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>540000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>45085</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4248000" cy="1014300"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapNone/>
+                <wp:docPr descr="" id="1" name="figure backdrop"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:pic>
+                      <pic:nvPicPr>
+                        <pic:cNvPr descr="" id="1" name="figure backdrop"/>
+                        <pic:cNvPicPr/>
+                      </pic:nvPicPr>
+                      <pic:blipFill>
+                        <a:blip r:embed="rId4">
+                          <a:extLst>
+                            <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                              <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                            </a:ext>
+                          </a:extLst>
+                        </a:blip>
+                        <a:stretch>
+                          <a:fillRect/>
+                        </a:stretch>
+                      </pic:blipFill>
+                      <pic:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4248000" cy="1014300"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                      </pic:spPr>
+                    </pic:pic>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Fallback>
+        </mc:AlternateContent>
+      </w:r>
     </w:p>
     <w:p>
       <w:pPr>
@@ -516,7 +842,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal7"/>
         <w:keepLines/>
         <w:pBdr>
           <w:top w:color="808080" w:space="4" w:sz="4" w:val="single"/>
@@ -530,7 +856,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
         <w:spacing w:line="445" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
@@ -556,6 +882,102 @@
         <w:ind w:left="90" w:right="90"/>
       </w:pPr>
     </w:p>
+    <w:p>
+      <w:pPr>
+        <w:keepNext/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A trolley of mass </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.50 kg</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is pulled by a force of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.0 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Calculate its acceleration, and state one assumption you make.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="0" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="444" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
     <w:sectPr>
       <w:pgSz w:h="11906" w:w="8391"/>
       <w:pgMar w:bottom="850" w:footer="293" w:gutter="0" w:header="293" w:left="850" w:right="850" w:top="850"/>
@@ -568,6 +990,8 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -646,7 +1070,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="160" w:before="220"/>
+      <w:spacing w:after="89" w:before="291"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -682,11 +1106,20 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="160" w:before="40"/>
+      <w:spacing w:after="89" w:before="131"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
     <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160" w:before="131"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -814,3 +1247,7 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+4842 bytes, sha256 60ecc225c419ca19c04f7cdbe64c7a47f1223d850fb3ba70f0af1be70d617c58
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+1037 bytes, sha256 21f737b194c2b2c725f6b9600dbb8e9ef7f415f713e8221440468ecb9f306688

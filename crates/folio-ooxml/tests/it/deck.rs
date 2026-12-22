@@ -47,6 +47,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .collect(),
         shrink: None,
         columns: None,
+        anchor: None,
     }
 }
 
@@ -66,12 +67,13 @@ fn picture(id: u32) -> DeckPicture {
         height: 457_200,
         alt: "A blue bar".into(),
         provenance: ProvenanceId(id),
+        clip: None,
     }
 }
 
 fn deck() -> Deck {
     let mut theme = Theme::default();
-    theme.name = "Akademeia".into();
+    theme.name = "School".into();
     theme.set_color(ColorSlot::Accent1, Rgb(0x1F, 0x5F, 0xA8));
     theme.set_font(FontSlot::Major, "Source Sans 3");
     theme.set_font(FontSlot::Minor, "Source Serif 4");
@@ -187,7 +189,7 @@ fn deck() -> Deck {
     let mut second = DeckSlide::new(1);
     second.title = Some(body(&["A picture"], 7));
     second.pictures = vec![
-        (picture(8), content),
+        (picture(8), frame(w / 2, h / 4, w * 2 / 5, h / 2)),
         (picture(9), frame(0, 0, 914_400, 457_200)),
     ];
     second.shapes.push(Shape::Text {
@@ -208,6 +210,7 @@ fn deck() -> Deck {
                 line_reduction: 10_000,
             }),
             columns: None,
+            anchor: None,
         },
     });
     // A slide of a layout with no body: its body goes in a text box.
@@ -218,7 +221,7 @@ fn deck() -> Deck {
         language: "en-GB".into(),
         size: (w, h),
         master: Master {
-            name: "Akademeia".into(),
+            name: "School".into(),
             background: Some(Color::Scheme(ColorSlot::Light2)),
             title: TextStyle {
                 size: Some(3200),
@@ -229,6 +232,7 @@ fn deck() -> Deck {
                 size: Some(2000),
                 ..TextStyle::default()
             },
+            space_before: None,
         },
         layouts,
         slides: vec![first, second, third],
@@ -240,6 +244,11 @@ fn deck() -> Deck {
         template: None,
         fonts: Vec::new(),
         pictures: Vec::new(),
+        placed: Vec::new(),
+        over_text: Vec::new(),
+        unsupported: Vec::new(),
+        direct: Vec::new(),
+        grids: Vec::new(),
         // The title slide in an unnamed section of its own, the others in
         // one of theirs (SPEC §11.3).
         sections: vec![Section {
@@ -247,6 +256,7 @@ fn deck() -> Deck {
             first: 1,
         }],
         others: Vec::new(),
+        backdrops: Vec::new(),
     }
 }
 
@@ -331,7 +341,7 @@ fn deck_package() {
     assert!(master.contains(r#"<p:titleStyle><a:lvl1pPr algn="l" marL="0" indent="0"><a:buNone/><a:defRPr sz="3200"><a:solidFill><a:schemeClr val="accent1"/>"#), "{master}");
     assert!(
         master.contains(
-            r#"<p:cSld name="Akademeia"><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg2"/>"#
+            r#"<p:cSld name="School"><p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg2"/>"#
         ),
         "{master}"
     );
@@ -556,6 +566,7 @@ fn slides_on_several_masters() {
             ..TextStyle::default()
         },
         body: TextStyle::default(),
+        space_before: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -682,6 +693,7 @@ fn each_masters_footer_reads_on_its_background() {
             color: Some(Color::Rgb(Rgb(0xff, 0xff, 0xff))),
             ..TextStyle::default()
         },
+        space_before: None,
     });
     deck.slides[1].master = 1;
     let written = deck.write(&ZipOptions::default()).unwrap();
@@ -1023,16 +1035,20 @@ fn a_group_of_panels_and_lines() {
         name: "example".into(),
         panels: vec![
             Panel {
+                master_text: false,
                 frame: frame(100, 200, 1000, 800),
                 fill: Some(Color::Rgb(Rgb(0xE8, 0xEE, 0xF7))),
                 outline: None,
+                radii: [0; 4],
                 insets: [10, 300, 10, 10],
                 body: body(&["The body."], 0),
             },
             Panel {
+                master_text: false,
                 frame: frame(100, 200, 1000, 250),
                 fill: Some(accent),
                 outline: Some(outline),
+                radii: [0; 4],
                 insets: [5, 5, 5, 5],
                 body: body(&["The header."], 0),
             },
@@ -1042,11 +1058,13 @@ fn a_group_of_panels_and_lines() {
                 from: (100, 200),
                 to: (100, 1000),
                 outline,
+                path: Vec::new(),
             },
             Line {
                 from: (100, 1000),
                 to: (1100, 200),
                 outline,
+                path: Vec::new(),
             },
         ],
         backdrop: None,
@@ -1090,4 +1108,126 @@ fn a_group_of_panels_and_lines() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), n, "{slide}");
+}
+
+/// Panels with rounded corners (SPEC §7.2, #1630): a custom geometry of
+/// quarter arcs whose text rectangle is the whole panel, as a preset
+/// `roundRect`'s is not, and a border round rounded corners an open path.
+#[test]
+fn rounded_panels() {
+    use folio_ooxml::deck::{Line, Outline, Panel};
+    use folio_ooxml::shapes::Segment;
+    let mut deck = deck();
+    let accent = Color::Rgb(Rgb(0x1F, 0x5F, 0xA8));
+    let outline = Outline {
+        color: accent,
+        width: 12_700,
+        dash: None,
+    };
+    deck.slides[0].shapes.push(Shape::Group {
+        frame: frame(0, 0, 2000, 1000),
+        name: "field".into(),
+        panels: vec![
+            Panel {
+                master_text: false,
+                frame: frame(0, 0, 2000, 1000),
+                fill: Some(Color::Rgb(Rgb(0xE8, 0xEE, 0xF7))),
+                outline: None,
+                radii: [100; 4],
+                insets: [10; 4],
+                body: body(&["The body."], 0),
+            },
+            Panel {
+                master_text: false,
+                frame: frame(0, 0, 2000, 250),
+                fill: Some(accent),
+                outline: None,
+                radii: [50, 50, 0, 0],
+                insets: [5; 4],
+                body: body(&["The tab."], 0),
+            },
+        ],
+        lines: vec![Line {
+            from: (0, 1000),
+            to: (0, 0),
+            outline,
+            path: vec![
+                Segment::Move((6, 1000)),
+                Segment::Line((6, 100)),
+                Segment::Cubic((6, 50), (50, 6), (100, 6)),
+            ],
+        }],
+        backdrop: None,
+    });
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    well_formed("ppt/slides/slide1.xml", slide.as_bytes());
+    assert!(!slide.contains("roundRect"), "{slide}");
+    assert!(
+        slide.contains(r#"<a:arcTo wR="100" hR="100" stAng="16200000" swAng="5400000"/>"#),
+        "{slide}"
+    );
+    assert_eq!(
+        slide
+            .matches(r#"<a:rect l="l" t="t" r="r" b="b"/>"#)
+            .count(),
+        2,
+        "{slide}"
+    );
+    // Four corners of the body, two of the tab.
+    assert_eq!(slide.matches("<a:arcTo ").count(), 6, "{slide}");
+    assert!(slide.contains("<a:cubicBezTo>"), "{slide}");
+    assert!(slide.contains(r#"fill="none""#), "{slide}");
+    assert_eq!(slide.matches("<p:cxnSp>").count(), 0, "{slide}");
+}
+
+#[test]
+fn a_panel_in_the_masters_styles_repeats_its_levels() {
+    // SPEC §11.3, #1639: a text box takes nothing from the master's body
+    // style, so a grid's cell repeats it as its own list styles.
+    use folio_ooxml::deck::{GridShapes, Panel, TextColumns};
+    let mut deck = deck();
+    let panel = |master_text: bool| Panel {
+        frame: frame(100, 200, 1000, 800),
+        fill: None,
+        outline: None,
+        radii: [0; 4],
+        insets: [0; 4],
+        body: TextBody {
+            columns: Some(TextColumns {
+                count: 2,
+                space: 360_000,
+            }),
+            ..body(&["A cell."], 0)
+        },
+        master_text,
+    };
+    deck.grids.push(GridShapes {
+        at: ProvenanceId(0),
+        holds: Some("image".into()),
+        ungrouped: false,
+    });
+    deck.slides[0].shapes.push(Shape::Group {
+        frame: frame(100, 200, 1000, 800),
+        name: "grid".into(),
+        panels: vec![panel(true), panel(false)],
+        lines: Vec::new(),
+        backdrop: None,
+    });
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    well_formed("ppt/slides/slide1.xml", slide.as_bytes());
+    let group = &slide[slide.find("<p:grpSp>").unwrap()..];
+    let boxes: Vec<&str> = group.split("<p:sp>").skip(1).take(2).collect();
+    assert!(boxes[0].contains("<a:lvl9pPr"), "{group}");
+    assert!(!boxes[1].contains("<a:lvl1pPr"), "{group}");
+    assert!(
+        boxes[0].contains(r#"numCol="2" spcCol="360000""#),
+        "{group}"
+    );
+    let grids = written.report.items().iter();
+    let grids = grids.filter(|i| matches!(i, folio_ooxml::report::ReportItem::Grid { .. }));
+    assert_eq!(grids.count(), 1);
 }

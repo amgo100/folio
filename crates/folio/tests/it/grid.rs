@@ -1364,3 +1364,94 @@ fn a_block_hidden_without_columns_stays_hidden() {
     assert!(has(&runs, "Alpha"), "{runs:?}");
     assert!(!has(&runs, "Beta"), "{runs:?}");
 }
+
+/// The filled shapes of a fragment and its descendants: each one's bounds
+/// on the page and where its outline starts, in painting order.
+fn fills(fragment: &Fragment, at: Point, out: &mut Vec<([f64; 4], Point)>) {
+    for (pos, item) in &fragment.items {
+        let here = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            FragmentItem::Group(group) => fills(group, here, out),
+            FragmentItem::Shape { shape, .. } if shape.fill.is_some() => {
+                let points: Vec<Point> = shape
+                    .path
+                    .0
+                    .iter()
+                    .filter_map(|i| match i {
+                        folio_component::PathItem::MoveTo(p)
+                        | folio_component::PathItem::LineTo(p) => Some(here + *p),
+                        _ => None,
+                    })
+                    .collect();
+                let xs = points.iter().map(|p| p.x.to_pt());
+                let ys = points.iter().map(|p| p.y.to_pt());
+                let bounds = [
+                    xs.clone().fold(f64::INFINITY, f64::min),
+                    ys.clone().fold(f64::INFINITY, f64::min),
+                    xs.fold(f64::NEG_INFINITY, f64::max),
+                    ys.fold(f64::NEG_INFINITY, f64::max),
+                ];
+                out.push((bounds, points[0]));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A ratio radius on a grid that stands whole on its page is of its box's
+/// shorter side, as the grid's own box takes it, so that the background of
+/// a cell in its corner follows the grid's corner and does not spill out
+/// of it (SPEC §7.2, D-1630-1).
+#[test]
+fn corner_cells_follow_a_whole_grids_ratio_radius() {
+    assert_corner_cell_follows_grid("");
+}
+
+/// So do they where `grid-snap: rows` makes the grid's rows whole lines
+/// of the baseline grid tall, taller than their cells (#1668).
+#[test]
+fn corner_cells_follow_a_snapped_grids_ratio_radius() {
+    assert_corner_cell_follows_grid("page { baseline-grid: 17pt; }\ngrid { grid-snap: rows; }\n");
+}
+
+/// Checks that the top-left cell of a wide grid with `border-radius: 50%`,
+/// styled further by `style`, is rounded as the grid's corner is.
+fn assert_corner_cell_follows_grid(style: &str) {
+    let world = world(
+        &format!(
+            "grid {{ background: #eeeeee; border: none; padding: 0pt; border-radius: 50%; }}\n\
+             cell {{ background: #ff0000; padding: 2pt; }}\n{style}"
+        ),
+        "#grid(column-tracks: (1fr, 1fr))[\n  | A \\ A \\ A \\ A | B |\n  | C | D |\n]\n",
+    );
+    let pages = pages(&world);
+    assert_eq!(pages.pages.len(), 1);
+    let mut out = Vec::new();
+    fills(&pages.pages[0].fragment, Point::zero(), &mut out);
+    let area = |b: &[f64; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+    let (grid, grid_start) = *out
+        .iter()
+        .max_by(|a, b| area(&a.0).total_cmp(&area(&b.0)))
+        .unwrap();
+    // The grid is far wider than it is tall, its radii half its height,
+    // and its first row more than half of it, so that a ratio of its width
+    // would round the corner cell more than the grid's corner.
+    assert!(grid[2] - grid[0] > 2.0 * (grid[3] - grid[1]), "{grid:?}");
+    let (cell, cell_start) = *out
+        .iter()
+        .find(|(b, _)| {
+            area(b) < area(&grid) && (b[0] - grid[0]).abs() < 1e-3 && (b[1] - grid[1]).abs() < 2.0
+        })
+        .unwrap_or_else(|| panic!("no cell in the grid's top-left corner: {out:?}"));
+    assert!(cell[3] - cell[1] > (grid[3] - grid[1]) / 2.0, "{cell:?}");
+    // Both outlines start where their top-left corner's curve meets the
+    // top side, as far along it as the corner's radius: the cell's, the
+    // grid's less the grid's top border, on which the cell stands.
+    let radius = |start: Point, b: &[f64; 4]| start.x.to_pt() - b[0];
+    let (g, c) = (radius(grid_start, &grid), radius(cell_start, &cell));
+    let border = cell[1] - grid[1];
+    assert!(
+        (g - border - c).abs() < 1e-3,
+        "grid {g} cell {c} border {border} ({grid:?}, {cell:?})"
+    );
+}

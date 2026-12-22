@@ -82,7 +82,7 @@ page 1 419.53 × 595.28, 27 line(s)
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.52, 564.28) 263.62 × 10.97
       text (129.81, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "1"
-page 2 419.53 × 595.28, 30 line(s)
+page 2 419.53 × 595.28, 31 line(s)
   box (42.52, 51.02) 263.62 × 493.23 main.fol:1:2 baselines 11.82..476.00
     box (0.00, 0.00) 263.62 × 479.35 main.fol:1:2 baselines 11.82..476.00
       box (0.00, 0.00) 263.62 × 396.85 main.fol:13:1 baselines 11.82..392.00
@@ -127,30 +127,30 @@ page 2 419.53 × 595.28, 30 line(s)
           text (0.00, 81.18) SourceSerif4-Regular 10.00 w 260.50 56 glyph(s) "celeration force charge mass displacement energy wave ve"
           text (260.50, 81.18) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
           text (0.00, 95.18) SourceSerif4-Regular 10.00 w 139.11 29 glyph(s) "locity time momentum particle"
-        box (0.00, 164.85) 263.62 × 15.34 main.fol:27:2 baselines 10.82..10.82
-          box (0.00, 0.00) 263.62 × 15.34 main.fol:27:9 baselines 10.82..10.82
-            text (58.74, 10.82) SourceSerif4-Regular 9.00 w 146.13 39 glyph(s) "A figure’s caption, set in its own size."
-        box (0.00, 186.19) 263.62 × 210.66 main.fol:29:1 baselines 23.81..205.81
-          text (0.00, 23.81) SourceSerif4-Regular 10.00 w 263.62 53 glyph(s) "charge velocity time momentum wave acceleration force"
-          text (0.00, 37.81) SourceSerif4-Regular 10.00 w 260.50 53 glyph(s) "field particle displacement energy charge mass time mo"
-          text (260.50, 37.81) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 51.81) SourceSerif4-Regular 10.00 w 260.50 56 glyph(s) "mentum wave velocity force field particle acceleration en"
-          text (260.50, 51.81) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 65.81) SourceSerif4-Regular 10.00 w 263.62 52 glyph(s) "ergy charge mass displacement momentum wave velocity"
-          text (0.00, 79.81) SourceSerif4-Regular 10.00 w 260.50 58 glyph(s) "time field particle acceleration force charge mass displace"
-          text (260.50, 79.81) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 93.81) SourceSerif4-Regular 10.00 w 260.50 54 glyph(s) "ment energy wave velocity time momentum particle accel"
-          text (260.50, 93.81) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 107.81) SourceSerif4-Regular 10.00 w 260.50 56 glyph(s) "eration force field mass displacement energy charge veloc"
-          text (260.50, 107.81) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 121.81) SourceSerif4-Regular 10.00 w 263.62 55 glyph(s) "ity time momentum wave acceleration force field particle"
-          text (0.00, 135.81) SourceSerif4-Regular 10.00 w 260.50 53 glyph(s) "displacement energy charge mass time momentum wave ve"
-          text (260.50, 135.81) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-          text (0.00, 149.81) SourceSerif4-Regular 10.00 w 263.62 58 glyph(s) "locity force field particle acceleration energy charge mass"
-          text (0.00, 163.81) SourceSerif4-Regular 10.00 w 263.62 54 glyph(s) "displacement momentum wave velocity time field particle"
-          text (0.00, 177.81) SourceSerif4-Regular 10.00 w 263.62 55 glyph(s) "acceleration force charge mass displacement energy wave"
-          text (0.00, 191.81) SourceSerif4-Regular 10.00 w 263.62 55 glyph(s) "velocity time momentum particle acceleration force field"
-          text (0.00, 205.81) SourceSerif4-Regular 10.00 w 187.51 40 glyph(s) "mass displacement energy charge velocity"
+        box (0.00, 164.85) 263.62 × 21.66 main.fol:27:2 baselines 17.15..17.15
+          box (0.00, 0.00) 263.62 × 21.66 main.fol:27:9 baselines 17.15..17.15
+            text (58.74, 17.15) SourceSerif4-Regular 9.00 w 146.13 39 glyph(s) "A figure’s caption, set in its own size."
+        box (0.00, 192.51) 263.62 × 204.33 main.fol:29:1 baselines 17.49..199.49
+          text (0.00, 17.49) SourceSerif4-Regular 10.00 w 263.62 53 glyph(s) "charge velocity time momentum wave acceleration force"
+          text (0.00, 31.49) SourceSerif4-Regular 10.00 w 260.50 53 glyph(s) "field particle displacement energy charge mass time mo"
+          text (260.50, 31.49) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 45.49) SourceSerif4-Regular 10.00 w 260.50 56 glyph(s) "mentum wave velocity force field particle acceleration en"
+          text (260.50, 45.49) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 59.49) SourceSerif4-Regular 10.00 w 263.62 52 glyph(s) "ergy charge mass displacement momentum wave velocity"
+          text (0.00, 73.49) SourceSerif4-Regular 10.00 w 260.50 58 glyph(s) "time field particle acceleration force charge mass displace"
+          text (260.50, 73.49) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 87.49) SourceSerif4-Regular 10.00 w 260.50 54 glyph(s) "ment energy wave velocity time momentum particle accel"
+          text (260.50, 87.49) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 101.49) SourceSerif4-Regular 10.00 w 260.50 56 glyph(s) "eration force field mass displacement energy charge veloc"
+          text (260.50, 101.49) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 115.49) SourceSerif4-Regular 10.00 w 263.62 55 glyph(s) "ity time momentum wave acceleration force field particle"
+          text (0.00, 129.49) SourceSerif4-Regular 10.00 w 260.50 53 glyph(s) "displacement energy charge mass time momentum wave ve"
+          text (260.50, 129.49) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 143.49) SourceSerif4-Regular 10.00 w 263.62 58 glyph(s) "locity force field particle acceleration energy charge mass"
+          text (0.00, 157.49) SourceSerif4-Regular 10.00 w 263.62 54 glyph(s) "displacement momentum wave velocity time field particle"
+          text (0.00, 171.49) SourceSerif4-Regular 10.00 w 263.62 55 glyph(s) "acceleration force charge mass displacement energy wave"
+          text (0.00, 185.49) SourceSerif4-Regular 10.00 w 263.62 55 glyph(s) "velocity time momentum particle acceleration force field"
+          text (0.00, 199.49) SourceSerif4-Regular 10.00 w 187.51 40 glyph(s) "mass displacement energy charge velocity"
       box (0.00, 405.85) 263.62 × 73.50 main.fol:31:2 baselines 19.44..70.15
         box (0.00, 0.00) 263.62 × 25.29 main.fol:31:2 baselines 19.44..19.44 keep penalty 10000
           text (0.00, 19.44) SourceSerif4-Bold 13.00 w 177.58 30 glyph(s) "A heading set above its excess"

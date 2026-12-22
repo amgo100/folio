@@ -324,13 +324,8 @@ impl Properties {
 /// What a built-in property would do that no stage does yet, when a
 /// declaration sets it to `value` (`None` for a render template): the
 /// feature, for a warning that the declaration has no effect (SPEC §7.9).
-/// Its initial value, and the placements of floats that layout makes
-/// (`here`, `top`, `bottom`, `page`), ask for nothing, nor does
-/// `marker-position: inside`, which is where the text stage sets every
-/// marker. Each entry goes with the work that reads the property: hanging
-/// markers with layout, and the others with pages and running elements
-/// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
-/// and text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
+/// Its initial value asks for nothing. Each entry goes with the work that
+/// reads the property: text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
 /// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
 /// only Office files, whose writers read them. Nor is `width`: images read
@@ -342,24 +337,16 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     }
     // A column break moves a layout container's child flow to its next
     // region; in the page's own flow it falls where it would (SPEC §13.2).
-    if property.name.name.as_str() == "break-before" {
+    if matches!(
+        property.name.name.as_str(),
+        "break-before" | "marker-position"
+    ) {
         return None;
     }
-    if let Some(value) = value
-        && (*value == property.initial
-            || (property.name.name.as_str() == "placement"
-                && matches!(value, Value::Keyword(k)
-                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page" | "wrap")))
-            || (property.name.name.as_str() == "marker-position"
-                && matches!(value, Value::Keyword(k) if k.as_str() == "inside")))
-    {
+    if value == Some(&property.initial) {
         return None;
     }
     Some(match property.name.name.as_str() {
-        // Markers are set inside the first line until layout hangs them.
-        "marker-position" => "hanging markers",
-        // SPEC §7.6, §7.7: margin floats and text wrap.
-        "placement" => "floats in the margin",
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
         // one side, beside the top of the anchor's paragraph.
         "wrap-shape" => "text that wraps around a figure's outline",
@@ -385,6 +372,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
             "presentation"
                 | "slide-role"
                 | "slide-layout"
+                | "slide-area"
                 | "slide-master"
                 | "slide-background"
                 | "reveal"
@@ -397,6 +385,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "reserve"
                 | "overflow"
                 | "live-static"
+                | "static-state"
         )
     {
         return None;
@@ -418,10 +407,19 @@ pub(super) enum Applies {
     /// Elements, not pages.
     Elements,
     /// Blocks: elements, but not those that are always inline. The block
-    /// group but `width`, and the extent group (`extend`).
+    /// group but `width` and the box properties ([`Self::Boxes`]), and the
+    /// extent group (`extend`).
     Blocks,
-    /// Images only, so far: `width`.
-    Images,
+    /// Blocks, images and drawings: `width` (SPEC §7.2, D-1632-1), which
+    /// sizes the box of a block and the picture of an image or drawing.
+    Width,
+    /// Images alone: `aspect-ratio`, `object-fit` and `object-position`
+    /// (#1633).
+    ImageFit,
+    /// Elements, inline ones too, whose box they draw (SPEC §7.2):
+    /// `padding`, the borders, `background` and `box-decoration-break`.
+    /// Not a page's header or footer, whose box is not drawn.
+    Boxes,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
     /// The document's pages as a whole, set in the `page` rule that has no
@@ -454,7 +452,21 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         }
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
-            "width" => Applies::Images,
+            "width" => Applies::Width,
+            "aspect-ratio" | "object-fit" | "object-position" => Applies::ImageFit,
+            // An inline element draws its box too (SPEC §7.2).
+            "background"
+            | "padding"
+            | "padding-start"
+            | "padding-end"
+            | "border"
+            | "border-top"
+            | "border-right"
+            | "border-bottom"
+            | "border-left"
+            | "border-color"
+            | "border-radius"
+            | "box-decoration-break" => Applies::Boxes,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
@@ -523,7 +535,18 @@ fn kw(words: &[&str]) -> PropertyType {
 /// The type of `content`: `none`, or text and calls of the core's
 /// furniture functions and `functions`, alone or in a list.
 fn content_type(functions: &[Name]) -> PropertyType {
-    let mut names: EcoVec<Name> = EcoVec::from([n("page-number"), n("first-mark"), n("last-mark")]);
+    let mut names: EcoVec<Name> = EcoVec::from([
+        n("page-number"),
+        n("page-count"),
+        n("first-mark"),
+        n("last-mark"),
+        // The document's fields and pieces in boxes (D-1331-1).
+        n("field"),
+        n("piece"),
+        // A deck section's number and the deck's count of them (#1638).
+        n("section-number"),
+        n("section-count"),
+    ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
     any_of([PropertyType::None, piece.clone(), list(piece)])
@@ -596,6 +619,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("tracking", Length, pt(0.0), Layout);
+    // D-1339-1: the case letters are set in, by the text's language; the
+    // text stays as written for search, accessibility and editing.
+    prop(
+        "text-transform",
+        kw(&["none", "uppercase", "lowercase"]),
+        word("none"),
+        Layout,
+    );
     // SPEC §5.2: raises text above the baseline, or lowers it where it is
     // negative, and makes its line as much taller: superscripts such as
     // footnote markers.
@@ -678,10 +709,33 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     for side in ["border-top", "border-right", "border-bottom", "border-left"] {
         prop(side, Any, Value::Auto, Layout);
     }
+    // D-1641-3: the colour of the borders, over the one each names; `none`
+    // draws no line and keeps the room of its thickness, so that a rule on
+    // a state brings a border out without laying anything out again.
+    prop(
+        "border-color",
+        any_of([Auto, PropertyType::None, PropertyType::Color]),
+        Value::Auto,
+        Paint,
+    );
     prop(
         "background",
         any_of([PropertyType::None, PropertyType::Color]),
         Value::None,
+        Paint,
+    );
+    // SPEC §7.2 (#1337): a grid that fills the block's border box behind
+    // its content, a list of levels as `grid-levels` takes.
+    prop("background-grid", Any, Value::None, Layout);
+    // SPEC §7.2 (#1630): the radii of the border box's corners, one to
+    // four in CSS's order (top-left, top-right, bottom-right,
+    // bottom-left), each a length or a ratio of the box's shorter side
+    // (D-1630-1). Paint only: the block is laid out as with square
+    // corners.
+    prop(
+        "border-radius",
+        any_of([Length, Ratio, list(any_of([Length, Ratio]))]),
+        pt(0.0),
         Paint,
     );
     prop("keep-with-next", Bool, Value::Bool(false), Layout);
@@ -702,9 +756,58 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // (SPEC §7.8): `auto` for headings and sections alone.
     prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
+    // `margin`: the trailer hangs past the end of its line, outside the
+    // width the text is set in (D-1343-1).
+    prop(
+        "trailer-position",
+        kw(&["inside", "margin"]),
+        word("inside"),
+        Layout,
+    );
+    // SPEC §7.2: an image's or drawing's width, and a block's border box
+    // (D-1632-1): `fit-content` as wide as its widest line, up to the
+    // width there is, a length, a ratio or a number of that width.
     prop(
         "width",
-        any_of([Auto, Length, Ratio, Number]),
+        any_of([Auto, Length, Ratio, Number, kw(&["fit-content"])]),
+        Value::Auto,
+        Layout,
+    );
+    // SPEC §7.2 (D-1646-1): the box a block is as wide as and aligned in:
+    // its parent's content, or the body's, whatever insets lie between.
+    prop("align-box", kw(&["parent", "body"]), word("parent"), Layout);
+    // SPEC §7.2 (#1633): an image's box and how the image fills it. The
+    // box's width over its height (`4 / 3`), else the image's own; the
+    // image filling the box stretched (`fill`), whole inside it
+    // (`contain`) or covering it, cropped by it (`cover`); and where in the
+    // box it stands where it does not fill it, along each axis a ratio of
+    // the room left (`0%` the start, `100%` the end), a length from the
+    // start, or a keyword. Its `border-radius` clips it.
+    prop(
+        "aspect-ratio",
+        any_of([Auto, Number, Ratio]),
+        Value::Auto,
+        Layout,
+    );
+    prop(
+        "object-fit",
+        kw(&["fill", "contain", "cover"]),
+        word("fill"),
+        Layout,
+    );
+    prop(
+        "object-position",
+        any_of([
+            Auto,
+            Length,
+            Ratio,
+            kw(&["left", "centre", "right", "top", "bottom"]),
+            list(any_of([
+                Length,
+                Ratio,
+                kw(&["left", "centre", "right", "top", "bottom"]),
+            ])),
+        ]),
         Value::Auto,
         Layout,
     );
@@ -715,6 +818,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // one page unless `rule-breakable: true` lets a page break fall between
     // two of them.
     prop("min-height", Length, pt(0.0), Layout);
+    // SPEC §7.2 (D-1634-1): where content stands in a box taller than it:
+    // a block with a `min-height`, a cell in its row, a slide's body.
+    // `auto` is `start`, and on a slide what `doc` says.
+    prop(
+        "align-content",
+        kw(&["auto", "start", "center", "end"]),
+        word("auto"),
+        Layout,
+    );
     prop(
         "rule-lines",
         any_of([PropertyType::None, Int]),
@@ -732,6 +844,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
     // page; `space-breakable: true` lets a page break divide it.
     prop("space-breakable", Bool, Value::Bool(false), Layout);
+    // SPEC §7.2: an inline element's box broken across lines (#1631):
+    // `slice` leaves the sides at a break open, as if the box were cut
+    // there; `clone` closes each part with the padding and borders of the
+    // box's sides.
+    prop(
+        "box-decoration-break",
+        kw(&["slice", "clone"]),
+        word("slice"),
+        Layout,
+    );
 
     group = GroupId::NUMBERING;
     let mut prop =
@@ -756,7 +878,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // `inside` sets the marker in the first line; `hanging 8mm` hangs it
-    // before the text (not laid out yet).
+    // in a gutter before the text, `hanging` in one of 1.5em.
     prop(
         "marker-position",
         any_of([
@@ -789,14 +911,32 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             Auto,
             // `none` is the literal of the expression language.
             PropertyType::None,
-            kw(&["block", "inline", "hidden", "space"]),
+            kw(&["block", "inline", "run-in", "hidden", "space", "overlay"]),
             // SPEC §6.3: `placeholder("Solution in the mark scheme")`.
             PropertyType::Call(EcoVec::from([n("placeholder")])),
         ]),
         Value::Auto,
         Layout,
     );
+    // SPEC §7.2, D-1643-1: what stands between an element set with
+    // `display: run-in` and the paragraph it starts, in the element's
+    // style.
+    prop(
+        "run-in-separator",
+        Str,
+        Value::Str("\u{2003}".into()),
+        Layout,
+    );
     prop("show-only", Any, Value::None, Layout);
+    // SPEC §6.3, D-1712-1: whether an element, with all it holds, is seen.
+    // Its space is the same either way, so a component's state may show or
+    // hide it.
+    prop(
+        "visibility",
+        kw(&["visible", "hidden"]),
+        word("visible"),
+        Paint,
+    );
 
     group = GroupId::TEMPLATES;
     let mut prop =
@@ -833,7 +973,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "placement",
         any_of([
             Auto,
-            kw(&["here", "top", "bottom", "page", "wrap", "margin"]),
+            kw(&["here", "float", "top", "bottom", "page", "wrap", "margin"]),
         ]),
         Value::Auto,
         Layout,
@@ -943,6 +1083,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // Pads the document with pages of the `blank` master to a multiple of
     // 2 or 4 pages.
     prop("page-count-multiple", Int, Value::Int(1), Layout);
+    // Graphic primitives drawn on every page of a master behind all it
+    // shows (SPEC §7.1, D-1637-1).
+    prop("backdrop", Template, Value::None, Paint);
     // SPEC §7.5: what a page gives its floats at the top and foot of its
     // body: at most `float-area-max` of the body's height, leaving the text
     // at least `text-area-min`, and at most `max-floats-top` at the top.
@@ -984,7 +1127,8 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // What a page's header and footer print, and a `blank` page in its
-    // body (D-77-4): text, `page-number()`, running marks and the
+    // body (D-77-4): text, `page-number()`, `page-count()` (D-1330-1),
+    // running marks and the
     // furniture functions of the components in use (SPEC §7.8), which
     // [`Properties::new`] adds.
     prop("content", content_type(&[]), Value::None, Layout);
@@ -1100,10 +1244,21 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("label-gap", Length, pt(3.0), Layout);
+    // Whether labels and legends keep clear of a primitive's lines, or
+    // treat them as paper: `none` (SPEC §9.3, D-1230-1).
+    prop(
+        "label-avoid",
+        any_of([Auto, PropertyType::None]),
+        Value::Auto,
+        Layout,
+    );
     // How far an axis's tick reaches on each side of it (SPEC §9.2): read
     // on its parts `tick` and `minor-tick`, the latter 1pt in the base
     // stylesheet.
     prop("tick-length", Length, pt(2.0), Layout);
+    // The levels of graph paper, finest first (SPEC §9.2, #1337): each a
+    // spacing and, optionally, a width, a colour and a dash style.
+    prop("grid-levels", Any, mm(5.0), Layout);
     // The corner of the drawing a legend stands in (SPEC §9.3): `auto`
     // for the one whose box meets the fewest of the drawing's lines.
     prop(
@@ -1242,6 +1397,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
+    // SPEC §10.5 (D-1712-2): the state a dynamic element shows on a static
+    // target: the one it starts in (`auto`), or another it declares.
+    prop("static-state", Any, Value::Auto, Layout);
     // SPEC §11.3: what an element is on its slide, and the layout of the
     // slide it is on.
     prop(
@@ -1251,6 +1409,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
+    // SPEC §11.3 (D-1640-1): the area of its slide's layout an element at
+    // the top of a slide stands in, by its name (`slide_area`).
+    prop("slide-area", Any, Value::Auto, Layout);
     // SPEC §11.3 (D-1014-2): the slide's own background, read on the
     // `#slide` element, over its slide master's `background`.
     prop(
@@ -1344,6 +1505,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "docx-note",
         kw(&["text-box", "footnote"]),
         Value::Keyword(n("text-box")),
+        Paint,
+    );
+
+    // SPEC §11.3, #1639: what a grid becomes in PowerPoint: a table, a
+    // shape for each cell where layout sets it, or as its cells need.
+    prop(
+        "pptx-grid",
+        any_of([Auto, kw(&["table", "shapes"])]),
+        Value::Auto,
         Paint,
     );
 

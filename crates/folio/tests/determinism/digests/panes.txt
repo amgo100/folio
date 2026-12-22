@@ -1,0 +1,2 @@
+98d216a73429f2dc8245dd0e5e512cd66395eaa520e01310fdc5cd7b1884f32e  panes-slides.pdf
+a74acd0b5da886d2f48ccb5829e3bd1e8b94ef5f1b7acca11555c74a4f821e93  panes-slides.pptx

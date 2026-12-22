@@ -44,7 +44,7 @@ use folio_ooxml::deck::motion::Begin;
 use folio_ooxml::deck::{DeckPicture, DeckSlide, Shape};
 use folio_ooxml::provenance::ProvenanceId;
 
-use super::motion::{Cx, replace, visible};
+use super::motion::{Cx, insert, replace, visible};
 use super::{Boxes, Draft, Drawings, FreeKind};
 
 /// The animations of a build that play a flipbook, by the `draw` instance
@@ -273,7 +273,7 @@ fn location_of(shape: &Shape, cx: &Cx<'_, '_>) -> Option<Location> {
 
 /// The click a drawing comes into view on, if one brings it: 0 where it is
 /// in view from the slide's start.
-fn entering(slide: &DeckSlide, index: usize) -> u32 {
+pub(super) fn entering(slide: &DeckSlide, index: usize) -> u32 {
     slide
         .animation
         .clicks
@@ -317,6 +317,7 @@ fn state_picture(
             height: frame.height,
             alt: alt.to_owned(),
             provenance: id,
+            clip: None,
         },
     })
 }
@@ -620,6 +621,12 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
             first.insert((*frame, None), Class::Entrance);
         }
     }
+    // And what a dynamic element's state brings in.
+    for timed in slide.timelines.iter().flat_map(|t| &t.effects) {
+        first
+            .entry((timed.target, timed.paragraph))
+            .or_insert(timed.effect.class);
+    }
     let later = |target: Target, paragraph: Option<u32>| {
         first.get(&(target, paragraph)) == Some(&Class::Entrance)
     };
@@ -638,6 +645,17 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
     };
     hide(&mut slide.title, Target::Title);
     hide(&mut slide.body, Target::Body);
+    let areas = std::mem::take(&mut slide.areas);
+    slide.areas = areas
+        .into_iter()
+        .enumerate()
+        .map(|(n, mut area)| {
+            let mut text = Some(area.body);
+            hide(&mut text, Target::Area(n));
+            area.body = text.unwrap_or_default();
+            area
+        })
+        .collect();
     let mut n = 0;
     slide.pictures.retain(|_| {
         n += 1;
@@ -651,6 +669,7 @@ fn at_start(mut slide: DeckSlide, advance: u32) -> DeckSlide {
     slide.animation = Default::default();
     slide.motions = Vec::new();
     slide.flipbooks = Vec::new();
+    slide.timelines = Vec::new();
     slide.advance = Some(advance);
     slide
 }
@@ -677,28 +696,4 @@ fn state_shapes(
     let mut drawing = crate::office_shapes::native(state, name, own, &ids, &HashMap::new()).ok()?;
     drawing.alt = alt.to_owned();
     Some(Box::new(drawing))
-}
-
-/// Puts `shape` at `at` among a slide's shapes, the effects, motions and
-/// flipbooks on the shapes after it following them.
-fn insert(slide: &mut DeckSlide, at: usize, shape: Shape) {
-    slide.shapes.insert(at, shape);
-    let shift = |target: &mut Target| {
-        if let Target::Shape(i) = target
-            && *i >= at
-        {
-            *i += 1;
-        }
-    };
-    for click in &mut slide.animation.clicks {
-        for animated in click {
-            shift(&mut animated.target);
-        }
-    }
-    for motion in &mut slide.motions {
-        shift(&mut motion.target);
-    }
-    for flipbook in &mut slide.flipbooks {
-        flipbook.frames.iter_mut().for_each(shift);
-    }
 }

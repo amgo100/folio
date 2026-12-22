@@ -1,6 +1,6 @@
 //! The graphic primitives of Folio (SPEC §9): the geometry of drawings in
-//! page coordinates, arrow heads, hatching, symbols, axis ticks and the
-//! placement of labels.
+//! page coordinates, arrow heads, hatching, symbols, axis ticks, graph
+//! paper and the placement of labels, and the outlines of boxes with rounded corners.
 //!
 //! This crate knows nothing of styles, fonts or fragments. The core reads
 //! a drawing's primitives and their computed styles, asks this crate for
@@ -15,17 +15,21 @@
 #![forbid(unsafe_code)]
 
 mod cut;
+mod grid;
 mod hatch;
 mod head;
 mod label;
 mod outline;
+mod rounded;
 mod symbol;
 
 pub use self::cut::{clip_band, stroke_outline};
+pub use self::grid::{GridPaper, MAX_LINES as MAX_GRID_LINES};
 pub use self::hatch::{MAX_LINES as MAX_HATCH_LINES, hatch};
 pub use self::head::{Head, HeadKind, arrow_heads};
 pub use self::label::{LabelRequest, Placed, Side, crossings, place_labels};
 pub use self::outline::{Geometry, point_at, smooth};
+pub use self::rounded::{Radii, border_paths, fit_radii, is_square, rounded_rect};
 pub use self::symbol::{SymbolKind, symbol};
 
 pub use kurbo::{BezPath, PathEl, Point, Rect, Size, Vec2};

@@ -84,17 +84,23 @@ mod container;
 mod flow;
 mod footnote;
 mod furniture;
+pub use self::furniture::{FurniturePart, PartAlign};
 mod grid;
+mod inline;
 pub mod linebreak;
 mod master;
 mod math;
+mod overlay;
 mod page;
+mod page_backdrop;
 mod paragraph;
+
 mod set;
 pub mod typing;
 
 use crate::db::component_host;
-use container::Containers;
+pub(crate) use container::Containers;
+pub(crate) use flow::draws_no_box;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -105,28 +111,40 @@ use folio_component::{Abs, Location, Name, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
+pub use self::flow::in_body;
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
+pub use self::inline::draws_box;
+pub(crate) use self::inline::paints_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
-    BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Region, Rules, Sides,
+    AlignContent, BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES,
+    PageMaster, Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
-pub(crate) use self::math::redraw;
-pub use self::math::{Display, LaidMath, Maths, Number};
+pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
+pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
-    clip_below, drawing_items, resolve_backdrop, resolved,
+    background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,
 };
+pub(crate) use self::page::StepHides;
+pub(crate) use self::page::redecorated;
+pub(crate) use self::page::without;
 pub use self::page::{
-    FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,
-    Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages,
-    handout_slides, pages, pages_through, paginate, slide_starts, slide_step_pages,
+    Aligned, FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Overlaid, Page, PageCache,
+    PageStats, Pages, Regions, Room, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideFields,
+    SlideFurniture, SlideLabel, SpaceHeight, deck_pages, handout_slides, page_backdrop_pieces,
+    pages, pages_through, paginate, rounded_shapes, slide_furniture, slide_starts,
+    slide_step_pages,
+};
+pub use self::page_backdrop::{
+    PageBackdropLabel, PageBackdropPiece, PlacedPageBackdrop, ReservedRegion,
 };
 pub use self::paragraph::{
-    Align, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput, ParagraphLayout,
-    ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph, object_offsets,
+    Align, BoxMetrics, Hang, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput,
+    ParagraphLayout, ParagraphStyle, SegmentMetrics, layout_paragraph, measure_paragraph,
+    object_offsets,
 };
 
 /// The objects the [`Regions::object`] hook sizes, here so that the test
@@ -190,7 +208,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
     let host = component_host(db, build.project(db));
-    let containers = Containers::new(host.as_ref(), props);
+    let containers = Containers::new(host.as_ref(), styled);
     let broken = lines_at(
         text,
         props,
@@ -225,8 +243,10 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 /// into the text, in the order of the note's flow, but for those of its
 /// tables, whose cells are lines of bands (SPEC §7.4).
 pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
-    text.notes
-        .iter()
+    let mut notes: Vec<&TextBlock> = text.notes.iter().collect();
+    margin_blocks(&text.root, &mut notes);
+    notes
+        .into_iter()
         .map(|note| {
             let mut out = Vec::new();
             flow_paragraphs(note, &mut out);
@@ -235,20 +255,32 @@ pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
         .collect()
 }
 
+/// Adds to `out` the blocks in `block` that stand in the margin beside its
+/// flow (SPEC §7.6).
+fn margin_blocks<'a>(block: &'a TextBlock, out: &mut Vec<&'a TextBlock>) {
+    for child in &block.children {
+        match child {
+            TextFlow::Block(b) if b.margin => out.push(b),
+            TextFlow::Block(b) => margin_blocks(b, out),
+            TextFlow::Paragraph(_) => {}
+        }
+    }
+}
+
 /// The paragraphs of `block` in the order of its flow, but for those of
 /// its tables.
 fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
     for child in &block.children {
         match child {
             TextFlow::Paragraph(i) => out.push(*i),
-            TextFlow::Block(b) if b.table.is_none() => flow_paragraphs(b, out),
+            TextFlow::Block(b) if b.table.is_none() && !b.margin => flow_paragraphs(b, out),
             TextFlow::Block(_) => {}
         }
     }
 }
 
-/// The paragraphs of the margin notes of `text`, sidenotes and margin
-/// figures, by index (SPEC §7.6): the page builder reports their lines at
+/// The paragraphs of the margin notes of `text` (sidenotes, margin
+/// figures and declared notes), by index (SPEC §7.6): the page builder reports their lines at
 /// the width of the margin column they are set in. A margin note no
 /// column sets is an error, and its lines are not reported (D-81-1).
 pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
@@ -261,11 +293,14 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
     }
     let mut out = HashSet::new();
     for note in &text.notes {
-        if note.element.namespace.is_none()
-            && matches!(note.element.name.as_str(), "sidenote" | "marginfigure")
-        {
+        if note.margin {
             walk(note, &mut out);
         }
+    }
+    let mut blocks = Vec::new();
+    margin_blocks(&text.root, &mut blocks);
+    for block in blocks {
+        walk(block, &mut out);
     }
     out
 }
@@ -276,7 +311,7 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
 /// floats and tables keep the body's width, as their blocks do.
 pub(super) fn extended_paragraphs(text: &Text, props: &Properties) -> HashSet<usize> {
     fn walk(block: &TextBlock, props: &Properties, extended: bool, out: &mut HashSet<usize>) {
-        if block.float {
+        if block.float || block.margin {
             return;
         }
         let extended = extended
@@ -422,29 +457,7 @@ pub(super) fn lines_at(
     // Grids are laid out from the measures of their cells' paragraphs:
     // their images at their natural widths, or at none where their width
     // is a ratio of their lines' (SPEC §7.4).
-    let measure = |i: usize| {
-        let paragraph = &text.paragraphs[i];
-        let input = &inputs[i];
-        if !paragraph.objects.iter().any(|o| o.image.is_some()) {
-            return cache.measures(input);
-        }
-        let mut input = input.clone();
-        let mut objects: Vec<ObjectMetrics> = input.objects.iter().copied().collect();
-        objects.resize(paragraph.objects.len(), ObjectMetrics::default());
-        for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
-            if let Some(image) = &object.image {
-                *metrics = match &image.width {
-                    // Sized by their lines, as `math::image_size` reads them.
-                    Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
-                    _ => {
-                        math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics
-                    }
-                };
-            }
-        }
-        input.objects = objects.into_iter().collect();
-        cache.measures(&input)
-    };
+    let measure = |i: usize| paragraph_measures(&text.paragraphs[i], &inputs[i], cache);
     // The displays by the location of their element, each looked up once.
     let displays: HashMap<Location, usize> = text
         .maths
@@ -466,6 +479,8 @@ pub(super) fn lines_at(
         memo: Some((cache, &text.paragraphs[..], &maths)),
         containers,
         measured: HashMap::new(),
+        framed: Measures::default(),
+        pictures: &text.pictures,
     };
     // Grids are sized from the content that their hidden cells measure,
     // as the variant that shows it sizes them (SPEC §6.3).
@@ -493,6 +508,8 @@ pub(super) fn lines_at(
         width,
         text.paragraphs.len(),
         &text.maths,
+        &text.pictures,
+        containers,
         Some(&mut measurer),
     );
     let slots: EcoVec<LineSlot> = slots.into();
@@ -551,6 +568,33 @@ pub(super) fn lines_at(
     }
 }
 
+/// The measures of a paragraph whose input to the paragraph builder is
+/// `input` (SPEC §7.4): its images at their natural widths, or at none
+/// where their width is a ratio of their lines'.
+pub(super) fn paragraph_measures(
+    paragraph: &TextParagraph,
+    input: &ParagraphInput<'_>,
+    cache: &Cache,
+) -> Measures {
+    if !paragraph.objects.iter().any(|o| o.image.is_some()) {
+        return cache.measures(input);
+    }
+    let mut input = input.clone();
+    let mut objects: Vec<ObjectMetrics> = input.objects.iter().copied().collect();
+    objects.resize(paragraph.objects.len(), ObjectMetrics::default());
+    for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
+        if let Some(image) = &object.image {
+            *metrics = match &image.width {
+                // Sized by their lines, as `math::image_size` reads them.
+                Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
+                _ => math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics,
+            };
+        }
+    }
+    input.objects = objects.into_iter().collect();
+    cache.measures(&input)
+}
+
 /// What [`lines_at`] gives.
 pub(super) struct Broken {
     /// The lines.
@@ -588,7 +632,7 @@ fn measured_content(text: &Text) -> (HashSet<usize>, HashSet<Location>) {
 
 /// `block` with each space's block holding the content it measures (SPEC
 /// §6.3): what grids are sized from. It is never drawn.
-fn with_measured(
+pub(super) fn with_measured(
     block: &TextBlock,
     spaces: &HashMap<(Location, Option<Name>), &TextBlock>,
 ) -> TextBlock {
@@ -631,7 +675,7 @@ fn input_with<'a>(
 ) -> ParagraphInput<'a> {
     ParagraphInput {
         shaped: &paragraph.shaped,
-        style: paragraph_style(&paragraph.style, props),
+        style: paragraph_style(paragraph, props),
         segments: paragraph
             .segments
             .iter()
@@ -654,6 +698,11 @@ fn input_with<'a>(
             })
             .collect(),
         objects: EcoVec::new(),
+        boxes: if paragraph.boxes.is_empty() {
+            EcoVec::new()
+        } else {
+            inline::box_metrics(&inline::boxes(paragraph, props), &paragraph.shaped)
+        },
     }
 }
 
@@ -686,8 +735,51 @@ const FALLBACK_ASCENT: f64 = 0.8;
 /// Its descent.
 const FALLBACK_DESCENT: f64 = 0.2;
 
-/// What the paragraph builder reads of a paragraph's style.
-fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle {
+/// How far past the end of its line the hung text of the paragraph at
+/// `index` of the build's text reaches (`trailer-position: margin`, SPEC
+/// §5.1), its gap included: `None` where it hangs none, as in
+/// right-to-left text. A Word file sets it there (§11.2).
+pub fn hung_width(db: &dyn Db, build: Build<'_>, index: usize) -> Option<Abs> {
+    let text = text(db, build).as_ref()?;
+    let paragraph = text.paragraphs.get(index)?;
+    let start = paragraph
+        .hung_from
+        .filter(|_| paragraph.shaped.level.is_multiple_of(2))?;
+    let props = &step_styled(db, build)?.properties;
+    let mut width = 0.0;
+    for item in &paragraph.shaped.items {
+        let folio_text::ItemKind::Glyphs {
+            glyphs,
+            units_per_em,
+        } = &item.kind
+        else {
+            continue;
+        };
+        let style = &paragraph.segments[item.segment].style;
+        let scale = length(style, props, "font-size").to_pt() / f64::from(*units_per_em);
+        let hung = glyphs.iter().filter(|g| g.cluster as usize >= start);
+        width += hung.map(|g| f64::from(g.x_advance) * scale).sum::<f64>();
+    }
+    let segments = paragraph.shaped.paragraph.segments.iter();
+    for (segment, style) in segments.zip(&paragraph.segments) {
+        let from = segment.range.start.max(start).min(segment.range.end);
+        let count = paragraph.shaped.text()[from..segment.range.end]
+            .chars()
+            .count();
+        width += length(&style.style, props, "tracking").to_pt() * count as f64;
+    }
+    Some(Abs::pt(width))
+}
+
+/// What the paragraph builder reads of a paragraph's style, and of the
+/// markers that hang before it (SPEC §4.5), whose gutter its first line
+/// starts in, in place of its indent. Only text that runs left to right
+/// hangs them; in other text they are set in the first line.
+fn paragraph_style(paragraph: &TextParagraph, props: &Properties) -> ParagraphStyle {
+    let style = &paragraph.style;
+    let hang = paragraph.hang.filter(|h| {
+        paragraph.shaped.level.is_multiple_of(2) && h.end <= paragraph.shaped.text().len()
+    });
     let value = |name: &str| style.value(props, builtin(props, name));
     let align = match value("align") {
         Some(Value::Keyword(k)) if k.as_str() == "center" => Align::Center,
@@ -696,15 +788,21 @@ fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle 
     };
     ParagraphStyle {
         leading: length(style, props, "leading"),
-        indent: length(style, props, "indent"),
+        indent: match hang {
+            Some(hang) => -hang.gutter,
+            None => length(style, props, "indent"),
+        },
         align,
         justify: matches!(value("justify"), Some(Value::Bool(true))),
         protrusion: matches!(value("protrusion"), Some(Value::Bool(true))),
         font_size: length(style, props, "font-size"),
+        hang,
+        hung_from: paragraph.hung_from,
     }
 }
 
 use self::master::length;
+pub use self::master::{HANGING_EMS, hanging};
 pub(crate) use self::master::{logical as logical_padding, padding as padding_of};
 
 /// The codes of the layout diagnostics (SPEC §7.9,

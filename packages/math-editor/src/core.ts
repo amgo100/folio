@@ -21,7 +21,8 @@ export interface MathCore {
 /** The parts of `folio-node`'s `Editor` the math editor calls. */
 export interface AddonEditor {
   text(path: string): string;
-  mathFormula(path: string, at: number): unknown;
+  /** `project` names each argument of a component's maths function by its parameter (API 0.2.49). */
+  mathFormula(path: string, at: number, project?: unknown): unknown;
   mathEdit(project: unknown, path: string, label: string, op: unknown, group?: number | null): unknown;
   transact(project: unknown, path: string, label: string, ops: unknown, group?: number | null): unknown;
 }
@@ -30,7 +31,7 @@ export interface AddonEditor {
 export function addonMathCore(project: unknown, editor: AddonEditor): MathCore {
   return {
     text: (path) => editor.text(path),
-    formula: (path, at) => editor.mathFormula(path, at) as MathFormula | null,
+    formula: (path, at) => editor.mathFormula(path, at, project) as MathFormula | null,
     edit: (path, label, op, group) => editor.mathEdit(project, path, label, op, group ?? null) as MathEdit,
     editSource: (path, label, range, text, group) =>
       editor.transact(project, path, label, [{ op: "editSource", range, text }], group ?? null) as EditEvent,

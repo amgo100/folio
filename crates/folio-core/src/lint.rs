@@ -38,7 +38,7 @@ use crate::project::{FormattingMode, PathPattern, Spanned};
 /// so a lint sees no part that the variant hides, replaces or condenses
 /// away (#606). A build that cannot be styled lints its document tree. A
 /// lint whose view is the same in every target of a variant reuses its
-/// result (`run_lint`). A build whose components declare no elements has
+/// result (`run_lint`). A build whose components have no elements to lint has
 /// nothing to lint, and does not read the tree here.
 pub fn check_lints(db: &dyn Db, build: Build<'_>) {
     for &file in build_files(db, build) {
@@ -52,7 +52,7 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
     let project = build.project(db);
     let linted = component_host(db, project)
         .as_ref()
-        .is_some_and(|host| host.components().any(has_elements));
+        .is_some_and(|host| host.components().any(|c| has_elements(db, project, c)));
     if linted {
         lint_variant(db, build.base(db));
     }
@@ -324,9 +324,13 @@ fn plain_markup(block: &SyntaxNode, inline: bool) -> bool {
 
 /// Whether a component has elements whose lints can run: the project's
 /// own elements have none (SPEC §4.3), so a project that declares
-/// elements does not walk its document tree for them.
-fn has_elements(component: &Registered) -> bool {
-    !crate::eval::is_project(component) && !component.declarations.elements.is_empty()
+/// elements does not walk its document tree for them. A package without
+/// elements of its own may lint those of the components it uses
+/// (D-1338-1).
+fn has_elements(db: &dyn Db, project: Project, component: &Registered) -> bool {
+    !crate::eval::is_project(component)
+        && (!component.declarations.elements.is_empty()
+            || crate::package::lints_used(db, project, component))
 }
 
 #[salsa::tracked]
@@ -358,14 +362,23 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
         build.variant(db).clone(),
         build.version(db).clone(),
     );
-    for component in host.components().filter(|c| has_elements(c)) {
+    for component in host.components().filter(|c| has_elements(db, project, c)) {
         let namespace = component.manifest.namespace();
         let mut spans = HashMap::new();
         let lint_reads = &component.declarations.lint_reads;
+        let used: Vec<&Registered> = host
+            .components()
+            .filter(|c| crate::package::is_used(db, project, component, c.name()))
+            .collect();
+        let shown = |uses: &crate::model::Uses| {
+            uses.namespace(&namespace)
+                || used.iter().any(|c| uses.namespace(&c.manifest.namespace()))
+        };
         let view = match uses {
-            Some(uses) if !uses.namespace(&namespace) => InstanceTree::new(Vec::new()),
+            Some(uses) if !shown(uses) => InstanceTree::new(Vec::new()),
             _ => view(
                 component,
+                &used,
                 root,
                 &|field| lint_reads.reads(field),
                 &mut spans,
@@ -490,8 +503,9 @@ impl ContentFinder {
 
 /// What walking the document tree for one component needs.
 struct Cx<'a> {
-    component: &'a Registered,
-    namespace: &'a Name,
+    /// The component, then those it uses (D-1338-1), with their
+    /// namespaces.
+    components: Vec<(Name, &'a Registered)>,
     /// The span of each instance, to report diagnostics at.
     spans: &'a mut HashMap<Location, Span>,
     /// Which fields the view holds (SPEC §3.5): those the call reads.
@@ -502,16 +516,18 @@ struct Cx<'a> {
 
 /// The view of a component's instances in a tree (SPEC §3.2), holding only
 /// the fields `reads` accepts, and the span of each instance in `spans`.
+/// The instances of the components in `used`, which a package builds on
+/// (D-1338-1), are in it as the component's own are.
 pub(crate) fn view(
     component: &Registered,
+    used: &[&Registered],
     root: &Element,
     reads: &dyn Fn(&str) -> bool,
     spans: &mut HashMap<Location, Span>,
 ) -> InstanceTree {
-    let namespace = component.manifest.namespace();
+    let components = std::iter::once(component).chain(used.iter().copied());
     let mut cx = Cx {
-        component,
-        namespace: &namespace,
+        components: components.map(|c| (c.manifest.namespace(), c)).collect(),
         spans,
         reads,
         content: ContentFinder::default(),
@@ -523,17 +539,22 @@ impl Cx<'_> {
     /// The component's instances in an element: the element itself if it
     /// is one, else those in its fields, in their order.
     fn in_element(&mut self, element: &Element) -> Vec<Instance> {
-        if element.name.namespace.as_ref() == Some(self.namespace) {
+        let namespace = element.name.namespace.as_ref();
+        let owner = self
+            .components
+            .iter()
+            .find(|(n, _)| Some(n) == namespace)
+            .map(|(_, component)| *component);
+        if let Some(component) = owner {
             // An aggregate's element shows its value; it is not one of the
             // instances the aggregate reads (D-72-1).
-            if self
-                .component
+            if component
                 .aggregate_decl(element.name.name.as_str())
                 .is_some()
             {
                 return Vec::new();
             }
-            return vec![self.instance(element)];
+            return vec![self.instance(element, component)];
         }
         let mut out = Vec::new();
         for (key, value) in element.fields.iter() {
@@ -580,7 +601,7 @@ impl Cx<'_> {
     /// not content as plain values, and a part for each field that holds
     /// content. Every slot and content field its schema declares has a
     /// part, empty when the call left it out.
-    fn instance(&mut self, element: &Element) -> Instance {
+    fn instance(&mut self, element: &Element, component: &Registered) -> Instance {
         self.spans.insert(element.location, element.span);
         let mut out = Instance::new(element.name.clone(), element.location);
         out.label = element.label.clone();
@@ -608,7 +629,7 @@ impl Cx<'_> {
                 }
             }
         }
-        if let Some(schema) = self.component.element(element.name.name.as_str()) {
+        if let Some(schema) = component.element(element.name.name.as_str()) {
             for declared in content_parts(schema) {
                 if !parts.iter().any(|p| p.name == declared) {
                     parts.push(Part::new(declared, []));
@@ -653,8 +674,10 @@ pub(crate) fn plain(value: &Value) -> Option<Plain> {
         Value::Int(i) => Plain::Int(*i),
         Value::Float(f) => Plain::Number(*f),
         Value::Str(s) | Value::Label(s) => Plain::Str(s.clone()),
-        Value::Length(length) if length.em.is_zero() => Plain::Length(length.abs),
-        Value::Length(length) if length.abs.is_zero() => Plain::Em(length.em),
+        Value::Length(length) if length.is_absolute() => Plain::Length(length.abs),
+        Value::Length(length) if length.abs.is_zero() && length.rem.is_zero() => {
+            Plain::Em(length.em)
+        }
         Value::Ratio(ratio) => Plain::Ratio(*ratio),
         Value::Color(color) => Plain::Color(*color),
         Value::Duration(duration) => Plain::Duration(duration.0),

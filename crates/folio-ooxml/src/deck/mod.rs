@@ -30,6 +30,7 @@ pub mod effects;
 pub mod flipbook;
 pub mod motion;
 pub mod plan;
+pub mod timeline;
 pub mod transition;
 
 pub use crate::pptx::Frame;
@@ -80,6 +81,12 @@ pub struct TextStyle {
     /// How far the text is raised, in thousandths of a percent of its size
     /// (`baseline`): `30000` for a superscript, as a unit's power is set.
     pub baseline: Option<i32>,
+    /// The colour behind the text (`a:highlight`): an inline element's
+    /// background (SPEC §7.2).
+    pub highlight: Option<Color>,
+    /// All capitals (`cap="all"`): the text as written, shown in
+    /// capitals.
+    pub caps: Option<bool>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -94,6 +101,9 @@ pub struct Master {
     pub title: TextStyle,
     /// The style of the body placeholder's text, and of other text.
     pub body: TextStyle,
+    /// The space before each paragraph of its body text, in hundredths of a
+    /// point, where it has one ([`Paragraph::own_space`]).
+    pub space_before: Option<u32>,
 }
 
 impl Default for Master {
@@ -114,6 +124,7 @@ impl Default for Master {
                 size: Some(2800),
                 ..TextStyle::default()
             },
+            space_before: None,
         }
     }
 }
@@ -154,6 +165,24 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// The placeholder the writer gives this layout for the area `name`
+    /// ([`PlaceholderKind::Other`]), the last of the name, and its frame.
+    pub fn area(&self, name: &str) -> Option<(AreaPlaceholder, Frame)> {
+        self.placeholders
+            .iter()
+            .filter_map(|p| match &p.kind {
+                PlaceholderKind::Other(other) => Some((other, p.frame)),
+                _ => None,
+            })
+            .zip(OTHER_IDX..)
+            .filter(|((other, _), _)| *other == name)
+            .last()
+            .map(|((_, frame), idx)| {
+                let kind = "body".to_owned();
+                (AreaPlaceholder { kind, idx }, frame)
+            })
+    }
+
     /// The frame of the first placeholder of a kind.
     pub fn frame(&self, kind: &PlaceholderKind) -> Option<Frame> {
         self.placeholders
@@ -224,6 +253,26 @@ pub struct Paragraph {
     /// it sets one over its placeholder's: the room a shape placed between
     /// it and the paragraph before takes (SPEC §11.3).
     pub space_before: Option<u32>,
+    /// The space its block keeps above it, in hundredths of a point, where
+    /// Folio's layout has it below other text: written as `a:spcBef` where
+    /// [`Self::space_before`] sets none. Its placeholder's master may hold
+    /// it instead ([`Master::space_before`]).
+    pub own_space: Option<u32>,
+    /// How far in from the sides of its shape's text it stands, in EMU, at
+    /// its start and its end, over its level's indent: the padding of a box
+    /// drawn behind it (SPEC §11.3).
+    pub inset: (i64, i64),
+    /// The distance between its lines' baselines, exactly, in hundredths
+    /// of a point (`a:lnSpc`), where it sets one: as Folio's layout sets
+    /// them, where shapes stand on its lines (SPEC §7.2).
+    pub line_spacing: Option<u32>,
+    /// Where its lines start and how far its first line hangs back from
+    /// there, in EMU, as `marL` and a negative `indent`, where its marker
+    /// hangs in a gutter (SPEC §4.5) rather than at its level's indent.
+    /// Less than nothing sets the text of the first line further in, a
+    /// positive `indent`: its marker then stands where the lines after
+    /// start, as PowerPoint sets a bullet no further in than they do.
+    pub hang: Option<(i64, i64)>,
 }
 
 impl Paragraph {
@@ -238,6 +287,10 @@ impl Paragraph {
             math: Vec::new(),
             tabs: Vec::new(),
             space_before: None,
+            own_space: None,
+            inset: (0, 0),
+            line_spacing: None,
+            hang: None,
         }
     }
 }
@@ -280,6 +333,32 @@ pub struct TextBody {
     /// The columns PowerPoint sets it in (`numCol`, SPEC §13.2): `None`
     /// for one.
     pub columns: Option<TextColumns>,
+    /// Where it stands in a shape or cell taller than it (`align-content`,
+    /// SPEC §7.2): `None` where its placeholder or table style sets it, at
+    /// the top.
+    pub anchor: Option<Anchor>,
+}
+
+/// Where text stands in a shape or cell taller than it (`anchor`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Anchor {
+    /// At the top, whatever its placeholder's layout says.
+    Top,
+    /// In the middle.
+    Middle,
+    /// At the foot.
+    Bottom,
+}
+
+impl Anchor {
+    /// Its attribute on `a:bodyPr` and `a:tcPr`.
+    fn attr(anchor: Option<Anchor>) -> Option<(&'static str, &'static str)> {
+        Some(match anchor? {
+            Anchor::Top => ("anchor", "t"),
+            Anchor::Middle => ("anchor", "ctr"),
+            Anchor::Bottom => ("anchor", "b"),
+        })
+    }
 }
 
 /// The columns of a text body: equal columns with a gap between each
@@ -356,6 +435,8 @@ pub struct DeckPicture {
     pub alt: String,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+    /// How it is cropped and its corners rounded, if it is (#1633).
+    pub clip: Option<crate::content::PictureClip>,
 }
 
 /// A cell of a table.
@@ -448,6 +529,15 @@ pub enum Shape {
         /// The drawing.
         drawing: Box<crate::shapes::Drawing>,
     },
+    /// A shape of a drawing on its own, in no group, so that PowerPoint
+    /// plays effects on its line (SPEC §10.5): its geometry in the slide's
+    /// coordinates.
+    Lone {
+        /// Its box.
+        frame: Frame,
+        /// The shape. Heads and tails on its line are left out.
+        shape: Box<crate::shapes::Shape>,
+    },
     /// Shapes grouped as one, as an element shown with a template of a
     /// header and a body exports (SPEC §5.3): its panels back to front,
     /// then the lines of their borders.
@@ -466,6 +556,32 @@ pub enum Shape {
     },
 }
 
+/// The text of a named area of a slide's layout (SPEC §11.3, D-1640-1),
+/// in the layout's placeholder of the area.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AreaText {
+    /// The area's name.
+    pub name: String,
+    /// The placeholder it fills; `None` where the layout has none, and the
+    /// text is in a text box.
+    pub placeholder: Option<AreaPlaceholder>,
+    /// Where: the placeholder's frame, or its own.
+    pub frame: Frame,
+    /// Whether the frame is its own rather than the placeholder's.
+    pub moved: bool,
+    /// Its text, formatted as it differs from the master's body.
+    pub body: TextBody,
+}
+
+/// A placeholder of a layout that the text of an area fills.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AreaPlaceholder {
+    /// Its type, `obj` for one without.
+    pub kind: String,
+    /// Its index.
+    pub idx: u32,
+}
+
 /// A rectangle of a group with its fill, outline and text.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Panel {
@@ -475,11 +591,33 @@ pub struct Panel {
     pub fill: Option<Color>,
     /// Its outline, on all four sides.
     pub outline: Option<Outline>,
+    /// The radii of its corners in EMU (`border-radius`, SPEC §7.2):
+    /// top-left, top-right, bottom-right, bottom-left; all zero for a
+    /// rectangle.
+    pub radii: [i64; 4],
     /// The space between its edges and its text, in EMU: left, top,
     /// right, bottom.
     pub insets: [i64; 4],
-    /// Its text, formatted directly.
+    /// Its text, formatted directly unless `master_text`.
     pub body: TextBody,
+    /// Whether its text is in the body styles of the slide's master, its
+    /// runs carrying only what differs, as a grid's cell's is (SPEC
+    /// §11.3): a text box takes nothing from the master's body style, so
+    /// its own list styles repeat it.
+    pub master_text: bool,
+}
+
+/// A grid written as shapes, for the export report (SPEC §11.3, #1639).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct GridShapes {
+    /// Its provenance.
+    pub at: ProvenanceId,
+    /// The element in a cell that a PowerPoint table cannot hold; `None`
+    /// where its stylesheet asks for shapes.
+    pub holds: Option<String>,
+    /// Whether its cells are shapes of their own, not one group, because a
+    /// step changes what it holds.
+    pub ungrouped: bool,
 }
 
 /// A line's colour, width and dashes.
@@ -502,8 +640,9 @@ pub enum LineDash {
     Dot,
 }
 
-/// A straight line of a group, from one point of the slide to another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A line of a group, from one point of the slide to another: straight,
+/// or along a path where its border follows rounded corners.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Line {
     /// Where it starts, in EMU.
     pub from: (i64, i64),
@@ -511,6 +650,11 @@ pub struct Line {
     pub to: (i64, i64),
     /// How it is drawn.
     pub outline: Outline,
+    /// The path it follows in EMU on the slide, from `from` to `to`, where
+    /// it is not straight: a border's side round the rounded corners
+    /// beside it (`border-radius`, SPEC §7.2), written as an open custom
+    /// geometry. Empty for a straight line.
+    pub path: Vec<crate::shapes::Segment>,
 }
 
 /// A slide.
@@ -530,9 +674,13 @@ pub struct DeckSlide {
     /// Where its title is on this slide, where not where its layout puts
     /// it: above a body that starts higher than its layout's (SPEC §11.3).
     pub title_frame: Option<Frame>,
-    /// Its pictures that go in picture placeholders, in order: those its
-    /// layout has no placeholder for are placed as shapes in the frame the
-    /// caller gives.
+    /// The text of its layout's other areas (SPEC §11.3, D-1640-1), above
+    /// its body.
+    pub areas: Vec<AreaText>,
+    /// Its pictures that go in picture placeholders, in order, each with
+    /// the area it is fitted in: its placeholder's, or less where something
+    /// stands with it there. Those its layout has no placeholder for are
+    /// placed as shapes that fill the frame.
     pub pictures: Vec<(DeckPicture, Frame)>,
     /// Its other shapes, back to front, above the placeholders.
     pub shapes: Vec<Shape>,
@@ -559,10 +707,43 @@ pub struct DeckSlide {
     /// The flipbooks of its continuous animations' sampled frames (SPEC
     /// §10.3), which play in its build sequence after its motions.
     pub flipbooks: Vec<flipbook::Flipbook>,
+    /// The timelines of its dynamic elements (SPEC §10.5), which play in its build
+    /// sequence after its flipbooks.
+    pub timelines: Vec<timeline::Timeline>,
     /// How long it stays before PowerPoint moves on to the next slide by
     /// itself, in milliseconds (`advTm`), or `None` for a click: a split
     /// slide of a flipbook's frame (SPEC §10.3).
     pub advance: Option<u32>,
+    /// Its own footer, where the footer reads the slide (D-1638-1,
+    /// D-1638-2): its fields or deck section, which differ from slide to
+    /// slide; `None` writes the deck's [`Deck::footer`].
+    pub footer: Option<Vec<FooterPiece>>,
+    /// Its page furniture as Folio sets it on the slide (SPEC §7.8, #1638):
+    /// text boxes of their own, in front of everything else and never
+    /// animated, present from the slide's first click.
+    pub furniture: Vec<FurnitureBox>,
+    /// Its own backdrop (SPEC §7.1, #1638), where it is not the backdrop its
+    /// master or layout draws, as a slide in a deck section draws its
+    /// progress: drawn behind everything, with the master's and layout's
+    /// shapes hidden (`showMasterSp="0"`). `None` shows theirs.
+    pub backdrop: Option<Vec<BackdropShape>>,
+}
+
+/// A text box of a slide's furniture (#1638): a header's or footer's line,
+/// or one of its items, where Folio sets it, with no insets, so that its
+/// text stands where it does in PDF.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FurnitureBox {
+    /// Its name in PowerPoint's selection pane, such as `Folio: header`.
+    pub name: String,
+    /// Where.
+    pub frame: Frame,
+    /// Its text, formatted directly.
+    pub body: TextBody,
+    /// Whether it shows the slide's number alone: written as PowerPoint's
+    /// slide-number field, which it keeps up to date, its runs' first
+    /// style taken for it.
+    pub number: bool,
 }
 
 impl DeckSlide {
@@ -574,6 +755,7 @@ impl DeckSlide {
             body: None,
             body_frame: None,
             title_frame: None,
+            areas: Vec::new(),
             pictures: Vec::new(),
             shapes: Vec::new(),
             behind: Vec::new(),
@@ -584,7 +766,11 @@ impl DeckSlide {
             transition: None,
             motions: Vec::new(),
             flipbooks: Vec::new(),
+            timelines: Vec::new(),
             advance: None,
+            footer: None,
+            furniture: Vec::new(),
+            backdrop: None,
         }
     }
 
@@ -625,6 +811,7 @@ impl DeckSlide {
                     }
                 }
                 Shape::Drawing { drawing, .. } => drawing.provenances_mut(f),
+                Shape::Lone { shape, .. } => shape.provenances_mut(f),
                 Shape::Math {
                     body: text,
                     fallback,
@@ -641,11 +828,20 @@ impl DeckSlide {
         {
             body(text, f);
         }
+        for area in &mut self.areas {
+            body(&mut area.body, f);
+        }
         for (picture, _) in &mut self.pictures {
             f(&mut picture.provenance);
         }
         for item in self.shapes.iter_mut().chain(&mut self.behind) {
             shape(item, f);
+        }
+        for furniture in &mut self.furniture {
+            body(&mut furniture.body, f);
+        }
+        for shape in self.backdrop.iter_mut().flatten() {
+            shape.drawing.provenances_mut(f);
         }
     }
 }
@@ -687,6 +883,21 @@ pub struct Deck {
     /// The drawings written as pictures where shapes were asked for, for
     /// the export report.
     pub pictures: Vec<crate::shapes::Fallback>,
+    /// The inline boxes drawn as shapes where Folio's layout sets them
+    /// (SPEC §7.2, §11.3), by element, for the export report.
+    pub placed: Vec<(String, ProvenanceId)>,
+    /// The pictures placed over a slide's text where Folio's layout sets
+    /// them, such as icons (SPEC §7.2, D-1642-3), by element, for the
+    /// export report.
+    pub over_text: Vec<(String, ProvenanceId)>,
+    /// What PowerPoint cannot express, left out: the property, its
+    /// element and where, for the export report.
+    pub unsupported: Vec<(String, String, ProvenanceId)>,
+    /// What the slides format directly, or hold as fixed text, for the
+    /// export report.
+    pub direct: Vec<crate::docx::Direct>,
+    /// The grids written as shapes, for the export report.
+    pub grids: Vec<GridShapes>,
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
@@ -700,6 +911,30 @@ pub struct Deck {
     /// masters. A slide names its master by [`DeckSlide::master`]. A
     /// template's deck writes none.
     pub others: Vec<Master>,
+    /// The graphics each master draws on its slides (SPEC §7.1, §11.3), in
+    /// the order of the masters; none where it holds none for a master. A
+    /// template's deck writes none.
+    pub backdrops: Vec<MasterBackdrops>,
+}
+
+/// The graphics a slide master draws on every slide, behind its
+/// placeholders.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct MasterBackdrops {
+    /// Those on the master itself.
+    pub master: Vec<BackdropShape>,
+    /// Those on each of its layouts, in the order of [`Deck::layouts`],
+    /// where the layouts differ.
+    pub layouts: Vec<Vec<BackdropShape>>,
+}
+
+/// A drawing on a master or layout, written as a named group of shapes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BackdropShape {
+    /// The shapes, in a box of the drawing's size.
+    pub drawing: crate::shapes::Drawing,
+    /// Where the box is on the slide.
+    pub frame: Frame,
 }
 
 /// A section of a deck's slides (PowerPoint's `p14:section`).
@@ -722,6 +957,10 @@ pub enum FooterPiece {
     /// Text the document gives, such as its title: never divided at a
     /// separator inside it, nor kept with the slide number (#1067).
     Field(String),
+    /// How many slides the deck has (`page-count()`, D-1330-1), as text:
+    /// PowerPoint has no field for it, so it does not follow slides added
+    /// in PowerPoint, which the export report says.
+    Count(String),
     /// The slide's number, as PowerPoint's field, which it keeps up to
     /// date. Its slide-number placeholder holds one: a footer's later
     /// numbers are left out.
@@ -752,8 +991,14 @@ impl Default for Deck {
             template: None,
             fonts: Vec::new(),
             pictures: Vec::new(),
+            placed: Vec::new(),
+            over_text: Vec::new(),
+            unsupported: Vec::new(),
+            direct: Vec::new(),
+            grids: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
+            backdrops: Vec::new(),
         }
     }
 }
@@ -848,7 +1093,9 @@ impl FooterSplit {
             pieces
                 .iter()
                 .filter_map(|p| match p {
-                    FooterPiece::Text(text) => Some((text.clone(), false)),
+                    FooterPiece::Text(text) | FooterPiece::Count(text) => {
+                        Some((text.clone(), false))
+                    }
                     FooterPiece::Field(text) => Some((text.clone(), true)),
                     FooterPiece::SlideNumber => None,
                 })
@@ -939,7 +1186,9 @@ fn pieces_text(pieces: &[FooterPiece]) -> String {
     pieces
         .iter()
         .filter_map(|p| match p {
-            FooterPiece::Text(text) | FooterPiece::Field(text) => Some(text.as_str()),
+            FooterPiece::Text(text) | FooterPiece::Field(text) | FooterPiece::Count(text) => {
+                Some(text.as_str())
+            }
             FooterPiece::SlideNumber => None,
         })
         .collect()
@@ -1047,18 +1296,7 @@ fn write_rect(w: &mut XmlWriter) {
 
 fn write_color(w: &mut XmlWriter, color: Color) {
     match color {
-        Color::Scheme(slot) => {
-            // Text and backgrounds name the colour map's names, which the
-            // master maps to the theme's dark and light slots.
-            let name = match slot {
-                ColorSlot::Dark1 => "tx1",
-                ColorSlot::Light1 => "bg1",
-                ColorSlot::Dark2 => "tx2",
-                ColorSlot::Light2 => "bg2",
-                other => other.name(),
-            };
-            w.empty("a:schemeClr", &[("val", name)]);
-        }
+        Color::Scheme(slot) => w.empty("a:schemeClr", &[("val", slot.reference())]),
         Color::Rgb(rgb) => w.empty("a:srgbClr", &[("val", &rgb.hex())]),
     }
 }
@@ -1128,7 +1366,10 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(baseline) = &baseline {
         attrs.push(("baseline", baseline));
     }
-    if style.color.is_none() && style.font.is_none() && !style.hidden {
+    if let Some(caps) = style.caps {
+        attrs.push(("cap", if caps { "all" } else { "none" }));
+    }
+    if style.color.is_none() && style.font.is_none() && !style.hidden && style.highlight.is_none() {
         w.empty(name, &attrs);
         return;
     }
@@ -1137,6 +1378,12 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
         w.empty("a:noFill", &[]);
     } else if let Some(color) = style.color {
         write_fill(w, color);
+    }
+    // Hidden text shows no highlight either.
+    if let Some(color) = style.highlight.filter(|_| !style.hidden) {
+        w.start("a:highlight", &[]);
+        write_color(w, color);
+        w.end("a:highlight");
     }
     if let Some(font) = &style.font {
         write_fonts(w, font);
@@ -1234,15 +1481,25 @@ impl crate::shapes::Host for DeckHost<'_, '_> {
         self.log.shape(name, provenance);
     }
 
-    fn label(&mut self, w: &mut XmlWriter, label: &crate::shapes::Label, fallback: bool) {
-        write_paragraphs(
-            w,
-            &label_body(label),
-            self.language,
-            self.log,
-            true,
-            fallback,
-        );
+    fn label(
+        &mut self,
+        w: &mut XmlWriter,
+        label: &crate::shapes::Label,
+        fallback: bool,
+        align: crate::shapes::TextAlign,
+    ) {
+        let mut body = label_body(label);
+        let align = match align {
+            crate::shapes::TextAlign::Start => None,
+            crate::shapes::TextAlign::Center => Some(Align::Center),
+            crate::shapes::TextAlign::End => Some(Align::End),
+        };
+        if align.is_some() {
+            for paragraph in &mut body.paragraphs {
+                paragraph.align = align;
+            }
+        }
+        write_paragraphs(w, &body, self.language, self.log, true, fallback);
     }
 }
 
@@ -1256,6 +1513,8 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        caps: (font && look.caps).then_some(true),
+        baseline: (look.baseline != 0).then_some(look.baseline),
         hidden: look.hidden,
         ..TextStyle::default()
     };
@@ -1309,6 +1568,18 @@ fn write_paragraphs(
     for paragraph in paragraphs {
         w.start("a:p", &[]);
         write_paragraph_props(w, paragraph, own);
+        // PowerPoint sets a formula alone in its paragraph as a display,
+        // larger and without the space above the paragraph; text beside it,
+        // which shows nothing, keeps it inline as layout sets it.
+        let inline = paragraph.math.iter().any(|m| !m.math.display);
+        if inline && !fallback && paragraph.runs.iter().all(|r| r.text.is_empty()) {
+            let run = DeckRun {
+                text: "\u{200B}".into(),
+                style: paragraph.math[0].style.clone(),
+                provenance: paragraph.math[0].math.provenance,
+            };
+            write_run(w, &run, language);
+        }
         let mut maths = paragraph.math.iter().peekable();
         for (i, run) in paragraph.runs.iter().enumerate() {
             while let Some(math) = maths.next_if(|m| m.at <= i) {
@@ -1444,14 +1715,41 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     }
     // Outside a placeholder, a marked paragraph hangs its marker at its
     // level's indent, as the master's body style does.
-    let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
-    if own && paragraph.bullet != Bullet::None {
+    let (from, to) = (paragraph.inset.0.max(0), paragraph.inset.1.max(0));
+    let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900 + from).to_string();
+    // In a placeholder, what stands in a box is as far in from its level's
+    // indent on the master ([`write_levels`]).
+    let inside = (i64::from(paragraph.level.min(8)) * 457_200 + 228_600 + from).to_string();
+    let right = to.to_string();
+    // A hanging marker hangs its gutter back from where the text starts,
+    // and one in the line stands where the lines after it do, in a
+    // placeholder too.
+    let hang = paragraph.hang.map(|(start, gutter)| {
+        let start = (start.max(0) + from).to_string();
+        (start, (-gutter).to_string())
+    });
+    if let Some((start, indent)) = &hang {
+        attrs.push(("marL", start));
+        attrs.push(("indent", indent));
+    } else if own && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
+    } else if from > 0 && paragraph.bullet != Bullet::None {
+        attrs.push(("marL", &inside));
     }
-    // The space before it comes first in its properties.
+    if to > 0 {
+        attrs.push(("marR", &right));
+    }
+    let above = paragraph.space_before.or(paragraph.own_space);
+    // The line spacing and the space before it come first in its
+    // properties.
     let space = |w: &mut XmlWriter| {
-        if let Some(space) = paragraph.space_before {
+        if let Some(spacing) = paragraph.line_spacing {
+            w.start("a:lnSpc", &[]);
+            w.empty("a:spcPts", &[("val", &spacing.min(158_400).to_string())]);
+            w.end("a:lnSpc");
+        }
+        if let Some(space) = above {
             w.start("a:spcBef", &[]);
             w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
             w.end("a:spcBef");
@@ -1483,7 +1781,11 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
-        Bullet::Inherit if !paragraph.tabs.is_empty() || paragraph.space_before.is_some() => {
+        Bullet::Inherit
+            if !paragraph.tabs.is_empty()
+                || above.is_some()
+                || paragraph.line_spacing.is_some() =>
+        {
             w.start("a:pPr", &attrs);
             space(w);
             write_tabs(w, paragraph);
@@ -1497,13 +1799,16 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::None => {
             // Prose at the margin; a later paragraph of an item under its
             // text, at its level's margin, unmarked.
-            let hang = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
-            if paragraph.level == 0 {
-                attrs.push(("marL", "0"));
-            } else if own {
-                attrs.push(("marL", &hang));
+            let level = if own { &margin } else { &inside };
+            let start = from.to_string();
+            if hang.is_none() {
+                if paragraph.level == 0 {
+                    attrs.push(("marL", &start));
+                } else if own || from > 0 {
+                    attrs.push(("marL", level));
+                }
+                attrs.push(("indent", "0"));
             }
-            attrs.push(("indent", "0"));
             w.start("a:pPr", &attrs);
             space(w);
             w.empty("a:buNone", &[]);
@@ -1552,7 +1857,7 @@ const LEVELS: u8 = 9;
 /// the master's text styles: every level, as PowerPoint writes them, so
 /// that a paragraph at any level takes its size and colour from the
 /// master rather than PowerPoint's defaults.
-fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
+fn write_levels(w: &mut XmlWriter, style: &TextStyle, space: Option<u32>, bullets: bool) {
     for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
         let margin = (i64::from(level) * 457_200 - 228_600).to_string();
@@ -1565,6 +1870,11 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
             attrs.push(("indent", "0"));
         }
         w.start(&name, &attrs);
+        if let Some(space) = space {
+            w.start("a:spcBef", &[]);
+            w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
+            w.end("a:spcBef");
+        }
         if bullets {
             w.empty("a:buFont", &[("typeface", "Arial")]);
             w.empty("a:buChar", &[("char", "\u{2022}")]);
@@ -1599,6 +1909,9 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
+        highlight: style.highlight,
+        // Capitals only where asked for: PowerPoint's own are none.
+        caps: style.caps.filter(|c| *c),
     }
 }
 
@@ -1667,6 +1980,7 @@ impl Deck {
             )?;
             pkg.relate_package(rel_type::CORE_PROPERTIES, core);
         }
+        let mut log = ProvenanceLog::new();
         let (master_rels, theme, layout_parts) = match &self.template {
             Some(template) => {
                 let (rel, theme, layouts) = write_template(&mut pkg, presentation, template)?;
@@ -1688,12 +2002,19 @@ impl Deck {
                     )?;
                     let mut layout_parts = Vec::new();
                     let mut layout_rels = Vec::new();
-                    for layout in &layouts {
+                    for (l, layout) in layouts.iter().enumerate() {
                         layout_number += 1;
+                        let name = format!("/ppt/slideLayouts/slideLayout{layout_number}.xml");
+                        let backdrops = self.backdrops.get(m).and_then(|f| f.layouts.get(l));
+                        let mut log = Log {
+                            log: &mut log,
+                            part: name.clone(),
+                            paragraph: 0,
+                        };
                         let part = pkg.add_part(
-                            &format!("/ppt/slideLayouts/slideLayout{layout_number}.xml"),
+                            &name,
                             content_type::PPTX_SLIDE_LAYOUT,
-                            self.layout_xml(layout),
+                            self.layout_xml(layout, backdrops.map_or(&[], Vec::as_slice), &mut log),
                         )?;
                         layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
                         pkg.relate(part, rel_type::SLIDE_MASTER, master);
@@ -1710,9 +2031,14 @@ impl Deck {
                     master_rels
                         .push((pkg.relate(presentation, rel_type::SLIDE_MASTER, master), id));
                     pkg.relate(master, rel_type::THEME, theme);
+                    let mut log = Log {
+                        log: &mut log,
+                        part: format!("/ppt/slideMasters/slideMaster{}.xml", m + 1),
+                        paragraph: 0,
+                    };
                     pkg.set_data(
                         master,
-                        self.master_xml(master_style, &layouts, &layout_rels, id),
+                        self.master_xml(m, master_style, &layouts, &layout_rels, id, &mut log),
                     );
                     all_layouts.push(layout_parts);
                 }
@@ -1748,14 +2074,45 @@ impl Deck {
         };
 
         let mut media = Media::new("/ppt/media");
-        let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
+        if self
+            .footer
+            .iter()
+            .any(|p| matches!(p, FooterPiece::Count(_)))
+        {
+            report.direct(
+                "page-count",
+                "footer",
+                crate::report::DirectReason::FixedText,
+                None,
+            );
+        }
+        for direct in &self.direct {
+            report.direct(
+                &direct.property,
+                &direct.element,
+                direct.reason,
+                Some(direct.at),
+            );
+        }
+        for grid in &self.grids {
+            report.grid(grid.holds.as_deref(), grid.ungrouped, grid.at);
+        }
         for fallback in &self.pictures {
             report.picture(
                 &fallback.element,
                 &fallback.uncovered.reason,
                 Some(fallback.uncovered.provenance),
             );
+        }
+        for (element, at) in &self.over_text {
+            report.over_text(element, Some(*at));
+        }
+        for (element, at) in &self.placed {
+            report.placed(element, Some(*at));
+        }
+        for (property, element, at) in &self.unsupported {
+            report.unsupported(property, element, Some(*at));
         }
         let mut slide_rels = Vec::new();
         for (i, slide) in self.slides.iter().enumerate() {
@@ -1767,6 +2124,7 @@ impl Deck {
             let mut cx = SlideCx {
                 pkg: &mut pkg,
                 part,
+                master: self.master_of(slide),
                 media: &mut media,
                 log: Log {
                     log: &mut log,
@@ -2011,12 +2369,43 @@ impl Deck {
         w.end("p:bg");
     }
 
+    /// Writes the graphics of a master or layout, behind its placeholders,
+    /// their ids counting from `id`.
+    fn write_backdrops(
+        &self,
+        w: &mut XmlWriter,
+        backdrops: &[BackdropShape],
+        mut id: u32,
+        log: &mut Log<'_>,
+    ) {
+        for BackdropShape { drawing, frame } in backdrops {
+            let count = crate::shapes::id_count(drawing) as u32;
+            let ids: Vec<u32> = (id + 1..=id + count).collect();
+            let placed = crate::shapes::Placed {
+                x: frame.x,
+                y: frame.y,
+                width: frame.width,
+                height: frame.height,
+            };
+            let mut host = DeckHost {
+                language: &self.language,
+                ids: ids.iter(),
+                log,
+            };
+            crate::shapes::write_slide_group(w, drawing, placed, id, &mut host, false);
+            id += count + 1;
+        }
+    }
+
+    /// The part of the `m`th master.
     fn master_xml(
         &self,
+        m: usize,
         master: &Master,
         layouts: &[Layout],
         layout_rels: &[RelId],
         id: u32,
+        log: &mut Log<'_>,
     ) -> Vec<u8> {
         let mut w = XmlWriter::new();
         start_part(&mut w, "p:sldMaster", &[]);
@@ -2024,6 +2413,10 @@ impl Deck {
         self.write_background(&mut w, master);
         w.start("p:spTree", &[]);
         w.raw(GROUP);
+        if let Some(backdrops) = self.backdrops.get(m) {
+            // After the ids of the placeholders below.
+            self.write_backdrops(&mut w, &backdrops.master, 6, log);
+        }
         let title = self.master_frame(layouts, &PlaceholderKind::Title);
         let body = self.master_frame(layouts, &PlaceholderKind::Body);
         write_placeholder_shape(
@@ -2076,24 +2469,39 @@ impl Deck {
         w.end("p:sldLayoutIdLst");
         w.start("p:txStyles", &[]);
         w.start("p:titleStyle", &[]);
-        write_levels(&mut w, &base_style(&master.title, FontRef::Major), false);
+        write_levels(
+            &mut w,
+            &base_style(&master.title, FontRef::Major),
+            None,
+            false,
+        );
         w.end("p:titleStyle");
         w.start("p:bodyStyle", &[]);
-        write_levels(&mut w, &base_style(&master.body, FontRef::Minor), true);
+        write_levels(
+            &mut w,
+            &base_style(&master.body, FontRef::Minor),
+            master.space_before,
+            true,
+        );
         w.end("p:bodyStyle");
         w.start("p:otherStyle", &[]);
         let other = TextStyle {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, false);
+        write_levels(&mut w, &other, None, false);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
         w.finish()
     }
 
-    fn layout_xml(&self, layout: &Layout) -> Vec<u8> {
+    fn layout_xml(
+        &self,
+        layout: &Layout,
+        backdrops: &[BackdropShape],
+        log: &mut Log<'_>,
+    ) -> Vec<u8> {
         let has = |kind: &PlaceholderKind| layout.placeholders.iter().any(|p| &p.kind == kind);
         let kind = match (has(&PlaceholderKind::Title), has(&PlaceholderKind::Body)) {
             (true, true) if layout.placeholders.len() == 2 => "obj",
@@ -2106,6 +2514,8 @@ impl Deck {
         w.start("p:cSld", &[("name", &layout.name)]);
         w.start("p:spTree", &[]);
         w.raw(GROUP);
+        // After the ids of the placeholders and footers below.
+        self.write_backdrops(&mut w, backdrops, layout.placeholders.len() as u32 + 4, log);
         let mut others = 0;
         let mut pictures = 0;
         for (i, placeholder) in layout.placeholders.iter().enumerate() {
@@ -2195,7 +2605,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, false);
+        write_levels(&mut w, &notes, None, false);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -2253,7 +2663,11 @@ impl Deck {
                 .and_then(|(t, l)| template_ph(t, l, kind, nth))
         };
         let mut w = XmlWriter::new();
-        start_part(&mut w, "p:sld", &[]);
+        let hides: &[(&str, &str)] = match slide.backdrop {
+            Some(_) => &[("showMasterSp", "0")],
+            None => &[],
+        };
+        start_part(&mut w, "p:sld", hides);
         w.start("p:cSld", &[]);
         // Its own background, which PowerPoint shows over the master's.
         if let Some(color) = slide.background {
@@ -2271,6 +2685,20 @@ impl Deck {
             id += 1;
             id - 1
         };
+        // Its own backdrop, behind all, never animated (#1638).
+        if let Some(backdrops) = &slide.backdrop {
+            let first = next_id();
+            for shape in backdrops {
+                for _ in 0..crate::shapes::id_count(&shape.drawing) {
+                    next_id();
+                }
+            }
+            // One more for each shape but the last, as `write_backdrops` counts.
+            for _ in 1..backdrops.len() {
+                next_id();
+            }
+            self.write_backdrops(&mut w, backdrops, first, &mut cx.log);
+        }
         // The id and kind of each shape an effect may play on (SPEC §10.4).
         let mut animated: Vec<(effects::Target, u32, effects::Built)> = Vec::new();
         // Backdrops behind the placeholders that hold their text.
@@ -2366,15 +2794,21 @@ impl Deck {
                 });
             }
         }
+        // The text of the layout's other areas.
+        for (n, area) in slide.areas.iter().enumerate() {
+            let shape_id = next_id();
+            animated.push((effects::Target::Area(n), shape_id, effects::Built::Text));
+            self.write_area(&mut w, shape_id, area, slide, cx);
+        }
         // Pictures fill the layout's picture placeholders in order, at a
-        // frame that keeps their shape inside the placeholder's; the rest
-        // are shapes at the caller's frames.
+        // frame that keeps their shape inside the area the caller gives;
+        // the rest are shapes at the caller's frames.
         let mut picture_places = layout
             .placeholders
             .iter()
             .filter(|p| p.kind == PlaceholderKind::Picture)
             .enumerate()
-            .map(|(i, p)| (i as u32, p.frame));
+            .map(|(i, _)| i as u32);
         for (n, (picture, frame)) in slide.pictures.iter().enumerate() {
             let shape_id = next_id();
             animated.push((
@@ -2383,11 +2817,11 @@ impl Deck {
                 effects::Built::Picture,
             ));
             match picture_places.next() {
-                Some((i, area)) => {
+                Some(i) => {
                     let idx = ph(&PlaceholderKind::Picture, i as usize)
                         .and_then(|a| a.into_iter().find(|(k, _)| *k == "idx").map(|(_, v)| v))
                         .unwrap_or_else(|| (OTHER_IDX + 100 + i).to_string());
-                    let frame = fit(picture, area);
+                    let frame = fit(picture, *frame);
                     self.write_picture(&mut w, shape_id, frame, picture, Some(&idx), cx)?;
                 }
                 None => self.write_picture(&mut w, shape_id, *frame, picture, None, cx)?,
@@ -2405,7 +2839,7 @@ impl Deck {
         }
         // The footer's text and the slide's number, each in its
         // placeholder where the footer shows it (#1067).
-        let split = FooterSplit::new(&self.footer);
+        let split = FooterSplit::new(slide.footer.as_deref().unwrap_or(&self.footer));
         if !split.text.is_empty() {
             let shape_id = next_id();
             self.write_footer(
@@ -2426,13 +2860,22 @@ impl Deck {
                 FooterOn::Slide(number),
             );
         }
+        // Its furniture, in front of all, never animated (#1638).
+        for furniture in &slide.furniture {
+            let shape_id = next_id();
+            self.write_furniture(&mut w, shape_id, furniture, number, cx);
+        }
         w.end("p:spTree");
         w.end("p:cSld");
         w.start("p:clrMapOvr", &[]);
         w.empty("a:masterClrMapping", &[]);
         w.end("p:clrMapOvr");
         transition::write(&mut w, slide.transition.as_ref(), slide.advance);
-        let animated_by = (&slide.motions[..], &slide.flipbooks[..]);
+        let animated_by = (
+            &slide.motions[..],
+            &slide.flipbooks[..],
+            &slide.timelines[..],
+        );
         effects::write_timing(&mut w, &slide.animation, animated_by, &|target| {
             animated
                 .iter()
@@ -2553,6 +2996,72 @@ impl Deck {
         w.end("p:sp");
     }
 
+    /// A text box of a slide's furniture (#1638), on slide `number`: its
+    /// text at its frame's top-left, unwrapped, with no insets.
+    fn write_furniture(
+        &self,
+        w: &mut XmlWriter,
+        id: u32,
+        furniture: &FurnitureBox,
+        number: usize,
+        cx: &mut SlideCx<'_>,
+    ) {
+        w.start("p:sp", &[]);
+        w.start("p:nvSpPr", &[]);
+        w.empty(
+            "p:cNvPr",
+            &[("id", &id.to_string()), ("name", &furniture.name)],
+        );
+        w.empty("p:cNvSpPr", &[("txBox", "1")]);
+        w.empty("p:nvPr", &[]);
+        w.end("p:nvSpPr");
+        w.start("p:spPr", &[]);
+        write_xfrm(w, "a:xfrm", furniture.frame);
+        write_rect(w);
+        w.empty("a:noFill", &[]);
+        w.end("p:spPr");
+        w.start("p:txBody", &[]);
+        w.empty(
+            "a:bodyPr",
+            &[
+                ("wrap", "none"),
+                ("lIns", "0"),
+                ("tIns", "0"),
+                ("rIns", "0"),
+                ("bIns", "0"),
+                ("rtlCol", "0"),
+                ("anchor", "ctr"),
+            ],
+        );
+        w.empty("a:lstStyle", &[]);
+        match furniture.number {
+            true => {
+                let paragraph = furniture.body.paragraphs.first();
+                let style = paragraph
+                    .and_then(|p| p.runs.first())
+                    .map(|r| r.style.clone())
+                    .unwrap_or_default();
+                w.start("a:p", &[]);
+                if let Some(paragraph) = paragraph {
+                    write_paragraph_props(w, paragraph, true);
+                }
+                w.start("a:fld", &[("id", SLIDE_NUMBER_FIELD), ("type", "slidenum")]);
+                write_run_props(w, "a:rPr", Some(&self.language), &style);
+                w.text_element("a:t", &[], &number.to_string());
+                w.end("a:fld");
+                write_run_props(w, "a:endParaRPr", Some(&self.language), &style);
+                w.end("a:p");
+                for run in paragraph.into_iter().flat_map(|p| &p.runs) {
+                    cx.log.run(run);
+                }
+                cx.log.paragraph += 1;
+            }
+            false => write_paragraphs(w, &furniture.body, &self.language, &mut cx.log, true, false),
+        }
+        w.end("p:txBody");
+        w.end("p:sp");
+    }
+
     /// Writes a shape with `shape`, twice in `mc:AlternateContent` where
     /// it holds formulas (`math`), else once.
     fn alternate(
@@ -2565,6 +3074,49 @@ impl Deck {
             true => write_alternate(w, shape),
             false => shape(w, false),
         }
+    }
+
+    /// Writes the text of an area of a slide's layout: in its placeholder,
+    /// or, without one, in a text box that looks as the master's body.
+    fn write_area(
+        &self,
+        w: &mut XmlWriter,
+        id: u32,
+        area: &AreaText,
+        slide: &DeckSlide,
+        cx: &mut SlideCx<'_>,
+    ) {
+        let Some(placeholder) = &area.placeholder else {
+            let mut body = area.body.clone();
+            let base = base_style(&self.master_of(slide).body, FontRef::Minor);
+            for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
+                run.style = merge(&base, &run.style);
+            }
+            self.alternate(w, body.has_math(), &mut |w, fallback| {
+                self.write_text_box(w, id, area.frame, &body, cx, fallback);
+            });
+            return;
+        };
+        let idx = placeholder.idx.to_string();
+        let mut attrs = Vec::new();
+        if placeholder.kind != "obj" {
+            attrs.push(("type", placeholder.kind.as_str()));
+        }
+        if placeholder.idx != 0 {
+            attrs.push(("idx", idx.as_str()));
+        }
+        self.alternate(w, area.body.has_math(), &mut |w, fallback| {
+            start_placeholder(w, id, &area.name, &attrs);
+            if area.moved {
+                w.start("p:spPr", &[]);
+                write_xfrm(w, "a:xfrm", area.frame);
+                w.end("p:spPr");
+            } else {
+                w.empty("p:spPr", &[]);
+            }
+            self.write_text_body(w, &area.body, cx, true, fallback);
+            w.end("p:sp");
+        });
     }
 
     /// Writes a shape outside the placeholders, with the id `id` and, for
@@ -2628,6 +3180,14 @@ impl Deck {
                     crate::shapes::write_slide_group(w, drawing, placed, id, &mut host, fallback);
                 });
             }
+            Shape::Lone { shape, .. } => {
+                let mut host = DeckHost {
+                    language: &self.language,
+                    ids: std::slice::from_ref(&id).iter(),
+                    log: &mut cx.log,
+                };
+                crate::shapes::write_slide_shape(w, shape, &mut host);
+            }
             Shape::Math {
                 frame,
                 body,
@@ -2663,13 +3223,14 @@ impl Deck {
     ) {
         w.start("p:txBody", &[]);
         let columns = TextColumns::attrs(body.columns);
-        let columns: Vec<(&str, &str)> = columns.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let mut attrs: Vec<(&str, &str)> = columns.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        attrs.extend(Anchor::attr(body.anchor));
         if autofit {
-            w.start("a:bodyPr", &columns);
+            w.start("a:bodyPr", &attrs);
             write_autofit(w, body.shrink);
             w.end("a:bodyPr");
         } else {
-            w.empty("a:bodyPr", &columns);
+            w.empty("a:bodyPr", &attrs);
         }
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, body, &self.language, &mut cx.log, false, fallback);
@@ -2707,6 +3268,7 @@ impl Deck {
         let mut attrs = vec![("wrap", "square")];
         attrs.extend(columns.iter().map(|(k, v)| (*k, v.as_str())));
         attrs.push(("rtlCol", "0"));
+        attrs.extend(Anchor::attr(body.anchor));
         w.start("a:bodyPr", &attrs);
         write_autofit(w, body.shrink);
         w.end("a:bodyPr");
@@ -2787,7 +3349,15 @@ impl Deck {
             w.end("p:nvSpPr");
             w.start("p:spPr", &[]);
             write_xfrm(w, "a:xfrm", panel.frame);
-            write_rect(w);
+            // Its text where Folio's layout sets it, inset by its margins
+            // alone: a preset `roundRect` would inset it by its corners too.
+            crate::shapes::write_text_box_geometry(
+                w,
+                panel.frame.width,
+                panel.frame.height,
+                panel.radii,
+                0,
+            );
             match panel.fill {
                 Some(color) => write_fill(w, color),
                 None => w.empty("a:noFill", &[]),
@@ -2803,26 +3373,57 @@ impl Deck {
             w.end("p:spPr");
             w.start("p:txBody", &[]);
             let [l, t, r, b] = panel.insets.map(|i| i.max(0).to_string());
-            w.start(
-                "a:bodyPr",
-                &[
-                    ("wrap", "square"),
-                    ("lIns", &l),
-                    ("tIns", &t),
-                    ("rIns", &r),
-                    ("bIns", &b),
-                    ("rtlCol", "0"),
-                ],
-            );
+            let columns = TextColumns::attrs(panel.body.columns);
+            let mut attrs = vec![
+                ("wrap", "square"),
+                ("lIns", l.as_str()),
+                ("tIns", &t),
+                ("rIns", &r),
+                ("bIns", &b),
+            ];
+            attrs.extend(columns.iter().map(|(k, v)| (*k, v.as_str())));
+            attrs.push(("rtlCol", "0"));
+            attrs.extend(Anchor::attr(panel.body.anchor));
+            w.start("a:bodyPr", &attrs);
             w.empty("a:noAutofit", &[]);
             w.end("a:bodyPr");
-            w.empty("a:lstStyle", &[]);
-            write_paragraphs(w, &panel.body, &self.language, &mut cx.log, true, fallback);
+            let own = !panel.master_text;
+            if own {
+                w.empty("a:lstStyle", &[]);
+            } else {
+                w.start("a:lstStyle", &[]);
+                write_levels(w, &base_style(&cx.master.body, FontRef::Minor), None, true);
+                w.end("a:lstStyle");
+            }
+            write_paragraphs(w, &panel.body, &self.language, &mut cx.log, own, fallback);
             w.end("p:txBody");
             w.end("p:sp");
         }
         for line in lines {
             let id = ids.next().copied().unwrap_or(id);
+            if !line.path.is_empty() {
+                // A border's side round rounded corners: an open path
+                // that draws its line and fills nothing.
+                w.start("p:sp", &[]);
+                w.start("p:nvSpPr", &[]);
+                w.empty(
+                    "p:cNvPr",
+                    &[
+                        ("id", &id.to_string()),
+                        ("name", &format!("Freeform {}", id - 1)),
+                    ],
+                );
+                w.empty("p:cNvSpPr", &[]);
+                w.empty("p:nvPr", &[]);
+                w.end("p:nvSpPr");
+                w.start("p:spPr", &[]);
+                crate::shapes::write_open_path(w, &line.path);
+                w.empty("a:noFill", &[]);
+                write_outline(w, line.outline);
+                w.end("p:spPr");
+                w.end("p:sp");
+                continue;
+            }
             // A line's frame runs from its top left to its bottom right;
             // a line along the other diagonal flips it.
             let (x0, y0) = (line.from.0.min(line.to.0), line.from.1.min(line.to.1));
@@ -2906,13 +3507,15 @@ impl Deck {
         w.end("p:nvPicPr");
         w.start("p:blipFill", &[]);
         write_blip(w, &ids);
+        crate::content::write_src_rect(w, picture.clip.as_ref());
         w.start("a:stretch", &[]);
         w.empty("a:fillRect", &[]);
         w.end("a:stretch");
         w.end("p:blipFill");
         w.start("p:spPr", &[]);
         write_xfrm(w, "a:xfrm", frame);
-        write_rect(w);
+        // Its radii resolved for the frame it is written at.
+        crate::content::write_picture_geometry(w, frame.width, frame.height, picture.clip.as_ref());
         w.end("p:spPr");
         w.end("p:pic");
         cx.log.picture(picture);
@@ -3007,7 +3610,8 @@ impl Deck {
                 w.empty("a:lstStyle", &[]);
                 write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
-                w.empty("a:tcPr", &[]);
+                let anchor: Vec<_> = Anchor::attr(body.anchor).into_iter().collect();
+                w.empty("a:tcPr", &anchor);
                 w.end("a:tc");
             }
             w.end("a:tr");
@@ -3023,6 +3627,8 @@ impl Deck {
 struct SlideCx<'a> {
     pkg: &'a mut Package,
     part: PartId,
+    /// The slide's master.
+    master: &'a Master,
     media: &'a mut Media,
     log: Log<'a>,
 }
@@ -3038,6 +3644,8 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
         baseline: over.baseline.or(base.baseline),
+        highlight: over.highlight.or(base.highlight),
+        caps: over.caps.or(base.caps),
     }
 }
 
@@ -3439,6 +4047,7 @@ mod tests {
             height: 100,
             alt: String::new(),
             provenance: ProvenanceId(0),
+            clip: None,
         };
         let area = Frame {
             x: 0,

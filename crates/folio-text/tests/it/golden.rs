@@ -32,6 +32,7 @@ fn seg(range: Range<usize>, font: Option<&TextFont>, lang: &str, hyphenate: bool
         kind: SegmentKind::Text {
             font: font.cloned(),
             features: EcoVec::new(),
+            case: folio_text::Case::AsWritten,
         },
         lang: Lang::new(lang),
         hyphenate,
@@ -264,6 +265,7 @@ fn features_and_segments() {
     off.kind = SegmentKind::Text {
         font: Some(serif.clone()),
         features: EcoVec::from([Feature::parse("-liga").unwrap()]),
+        case: folio_text::Case::AsWritten,
     };
     let paragraph = Paragraph {
         text: t.into(),

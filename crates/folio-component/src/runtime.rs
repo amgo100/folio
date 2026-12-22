@@ -1,5 +1,5 @@
 //! The runtime-behaviour extension point (SPEC §3.2, §10.5): elements of a
-//! component that change in a live presentation, such as a countdown or a
+//! component that change in a live presentation, such as a score or a
 //! slider, called dynamic elements.
 //!
 //! A runtime behaviour has a static half: its [`RuntimeSignature`], the
@@ -47,7 +47,7 @@ pub struct RuntimeDecl {
 }
 
 impl RuntimeDecl {
-    /// A dynamic element that is not an input, such as a countdown.
+    /// A dynamic element that is not an input, such as a package's score.
     pub fn new(element: Name) -> Self {
         Self {
             element,
@@ -125,7 +125,7 @@ pub trait RuntimeBehaviour: Send + Sync + Debug {
     }
 
     /// How often the element wants [`Event::Tick`] in its current state;
-    /// `None`, the default, for no ticks, such as a countdown that has not
+    /// `None`, the default, for no ticks, such as a clock that has not
     /// started or a slider.
     fn tick_rate(&self, fields: &Instance, state: &StateBlob) -> Option<Duration> {
         let _ = (fields, state);
@@ -364,6 +364,16 @@ pub struct View {
     pub states: EcoVec<Name>,
     /// Its published values, by name.
     pub values: EcoVec<(Name, Value)>,
+    /// The state it shows, for an element whose drawing the core makes from
+    /// its state, as a package's is (SPEC §10.5); `None` for any other.
+    pub kept: Option<StateBlob>,
+    /// The words it shows, for an element whose text a function gives, as a
+    /// package's in a line does (SPEC §10.5): what the accessible mirror
+    /// reads in place of its value. `None` for any other.
+    pub words: Option<EcoString>,
+    /// Why the last event could not be answered, for the presenter: a
+    /// package's function failed, and the element shows what it did before.
+    pub problem: Option<EcoString>,
 }
 
 impl View {
@@ -382,6 +392,7 @@ impl View {
                 .iter()
                 .map(|v| (v.name.clone(), v.default.clone()))
                 .collect(),
+            ..Self::default()
         }
     }
 
@@ -432,7 +443,7 @@ pub fn published_value<'a>(values: &'a [(Name, Value)], name: &str) -> Option<&'
 #[non_exhaustive]
 pub struct RuntimeSignature {
     /// Its states, such as `running` and `expired`, which stylesheets
-    /// address as paint-only pseudo-classes (`countdown:expired`).
+    /// address as paint-only pseudo-classes (`slider:dragging`).
     pub states: EcoVec<Name>,
     /// The values it publishes, which `bind:` and `on(<label>)` read.
     pub values: EcoVec<PublishedValue>,
@@ -515,7 +526,7 @@ pub enum Role {
     RadioGroup,
     /// Something pressed: a button.
     Button,
-    /// A time that counts: a countdown.
+    /// A time that counts, ARIA's `timer`.
     Timer,
     /// A value that changes, which assistive technology reads when asked.
     Status,
@@ -558,7 +569,7 @@ impl Role {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PublishedValue {
-    /// Its name, as `bind:` reads it: `<timer:task>.remaining`.
+    /// Its name, as `bind:` reads it: `<quiz:score>.points`.
     pub name: Name,
     /// Its type.
     pub kind: ValueKind,

@@ -10,7 +10,8 @@
 //! insertion that is the inserted node, and the siblings whose position or
 //! previous siblings some rule tests (SPEC §5.1).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{Name, QualifiedName};
@@ -382,6 +383,161 @@ impl Selector {
     }
 }
 
+/// A compound of a selector whose node a rule on component states asks
+/// for ([`Selector::ways`]): the compound at step `step`, or the child
+/// that its pseudo-class `has`, a `:has(..)` by index, tests.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Asked {
+    /// The step, from the left.
+    pub step: usize,
+    /// The `:has(..)` among the compound's pseudo-classes, whose child is
+    /// asked for in place of the compound's own node.
+    pub has: Option<usize>,
+}
+
+/// The node an [`Asked`] compound took in one way of matching a selector.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash)]
+pub struct Spot {
+    /// Which of the compounds asked for, by index.
+    pub asked: usize,
+    /// How many levels above the node matched.
+    pub level: usize,
+    /// How many siblings before the node of that level, as `+` counts them.
+    pub offset: usize,
+    /// For the child of a `:has(..)`, which one of the children it tests.
+    pub child: Option<usize>,
+}
+
+/// The ways a selector matches a node ([`Selector::ways`]), each with the
+/// spots its compounds took, and whether there were more than the limit.
+pub type Ways = (Vec<Vec<Spot>>, bool);
+
+impl Selector {
+    /// Every way the selector matches the node whose view is `chain[0]`
+    /// ([`matches`](Self::matches)), told apart by the nodes that the
+    /// compounds `asked` take: at most `limit` of them. Two ways that differ
+    /// only in what another compound takes are one.
+    ///
+    /// The ways up to a step at a place are found once, so where no
+    /// compound asked for takes more than one node this costs no more than
+    /// matching does.
+    pub fn ways(&self, chain: &[&NodeView], asked: &[Asked], limit: usize) -> Ways {
+        let mut search = WaySearch {
+            selector: self,
+            chain,
+            asked,
+            limit,
+            found: HashMap::new(),
+            more: false,
+        };
+        let subject = At {
+            level: 0,
+            offset: 0,
+        };
+        let ways = search.at(self.steps.len() - 1, subject);
+        (ways.iter().cloned().collect(), search.more)
+    }
+}
+
+/// The ways up to a step at a place, shared by the places that lead to it.
+type FoundWays = Rc<BTreeSet<Vec<Spot>>>;
+
+/// The search of [`Selector::ways`].
+struct WaySearch<'a> {
+    selector: &'a Selector,
+    chain: &'a [&'a NodeView],
+    asked: &'a [Asked],
+    limit: usize,
+    /// The ways up to each step at each place tried.
+    found: HashMap<(usize, usize, usize), FoundWays>,
+    /// Whether some place had more ways than the limit.
+    more: bool,
+}
+
+impl WaySearch<'_> {
+    /// The ways the compounds up to step `i` match with it at `at`.
+    fn at(&mut self, i: usize, at: At) -> FoundWays {
+        let key = (i, at.level, at.offset);
+        if let Some(found) = self.found.get(&key) {
+            return found.clone();
+        }
+        let found = Rc::new(self.search(i, at));
+        self.found.insert(key, found.clone());
+        found
+    }
+
+    fn search(&mut self, i: usize, at: At) -> BTreeSet<Vec<Spot>> {
+        let (combinator, compound) = &self.selector.steps[i];
+        let Some(view) = at.view(self.chain).filter(|view| compound.matches(view)) else {
+            return BTreeSet::new();
+        };
+        let mut ways = BTreeSet::new();
+        match combinator.filter(|_| i > 0) {
+            None => {
+                ways.insert(Vec::new());
+            }
+            Some(Combinator::Child) => {
+                if let Some(parent) = at.parent(self.chain) {
+                    ways.extend(self.at(i - 1, parent).iter().cloned());
+                }
+            }
+            Some(Combinator::Descendant) => {
+                let mut ancestor = at.parent(self.chain);
+                while let Some(place) = ancestor {
+                    ways.extend(self.at(i - 1, place).iter().cloned());
+                    ancestor = place.parent(self.chain);
+                }
+            }
+            Some(Combinator::NextSibling) => {
+                if let Some(prev) = at.prev(self.chain) {
+                    ways.extend(self.at(i - 1, prev).iter().cloned());
+                }
+            }
+        }
+        for (index, asked) in self.asked.iter().enumerate() {
+            if asked.step != i || ways.is_empty() {
+                continue;
+            }
+            let children: Vec<Option<usize>> = match asked.has {
+                None => vec![None],
+                Some(has) => {
+                    let Some(Pseudo::Has(inner)) = compound.pseudos.get(has) else {
+                        continue;
+                    };
+                    let children = view.children.iter().enumerate();
+                    children
+                        .filter(|(_, child)| inner.matches_subject(child))
+                        .map(|(c, _)| Some(c))
+                        .collect()
+                }
+            };
+            let mut longer = BTreeSet::new();
+            'all: for way in &ways {
+                for &child in &children {
+                    if longer.len() == self.limit {
+                        self.more = true;
+                        break 'all;
+                    }
+                    let mut way = way.clone();
+                    way.push(Spot {
+                        asked: index,
+                        level: at.level,
+                        offset: at.offset,
+                        child,
+                    });
+                    longer.insert(way);
+                }
+            }
+            ways = longer;
+        }
+        while ways.len() > self.limit {
+            self.more = true;
+            ways.pop_last();
+        }
+        ways
+    }
+}
+
 /// The places in a chain of views from which the compounds up to a step
 /// failed to match although the step's own compound matched there:
 /// `(step, level, offset)`. Only a selector with a descendant combinator
@@ -666,6 +822,56 @@ mod tests {
         let of_paragraph = needs.of(&el("paragraph"));
         assert!(!of_paragraph.subject.has_sibling_dependencies());
         assert!(!of_paragraph.context.has_sibling_dependencies());
+    }
+
+    /// Every way of matching is found, told apart by what the compounds
+    /// asked for take alone.
+    #[test]
+    fn ways() {
+        use Combinator::*;
+        let mut paragraph = view("paragraph");
+        let mut before = view("paragraph");
+        before.children = ["strong", "lamp", "lamp"]
+            .map(subject)
+            .into_iter()
+            .collect();
+        paragraph.prev.push(before);
+        let (inner, outer) = (view("section"), view("section"));
+        let doc = view("doc");
+        let chain = [&paragraph, &inner, &outer, &doc];
+
+        let mut has = compound("paragraph");
+        has.pseudos.push(Pseudo::Has(Box::new(compound("lamp"))));
+        let rule = selector(&[
+            (None, compound("section")),
+            (Some(Descendant), has),
+            (Some(NextSibling), compound("paragraph")),
+        ]);
+        let lamp = Asked {
+            step: 1,
+            has: Some(0),
+        };
+        let section = Asked { step: 0, has: None };
+        let spot = |asked, level, offset, child| Spot {
+            asked,
+            level,
+            offset,
+            child,
+        };
+        // Either lamp, whichever section is around them.
+        assert_eq!(
+            rule.ways(&chain, &[lamp], 10),
+            (
+                vec![vec![spot(0, 0, 1, Some(1))], vec![spot(0, 0, 1, Some(2))]],
+                false
+            )
+        );
+        let (all, more) = rule.ways(&chain, &[section, lamp], 10);
+        assert_eq!((all.len(), more), (4, false));
+        let (some, more) = rule.ways(&chain, &[section, lamp], 3);
+        assert_eq!((some.len(), more), (3, true));
+        assert_eq!(rule.ways(&chain, &[], 10), (vec![Vec::new()], false));
+        assert_eq!(rule.ways(&chain[1..], &[lamp], 10), (Vec::new(), false));
     }
 
     #[test]

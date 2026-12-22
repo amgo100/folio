@@ -119,7 +119,7 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">1</w:t>
+        <w:t xml:space="preserve">2</w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="end"/>
@@ -183,10 +183,19 @@
         </w:tabs>
       </w:pPr>
       <w:r>
+        <w:fldChar w:dirty="true" w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> TOC \c &quot;Figure&quot; \h \z </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_parts&quot; </w:instrText>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc4&quot; </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -204,7 +213,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> PAGEREF fig_parts \h \* MERGEFORMAT </w:instrText>
+        <w:instrText xml:space="preserve"> PAGEREF _Toc4 \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -230,7 +239,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc4&quot; </w:instrText>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc5&quot; </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -248,7 +257,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> PAGEREF _Toc4 \h \* MERGEFORMAT </w:instrText>
+        <w:instrText xml:space="preserve"> PAGEREF _Toc5 \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -274,7 +283,7 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_launch&quot; </w:instrText>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;_Toc6&quot; </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -292,13 +301,16 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> PAGEREF fig_launch \h \* MERGEFORMAT </w:instrText>
+        <w:instrText xml:space="preserve"> PAGEREF _Toc6 \h \* MERGEFORMAT </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="end"/>
@@ -358,6 +370,7 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048578" w:name="_Toc4"/>
       <w:bookmarkStart w:id="1048577" w:name="fig_parts"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -375,6 +388,7 @@
         <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:bookmarkEnd w:id="1048577"/>
+      <w:bookmarkEnd w:id="1048578"/>
       <w:r>
         <w:t xml:space="preserve">: Horizontal and vertical motion.</w:t>
       </w:r>
@@ -467,7 +481,7 @@
                 </w:rPr>
                 <m:t xml:space="preserve">(</m:t>
               </m:r>
-              <w:bookmarkStart w:id="1048578" w:name="eq_fall"/>
+              <w:bookmarkStart w:id="1048579" w:name="eq_fall"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -513,7 +527,7 @@
                 </w:rPr>
                 <w:fldChar w:fldCharType="end"/>
               </m:r>
-              <w:bookmarkEnd w:id="1048578"/>
+              <w:bookmarkEnd w:id="1048579"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -532,11 +546,219 @@
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048579" w:name="_Toc2"/>
+      <w:bookmarkStart w:id="1048580" w:name="_Toc2"/>
       <w:r>
         <w:t xml:space="preserve">Worked answer</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048579"/>
+      <w:bookmarkEnd w:id="1048580"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A parabola from the cliff top to a point 16 m from its foot, reached after</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:oMathParaPr>
+          <m:jc m:val="centerGroup"/>
+        </m:oMathParaPr>
+        <m:oMath>
+          <m:eqArr>
+            <m:eqArrPr>
+              <m:maxDist m:val="1"/>
+            </m:eqArrPr>
+            <m:e>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">t</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=</m:t>
+              </m:r>
+              <m:rad>
+                <m:radPr>
+                  <m:degHide m:val="1"/>
+                </m:radPr>
+                <m:deg/>
+                <m:e>
+                  <m:f>
+                    <m:num>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">s</m:t>
+                      </m:r>
+                    </m:num>
+                    <m:den>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">g</m:t>
+                      </m:r>
+                    </m:den>
+                  </m:f>
+                </m:e>
+              </m:rad>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=</m:t>
+              </m:r>
+              <m:rad>
+                <m:radPr>
+                  <m:degHide m:val="1"/>
+                </m:radPr>
+                <m:deg/>
+                <m:e>
+                  <m:f>
+                    <m:num>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2×20</m:t>
+                      </m:r>
+                    </m:num>
+                    <m:den>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">9.8</m:t>
+                      </m:r>
+                    </m:den>
+                  </m:f>
+                </m:e>
+              </m:rad>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=2.0</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">#</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">(</m:t>
+              </m:r>
+              <w:bookmarkStart w:id="1048581" w:name="eq_time"/>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="begin"/>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC </w:instrText>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="separate"/>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">2</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="end"/>
+              </m:r>
+              <w:bookmarkEnd w:id="1048581"/>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">)</m:t>
+              </m:r>
+            </m:e>
+          </m:eqArr>
+        </m:oMath>
+      </m:oMathPara>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Figure </w:t>
+      </w:r>
+      <w:bookmarkStart w:id="1048582" w:name="_Toc5"/>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:bookmarkEnd w:id="1048582"/>
+      <w:r>
+        <w:t xml:space="preserve">: The path, drawn to scale.</w:t>
+      </w:r>
     </w:p>
     <w:p>
       <w:r>
@@ -617,268 +839,11 @@
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
-      <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="101600" distL="0" distR="0" distT="50800" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
-                <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="margin">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionH>
-                <wp:positionV relativeFrom="margin">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionV>
-                <wp:extent cx="4248000" cy="967721"/>
-                <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapTopAndBottom/>
-                <wp:docPr descr="" id="1" name="figure"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="4248000" cy="967721"/>
-                        </a:xfrm>
-                        <a:prstGeom prst="rect">
-                          <a:avLst/>
-                        </a:prstGeom>
-                        <a:noFill/>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal2"/>
-                            </w:pPr>
-                            <w:r>
-                              <w:t xml:space="preserve">A parabola from the cliff top to a point 16 m from its foot, reached after</w:t>
-                            </w:r>
-                          </w:p>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal5"/>
-                            </w:pPr>
-                            <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-                              <m:oMathParaPr>
-                                <m:jc m:val="centerGroup"/>
-                              </m:oMathParaPr>
-                              <m:oMath>
-                                <m:eqArr>
-                                  <m:eqArrPr>
-                                    <m:maxDist m:val="1"/>
-                                  </m:eqArrPr>
-                                  <m:e>
-                                    <m:r>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">t</m:t>
-                                    </m:r>
-                                    <m:r>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">=</m:t>
-                                    </m:r>
-                                    <m:rad>
-                                      <m:radPr>
-                                        <m:degHide m:val="1"/>
-                                      </m:radPr>
-                                      <m:deg/>
-                                      <m:e>
-                                        <m:f>
-                                          <m:num>
-                                            <m:r>
-                                              <w:rPr>
-                                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                              </w:rPr>
-                                              <m:t xml:space="preserve">2</m:t>
-                                            </m:r>
-                                            <m:r>
-                                              <w:rPr>
-                                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                              </w:rPr>
-                                              <m:t xml:space="preserve">s</m:t>
-                                            </m:r>
-                                          </m:num>
-                                          <m:den>
-                                            <m:r>
-                                              <w:rPr>
-                                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                              </w:rPr>
-                                              <m:t xml:space="preserve">g</m:t>
-                                            </m:r>
-                                          </m:den>
-                                        </m:f>
-                                      </m:e>
-                                    </m:rad>
-                                    <m:r>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">=</m:t>
-                                    </m:r>
-                                    <m:rad>
-                                      <m:radPr>
-                                        <m:degHide m:val="1"/>
-                                      </m:radPr>
-                                      <m:deg/>
-                                      <m:e>
-                                        <m:f>
-                                          <m:num>
-                                            <m:r>
-                                              <w:rPr>
-                                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                              </w:rPr>
-                                              <m:t xml:space="preserve">2×20</m:t>
-                                            </m:r>
-                                          </m:num>
-                                          <m:den>
-                                            <m:r>
-                                              <w:rPr>
-                                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                              </w:rPr>
-                                              <m:t xml:space="preserve">9.8</m:t>
-                                            </m:r>
-                                          </m:den>
-                                        </m:f>
-                                      </m:e>
-                                    </m:rad>
-                                    <m:r>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">=2.0</m:t>
-                                    </m:r>
-                                    <m:r>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">#</m:t>
-                                    </m:r>
-                                    <m:r>
-                                      <m:rPr>
-                                        <m:nor/>
-                                      </m:rPr>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">(</m:t>
-                                    </m:r>
-                                    <w:bookmarkStart w:id="1048580" w:name="eq_time"/>
-                                    <m:r>
-                                      <m:rPr>
-                                        <m:nor/>
-                                      </m:rPr>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <w:fldChar w:fldCharType="begin"/>
-                                    </m:r>
-                                    <m:r>
-                                      <m:rPr>
-                                        <m:nor/>
-                                      </m:rPr>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC \r 2 </w:instrText>
-                                    </m:r>
-                                    <m:r>
-                                      <m:rPr>
-                                        <m:nor/>
-                                      </m:rPr>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <w:fldChar w:fldCharType="separate"/>
-                                    </m:r>
-                                    <m:r>
-                                      <m:rPr>
-                                        <m:nor/>
-                                      </m:rPr>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">2</m:t>
-                                    </m:r>
-                                    <m:r>
-                                      <m:rPr>
-                                        <m:nor/>
-                                      </m:rPr>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <w:fldChar w:fldCharType="end"/>
-                                    </m:r>
-                                    <w:bookmarkEnd w:id="1048580"/>
-                                    <m:r>
-                                      <m:rPr>
-                                        <m:nor/>
-                                      </m:rPr>
-                                      <w:rPr>
-                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                      </w:rPr>
-                                      <m:t xml:space="preserve">)</m:t>
-                                    </m:r>
-                                  </m:e>
-                                </m:eqArr>
-                              </m:oMath>
-                            </m:oMathPara>
-                          </w:p>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal3"/>
-                            </w:pPr>
-                            <w:r>
-                              <w:t xml:space="preserve">Figure </w:t>
-                            </w:r>
-                            <w:bookmarkStart w:id="1048581" w:name="_Toc4"/>
-                            <w:r>
-                              <w:fldChar w:fldCharType="begin"/>
-                            </w:r>
-                            <w:r>
-                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 3 </w:instrText>
-                            </w:r>
-                            <w:r>
-                              <w:fldChar w:fldCharType="separate"/>
-                            </w:r>
-                            <w:r>
-                              <w:t xml:space="preserve">3</w:t>
-                            </w:r>
-                            <w:r>
-                              <w:fldChar w:fldCharType="end"/>
-                            </w:r>
-                            <w:bookmarkEnd w:id="1048581"/>
-                            <w:r>
-                              <w:t xml:space="preserve">: The path, drawn to scale.</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:anchor>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
-      </w:r>
-      <w:bookmarkStart w:id="1048582" w:name="_Toc3"/>
+      <w:bookmarkStart w:id="1048583" w:name="_Toc3"/>
       <w:r>
         <w:t xml:space="preserve">Launch at an angle</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048582"/>
+      <w:bookmarkEnd w:id="1048583"/>
     </w:p>
     <w:p>
       <w:r>
@@ -921,12 +886,13 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="1048583" w:name="fig_launch"/>
+      <w:bookmarkStart w:id="1048585" w:name="_Toc6"/>
+      <w:bookmarkStart w:id="1048584" w:name="fig_launch"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 4 </w:instrText>
+        <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -937,7 +903,8 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="1048583"/>
+      <w:bookmarkEnd w:id="1048584"/>
+      <w:bookmarkEnd w:id="1048585"/>
       <w:r>
         <w:t xml:space="preserve">: The launch, with the velocity resolved.</w:t>
       </w:r>
@@ -1040,7 +1007,7 @@
                 </w:rPr>
                 <m:t xml:space="preserve">(</m:t>
               </m:r>
-              <w:bookmarkStart w:id="1048584" w:name="eq_range"/>
+              <w:bookmarkStart w:id="1048586" w:name="eq_range"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>
@@ -1057,7 +1024,7 @@
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
-                <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC \r 3 </w:instrText>
+                <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC </w:instrText>
               </m:r>
               <m:r>
                 <m:rPr>
@@ -1086,7 +1053,7 @@
                 </w:rPr>
                 <w:fldChar w:fldCharType="end"/>
               </m:r>
-              <w:bookmarkEnd w:id="1048584"/>
+              <w:bookmarkEnd w:id="1048586"/>
               <m:r>
                 <m:rPr>
                   <m:nor/>

@@ -1,0 +1,2 @@
+4c922fd28551c2e8ec497a88b24536f8ff8f2abd74658b9bf18d86c5cbf9bb27  steps-handout.pdf
+fadc62aaa7fb418254ae0f1b64ff0cccb64a5e0c44ddcd843762973c951f9f7c  steps-slides.pdf

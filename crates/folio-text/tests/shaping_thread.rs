@@ -32,6 +32,7 @@ fn paragraph(text: &str, end: usize) -> Paragraph {
             kind: SegmentKind::Text {
                 font: None,
                 features: EcoVec::new(),
+                case: folio_text::Case::AsWritten,
             },
             lang: Lang::new("en"),
             hyphenate: false,

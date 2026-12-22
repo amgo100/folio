@@ -1,0 +1,22 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/discs.fsty"]
+
+# A worked example whose steps are numbered in discs (SPEC §5.3, #1644):
+# each step's number, which Resolve gives, is the label of a circle its
+# template draws, filled for the worked steps and outlined for the
+# student's, numbered alike in the worksheet and its answers, a numbering
+# group. In Word each disc is an ellipse with its number as its own
+# text (`export-as: native`).
+[variants.worksheet]
+targets = ["pdf", "docx"]
+
+[variants.answers]
+targets = ["pdf", "docx"]
+
+[numbering-groups.sheet]
+variants = ["worksheet", "answers"]
+shared-counters = ["step"]

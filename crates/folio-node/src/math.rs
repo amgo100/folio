@@ -11,6 +11,7 @@
 use std::ops::Range;
 
 use folio::edit::math::{Formula, MathCaret, Script, Slot, SlotKind, Structure};
+use folio::edit::{Schemas, WorldSchemas};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -67,7 +68,8 @@ pub enum Shape {
         /// Columns.
         columns: usize,
     },
-    /// `qty(, "")`.
+    /// `qty(, "")`: the maths function `qty` of the component in use that
+    /// declares it, refused where none does.
     Quantity,
 }
 
@@ -254,21 +256,42 @@ impl Editing {
     }
 
     /// The formula of an open buffer around byte `at`, as JSON
-    /// ([`formula_json`]), or `null` where `at` is in none.
-    pub fn math_formula(&self, path: &str, at: usize) -> HostResult<Value> {
+    /// ([`formula_json`]), or `null` where `at` is in none. With the host
+    /// the buffer is open on, each argument of a component's maths
+    /// function is named by its parameter (`param`): the unit of `qty`.
+    pub fn math_formula(&self, host: Option<&Host>, path: &str, at: usize) -> HostResult<Value> {
         let buffer = self.buffer(path)?;
-        Ok(Formula::find(buffer.source().root(), at).map_or(Value::Null, |f| formula_json(&f)))
+        let Some(formula) = Formula::find(buffer.source().root(), at) else {
+            return Ok(Value::Null);
+        };
+        Ok(match host {
+            Some(host) => formula_json_in(&formula, &WorldSchemas::new(host.world())),
+            None => formula_json(&formula),
+        })
     }
 }
 
 /// A formula as JSON: `{ range, tex, display, slots, stops, lines }`, each
-/// slot `{ kind, range, parenthesised, parent, structure, depth, function }`
+/// slot `{ kind, range, parenthesised, parent, structure, depth, function,
+/// param }`
 /// with `kind` an object (`{"type": "numerator"}`, `{"type": "argument",
 /// "index": 0, "row": 0, "column": 1}`), each stop a caret, in the order
 /// the caret meets them going right, and each line `{ range, label }`.
 pub fn formula_json(formula: &Formula) -> Value {
+    formula_json_in(formula, &Vec::<folio_component::ElementSchema>::new())
+}
+
+/// A formula as JSON ([`formula_json`]), with each argument of a maths
+/// function that `schemas` declares named by its parameter: `param` is
+/// `"unit"` for the unit of `qty(9.81, "m s^-2")` where a component in use
+/// declares `qty` (SPEC §8.4), and `null` otherwise.
+pub fn formula_json_in(formula: &Formula, schemas: &dyn Schemas) -> Value {
     let range = |r: &Range<usize>| json!({ "start": r.start, "end": r.end });
-    let slots: Vec<Value> = formula.slots.iter().map(|s| slot_json(s, &range)).collect();
+    let slots: Vec<Value> = formula
+        .slots
+        .iter()
+        .map(|s| slot_json(s, param(s, schemas), &range))
+        .collect();
     let stops: Vec<Value> = formula
         .stops
         .iter()
@@ -289,7 +312,19 @@ pub fn formula_json(formula: &Formula) -> Value {
     })
 }
 
-fn slot_json(slot: &Slot, range: &dyn Fn(&Range<usize>) -> Value) -> Value {
+/// The name of the parameter an argument of a component's maths function
+/// binds to, by its place among the positional ones.
+fn param(slot: &Slot, schemas: &dyn Schemas) -> Option<String> {
+    let index = match slot.kind {
+        SlotKind::Argument { index, .. } | SlotKind::Text { index } => index,
+        _ => return None,
+    };
+    let decl = schemas.math_function(slot.function.as_deref()?)?;
+    let param = decl.positional().nth(index)?;
+    Some(param.name.as_str().to_owned())
+}
+
+fn slot_json(slot: &Slot, param: Option<String>, range: &dyn Fn(&Range<usize>) -> Value) -> Value {
     let kind = match slot.kind {
         SlotKind::Formula => json!({ "type": "formula" }),
         SlotKind::Numerator => json!({ "type": "numerator" }),
@@ -312,5 +347,6 @@ fn slot_json(slot: &Slot, range: &dyn Fn(&Range<usize>) -> Value) -> Value {
         "structure": range(&slot.structure),
         "depth": slot.depth,
         "function": slot.function.as_deref(),
+        "param": param.as_deref(),
     })
 }

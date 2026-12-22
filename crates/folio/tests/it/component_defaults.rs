@@ -695,3 +695,26 @@ fn a_component_trailer_is_its_sheets() {
     assert!(text.iter().any(|p| p.contains("EXAM")), "{text:?}");
     assert!(!text.iter().any(|p| p.contains("PLOT")), "{text:?}");
 }
+
+/// A token a project's rule sets for a subtree changes only the uses that
+/// mean the definition it sets: a component's sheet that defines the name
+/// for itself, where no stylesheet of the project does, keeps its own
+/// (D-385-1, D-1636-1).
+#[test]
+fn a_set_token_keeps_to_the_definition_it_sets() {
+    let world = project(
+        "$gap: 2pt;\nitem { space-before: $gap; }\n",
+        "$gap: 3pt;\nitem { space-before: $gap; }\n",
+        "doc { $gap: 9pt; }\n",
+    );
+    let styled = styles(&world, "exam");
+    let space = |element: &str| {
+        styled
+            .value(first(&styled, element), "space-before")
+            .cloned()
+    };
+    let pt = |v: f64| Some(Value::Length(Abs::pt(v)));
+    // The project defines no `$gap`: its rule sets the definition the name
+    // stands for in its stylesheet, `plot`'s, registered later, which wins.
+    assert_eq!((space("exam.item"), space("plot.item")), (pt(2.0), pt(9.0)));
+}

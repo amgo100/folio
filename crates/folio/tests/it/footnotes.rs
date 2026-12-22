@@ -854,3 +854,20 @@ fn a_short_rest_of_a_note_shares_its_page_with_the_body() {
     assert_eq!(shown.len(), 2);
     assert!(pages.pages[shown[1]].lines.len() > 1, "the body waited");
 }
+
+#[test]
+fn a_declared_note_inside_a_footnote_warns_as_a_margin_note() {
+    // #1334: a note the project declares is a margin note.
+    let world = world(
+        "",
+        "#element hint() {\n  kind: note\n  body: inline\n}\n\n\
+         Text#footnote[See#hint[the data booklet].] here.\n",
+    );
+    let diags = diagnostics(&world);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.message.contains("a margin note inside a note")),
+        "{diags:?}"
+    );
+}

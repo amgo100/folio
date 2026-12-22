@@ -249,6 +249,31 @@ fn target_overlays_do_not_change_shared_numbers() {
     }
 }
 
+/// What `visibility: hidden` hides is numbered outside a live build as what
+/// `display: hidden` does (D-1712-1), whether or not a target's overlay
+/// makes the common tree a build of its own.
+#[test]
+fn hidden_content_is_numbered_alike_beside_a_target_overlay() {
+    let shown = |hidden: &str, overlay: &str| {
+        let mut world = World::new(&manifest("\"figure\"", "")).unwrap();
+        let sheet =
+            format!("figure {{ numbering: \"1\"; }}\nfigure.off {{ {hidden}; }}\n{overlay}");
+        world.set_source("styles/main.fsty", &sheet).unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#figure[A.]\n\n#figure(class: \"off\")[B.]\n\n#figure[C.]\n",
+            )
+            .unwrap();
+        numbers_for(&world, Target::Pdf, "exam")
+    };
+    let expected = shown("display: hidden", "");
+    let overlay = "@target pdf { heading { color: #202020; } }\n";
+    for overlay in ["", overlay] {
+        assert_eq!(shown("visibility: hidden", overlay), expected);
+    }
+}
+
 /// What only another variant of the group reports belongs to that
 /// variant's build, though the common tree selects it.
 #[test]
@@ -505,6 +530,52 @@ fn a_template_in_a_target_overlay_does_not_change_shared_numbers() {
                 ["figure: 2"],
                 "{overlay}"
             );
+        }
+    }
+}
+
+/// What a static state shows is counted alike by every format of a numbering
+/// group, beside a target's overlay too (SPEC §6.1, §10.5, D-1712-2).
+#[test]
+fn a_static_state_counts_alike_in_every_format() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [components]\ninputs = {}\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let numbers = |rules: &str, target: Target| {
+        let mut world = World::new(manifest).unwrap();
+        let sheet = format!(
+            "figure {{ numbering: \"1\"; }}\nhint {{ visibility: hidden; }}\n\
+             paragraph:has(toggle:disabled) + hint {{ visibility: visible; }}\n{rules}"
+        );
+        world.set_source("styles/main.fsty", &sheet).unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#element hint() { kind: block }\n\n#slide[\n#figure[A.]\n\n#toggle(\"t\")\n\n#hint[\n#figure[B.]\n]\n\n\
+                 #figure[C.]\n]\n",
+            )
+            .unwrap();
+        let checked = folio::check(&world, target, Some(&name("exam"))).unwrap();
+        assert!(
+            !checked.diagnostics.iter().any(|d| d.is_error()),
+            "{:?}",
+            checked.diagnostics
+        );
+        let pages = folio::resolve(&world, target, Some(&name("exam")));
+        let numbers = &pages.unwrap().unwrap().numbers;
+        let last = numbers.iter().rfind(|n| n.counter == "figure");
+        last.unwrap().values[0]
+    };
+    let on = "toggle { static-state: disabled; }\n";
+    let overlay = "@target pdf { heading { color: #202020; } }\n";
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        for overlay in ["", overlay] {
+            assert_eq!(numbers(overlay, target), 2, "{target:?}");
+            assert_eq!(numbers(&format!("{on}{overlay}"), target), 3, "{target:?}");
         }
     }
 }

@@ -4,11 +4,11 @@
 //! evaluates an instance.
 //!
 //! A start condition is a dictionary with a `trigger` key: `on-step(2)`
-//! is `(trigger: "on-step", step: 2)`, `on(<timer:task>)` is `(trigger:
-//! "on", target: <timer:task>)`, and `on-click` and `manual` are `(trigger:
+//! is `(trigger: "on-step", step: 2)`, `on(<done>)` is `(trigger:
+//! "on", target: <done>)`, and `on-click` and `manual` are `(trigger:
 //! "on-click")` and `(trigger: "manual")`. A published value is read by
-//! its element's label and its name, `<timer:task>.remaining`, which is
-//! `(published: <timer:task>, value: "remaining")`. Both are plain values,
+//! its element's label and its name, `<quiz:score>.points`, which is
+//! `(published: <quiz:score>, value: "points")`. Both are plain values,
 //! so that a component's view holds them (§3.2) and the checks of
 //! `crate::runtime` read them from the document.
 //!
@@ -90,7 +90,7 @@ fn on(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
 }
 
 /// The reference to a value that the element labelled `label` publishes:
-/// `<timer:task>.remaining` (SPEC §10.6).
+/// `<quiz:score>.points` (SPEC §10.6).
 pub(super) fn published(label: EcoString, name: &str) -> Value {
     let mut dict = Dict::new();
     dict.insert(PUBLISHED.into(), Value::Label(label));
@@ -143,6 +143,10 @@ impl Vm<'_> {
             )
             .with_hint("a stylesheet changes what it shows with `fallback`")
             .into());
+        }
+        if let Some(body) = self.dynamic(&mut element)? {
+            element.fields.insert(BODY.into(), Value::Content(body));
+            return Ok(element);
         }
         let view = super::generate::flat(&element);
         let fallback = fallback(behaviour, &view);

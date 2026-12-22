@@ -1,0 +1,48 @@
+#doc(title: [Timers])
+
+#slide[
+  = Entry ticket
+
+  + State Newton's second law.
+  + A 2 kg trolley accelerates at 3 m/s². Find the resultant force.
+
+  #timer(6min, start: on-step(1), after: [Next: *projectiles*])
+]
+
+#slide[
+  = Quick question
+
+  #timer(45s, warn-at: 10s)
+]
+
+#slide[
+  = Quiz
+
+  #score([Team A], target: 3) <a>
+
+  #score([Team B], target: 3)
+
+  #traffic-light()
+
+  #stopwatch()
+]
+
+#slide[
+  = Bonus point
+
+  #score([Team C], target: 1)
+
+  #hint[*Well done!* Team C chooses the next topic.]
+
+  Next: energy.
+]
+
+#slide[
+  = Group task
+
+  #timer(3min, warn-at: 1min, start: on-step(1))
+
+  #hint(class: "task")[Finish the table in your books.]
+
+  #hint(class: "next")[Swap books with another group.]
+]

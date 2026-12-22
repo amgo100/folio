@@ -128,6 +128,16 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             let why = match reason_name(*reason)? {
                 "content-override" => "content override",
                 "no-style-equivalent" => "no style equivalent",
+                "fitted-to-slide" => "smaller than set, to fit its PowerPoint slide",
+                "fixed-place" => "placed as Folio's pages set it, which does not follow edits",
+                "fixed-text" => {
+                    return Some(format!(
+                        "{}written as fixed text, which does not follow edits: {property} on \
+                         {element}{}",
+                        at(),
+                        times(*count)
+                    ));
+                }
                 _ => "no export name",
             };
             format!(
@@ -177,6 +187,37 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
         ReportItem::FromPages { element, count, .. } => format!(
             "{}frame placed from Folio's pages: {element}; it follows Folio's page breaks and can \
              drift from the text after edits in Word{}",
+            at(),
+            times(*count)
+        ),
+        ReportItem::FixedLines { element, count, .. } => format!(
+            "{}lines that do not re-wrap in Word: {element}; each line over its ruled lines is a \
+             paragraph of its own{}",
+            at(),
+            times(*count)
+        ),
+        ReportItem::Grid {
+            holds, ungrouped, ..
+        } => {
+            let why = match holds {
+                Some(element) => format!("a PowerPoint table cannot hold its {element}"),
+                None => "`pptx-grid: shapes`".to_owned(),
+            };
+            let apart = match ungrouped {
+                true => ", ungrouped for steps",
+                false => "",
+            };
+            format!("{}grid written as shapes{apart}, not a table: {why}", at())
+        }
+        ReportItem::Placed { element, count, .. } => format!(
+            "{}box drawn as a shape where Folio sets it: {element}; it stays behind its text \
+             until the text is edited in PowerPoint{}",
+            at(),
+            times(*count)
+        ),
+        ReportItem::OverText { element, count, .. } => format!(
+            "{}picture placed over the text where Folio sets it: {element}; it stays there \
+             until the text is edited in PowerPoint{}",
             at(),
             times(*count)
         ),
@@ -253,6 +294,9 @@ fn coverage_line(c: &Coverage) -> String {
     if c.flipbooks > 0 {
         parts.push(count(c.flipbooks, "flipbook", "flipbooks"));
     }
+    if c.timed > 0 {
+        parts.push(count(c.timed, "timed animation", "timed animations"));
+    }
     if c.frame_slides > 0 {
         // PowerPoint takes 10–33 ms longer than each frame's time over each
         // slide change, so a long run plays late (SPEC §16.2, #1325).
@@ -273,6 +317,9 @@ fn coverage_line(c: &Coverage) -> String {
             Some("final-state") => "not played: its final state",
             Some("fallback") => "not played: its static fallback",
             Some("live") => "not played: its static rendering",
+            Some("clicks") => "not played: a click after its start would end it",
+            Some("figures") => "played, its figures as they start until its time is up",
+            Some("restyled") => "not changed with the states of a dynamic element",
             _ => continue,
         };
         parts.push(format!("{} {why}", still.element));
@@ -297,6 +344,7 @@ fn summary_line(s: &CoverageSummary) -> String {
         (s.splits, "split", "splits"),
         (s.motions, "motion path", "motion paths"),
         (s.flipbooks, "flipbook", "flipbooks"),
+        (s.timed, "timed animation", "timed animations"),
         (s.frame_slides, "frame slide", "frame slides"),
         (s.samples, "sample slide", "sample slides"),
         (s.transitions, "transition", "transitions"),

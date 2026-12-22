@@ -59,7 +59,7 @@ let failure = null;
 // told of them: `{ slide, step, page, painted, list }` or null, `list`
 // the step's page painted for them once it arrives. The current step
 // shows it as the audience view does, so that the presenter sees a
-// countdown's time and a slider's value (#1458); the next step keeps its
+// score's points and a slider's value (#1458); the next step keeps its
 // layout.
 let runtime = null;
 
@@ -364,6 +364,14 @@ function showRuntime(views) {
     const r = clipped[0];
     warning.textContent = `A live region is clipped: it is ${cm(r.overflow)} cm tall, ` +
       `its box ${cm(r.rect[3])} cm`;
+    return;
+  }
+  // An element whose package could not answer an event shows what it did
+  // before it (SPEC §10.5).
+  const stuck = (views.elements || []).find((e) => e.problem);
+  if (stuck) {
+    warning.hidden = false;
+    warning.textContent = stuck.problem;
   }
 }
 q("pause").addEventListener("click", () => send({ type: "pause" }));
@@ -503,4 +511,5 @@ function connect() {
 }
 
 showClock();
-connect();
+// Once `effects.js`, loaded after this one, has run, as in `present.js`.
+document.addEventListener("DOMContentLoaded", connect);

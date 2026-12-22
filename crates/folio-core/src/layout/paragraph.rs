@@ -26,6 +26,28 @@ pub struct ParagraphStyle {
     /// The paragraph's font size, which the stretch of ragged lines is
     /// measured in.
     pub font_size: Abs,
+    /// Where text that hangs past the end of its line starts (a trailer
+    /// with `trailer-position: margin`, SPEC §5.1): from this byte to the
+    /// paragraph's end, the text takes no width and does not break.
+    /// Right-to-left text hangs nothing, for now.
+    pub hung_from: Option<usize>,
+    /// The markers that hang before its first line (SPEC §4.5), whose
+    /// gutter replaces the first line's indent.
+    pub hang: Option<Hang>,
+}
+
+/// Markers that hang in a gutter before a paragraph's first line (SPEC
+/// §4.5, `marker-position: hanging`): the first line starts the gutter's
+/// width before the paragraph's other lines, its text after the markers
+/// starts where theirs does, or after the markers and the space that ends
+/// them where they are wider than the gutter (D-1332-3).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Hang {
+    /// Where the markers end in the paragraph's text, with the no-break
+    /// space after them.
+    pub end: usize,
+    /// How wide the gutter is.
+    pub gutter: Abs,
 }
 
 /// Where a line sits in its width.
@@ -113,6 +135,28 @@ pub struct ParagraphInput<'a> {
     /// size: they are as wide as nothing and add nothing to their line's
     /// height, as objects whose content is not laid out yet.
     pub objects: EcoVec<ObjectMetrics>,
+    /// The boxes of its inline elements (SPEC §7.2), whose padding and
+    /// borders at their start and end take up width in their lines.
+    pub boxes: EcoVec<BoxMetrics>,
+}
+
+/// What the paragraph builder reads of an inline element's box (SPEC
+/// §7.2): where it is in the text, and how wide its padding and border are
+/// at its start and its end.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BoxMetrics {
+    /// The bytes of the text it holds, which start and end with what is
+    /// not a space.
+    pub range: Range<usize>,
+    /// The width of its padding and border at its start: the left in text
+    /// that runs left to right.
+    pub start: Abs,
+    /// The width at its end.
+    pub end: Abs,
+    /// Whether a line break inside it closes each part with these widths
+    /// (`box-decoration-break: clone`), so that the line before the break
+    /// ends with its end's and the line after starts with its start's.
+    pub clone: bool,
 }
 
 /// The width and offset of a line, given per line index (SPEC §7.7): the
@@ -250,6 +294,22 @@ pub struct Measures {
     pub max: Abs,
 }
 
+impl Measures {
+    /// Makes both at least those of `other`.
+    pub(super) fn grow(&mut self, other: Self) {
+        self.min = self.min.max(other.min);
+        self.max = self.max.max(other.max);
+    }
+
+    /// Both wider by `extra`.
+    pub(super) fn with(self, extra: Abs) -> Self {
+        Self {
+            min: self.min + extra,
+            max: self.max + extra,
+        }
+    }
+}
+
 /// A paragraph's min-content and max-content widths (SPEC §7.4). They do
 /// not depend on a width, so the line-break cache memoises them with the
 /// paragraph's content and style values.
@@ -343,6 +403,44 @@ impl Prepared {
                 advance[i] += input.segments[segment].tracking.to_pt();
             }
         }
+        // An inline element's box takes the width of its padding and
+        // border with its first character and its last (SPEC §7.2).
+        for b in &input.boxes {
+            if b.range.is_empty() || b.range.end > len {
+                continue;
+            }
+            advance[b.range.start] += b.start.to_pt();
+            let last = text[..b.range.end]
+                .char_indices()
+                .next_back()
+                .map_or(b.range.start, |(i, _)| i);
+            advance[last.max(b.range.start)] += b.end.to_pt();
+        }
+        // Hanging markers fill their gutter: the space that ends them
+        // reaches to its end, and no further where they are wider
+        // (SPEC §4.5, D-1332-3).
+        let hang = input
+            .style
+            .hang
+            .filter(|h| h.end > 0 && h.end <= len && text.is_char_boundary(h.end));
+        if let Some(h) = hang {
+            let width: f64 = advance[..h.end].iter().sum();
+            let last = text[..h.end]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(i, _)| i);
+            advance[last] += (h.gutter.to_pt() - width).max(0.0);
+        }
+        let fixed = hang.map_or(0, |h| h.end);
+
+        // Hung text takes no width in its line.
+        let hung_from = input
+            .style
+            .hung_from
+            .filter(|_| shaped.level.is_multiple_of(2));
+        if let Some(from) = hung_from {
+            advance[from.min(len)..].fill(0.0);
+        }
 
         // Running totals, with interword spaces as glue.
         let mut totals = vec![Totals::default(); len + 1];
@@ -355,7 +453,9 @@ impl Prepared {
                 && at == i
             {
                 chars.next();
-                if is_interword(c) {
+                // The space after hanging markers neither stretches nor
+                // shrinks.
+                if is_interword(c) && i >= fixed {
                     running.stretch += advance[i] * STRETCH;
                     running.shrink += advance[i] * SHRINK;
                 }
@@ -434,6 +534,15 @@ impl Prepared {
             });
         }
 
+        // Hung text stays on the line it hangs from.
+        if let Some(from) = hung_from {
+            candidates.retain(|c| {
+                c.offset < from
+                    || c.offset >= len
+                    || c.offset == from && c.kind == BreakKind::Mandatory
+            });
+        }
+
         // An object that binds to the text it touches keeps it on its line.
         let len_obj = folio_text::OBJECT.len_utf8();
         candidates.retain(|c| {
@@ -488,6 +597,20 @@ impl Prepared {
             match candidates.binary_search_by_key(&offset, |c| c.offset) {
                 Ok(i) => candidates[i] = candidate,
                 Err(i) => candidates.insert(i, candidate),
+            }
+        }
+
+        // A line break inside a box that closes each of its parts ends the
+        // line before with the box's end and starts the line after with its
+        // start (`box-decoration-break: clone`).
+        for b in input.boxes.iter().filter(|b| b.clone) {
+            let from = candidates.partition_point(|c| c.offset <= b.range.start);
+            for c in candidates[from..]
+                .iter_mut()
+                .take_while(|c| c.offset < b.range.end)
+            {
+                c.end_extra += b.end.to_pt();
+                c.start_extra += b.start.to_pt();
             }
         }
 
@@ -746,6 +869,7 @@ pub(super) fn hyphen_glyphs(
     let SegmentKind::Text {
         font: Some(font),
         features,
+        case,
     } = &segment.kind
     else {
         return None;
@@ -757,6 +881,7 @@ pub(super) fn hyphen_glyphs(
             kind: SegmentKind::Text {
                 font: Some(font.clone()),
                 features: features.clone(),
+                case: *case,
             },
             lang: segment.lang.clone(),
             hyphenate: false,

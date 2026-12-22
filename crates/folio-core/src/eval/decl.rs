@@ -83,6 +83,8 @@ pub struct Schema {
     /// The unqualified element names in `within` and `scoped`: each must
     /// be a built-in element or a project element.
     pub names: EcoVec<NamedElement>,
+    /// The qualified ones, each an element of a component.
+    pub qualified: EcoVec<(QualifiedName, Span)>,
     /// Whether it starts a slide in a deck build: `slide: true` (D-1314-1).
     pub slide: bool,
 }
@@ -99,11 +101,21 @@ pub struct NamedElement {
     pub fields: EcoVec<(Name, Span, Constant)>,
 }
 
+/// The element names a declaration's counter gives.
+#[derive(Default)]
+struct CounterNames {
+    unqualified: EcoVec<NamedElement>,
+    qualified: EcoVec<(QualifiedName, Span)>,
+}
+
 /// The elements a project declares, checked across its files.
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct ProjectElements {
     /// The declarations that declare an element, by file and span.
     pub accepted: EcoVec<(ProjectPath, Span, Name)>,
+    /// The qualified element names in the counters of those declarations,
+    /// where they are written.
+    pub qualified: EcoVec<(QualifiedName, Span)>,
     /// The schemas and words of the accepted declarations, in the order
     /// their files were found.
     pub declarations: Declarations,
@@ -304,6 +316,7 @@ pub(crate) fn check_declared(
             }
         }
         checks.extend(schema.names.iter().cloned());
+        out.qualified.extend(schema.qualified.iter().cloned());
         if schema.slide {
             out.declarations
                 .slides
@@ -443,7 +456,7 @@ impl Checker {
         let mut words = None;
         let mut slide = None;
         let mut positional: Option<(Vec<(Name, Span)>, Span)> = None;
-        let mut names = EcoVec::new();
+        let mut names = CounterNames::default();
         for entry in decl.entries() {
             let key = entry.key();
             let values: Vec<ast::Expr<'_>> = entry.values().collect();
@@ -571,7 +584,8 @@ impl Checker {
         Some(Schema {
             schema,
             words,
-            names,
+            names: names.unqualified,
+            qualified: names.qualified,
             slide: slide.is_some_and(|(slide, _)| slide),
         })
     }
@@ -637,7 +651,8 @@ impl Checker {
     /// A field's type, and whether it is marked `layout-data`.
     fn field_type(&mut self, expr: ast::Expr<'_>, top: bool) -> Option<(FieldType, bool)> {
         const TYPES: &str = "the types are `content`, `str`, `int`, `number`, `bool`, `ref`, \
-                             `choice(..)`, `array(..)`, `dict(..)`, and `length` and `color` \
+                             `duration`, `start` (a start condition), `published` \
+                             (`<label>.value`), `choice(..)`, `array(..)`, `dict(..)`, and `length` and `color` \
                              in `layout-data(..)`";
         let ty = match expr {
             ast::Expr::Ident(ident) => match ident.get().as_str() {
@@ -647,6 +662,9 @@ impl Checker {
                 "number" => FieldType::Number,
                 "bool" => FieldType::Bool,
                 "ref" => FieldType::Ref,
+                "duration" => FieldType::Duration,
+                "start" => FieldType::Start,
+                "published" => FieldType::Published,
                 "length" => FieldType::Length,
                 "color" | "colour" => FieldType::Color,
                 other => {
@@ -748,8 +766,11 @@ impl Checker {
             ast::Expr::Numeric(v) => {
                 let (value, unit) = v.get();
                 match numeric(value, unit) {
-                    Value::Length(Length { abs, em }) if em.is_zero() => Constant::Length(abs),
-                    Value::Length(Length { em, .. }) => Constant::Em(em),
+                    Value::Length(length) if length.is_absolute() => Constant::Length(length.abs),
+                    // A component's constants have no root-relative length.
+                    Value::Length(Length { abs, em, rem }) if abs.is_zero() && rem.is_zero() => {
+                        Constant::Em(em)
+                    }
                     Value::Ratio(ratio) => Constant::Ratio(ratio),
                     Value::Angle(angle) => Constant::Angle(angle.0),
                     Value::Duration(duration) => Constant::Duration(duration.0),
@@ -902,7 +923,7 @@ impl Checker {
     fn counter(
         &mut self,
         values: &[ast::Expr<'_>],
-        names: &mut EcoVec<NamedElement>,
+        names: &mut CounterNames,
     ) -> Option<CounterDecl> {
         const HINT: &str = "a counter is `auto`, `within element(..)`, `scoped(element, ..)`, \
                             or `within` and `scoped` together";
@@ -939,7 +960,7 @@ impl Checker {
                         let field = Name::new(named.name().get())?;
                         let value = self.literal(named.expr())?;
                         if element.namespace.is_none()
-                            && let Some(last) = names.make_mut().last_mut()
+                            && let Some(last) = names.unqualified.make_mut().last_mut()
                         {
                             last.fields
                                 .push((field.clone(), named.name().span(), value.clone()));
@@ -982,12 +1003,12 @@ impl Checker {
     fn element_name(
         &mut self,
         expr: ast::Expr<'_>,
-        names: &mut EcoVec<NamedElement>,
+        names: &mut CounterNames,
     ) -> Option<QualifiedName> {
         match expr {
             ast::Expr::Ident(ident) => {
                 let name = Name::new(ident.get())?;
-                names.push(NamedElement {
+                names.unqualified.push(NamedElement {
                     name: name.clone(),
                     span: ident.span(),
                     fields: EcoVec::new(),
@@ -995,10 +1016,14 @@ impl Checker {
                 Some(QualifiedName::unqualified(name))
             }
             ast::Expr::FieldAccess(access) => match access.target() {
-                ast::Expr::Ident(namespace) => Some(QualifiedName::qualified(
-                    Name::new(namespace.get())?,
-                    Name::new(access.field().get())?,
-                )),
+                ast::Expr::Ident(namespace) => {
+                    let name = QualifiedName::qualified(
+                        Name::new(namespace.get())?,
+                        Name::new(access.field().get())?,
+                    );
+                    names.qualified.push((name.clone(), expr.span()));
+                    Some(name)
+                }
                 _ => {
                     self.error(expr.span(), "expected an element name");
                     None
@@ -1168,26 +1193,30 @@ pub(crate) fn call_package_function(
 ) -> Result<Value, Diagnostic> {
     call_package_function_with(db, project, entry, function, EcoVec::from([arg]))
 }
-
-/// [`call_package_function`] with the positional arguments `values`.
-pub(crate) fn call_package_function_with(
-    db: &dyn Db,
-    project: Project,
-    entry: &ProjectPath,
-    function: &str,
-    values: EcoVec<Value>,
-) -> Result<Value, Diagnostic> {
+/// Why a package's function gave no value.
+pub(super) fn stopped(stop: &super::error::Stop, what: &str) -> Diagnostic {
     use super::error::Stop;
-    use super::{Arg, Args, Func, Mode};
-
     let detached = |message: EcoString| Diagnostic::error(Span::detached(), message);
-    let stopped = |stop: &Stop, what: &str| match stop {
+    match stop {
         Stop::Error(error) => (**error).clone().into(),
         Stop::NeedsVariant => detached(eco_format!(
             "{what} reads `variant` or `version`, which a package's lints and aggregates cannot"
         )),
         Stop::Reported => detached(eco_format!("{what} cannot be evaluated")),
-    };
+    }
+}
+
+/// The function `function` of a package's entry file, or why there is
+/// none.
+pub(super) fn package_closure(
+    db: &dyn Db,
+    project: Project,
+    entry: &ProjectPath,
+    function: &str,
+) -> Result<super::Closure, Diagnostic> {
+    use super::{Func, Mode};
+
+    let detached = |message: EcoString| Diagnostic::error(Span::detached(), message);
     let Some(file) = source_file(db, project, entry.clone()) else {
         return Err(detached(eco_format!("`{}` is missing", entry.as_str())));
     };
@@ -1199,24 +1228,33 @@ pub(crate) fn call_package_function_with(
         Ok(module) => module,
         Err(stop) => return Err(stopped(stop, "the package's entry file")),
     };
-    let closure = match module.scope().get(function) {
-        Some(Value::Func(Func::Closure(closure))) => closure.clone(),
-        Some(other) => {
-            return Err(detached(eco_format!(
-                "`{function}` in `{}` is {}, not a function",
-                entry.as_str(),
-                other.type_name()
-            ))
-            .with_hint("bind the function with `#let`, such as `#let check(it) = ..`"));
-        }
-        None => {
-            return Err(detached(eco_format!(
-                "`{}` defines no function `{function}`",
-                entry.as_str()
-            ))
-            .with_hint("define it at the top level of the package's entry file with `#let`"));
-        }
-    };
+    match module.scope().get(function) {
+        Some(Value::Func(Func::Closure(closure))) => Ok(closure.clone()),
+        Some(other) => Err(detached(eco_format!(
+            "`{function}` in `{}` is {}, not a function",
+            entry.as_str(),
+            other.type_name()
+        ))
+        .with_hint("bind the function with `#let`, such as `#let check(it) = ..`")),
+        None => Err(detached(eco_format!(
+            "`{}` defines no function `{function}`",
+            entry.as_str()
+        ))
+        .with_hint("define it at the top level of the package's entry file with `#let`")),
+    }
+}
+
+/// [`call_package_function`] with the positional arguments `values`.
+pub(crate) fn call_package_function_with(
+    db: &dyn Db,
+    project: Project,
+    entry: &ProjectPath,
+    function: &str,
+    values: EcoVec<Value>,
+) -> Result<Value, Diagnostic> {
+    use super::{Arg, Args, Mode};
+
+    let closure = package_closure(db, project, entry, function)?;
     let span = Span::detached();
     let args = Args::new(
         span,

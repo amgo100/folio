@@ -309,3 +309,79 @@ fn a_reused_style_that_hyphenates_otherwise_is_reported() {
     // it; Folio's headings do not hyphenate.
     assert!(heading.iter().any(|d| d == "hyphenate"), "{heading:?}");
 }
+
+/// A page backdrop (SPEC §7.1) is left out, and reported, where the template
+/// gives the pages their headers or their size, which stay as they are; it
+/// is drawn on a page and with a header of the document's own.
+#[test]
+fn a_backdrop_gives_way_to_the_templates_page_and_headers() {
+    const BACKDROP: &str = "page { backdrop: shape(rect((0%, 0%), (100%, 5mm))); }\n";
+    const MARGINS: &str = "page { page-size: A5; margin-top: 20mm; margin-bottom: 20mm; \
+                           margin-inner: 20mm; margin-outer: 20mm; }\n";
+    const HEADER: &str = "page header { content: \"Mechanics\"; }\n";
+    let backed = |styles: &str| {
+        let world = world(&format!("{STYLES}{BACKDROP}{styles}"), Some(school()));
+        let (parts, _) = compile(&world, "sheet", Target::Docx);
+        let key = folio::BuildKey {
+            variant: Name::new("sheet"),
+            version: None,
+            target: Target::Docx,
+        };
+        let report = &folio::export_report(&world, [key]).unwrap()[0];
+        let omitted = report.items.iter().any(|item| {
+            matches!(&item.item, folio::ReportItem::Unsupported { property, .. }
+                if property == "backdrop")
+        });
+        let drawn = parts.iter().any(|(_, xml)| xml.contains("Folio: backdrop"));
+        let theirs = parts.iter().any(|(n, _)| n == "word/templateHeader1.xml");
+        (drawn, omitted, theirs)
+    };
+    assert_eq!(backed(""), (false, true, true));
+    assert_eq!(backed(MARGINS), (false, true, true));
+    assert_eq!(backed(HEADER), (false, true, false));
+    assert_eq!(backed(&format!("{MARGINS}{HEADER}")), (true, false, false));
+}
+
+/// A backdrop stands where the template's style, not the stylesheet's
+/// spaces, has Word set its paragraph (#1730).
+#[test]
+fn a_backdrop_stands_by_the_templates_spaces() {
+    let offset = |before: &str| {
+        let styles =
+            format!("{STYLES}heading {{ background-grid: 5mm; space-before: {before}; }}\n");
+        let (parts, _) = compile(&world(&styles, Some(school())), "sheet", Target::Docx);
+        let body = part(&parts, "word/document.xml");
+        let from = "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>";
+        let (_, at) = body.split_once(from).expect(body);
+        at.split_once('<').unwrap().0.parse::<i64>().unwrap()
+    };
+    assert_eq!(offset("9pt"), offset("40pt"));
+}
+
+#[test]
+fn a_shifted_frame_counts_from_the_templates_indent() {
+    // The template's `question` has its own border and no indent from the
+    // end, so of two neighbours the second stands a twip in from there, not
+    // from where the document's own border would set it (#1740).
+    let mut world = world(
+        &format!(
+            "{STYLES}note {{ export-name: \"question\"; border: 1pt solid #112233; \
+             padding: 5pt; }}\n"
+        ),
+        Some(school()),
+    );
+    world
+        .set_source(
+            "main.fol",
+            "#element note() { kind: block }\n\n#note[One.]\n\n#note[Two.]\n\n#note[Three.]\n",
+        )
+        .unwrap();
+    let (parts, _) = compile(&world, "sheet", Target::Docx);
+    let styles = part(&parts, "word/styles.xml");
+    let at = styles
+        .find(r#"<w:basedOn w:val="SchoolQuestion"/>"#)
+        .unwrap();
+    let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+    assert!(style.contains(r#"<w:ind w:right="1"/>"#), "{style}");
+    assert!(!style.contains("w:pBdr"), "{style}");
+}

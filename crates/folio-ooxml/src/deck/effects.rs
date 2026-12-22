@@ -17,6 +17,7 @@
 //! which starts another.
 
 use super::Color;
+use crate::theme::Rgb;
 use crate::xml::XmlWriter;
 
 /// A side of the slide a `wipe` or `fly-in` comes from or goes to.
@@ -102,6 +103,12 @@ pub enum Preset {
     Grow,
     /// `pulse`: Pulse, which grows and fades a little and comes back.
     Pulse,
+    /// Wheel with one spoke, which sweeps clockwise from the top: the ring
+    /// of a dynamic element as it empties (SPEC §10.5). No Folio effect names it.
+    Wheel,
+    /// Line Color, to this colour: a dynamic element's ring as its state changes. No
+    /// Folio effect names it.
+    LineColor(Rgb),
 }
 
 impl Preset {
@@ -137,6 +144,8 @@ impl Preset {
             Self::Bold => ("15", "0"),
             Self::Grow => ("6", "0"),
             Self::Pulse => ("26", "0"),
+            Self::Wheel => ("21", "1"),
+            Self::LineColor(_) => ("7", "2"),
         }
     }
 }
@@ -178,6 +187,8 @@ pub enum Target {
     Title,
     /// The body placeholder, or the text box in its place.
     Body,
+    /// The text of this index in [`super::DeckSlide::areas`].
+    Area(usize),
     /// The picture of this index in [`super::DeckSlide::pictures`].
     Picture(usize),
     /// The shape of this index in [`super::DeckSlide::shapes`].
@@ -235,6 +246,7 @@ impl Built {
             // `tests/office/pptx/group-effects.pptx` writes it (#1402).
             super::Shape::Picture { .. }
             | super::Shape::Drawing { .. }
+            | super::Shape::Lone { .. }
             | super::Shape::Group { .. } => Self::Picture,
             super::Shape::Table { .. } => Self::Graphic,
         }
@@ -253,7 +265,11 @@ impl Built {
 pub(crate) fn write_timing(
     w: &mut XmlWriter,
     animation: &Animation,
-    (motions, flipbooks): (&[super::motion::Motion], &[super::flipbook::Flipbook]),
+    (motions, flipbooks, timelines): (
+        &[super::motion::Motion],
+        &[super::flipbook::Flipbook],
+        &[super::timeline::Timeline],
+    ),
     resolve: &dyn Fn(Target) -> Option<(u32, Built)>,
 ) {
     use super::motion::Begin;
@@ -284,8 +300,22 @@ pub(crate) fn write_timing(
             })
             .collect()
     };
-    let starting = (moving(0), flipping(0));
-    let clicks: Vec<(Vec<Clicked<'_>>, Vec<Moving<'_>>, Vec<Flipping<'_>>)> = animation
+    // And the timelines, with the shape of each effect.
+    let timing = |click: usize| -> Vec<Timing<'_>> {
+        timelines
+            .iter()
+            .filter(|t| matches!(t.begin, Begin::Click(n) if n as usize == click))
+            .map(|t| {
+                t.effects
+                    .iter()
+                    .filter_map(|e| resolve(e.target).map(|(id, built)| (e, id, built)))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|effects| !effects.is_empty())
+            .collect()
+    };
+    let starting = (moving(0), flipping(0), timing(0));
+    let clicks: Vec<Click<'_>> = animation
         .clicks
         .iter()
         .enumerate()
@@ -294,13 +324,21 @@ pub(crate) fn write_timing(
                 .iter()
                 .filter_map(|a| resolve(a.target).map(|(id, built)| (a, id, built)))
                 .collect::<Vec<_>>();
-            (effects, moving(k + 1), flipping(k + 1))
+            Click {
+                effects,
+                motions: moving(k + 1),
+                flipbooks: flipping(k + 1),
+                timelines: timing(k + 1),
+            }
         })
-        .filter(|(effects, motions, flipbooks)| {
-            !effects.is_empty() || !motions.is_empty() || !flipbooks.is_empty()
+        .filter(|click| {
+            !click.effects.is_empty()
+                || !click.motions.is_empty()
+                || !click.flipbooks.is_empty()
+                || !click.timelines.is_empty()
         })
         .collect();
-    let starts = !starting.0.is_empty() || !starting.1.is_empty();
+    let starts = !starting.0.is_empty() || !starting.1.is_empty() || !starting.2.is_empty();
     if clicks.is_empty() && !starts {
         return;
     }
@@ -361,11 +399,25 @@ pub(crate) fn write_timing(
             };
             write_flipbook(w, &mut ids, &mut groups, flipping, first);
         }
+        for (n, timing) in starting.2.iter().enumerate() {
+            let first = if n == 0 && starting.0.is_empty() && starting.1.is_empty() {
+                "afterEffect"
+            } else {
+                "withEffect"
+            };
+            write_timeline(w, &mut ids, &mut groups, timing, first);
+        }
         w.end("p:childTnLst");
         w.end("p:cTn");
         w.end("p:par");
     }
-    for (click, motions, flipbooks) in &clicks {
+    for click in &clicks {
+        let Click {
+            effects: click,
+            motions,
+            flipbooks,
+            timelines,
+        } = click;
         w.start("p:par", &[]);
         let id = ids.next();
         w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
@@ -379,40 +431,12 @@ pub(crate) fn write_timing(
             w.start("p:childTnLst", &[]);
             for (n, &(animated, shape, built)) in click.iter().enumerate() {
                 let effect = animated.effect;
-                let paragraph = animated.paragraph.filter(|_| built == Built::Text);
-                // Emphasis on a paragraph joins its shape's group of entrances,
-                // as the verified fixture writes a colour change by paragraph.
-                let emphasis = effect.class == Class::Emphasis;
-                let by_paragraph = paragraph.map(|_| match effect.class {
-                    Class::Exit => Class::Exit,
-                    Class::Entrance | Class::Emphasis => Class::Entrance,
-                });
-                // A paragraph that already enters or leaves in a group starts
-                // another, as a whole shape's second effect does; an emphasis
-                // joins the last group its paragraph entered in, or the first.
-                let fits = |g: &Group| {
-                    by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
-                };
-                let at = match (emphasis, paragraph) {
-                    (true, Some(p)) => groups
-                        .iter()
-                        .rposition(|g| fits(g) && g.paragraphs.contains(&p))
-                        .or_else(|| groups.iter().position(fits)),
-                    _ => groups.iter().position(|g| {
-                        fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))
-                    }),
-                };
-                let at = at.unwrap_or_else(|| {
-                    groups.push(Group {
-                        shape,
-                        by_paragraph,
-                        built,
-                        paragraphs: Vec::new(),
-                    });
-                    groups.len() - 1
-                });
-                groups[at].paragraphs.extend(paragraph);
-                let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
+                let (grp, paragraph) = group_of(
+                    &mut groups,
+                    (shape, built),
+                    effect.class,
+                    animated.paragraph,
+                );
                 let target = Element { shape, paragraph };
                 let node = if n == 0 { "clickEffect" } else { "withEffect" };
                 write_effect(w, &mut ids, effect, target, grp, (node, 0));
@@ -438,6 +462,16 @@ pub(crate) fn write_timing(
                 "withEffect"
             };
             write_flipbook(w, &mut ids, &mut groups, flipping, first);
+        }
+        // And its timelines.
+        for (n, timing) in timelines.iter().enumerate() {
+            let alone = click.is_empty() && motions.is_empty() && flipbooks.is_empty();
+            let first = if n == 0 && alone {
+                "clickEffect"
+            } else {
+                "withEffect"
+            };
+            write_timeline(w, &mut ids, &mut groups, timing, first);
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
@@ -477,6 +511,52 @@ pub(crate) fn write_timing(
     w.end("p:timing");
 }
 
+/// The number, among those of its shape, of the build group that an effect
+/// joins or starts, and the paragraph it plays on, where the shape is text:
+/// a whole shape's effect has a group of its own, and those on paragraphs one
+/// per class.
+fn group_of(
+    groups: &mut Vec<Group>,
+    (shape, built): (u32, Built),
+    class: Class,
+    paragraph: Option<u32>,
+) -> (usize, Option<u32>) {
+    let paragraph = paragraph.filter(|_| built == Built::Text);
+    // Emphasis on a paragraph joins its shape's group of entrances, as the
+    // verified fixture writes a colour change by paragraph.
+    let emphasis = class == Class::Emphasis;
+    let by_paragraph = paragraph.map(|_| match class {
+        Class::Exit => Class::Exit,
+        Class::Entrance | Class::Emphasis => Class::Entrance,
+    });
+    // A paragraph that already enters or leaves in a group starts another,
+    // as a whole shape's second effect does; an emphasis joins the last
+    // group its paragraph entered in, or the first.
+    let fits =
+        |g: &Group| by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph;
+    let at = match (emphasis, paragraph) {
+        (true, Some(p)) => groups
+            .iter()
+            .rposition(|g| fits(g) && g.paragraphs.contains(&p))
+            .or_else(|| groups.iter().position(fits)),
+        _ => groups
+            .iter()
+            .position(|g| fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))),
+    };
+    let at = at.unwrap_or_else(|| {
+        groups.push(Group {
+            shape,
+            by_paragraph,
+            built,
+            paragraphs: Vec::new(),
+        });
+        groups.len() - 1
+    });
+    groups[at].paragraphs.extend(paragraph);
+    let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
+    (grp, paragraph)
+}
+
 /// An effect of a click with its shape's id and build.
 type Clicked<'a> = (&'a Animated, u32, Built);
 
@@ -485,6 +565,45 @@ type Moving<'a> = (&'a super::motion::Motion, u32, Built);
 
 /// A flipbook with the shape id and build of each of its states.
 type Flipping<'a> = (&'a super::flipbook::Flipbook, Vec<(u32, Built)>);
+
+/// A timeline's effects, each with the shape id and build of its target.
+type Timing<'a> = Vec<(&'a super::timeline::Timed, u32, Built)>;
+
+/// What one click plays.
+struct Click<'a> {
+    effects: Vec<Clicked<'a>>,
+    motions: Vec<Moving<'a>>,
+    flipbooks: Vec<Flipping<'a>>,
+    timelines: Vec<Timing<'a>>,
+}
+
+/// A timeline's effects (`super::timeline`), all in one stage that starts
+/// with it, each waiting its own delay, as PowerPoint writes effects that
+/// play "with previous" after a delay, each on a whole shape a build group of
+/// its own. `first` is the node type of the first.
+fn write_timeline(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    groups: &mut Vec<Group>,
+    timing: &Timing<'_>,
+    first: &str,
+) {
+    w.start("p:par", &[]);
+    let stage = ids.next();
+    w.start("p:cTn", &[("id", &stage), ("fill", "hold")]);
+    start_at(w, "0");
+    w.start("p:childTnLst", &[]);
+    for (n, &(timed, shape, built)) in timing.iter().enumerate() {
+        let class = timed.effect.class;
+        let (grp, paragraph) = group_of(groups, (shape, built), class, timed.paragraph);
+        let target = Element { shape, paragraph };
+        let node = if n == 0 { first } else { "withEffect" };
+        write_effect(w, ids, timed.effect, target, grp, (node, timed.at.into()));
+    }
+    w.end("p:childTnLst");
+    w.end("p:cTn");
+    w.end("p:par");
+}
 
 /// A flipbook's stages (`super::flipbook`): at each, a time after the
 /// flipbook's start, a frame appears as the one before disappears, each
@@ -690,6 +809,8 @@ fn write_effect(
             write_scale(w, ids, target, 105_000, (duration / 2).max(1), true);
         }
         Preset::Fade => write_filter(w, ids, target, entrance, "fade", duration),
+        Preset::Wheel => write_filter(w, ids, target, entrance, "wheel(1)", duration),
+        Preset::LineColor(color) => write_line_color(w, ids, target, color, duration),
         Preset::Wipe(side) => write_filter(w, ids, target, entrance, side.wipe(), duration),
         Preset::FlyIn(side) => {
             let (x, y) = side.off();
@@ -767,6 +888,35 @@ fn write_font_color(
     super::write_color(w, color);
     w.end("p:to");
     w.end("p:animClr");
+}
+
+/// Changes the colour of the target's line, turned on: Line Color.
+fn write_line_color(w: &mut XmlWriter, ids: &mut Ids, target: Element, color: Rgb, duration: u32) {
+    let duration = duration.to_string();
+    let mut behaviour = |w: &mut XmlWriter, attribute: &str| {
+        w.start("p:cBhvr", &[]);
+        let id = ids.next();
+        w.empty(
+            "p:cTn",
+            &[("id", &id), ("dur", &duration), ("fill", "hold")],
+        );
+        target.write(w);
+        w.start("p:attrNameLst", &[]);
+        w.text_element("p:attrName", &[], attribute);
+        w.end("p:attrNameLst");
+        w.end("p:cBhvr");
+        w.start("p:to", &[]);
+    };
+    w.start("p:animClr", &[("clrSpc", "rgb"), ("dir", "cw")]);
+    behaviour(w, "stroke.color");
+    super::write_color(w, Color::Rgb(color));
+    w.end("p:to");
+    w.end("p:animClr");
+    w.start("p:set", &[]);
+    behaviour(w, "stroke.on");
+    w.empty("p:strVal", &[("val", "true")]);
+    w.end("p:to");
+    w.end("p:set");
 }
 
 /// Makes the target's text bold for the rest of the slide: Bold Reveal.
@@ -902,7 +1052,7 @@ mod tests {
             Target::Shape(0) => Some((5, Built::Graphic)),
             _ => None,
         };
-        write_timing(&mut w, animation, (motions, &[]), &resolve);
+        write_timing(&mut w, animation, (motions, &[], &[]), &resolve);
         let bytes = w.finish();
         let text = String::from_utf8(bytes).unwrap_or_default();
         text.split_once('\n')
@@ -1171,7 +1321,7 @@ mod tests {
         write_timing(
             &mut w,
             &animation,
-            (&[], &[flipbook(Begin::Click(1))]),
+            (&[], &[flipbook(Begin::Click(1))], &[]),
             &resolve,
         );
         let xml = String::from_utf8(w.finish()).unwrap();
@@ -1208,7 +1358,12 @@ mod tests {
         // With the slide, it starts as the main sequence does.
         let mut w = XmlWriter::new();
         let none = Animation::default();
-        write_timing(&mut w, &none, (&[], &[flipbook(Begin::Click(0))]), &resolve);
+        write_timing(
+            &mut w,
+            &none,
+            (&[], &[flipbook(Begin::Click(0))], &[]),
+            &resolve,
+        );
         let xml = String::from_utf8(w.finish()).unwrap();
         assert!(xml.contains("evt=\"onBegin\""), "{xml}");
         assert_eq!(xml.matches("nodeType=\"afterEffect\"").count(), 2);
@@ -1216,8 +1371,82 @@ mod tests {
         let mut w = XmlWriter::new();
         let mut far = flipbook(Begin::Click(0));
         far.frames.push(Target::Shape(7));
-        write_timing(&mut w, &none, (&[], &[far]), &resolve);
+        write_timing(&mut w, &none, (&[], &[far], &[]), &resolve);
         assert!(!String::from_utf8(w.finish()).unwrap().contains("p:timing"));
+    }
+
+    #[test]
+    fn a_timeline_waits_out_each_effect_from_its_start() {
+        use super::super::motion::Begin;
+        use super::super::timeline::{Timed, Timeline};
+        let resolve = |target: Target| match target {
+            Target::Shape(n) if n < 2 => Some((10 + n as u32, Built::Picture)),
+            _ => None,
+        };
+        let timed = |at, shape, class, preset, duration| Timed {
+            at,
+            paragraph: None,
+            target: Target::Shape(shape),
+            effect: Effect {
+                class,
+                preset,
+                duration,
+            },
+        };
+        let blue = Preset::LineColor(Rgb(0x12, 0x34, 0x56));
+        let timeline = |begin| Timeline {
+            begin,
+            effects: vec![
+                timed(0, 0, Class::Exit, Preset::Wheel, 6000),
+                timed(5000, 0, Class::Emphasis, blue, 1),
+                timed(6000, 1, Class::Entrance, Preset::Appear, 1),
+                // Not on the slide: it plays nothing.
+                timed(6000, 9, Class::Entrance, Preset::Appear, 1),
+            ],
+        };
+        let xml = |timeline: Timeline| {
+            let mut w = XmlWriter::new();
+            write_timing(
+                &mut w,
+                &Animation {
+                    clicks: vec![vec![]],
+                },
+                (&[], &[], &[timeline]),
+                &resolve,
+            );
+            String::from_utf8(w.finish()).unwrap()
+        };
+        // With the slide: one stage of three effects, their delays from its
+        // start and not one from another.
+        let start = xml(timeline(Begin::Click(0)));
+        assert!(start.contains("evt=\"onBegin\""), "{start}");
+        assert_eq!(start.matches("nodeType=\"afterEffect\"").count(), 1);
+        assert_eq!(start.matches("nodeType=\"withEffect\"").count(), 2);
+        for delay in ["0", "5000", "6000"] {
+            assert!(
+                start.contains(&format!(
+                    "Effect\"><p:stCondLst><p:cond delay=\"{delay}\"/>"
+                )),
+                "{delay}: {start}"
+            );
+        }
+        assert!(
+            start.contains("<p:animEffect transition=\"out\" filter=\"wheel(1)\">"),
+            "{start}"
+        );
+        assert!(start.contains("presetID=\"21\" presetClass=\"exit\" presetSubtype=\"1\""));
+        assert!(start.contains("<p:attrName>stroke.color</p:attrName>"));
+        assert!(start.contains("<a:srgbClr val=\"123456\"/>"));
+        // Two effects of one shape are build groups of their own.
+        assert!(start.contains("<p:bldP spid=\"10\" grpId=\"1\" animBg=\"1\"/>"));
+        // On a click of its own.
+        let click = xml(timeline(Begin::Click(1)));
+        assert!(!click.contains("onBegin"));
+        assert_eq!(
+            click.matches("nodeType=\"clickEffect\"").count(),
+            1,
+            "{click}"
+        );
     }
 
     #[test]

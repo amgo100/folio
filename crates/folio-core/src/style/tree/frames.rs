@@ -99,7 +99,7 @@ pub(super) fn states(
         .max()
         .unwrap_or(0);
     for k in 0..most {
-        let mut bodies: HashMap<Location, Content> = HashMap::new();
+        let mut bodies: HashMap<Location, generate::DrawnBody> = HashMap::new();
         let mut affected: HashSet<Location> = HashSet::new();
         for (i, states) in &sampled_states {
             let Some(state) = states.get(k) else {
@@ -109,7 +109,7 @@ pub(super) fn states(
             affected.extend(site.path.iter().copied());
             affected.insert(site.element.location);
             generate::locations_in(state, &mut affected);
-            bodies.insert(site.element.location, state.clone());
+            bodies.insert(site.element.location, (state.clone(), EcoVec::new()));
         }
         let root = generate::join(&doc.root, &bodies, &affected);
         let (restyled, _) = generate::restyle(

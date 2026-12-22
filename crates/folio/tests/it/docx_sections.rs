@@ -7,7 +7,7 @@
 
 use std::io::{Cursor, Read};
 
-use folio::{Name, Target, World};
+use folio::{BuildKey, Name, ReportItem, Target, World};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -124,6 +124,23 @@ fn a_document_without_furniture_is_one_section_without_parts() {
     let settings = part(&parts, "word/settings.xml");
     assert!(!settings.contains("mirrorMargins"), "{settings}");
     assert!(!settings.contains("evenAndOddHeaders"), "{settings}");
+}
+
+#[test]
+fn page_count_is_a_numpages_field() {
+    let world = world(
+        "page footer { content: \"Page \" page-number() \" of \" page-count(); }\n",
+        BODY,
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let found = sections(document);
+    let footer = referenced(&parts, found[0], "footerReference", "default");
+    assert!(footer.contains("> PAGE <"), "{footer}");
+    assert!(footer.contains("> NUMPAGES <"), "{footer}");
+    assert!(footer.contains(">1<"), "{footer}");
+    assert!(footer.contains("> of <"), "{footer}");
 }
 
 #[test]
@@ -424,4 +441,247 @@ fn a_named_masters_trailers_stand_at_its_own_margin() {
         document.contains(r#"<w:tab w:val="right" w:pos="9184"/>"#),
         "{document}"
     );
+}
+
+/// What the export report says of the notes build, as (kind, property,
+/// element): `omitted` for what Word leaves out, `direct` for direct
+/// formatting.
+fn report(world: &World) -> Vec<(&'static str, String, String)> {
+    let key = BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(world, [key]).unwrap();
+    let mut found: Vec<_> = reports[0]
+        .items
+        .iter()
+        .filter_map(|item| match &item.item {
+            ReportItem::Unsupported {
+                property, element, ..
+            } => Some(("omitted", property.clone(), element.clone())),
+            ReportItem::Direct {
+                property, element, ..
+            } => Some(("direct", property.clone(), element.clone())),
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+const ITEMS: &str = "page header start { content: \"Physics\"; }\n\
+                     page header center { content: field(doc.title); }\n\
+                     page header end { content: \"Page \" page-number(); }\n";
+
+/// A header's items are one paragraph, the centre and the end after
+/// Word's alignment tabs, which the items' own `content` replaces the
+/// header's (D-1331-1).
+#[test]
+fn a_header_s_items_are_one_line_with_alignment_tabs() {
+    let world = world(
+        &format!("page header {{ content: \"Left out\"; }}\n{ITEMS}"),
+        "#doc(title: [Forces], subject: \"Mechanics\")\n\nSome text.\n",
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert_eq!(
+        header.matches("<w:p>").count() + header.matches("<w:p ").count(),
+        1,
+        "{header}"
+    );
+    let physics = header.find(">Physics<").expect(header);
+    let center = header
+        .find(r#"<w:ptab w:relativeTo="margin" w:alignment="center""#)
+        .expect(header);
+    let title = header.find("> TITLE <").expect(header);
+    let end = header
+        .find(r#"<w:ptab w:relativeTo="margin" w:alignment="right""#)
+        .expect(header);
+    let page = header.find("> PAGE <").expect(header);
+    assert!(
+        physics < center && center < title && title < end && end < page,
+        "{header}"
+    );
+    // The title's field holds Folio's text of it.
+    assert!(header.contains(">Forces<"), "{header}");
+    assert!(!header.contains("Left out"), "{header}");
+}
+
+/// The subject is Word's `SUBJECT` field; any other field is its text.
+#[test]
+fn the_subject_is_a_field_of_its_own() {
+    let world = world(
+        "page footer { content: field(doc.subject) \" \u{2013} \" field(doc.title); }\n",
+        "#doc(title: [Forces], subject: \"Mechanics\")\n\nSome text.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found = sections(part(&parts, "word/document.xml"));
+    let footer = referenced(&parts, found[0], "footerReference", "default");
+    assert!(footer.contains("> SUBJECT <"), "{footer}");
+    assert!(footer.contains(">Mechanics<"), "{footer}");
+    assert!(footer.contains("> TITLE <"), "{footer}");
+    assert!(!footer.contains("<w:ptab"), "{footer}");
+}
+
+/// An item that prints nothing still holds its place, and an empty end
+/// leaves no tab behind.
+#[test]
+fn items_keep_their_places() {
+    let world = world(
+        "page header end { content: \"Page \" page-number(); }\n\
+         page footer center { content: \"Draft\"; }\n",
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert_eq!(header.matches("<w:ptab").count(), 2, "{header}");
+    assert!(header.contains(r#"w:alignment="right""#), "{header}");
+    let footer = referenced(&parts, found[0], "footerReference", "default");
+    assert_eq!(footer.matches("<w:ptab").count(), 1, "{footer}");
+    assert!(footer.contains(r#"w:alignment="center""#), "{footer}");
+}
+
+/// A piece is a run of a character style named by its export name, or its
+/// class, with its border as the run's; what Word's run border cannot
+/// draw is in the export report (D-1331-1).
+#[test]
+fn a_piece_is_a_character_style_with_a_border() {
+    let world = world(
+        "page header end { content: piece(\"TEACHER COPY\", class: \"stamp\"); }\n\
+         page header piece.stamp { border: 0.5pt solid #cc0000; padding: 2pt 3pt; \
+         border-radius: 2pt; color: #cc0000; font-weight: bold; }\n\
+         page footer { content: piece(\"DRAFT\", class: \"draft\"); }\n\
+         page footer piece.draft { export-name: \"Draft mark\"; background: #eeeeee; }\n",
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let styles = part(&parts, "word/styles.xml");
+    let stamp = styles
+        .split("<w:style ")
+        .find(|s| s.contains(r#"<w:name w:val="stamp"/>"#))
+        .unwrap_or_else(|| panic!("no stamp style in {styles}"));
+    assert!(stamp.contains(r#"w:type="character""#), "{stamp}");
+    assert!(
+        stamp.contains(r#"<w:bdr w:val="single" w:sz="4" w:space="3" w:color="CC0000"/>"#),
+        "{stamp}"
+    );
+    assert!(stamp.contains("<w:b/>"), "{stamp}");
+    assert!(stamp.contains(r#"<w:color w:val="CC0000"/>"#), "{stamp}");
+    assert!(
+        styles.contains(r#"<w:name w:val="Draft mark"/>"#),
+        "{styles}"
+    );
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert!(header.contains("<w:rStyle w:val="), "{header}");
+    assert!(header.contains(">TEACHER COPY<"), "{header}");
+    // The border is the style's, not the run's own.
+    assert!(!header.contains("<w:bdr"), "{header}");
+    let report = report(&world);
+    for (property, element) in [
+        ("background", "page footer piece"),
+        ("border-radius", "page header end piece"),
+        ("padding", "page header end piece"),
+    ] {
+        assert!(
+            report.contains(&("omitted", property.into(), element.into())),
+            "{property} of {element}: {report:?}"
+        );
+    }
+}
+
+/// An item's look beyond its header's is direct formatting the export
+/// report lists, and its fields take it too.
+#[test]
+fn an_item_s_own_look_is_direct_formatting() {
+    let world = world(
+        "page header end { content: \"Page \" page-number(); color: #336699; }\n",
+        BODY,
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert!(
+        header.matches(r#"<w:color w:val="336699"/>"#).count() >= 2,
+        "{header}"
+    );
+    let report = report(&world);
+    assert!(
+        report.contains(&("direct", "color".into(), "page header end".into())),
+        "{report:?}"
+    );
+}
+
+/// A running mark after text in an item stands where the item prints it,
+/// in the item's look, and the item keeps its header's look.
+#[test]
+fn an_item_keeps_its_header_s_look_and_its_marks() {
+    let world = world(
+        "page header { color: #666666; font-weight: bold; }\n\
+         page header start { content: \"Physics\"; }\n\
+         page header end { content: \"By \" field(doc.title) \" \u{2013} \" last-mark(section); \
+         color: #336699; }\n",
+        "#doc(title: [Forces])\n\n= Waves\n\nSome text.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    // Nothing undoes the header style's colour and weight.
+    assert!(!header.contains("000000"), "{header}");
+    assert!(!header.contains(r#"<w:b w:val="0"/>"#), "{header}");
+    let title = header.find("> TITLE <").expect(header);
+    let mark = header.find("STYLEREF").expect(header);
+    assert!(title < mark, "{header}");
+    // The mark's field runs in the item's colour.
+    let field = &header[mark.saturating_sub(200)..mark];
+    assert!(field.contains("336699"), "{header}");
+}
+
+/// Masters whose items print alike but look different keep their own
+/// looks.
+#[test]
+fn left_and_right_items_keep_their_own_looks() {
+    let world = world(
+        "page { sides: two; }\n\
+         page header end { content: \"Page \" page-number(); }\n\
+         page:left header end { color: #cc0000; }\n",
+        &format!("{BODY}\n#pagebreak()\n\nMore.\n"),
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let right = referenced(&parts, found[0], "headerReference", "default");
+    let left = referenced(&parts, found[0], "headerReference", "even");
+    assert!(!right.contains("CC0000"), "{right}");
+    assert!(left.contains("CC0000"), "{left}");
+}
+
+/// A Word handout, whose pages show slides, leaves out the deck's section
+/// number and a slide's fields, and the export report lists them
+/// (D-1638-1, D-1638-2).
+#[test]
+fn a_handout_leaves_out_deck_furniture() {
+    let world = world(
+        "doc { presentation: handout; }\n\
+         page footer { content: \"Part \" section-number() \" \" field(slide.eyebrow); }\n",
+        "= Forces\n\n#slide(eyebrow: [Worked example])[Alpha.]\n",
+    );
+    let (_, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("error")),
+        "{messages:?}"
+    );
+    let report = report(&world);
+    for property in ["section-number", "field"] {
+        assert!(
+            report
+                .iter()
+                .any(|(kind, p, _)| *kind == "omitted" && p == property),
+            "{property}: {report:?}"
+        );
+    }
 }

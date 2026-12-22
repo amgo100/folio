@@ -11,11 +11,12 @@
 //!   draws the final state's items, styled as layout styled them, with
 //!   only where primitives stand changed (SPEC §10.3), so the times
 //!   sampled stand for all of them;
-//! - each step's page painted for the views of its dynamic elements in
-//!   the state they start in ([`super::Dynamics::paint`], the `views`
-//!   message's binary page), and what the accessible mirror says of them:
-//!   their accessible names, the options of a choice, units and the
-//!   values they publish as text;
+//! - each step's page painted for the views of its dynamic elements
+//!   ([`super::Dynamics::paint`], the `views` message's binary page), in
+//!   the state they start in and, for a package's, in each state the
+//!   build tried ([`folio_core::runtime::tried_views`]), and what the accessible mirror says of them: their
+//!   accessible names, the options of a choice, units and the values they
+//!   publish as text;
 //! - the presenter view's `notes` message ([`super::outline`]): each
 //!   slide's title and speaker notes and the deck sections' headings.
 //!
@@ -72,6 +73,10 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
                 for layout in &slide.layouts {
                     for page in &layout.pages {
                         sent.boxes.push((page.fragment.clone(), "a slide"));
+                        // What a state may show of it.
+                        if let Some(whole) = &page.whole {
+                            sent.boxes.push((whole.clone(), "a slide"));
+                        }
                     }
                 }
             }
@@ -112,9 +117,9 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
             }
         }
     }
-    // The dynamic elements, painted for the views they start with: each
-    // step's page painted for the elements it shows, together, as
-    // `Dynamics::paint` paints it.
+    // The dynamic elements, painted for the views they start with and for
+    // each state a package's were tried in: each step's page painted for the
+    // elements it shows, together, as `Dynamics::paint` paints it.
     let host = folio_core::db::component_host(db, build.project(db)).as_ref();
     let mut views = Vec::new();
     for site in folio_core::runtime::sites(db, build) {
@@ -141,14 +146,23 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
             sent.strings
                 .extend(value.unit.iter().map(|u| u.to_string()));
         }
-        let view = behaviour.view(&site.fields, &behaviour.init(&site.fields));
-        sent.strings
-            .extend(view.values.iter().filter_map(|(_, value)| text(value)));
-        views.push((site, view));
+        let mut shows = vec![behaviour.view(&site.fields, &behaviour.init(&site.fields))];
+        for view in folio_core::runtime::tried_views(db, build.project(db), &site) {
+            if !shows.contains(&view) {
+                shows.push(view);
+            }
+        }
+        for view in &shows {
+            sent.strings
+                .extend(view.values.iter().filter_map(|(_, value)| text(value)));
+            sent.strings
+                .extend(view.words.iter().map(|w| w.to_string()));
+        }
+        views.push((site, shows));
     }
     for (index, slide) in laid.iter().enumerate() {
         let Some(slide) = slide else { continue };
-        let on: Vec<&(folio_core::runtime::Site, folio_component::View)> = views
+        let on: Vec<&(folio_core::runtime::Site, Vec<folio_component::View>)> = views
             .iter()
             .filter(|(site, _)| site.slide == index)
             .collect();
@@ -157,25 +171,33 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
         }
         // Steps that share a layout show the same elements: an element is
         // hidden on a step whose first page does not place it.
-        for layout in &slide.layouts {
+        for (at, layout) in slide.layouts.iter().enumerate() {
             let Some(first) = layout.pages.first() else {
                 continue;
             };
+            // The first step that shows the layout.
+            let step = slide.steps.iter().position(|&l| l == at).unwrap_or(0) + 1;
+            let step = u32::try_from(step).unwrap_or(u32::MAX);
             let shown: Vec<_> = on
                 .iter()
                 .filter(|(site, _)| folio_core::runtime::area(&first.fragment, site).is_some())
                 .collect();
+            // What a state can show stands on the page, seen or not, so
+            // the whole page holds what every set of states shows of it
+            // (D-1712-1); the elements' own text and drawings are painted
+            // for the first state of each, the second of each and so on.
+            let states = shown.iter().map(|(_, views)| views.len()).max();
             for page in &layout.pages {
-                let mut painted: Option<Fragment> = None;
-                for (site, view) in &shown {
-                    let base = painted.as_ref().unwrap_or(&page.fragment);
-                    if let Some(next) = folio_core::runtime::paint(db, build, base, site, view) {
-                        painted = Some(next);
+                for state in 0..states.unwrap_or(0) {
+                    let views: Vec<_> = shown
+                        .iter()
+                        .filter_map(|(site, views)| Some((site, views.get(state)?)))
+                        .collect();
+                    let painted = folio_core::runtime::paint(db, build, index, step, page, &views);
+                    if let Some(painted) = painted {
+                        sent.boxes
+                            .push((painted, "a slide painted for its dynamic elements"));
                     }
-                }
-                if let Some(painted) = painted {
-                    sent.boxes
-                        .push((painted, "a slide painted for its dynamic elements"));
                 }
             }
         }

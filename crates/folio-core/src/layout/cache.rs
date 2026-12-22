@@ -23,7 +23,7 @@ use super::grid::{GridKey, GridLayout};
 use super::linebreak::Deadline;
 use super::math::LaidImage;
 use super::paragraph::{
-    LineSlot, Measures, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
+    BoxMetrics, LineSlot, Measures, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
     SegmentMetrics, hyphen_glyphs, layout_paragraph, measure_paragraph,
 };
 use crate::diag::Diagnostic;
@@ -258,6 +258,7 @@ struct KeyData {
     style: ParagraphStyle,
     segments: EcoVec<SegmentMetrics>,
     objects: EcoVec<ObjectMetrics>,
+    boxes: EcoVec<BoxMetrics>,
     widths: EcoVec<Abs>,
 }
 
@@ -268,6 +269,7 @@ impl Key {
             style: input.style,
             segments: input.segments.clone(),
             objects: input.objects.clone(),
+            boxes: input.boxes.clone(),
             widths: slots.iter().map(|s| s.width).collect(),
         };
         let mut hasher = Fx::default();
@@ -307,6 +309,7 @@ impl Job {
             style: self.key.data.style,
             segments: self.key.data.segments.clone(),
             objects: self.key.data.objects.clone(),
+            boxes: self.key.data.boxes.clone(),
         };
         layout_paragraph(&input, &self.slots, None)
     }
@@ -940,6 +943,8 @@ mod tests {
                 justify: false,
                 protrusion: false,
                 font_size: Abs::pt(10.0),
+                hang: None,
+                hung_from: None,
             },
             segments: EcoVec::from([SegmentMetrics {
                 size: Abs::pt(10.0),
@@ -956,6 +961,7 @@ mod tests {
                 after: None,
                 binds: false,
             }]),
+            boxes: EcoVec::new(),
         }
     }
 
@@ -1096,6 +1102,8 @@ mod tests {
                 justify: false,
                 protrusion: false,
                 font_size: Abs::pt(10.0),
+                hang: None,
+                hung_from: None,
             },
             segments: EcoVec::from([SegmentMetrics {
                 size: Abs::pt(10.0),
@@ -1112,6 +1120,7 @@ mod tests {
                 after: None,
                 binds: false,
             }]),
+            boxes: EcoVec::new(),
         };
         let slots = [LineSlot {
             offset: Abs::zero(),

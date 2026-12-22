@@ -208,6 +208,56 @@ slide-layout "Picture with Caption" {
 }
 ```
 
+Content starts at the top of its slide. To centre it between the title and
+the foot of the layout's `body` area on every slide, write
+`align-content: center;` in the `body` of the slide master. A rule on a class
+of slides changes those: `slide.notes { align-content: start; }`.
+`end` puts the content at the foot. A slide with steps keeps its content
+still: every step stands where the last one does. In PowerPoint, text alone
+on its slide takes PowerPoint's own setting and stays centred as you edit it;
+text beside a table or a picture stands where Folio puts it.
+
+A layout may have more areas, under names of your own. `slide-area` puts an
+element in one of them. The `lesson` example sets the time a task takes in
+the corner beside its title:
+
+```fsty
+slide-layout "Timed Task" {
+  title: area(5%, 5%, 65%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+  clock: area(75%, 5%, 20%, 15%);
+  clock {
+    align-content: center;
+  }
+}
+
+slide.task {
+  slide-layout: "Timed Task";
+}
+
+figure.clock {
+  slide-area: clock;
+}
+```
+
+- Only a block at the top of the slide goes to an area. What `#only`,
+  `#uncover` or `#alert` holds there may name one too.
+- On such a layout each block stands in its own area: the title in `title`,
+  a picture in `picture` and the rest in `body`. One area never pushes
+  another down.
+- The rule of an area, `clock { align-content: center; }`, says where its
+  content stands in it. Without one, the slide's `align-content` applies to
+  every area but the title's.
+- A section with a background, padding or columns goes into an area as one
+  block. `columns` on the slide itself sets the text of `body` in columns.
+- Folio warns of a name the layout has no area of, and of content taller
+  than its area.
+- In PowerPoint each area is a placeholder of the layout under its name. Its
+  text goes in it, and tables and drawings stand where Folio puts them. On a
+  `pptx-template`, name the template's placeholders after your areas in
+  PowerPoint's selection pane; an area without one is a text box, which
+  `--report export` lists.
+
 `slide-role` says what an element is on its slide:
 
 - `title`: the slide's title, set as the master's `title`;
@@ -352,6 +402,21 @@ own:
   which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
   slides 4, 5, 6 there.
 
+A grid whose cells hold only text becomes a PowerPoint table, in
+PowerPoint's table style. A grid that lays a slide out, with a picture, a
+drawing, a display formula or another grid in a cell, becomes shapes
+instead: a text box for each cell, with its background, borders and
+rounded corners, where the PDF slide has it. `pptx-grid` on a grid
+chooses:
+
+- `auto`, the default, decides as above;
+- `shapes` writes a grid of text as shapes too, so that it keeps its own
+  look and its cells can come in one by one;
+- `table` keeps a table, and leaves out what a table cannot hold, with a
+  warning.
+
+`folio build --report export` lists the grids written as shapes.
+
 Text too long for a slide's body is fitted in PowerPoint by
 `slide-overflow`. It is read on the `#slide`, and both
 it and `slide-fit-margin` are inherited, so a rule on `doc` sets them for
@@ -432,18 +497,22 @@ at the slide's size, with nothing between the slides.
 
 ## Timers and controls
 
-The timer and inputs components come with Folio. A project that uses them
-declares them in `folio.toml`:
+The `inputs` component comes with Folio and gives sliders, buttons and
+other controls. Folio has no countdown of its own: a package holds one. The
+`explore` example keeps such a package in its folder `clock`, which you
+can copy into your project. Declare both in `folio.toml`:
 
 ```toml
 [components]
 inputs = {}
 plot = {}
-timer = {}
+"@school/clock" = { path = "clock" }
 units = {}
 ```
 
-The graph below needs `plot` too, and its quantities `units`.
+The graph below needs `plot` too, and its quantities `units`. After you add
+or change a package, run `folio components update`, which writes it to
+`folio.lock`.
 
 A countdown starts on a step, on a button, on a click, or by hand:
 
@@ -479,6 +548,132 @@ countdown.starter {
 
 `fallback` takes `auto` (the component's), `caption` (the label and the
 value), `none`, or text.
+
+### Elements of your own that change
+
+A package can hold elements that change during a presentation: a countdown,
+a timer with a ring, a score, a traffic light. You write three functions, and Folio
+keeps the state, runs the clock and shows the drawing. This score goes up
+by one at each click.
+
+In `folio-package.toml`, name the states the element can be in and the
+functions:
+
+```toml
+[dynamic.score]
+states = ["counting", "won"]
+init = "score-init"
+on = "score-on"
+draw = "score-draw"
+alt = "score-alt"
+```
+
+In the package's `lib.fol`, declare the element and write them:
+
+```fol
+#element score(target: int = 5) { kind: block }
+
+#let score-init(it) = (state: "counting", points: 0)
+
+#let score-on(it, now, event) = if event.kind == "click" {
+  let points = now.points + 1
+  (state: if points >= it.target { "won" } else { "counting" }, points: points)
+} else {
+  now
+}
+
+#let score-draw(it, now) = {
+  shape(circle((0, 0), 18))
+  label((0, 0))[#now.points]
+}
+
+#let score-alt(it, now) = "A score, out of " + str(it.target)
+```
+
+- `score-init` gives the state at the start: a dictionary with the name of
+  the state in `state`, and any numbers, texts or times you want to keep.
+- `score-on` gets the element's fields, the state now and what happened,
+  and gives the state after it. `event.kind` is `"start"`, `"time"`,
+  `"click"` or `"input"`.
+- `score-draw` draws a state, and `score-alt`, which you may leave out, says
+  the drawing in words.
+
+For something that happens after a time, put `next` in the state: with
+`(state: "red", next: 5s)`, a `"time"` event comes five seconds later. In
+`draw`, `now.left` is the time left until then and `now.elapsed` the time
+since the state began, so a drawing can move as the clock runs. `runs: true`
+starts a clock with no end, for a stopwatch, and `paused: true` holds it.
+
+An element can also stand in a line of text and show words instead of a
+drawing. Declare it with `kind: inline`, and name a function `text` in place
+of `draw` and `alt`. It gets the same two values and returns a string, such
+as `str(now.points) + " points"`.
+
+Folio keeps room for the longest text it finds, so the line never moves. A
+count with no end needs that room from you: `reserve: "000 points"` in the
+stylesheet. The countdown above is made this way: see
+[`clock/lib.fol`](examples/slides/explore/clock/lib.fol).
+
+A field of type `start` lets the page say when the clock starts, as for a
+countdown. Without one, it starts when the slide is shown. Left out of the call,
+it is a click, and a click starts the element again once its time is up.
+
+The drawing is an element named after yours, `score-drawing`, and so is each
+content field. A stylesheet can paint them by state:
+
+```fsty
+score-drawing {
+  width: 1.5cm;
+}
+
+score-drawing:won {
+  background: #cfe8d5;
+}
+```
+
+A state can change what stands around the element too. Here a hint, an
+element of your own (`#element hint() { kind: block }`), waits in its place
+after the score and appears when the score is won:
+
+```fsty
+hint {
+  visibility: hidden;
+}
+
+score:won + hint {
+  visibility: visible;
+  color: #1a7f37;
+}
+```
+
+The state may stand on any part of a selector, or inside `:has(..)`, as in
+`slide:has(score:won) hint`. Nothing on the slide moves, since a state may
+change paint only. PDF, Word and PowerPoint show the score as it starts: the
+hint's space stays blank, and its text is not in the file. With
+`score { static-state: won; }` they show the score won and the hint with it. A
+live build ignores `static-state`.
+
+When Folio builds the deck it tries the element out, with its timed events
+and some clicks, to find how each state looks and keep room for it. A
+mistake in any state is an error then, not during the lesson. If something
+still goes wrong live, the element keeps its last picture and the presenter
+view says why.
+
+PDF and Word show the first state, or the one `static-state` names. PowerPoint plays an element whose timed
+events come to an end without a click or a key, started with its slide, on
+a step or by a click: its states change at their times, and a ring that
+empties clockwise from its top does so smoothly. Text that counts, such as a timer's figures,
+stays as it starts until the last state, and the next click on the slide
+ends what is running. What its states restyle on the slide plays with it: a
+hint comes into view at the warning, a paragraph changes colour, a box fades
+into another. A change of part of a paragraph does not play. Any other element
+shows its first state there, or the one `static-state` names, with what that
+restyles, and the export report says why and what else does not play
+(`folio check --report export`).
+
+[This project](examples/slides/score) holds the score. The one in
+[`tests/corpus/timers`](../../tests/corpus/timers) has a timer with a
+ring, a traffic light and a stopwatch made the same way.
 
 ## Live regions
 

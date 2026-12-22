@@ -51,7 +51,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Registry, Target};
+use folio_component::{Location, Registry, Target};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{DiagSpan, FileId, Source, Span, SyntaxKind, SyntaxNode};
 pub use salsa::Durability;
@@ -171,11 +171,15 @@ pub struct Project {
     pub comments: bool,
     /// The first-party components the compiler carries as packages (SPEC
     /// §3.4, D-1588-1), whose files the host puts in the world under their
-    /// roots ([`crate::package::served_root`]: `@exam`) and keeps there.
-    /// Empty, the default, in a world without them. [`Durability::HIGH`].
+    /// roots ([`crate::package::served_root`]: `@exam`) and keeps there,
+    /// each with the names of the elements its content files declare,
+    /// which a project that does not declare it is told to declare it by
+    /// without its files being parsed ([`crate::package::undeclared_bundled`],
+    /// #1623). Empty, the default, in a world without them.
+    /// [`Durability::HIGH`].
     #[default]
     #[returns(ref)]
-    pub bundled: std::collections::BTreeSet<crate::project::ComponentName>,
+    pub bundled: BTreeMap<crate::project::ComponentName, EcoVec<Name>>,
 }
 
 /// A content (`.fol`) or stylesheet (`.fsty`) file.
@@ -391,6 +395,24 @@ pub struct Build<'db> {
     /// and the leak check never reads one. `false` for every other build.
     #[returns(copy)]
     pub ghosts: bool,
+    /// For the deck of a PPTX build, the dynamic elements PowerPoint plays
+    /// by time ([`Played`], SPEC §10.5): each starts in its first state, and
+    /// its slide has a step for each moment its states restyle others.
+    /// `None` for every other build, whose dynamic elements are all in their
+    /// static states.
+    #[returns(ref)]
+    pub played: Option<Played>,
+}
+
+/// What of a deck's dynamic elements PowerPoint plays by time (SPEC §10.5,
+/// §11.3, D-1712-2).
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct Played {
+    /// The dynamic elements it plays, in document order.
+    pub plays: EcoVec<Location>,
+    /// The elements that their states restyle in a way it does not play,
+    /// which are as the elements' static states have them.
+    pub still: EcoVec<Location>,
 }
 
 /// The [`Build::step`] of a deck as a handout shows it: every slide at its
@@ -415,7 +437,7 @@ impl<'db> Build<'db> {
         pass: Option<crate::resolve::PageNumbers>,
     ) -> Self {
         Self::with_all(
-            db, project, target, variant, version, pass, None, None, false, false, false,
+            db, project, target, variant, version, pass, None, None, false, false, false, None,
         )
     }
 
@@ -434,6 +456,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -452,6 +475,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -470,6 +494,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -491,6 +516,29 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
+        )
+    }
+
+    /// The build of a deck that plays some of its dynamic elements by time
+    /// ([`Build::played`]), or, with `None`, none of them.
+    pub fn with_played(self, db: &'db dyn Db, played: Option<Played>) -> Self {
+        if *self.played(db) == played {
+            return self;
+        }
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            self.pass(db).clone(),
+            self.step(db),
+            self.sample(db),
+            self.untargeted(db),
+            self.deck(db),
+            self.ghosts(db),
+            played,
         )
     }
 
@@ -524,14 +572,38 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             self.ghosts(db),
+            self.played(db).clone(),
         )
+    }
+
+    /// What tells the builds of one deck from those of another that plays
+    /// more or less ([`Build::played`]): the build with no pass, step or
+    /// sample, for [`crate::diag::ReportedShown`].
+    pub fn shown_id(self, db: &'db dyn Db) -> salsa::Id {
+        use salsa::plumbing::AsId;
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            None,
+            None,
+            None,
+            self.untargeted(db),
+            false,
+            self.ghosts(db),
+            self.played(db).clone(),
+        )
+        .as_id()
     }
 
     /// The build styled without its target's overlays (SPEC §6.1), as a
     /// numbering group's common tree is: its base build ([`Build::base`])
     /// with [`Build::untargeted`] set. Nothing of it may depend on a
     /// format, so its target is fixed, PDF, and every target of a variant
-    /// whose common tree needs it shares it
+    /// whose common tree needs it shares it, but for a live build, whose
+    /// Select keeps what `visibility: hidden` hides
     /// ([`crate::variants::common::common_build`]).
     pub fn without_target_overlays(self, db: &'db dyn Db) -> Self {
         let base = self.base(db);
@@ -541,7 +613,10 @@ impl<'db> Build<'db> {
         Self::with_all(
             db,
             base.project(db),
-            Target::Pdf,
+            match base.target(db) {
+                Target::Live => Target::Live,
+                _ => Target::Pdf,
+            },
             base.variant(db).clone(),
             base.version(db).clone(),
             None,
@@ -550,6 +625,7 @@ impl<'db> Build<'db> {
             true,
             base.deck(db),
             false,
+            None,
         )
     }
 
@@ -569,6 +645,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             true,
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -594,6 +671,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             true,
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -615,6 +693,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             false,
             self.ghosts(db),
+            self.played(db).clone(),
         )
     }
 
@@ -646,6 +725,7 @@ impl<'db> Build<'db> {
             self.untargeted(db),
             self.deck(db),
             ghosts,
+            self.played(db).clone(),
         )
     }
 
@@ -1058,7 +1138,7 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
                         eco_format!(
                             "`{}` is a file of package `{}`, which the project cannot import",
                             dep.path.as_str(),
-                            package.manifest.name.v
+                            package.name
                         ),
                     )
                     .with_hint(
@@ -1117,10 +1197,7 @@ pub fn component_host(db: &dyn Db, project: Project) -> Option<ComponentHost> {
                 diag::report(db, error);
             }
             // The first-party packages it does not declare (D-1588-1).
-            host.with_undeclared_packages(
-                crate::package::bundled(db, project),
-                &project.manifest(db).components,
-            );
+            host.with_undeclared_packages(crate::package::undeclared_bundled(db, project));
             // The elements the project declares (SPEC §4.3).
             let elements = crate::eval::project_component(db, project);
             if let Some(error) = host.with_project(elements.as_ref()) {

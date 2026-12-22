@@ -19,6 +19,7 @@ use folio_syntax::ast::{self, AstNode, StyleItem};
 use folio_syntax::{DiagSpan, DiagSpanKind, Source, Span};
 
 use crate::diag::{Diagnostic, Fix};
+use crate::package::UndeclaredNames;
 use crate::project::{Bindings, ComponentSource, Components, Insertion, is_first_party};
 
 /// Errors for the components a project declares in `[components]` that the
@@ -55,9 +56,10 @@ pub fn unhosted(registry: &Registry, components: &Components) -> Vec<Diagnostic>
 pub struct ComponentHost {
     components: Vec<Hosted>,
     bindings: Bindings,
-    /// The first-party components registered that the project does not
-    /// declare, whose names an error names (D-1557-1).
-    undeclared: Vec<Registered>,
+    /// The first-party components registered or carried as packages that
+    /// the project does not declare, with the names an error names
+    /// (D-1557-1).
+    undeclared: Vec<UndeclaredNames>,
 }
 
 /// A component in use.
@@ -87,7 +89,7 @@ impl ComponentHost {
         for registered in registry.components() {
             if !components.is_enabled(registered.name().as_str()) {
                 if is_first_party(registered.name()) {
-                    undeclared.push(registered.clone());
+                    undeclared.push(UndeclaredNames::of(registered));
                 }
                 continue;
             }
@@ -123,18 +125,10 @@ impl ComponentHost {
     /// Records the first-party components the compiler carries as
     /// packages (SPEC §3.4, D-1588-1) that the project does not declare,
     /// so that a use of one of their names says to declare the component,
-    /// as for a native first-party component (D-1557-1).
-    pub fn with_undeclared_packages(
-        &mut self,
-        packages: &[crate::package::Package],
-        components: &Components,
-    ) {
-        self.undeclared.extend(
-            packages
-                .iter()
-                .filter(|p| p.bundled && !components.is_enabled(p.registered.name().as_str()))
-                .map(|p| p.registered.clone()),
-        );
+    /// as for a native first-party component (D-1557-1): their names only
+    /// ([`crate::package::undeclared_bundled`], #1624).
+    pub fn with_undeclared_packages(&mut self, packages: &[UndeclaredNames]) {
+        self.undeclared.extend(packages.iter().cloned());
     }
 
     /// Hosts the packages a project declares by path (SPEC §3.4, §3.6,
@@ -255,20 +249,23 @@ impl ComponentHost {
     /// `inputs.slider`, written in content as a variable) is `name`'s name
     /// with no namespace and the kind's item ignored.
     pub fn undeclared(&self, kind: Kind, name: &QualifiedName) -> Option<Undeclared<'_>> {
-        let has = |c: &Registered, item: &str| match kind {
-            Kind::Element => c.element(item).is_some(),
-            Kind::Property => c.property(item).is_some(),
-            Kind::MathFunction => c.math_function(item).is_some(),
+        let has = |c: &UndeclaredNames, item: &str| {
+            let names = match kind {
+                Kind::Element => &c.elements,
+                Kind::Property => &c.properties,
+                Kind::MathFunction => &c.math_functions,
+            };
+            names.iter().any(|n| n.as_str() == item)
         };
         let component = match &name.namespace {
             Some(namespace) => self
                 .undeclared
                 .iter()
-                .find(|c| &c.manifest.namespace() == namespace && has(c, name.name.as_str())),
+                .find(|c| &c.namespace() == namespace && has(c, name.name.as_str())),
             None => self.undeclared.iter().find(|c| has(c, name.name.as_str())),
         }?;
         Some(Undeclared {
-            component: component.name(),
+            component: &component.name,
             insert_at: None,
         })
     }
@@ -286,9 +283,12 @@ impl ComponentHost {
         if self.components().any(has) {
             return None;
         }
-        let component = self.undeclared.iter().find(|c| has(c))?;
+        let component = self
+            .undeclared
+            .iter()
+            .find(|c| c.furniture.iter().any(|f| f.as_str() == function))?;
         Some(Undeclared {
-            component: component.name(),
+            component: &component.name,
             insert_at: None,
         })
     }
@@ -300,9 +300,9 @@ impl ComponentHost {
         let component = self
             .undeclared
             .iter()
-            .find(|c| c.manifest.namespace().as_str() == namespace)?;
+            .find(|c| c.namespace().as_str() == namespace)?;
         Some(Undeclared {
-            component: component.name(),
+            component: &component.name,
             insert_at: None,
         })
     }

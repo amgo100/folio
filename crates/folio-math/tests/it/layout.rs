@@ -180,6 +180,7 @@ fn quantity_runs(value: &str, unit: &str, alphabet: Option<folio_math::MathVaria
         body: Row::new(nodes),
         speech: None,
         plain: None,
+        forms: Default::default(),
         span,
     }));
     if let Some(variant) = alphabet {
@@ -353,6 +354,7 @@ fn with_call(body: &folio_math::Formula) -> folio_math::Formula {
         body: body.lines()[0].row.clone(),
         speech: None,
         plain: None,
+        forms: Default::default(),
         span,
     }));
     let mut nodes: Vec<Node> = formula("x =").lines()[0].row.nodes().to_vec();

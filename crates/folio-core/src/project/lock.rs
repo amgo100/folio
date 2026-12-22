@@ -469,6 +469,9 @@ fn read_bindings(cx: &mut Cx, table: &Table<'_>, components: &[LockedPackage]) -
                 continue;
             };
             let text = component.v.as_str();
+            if !known.contains(&text) && super::values::REMOVED_COMPONENTS.contains(&text) {
+                continue;
+            }
             if !known.contains(&text) {
                 let error = cx.error(
                     value.span.clone(),

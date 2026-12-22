@@ -11,9 +11,11 @@
 //! primitive is named by its element and classes; the groups that hold
 //! primitives nest as they do in the drawing.
 
-use folio_component::{Abs, Color, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape};
+use folio_component::{
+    Abs, Color, FragmentItem, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape,
+};
 use folio_core::layout::resolved::{
-    MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind,
+    MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind, ResolvedLabel,
 };
 use folio_draw::HeadKind;
 use folio_ooxml::content::EMU_PER_PT;
@@ -32,9 +34,7 @@ pub(crate) struct Names<'a> {
     /// A label's text as runs and formulas, or `None` where it holds what
     /// the writer cannot write (an image), which makes the drawing its
     /// picture.
-    pub label: &'a mut dyn FnMut(
-        &folio_core::layout::resolved::ResolvedLabel,
-    ) -> Option<Vec<shapes::Piece>>,
+    pub label: &'a mut dyn FnMut(&ResolvedLabel) -> Option<Vec<shapes::Piece>>,
 }
 
 /// A resolved drawing as shapes, `size` points large: `origin` is where
@@ -84,27 +84,7 @@ pub(crate) fn drawing(
                 },
             ));
         }
-        let mut made = primitive(item, &at, names);
-        // Its label, a text box after it.
-        for label in resolved.labels.iter().filter(|l| l.item == index) {
-            let box_at = at(label.origin);
-            let label_name = format!("{} label", shape_name(item));
-            let provenance = (names.id)(item.provenance.span, item.provenance.location);
-            made.push(match (names.label)(label) {
-                Some(pieces) => Item::Label(shapes::Label {
-                    name: label_name,
-                    at: box_at,
-                    width: emu(label.size.width),
-                    height: emu(label.size.height),
-                    pieces,
-                    provenance,
-                }),
-                None => Item::Unsupported {
-                    reason: "a label holding an image".into(),
-                    provenance,
-                },
-            });
-        }
+        let made = item_shapes(resolved, index, &at, names);
         match stack.last_mut() {
             Some((_, group)) => group.items.extend(made),
             None => top.extend(made),
@@ -123,9 +103,135 @@ pub(crate) fn drawing(
     }
 }
 
+/// A block's own grid (`background-grid`, SPEC §7.2) in a box of `size` with
+/// corners of `radii`: a shape for each level, all of its lines one path.
+/// For a slice of a block broken across pages, `size` is the box its slices
+/// make and `slice` how far down it the slice starts and how tall it is:
+/// the lines end at its breaks, from its own top.
+pub(crate) fn background_grid(
+    grid: &folio_core::text::TextBackdrop,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+    slice: Option<(Abs, Abs)>,
+    provenance: ProvenanceId,
+) -> Vec<Item> {
+    let Some((mut resolved, origin)) = folio_core::layout::resolve_backdrop(grid, size) else {
+        return Vec::new();
+    };
+    let band = slice.map(|(top, height)| (top, top + height));
+    folio_core::layout::trim_grid(&mut resolved, origin, size, radii, band);
+    let above = slice.map_or(Abs::zero(), |(top, _)| top);
+    drawing(
+        &resolved,
+        size,
+        Point::new(origin.x, origin.y - above),
+        "",
+        provenance,
+        &mut Names {
+            id: &mut |_, _| provenance,
+            label: &mut |_| None,
+        },
+    )
+    .items
+}
+
+/// The shapes and labels of the primitive at `index`, back to front, with
+/// `at` where its points lie; none for a hidden one.
+pub(crate) fn item_shapes(
+    resolved: &ResolvedDrawing,
+    index: usize,
+    at: &dyn Fn(Point) -> shapes::Pt,
+    names: &mut Names<'_>,
+) -> Vec<Item> {
+    let Some(item) = resolved.items.get(index).filter(|item| !item.hidden) else {
+        return Vec::new();
+    };
+    let mut made = primitive(item, at, names);
+    // Its label, a text box after it, or the shape's own text.
+    for label in resolved.labels.iter().filter(|l| l.item == index) {
+        let box_at = at(label.origin);
+        let label_name = format!("{} label", shape_name(item));
+        let provenance = (names.id)(item.provenance.span, item.provenance.location);
+        let made_label = match (names.label)(label) {
+            Some(pieces) => {
+                let label = shapes::Label {
+                    name: label_name,
+                    at: box_at,
+                    width: emu(label.size.width),
+                    height: emu(label.size.height),
+                    pieces,
+                    wraps: false,
+                    align: shapes::TextAlign::Start,
+                    turns: 0,
+                    baseline: baseline(label),
+                    provenance,
+                };
+                // A label in the middle of its rectangle, circle or
+                // ellipse is the shape's own text, so a disc's number
+                // is edited inside the disc (#1644): where the shape is
+                // all the primitive draws, so that no hatching or
+                // symbol after it covers the text.
+                match made.as_mut_slice() {
+                    [Item::Shape(shape)]
+                        if shape.text.is_none()
+                            && !label.has_math()
+                            && centred_in(&label, &shape.geometry) =>
+                    {
+                        shape.text = Some(Box::new(label));
+                        continue;
+                    }
+                    _ => Item::Label(label),
+                }
+            }
+            None => Item::Unsupported {
+                reason: "a label holding an image".into(),
+                provenance,
+            },
+        };
+        made.push(made_label);
+    }
+    made
+}
+
+/// Where the baseline of a label's text stands in its box: its largest
+/// run's, as a raised or lowered run is smaller; 0 for one without text.
+fn baseline(label: &ResolvedLabel) -> i64 {
+    type Run = Option<(Abs, Abs)>;
+    fn largest(items: &[(Point, FragmentItem)], y: Abs, found: &mut Run) {
+        for (at, item) in items {
+            match item {
+                FragmentItem::Text(run) if found.is_none_or(|(size, _)| run.size > size) => {
+                    *found = Some((run.size, y + at.y));
+                }
+                FragmentItem::Group(group) => largest(&group.items, y + at.y, found),
+                _ => {}
+            }
+        }
+    }
+    let mut found = None;
+    largest(&label.items, Abs::zero(), &mut found);
+    found.map_or(0, |(_, y)| emu(y))
+}
+
+/// Whether a label's box lies inside a preset's box with its middle at
+/// the preset's, within a point.
+fn centred_in(label: &shapes::Label, geometry: &Geometry) -> bool {
+    let Geometry::Preset {
+        at, width, height, ..
+    } = geometry
+    else {
+        return false;
+    };
+    let near = |a: i64, b: i64| (a - b).abs() <= EMU_PER_PT;
+    near(2 * label.at.0 + label.width, 2 * at.0 + width)
+        && near(2 * label.at.1 + label.height, 2 * at.1 + height)
+        && label.width <= *width
+        && label.height <= *height
+}
+
 /// A primitive's name in the selection pane: its element and classes
 /// (`arrow.force`).
-fn shape_name(item: &ResolvedItem) -> String {
+pub(crate) fn shape_name(item: &ResolvedItem) -> String {
     let mut name = item.provenance.element.name.to_string();
     for class in &item.provenance.classes {
         name.push('.');
@@ -156,11 +262,7 @@ fn primitive(
                 .as_ref()
                 .map(|d| d.array.iter().map(|a| emu(*a)).collect())
                 .unwrap_or_default(),
-            cap: match stroke.cap {
-                LineCap::Butt => Cap::Butt,
-                LineCap::Round => Cap::Round,
-                LineCap::Square => Cap::Square,
-            },
+            cap: cap(stroke.cap),
             join: match stroke.join {
                 LineJoin::Miter => Join::Miter,
                 LineJoin::Round => Join::Round,
@@ -221,22 +323,40 @@ fn primitive(
             geometry,
             fill: fill_color,
             line,
+            text: None,
             provenance,
         }));
     }
-    // Hatching, symbols and ticks, each a shape of the marks it draws.
+    // Hatching, symbols, ticks and the levels of graph paper, each a shape
+    // of the marks it draws.
     for (mark, role) in marks() {
         let suffix = match role {
             MarkRole::Hatch => "hatching",
             MarkRole::Symbol => "symbol",
             MarkRole::Ticks => "ticks",
+            MarkRole::Grid(level) => &format!("level {level}"),
             MarkRole::Fill | MarkRole::Line | MarkRole::Head | MarkRole::Tail => continue,
         };
-        if let Some(shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {
+        if let Some(mut shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {
+            // Its dots are zero lengths that their round caps make.
+            if let (MarkRole::Grid(_), Some(line), Some(stroke)) =
+                (role, &mut shape.line, &mark.stroke)
+            {
+                line.cap = cap(stroke.cap);
+            }
             out.push(Item::Shape(shape));
         }
     }
     out
+}
+
+/// The shape of a line's open ends, as the shapes writer names it.
+fn cap(cap: LineCap) -> Cap {
+    match cap {
+        LineCap::Butt => Cap::Butt,
+        LineCap::Round => Cap::Round,
+        LineCap::Square => Cap::Square,
+    }
 }
 
 /// A preset by two opposite corners.
@@ -278,26 +398,14 @@ fn end(item: &ResolvedItem, role: MarkRole, at: &dyn Fn(Point) -> shapes::Pt) ->
 }
 
 /// A mark as a shape of its own: its path with its fill and line.
-fn mark_shape(
+pub(crate) fn mark_shape(
     mark: &Shape,
     name: String,
     provenance: ProvenanceId,
     at: &dyn Fn(Point) -> shapes::Pt,
 ) -> Option<shapes::Shape> {
     let fill = mark.fill.as_ref().map(rgba);
-    let line = mark.stroke.as_ref().map(|stroke| Line {
-        color: rgba(&stroke.paint),
-        width: emu(stroke.thickness),
-        dash: stroke
-            .dash
-            .as_ref()
-            .map(|d| d.array.iter().map(|a| emu(*a)).collect())
-            .unwrap_or_default(),
-        cap: Cap::Butt,
-        join: Join::Miter,
-        head: None,
-        tail: None,
-    });
+    let line = mark.stroke.as_ref().map(stroke_line);
     let paths = path_of(&mark.path, fill.is_some(), line.is_some(), at);
     if paths.is_empty() || (fill.is_none() && line.is_none()) {
         return None;
@@ -307,6 +415,7 @@ fn mark_shape(
         geometry: Geometry::Custom(paths),
         fill,
         line,
+        text: None,
         provenance,
     })
 }
@@ -338,16 +447,36 @@ fn path_of(
     }
 }
 
-fn rgba(paint: &Paint) -> Rgba {
+/// A stroke as a line of the shapes writer, with butt ends and mitred
+/// corners, as Folio draws a border.
+pub(crate) fn stroke_line(stroke: &folio_component::Stroke) -> Line {
+    Line {
+        color: rgba(&stroke.paint),
+        width: emu(stroke.thickness),
+        dash: stroke
+            .dash
+            .as_ref()
+            .map(|d| d.array.iter().map(|a| emu(*a)).collect())
+            .unwrap_or_default(),
+        cap: Cap::Butt,
+        join: Join::Miter,
+        head: None,
+        tail: None,
+    }
+}
+
+/// A paint as a colour of the shapes writer, with its alpha.
+pub(crate) fn rgba(paint: &Paint) -> Rgba {
     let Paint::Solid(Color { r, g, b, a }) = *paint;
     Rgba {
         rgb: Rgb(r, g, b),
         alpha: a,
+        slot: None,
     }
 }
 
 /// EMU of a length, rounded.
-fn emu(length: Abs) -> i64 {
+pub(crate) fn emu(length: Abs) -> i64 {
     (length.to_pt() * EMU_PER_PT as f64).round() as i64
 }
 
@@ -366,9 +495,7 @@ pub(crate) fn native(
     let size = resolved.size;
     let mut provenance =
         |span: Span, location: Location| ids.get(&(span, location)).copied().unwrap_or(id);
-    let mut label = |label: &folio_core::layout::resolved::ResolvedLabel| {
-        labels.get(&label.paragraph).cloned().flatten()
-    };
+    let mut label = |label: &ResolvedLabel| labels.get(&label.paragraph).cloned().flatten();
     let drawing = drawing(
         resolved,
         size,
@@ -386,5 +513,66 @@ pub(crate) fn native(
             element: name.to_owned(),
             uncovered,
         }),
+    }
+}
+
+/// An image's picture in Word and PowerPoint (SPEC §7.2, #1633), for a
+/// box `size` large ([`picture_clip`]).
+pub(crate) struct OfficePicture {
+    /// The picture's size: the box's, or the fitted image's where
+    /// `contain` makes it smaller than its box.
+    pub(crate) size: folio_component::Size,
+    /// How it is cropped and its corners rounded.
+    pub(crate) clip: Option<folio_ooxml::content::PictureClip>,
+    /// Where a picture smaller than its box stands in it, from the box's
+    /// top-left corner, as `object-position` places it.
+    pub(crate) offset: Option<Point>,
+}
+
+/// An image's picture for a box `size` large (SPEC §7.2, #1633). A picture
+/// `cover` crops, or `object-position` moves across a box it overflows,
+/// keeps the box and cuts the image by `a:srcRect`; one smaller than its
+/// box (`contain`) is the image at its fitted size, as an Office picture
+/// holds no room around its image, with its offset in the box. Its corners
+/// are kept as the stylesheet gives them, resolved for the frame the
+/// picture is written at. No clip where the image fills its box as it is,
+/// with square corners.
+pub(crate) fn picture_clip(
+    image: &folio_core::text::TextImage,
+    size: folio_component::Size,
+) -> OfficePicture {
+    use folio_ooxml::content::{PictureClip, PictureRadius};
+    let (view, view_size, _) = folio_core::layout::image_view(image, size);
+    let inside = view_size.width <= size.width && view_size.height <= size.height;
+    let (picture, crop, offset) = if view_size == size || view_size.width <= Abs::zero() {
+        (size, [0; 4], None)
+    } else if inside {
+        (view_size, [0; 4], Some(view))
+    } else {
+        // What the box cuts off each side, in thousandths of a percent of
+        // the image's side; negative where the image falls short of it.
+        let part = |cut: Abs, side: Abs| -> i64 {
+            if side <= Abs::zero() {
+                return 0;
+            }
+            (cut.to_pt() / side.to_pt() * 100_000.0).round() as i64
+        };
+        let crop = [
+            part(-view.x, view_size.width),
+            part(-view.y, view_size.height),
+            part(view.x + view_size.width - size.width, view_size.width),
+            part(view.y + view_size.height - size.height, view_size.height),
+        ];
+        (size, crop, None)
+    };
+    let radii = folio_core::layout::image_radii(image).map(|r| PictureRadius {
+        length: emu(r.length),
+        share: (r.ratio.get() * 100_000.0).round() as i64,
+    });
+    let clip = PictureClip { crop, radii };
+    OfficePicture {
+        size: picture,
+        clip: (crop != [0; 4] || !clip.is_square()).then_some(clip),
+        offset,
     }
 }

@@ -6,13 +6,14 @@ use folio::{Diagnostic, Severity, Target, World};
 
 fn manifest(lang: &str) -> String {
     format!(
-        "[components]\ninputs = {{}}\nunits = {{}}\ntimer = {{}}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[components]\ninputs = {{}}\nunits = {{}}\n\"@school/clock\" = {{ path = \"clock\" }}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n"
     )
 }
 
 fn world_in(lang: &str, style: &str, text: &str) -> World {
     let mut world = World::new(&manifest(lang)).unwrap();
+    super::clock::add(&mut world);
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_source("main.fol", text).unwrap();
     world

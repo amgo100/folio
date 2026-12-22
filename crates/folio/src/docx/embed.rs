@@ -40,7 +40,11 @@ use folio_core::text::{CollectedParagraph, TextBlock, TextFlow, collect_text};
 
 use crate::leaks::Measured;
 use folio_fonts::{EmbedError, OfficeStyle, office_face};
+use folio_ooxml::docx::drawing::Floated;
+use folio_ooxml::docx::{Block, Docx, FontRef, Inline, Paragraph, RunFormat};
 use folio_ooxml::fonts::{EmbeddedFace, FaceSlot, OfficeFont};
+use folio_ooxml::shapes;
+use folio_ooxml::theme::FontSlot;
 use folio_syntax::Span;
 use folio_text::SegmentKind;
 
@@ -104,11 +108,91 @@ pub(crate) struct Extra {
     pub span: Option<Span>,
 }
 
+/// A family's text in a look. In `caps`, Word sets it in capitals, which
+/// it needs beside the letters as written.
+fn extra(family: &str, bold: bool, italic: bool, caps: bool, text: &str) -> Extra {
+    let mut text = text.to_owned();
+    if caps {
+        text += &folio_text::case::transform(&text, folio_text::Case::Upper, None);
+    }
+    Extra {
+        family: family.to_owned(),
+        bold,
+        italic,
+        text,
+        span: None,
+    }
+}
+
+/// The runs of a drawing's labels.
+pub(crate) fn labels(items: &[shapes::Item], out: &mut Vec<Extra>) {
+    for item in items {
+        match item {
+            shapes::Item::Group(group) => labels(&group.items, out),
+            shapes::Item::Label(label) => {
+                out.extend(label.pieces.iter().filter_map(|piece| match piece {
+                    shapes::Piece::Run { text, look, .. } => {
+                        Some(extra(&look.font, look.bold, look.italic, look.caps, text))
+                    }
+                    shapes::Piece::Math { .. } => None,
+                }));
+            }
+            shapes::Item::Shape(_) | shapes::Item::Unsupported { .. } => {}
+        }
+    }
+}
+
+/// The text of a paragraph of a header or footer: its runs and fields, and
+/// those of the drawings and text boxes it holds (#1221), in the families
+/// `family` gives their formats.
+fn paragraph_text(
+    paragraph: &Paragraph,
+    family: &dyn Fn(&RunFormat) -> String,
+    out: &mut Vec<Extra>,
+) {
+    fn blocks(of: &[Block], family: &dyn Fn(&RunFormat) -> String, out: &mut Vec<Extra>) {
+        for block in of {
+            match block {
+                Block::Paragraph(paragraph) => paragraph_text(paragraph, family, out),
+                Block::Table(table) => {
+                    for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                        blocks(&cell.content, family, out);
+                    }
+                }
+            }
+        }
+    }
+    for inline in &paragraph.content {
+        let (format, text) = match inline {
+            Inline::Run(run) => (&run.format, &run.text),
+            Inline::Field(field) => (&field.format, &field.result),
+            Inline::Drawing(drawing) => {
+                labels(&drawing.drawing.items, out);
+                continue;
+            }
+            Inline::Anchored(anchored) => {
+                match &anchored.content {
+                    Floated::Drawing(drawing) => labels(&drawing.drawing.items, out),
+                    Floated::TextBox(boxed) => blocks(boxed, family, out),
+                    Floated::Picture(_) => {}
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        out.push(extra(
+            &family(format),
+            format.bold == Some(true),
+            format.italic == Some(true),
+            format.caps == Some(true),
+            text,
+        ));
+    }
+}
+
 /// The text of a Word document's headers and footers, by the family its
 /// runs and fields name, the theme's body font where they name none.
-pub(crate) fn furniture(docx: &folio_ooxml::docx::Docx) -> Vec<Extra> {
-    use folio_ooxml::docx::{FontRef, Inline, RunFormat};
-    use folio_ooxml::theme::FontSlot;
+pub(crate) fn furniture(docx: &Docx) -> Vec<Extra> {
     let family = |format: &RunFormat| match &format.font {
         Some(FontRef::Major) => docx.theme.font(FontSlot::Major).to_owned(),
         Some(FontRef::Family(family)) => family.clone(),
@@ -118,20 +202,7 @@ pub(crate) fn furniture(docx: &folio_ooxml::docx::Docx) -> Vec<Extra> {
     for section in &docx.sections {
         for parts in [&section.headers, &section.footers] {
             for paragraph in parts.default.iter().chain(&parts.first).chain(&parts.even) {
-                for inline in &paragraph.content {
-                    let (format, text) = match inline {
-                        Inline::Run(run) => (&run.format, &run.text),
-                        Inline::Field(field) => (&field.format, &field.result),
-                        _ => continue,
-                    };
-                    out.push(Extra {
-                        family: family(format),
-                        bold: format.bold == Some(true),
-                        italic: format.italic == Some(true),
-                        text: text.clone(),
-                        span: None,
-                    });
-                }
+                paragraph_text(paragraph, &family, &mut out);
             }
         }
     }
@@ -255,6 +326,8 @@ impl<'a> Gathered<'a> {
         };
         let props = &*styled.properties;
         let measured = Measured::of(text);
+        // PowerPoint hyphenates nothing.
+        let hyphens = matches!(scope, Scope::All);
         let within = match scope {
             Scope::All => None,
             Scope::Document => {
@@ -273,11 +346,13 @@ impl<'a> Gathered<'a> {
                 && within.as_ref().is_none_or(|w| w.contains(index))
         });
         for (_, paragraph) in written {
-            self.paragraph(props, paragraph);
+            // An edit stops the walk between paragraphs (SPEC §2.3).
+            db.unwind_if_revision_cancelled();
+            self.paragraph(props, paragraph, hyphens);
         }
     }
 
-    fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph) {
+    fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph, hyphens: bool) {
         let string = paragraph.paragraph.text.as_str();
         for (segment, info) in paragraph.paragraph.segments.iter().zip(&paragraph.segments) {
             if !matches!(segment.kind, SegmentKind::Text { .. }) {
@@ -301,12 +376,38 @@ impl<'a> Gathered<'a> {
                 continue;
             }
             let range = segment.range.clone();
-            let chars = string.get(range.clone()).unwrap_or_default().chars();
+            let mut chars: Vec<char> = string
+                .get(range.clone())
+                .unwrap_or_default()
+                .chars()
+                .collect();
+            // Office shows transformed letters: capitals it sets itself
+            // and small letters written so (D-1339-1). Both are embedded.
+            if let SegmentKind::Text { case, .. } = &segment.kind
+                && *case != folio_text::Case::AsWritten
+                && string.get(range.clone()).is_some()
+            {
+                folio_text::case::map_range(
+                    string,
+                    range.clone(),
+                    *case,
+                    segment.lang.as_ref(),
+                    |c, _| chars.push(c),
+                );
+            }
+            // A word broken at a line's end has a hyphen, written by Folio
+            // over ruled lines or set by Word.
+            let breaks = chars.contains(&'\u{ad}') || super::styles::hyphenates(props, &info.style);
+            if hyphens && breaks {
+                chars.push('-');
+            }
             match family.faces.iter_mut().find(|(f, ..)| *f == face) {
                 Some((_, set, _)) => set.extend(chars),
-                None => family
-                    .faces
-                    .push((face, chars.collect(), span_at(paragraph, range.start))),
+                None => family.faces.push((
+                    face,
+                    chars.into_iter().collect(),
+                    span_at(paragraph, range.start),
+                )),
             }
         }
     }

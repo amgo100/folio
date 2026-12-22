@@ -205,7 +205,7 @@ pub fn stylesheets(world: &World) -> Vec<EcoString> {
 pub enum RuleKind {
     /// A style rule: `heading { .. }`, `page.landscape footer { .. }`.
     Style,
-    /// A slide master's own declarations: `slide-master "Akademeia" { .. }`.
+    /// A slide master's own declarations: `slide-master "School" { .. }`.
     SlideMaster,
     /// A placeholder rule in a slide master: `title { .. }`.
     Placeholder {
@@ -369,15 +369,24 @@ fn declarations(node: &LinkedNode<'_>) -> Vec<SheetDeclaration> {
         .unwrap_or_else(|| node.clone());
     block
         .children()
-        .filter(|c| c.kind() == SyntaxKind::Declaration)
+        .filter(|c| matches!(c.kind(), SyntaxKind::Declaration | SyntaxKind::TokenDecl))
         .map(|decl| {
-            let typed = decl
-                .get()
-                .cast::<ast::Declaration<'_>>()
-                .expect("a declaration");
-            let property: EcoString = match typed.namespace() {
-                Some(ns) => eco_format!("{}.{}", ns.get(), typed.property().get()),
-                None => typed.property().get().clone(),
+            // A token set for the subtree, `$mode: $mode-solo;`, is listed
+            // by its name as written (SPEC §5.1, D-1636-1).
+            let property: EcoString = if decl.kind() == SyntaxKind::TokenDecl {
+                decl.children()
+                    .find(|c| c.kind() == SyntaxKind::TokenName)
+                    .map(|name| name.get().full_text())
+                    .unwrap_or_default()
+            } else {
+                let typed = decl
+                    .get()
+                    .cast::<ast::Declaration<'_>>()
+                    .expect("a declaration");
+                match typed.namespace() {
+                    Some(ns) => eco_format!("{}.{}", ns.get(), typed.property().get()),
+                    None => typed.property().get().clone(),
+                }
             };
             let value_range = value_range(&decl);
             let text = decl.get().full_text();
@@ -504,7 +513,14 @@ fn declaration_edits(
     };
     // A declaration is taken away whatever its property: one no build
     // knows any more, such as a misspelt one, included.
-    if value.is_some() && existing.is_none_or(|r| !matches!(r.kind, RuleKind::SlideLayout)) {
+    // A token set for the rule's subtree, `$mode`, is checked by the
+    // build as any other use of a token is (D-1636-1); a master's block,
+    // which cannot set one, is refused by the parse below.
+    let token = property.strip_prefix('$').is_some_and(is_token_name);
+    if value.is_some()
+        && !token
+        && existing.is_none_or(|r| !matches!(r.kind, RuleKind::SlideLayout))
+    {
         check_property(world, property)?;
     }
     let mut edits = Edits::new();
@@ -547,6 +563,13 @@ fn declaration_edits(
     }
     check_parses(&path, &text, &edits)?;
     Ok((path, text, edits))
+}
+
+/// Whether a name after `$` reads as a token's name.
+fn is_token_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '-')
 }
 
 /// Refuses a property that no build knows.
@@ -1887,7 +1910,7 @@ pub fn set_master_property(
     }
 }
 
-/// A name as a stylesheet string: `"Akademeia"`.
+/// A name as a stylesheet string: `"School"`.
 fn quoted(name: &str) -> EcoString {
     eco_format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }

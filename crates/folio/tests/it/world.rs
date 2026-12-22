@@ -739,7 +739,9 @@ fn compiles_all_builds_in_parallel() {
     // Each file's queries ran once, whichever thread got there first.
     let log = logged.log.lock().unwrap();
     assert_eq!(log.iter().filter(|q| *q == "build_output").count(), 3);
-    assert_eq!(log.iter().filter(|q| *q == "dependencies").count(), 5);
+    // The project's four files and the bundled exam package's two: its
+    // entry file and the `office.fol` it imports.
+    assert_eq!(log.iter().filter(|q| *q == "dependencies").count(), 7);
 
     let plain =
         World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")

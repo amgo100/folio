@@ -865,7 +865,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="370967" wrap="square">
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="492153" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -895,6 +895,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1002,6 +1005,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1120,6 +1126,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1230,7 +1239,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="57686" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -1414,7 +1423,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="370967" wrap="square">
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="492153" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -1444,6 +1453,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1488,6 +1500,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1532,6 +1547,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="-342900" marL="342900">
+                    <a:spcBef>
+                      <a:spcPts val="950"/>
+                    </a:spcBef>
                     <a:buFont typeface="Arial"/>
                     <a:buChar char="•"/>
                   </a:pPr>
@@ -1596,7 +1614,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="57686" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -1811,7 +1829,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="329692" wrap="square">
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="450878" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -1934,6 +1952,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2051,6 +2072,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2168,6 +2192,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2285,6 +2312,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2402,6 +2432,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2519,6 +2552,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2636,6 +2672,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -2773,7 +2812,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="16411" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -2957,7 +2996,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="329692" wrap="square">
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="450878" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -3028,6 +3067,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3093,6 +3135,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3158,6 +3203,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3223,6 +3271,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3288,6 +3339,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3353,6 +3407,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3418,6 +3475,9 @@
                 </a:p>
                 <a:p>
                   <a:pPr indent="0" marL="0">
+                    <a:spcBef>
+                      <a:spcPts val="1150"/>
+                    </a:spcBef>
                     <a:buNone/>
                   </a:pPr>
                   <a:r>
@@ -3503,7 +3563,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="16411" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>

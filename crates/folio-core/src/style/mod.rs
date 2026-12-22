@@ -38,10 +38,12 @@ mod explain;
 mod export;
 mod grid;
 mod overrides;
+mod page_backdrop;
 mod props;
 mod rules;
 mod selector;
 mod state;
+pub(crate) mod static_state;
 mod template;
 mod tree;
 mod value;
@@ -55,8 +57,8 @@ pub(crate) use self::base::{Precompiled, precompiled};
 #[doc(hidden)]
 pub mod precompiled {
     pub use super::base::{
-        Builder, Precompiled, attr, call, compound, el, float, fr, kw, len, list, part, qel, rgba,
-        sel, str, val,
+        Builder, Precompiled, attr, call, compound, el, float, fr, kw, len, len_rem, list, part,
+        qel, rgba, sel, str, val,
     };
     pub use super::selector::{AttrOp, Combinator, Pseudo};
     pub use super::value::Declared;
@@ -72,31 +74,38 @@ pub use self::export::{COLOR_SLOTS, ExportTheme, FONT_SLOTS};
 pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
+pub(crate) use self::page_backdrop::{BackdropPage, unknown_function};
+pub use self::page_backdrop::{PageBackdrop, PageBackdropDrawn, Turn};
 pub use self::props::{ColumnProps, GroupId, PropId, Properties, Property};
+pub(crate) use self::rules::slide_fields_read;
 pub use self::rules::{
-    BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
-    StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
+    AskedStates, BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule,
+    SheetRules, StateRule, StepRule, Steps, base_from_source, cascade,
+    component_sheets_from_source,
 };
 pub use self::selector::{
-    Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
-    Position, Pseudo, Role, Selector, Specificity, Subject,
+    Asked, Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName,
+    NodeView, Position, Pseudo, Role, Selector, Specificity, Spot, Subject, Ways,
 };
+pub(crate) use self::state::find_nodes;
 pub use self::state::{
-    ElementStates, Repainted, StateStyle, StateStyles, repaint, state_style, state_styles,
+    ActiveRules, Condition, Repainted, StateElement, StateGroup, StateMatch, StateStyle,
+    StateStyles, invisible, is_invisible, repaint, state_style, state_styles,
 };
+pub use self::static_state::shown_styles;
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
-    LabelSource, OfficeClass, Piece, Template, UNREAD_LABEL,
+    LabelSource, LabelText, OfficeClass, Piece, Template, UNREAD_LABEL,
 };
-pub(crate) use self::tree::master_view;
 pub use self::tree::{
-    AnimationStates, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART, Styled, StyledNode,
-    TICK_PART, VECTOR_PART, cell_columns, font_declaration, font_declarations, generated_drawings,
-    pre_pass, slide_masters, styles,
+    AnimationStates, FurnitureParts, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART,
+    PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns, font_declaration,
+    font_declarations, generated_drawings, pre_pass, slide_masters, styles,
 };
 pub(crate) use self::tree::{
-    Child, Restyler, content_elements, plain_view, styled_children, styled_with_steps,
+    Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
 };
+pub(crate) use self::tree::{ScopedMaster, master_view, scoped_masters};
 pub(crate) use self::value::number;
-pub use self::value::{Declared, coerce, compute};
+pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};

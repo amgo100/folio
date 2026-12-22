@@ -56,6 +56,7 @@ struct SummaryEntry {
     splits: u32,
     motions: u32,
     flipbooks: u32,
+    timed: u32,
     frame_slides: u32,
     samples: u32,
     transitions: u32,
@@ -75,6 +76,7 @@ impl From<CoverageSummary> for SummaryEntry {
             splits: s.splits,
             motions: s.motions,
             flipbooks: s.flipbooks,
+            timed: s.timed,
             frame_slides: s.frame_slides,
             samples: s.samples,
             transitions: s.transitions,
@@ -147,6 +149,33 @@ enum ItemEntry {
         count: u32,
         location: Option<Location>,
     },
+    /// A block a Word file holds as a paragraph for each of its lines.
+    FixedLines {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
+    /// A grid a PowerPoint file holds as shapes, not as a table (#1639).
+    Grid {
+        reason: &'static str,
+        holds: Option<String>,
+        ungrouped: bool,
+        location: Option<Location>,
+    },
+    /// An inline box a PowerPoint file draws as a shape where Folio's
+    /// layout sets it.
+    Placed {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
+    /// A picture a PowerPoint file places over a slide's text where
+    /// Folio's layout sets it, such as an icon.
+    OverText {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
     /// A font the file uses.
     Font { family: String, embedded: bool },
     /// How PowerPoint plays a slide's steps and animations (#127).
@@ -162,6 +191,7 @@ enum ItemEntry {
         splits: Vec<SplitEntry>,
         motions: u32,
         flipbooks: u32,
+        timed: u32,
         frame_slides: u32,
         samples: u32,
         transition: Option<String>,
@@ -239,6 +269,32 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             count: *count,
             location: item_location(world, item),
         },
+        ReportItem::FixedLines { element, count, .. } => ItemEntry::FixedLines {
+            element: element.clone(),
+            count: *count,
+            location: item_location(world, item),
+        },
+        ReportItem::Grid {
+            holds, ungrouped, ..
+        } => ItemEntry::Grid {
+            reason: match holds {
+                Some(_) => "content",
+                None => "asked",
+            },
+            holds: holds.clone(),
+            ungrouped: *ungrouped,
+            location: item_location(world, item),
+        },
+        ReportItem::Placed { element, count, .. } => ItemEntry::Placed {
+            element: element.clone(),
+            count: *count,
+            location: item_location(world, item),
+        },
+        ReportItem::OverText { element, count, .. } => ItemEntry::OverText {
+            element: element.clone(),
+            count: *count,
+            location: item_location(world, item),
+        },
         ReportItem::Font {
             family, embedded, ..
         } => ItemEntry::Font {
@@ -275,6 +331,7 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
                 .collect(),
             motions: c.motions,
             flipbooks: c.flipbooks,
+            timed: c.timed,
             frame_slides: c.frame_slides,
             samples: c.samples,
             transition: c.transition.clone(),
@@ -314,6 +371,9 @@ pub fn still_name(reason: StillReason) -> Option<&'static str> {
         StillReason::FinalState => "final-state",
         StillReason::Fallback => "fallback",
         StillReason::Live => "live",
+        StillReason::Clicks => "clicks",
+        StillReason::Figures => "figures",
+        StillReason::Restyled => "restyled",
         _ => return None,
     })
 }
@@ -330,7 +390,10 @@ pub fn reason_name(reason: DirectReason) -> Option<&'static str> {
     Some(match reason {
         DirectReason::ContentOverride => "content-override",
         DirectReason::NoStyleEquivalent => "no-style-equivalent",
+        DirectReason::FixedPlace => "fixed-place",
+        DirectReason::FittedToSlide => "fitted-to-slide",
         DirectReason::NoExportName => "no-export-name",
+        DirectReason::FixedText => "fixed-text",
         _ => return None,
     })
 }

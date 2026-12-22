@@ -121,7 +121,7 @@ impl Grid<'_> {
     /// Whether a section starts on a new page after the draft `last` and
     /// at or before the draft at `index`: at it, or at a draft between them
     /// that wrote no paragraph (a space of no height, a table).
-    fn starts_section(&self, last: Option<usize>, index: usize) -> bool {
+    pub(super) fn starts_section(&self, last: Option<usize>, index: usize) -> bool {
         self.starts
             .iter()
             .any(|&s| s <= index && last.is_none_or(|l| s > l))
@@ -166,6 +166,34 @@ pub(super) fn note(cx: &mut Cx<'_>, snap: Snap) {
     }
 }
 
+/// Notes how the draft written last meets the grid.
+pub(super) fn renote(cx: &mut Cx<'_>, snap: Snap) {
+    if let Some(last) = cx.drafts.len().checked_sub(1)
+        && gridded(cx)
+    {
+        cx.grid.snaps.insert(last, snap);
+    }
+}
+
+/// Has the draft `last` end the block that those before it are parts of.
+pub(super) fn end_parts(cx: &mut Cx<'_>, last: usize) {
+    if let Some(snap) = cx.grid.snaps.get_mut(&last)
+        && snap.kind == SnapKind::Part
+    {
+        snap.kind = SnapKind::Block(GridAlign::Below);
+    }
+}
+
+/// Has the draft `last`, where it ends a block that is padded as a whole,
+/// be `by` taller: by the frame that Word draws around the block.
+pub(super) fn grow(cx: &mut Cx<'_>, last: usize, by: u32) {
+    if let Some(snap) = cx.grid.snaps.get_mut(&last)
+        && matches!(snap.kind, SnapKind::Block(_))
+    {
+        snap.content += by;
+    }
+}
+
 /// The lines of the paragraphs of the last layout pass of the page-number
 /// fixpoint, which lays the build out for measurement and reports nothing
 /// (SPEC §2.3).
@@ -200,7 +228,7 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
     }
     let (mode, align) = match cx.enclosing.last() {
         Some(block) => {
-            let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+            let boxed = BlockBox::for_office(&block.style, cx.props, block.span);
             (boxed.grid_snap, boxed.grid_align)
         }
         None => (GridSnap::Auto, GridAlign::Below),
@@ -279,7 +307,9 @@ impl Padder {
     /// Pads `paragraph`, made from the draft at `index`, whose style gives
     /// it the complete formatting `own`, to the grid of its page, if it has
     /// one; `extra` is the height of the kept space it holds, or of its
-    /// share of a display formula, which only layout knows. Returns whether its spaces or lines changed.
+    /// share of a display formula, which only layout knows, and `above`
+    /// and `below` the spaces of its text that its frame holds. Returns
+    /// whether its spaces or lines changed.
     pub(super) fn pad(
         &mut self,
         grid: &Grid<'_>,
@@ -287,6 +317,7 @@ impl Padder {
         paragraph: &mut Paragraph,
         own: Option<&ParagraphFormat>,
         extra: u32,
+        (above, below): (u32, u32),
     ) -> bool {
         let last = self.last.replace(index);
         let Some(step) = grid.step(index) else {
@@ -370,6 +401,8 @@ impl Padder {
             0 => before,
             by => gap + by,
         };
+        // What stands above its lines, in its frame.
+        self.bottom += above;
         let (new_before, mut new_after) = (before, after);
         let new_before = match snap.kind {
             // The first line on the grid.
@@ -392,6 +425,8 @@ impl Padder {
                 grown(above)
             }
         };
+        // What stands below them there.
+        self.bottom = (self.bottom + below) % step;
         // A block's excess below it, as its space after, which carries
         // the grid to whatever follows.
         if matches!(snap.kind, SnapKind::Block(_)) {
@@ -434,7 +469,7 @@ fn pictures(paragraph: &Paragraph) -> Option<u32> {
         .content
         .iter()
         .map(|inline| match inline {
-            Inline::Picture(picture) => {
+            Inline::Picture(picture) | Inline::FormattedPicture(picture, _) => {
                 Some(u32::try_from(picture.height.max(0) / EMU_PER_TWIP).unwrap_or(MAX_LINE))
             }
             // A bookmark around them (#108).

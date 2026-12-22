@@ -387,7 +387,12 @@ impl Vm<'_> {
             ast::Expr::MathFrac(frac) => {
                 let num = self.math_row(frac.num(), Level::Nested)?;
                 let den = self.math_row(frac.denom(), Level::Nested)?;
-                out.push(math::Node::Frac(Arc::new(math::Frac { num, den, span })));
+                out.push(math::Node::Frac(Arc::new(math::Frac {
+                    num,
+                    den,
+                    linear: false,
+                    span,
+                })));
             }
             ast::Expr::MathRoot(root) => {
                 let index = match root.index() {
@@ -752,7 +757,12 @@ impl Vm<'_> {
             MathFunc::Frac => {
                 let [num, den] =
                     self.math_args::<2>(name, &exprs, span, "a numerator and a denominator")?;
-                math::Node::Frac(Arc::new(math::Frac { num, den, span }))
+                math::Node::Frac(Arc::new(math::Frac {
+                    num,
+                    den,
+                    linear: false,
+                    span,
+                }))
             }
             MathFunc::Binom => {
                 let [upper, lower] =

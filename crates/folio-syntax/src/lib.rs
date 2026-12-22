@@ -56,7 +56,7 @@
 //! - Labels consist of letters, digits, `-`, `_` and `:`, start with a
 //!   letter, digit or `_`, and do not end with `:` or `-`. They cannot contain
 //!   `.`, which separates a label from a published value
-//!   (`<timer:task>.remaining`). Trailing `:` and `-` after a reference are
+//!   (`<quiz:score>.points`). Trailing `:` and `-` after a reference are
 //!   punctuation.
 //! - A named argument can be limited to a variant or target:
 //!   `override@markscheme: (..)` (SPEC §5.4).

@@ -1,0 +1,24 @@
+// Everything that belongs to the text is measured from one base size, the
+// document's: a large-print copy changes `doc`'s font size alone.
+page { page-size: A5; margin-top: 4rem; margin-bottom: 4rem; margin-inner: 3rem; margin-outer: 3rem; }
+page footer { content: page-number(); font-size: 0.8rem; align: center; }
+doc { font: "Source Serif 4"; font-size: 10.5pt; justify: true; hyphenate: true; }
+heading { font: "Source Sans 3"; space-before: 1.2rem; space-after: 0.5rem; keep-with-next: true; }
+heading[level=1] { font-size: 1.5rem; }
+heading[level=2] { font-size: 1.2rem; }
+paragraph { space-after: 0.4rem; }
+list { padding-start: 1.5rem; }
+
+$accent: #1f5fa8;
+$tint: #e8eef7;
+
+// A key point: its padding, its tab and its label are the same in its
+// smaller text as in the body's, for they are measured in `rem`.
+keypoint { font-size: 0.85rem; background: $tint; padding: 0.6rem 0.8rem 0.6rem 1.2rem; space-before: 0.8rem; space-after: 0.8rem; }
+keypoint header { font-weight: bold; color: $accent; space-after: 0.2rem; }
+render keypoint {
+  header: field(title);
+  body: slot();
+  backdrop: shape(rect((0%, 0%), (0% + 0.4rem, 100%)), class: "bar");
+}
+keypoint > backdrop shape.bar { stroke: none; fill: $accent; }

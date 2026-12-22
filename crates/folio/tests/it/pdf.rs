@@ -112,6 +112,22 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
         .collect()
 }
 
+/// What [`marked_text`] writes at an edge of an inline box (SPEC §7.2,
+/// #1631): an empty formula's marks, so that `tests/pdf/corpus.py` takes
+/// any white space there or none. A box's padding and border at its side
+/// are a gap in the line, which `pdftotext` reads as a space by its width
+/// where no space is written, as before a comma after a pill.
+const BOX_EDGE: &str = "\u{FDD0}\u{FDD1}";
+
+/// Whether an inline box of a paragraph starts or ends at byte `at` of
+/// its text.
+fn box_edge(paragraph: &folio_core::text::TextParagraph, at: usize) -> bool {
+    paragraph
+        .boxes
+        .iter()
+        .any(|b| !b.range.is_empty() && (b.range.start == at || b.range.end == at))
+}
+
 /// Where the text of a drawn formula starts in [`marked_text`].
 const MATH_START: char = '\u{FDD0}';
 /// Where the text of a drawn formula ends in [`marked_text`].
@@ -141,18 +157,31 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
                 .map(|o| (o.location.source, o.location.instance)),
         )
         .collect();
-    let notes: HashSet<Location> = text
+    // The lists that hold formulas: an entry of an outline is located as the
+    // outline, so a formula in it shares its location with the list's box.
+    let lists: HashSet<Location> = text
+        .paragraphs
+        .iter()
+        .filter(|p| p.objects.iter().any(|o| o.location == p.location))
+        .map(|p| (p.location.source, p.location.instance))
+        .collect();
+    let mut notes: HashSet<Location> = text
         .notes
         .iter()
         .map(|n| (n.location.source, n.location.instance))
         .collect();
+    // A block in the margin is drawn beside the page's body too (SPEC §7.6,
+    // #966).
+    let mut beside = HashSet::new();
+    margin_blocks(&text.root, &mut beside);
+    notes.extend(&beside);
     // The text of each box of a formula, by the formula, in drawing order;
     // the page each formula starts on; and the text of each page's notes.
     let mut drawn: HashMap<Location, Vec<String>> = HashMap::new();
     let mut first_page: HashMap<Location, usize> = HashMap::new();
     let mut on_page = Vec::new();
     for (i, page) in pages.pages.iter().enumerate() {
-        collect_maths(&page.fragment, &maths, &mut drawn, &mut |at| {
+        collect_maths(&page.fragment, &maths, &lists, &mut drawn, &mut |at| {
             first_page.entry(at).or_insert(i);
         });
         let mut page_notes = Vec::new();
@@ -289,8 +318,9 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         container_floats(&text, page, i, &floats, &moved, &notes, &maths, &mut placed);
     }
     // The notes of a float placed out of the flow are drawn in the body,
-    // after its text and before its furniture (D-80-4).
-    let mut floated = HashSet::new();
+    // after its text and before its furniture (D-80-4), and so are blocks
+    // in the margin: the writer keeps only notes for the page's end.
+    let mut floated = beside;
     moved_notes(&text, &text.root, &moved, false, &mut floated);
     for (i, page) in pages.pages.iter().enumerate() {
         let mut found = Vec::new();
@@ -541,6 +571,19 @@ fn float_block_map<'a>(block: &'a TextBlock, out: &mut HashMap<Location, &'a Tex
     }
 }
 
+/// The blocks in `block` that stand in the margin beside its flow, by
+/// location.
+fn margin_blocks(block: &TextBlock, out: &mut HashSet<Location>) {
+    if block.margin {
+        out.insert((block.location.source, block.location.instance));
+    }
+    for child in block.children.iter() {
+        if let TextFlow::Block(child) = child {
+            margin_blocks(child, out);
+        }
+    }
+}
+
 /// The blocks of floats in `block`, by location.
 fn float_blocks(block: &TextBlock, out: &mut HashSet<Location>) {
     if block.float {
@@ -563,27 +606,41 @@ fn write_out(out: &Path, name: &str, pdf: &[u8], world: &World, variant: Option<
 }
 
 /// The text of the boxes of formulas in `fragment`, by formula, calling
-/// `seen` with each.
+/// `seen` with each. The box of one of `lists` that holds a box of the same
+/// location is the list's, not a formula's.
 fn collect_maths(
     fragment: &Fragment,
     maths: &HashSet<Location>,
+    lists: &HashSet<Location>,
     drawn: &mut HashMap<Location, Vec<String>>,
     seen: &mut dyn FnMut(Location),
 ) {
     for (_, item) in fragment.items.iter() {
         if let FragmentItem::Group(group) = item {
             let location = (group.location().source, group.location().instance);
-            if maths.contains(&location) {
+            let list = lists.contains(&location) && holds(group, location);
+            if maths.contains(&location) && !list {
                 let mut text = String::from(MATH_START);
                 runs(group, &mut text);
                 text.push(MATH_END);
                 drawn.entry(location).or_default().push(text);
                 seen(location);
             } else {
-                collect_maths(group, maths, drawn, seen);
+                collect_maths(group, maths, lists, drawn, seen);
             }
         }
     }
+}
+
+/// Whether a box inside `fragment` has `location`.
+fn holds(fragment: &Fragment, location: Location) -> bool {
+    fragment.items.iter().any(|(_, item)| match item {
+        FragmentItem::Group(group) => {
+            (group.location().source, group.location().instance) == location
+                || holds(group, location)
+        }
+        _ => false,
+    })
 }
 
 /// The text of the boxes of notes in `fragment`, at `at`, each line of it
@@ -781,6 +838,10 @@ impl Expected<'_> {
 
     fn block(&mut self, block: &TextBlock) {
         let location = (block.location.source, block.location.instance);
+        // A block in the margin is read after its page's body.
+        if block.margin {
+            return;
+        }
         // A float placed out of the flow is read where it is placed.
         if block.float && (self.moved.contains(&location) || self.placed.floats.contains(&location))
         {
@@ -926,6 +987,9 @@ impl Expected<'_> {
                 line.clear();
                 page = next;
             }
+            if box_edge(paragraph, at) {
+                line.push_str(BOX_EDGE);
+            }
             match c {
                 '\u{FFFC}' => {
                     let chunk = objects
@@ -985,6 +1049,9 @@ impl Expected<'_> {
                 for location in floats.clone() {
                     self.placed_float(&location);
                 }
+            }
+            if box_edge(paragraph, at) {
+                line.push_str(BOX_EDGE);
             }
             match c {
                 '\u{FFFC}' => {
@@ -2722,6 +2789,35 @@ fn a_hidden_table_reaches_no_pdf() {
     let markscheme = Name::new("markscheme").unwrap();
     let (pdf, _) = build_variant(&world, Some(&markscheme));
     assert!(structure_tree(&pdf).contains("Table"));
+}
+
+/// An empty cell of a table keeps its node, so that the rows have as many
+/// columns as each other, as PDF/UA-1 asks (ISO 14289-1, 7.2; #1708); a
+/// table that shows nothing at all has none.
+#[test]
+fn an_empty_cell_keeps_its_node() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n[variants.notes]\ntargets = [\"pdf\"]\n";
+    let notes = Name::new("notes").unwrap();
+    let tree = |body: &str| {
+        let mut world = World::new(manifest).unwrap();
+        world
+            .set_source("main.fol", &format!("#doc(title: [Marks])\n\n{body}\n"))
+            .unwrap();
+        let (pdf, _) = build_variant(&world, Some(&notes));
+        assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+        structure_tree(&pdf)
+    };
+
+    let shown = tree(
+        "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  | Q | M | A |\n  |---|---|---|\n  | 1 | | |\n  | | | |\n]",
+    );
+    assert_eq!(shown.matches("Table").count(), 1, "{shown}");
+    assert_eq!(shown.matches("TR").count(), 3, "{shown}");
+    assert_eq!(shown.matches("TH").count(), 3, "{shown}");
+    assert_eq!(shown.matches("TD").count(), 6, "{shown}");
+
+    let blank = tree("Some text.\n\n#grid(column-tracks: (1fr, 1fr))[\n  | | |\n  | | |\n]");
+    assert!(!blank.contains("Table"), "{blank}");
 }
 
 /// A deck's step pages keep the structure of each slide whole and in

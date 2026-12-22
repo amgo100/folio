@@ -27,8 +27,9 @@
 //! follows, `(2.31 ± 0.02) m`; units are upright symbols, not words, and
 //! are separated from the number and from each other by a thin space
 //! (U+2009) and nothing more, except that the degree, minute and second of
-//! plane angle follow the number directly (`30°`); negative powers stay
-//! powers (`m s⁻²`), as written.
+//! plane angle follow the number directly (`30°`). Negative powers are
+//! powers (`m s⁻²`), or follow a solidus (`m/s²`, `J/(kg K)`) where the
+//! component's property `unit-form` is `solidus` (D-1647-1).
 //!
 //! The component depends only on `folio-component` (SPEC §2.2), and is
 //! versioned with the compiler.
@@ -45,7 +46,8 @@ use ecow::{EcoVec, eco_format};
 use folio_component::{
     Component, ComponentIssue, ComponentManifest, ComponentName, ComponentsCx, Decimal,
     Declarations, MathArgs, MathError, MathFunctionDecl, MathNode, MathOutput, MathParamDecl,
-    MathParamKind, MathSpace, Measured, Name, SpeechPiece, Target, TextPiece, Value,
+    MathParamKind, MathSpace, Measured, Name, PropertyDecl, PropertyType, SpeechPiece, Target,
+    TextPiece, Value,
 };
 
 pub use self::registry::{
@@ -121,6 +123,7 @@ impl Component for Units {
     fn declarations(&self) -> Declarations {
         let mut declarations = Declarations::new();
         declarations.math_functions = math_functions().into_iter().collect();
+        declarations.properties = EcoVec::from([unit_form()]);
         declarations
     }
 
@@ -146,6 +149,18 @@ impl Component for Units {
     fn check_components(&self, cx: &ComponentsCx) -> EcoVec<ComponentIssue> {
         UnitRegistry::of(cx).1.into_iter().collect()
     }
+}
+
+/// `unit-form: power | solidus`, inherited: how quantities and units are
+/// written in the formulas and text of an element (D-1647-1). One
+/// document writes them one way, so it is set on `doc`, or per variant.
+pub fn unit_form() -> PropertyDecl {
+    PropertyDecl::new(
+        name(UNIT_FORM),
+        PropertyType::Keyword(EcoVec::from([name("power"), name(SOLIDUS)])),
+        Value::Keyword(name("power")),
+    )
+    .with_inherited(true)
 }
 
 /// The maths functions: `qty`, `unit` and `constant`.
@@ -226,14 +241,52 @@ fn read_unit(args: &MathArgs, registry: &UnitRegistry) -> Result<Unit, MathError
 }
 
 /// A value, its uncertainty and a unit as an answer: the nodes, the plain
-/// text and the speech.
+/// text and the speech, with the unit's solidus form where it has one,
+/// shown where `unit-form` is `solidus` (D-1647-1). Speech says both forms
+/// alike: `metres per second squared`.
 fn answer(
+    measured: Option<&Measured>,
+    unit: Option<&Unit>,
+    registry: &UnitRegistry,
+    nodes: Vec<MathNode>,
+    plain: Option<Vec<TextPiece>>,
+    speech: Vec<SpeechPiece>,
+) -> MathOutput {
+    let power = written(
+        measured,
+        unit,
+        registry,
+        nodes.clone(),
+        plain.clone(),
+        speech.clone(),
+        false,
+    );
+    match unit.and_then(Unit::solidus) {
+        Some(_) => power.with_form(
+            name(UNIT_FORM),
+            name(SOLIDUS),
+            written(measured, unit, registry, nodes, plain, speech, true),
+        ),
+        None => power,
+    }
+}
+
+/// The property that chooses how a unit is written: `power`, `m s⁻²`, or
+/// `solidus`, `m/s²` (D-1647-1).
+pub const UNIT_FORM: &str = "unit-form";
+
+/// The value of [`UNIT_FORM`] that writes units with a solidus.
+pub const SOLIDUS: &str = "solidus";
+
+/// The answer in one form of its unit: with powers, or with a solidus.
+fn written(
     measured: Option<&Measured>,
     unit: Option<&Unit>,
     registry: &UnitRegistry,
     mut nodes: Vec<MathNode>,
     mut plain: Option<Vec<TextPiece>>,
     mut speech: Vec<SpeechPiece>,
+    solidus: bool,
 ) -> MathOutput {
     if let Some(measured) = measured {
         measured.nodes(unit.is_some(), &mut nodes);
@@ -249,8 +302,12 @@ fn answer(
                 plain.push(TextPiece::text('\u{202F}'));
             }
         }
-        unit.nodes(&mut nodes);
-        if let Some(plain) = &mut plain {
+        if !(solidus && unit.solidus_nodes(&mut nodes)) {
+            unit.nodes(&mut nodes);
+        }
+        if let Some(plain) = &mut plain
+            && !(solidus && unit.solidus_plain(plain))
+        {
             unit.plain(plain);
         }
         let counted = measured.map(|m| count(&m.value));

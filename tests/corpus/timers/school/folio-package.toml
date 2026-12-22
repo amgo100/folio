@@ -1,0 +1,38 @@
+[package]
+name = "@school/theme"
+version = "1.0.0"
+folio-component = "1"
+edition = "2027"
+style = "theme.fsty"
+
+# Elements that change in a live presentation (SPEC §10.5): for each, the
+# states it can be in and three functions of `lib.fol`. `init` gives the
+# state it starts in, `on` the state after an event, and `draw` a drawing
+# of a state; `alt` says the drawing in words.
+[dynamic.timer]
+states = ["waiting", "running", "warning", "over"]
+init = "timer-init"
+on = "timer-on"
+draw = "timer-draw"
+alt = "timer-alt"
+
+[dynamic.score]
+states = ["counting", "won"]
+init = "score-init"
+on = "score-on"
+draw = "score-draw"
+alt = "score-alt"
+
+[dynamic.traffic-light]
+states = ["red", "red-amber", "green", "amber"]
+init = "light-init"
+on = "light-on"
+draw = "light-draw"
+alt = "light-alt"
+
+[dynamic.stopwatch]
+states = ["stopped", "running"]
+init = "watch-init"
+on = "watch-on"
+draw = "watch-draw"
+alt = "watch-alt"
