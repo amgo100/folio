@@ -386,6 +386,39 @@ fn a_space_that_starts_a_line_stays_in_word_and_powerpoint() {
         "word/document.xml",
     );
     assert!(!xml.contains("<w:spacing w:val="), "{xml}");
+    // As does one before a forced break.
+    let ends = "One#h(40pt) \\ Two";
+    let xml = part(&world(ends, ""), Target::Docx, "word/document.xml");
+    assert!(!xml.contains("<w:spacing w:val="), "{xml}");
+    let slide = "ppt/slides/slide1.xml";
+    let xml = part(&world(&format!("#slide[{ends}]"), ""), Target::Pptx, slide);
+    assert!(!xml.contains(" spc="), "{xml}");
+    // One that starts a list's item stands after its marker.
+    let xml = part(
+        &world("#slide[\n- #h(36pt) Speed\n]", ""),
+        Target::Pptx,
+        slide,
+    );
+    assert!(xml.contains("<a:t>\u{a0}</a:t>"), "{xml}");
+    let xml = part(
+        &world("- #h(36pt) Speed", ""),
+        Target::Docx,
+        "word/document.xml",
+    );
+    assert!(
+        number(&xml, "<w:body>", "<w:spacing w:val=\"") > 600.0,
+        "{xml}"
+    );
+}
+
+#[test]
+fn a_space_in_a_slide_title_says_the_size_it_is_made_up_at() {
+    let sheet = "heading { font-size: 28pt; }";
+    let world = world("#slide[\n= Mass#h(30pt)Speed\n]", sheet);
+    let xml = part(&world, Target::Pptx, "ppt/slides/slide1.xml");
+    let at = xml.find(" spc=").unwrap_or_else(|| panic!("{xml}"));
+    let run = &xml[xml[..at].rfind("<a:rPr").unwrap()..];
+    assert!(run[..run.find('>').unwrap()].contains(" sz=\""), "{xml}");
 }
 
 #[test]

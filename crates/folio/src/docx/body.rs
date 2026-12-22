@@ -1861,6 +1861,11 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        // A line that ends at a horizontal space drops it
+                        // (SPEC §4.2).
+                        if crate::office_shapes::dropped_gap(text, from..to, style) {
+                            continue;
+                        }
                         while let Some((line, (_, hyphen, repeats))) =
                             starts.next_if(|(_, (at, ..))| *at <= from)
                         {

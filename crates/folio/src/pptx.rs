@@ -789,8 +789,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                             caps: run.style.caps,
                             hidden: run.style.hidden,
                             baseline: run.style.baseline,
-                            // The room kept for an icon (D-1642-3).
+                            // The room kept for an icon (D-1642-3), and
+                            // a horizontal space (D-1345-4), in the size
+                            // its spacing makes up the width at.
                             spacing: run.style.spacing,
+                            size: run.style.size.filter(|_| {
+                                run.style.spacing.is_some() && run.text.trim().is_empty()
+                            }),
                             ..TextStyle::default()
                         };
                     }
@@ -8554,7 +8559,14 @@ impl<'a> Cx<'a> {
         };
         // And the space after the marker, however it is written.
         if skip > 0 {
-            skip += text[skip..].len() - text[skip..].trim_start().len();
+            let blank = text[skip..].len() - text[skip..].trim_start().len();
+            // A horizontal space that starts the item stays (SPEC §4.2).
+            let segments = paragraph.paragraph.segments.iter();
+            let gap = segments
+                .zip(&paragraph.segments)
+                .find(|(segment, style)| style.gap.is_some() && segment.range.start >= skip)
+                .map_or(text.len(), |(segment, _)| segment.range.start);
+            skip = (skip + blank).min(gap);
         }
         // Where the text the step's unreached pauses hide starts, as the
         // text stage recorded the pauses' places (SPEC §10.1).
@@ -8888,6 +8900,11 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        // A line that ends at a horizontal space drops it
+                        // (SPEC §4.2).
+                        if crate::office_shapes::dropped_gap(text, from..to, style) {
+                            continue;
+                        }
                         // PowerPoint sets capitals itself (`cap`), but has
                         // no small letters of its own: they are written so
                         // (D-1339-1), with
@@ -9030,22 +9047,29 @@ impl<'a> Cx<'a> {
                         // A horizontal space is one space, as wide as it is
                         // by its character spacing (D-1345-4).
                         let size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
-                        if let Some(spacing) = crate::office_shapes::gap_spacing(
+                        let spacing = crate::office_shapes::gap_spacing(
                             segment_style,
                             piece.chars().next(),
                             size,
                             self.faces,
-                        ) {
+                        );
+                        if let Some(spacing) = spacing {
                             style.spacing = Some((spacing * 100.0).round() as i32);
                         }
                         if inset != 0 {
                             style.spacing = Some(style.spacing.unwrap_or(0) + inset);
                         }
+                        let mut written = diff(&style, base);
+                        // It says its size, so that the look a template or
+                        // the master gives the text does not change it.
+                        if spacing.is_some() {
+                            written.size = style.size;
+                        }
                         push_run_after(
                             &mut runs,
                             DeckRun {
                                 text: piece,
-                                style: diff(&style, base),
+                                style: written,
                                 provenance: id,
                             },
                             barrier,

@@ -49,6 +49,19 @@ pub(crate) fn gap_spacing(
     Some(gap.to_pt() - advance * size)
 }
 
+/// Whether the part `range` of a paragraph's `text` is a horizontal space
+/// that ends a line its author ended, which drops it (SPEC §4.2) unless it
+/// is a no-break space.
+pub(crate) fn dropped_gap(
+    text: &str,
+    range: std::ops::Range<usize>,
+    segment: &folio_core::text::SegmentStyle,
+) -> bool {
+    segment.gap.is_some()
+        && text[range.end..].starts_with('\u{2028}')
+        && text[range].chars().all(|c| c == ' ')
+}
+
 /// What the conversion asks of its caller.
 pub(crate) struct Names<'a> {
     /// The id of the provenance of a node and instance.
