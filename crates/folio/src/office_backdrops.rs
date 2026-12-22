@@ -123,7 +123,7 @@ pub(crate) fn pieces(
                 height: emu(text.size.height),
                 pieces,
                 wraps: false,
-                centred: false,
+                align: shapes::TextAlign::Start,
                 // Folio's turns go the other way round.
                 turns: match label.turn {
                     Turn::None => 0,

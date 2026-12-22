@@ -23,12 +23,13 @@
   if calc.rem(seconds, 60) == 0 { str(calc.quo(seconds, 60)) + "\u{a0}min" } else { str(seconds) + "\u{a0}s" }
 }
 
-// The points of an arc over a share of the ring of radius 52.
+// The points of an arc over the last share of the ring of radius 52, on
+// to its top: what is left of a ring that empties clockwise.
 #let arc(share) = {
   let sweep = calc.max(0.1, 360 * share)
   let pieces = calc.ceil(sweep / 10)
   range(0, pieces + 1).map(i => {
-    let angle = sweep * i / pieces * calc.pi / 180
+    let angle = (360 - sweep * (pieces - i) / pieces) * calc.pi / 180
     (52 * calc.sin(angle), 52 * calc.cos(angle))
   })
 }

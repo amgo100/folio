@@ -34,6 +34,7 @@ use std::time::Duration;
 use folio_component::{Location, Point};
 use folio_core::db::{Build, Db};
 use folio_core::layout::resolved::{ResolvedDrawing, ResolvedKind};
+use folio_core::motion::Animation;
 use folio_core::runtime::{Scene, Schedule, Site, StartSite};
 use folio_ooxml::deck::effects::{Animated, Class, Effect, Preset, Target};
 use folio_ooxml::deck::motion::Begin;
@@ -88,6 +89,7 @@ pub(super) fn apply(
     // Those a step starts first: a click on another comes after the slide's
     // clicks.
     sites.sort_by_key(|site| !matches!(site.start, None | Some(StartSite::Step(_))));
+    let animations = folio_core::motion::animations(db, build);
     for site in &sites {
         let location = site.element.location;
         let Some((_, range, _)) = groups.iter().find(|(group, ..)| *group == site.slide) else {
@@ -108,7 +110,13 @@ pub(super) fn apply(
             stills.push((location, Some(StillReason::Fallback)));
             continue;
         };
-        let begin = begin(site, &fitted[at], index, steps.get(at));
+        let begin = begin(
+            site,
+            &fitted[at],
+            index,
+            steps.get(at),
+            (animations, cx.provenance),
+        );
         let layers = match &begin {
             Ok((_, step)) => {
                 let from = (&schedule, *step);
@@ -146,6 +154,7 @@ fn begin(
     slide: &DeckSlide,
     index: usize,
     shown: Option<&RangeInclusive<u32>>,
+    (animations, log): (&[Animation], &[(Span, Location)]),
 ) -> Result<(u32, u32), StillReason> {
     let shown = shown.ok_or(StillReason::Fallback)?;
     let clicks = u32::try_from(slide.animation.clicks.len()).unwrap_or(u32::MAX);
@@ -185,7 +194,43 @@ fn begin(
     if !super::motion::visible(slide, index, click) {
         return Err(StillReason::Fallback);
     }
+    // The click added to start it ends what the last one started.
+    if click > clicks && runs(slide, clicks, *shown.start(), animations, log) {
+        return Err(StillReason::Clicks);
+    }
     Ok((click, *shown.end()))
+}
+
+/// Whether a continuous animation starts on a slide's last click, `clicks`,
+/// or after it: a motion path, or one that will be a flipbook
+/// ([`super::flipbook`]). `first` is the first step the slide shows.
+fn runs(
+    slide: &DeckSlide,
+    clicks: u32,
+    first: u32,
+    animations: &[Animation],
+    log: &[(Span, Location)],
+) -> bool {
+    let moves = slide.motions.iter().any(|m| {
+        let Begin::Click(click) = m.begin;
+        click >= clicks
+    });
+    let on_slide = |of: &Location| {
+        slide.shapes.iter().any(|shape| {
+            let id = match shape {
+                Shape::Picture { picture, .. } => picture.provenance,
+                Shape::Drawing { drawing, .. } => drawing.provenance,
+                _ => return false,
+            };
+            log.get(id.0 as usize).is_some_and(|(_, at)| at == of)
+        })
+    };
+    moves
+        || animations.iter().any(|a| {
+            matches!(a.start, folio_core::motion::Start::Step(step)
+                if !a.translates && step.checked_sub(first).is_some_and(|n| n >= clicks))
+                && a.drawings.iter().any(on_slide)
+        })
 }
 
 /// A layer of a dynamic element that plays: its shape on the slide, and its effects
@@ -601,6 +646,7 @@ fn ring(start: &[Part], drawn: &Drawn, (half, halfway): (&Scene, &[Part])) -> Op
         let empties = |part: &Part| {
             matches!(part.key, Key::Primitive(at, ..) if at == of)
                 && ring.sweep(part.index, half).is_some_and(|s| s < 350.0)
+                && ring.ends_at_top(part.index, half)
         };
         let found = match own {
             Some(own) => empties(own),
@@ -668,6 +714,26 @@ impl Ring {
             })
             .sum();
         Some(sweep)
+    }
+
+    /// Whether an arc of it is what PowerPoint's wheel, which takes a ring
+    /// away clockwise from the top, leaves of it: from where it has got to,
+    /// on clockwise to the top.
+    fn ends_at_top(&self, index: usize, scene: &Scene) -> bool {
+        let Some(sweep) = self.sweep(index, scene) else {
+            return false;
+        };
+        let Some(of) = scene.drawings.get(&self.of) else {
+            return false;
+        };
+        let top = (self.centre.0, self.centre.1 - self.radius);
+        points(&of.drawing, index, of.shift).is_some_and(|points| {
+            points.iter().all(|p| {
+                let (x, y) = (p.0 - self.centre.0, p.1 - self.centre.1);
+                let turned = libm::atan2(x, -y).to_degrees().rem_euclid(360.0);
+                distance(*p, top) <= self.radius * 0.02 || turned >= 360.0 - sweep - 3.0
+            })
+        })
     }
 
     /// Whether a part of a scene is an arc of it.

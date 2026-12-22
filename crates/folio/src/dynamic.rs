@@ -13,13 +13,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ecow::EcoString;
-use folio_component::{Fragment, FragmentItem, Location, Paint, Point, Value};
+use folio_component::{Abs, Fragment, FragmentItem, Location, Paint, Point, Value};
 use folio_core::layout::resolved::{ResolvedDrawing, ResolvedLabel};
 use folio_core::runtime::Scene;
 use folio_core::style::Properties;
 use folio_core::text::{Collected, TextBlock, TextDrawing, TextFlow, TextObject};
 use folio_ooxml::provenance::ProvenanceId;
-use folio_ooxml::shapes::{self, Drawing, Item, Label, Piece, Uncovered};
+use folio_ooxml::shapes::{self, Drawing, Item, Label, Piece, TextAlign, Uncovered};
 use folio_syntax::Span;
 
 use crate::office_shapes::{Names, emu, item_shapes, mark_shape, rgba, shape_name};
@@ -62,6 +62,8 @@ pub(crate) struct Dynamic {
     texts: HashMap<Location, Text>,
     /// The drawings in its blocks.
     pub drawings: HashSet<Location>,
+    /// The inline formulas in its text, which their labels write.
+    formulas: HashSet<Location>,
     /// What it holds that shapes cannot show, which makes it its picture.
     uncovered: Option<Uncovered>,
 }
@@ -73,7 +75,7 @@ struct Text {
     /// How far its text stands inside its block's box: left, top, right and
     /// bottom, in EMU.
     padding: [i64; 4],
-    centred: bool,
+    align: TextAlign,
 }
 
 /// Which part of a dynamic element some of its shapes are, the same in each of its
@@ -119,6 +121,7 @@ impl Dynamic {
             blocks: HashMap::new(),
             texts: HashMap::new(),
             drawings: HashSet::new(),
+            formulas: HashSet::new(),
             uncovered: None,
         };
         dynamic.block(props, collected, block, host);
@@ -190,6 +193,8 @@ impl Dynamic {
             return;
         }
         self.say(&paragraph.paragraph.text);
+        let formulas = paragraph.objects.iter().filter(|o| o.math.is_some());
+        self.formulas.extend(formulas.map(|o| o.location));
         if !paragraph.boxes.is_empty() {
             self.cannot("the box of an inline element in its text", id);
         }
@@ -210,10 +215,11 @@ impl Dynamic {
                 side(&b.right, p.right),
                 side(&b.bottom, p.bottom),
             ],
-            centred: matches!(
-                block.style.value(props, props.builtin("align")),
-                Some(Value::Keyword(k)) if k.as_str() == "center"
-            ),
+            align: match block.style.value(props, props.builtin("align")) {
+                Some(Value::Keyword(k)) if k.as_str() == "center" => TextAlign::Center,
+                Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right") => TextAlign::End,
+                _ => TextAlign::Start,
+            },
         };
         // Two texts of one box, such as an element's own and its part's,
         // which its box does not tell apart.
@@ -308,11 +314,14 @@ impl Dynamic {
         // application keeps whole where the reader's font is wider.
         for item in &mut drawing.items {
             if let Item::Label(label) = item
-                && label.centred
+                && label.align != TextAlign::Start
                 && !label.wraps
             {
                 let room = label.width / 2;
-                label.at.0 -= room;
+                label.at.0 -= match label.align {
+                    TextAlign::End => 2 * room,
+                    _ => room,
+                };
                 label.width += 2 * room;
             }
         }
@@ -366,6 +375,20 @@ struct Lines {
     baselines: Vec<f64>,
 }
 
+impl Lines {
+    /// Takes in what is `width` wide at `x`, on a baseline at `y`: another
+    /// line where none is within `reach` of it, in points.
+    fn take(&mut self, x: Abs, width: Abs, y: Abs, reach: f64) {
+        let (x0, x1) = (x.to_pt(), (x + width).to_pt());
+        let (a, b) = self.x.unwrap_or((x0, x1));
+        self.x = Some((a.min(x0), b.max(x1)));
+        let y = y.to_pt();
+        if !self.baselines.iter().any(|b| (b - y).abs() < reach) {
+            self.baselines.push(y);
+        }
+    }
+}
+
 impl Walk<'_> {
     /// Walks a group at `at`, of the instance `around` where it names none.
     /// `lines` are those of the text whose block holds it.
@@ -394,6 +417,14 @@ impl Walk<'_> {
         for (pos, item) in &fragment.items {
             let pos = at + *pos;
             match item {
+                // A formula in the text, whose rules are the label's.
+                FragmentItem::Group(group) if self.dynamic.formulas.contains(&group.location()) => {
+                    if let Some(lines) = lines {
+                        let y = pos.y + group.first_baseline;
+                        let reach = group.size.height.to_pt() * 0.6;
+                        lines.take(pos.x, group.size.width, y, reach);
+                    }
+                }
                 FragmentItem::Group(group) => self.group(group, pos, own, lines),
                 FragmentItem::Shape { shape, .. } => {
                     let nth = self.boxes.entry(own).or_insert(0);
@@ -415,15 +446,8 @@ impl Walk<'_> {
                 }
                 FragmentItem::Text(run) => {
                     if let Some(lines) = lines {
-                        let (x0, x1) = (pos.x.to_pt(), (pos.x + run.width()).to_pt());
-                        let (a, b) = lines.x.unwrap_or((x0, x1));
-                        lines.x = Some((a.min(x0), b.max(x1)));
                         // A raised run is on the line it is raised from.
-                        let reach = run.size.to_pt() * 0.6;
-                        let y = pos.y.to_pt();
-                        if !lines.baselines.iter().any(|b| (b - y).abs() < reach) {
-                            lines.baselines.push(y);
-                        }
+                        lines.take(pos.x, run.width(), pos.y, run.size.to_pt() * 0.6);
                     }
                 }
                 _ => {}
@@ -442,7 +466,7 @@ impl Walk<'_> {
             let (x, width) = match wraps {
                 true => (x + left, width - left - right),
                 false => {
-                    let pt = |v: f64| emu(folio_component::Abs::pt(v));
+                    let pt = |v: f64| emu(Abs::pt(v));
                     (pt(x0), pt(x1) - pt(x0))
                 }
             };
@@ -463,7 +487,7 @@ impl Walk<'_> {
                     height: (height - top - bottom).max(1),
                     pieces,
                     wraps,
-                    centred: text.centred,
+                    align: text.align,
                     turns: 0,
                     provenance: *id,
                 })],
@@ -542,7 +566,7 @@ impl Walk<'_> {
             // place of one the reader lacks stays centred in the drawing.
             for item in &mut items {
                 if let Item::Label(label) = item {
-                    label.centred = true;
+                    label.align = TextAlign::Center;
                 }
             }
             let name = EcoString::from(shape_name(item));

@@ -402,3 +402,50 @@ fn text_that_goes_on_to_the_next_page_is_written_once_in_word() {
     let report = report(&world, Target::Docx);
     assert!(report.contains("goes on to the next page"), "{report}");
 }
+
+#[test]
+fn a_ring_that_empties_the_other_way_round_stays_whole() {
+    // PowerPoint's wheel takes it away clockwise alone.
+    let clockwise = "(360 - sweep * (pieces - i) / pieces)";
+    assert!(LIB.contains(clockwise));
+    let mut world = world(&slide("  #timer(6min, start: on-step(1))"));
+    let lib = LIB.replace(clockwise, "(sweep * i / pieces)");
+    world.set_source("school/lib.fol", &lib).unwrap();
+    assert!(!slides(&world)[0].contains("wheel(1)"));
+    assert!(report(&world, Target::Pptx).contains("Figures"));
+}
+
+#[test]
+fn a_text_of_several_lines_keeps_its_alignment() {
+    let line = "Work through the questions on the sheet. ".repeat(8);
+    let mut world = world(&slide(&format!("  #timer(6min, after: [{line}])")));
+    let style = format!("{DECK}timer-after {{ align: end; }}\n");
+    world.set_source("deck.fsty", &style).unwrap();
+    let slides = slides(&world);
+    let text = slides[0].find(">Work through").unwrap();
+    let paragraph = slides[0][..text].rfind("<a:pPr").unwrap();
+    assert!(
+        slides[0][paragraph..text].contains("algn=\"r\""),
+        "{}",
+        &slides[0][paragraph..text]
+    );
+}
+
+#[test]
+fn a_click_that_would_cut_a_moving_ball_short_starts_no_timer() {
+    let ball = "  #animate(from: 0s, to: 20s, start: on-step(1), t => draw[\n    \
+                #shape(circle((t / 1s, 0), 2))\n    #shape(rect((-5, -5), (30, 5)))\n  ])\n\n";
+    let timer = "  #timer(1min, start: on-click)";
+    let world = world(&slide(&format!("{ball}{timer}")));
+    assert!(!slides(&world)[0].contains("wheel(1)"));
+    assert!(report(&world, Target::Pptx).contains("Clicks"));
+}
+
+#[test]
+fn a_fraction_s_bar_is_the_formula_s_alone() {
+    let bars = |after: &str| {
+        let world = world(&slide(&format!("  #timer(6min, after: [{after}])")));
+        slides(&world)[0].matches("<p:sp>").count()
+    };
+    assert_eq!(bars("Find $x/2$"), bars("Find $x$"));
+}

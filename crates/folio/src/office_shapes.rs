@@ -129,7 +129,7 @@ pub(crate) fn item_shapes(
                     height: emu(label.size.height),
                     pieces,
                     wraps: false,
-                    centred: false,
+                    align: shapes::TextAlign::Start,
                     turns: 0,
                     provenance,
                 };

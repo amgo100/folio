@@ -566,6 +566,18 @@ pub fn native_end(kind: EndKind) -> Option<&'static str> {
     }
 }
 
+/// How the lines of a text box stand between its sides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    /// Flush left.
+    #[default]
+    Start,
+    /// Centred.
+    Center,
+    /// Flush right.
+    End,
+}
+
 /// A label: a box of text at a place in the drawing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Label {
@@ -582,8 +594,8 @@ pub struct Label {
     /// Whether its text breaks into lines as wide as its box; a label of a
     /// drawing stands on one.
     pub wraps: bool,
-    /// Whether its lines are centred in its box.
-    pub centred: bool,
+    /// How its lines stand in its box.
+    pub align: TextAlign,
     /// How many quarter turns its text takes clockwise in its box, whose
     /// width and height are as the box stands: sideways, the width is the
     /// height of the text's line.
@@ -831,9 +843,9 @@ pub(crate) trait Host {
     fn shape(&mut self, name: &str, provenance: ProvenanceId);
     /// Writes a label's text: a slide's `p:txBody`, or a Word text box's
     /// paragraphs, logging its runs. `fallback` writes formulas as their
-    /// readings, for a slide's fallback shapes; `centred` centres the
+    /// readings, for a slide's fallback shapes; `align` sets the
     /// paragraph, for a shape's own text.
-    fn label(&mut self, w: &mut XmlWriter, label: &Label, fallback: bool, centred: bool);
+    fn label(&mut self, w: &mut XmlWriter, label: &Label, fallback: bool, align: TextAlign);
 }
 
 /// Which file a group is written into.
@@ -1154,14 +1166,14 @@ impl Writer<'_> {
                 w.empty("a:noAutofit", &[]);
                 w.end("a:bodyPr");
                 w.empty("a:lstStyle", &[]);
-                self.host.label(w, label, self.fallback, true);
+                self.host.label(w, label, self.fallback, TextAlign::Center);
                 w.end("p:txBody");
             }
             (Flavour::Slide, None) => {}
             (Flavour::Word, Some(label)) => {
                 w.start("wps:txbx", &[]);
                 w.start("w:txbxContent", &[]);
-                self.host.label(w, label, false, true);
+                self.host.label(w, label, false, TextAlign::Center);
                 w.end("w:txbxContent");
                 w.end("wps:txbx");
                 w.start("wps:bodyPr", &CENTRED_BODY);
@@ -1228,13 +1240,13 @@ impl Writer<'_> {
                 w.empty("a:noAutofit", &[]);
                 w.end("a:bodyPr");
                 w.empty("a:lstStyle", &[]);
-                self.host.label(w, label, self.fallback, label.centred);
+                self.host.label(w, label, self.fallback, label.align);
                 w.end("p:txBody");
             }
             Flavour::Word => {
                 w.start("wps:txbx", &[]);
                 w.start("w:txbxContent", &[]);
-                self.host.label(w, label, false, label.centred);
+                self.host.label(w, label, false, label.align);
                 w.end("w:txbxContent");
                 w.end("wps:txbx");
                 w.start("wps:bodyPr", &body);
@@ -1660,7 +1672,7 @@ mod tests {
                 height: 10,
                 pieces: Vec::new(),
                 wraps: false,
-                centred: false,
+                align: TextAlign::Start,
                 turns: 0,
                 provenance: ProvenanceId(4),
             })],

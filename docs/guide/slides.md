@@ -626,7 +626,7 @@ view says why.
 PDF and Word show the first state. PowerPoint plays an element whose timed
 events come to an end without a click or a key, started with its slide, on
 a step or by a click: its states change at their times, and a ring that
-empties does so smoothly. Text that counts, such as a timer's figures,
+empties clockwise from its top does so smoothly. Text that counts, such as a timer's figures,
 stays as it starts until the last state, and the next click on the slide
 ends what is running. Any other element shows its first state there, and
 the export report says why (`folio check --report export`).
