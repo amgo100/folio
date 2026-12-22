@@ -936,11 +936,24 @@ The exam component's default stylesheet (§13.1) holds the first four of these r
 
 - **What moves.** `collect` is `none`, the initial value, or a string, and is not inherited. Elements of several kinds may share a name; a collection keeps document order. Only what the variant shows moves: `display: none` leaves an element out, and what `hidden`, `space` or `placeholder` stands for keeps its place and is not printed at the point. An element collected inside another goes to its own collection, or stays in the other where the two names are the same. A block or a float can be collected, but not an item of a list, a cell, a slide, a note or inline content, nor content that holds, or stands in, slide steps, a live region or an animation, nor content that holds a dynamic element (§10): each is an error, code `collect`, at the element, which stays where it is written, or is left out where it is what it holds that cannot move.
 - **What is printed.** `#collected(name)` prints an entry (`collected-entry`) for each numbered element that is the nearest around some of the content, such as a question or a part, in the order of the first content of each. An entry starts with a line, its part `header`, which rules style as `collected header`: the word and full number of that element, *Question 3(b)(ii)*. The full number is that of the element, after those of the elements its counter is scoped to, or of the items its list stands in, each by its own `numbering` without a full stop at its end, with a full stop between two that would run together (*3.1*); a counter `within` another shows the other's number itself. Consecutive content in no numbered element is an entry without a line. A collection with nothing in it prints nothing.
+- **A body.** `#collected(name)[..]` sets its body once for each entry, in place of the line and the content under it. In it `slot()` is the content collected, which the body holds exactly once, and `full-number()` the full number without its word, *3(b)(ii)*; `counter()`, `term()` and `field(..)` show the numbered element as in the body of a `#list-of` (§4.5). All but `slot()` show nothing in an entry of content in no numbered element. A body holds no other `#collected`. Written directly in a grid's body, the pipe rows of the body are the grid's, a set of them for each entry:
+
+  ```
+  #grid(column-tracks: (18mm, 1fr, 16mm))[
+    | Part | Scheme | Marks |
+    |---|---|---|
+    #collected("schemes")[
+      | #full-number() | #slot() | #field("marks") |
+    ]
+  ]
+  ```
+
+  The body is styled once, where it is written, and each entry is a copy of it, so a rule that counts siblings or rows, such as `:nth(2)`, counts the body's. What the body itself holds is part of every entry and is not collected. It cannot hold a label, which would name more than one element, nor steps, live regions, animations or dynamic elements, and a `#list-of` in it cannot add rows to the grid's. The entries of a document's collections hold 100,000 elements at most, as those of its lists do.
 - **Printed once.** A second `#collected` of a name that a variant shows, and one inside content that is collected, are errors and print nothing, and one that the variant hides, or whose entries it hides or sets without their content (§5.3), prints nothing. A node that an entry's template hides (§6.3) keeps its room there. Content whose collection the variant does not print is left out, with one warning for each name, code `collect-unprinted`, at its first element.
 - **Where it counts.** Counters, totals, aggregates and lints see the content where it is written, in its question, so every variant of a numbering group has the same numbers (§6.1), whichever of them collects. Everything else sees it where it is printed: outlines and lists take that order, except a list with a body (§4.5), whose entries keep the order of the instances' source; references and links lead there; and footnotes in it are numbered there, unless a numbering group shares them. Its style is that of the place it is written in, and it is set at the width of its new place. A `:step` rule (§10.2) reaches it on the slide that prints it, but not an entry or its line. Its source is unchanged, so the editor (§12.4) edits it there from the pages that print it.
 - **How.** Moving is the last step of Select, which gives the tree the variant prints and, where the two differ, the tree that is counted. An element keeps its location (§2.3); an entry's follows from the call's and its numbered element's.
 
-Decisions recorded: D-1335-1 (Adam: a named collection point); D-1335-2: the full number of an entry, as above.
+Decisions recorded: D-1335-1 (Adam: a named collection point); D-1335-2: the full number of an entry, as above; D-1335-3: a body prints its `slot()` once and is styled once.
 
 ### 6.3 Display modes
 

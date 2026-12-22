@@ -3173,14 +3173,24 @@ pub(super) fn expand<R: Restyle>(
         shown_fields,
     });
     fill_except(&mut expansion);
-    withhold(
-        &mut expansion,
-        &placeholders,
-        &element.spaces,
-        &mut withheld,
-    );
+    // The rule that hides a part `header`, as an entry's of a collection
+    // is named, hides the template's header too, which keeps the space of
+    // both where it shows that part.
+    let own = expansion.header.as_ref().is_some_and(|header| {
+        let mut all = Vec::new();
+        all_placements(&header.items, &mut all);
+        matches!(&header.items[..], [Piece::Block(block)] if block.space.is_some())
+            && all.iter().any(|(name, _)| name.as_str() == HEADER_PART)
+    });
+    let kept: EcoVec<Name> = element
+        .spaces
+        .iter()
+        .filter(|name| !own || name.as_str() != HEADER_PART)
+        .cloned()
+        .collect();
+    withhold(&mut expansion, &placeholders, &kept, &mut withheld);
     if withheld != Withheld::default() || !expansion.spaces().is_empty() {
-        withheld.kept = element.spaces.iter().cloned().collect();
+        withheld.kept = kept;
         expansion.withheld = Some(Arc::new(withheld));
     }
     expansion.find_placed();

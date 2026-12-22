@@ -85,6 +85,10 @@ pub struct Selected {
     /// The numbered element of each entry of a collection
     /// ([`Selection::numbered`](crate::variants::select::Selection::numbered)).
     pub(crate) numbered: EcoVec<crate::variants::collect::Numbered>,
+    /// The elements written in the body of a `#collected`, each with its
+    /// copy in an entry that is printed
+    /// ([`Selection::copies`](crate::variants::select::Selection::copies)).
+    pub copies: EcoVec<(folio_component::Location, folio_component::Location)>,
 }
 
 impl Selected {
@@ -188,7 +192,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     let point = crate::variants::collect::Point {
         db,
         build,
-        printed: doc.uses.builtin(crate::model::collected::COLLECTED),
+        printed: doc.uses.collected,
     };
     let selection = select(
         root,
@@ -231,6 +235,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         withheld: selection.withheld,
         counted: selection.counted,
         numbered: selection.numbered,
+        copies: selection.copies,
     })
 }
 
@@ -265,6 +270,8 @@ fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Lo
         };
         let mut theirs = HashSet::new();
         walk(&selected.styled.root, &mut theirs);
+        // An entry's elements are looked for where its body writes them.
+        theirs.extend(selected.copies.iter().map(|&(written, _)| written));
         for space in &selected.spaces {
             if space.part.is_none() {
                 theirs.remove(&space.location);

@@ -516,6 +516,30 @@ fn a_hidden_header_stays_in_its_frame_in_word() {
     }
 }
 
+/// A rule that hides a header hides a part named `header` too: the header
+/// keeps the space of both once, wherever the template shows the part.
+#[test]
+fn a_part_named_header_is_hidden_once() {
+    for template in [
+        "header: field(header); body: slot(stem);",
+        "header: \"Law: \" field(header); body: slot(stem) slot(header);",
+        "body: slot(stem) box(slot(header));",
+    ] {
+        for mode in ["hidden", "space", "placeholder(\"[blank]\")"] {
+            let world = world_of(
+                &render(template),
+                &format!("task header {{ display: {mode}; }}\n"),
+                &CONTENT.replace("law:", "header:"),
+            );
+            assert_nothing_leaks(&world, &format!("{template} {mode}"));
+            if mode == "hidden" && !template.contains("slot(stem) slot") {
+                let after = |variant: &str| place(&pages(&world, variant), "After.");
+                assert_eq!(after("paper"), after("key"), "{template}");
+            }
+        }
+    }
+}
+
 /// Neither does one that a node in a line held first.
 #[test]
 fn content_a_node_in_a_line_holds_is_not_shown_by_a_later_one() {

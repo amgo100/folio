@@ -557,7 +557,9 @@ fn a_hidden_node_of_an_entry_shows_nothing() {
         let world = world(display);
         let text = page_text(&world, Target::Pdf, "teacher");
         assert!(!text.contains("secret"), "{display}: {text}");
-        assert_eq!(found_leaks(&world), [folio::leaks::LEAK_TEXT], "{display}");
+        let mut leaks = found_leaks(&world);
+        leaks.dedup();
+        assert_eq!(leaks, [folio::leaks::LEAK_TEXT], "{display}");
         // An entry whose template leaves its content out prints nothing.
         let printed = display != "none";
         assert_eq!(
@@ -569,7 +571,8 @@ fn a_hidden_node_of_an_entry_shows_nothing() {
             text.matches("Later").count(),
             if display.contains("Later") { 2 } else { 0 }
         );
-        let found = diagnostics(&world, Target::Pdf, "teacher");
+        let mut found = diagnostics(&world, Target::Pdf, "teacher");
+        found.retain(|(_, message)| !message.contains("does not show"));
         assert_eq!(found.is_empty(), printed, "{display}: {found:?}");
         if display == "hidden" {
             assert_eq!(end(&world), end(&shown));
@@ -585,7 +588,11 @@ fn a_node_of_an_entry_hides_only_what_it_holds() {
                 #question[Why?\n\n#block(class: \"a\")[Shown answer.\n\n#note[Secret note.]]]\n\n\
                 #collected(\"x\")\n\nEnd.\n";
     for (template, node) in [
-        ("header: box(\"From \" field(header));", "box"),
+        ("header: field(header); body: slot(body);", "header"),
+        (
+            "header: box(\"From \" field(header)); body: slot(body);",
+            "box",
+        ),
         ("body: box(field(header)) slot(body);", "box"),
     ] {
         let of = |rule: &str| {
@@ -624,13 +631,64 @@ fn a_collected_block_hidden_in_part_is_counted() {
         style,
         "#element note() {\n  kind: block\n  body: blocks\n}\n\n\
          #element holder() {\n  kind: block\n  body: blocks\n}\n\n\
-         #holder[#block(class: \"a\")[#figure(caption: [One])[Fig.]\n\n#note[Secret note.]]]\n\n\
-         #figure(caption: [Two])[Fig.]\n\n#collected(\"x\")\n",
+         #holder[#block(class: \"a\")[#figure(caption: [One])[Fig.] <one>\n\n#note[Secret note.]]]\n\n\
+         #figure(caption: [Two])[Fig.] <two>\n\n#collected(\"x\")\n\nSee @one and @two.\n",
     );
-    let shown = page_text(&world, Target::Pdf, "teacher");
-    assert!(!shown.contains("Secret"), "{shown}");
-    assert!(shown.contains("Figure\u{a0}2: Two"), "{shown}");
-    assert!(shown.contains("Figure\u{a0}1: One"), "{shown}");
+    let shown = paragraphs(&world, Target::Pdf, "teacher");
+    assert!(!page_text(&world, Target::Pdf, "teacher").contains("Secret"));
+    let last = shown.last().map(String::as_str);
+    assert_eq!(last, Some("See Figure~1 and Figure~2."), "{shown:?}");
+}
+
+/// A node hidden in the body of a `#collected` keeps its room in each entry,
+/// with what is collected in it, and shows nothing of either.
+#[test]
+fn a_hidden_node_in_the_body_of_a_collected_shows_nothing() {
+    let secret = "A long secret answer that nobody may read here.";
+    let world = |display: &str, body: &str| {
+        let style = format!(
+            ".a {{ collect: \"x\"; }}\n\
+             render holder {{ body: slot(open) box(slot(held)); }}\n\
+             holder box {{ display: {display}; }}\n"
+        );
+        let text = format!(
+            "#doc(subject: \"{secret}\")\n\n\
+             #element holder() {{\n  kind: block\n  body: slots(open: blocks, held: blocks)\n}}\n\n\
+             #question[Why?\n\n#block(class: \"a\")[{secret}]]\n\n\
+             #question[When?\n\n#block(class: \"a\")[{secret}]]\n\n\
+             #collected(\"x\")[{body}]\n\nEnd.\n"
+        );
+        world_with(&style, &text)
+    };
+    let around = "#block[#holder[#open[Open.]#held[Held. #slot()]]]";
+    let beside = format!("#holder[#open[#slot()]#held[Held. {secret}]]");
+    let end = |world: &World| line_top(world, "End.");
+    for display in ["hidden", "space", "placeholder(\"Later\")"] {
+        for body in [around, &beside] {
+            let shown = world("block", body);
+            assert!(found_leaks(&shown).is_empty());
+            let hidden = world(display, body);
+            let text = page_text(&hidden, Target::Pdf, "teacher");
+            assert!(!text.contains("Held"), "{display}, {body}: {text}");
+            let mut found = diagnostics(&hidden, Target::Pdf, "teacher");
+            found.retain(|(_, message)| !message.contains("does not show"));
+            assert!(found.is_empty(), "{display}, {body}: {found:?}");
+            if display == "hidden" {
+                assert_eq!(end(&hidden), end(&shown), "{body}");
+            }
+            let later = if display.contains("Later") { 2 } else { 0 };
+            assert_eq!(text.matches("Later").count(), later, "{body}: {text}");
+            if body == around {
+                assert_eq!(text.matches("Open.").count(), 2, "{display}: {text}");
+                assert!(!text.contains("secret"), "{display}: {text}");
+                let mut leaks = found_leaks(&hidden);
+                leaks.dedup();
+                assert_eq!(leaks, [folio::leaks::LEAK_TEXT], "{display}");
+            } else {
+                assert_eq!(text.matches("secret").count(), 2, "{display}: {text}");
+            }
+        }
+    }
 }
 
 /// An editor that shows what a variant hides shows a scheme where it is
@@ -798,4 +856,375 @@ fn content_in_a_slide_step_is_not_collected() {
             "a `project.block` in a slide step cannot be collected".into()
         )]
     );
+}
+
+/// A body sets each entry, with what is collected in place of its slot and
+/// what it shows of the question or part it is of.
+#[test]
+fn a_body_sets_each_entry() {
+    let world = world(&PAPER.replace(
+        "#collected(\"schemes\")",
+        "#collected(\"schemes\")[Answer to #full-number(), #term() #counter(), of \
+         #field(\"marks\"):\n\n#slot()\n\nDone.]",
+    ));
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    let at = found.iter().position(|p| p == "Mark schemes").unwrap();
+    assert_eq!(
+        &found[at + 1..],
+        [
+            "Answer to 1, Question 1, of 2:",
+            "It falls at nine point eight metres per second squared.",
+            "Done.",
+            "Answer to 2(a), Part (a), of 1:",
+            "Because gravity pulls it down towards the ground.",
+            "Accept weight.",
+            "Done.",
+            "Answer to 2(b)(i), Part (i), of 1:",
+            "Two seconds after it was let go.",
+            "Done.",
+            "The end.",
+        ],
+        "{found:?}"
+    );
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        assert_eq!(diagnostics(&world, target, "teacher"), []);
+    }
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(&found[found.len() - 2..], ["Mark schemes", "The end."]);
+}
+
+const TABLE: &str = "#grid(column-tracks: (20mm, 1fr, 1fr))[\n  | Part | Scheme | Marks |\n  \
+     |---|---|---|\n  #collected(\"schemes\")[\n    | #full-number() | #slot() | #field(\"marks\") |\n  ]\n  \
+     | Total | | 4 |\n]";
+
+/// Directly in a grid, the rows of the body are the grid's.
+#[test]
+fn rows_of_a_body_are_the_grids() {
+    let world = world(&PAPER.replace("#collected(\"schemes\")", TABLE));
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    let at = found.iter().position(|p| p == "Mark schemes").unwrap();
+    assert_eq!(
+        &found[at + 1..],
+        [
+            "Part",
+            "Scheme",
+            "Marks",
+            "1",
+            "It falls at nine point eight metres per second squared.",
+            "2",
+            "2(a)",
+            "Because gravity pulls it down towards the ground.",
+            "Accept weight.",
+            "1",
+            "2(b)(i)",
+            "Two seconds after it was let go.",
+            "1",
+            "Total",
+            "4",
+            "The end.",
+        ],
+        "{found:?}"
+    );
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        assert_eq!(diagnostics(&world, target, "teacher"), []);
+    }
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    let at = found.iter().position(|p| p == "Mark schemes").unwrap();
+    assert_eq!(
+        &found[at + 1..],
+        ["Part", "Scheme", "Marks", "Total", "4", "The end."],
+        "{found:?}"
+    );
+    for name in ["exam", "teacher", "markscheme", "unprinted"] {
+        let leaks = folio::check_leaks(&world, Target::Pdf, Some(&variant(name)), None).unwrap();
+        assert!(leaks.is_empty(), "{name}: {leaks:?}");
+    }
+    assert_eq!(diagnostics(&world, Target::Pdf, "unprinted").len(), 1);
+}
+
+/// Two collections may share a grid, but not a name; and one whose slot a
+/// stylesheet hides prints nothing.
+#[test]
+fn rows_of_two_collections_stay_apart() {
+    let style = ".a { collect: \"x\"; }\n.b { collect: \"y\"; }\n";
+    let text = "#block(class: \"a\")[One.]\n\n#block(class: \"b\")[Two.]\n\n\
+        #grid(column-tracks: (1fr, 1fr))[\n  #collected(\"y\")[\n    | Y | #slot() |\n  ]\n  \
+        #collected(\"x\")[\n    | X | #slot() |\n  ]\n]\n";
+    let world = world_with(style, text);
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    assert_eq!(
+        paragraphs(&world, Target::Pdf, "teacher"),
+        ["Y", "Two.", "X", "One."]
+    );
+    let world = world_with(style, &text.replace("(\"y\")", "(\"x\")"));
+    let found: Vec<_> = diagnostics(&world, Target::Pdf, "teacher")
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "the collection `x` is printed twice",
+            "this is collected in `y`, which nothing prints, so it is left out"
+        ]
+    );
+    let world = world_with(
+        &format!("{style}cell:nth-col(2) {{ display: hidden; }}\n"),
+        text,
+    );
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    assert!(
+        !found.iter().any(|p| p == "One." || p == "Two."),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_body_has_one_slot_and_no_other_collection() {
+    let style = ".a { collect: \"x\"; }\n";
+    for (body, message) in [
+        (
+            "Nothing",
+            "the body of `collected` has no `#slot()`, so what is collected would not be printed",
+        ),
+        (
+            "#slot() #slot()",
+            "the body of `collected` prints its `#slot()` more than once, and content is printed once",
+        ),
+        (
+            "#list-of(question)[#slot()]",
+            "the body of `collected` prints its `#slot()` more than once, and content is printed once",
+        ),
+        (
+            "#slot() #collected(\"y\")",
+            "the body of a `collected` cannot hold another collection",
+        ),
+    ] {
+        let world = world_with(
+            style,
+            &format!("#block(class: \"a\")[One.]\n\n#collected(\"x\")[{body}]\n"),
+        );
+        let found = diagnostics(&world, Target::Pdf, "teacher");
+        assert!(
+            found.contains(&(Severity::Error, message.into())),
+            "{found:?}"
+        );
+    }
+}
+
+/// Entries in no question show nothing of one.
+#[test]
+fn a_body_shows_no_number_outside_questions() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        "#block(class: \"a\")[One.]\n\n#collected(\"x\")[No. #full-number()#counter():\n\n#slot()]\n",
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    assert_eq!(
+        paragraphs(&world, Target::Pdf, "teacher"),
+        ["No. :", "One."]
+    );
+}
+
+/// What the body itself holds is printed with every entry, whatever rules
+/// collect; a space in it keeps its room in each, and a bare slot in a
+/// grid is a cell.
+#[test]
+fn what_a_body_holds_is_set_in_each_entry() {
+    let style = ".a { collect: \"x\"; }\n.room { display: space; rule-lines: 2; }\n";
+    let text = "+ Q.\n  #block(class: \"a\")[One.]\n+ R.\n  #block(class: \"a\")[Two.]\n\n\
+        #collected(\"x\")[#block(class: \"a\")[Of #full-number(): #slot()]\n\n\
+        #block(class: \"room\")[Room.]]\n";
+    let world = world_with(style, text);
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    assert_eq!(
+        &found[found.len() - 4..],
+        ["Of 1:", "One.", "Of 2:", "Two."]
+    );
+    let text = folio::text(&world, Target::Pdf, Some(&variant("teacher")))
+        .unwrap()
+        .unwrap();
+    assert_eq!(text.spaces.len(), 2);
+
+    let world = world_with(
+        style,
+        "#block(class: \"a\")[One.\n\nMore.]\n\n#grid(column-tracks: (1fr, 1fr))[\n  \
+         #collected(\"x\")[#slot()]\n]\n",
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf, "teacher"), []);
+    assert_eq!(
+        paragraphs(&world, Target::Pdf, "teacher"),
+        ["One.", "More."]
+    );
+}
+
+/// An outline lists a heading of the body with its full number.
+#[test]
+fn an_outline_shows_full_numbers() {
+    let world = world(&format!(
+        "#outline(heading)\n\n{}",
+        PAPER.replace(
+            "#collected(\"schemes\")",
+            "#collected(\"schemes\")[== Answer to #full-number()\n\n#slot()]"
+        )
+    ));
+    let found = paragraphs(&world, Target::Pdf, "teacher");
+    assert!(
+        found[..6].iter().any(|p| p.contains("Answer to 2(a)")),
+        "{found:?}"
+    );
+}
+
+/// A body that is not written in the call is checked as one that is, and
+/// one too long for its entries is an error.
+#[test]
+fn a_body_from_a_script_is_checked() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        "#let b = [See below.]\n\n#block(class: \"a\")[One.]\n\n#collected(\"x\", b)\n",
+    );
+    let found = diagnostics(&world, Target::Pdf, "teacher");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("has no `#slot()`"), "{found:?}");
+    let items = "+ Q.\n  #block(class: \"a\")[One.]\n".repeat(60);
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        &format!("{items}\n#collected(\"x\")[#slot()\n\n#for i in range(2000) [#block[A.]\n\n]]\n"),
+    );
+    let found = diagnostics(&world, Target::Pdf, "teacher");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0].1.contains("hold more than 100000 elements"),
+        "{found:?}"
+    );
+}
+
+/// Hiding the collection of a grid's rows hides its rows, as elsewhere.
+#[test]
+fn hidden_rows_are_not_printed() {
+    let text = "+ Q.\n  #block(class: \"a\")[One.]\n\n\
+        #grid(column-tracks: (1fr, 1fr))[\n  | Q | A |\n  \
+        #collected(\"x\", class: \"answers\")[\n  | #full-number() | #slot() |\n  ]\n]\n";
+    let style = ".a { collect: \"x\"; }\n";
+    let shown = world_with(style, text);
+    assert_eq!(diagnostics(&shown, Target::Pdf, "teacher"), []);
+    let found = paragraphs(&shown, Target::Pdf, "teacher");
+    assert_eq!(&found[found.len() - 2..], ["1", "One."]);
+    for rule in [
+        "collected { display: none; }",
+        ".answers { display: none; }",
+        "collected { display: hidden; }",
+    ] {
+        let hidden = world_with(&format!("{style}{rule}\n"), text);
+        let found = paragraphs(&hidden, Target::Pdf, "teacher");
+        assert_eq!(&found[found.len() - 2..], ["Q", "A"], "{rule}");
+        assert!(!found.iter().any(|p| p == "One."), "{rule}: {found:?}");
+    }
+    // Hiding the first cell alone leaves the others, and does not show the
+    // cells of a collection that is hidden.
+    let text = text
+        .replace(
+            "| #full-number() |",
+            "#cell(class: \"key\")[#full-number()]\n  #cell[#slot()]\n%",
+        )
+        .replace("% #slot() |", "");
+    for (rule, printed) in [
+        (".key { display: hidden; }", true),
+        ("cell { show-only: body; }", true),
+        (".key, collected { display: none; }", false),
+    ] {
+        let world = world_with(&format!("{style}{rule}\n"), &text);
+        let found = paragraphs(&world, Target::Pdf, "teacher");
+        assert_eq!(
+            found.iter().any(|p| p == "One."),
+            printed,
+            "{rule}: {found:?}"
+        );
+    }
+}
+
+/// What a body cannot hold is reported.
+#[test]
+fn a_body_holds_nothing_that_cannot_be_copied() {
+    let grid = |body: &str| {
+        format!("#grid(column-tracks: (1fr, 1fr))[\n  #collected(\"x\")[\n  {body}\n  ]\n]\n")
+    };
+    for (text, message) in [
+        (
+            "#collected(\"x\")[== Answer <ans>\n\n#slot()]\n".to_string(),
+            "a label in it would name more than one element",
+        ),
+        (
+            "#collected(\"x\")[#pause\n\n#slot()]\n".to_string(),
+            "the body of a `collected` cannot hold a slide step",
+        ),
+        (
+            grid("| A | #slot() |\n  #list-of(block)[\n  | B | C |\n  ]"),
+            "a `list-of` cannot add rows to those of a `collected`",
+        ),
+    ] {
+        let world = world_with(
+            ".a { collect: \"x\"; }\n",
+            &format!("#block(class: \"a\")[One.]\n\n{text}"),
+        );
+        let found = diagnostics(&world, Target::Pdf, "teacher");
+        assert!(
+            found.iter().any(|(_, m)| m.contains(message)),
+            "{text}: {found:?}"
+        );
+    }
+}
+
+/// A query lists what each entry prints of the body.
+#[test]
+fn a_query_lists_the_elements_of_entries() {
+    let world = world_with(
+        ".a { collect: \"x\"; }\n",
+        "+ Q.\n  #block(class: \"a\")[One.]\n+ R.\n  #block(class: \"a\")[Two.]\n\n\
+         #collected(\"x\")[== Answer to #full-number()\n\n#block(class: \"note\")[N.]\n\n#slot()]\n",
+    );
+    let build = folio::BuildKey {
+        target: Target::Pdf,
+        variant: Some(variant("teacher")),
+        version: None,
+    };
+    let query = folio::query::Query::new(&world, "heading, block.note").unwrap();
+    let found = folio::query::run(&world, &build, &query).unwrap();
+    let found: Vec<_> = found
+        .matches
+        .unwrap()
+        .into_iter()
+        .map(|m| m.element.to_string())
+        .collect();
+    assert_eq!(
+        found,
+        ["heading", "project.block", "heading", "project.block"]
+    );
+}
+
+/// An editor that shows what a variant hides shows what the body of a
+/// collection hides there, in each entry.
+#[test]
+fn ghosts_of_a_body_stand_in_each_entry() {
+    let text = "+ Q.\n  #block(class: \"a\")[One.]\n+ R.\n  #block(class: \"a\")[Two.]\n\n\
+        #collected(\"x\")[#block(class: \"note\")[For markers.]\n\n#slot()]\n";
+    let world = world_with(
+        ".a { collect: \"x\"; }\n@variant exam { .note { display: none; } }\n",
+        text,
+    );
+    let ghosts = folio::ghosts::ghost_pages(&world, Target::Pdf, Some(&variant("exam")), None)
+        .unwrap()
+        .unwrap();
+    let fragments: Vec<_> = ghosts.pages.pages.iter().map(|p| &p.fragment).collect();
+    let at = world
+        .source("main.fol")
+        .unwrap()
+        .text()
+        .find("For markers")
+        .unwrap();
+    let found = folio::span_map::find(&world, &fragments, "main.fol", at..at + 11);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let found = paragraphs(&world, Target::Pdf, "exam");
+    assert_eq!(&found[found.len() - 2..], ["One.", "Two."]);
 }

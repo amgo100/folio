@@ -55,11 +55,11 @@ use crate::db::Db;
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
-use crate::model::collected::ENTRY;
+use crate::model::collected::{POINT, is_collected, row};
 use crate::project::Manifest;
 use crate::style::{
-    ComputedStyle, Expansion, MINOR_TICK_PART, NOTE_PART, NodeName, Placement, PropId, Properties,
-    StyledNode, TICK_PART, TemplateBlock, VECTOR_PART, placements, spaces_in,
+    ComputedStyle, Expansion, HEADER_PART, MINOR_TICK_PART, NOTE_PART, NodeName, Placement, PropId,
+    Properties, StyledNode, TICK_PART, TemplateBlock, VECTOR_PART, placements, spaces_in,
 };
 use crate::variants::condition;
 
@@ -90,6 +90,9 @@ pub struct Selection {
     pub counted: Option<Box<(Element, StyledNode)>>,
     /// The numbered element of each entry of a collection.
     pub numbered: EcoVec<super::collect::Numbered>,
+    /// The elements in the body of a `#collected` that the variant prints,
+    /// each with its copy in an entry, once for each entry.
+    pub copies: EcoVec<(Location, Location)>,
     /// The problems of what is collected, and
     /// a warning for each mode that would keep the space of inline content,
     /// which is left out, as only blocks keep their space. Whoever selects
@@ -387,6 +390,9 @@ pub(super) struct Edits {
     pub(super) removed: HashSet<Location>,
     /// The elements replaced, by location, with their new nodes.
     pub(super) replaced: HashMap<Location, StyledNode>,
+    /// The elements left out whose place others take, by location, with the
+    /// nodes of those.
+    pub(super) inserted: HashMap<Location, Vec<StyledNode>>,
     /// The parts left out (`None`) or replaced, by name.
     pub(super) parts: HashMap<EcoString, Option<StyledNode>>,
 }
@@ -394,10 +400,13 @@ pub(super) struct Edits {
 impl Edits {
     /// `node` with the edits made to its children.
     pub(super) fn apply(&self, node: &StyledNode) -> StyledNode {
-        let children = node
-            .children
-            .iter()
-            .filter_map(|child| match &child.name {
+        let mut children = Vec::with_capacity(node.children.len());
+        for child in &node.children {
+            let child = match &child.name {
+                NodeName::Element(_) if let Some(inserted) = self.inserted.get(&child.location) => {
+                    children.extend(inserted.iter().cloned());
+                    None
+                }
                 NodeName::Element(_) if self.removed.contains(&child.location) => None,
                 NodeName::Element(_) => {
                     Some(self.replaced.get(&child.location).unwrap_or(child).clone())
@@ -408,10 +417,11 @@ impl Edits {
                     None => Some(child.clone()),
                 },
                 NodeName::Page => Some(child.clone()),
-            })
-            .collect();
+            };
+            children.extend(child);
+        }
         StyledNode {
-            children,
+            children: children.into_iter().collect(),
             ..node.clone()
         }
     }
@@ -484,6 +494,8 @@ pub(super) struct Select<'a> {
     withheld: EcoVec<WithheldText>,
     /// Whether the document prints a collection.
     entries: bool,
+    /// Whether what is selected is in the body of a `#collected`.
+    in_entry: bool,
 }
 
 impl<'a> Select<'a> {
@@ -521,6 +533,7 @@ impl<'a> Select<'a> {
             replaced: EcoVec::new(),
             withheld: EcoVec::new(),
             entries: false,
+            in_entry: false,
         }
     }
 
@@ -532,13 +545,92 @@ impl<'a> Select<'a> {
         Self::new(point.db, manifest, variant, props, 0, false, None)
     }
 
-    /// An entry of a collection with what it prints, less what the nodes of
-    /// its template hide (D-880-1), whose spaces it notes.
-    pub(super) fn entry(&mut self, element: Element, node: StyledNode) -> (Element, StyledNode) {
-        match self.withhold(&element, &node, Out::Same) {
-            Out::Changed(changed) => *changed,
-            Out::Same | Out::Removed => (element, node),
+    /// An element of an entry of a collection, which holds what it prints,
+    /// less what the nodes of the templates in it hide (D-880-1), whose
+    /// spaces it notes. The elements in `done` are the content collected,
+    /// which Select went through where it is written.
+    pub(super) fn entry(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        done: &HashSet<Location>,
+    ) -> Out {
+        let mut fields = None;
+        let mut edits = Edits::default();
+        let mut body = StyledChildren::new(node);
+        let mut parts = StyledChildren::new(node);
+        for (key, value) in element.fields.iter() {
+            let Value::Content(content) = value else {
+                continue;
+            };
+            let new = if key == BODY {
+                self.entry_content(content, &mut body, done, &mut edits)
+            } else {
+                let Some(part) = Name::new(key).and_then(|name| parts.part(&name)) else {
+                    continue;
+                };
+                self.entry_part(content, part, done).map(|(new, part)| {
+                    edits.parts.insert(key.clone(), Some(part));
+                    new
+                })
+            };
+            if let Some(new) = new {
+                fields
+                    .get_or_insert_with(|| element.fields.clone())
+                    .insert(key.clone(), Value::Content(new));
+            }
         }
+        let out = fields.map_or(Out::Same, |fields| {
+            let element = Element {
+                fields,
+                ..element.clone()
+            };
+            Out::Changed(Box::new((element, edits.apply(node))))
+        });
+        self.withhold(element, node, out)
+    }
+
+    /// [`Self::entry`] of the elements of a part, whose styled node is
+    /// `node`: `None` if nothing changed.
+    pub(super) fn entry_part(
+        &mut self,
+        content: &Content,
+        node: &StyledNode,
+        done: &HashSet<Location>,
+    ) -> Option<(Content, StyledNode)> {
+        let mut edits = Edits::default();
+        let mut kids = StyledChildren::new(node);
+        let new = self.entry_content(content, &mut kids, done, &mut edits)?;
+        Some((new, edits.apply(node)))
+    }
+
+    /// [`Self::entry`] of the elements of content: `None` if nothing
+    /// changed.
+    fn entry_content(
+        &mut self,
+        content: &Content,
+        kids: &mut StyledChildren<'_>,
+        done: &HashSet<Location>,
+        edits: &mut Edits,
+    ) -> Option<Content> {
+        let mut out: Option<Vec<Node>> = None;
+        for (i, node) in content.nodes().iter().enumerate() {
+            let Node::Element(child) = node else {
+                continue;
+            };
+            let Some(styled) = kids.element(child) else {
+                continue;
+            };
+            if done.contains(&child.location) {
+                continue;
+            }
+            if let Out::Changed(changed) = self.entry(child, styled, done) {
+                let (element, styled) = *changed;
+                edits.replaced.insert(child.location, styled);
+                out.get_or_insert_with(|| content.nodes().to_vec())[i] = Node::Element(element);
+            }
+        }
+        out.map(|nodes| nodes.into_iter().collect())
     }
 
     /// Adds what the entries' nodes hide to what Select made.
@@ -557,6 +649,12 @@ impl<'a> Select<'a> {
         collect: Option<super::collect::Point<'_>>,
     ) -> Selection {
         self.entries = collect.is_some_and(|point| point.printed);
+        let mut hidden = HashSet::new();
+        if collect.is_some_and(|point| point.printed) {
+            let quiet = std::mem::replace(&mut self.quiet, true);
+            self.hidden_rows(root, node, &mut hidden);
+            self.quiet = quiet;
+        }
         let out = self.element(root, node, None);
         let collects = self.collects;
         let props = self.props;
@@ -564,9 +662,38 @@ impl<'a> Select<'a> {
         if let Some(point) = collect
             && (collects || point.printed)
         {
-            super::collect::collect(&point, props, root, &mut selection);
+            super::collect::collect(&point, props, root, hidden, &mut selection);
         }
         selection
+    }
+
+    /// The cells in the entries of the `#collected`s of grids that the
+    /// variant does not show, by what the first cell of each says of the
+    /// `#collected`, whatever the variant shows of the cells themselves.
+    fn hidden_rows(&mut self, element: &Element, node: &StyledNode, out: &mut HashSet<Location>) {
+        let children = super::collect::children(element, node);
+        let mut hidden = 0;
+        for (i, &(child, node)) in children.iter().enumerate() {
+            let point = child
+                .field(POINT)
+                .and_then(|_| StyledChildren::new(node).part(&Name::new(POINT)?));
+            if let (Some(Value::Content(content)), Some(part)) = (child.field(POINT), point) {
+                let mut kids = StyledChildren::new(part);
+                for point in super::collect::elements(content) {
+                    let shown = kids.element(point).is_some_and(|node| {
+                        matches!(self.shown_in_variant(Some(point), node), Shown::Kept)
+                    });
+                    if !shown {
+                        let rest = children[i..].iter().map(|(child, _)| Some(*child));
+                        hidden = i + super::collect::run(rest);
+                    }
+                }
+            }
+            if i < hidden {
+                out.insert(child.location);
+            }
+            self.hidden_rows(child, node, out);
+        }
     }
 
     /// What Select made of the root.
@@ -587,6 +714,7 @@ impl<'a> Select<'a> {
                 withheld,
                 counted: None,
                 numbered: EcoVec::new(),
+                copies: EcoVec::new(),
             },
             // A variant that hides the whole document shows an empty one.
             Out::Removed => {
@@ -615,6 +743,7 @@ impl<'a> Select<'a> {
                     withheld,
                     counted: None,
                     numbered: EcoVec::new(),
+                    copies: EcoVec::new(),
                 }
             }
             Out::Changed(changed) => {
@@ -629,6 +758,7 @@ impl<'a> Select<'a> {
                     withheld,
                     counted: None,
                     numbered: EcoVec::new(),
+                    copies: EcoVec::new(),
                 }
             }
         }
@@ -722,6 +852,22 @@ impl<'a> Select<'a> {
     /// Selects an element that is shown, condensed if it has `show-only`
     /// or `only` condenses it.
     fn kept(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
+        // The nodes that the templates in the body of a `#collected` hide
+        // are withheld from its entries, which hold what is collected
+        // ([`Self::entry`]).
+        let in_entry = self.in_entry || self.entries && row(element).is_some();
+        let body = in_entry || self.entries && is_collected(element);
+        let outer = std::mem::replace(&mut self.in_entry, body);
+        let out = self.kept_in_mode(element, node, only);
+        self.in_entry = outer;
+        if in_entry {
+            return out;
+        }
+        self.withhold(element, node, out)
+    }
+
+    /// [`Self::kept`], but what the template withholds.
+    fn kept_in_mode(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
         // A live region shown as small multiples (SPEC §10.6), whether it
         // is shown or measured for a space.
         if element.name.namespace.is_none() && element.name.name.as_str() == "live" {
@@ -732,15 +878,9 @@ impl<'a> Select<'a> {
             let outer = std::mem::replace(&mut self.grid, grid);
             let out = self.kept_inner(element, node, only);
             self.grid = outer;
-            return self.withhold(element, node, out);
-        }
-        let out = self.kept_inner(element, node, only);
-        // An entry of a collection holds what it prints only once that is
-        // collected ([`Self::entry`]).
-        if self.entries && crate::model::is_builtin_named(element, ENTRY) {
             return out;
         }
-        self.withhold(element, node, out)
+        self.kept_inner(element, node, only)
     }
 
     /// Takes what the nodes of an element's render template withhold
@@ -902,6 +1042,16 @@ impl<'a> Select<'a> {
         // Whether the template left the body out, so that an element the
         // document model made is kept for what the template shows.
         let mut emptied = false;
+        // What the nodes in an entry of a collection leave out goes once it
+        // holds what is collected ([`Self::entry`]).
+        let later = |key: &EcoString| {
+            let withheld = node.template.as_ref().and_then(|t| t.withheld.as_ref());
+            withheld.is_some_and(|w| {
+                let replaced = w.replaced.iter().map(|(placement, _)| placement);
+                let mut left_out = replaced.chain(&w.held);
+                left_out.any(|(name, _)| name.as_str() == key)
+            })
+        };
         for (key, value) in element.fields.iter() {
             let Value::Content(content) = value else {
                 continue;
@@ -920,10 +1070,12 @@ impl<'a> Select<'a> {
                 && is_block(element)
                 && Name::new(key)
                     .and_then(|name| part_kids.part(&name))
-                    .is_some_and(|part| matches!(self.shown(None, part), Shown::Space(_)));
+                    .is_some_and(|part| matches!(self.shown(None, part), Shown::Space(_)))
+                && !in_own_space(node, key);
             if let Some(placed) = &placed
                 && !content.is_empty()
                 && !space
+                && !(self.in_entry && later(key))
                 && (blocks_in_line || !placed.iter().any(|name| name.as_str() == key.as_str()))
             {
                 let fields = fields.get_or_insert_with(|| element.fields.clone());
@@ -986,7 +1138,15 @@ impl<'a> Select<'a> {
                     }
                     continue;
                 };
-                self.part(element, key, content, part, only, &mut edits)
+                if in_own_space(node, key) && matches!(self.shown(None, part), Shown::Space(_)) {
+                    // The block holds it with its space.
+                    self.kept_part(content, part, only).map(|(new, part)| {
+                        edits.parts.insert(key.clone(), Some(part));
+                        Some(new)
+                    })
+                } else {
+                    self.part(element, key, content, part, only, &mut edits)
+                }
             };
             if let Some(new) = new {
                 let fields = fields.get_or_insert_with(|| element.fields.clone());
@@ -1463,6 +1623,14 @@ pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
 pub(crate) fn is_block(element: &Element) -> bool {
     crate::model::is_block(element.kind)
         && !(element.name.namespace.is_none() && element.name.name.as_str() == "doc")
+}
+
+/// Whether a part of an element that the variant shows as a space stands in
+/// a node of its render template that the same rule hides, as the line
+/// `header` of an entry does in a header: the node keeps the space of both.
+fn in_own_space(node: &StyledNode, key: &str) -> bool {
+    let withheld = node.template.as_ref().and_then(|t| t.withheld.as_ref());
+    withheld.is_some_and(|w| key == HEADER_PART && !w.kept.iter().any(|name| name.as_str() == key))
 }
 
 /// What blocks whose space a render template keeps place.
