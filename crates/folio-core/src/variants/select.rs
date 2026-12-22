@@ -69,7 +69,7 @@ pub struct Selection {
     /// replaced, in the order Select met them: inner ones, within content
     /// kept for measuring, before outer ones.
     pub spaces: EcoVec<Space>,
-    /// In a build that shows what its variant hides ([`select_ghosts`]),
+    /// In a build that shows what its variant hides (`select_ghosts`),
     /// the elements kept that it would leave out, outer ones before inner
     /// ones; empty in every other build.
     pub ghosts: EcoVec<Location>,
