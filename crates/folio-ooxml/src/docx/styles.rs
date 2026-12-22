@@ -377,6 +377,10 @@ pub struct ParagraphFormat {
     /// written, by their space and width, so that the frame stands inside
     /// the column as Folio's box does.
     pub indent_start: Option<i32>,
+    /// The indent from the end, in twentieths of a point: a block that
+    /// `width` makes narrower than its column (SPEC §7.2), its frame's
+    /// side indenting it further as at the start.
+    pub indent_end: Option<i32>,
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
     pub hanging: Option<i32>,
@@ -439,6 +443,7 @@ impl ParagraphFormat {
                 self.indent_start.is_some() || self.hanging.is_some(),
                 "padding-start",
             ),
+            (self.indent_end.is_some(), "width"),
             (self.align.is_some(), "align"),
             (self.border_bottom.is_some(), "border-bottom"),
             (self.borders.is_some(), "border"),
@@ -569,15 +574,18 @@ impl ParagraphFormat {
         let (start, end) = match self.borders {
             Some(borders) => {
                 let (left, right) = borders.inset();
-                (Some(self.indent_start.unwrap_or(0) + left), Some(right))
+                (
+                    Some(self.indent_start.unwrap_or(0) + left),
+                    Some(self.indent_end.unwrap_or(0) + right),
+                )
             }
-            None => (self.indent_start, None),
+            None => (self.indent_start, self.indent_end),
         };
         let end = match self.overhang {
             Some(over) => Some(end.unwrap_or(0) - over.min(31_680) as i32),
             None => end,
         };
-        if start.is_some() || self.hanging.is_some() || self.overhang.is_some() {
+        if start.is_some() || end.is_some() || self.hanging.is_some() {
             let left = start.map(|v| v.to_string());
             let right = end.map(|v| v.to_string());
             let hanging = self.hanging.map(|v| v.to_string());
