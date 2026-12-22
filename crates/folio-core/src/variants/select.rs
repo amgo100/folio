@@ -961,7 +961,7 @@ impl<'a> Select<'a> {
         // leak check reports (SPEC §6.4, D-1014-4).
         if self.handout
             && element.is_some_and(|e| crate::model::is_speaker(&e.name))
-            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline"))
+            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline" | "overlay"))
         {
             return Shown::Removed;
         }
