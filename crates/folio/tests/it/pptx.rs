@@ -293,6 +293,37 @@ fn a_document_without_slides_is_one_slide() {
 }
 
 #[test]
+fn a_titled_document_without_slides_is_one_slide_of_its_content_once() {
+    // The title is a part of the document, which shares its location: it
+    // names no block of its own (#1687).
+    let world = world("", "#doc(title: [Momentum])\n\n= Notes\n\nA paragraph.\n");
+    let (parts, _) = compile(&world);
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("A paragraph.").count(), 1, "{slide}");
+}
+
+#[test]
+fn a_slide_inside_content_for_a_variant_is_a_slide() {
+    // `#in-variant` that stands as a block holds the slides in it, and the
+    // document's title is on none of them (D-1014-3, #1687).
+    let world = world(
+        "",
+        "#doc(title: [Momentum])\n\n#in-variant(\"slides\")[\n#slide[\n== Impulse\n\nA paragraph.\n]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("has no `#slide`")),
+        "{messages:?}"
+    );
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("A paragraph.").count(), 1, "{slide}");
+    assert_eq!(slide.matches("Impulse").count(), 1, "{slide}");
+    assert!(!slide.contains("Momentum"), "{slide}");
+}
+
+#[test]
 fn tables_and_formulas() {
     let world = world(
         MASTER,
