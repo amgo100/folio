@@ -395,7 +395,8 @@ impl<'a> Gathered<'a> {
             }
             // A word broken at a line's end has a hyphen, written by Folio
             // over ruled lines or set by Word.
-            if hyphens && super::styles::hyphenates(props, &info.style) {
+            let breaks = chars.contains(&'\u{ad}') || super::styles::hyphenates(props, &info.style);
+            if hyphens && breaks {
                 chars.push('-');
             }
             match family.faces.iter_mut().find(|(f, ..)| *f == face) {
