@@ -151,6 +151,12 @@ impl<'a> Cx<'a> {
         true
     }
 
+    /// How far apart the lines are, in twips, that the content written now
+    /// lies over.
+    pub(super) fn over_step(&self) -> Option<u32> {
+        self.over.last().map(|over| twips(over.step))
+    }
+
     /// Which of what layout sets over the open space the paragraph at
     /// `span` whose text is `length` bytes long is, or the display
     /// `display`; none for what is in a cell of a table there.
@@ -407,7 +413,7 @@ impl<'a> Cx<'a> {
             let foot = next.top + first.baseline + first.descent;
             Some(whole(foot, over.step).saturating_sub(1))
         });
-        let left = whole(over.space.height, over.step);
+        let left = whole(over.space.height + over.step * REACH, over.step);
         let below = match after {
             Some(Some(before)) => before,
             None if left > 0 => over.count.saturating_sub(left),
@@ -436,7 +442,7 @@ impl<'a> Cx<'a> {
     /// on: the lines its content leaves empty follow it.
     pub(super) fn close_over(&mut self, block: &TextBlock, start: usize) {
         let Some(over) = self.over.pop() else { return };
-        let mut left = whole(over.space.height, over.step);
+        let mut left = whole(over.space.height + over.step * REACH, over.step);
         // Those that a block in it leaves empty below the last of what it
         // holds are not among them.
         if let Some(last) = over.space.over.last()

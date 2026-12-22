@@ -1170,3 +1170,41 @@ fn a_framed_answer_over_ruled_lines_breaks_as_its_rules_do() {
         assert_eq!(body.contains("<w:cantSplit/>"), whole, "{document}");
     }
 }
+
+#[test]
+fn rows_of_whole_ruled_lines_are_as_tall_in_word() {
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n| c | d |\n]";
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{table}]\n");
+    let (_, key) = paper_and_key("rule-lines: 4; } grid { grid-snap: rows;", &text);
+    let (document, _) = compile(&key);
+    assert_eq!(
+        document.matches("<w:trHeight w:val=\"454\"").count(),
+        2,
+        "{document}"
+    );
+    assert_eq!(exact_empty(&paragraphs(&document)).len(), 2, "{document}");
+    // Its cells have no margins above and below the text.
+    let margins = document.split("<w:tcMar>").skip(1);
+    let margins: Vec<&str> = margins
+        .filter_map(|m| m.split("</w:tcMar>").next())
+        .collect();
+    assert_eq!(margins.len(), 4, "{document}");
+    for margin in margins {
+        assert!(margin.contains("<w:top w:w=\"0\""), "{margin}");
+        assert!(margin.contains("<w:bottom w:w=\"0\""), "{margin}");
+    }
+}
+
+#[test]
+fn a_column_set_in_an_answer_leaves_the_lines_it_does_not_take() {
+    let words = "word ".repeat(200);
+    let text =
+        format!("Find it.\n\n#figure(class: \"answer\")[#section(class: \"set\")[{words}]]\n");
+    let empty = |columns: &str| {
+        let style = format!("rule-lines: 20; }} .set {{ {columns}");
+        let (_, key) = paper_and_key(&style, &text);
+        exact_empty(&paragraphs(&compile(&key).0)).len()
+    };
+    // Three columns take a line more than the text does at full width.
+    assert_eq!((empty(""), empty("columns: 3;")), (7, 6));
+}

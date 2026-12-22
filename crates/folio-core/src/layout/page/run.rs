@@ -10,17 +10,18 @@ use ecow::{EcoVec, eco_format};
 use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
-use super::super::container::ContainerRead;
+use super::super::container::{ContainerLeaf, ContainerRead};
 use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
-    ParagraphInfo, Part, UNBREAKABLE, Walk, content_top,
+    ParagraphInfo, Part, UNBREAKABLE, Walk, content_top, leaf_height,
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
 use super::super::master::{AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap};
+use super::super::overlay::{SetOver, whole_lines};
 use super::super::paragraph::LineSlot;
 use super::assemble::assemble;
-use super::container::{Laid, lay_container, lay_whole};
+use super::container::{Laid, lay_alone, lay_container, whole};
 use super::floats::{DEFER, Exclusion, FloatSet, Limits, Waiting};
 use super::{Aligned, Aligning, CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
@@ -481,6 +482,10 @@ pub(in crate::layout) struct Run<'a> {
     /// the page builder sets as it reads: what a layout container read
     /// there may fill (SPEC §3.3).
     pub(super) room: Abs,
+    /// How tall the parts of layout containers over the lines of a space
+    /// were on the pages before, each by its leaf of the flow
+    /// ([`State::sets`]).
+    sets: Vec<(usize, Abs)>,
     /// The layout container that broke on the page, as a leaf of the run,
     /// with where it continues: the run reads no leaf after it.
     broken: Option<(usize, ContainerState)>,
@@ -547,6 +552,9 @@ impl<'a> Run<'a> {
             fixed: 0,
             room: page.region.height,
             broken: None,
+            sets: (state.sets.iter())
+                .map(|(back, height)| (state.item.saturating_sub(*back), *height))
+                .collect(),
             first: false,
             none: Boundary::default(),
             bleeds: Vec::new(),
@@ -568,6 +576,11 @@ impl<'a> Run<'a> {
                 None => item.before.clone(),
                 Some(_) => Boundary::default(),
             };
+            // Over the lines of a space, the row after them starts on a line.
+            let lead = Band::header_lead(&band.headers);
+            if lead > Abs::zero() {
+                before.parts.push(Part::Solid(lead));
+            }
             for header in &band.headers {
                 run.read_band(state.item, header, None, before, true);
                 before = Boundary::default();
@@ -607,26 +620,7 @@ impl<'a> Run<'a> {
         // to measure: a container there has the height of its content as
         // one column, and is set as one column if it breaks in it.
         if !self.main {
-            let room = leaf.height + Abs::pt(1.0);
-            let laid = lay_container(
-                leaf,
-                page.caches,
-                width,
-                room,
-                room,
-                true,
-                None,
-                false,
-                false,
-                Limits::DEFAULT,
-                None,
-                None,
-            )
-            .ok()
-            .filter(|laid| laid.resume.is_none())
-            // Its room is the height of the whole child flow.
-            .map(|laid| Laid { read: None, ..laid })
-            .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
+            let laid = lay_alone(leaf, page.caches, width);
             self.leaves.push(Placed {
                 before,
                 item: k,
@@ -640,6 +634,10 @@ impl<'a> Run<'a> {
             });
             return;
         }
+        let over = match resume {
+            Some(_) => leaf.over.map(SetOver::resumed),
+            None => leaf.over,
+        };
         // A page's first leaf must place something.
         let must = self.leaves.is_empty();
         // As the page builder measures the page's top.
@@ -667,17 +665,18 @@ impl<'a> Run<'a> {
                 }),
             }
         });
-        // Over the lines of a space, on those (SPEC §6.3, #1679).
-        let grid = match leaf.over {
-            Some((Some(over), _)) if resume.is_none() => Some(over),
-            _ => grid,
-        };
+        // Over the lines of a space, that of the space.
+        let grid = over.map_or(grid, |over| over.grid);
+        // Each part ends on one of its lines.
+        let ends = |room| over.map_or(room, |over| over.room(room));
         let laid = lay_container(
             leaf,
             page.caches,
             width,
-            room,
-            page.region.height,
+            ends(room),
+            over.map_or(page.region.height, |over| {
+                over.resumed().room(page.region.height)
+            }),
             must,
             resume,
             true,
@@ -687,7 +686,7 @@ impl<'a> Run<'a> {
             page.note_grid,
         );
         let (laid, blocked) = match laid {
-            Ok(laid) => (Some(laid), None),
+            Ok(laid) => (Some(whole(laid, over)), None),
             Err(read) => (None, Some(read)),
         };
         if let Some(resume) = laid.as_ref().and_then(|l| l.resume.clone()) {
@@ -786,6 +785,11 @@ impl<'a> Run<'a> {
         // tall (SPEC §7.4): what is left of one broken across pages too.
         let full = match self.page.grid.filter(|_| self.main && band.rows) {
             Some(grid) => grid.whole(full),
+            None => full,
+        };
+        // So is the rest of one over the lines of a space (SPEC §6.3).
+        let full = match band.step.filter(|_| !fresh) {
+            Some(step) => whole_lines(full, step),
             None => full,
         };
         let mut cuts: Vec<Abs> = if repeat {
@@ -1099,6 +1103,45 @@ impl<'a> Run<'a> {
     /// paragraph, with the width the paragraph was broken at when that is
     /// inside it; or the end of the flow.
     pub(in crate::layout) fn state_at(&self, end: usize, from: &State) -> State {
+        let state = self.position_at(end, from);
+        let sets = self.sets_at(end, state.item);
+        State { sets, ..state }
+    }
+
+    /// How tall the parts of layout containers over the lines of a space
+    /// are through the first `end` leaves read, on this page and those
+    /// before it, for the blank lines of the space that leaf `next` of the
+    /// flow or one after it holds ([`State::sets`]).
+    fn sets_at(&self, end: usize, next: usize) -> EcoVec<(usize, Abs)> {
+        let Some(item) = self.flow.items.get(next).filter(|_| self.main) else {
+            return EcoVec::new();
+        };
+        let space = |stack: &EcoVec<(Arc<BlockBox>, Location)>| {
+            stack.iter().find(|(b, _)| b.lines().is_some()).map(|s| s.1)
+        };
+        let Some(open) = space(&item.stack) else {
+            return EcoVec::new();
+        };
+        let mut sets = self.sets.clone();
+        for placed in self.leaves.iter().take(end) {
+            let over = matches!(&self.flow.items[placed.item].leaf,
+                Leaf::Container(leaf) if leaf.over.is_some());
+            if let Some(laid) = placed.container.as_ref().filter(|_| over) {
+                let height = laid.fragment.size.height;
+                match sets.iter_mut().find(|(at, _)| *at == placed.item) {
+                    Some((_, sum)) => *sum += height,
+                    None => sets.push((placed.item, height)),
+                }
+            }
+        }
+        sets.into_iter()
+            .filter(|(at, _)| space(&self.flow.items[*at].stack) == Some(open))
+            .map(|(at, height)| (next - at, height))
+            .collect()
+    }
+
+    /// [`Self::state_at`] without the heights of the containers before it.
+    fn position_at(&self, end: usize, from: &State) -> State {
         if let Some((at, resume)) = &self.broken
             && end == at + 1
         {
@@ -1152,6 +1195,7 @@ impl<'a> Run<'a> {
                     band: EcoVec::new(),
                     container: None,
                     slots,
+                    sets: EcoVec::new(),
                 }
             }
             None => State::end(self.flow.items.len()),
@@ -1251,6 +1295,13 @@ impl<'a> Run<'a> {
                 let before = item.before.clone();
                 self.read_container(k, None, before);
             }
+            Leaf::Box(object) if object.spare.is_some() => {
+                let object = self.spare(k, object);
+                self.leaves.push(Placed {
+                    object: Some(object),
+                    ..empty(&item.before)
+                });
+            }
             Leaf::Box(object) => {
                 let body = page.body;
                 self.leaves.push(Placed {
@@ -1317,6 +1368,61 @@ impl<'a> Run<'a> {
                 }
             }
         }
+    }
+
+    /// Blank line `object` of a space, leaf `k` of the flow, as tall as
+    /// what lies over the space leaves it on this page (SPEC §6.3).
+    fn spare(&self, k: usize, object: &Arc<BlockObject>) -> Arc<BlockObject> {
+        let Some(spare) = &object.spare else {
+            return object.clone();
+        };
+        let page = self.page;
+        let content = spare.of.height(|back, leaf, blocks| {
+            let reach = match self.main {
+                true => page.reach(blocks.iter()).0.total(),
+                false => Abs::zero(),
+            };
+            let width = page.width + reach;
+            match leaf {
+                Leaf::Paragraph(info) => {
+                    let info = info.at_width(page.body, width, page.caches).0;
+                    leaf_height(&Leaf::Paragraph(info))
+                }
+                Leaf::Box(object) if object.spare.is_some() => {
+                    let item = (k - spare.index).saturating_sub(back);
+                    self.spare(item, object).size.height
+                }
+                Leaf::Box(object) => BlockObject::at_width(object, page.body, width).size.height,
+                Leaf::Container(leaf) => {
+                    // As tall as its parts on this page and those before.
+                    let item = (k - spare.index).saturating_sub(back);
+                    let before = self.sets.iter().find(|(at, _)| *at == item);
+                    let before = before.map(|(_, height)| *height);
+                    let placed = self.leaves.iter().rfind(|leaf| leaf.item == item);
+                    let placed = placed.and_then(|leaf| leaf.container.as_ref());
+                    let here = placed
+                        .filter(|laid| before.is_some() || laid.from == State::START)
+                        .map(|laid| laid.fragment.size.height);
+                    let parts = match (before, here) {
+                        (Some(before), Some(here)) => Some(before + here),
+                        (before, here) => before.or(here),
+                    };
+                    parts.unwrap_or_else(|| {
+                        let width = (leaf.width + (width - page.body)).max(Abs::zero());
+                        lay_alone(leaf, page.caches, width).fragment.size.height
+                    })
+                }
+                leaf => leaf_height(leaf),
+            }
+        });
+        let height = spare.height(content);
+        if height == object.size.height {
+            return object.clone();
+        }
+        Arc::new(BlockObject {
+            size: Size::new(object.size.width, height),
+            ..(**object).clone()
+        })
     }
 
     /// Wraps leaf `i`, whose top stands `top` below the top of the body,
@@ -2070,7 +2176,7 @@ fn container_floats<'a>(run: &Run<'a>, k: usize) -> Vec<(&'a Arc<Float>, Abs)> {
     ) else {
         return Vec::new();
     };
-    let leaf: &'a super::super::container::ContainerLeaf = leaf;
+    let leaf: &'a ContainerLeaf = leaf;
     laid.floats
         .iter()
         .filter_map(|(float, at)| child_float(&leaf.flow, float).map(|f| (f, *at)))

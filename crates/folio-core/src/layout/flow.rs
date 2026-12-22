@@ -63,9 +63,7 @@ use super::master::{
     Rules, Sides, length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
-use super::overlay::{OnGrid, Over, Overlay};
-use super::page::container::lay_container;
-use super::page::floats::Limits;
+use super::overlay::{OnGrid, Over, Overlay, Spare, Spares};
 use super::page::{MAX_ANSWER_SCALE, Overlaid, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
@@ -564,6 +562,9 @@ pub(super) struct BlockObject {
     /// places them at the foot of its page, where they keep the space
     /// the notes would take.
     pub notes: EcoVec<Arc<Note>>,
+    /// For a blank line below what lies over a space whose lines the
+    /// region sets anew (`display: overlay`, SPEC §6.3), what sizes it.
+    pub spare: Option<Spare>,
 }
 
 /// A display as a block object: the display, its font size, and the width
@@ -837,6 +838,9 @@ pub(super) struct Band {
     /// rows`, SPEC §7.4), which the page builder makes them where the page
     /// has a baseline grid.
     pub rows: bool,
+    /// For such rows over the lines of a space (`display: overlay`, SPEC
+    /// §6.3), how far apart those are: its rows end on them.
+    pub step: Option<Abs>,
     /// The grid's element.
     pub span: Span,
     /// Whether it is a header band, set again on every page that
@@ -856,6 +860,20 @@ pub(super) struct Band {
     pub dropped: EcoVec<(Span, bool)>,
     /// A hash of the rest, for the page cache's lookups.
     pub hash: u64,
+}
+
+impl Band {
+    /// How far below a line of the space its grid lies over (`step`) the
+    /// header bands `headers` start where they are set again on a page: as
+    /// far as they lack of whole lines, since the first of them starts
+    /// below the grid's border and padding in its own place.
+    pub(super) fn header_lead(headers: &[Arc<Self>]) -> Abs {
+        let Some(step) = headers.first().and_then(|h| h.step) else {
+            return Abs::zero();
+        };
+        let height = headers.iter().fold(Abs::zero(), |sum, h| sum + h.height);
+        (super::overlay::whole_lines(height, step) - height).max(Abs::zero())
+    }
 }
 
 /// A cell of a band: its flow, and where its box lies in the band.
@@ -1372,6 +1390,7 @@ impl Flow {
             beside: EcoVec::new(),
             clears: Vec::new(),
             over: None,
+            regions_over: None,
             sized: 0,
             unextended: false,
             narrower: Abs::zero(),
@@ -1752,7 +1771,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// How tall a leaf is in the flow as it was built: a paragraph from its
 /// first line's ascent to its last line's descent, with the leading
 /// between them.
-fn leaf_height(leaf: &Leaf) -> Abs {
+pub(super) fn leaf_height(leaf: &Leaf) -> Abs {
     match leaf {
         Leaf::Paragraph(paragraph) => {
             let lines = &paragraph.layout.lines;
@@ -1770,7 +1789,7 @@ fn leaf_height(leaf: &Leaf) -> Abs {
         Leaf::Empty => Abs::zero(),
         Leaf::Box(object) => object.size.height,
         Leaf::Band(band) => band.height,
-        Leaf::Container(leaf) => leaf.height,
+        Leaf::Container(leaf) => leaf.alone.unwrap_or(leaf.height),
     }
 }
 
@@ -2131,6 +2150,7 @@ impl Blank {
             display: None,
             rule: None,
             notes: self.notes.clone(),
+            spare: None,
         }))
     }
 }
@@ -2402,6 +2422,7 @@ fn blank_band(
         height: band.height,
         breakable: band.breakable,
         rows: band.rows,
+        step: band.step,
         span: band.span,
         header: band.header,
         headers: band
@@ -2478,13 +2499,6 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
         floats: EcoVec::new(),
         beside: EcoVec::new(),
     }
-}
-
-/// Whether a grid that `snap` snaps sets its cells on the lines of a
-/// space it lies over, each band ending on one (SPEC §6.3, #1679), rather
-/// than standing among them as a block.
-fn on_lines(snap: GridSnap) -> bool {
-    !matches!(snap, GridSnap::None | GridSnap::Block)
 }
 
 /// The blank leaves of answer space that may break across pages (SPEC
@@ -2700,6 +2714,9 @@ struct Builder<'a> {
     /// The innermost block open whose content lies over the lines of its
     /// space (`display: overlay`, SPEC §6.3).
     over: Option<Overlay>,
+    /// For the child flow of a layout container over the lines of a space,
+    /// that space: its regions put its lines on them (SPEC §6.3).
+    regions_over: Option<Overlay>,
     /// How many of the blocks open ask for a width of their own (SPEC
     /// §7.2, D-1632-1): their paragraphs are broken in the box the builder
     /// gives them, and again where a page places it in another width
@@ -3319,6 +3336,7 @@ impl Builder<'_> {
             beside: EcoVec::new(),
             clears: Vec::new(),
             over: None,
+            regions_over: None,
             sized: 0,
             unextended: false,
             narrower: Abs::zero(),
@@ -3491,6 +3509,7 @@ impl Builder<'_> {
             beside: EcoVec::new(),
             clears: Vec::new(),
             over: None,
+            regions_over: None,
             sized: 0,
             unextended: false,
             narrower: Abs::zero(),
@@ -3817,6 +3836,7 @@ impl Builder<'_> {
                     display: None,
                     rule: None,
                     notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
+                    spare: None,
                 })),
                 // A space draws no formula: it shares its location with the
                 // display measured for it (#564).
@@ -3837,6 +3857,7 @@ impl Builder<'_> {
                         display: None,
                         rule: None,
                         notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
+                        spare: None,
                     })),
                     None => Leaf::Empty,
                 },
@@ -3863,7 +3884,7 @@ impl Builder<'_> {
         // A grid whose bands end on the lines is placed among them already.
         let banded = matches!(block.table, Some(TableRole::Grid { .. }))
             && self.over.is_some()
-            && on_lines(boxed.grid_snap);
+            && boxed.grid_snap == GridSnap::Rows;
         let above = match banded {
             true => Abs::zero(),
             false => self.align(before),
@@ -3916,7 +3937,7 @@ impl Builder<'_> {
             || leaves.iter().all(|item| {
                 item.stack.len() == depth
                     && !matches!(&item.leaf, Leaf::Paragraph(p) if p.on_grid.is_some())
-                    && !matches!(&item.leaf, Leaf::Container(c) if c.over.is_some_and(|(g, _)| g.is_some()))
+                    && !matches!(&item.leaf, Leaf::Container(c) if c.over.is_some_and(|over| over.grid.is_some()))
             });
         if leaves.is_empty() || !whole || end <= none {
             return none;
@@ -3948,16 +3969,14 @@ impl Builder<'_> {
     /// header bands, or directly after them, costs [`KEEP`].
     fn grid(&mut self, block: &TextBlock, boxed: &BlockBox, layout: &GridLayout) {
         let (x, _) = boxed.content();
-        // Over the lines of a space, its cells' lines are those lines, and
-        // each band ends on one (#1679): the cells of the first band start
-        // where the grid does, those of the others on a line. A grid that
-        // `grid-snap` keeps at its own spacing, or snaps as a block, is
-        // placed among the lines as a whole.
-        let over = self
-            .reached()
-            .zip(self.over.clone())
-            .filter(|_| on_lines(boxed.grid_snap));
-        let first_band = bands(layout).first().map_or(0, |&(_, end)| end + 1);
+        // Over the lines of a space, rows of whole lines whose text stands
+        // on them (`grid-snap: rows`).
+        let over = match (self.reached(), &self.over) {
+            (Some(top), Some(over)) if boxed.grid_snap == GridSnap::Rows => {
+                Some([over.cell(top), over.cell(Abs::zero())])
+            }
+            _ => None,
+        };
         let mut nested: Vec<CellOrigins> = Vec::new();
         let cells: Vec<(Place, Flow)> = block
             .children
@@ -3965,15 +3984,14 @@ impl Builder<'_> {
             .zip(layout.places.iter())
             .map(|(child, place)| {
                 let (cx, width) = layout.cell_box(place, x);
-                let over = over.as_ref().map(|(top, over)| {
-                    let top = if place.row < first_band {
-                        *top
-                    } else {
-                        over.snap(*top)
-                    };
-                    over.within(top)
-                });
-                let (flow, cells) = self.cell_flow(child, cx, width, block, over);
+                let (flow, cells) = self.cell_flow(
+                    child,
+                    cx,
+                    width,
+                    block,
+                    // Every row but the first starts on a line.
+                    over.as_ref().map(|over| over[place.row.min(1)].clone()),
+                );
                 nested.push(cells);
                 (*place, flow)
             })
@@ -4010,7 +4028,7 @@ impl Builder<'_> {
         // Each band's rows and members: rows as tall as their cells, a
         // spanning cell's last row growing until the cell fits, fewest rows
         // first.
-        let laid: Vec<(usize, usize, Vec<Abs>, Vec<usize>)> = bands(layout)
+        let mut laid: Vec<(usize, usize, Vec<Abs>, Vec<usize>)> = bands(layout)
             .into_iter()
             .map(|(start, end)| {
                 let rows = start..end + 1;
@@ -4035,15 +4053,12 @@ impl Builder<'_> {
                 (start, end, heights_of, members)
             })
             .collect();
-        let mut laid = laid;
-        if let Some((mut top, over)) = over {
-            for (_, _, heights_of, _) in &mut laid {
-                let height = total(heights_of);
-                let end = over.snap(top + height);
-                if let Some(last) = heights_of.last_mut() {
-                    *last += end - top - height;
-                }
-                top = end;
+        if let Some([start, line]) = &over {
+            // Each row ends on a line.
+            let mut at = start;
+            for height in laid.iter_mut().flat_map(|(_, _, heights, _)| heights) {
+                *height = at.rows(*height);
+                at = line;
             }
         }
         // The grid's rounded corners, for its cells' boxes, with a ratio of
@@ -4086,7 +4101,8 @@ impl Builder<'_> {
                 cells: band_cells,
                 height: total(&heights_of),
                 breakable,
-                rows: boxed.grid_snap == GridSnap::Rows,
+                rows: boxed.grid_snap == GridSnap::Rows && over.is_none(),
+                step: over.as_ref().map(|[_, line]| line.step()),
                 span: block.span,
                 header,
                 headers: if header {
@@ -4170,6 +4186,7 @@ impl Builder<'_> {
         grid: &TextBlock,
         over: Option<Overlay>,
     ) -> (Flow, CellOrigins) {
+        let on_rows = over.is_some();
         let mut builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -4211,6 +4228,7 @@ impl Builder<'_> {
             beside: EcoVec::new(),
             clears: Vec::new(),
             over,
+            regions_over: None,
             sized: 0,
             unextended: self.over_space(),
             narrower: Abs::zero(),
@@ -4218,7 +4236,13 @@ impl Builder<'_> {
         };
         match child {
             TextFlow::Block(b) => {
-                let boxed = Arc::new(BlockBox::of(&b.style, self.props, b.span, x, width));
+                let mut boxed = BlockBox::of(&b.style, self.props, b.span, x, width);
+                if on_rows {
+                    // Its text stands on the row's last line.
+                    boxed.padding.top = Abs::zero();
+                    boxed.padding.bottom = Abs::zero();
+                }
+                let boxed = Arc::new(boxed);
                 let boxed = self.shared.block(boxed, self.now);
                 builder.block(b, boxed);
             }
@@ -4260,6 +4284,13 @@ impl Builder<'_> {
             floats: EcoVec::new(),
             beside: EcoVec::new(),
         };
+        if on_rows {
+            // A border below it lies on the last line of its row.
+            let solid = |part: &&mut Part| matches!(part, Part::Solid(_));
+            if let Some(foot) = flow.end.parts.make_mut().iter_mut().rfind(solid) {
+                *foot = Part::Solid(Abs::zero());
+            }
+        }
         for fill in &builder.fills {
             flow.fill(fill);
         }
@@ -4390,6 +4421,7 @@ impl Builder<'_> {
             beside: EcoVec::new(),
             clears: Vec::new(),
             over: None,
+            regions_over: self.over.clone().or_else(|| self.regions_over.clone()),
             sized: self.sized,
             unextended: self.over_space(),
             narrower: Abs::zero(),
@@ -4478,7 +4510,11 @@ impl Builder<'_> {
         for fill in &builder.fills {
             flow.fill(fill);
         }
-        let lead = take_leading(&mut flow);
+        let mut lead = take_leading(&mut flow);
+        if self.over.is_some() {
+            // It starts on the next line of the space it lies over.
+            lead.retain(|part| !matches!(part, Part::Space(_) | Part::Lead(_)));
+        }
         let height = flow_height(&flow);
         let mut leaf = ContainerLeaf::new(
             index,
@@ -4500,63 +4536,35 @@ impl Builder<'_> {
         if !lead.is_empty() {
             self.pending.push(Event::Parts(lead));
         }
+        // Over the lines of a space, those of its regions stand on them.
+        if let (Some(top), Some(over)) = (self.reached(), &self.over) {
+            let snap = self
+                .stack
+                .last()
+                .map_or(GridSnap::Auto, |(b, _)| b.grid_snap);
+            let text = leaf.flow.items.iter().find_map(|item| match &item.leaf {
+                Leaf::Paragraph(info) => Some(info.clone()),
+                _ => None,
+            });
+            let (metrics, size) = match &text {
+                Some(info) => (&info.metrics[..], info.style.font_size),
+                None => (&[][..], length(&block.style, self.props, "font-size")),
+            };
+            let on = over.set(snap, top, metrics, size);
+            leaf.height = on.whole(leaf.height);
+            leaf.over = Some(on);
+            let caches = Caches {
+                cache: self.cache,
+                shared: self.shared,
+                now: self.now,
+                containers: self.containers,
+            };
+            leaf.alone = Some(super::page::alone_height(&leaf, caches));
+        }
 
-        self.over_lines(&mut leaf);
         let at = self.items.len();
         self.cells.push((at, vec![CellSource { origins, cells }]));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
-    }
-
-    /// Over the lines of a space (SPEC §6.3, #1679), sets the lines of
-    /// container `leaf`'s child flow on them, as on a page's baseline grid,
-    /// and lays it out in one region to know the lines it takes of the
-    /// space: a column set as tall as its columns. One taller than a page
-    /// is counted as tall as its content in one column.
-    fn over_lines(&self, leaf: &mut ContainerLeaf) {
-        let (Some(top), Some(over)) = (self.reached(), &self.over) else {
-            return;
-        };
-        // A set that keeps its own spacing, or snaps as a block, stands
-        // among the lines as a whole, as tall as its columns all the same.
-        let snap = self
-            .stack
-            .last()
-            .map_or(GridSnap::Auto, |(b, _)| b.grid_snap);
-        let first = leaf.flow.items.iter().find_map(|item| match &item.leaf {
-            Leaf::Paragraph(p) => Some(p.clone()),
-            _ => None,
-        });
-        let size = length(&leaf.style, self.props, "font-size");
-        let grid = on_lines(snap).then(|| match &first {
-            Some(p) => over.baselines(snap, top, &p.metrics, p.style.font_size),
-            None => over.baselines(snap, top, &[], size),
-        });
-        leaf.over = Some((grid, None));
-        let caches = Caches {
-            cache: self.cache,
-            shared: self.shared,
-            now: self.now,
-            containers: self.containers,
-        };
-        let laid = lay_container(
-            leaf,
-            caches,
-            leaf.width,
-            self.height,
-            self.height,
-            true,
-            None,
-            true,
-            false,
-            Limits::DEFAULT,
-            grid,
-            None,
-        );
-        if let Ok(laid) = laid
-            && laid.resume.is_none()
-        {
-            leaf.over = Some((grid, Some(laid.fragment.size.height)));
-        }
     }
 
     /// The content of the block of a display, as wide as the block's
@@ -4584,6 +4592,7 @@ impl Builder<'_> {
             }),
             rule: None,
             notes: EcoVec::new(),
+            spare: None,
         })
     }
 
@@ -4912,6 +4921,7 @@ impl Builder<'_> {
             beside: EcoVec::new(),
             clears: Vec::new(),
             over: None,
+            regions_over: None,
             sized: self.sized,
             unextended,
             narrower: self.narrower,
@@ -5032,6 +5042,7 @@ impl Builder<'_> {
             display: None,
             rule: rules.stroke.clone(),
             notes: EcoVec::new(),
+            spare: None,
         });
         let count = rules.count;
         for line in 0..count {
@@ -5219,6 +5230,38 @@ impl Builder<'_> {
         Some(top)
     }
 
+    /// What sizes the blank lines below the items from `first` on, which
+    /// take `height` of the ruled lines they lie over in this flow, where a
+    /// page may set them on more or fewer: at the width of a layout
+    /// container's regions or of a block's extent, or for the columns of a
+    /// container among them.
+    fn spares(&self, rules: &Rules, first: usize, height: Abs) -> Option<Spares> {
+        let items = &self.items[first..];
+        let widened = |item: &Item| item.stack.iter().any(|(b, _)| b.extend != Extend::None);
+        let set = |item: &Item| matches!(item.leaf, Leaf::Container(_));
+        if !self.columns && !items.iter().any(|item| widened(item) || set(item)) {
+            return None;
+        }
+        let changes = |leaf: &Leaf| match leaf {
+            Leaf::Paragraph(_) | Leaf::Container(_) => true,
+            // A nested space's blank lines take up what changes in it.
+            Leaf::Box(object) => object.display.is_some() || object.spare.is_some(),
+            Leaf::Empty | Leaf::Band(_) => false,
+        };
+        let leaves = items.iter().rev().enumerate();
+        let leaves = leaves.filter(|(_, item)| changes(&item.leaf));
+        let leaves = leaves.map(|(back, item)| {
+            let blocks = item.stack.iter().map(|(b, _)| b.clone()).collect();
+            (back + 1, item.leaf.clone(), blocks)
+        });
+        Some(Spares::new(
+            rules.spacing,
+            rules.count,
+            height,
+            leaves.collect(),
+        ))
+    }
+
     /// Ends the content of `block`, which lies over its ruled lines (SPEC
     /// §6.3, D-1327-1) from item `first` on: the lines the content leaves
     /// empty, as many as `rule-lines` has more than it takes, which the
@@ -5238,6 +5281,7 @@ impl Builder<'_> {
                 display: None,
                 rule: None,
                 notes: EcoVec::new(),
+                spare: None,
             }))
         };
         // Content that is not on the grid, or padding, may end between two
@@ -5279,18 +5323,34 @@ impl Builder<'_> {
             false => lying.collect(),
         };
         let (mut taken, rest) = over.lines(top);
+        let spares = self.spares(rules, first, top);
         if rest > Abs::zero() {
-            self.leaf(blank(rules.spacing - rest), Origin::Empty);
+            if spares.is_none() {
+                self.leaf(blank(rules.spacing - rest), Origin::Empty);
+            }
             taken += 1;
         }
         self.spaces.borrow_mut().push(SpaceHeight {
             location: block.location,
             part: block.part.clone(),
             kind: SpaceKind::Sized,
-            height: rules.spacing * rules.count.saturating_sub(taken) as f64,
+            height: (rules.spacing * rules.count as f64 - top).max(Abs::zero()),
             over: lying,
         });
-        if taken < rules.count {
+        if let Some(spares) = spares {
+            let of = Arc::new(spares);
+            for index in 0..=rules.count {
+                let of = of.clone();
+                let spare = Spare { of, index };
+                if let Leaf::Box(object) = blank(spare.height(top)) {
+                    let object = Arc::new(BlockObject {
+                        spare: Some(spare),
+                        ..(*object).clone()
+                    });
+                    self.leaf(Leaf::Box(object), Origin::Empty);
+                }
+            }
+        } else if taken < rules.count {
             let line = blank(rules.spacing);
             for _ in taken..rules.count {
                 self.leaf(line.clone(), Origin::Empty);
@@ -5361,8 +5421,20 @@ impl Builder<'_> {
                 let top = self.reached()?;
                 over.paragraph(block.grid_snap, top, &info.metrics, info.style.font_size)
             });
-            let info = match on_grid {
-                Some(grid) => self.shared.paragraph(
+            let in_regions = self.regions_over.as_ref().and_then(|over| {
+                let (block, _) = self.stack.last()?;
+                over.in_regions(block.grid_snap, &info.metrics, info.style.font_size)
+            });
+            let info = match (on_grid, in_regions) {
+                (None, Some(grid)) => self.shared.paragraph(
+                    ParagraphInfo {
+                        layout: grid.paragraph(&info.layout),
+                        on_grid: Some(grid),
+                        ..(*info).clone()
+                    },
+                    self.now,
+                ),
+                (Some(grid), _) => self.shared.paragraph(
                     ParagraphInfo {
                         layout: grid.paragraph(&info.layout),
                         leading: Abs::zero(),
@@ -5371,7 +5443,7 @@ impl Builder<'_> {
                     },
                     self.now,
                 ),
-                None => info,
+                (None, None) => info,
             };
             self.leaf(Leaf::Paragraph(info), Origin::Paragraph(index));
         }
@@ -5604,7 +5676,7 @@ impl Builder<'_> {
             };
             let top = top + lead;
             let height = match &leaf {
-                Leaf::Container(c) => c.over.and_then(|(_, h)| h).unwrap_or(c.height),
+                Leaf::Container(c) => c.alone.unwrap_or(c.height),
                 _ => leaf_height(&leaf),
             };
             at = Some(over.leaf(top, top + height));

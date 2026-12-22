@@ -95,6 +95,7 @@ mod margin;
 mod run;
 
 pub use self::cache::{PageCache, PageStats};
+pub(super) use self::container::alone_height;
 pub(super) use self::run::{PageRequest, Run};
 
 /// How much a page's emptiness costs: an empty page would cost this much.
@@ -442,6 +443,11 @@ pub(super) struct State {
     /// around a float (SPEC §7.7), the slot of each of its lines, which
     /// keep their breaks; else empty.
     pub(in crate::layout) slots: EcoVec<super::paragraph::LineSlot>,
+    /// Inside content over the ruled lines of a space (SPEC §6.3), how tall
+    /// each layout container in it was on the pages before, by how many
+    /// leaves before the one the page starts in it is: the space's empty
+    /// lines after it are counted by it.
+    pub(in crate::layout) sets: EcoVec<(usize, Abs)>,
 }
 
 /// The layout part of the flow state coming into a page (SPEC §2.3): what
@@ -542,6 +548,7 @@ impl State {
         band: EcoVec::new(),
         container: None,
         slots: EcoVec::new(),
+        sets: EcoVec::new(),
     };
 
     /// The end of a flow of `len` leaves.
@@ -3495,8 +3502,12 @@ fn build_pages(
                 .any(|(a, b)| a.float != b.float);
         let deferring = layout.floats != start.floats
             && layout.floats.iter().any(|w| w.waited <= w.float.max_defer);
-        let progressed =
-            layout.state != start.state || layout.queue != start.queue || floats_moved || deferring;
+        // How tall a container was so far says nothing of where it stands.
+        let moved = State {
+            sets: start.state.sets.clone(),
+            ..layout.state.clone()
+        } != start.state;
+        let progressed = moved || layout.queue != start.queue || floats_moved || deferring;
         if !progressed {
             // Layout leaves out what it is stuck on, and reports it there.
             // In the flow, that is the leaf it stands at: a page must place

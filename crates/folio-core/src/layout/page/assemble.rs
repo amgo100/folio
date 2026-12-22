@@ -7,7 +7,7 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
-use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
+use super::super::flow::{Band, Item, KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
 use super::super::master::{BlockBox, MAX_RULE_LINES, Radius};
 use super::super::math::from_bez;
@@ -366,7 +366,20 @@ impl Assembler {
         else {
             return;
         };
-        let at = if rest { Over::default() } else { at };
+        // A header band set again starts where those before it end.
+        let again = leaf.piece.as_ref().filter(|piece| piece.repeat);
+        let at = if let (Some(piece), Leaf::Band(row)) = (again, &item.leaf) {
+            let above = row
+                .headers
+                .iter()
+                .take_while(|h| !Arc::ptr_eq(h, &piece.band));
+            let lead = Band::header_lead(&row.headers);
+            Over::below_line(above.fold(lead, |sum, h| sum + h.height))
+        } else if rest {
+            Over::default()
+        } else {
+            at
+        };
         let (x, width) = block.content();
         let end = start + leaf.height();
         open.next_rule = Some(y + at.next(end, grid.step) - start);

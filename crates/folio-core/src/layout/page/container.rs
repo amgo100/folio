@@ -13,8 +13,9 @@ use folio_syntax::Span;
 use std::sync::Arc;
 
 use super::super::container::{ContainerLeaf, ContainerRead, Containers};
-use super::super::flow::{Caches, Float, Flow, Leaf, Note};
+use super::super::flow::{Caches, Float, Flow, Item, Leaf, Note};
 use super::super::master::BaselineGrid;
+use super::super::overlay::SetOver;
 use super::PageLine;
 use super::floats::{Edges, Limits, Waiting};
 use super::run::{PageRequest, layout_page};
@@ -255,11 +256,60 @@ fn lay_from(
     }
 }
 
+/// The whole of `leaf` in one region `width` wide, as tall as its content
+/// set as one column, where it is not set on the page itself: in a table
+/// cell or a note, or to know how tall it is.
+pub(in crate::layout) fn lay_alone(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs) -> Laid {
+    // Over the lines of a space, its lines may stand further apart.
+    let lines = |item: &Item| match &item.leaf {
+        Leaf::Paragraph(info) => info.layout.lines.len(),
+        _ => 1,
+    };
+    let lines: usize = leaf.flow.items.iter().map(lines).sum();
+    let spread = leaf.over.map_or(Abs::zero(), |over| over.spread(lines));
+    let room = leaf.height + spread + Abs::pt(1.0);
+    let laid = lay_container(
+        leaf,
+        caches,
+        width,
+        room,
+        room,
+        true,
+        None,
+        false,
+        false,
+        Limits::DEFAULT,
+        leaf.over.and_then(|over| over.grid),
+        None,
+    )
+    .ok()
+    .filter(|laid| laid.resume.is_none())
+    // Its room is the height of the whole child flow.
+    .map(|laid| Laid { read: None, ..laid })
+    .unwrap_or_else(|| lay_whole(leaf, caches, width));
+    whole(laid, leaf.over)
+}
+
+/// How tall `leaf` is laid out alone at the width it has in its flow.
+pub(in crate::layout) fn alone_height(leaf: &ContainerLeaf, caches: Caches<'_>) -> Abs {
+    lay_alone(leaf, caches, leaf.width).fragment.size.height
+}
+
+/// `laid`, a part of a container, ending on a line of the space it lies
+/// `over`, where it lies over any (SPEC §6.3).
+pub(super) fn whole(mut laid: Laid, over: Option<SetOver>) -> Laid {
+    if let Some(over) = over {
+        let height = &mut laid.fragment.size.height;
+        *height = over.whole(*height);
+    }
+    laid
+}
+
 /// The whole of `leaf` as one column `width` wide, without its container:
 /// how a container is set inside a table cell or a note, whose flows are
 /// read whole, when the container does not fit it in one region as tall
 /// as its content set as one column.
-pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs) -> Laid {
+fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs) -> Laid {
     let cx = Cx {
         leaf,
         caches,
@@ -272,7 +322,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         limits: Limits::DEFAULT,
         columns: false,
         edges: None,
-        grid: None,
+        grid: leaf.over.and_then(|over| over.grid),
         note_grid: None,
         pieces: Vec::new(),
         nested: Vec::new(),
@@ -919,6 +969,7 @@ fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
         band,
         container,
         slots: EcoVec::new(),
+        sets: EcoVec::new(),
     })
 }
 
@@ -938,6 +989,7 @@ mod tests {
                 EcoVec::from([-3]),
             )),
             slots: EcoVec::new(),
+            sets: EcoVec::new(),
         };
         let state = State {
             item: 7,
@@ -949,6 +1001,7 @@ mod tests {
             }]),
             container: None,
             slots: EcoVec::new(),
+            sets: EcoVec::new(),
         };
         assert_eq!(decode(&encode(&state), 9), state);
         assert_eq!(
