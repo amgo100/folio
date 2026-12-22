@@ -120,6 +120,10 @@ impl<'a> Cx<'a> {
         let Some(rules) = boxed.rules.as_ref().filter(|_| boxed.overlay) else {
             return false;
         };
+        // Its lines are broken for the document's own master.
+        if !super::sections::on_own_width(self) {
+            return false;
+        }
         // One with nothing in it has the lines of its space alone.
         let Some(space) = self.space_under(block).filter(|s| !s.over.is_empty()) else {
             return false;
@@ -227,8 +231,17 @@ impl<'a> Cx<'a> {
             .map(|(index, _)| *index)
             .chain([pieces.lines.len()])
             .collect();
+        let step = self.over.last().map_or(Abs::zero(), |over| over.step);
         for (i, ((from, mut items), to)) in parts.into_iter().zip(ends).enumerate() {
             trim(&mut items);
+            let above: u32 = pieces.rows[..from].iter().sum();
+            for item in &items {
+                if let Item::Inline(Inline::Anchored(note)) = item {
+                    self.notes
+                        .tops
+                        .insert(note.provenance, step * f64::from(above));
+                }
+            }
             let lines: Range<usize> = from..to;
             if lines.len() == 1 {
                 let text: String = items
@@ -425,15 +438,17 @@ pub(super) fn hyphenate(items: &mut [Item]) {
 
 /// Has the space left below the drafts at `body`, the content over it,
 /// follow the last of them in one frame, kept with them all where the space
-/// is `whole`. Returns whether they are framed: Word frames no table.
+/// is `whole`; there may be no `rest` of it. Returns whether they are
+/// framed: Word frames no table.
 pub(super) fn join(
     drafts: &mut [Draft],
     body: &[usize],
     whole: bool,
+    rest: bool,
     borders: Option<ParagraphBorders>,
     shading: Option<Option<Rgb>>,
 ) -> bool {
-    if let Some(&last) = body.last() {
+    if let Some(&last) = body.last().filter(|_| rest) {
         drafts[last].format.space_after = Some(0);
     }
     let table = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Table(_)));
@@ -442,7 +457,7 @@ pub(super) fn join(
     }
     for &i in body {
         let draft = &mut drafts[i];
-        if whole {
+        if whole && (rest || Some(&i) != body.last()) {
             draft.format.keep_next = Some(true);
         }
         draft.format.borders = draft.format.borders.or(borders);

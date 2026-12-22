@@ -49,6 +49,10 @@ pub(super) struct State {
     boxes: Vec<Note>,
     /// The footnotes' blocks, once taken out of the body.
     taken: Vec<Taken>,
+    /// How far below the top of its anchor's paragraph in Folio the
+    /// paragraph of Word that holds an anchor starts, by the note, where a
+    /// paragraph is written line by line ([`super::overlay`]).
+    pub(super) tops: HashMap<ProvenanceId, Abs>,
 }
 
 impl State {
@@ -522,7 +526,9 @@ pub(super) fn take(
             .zip(note.anchor.and_then(|anchor| paragraphs.get(&anchor)))
             .filter(|(place, paragraph)| place.page == paragraph.page)
             .map_or(Position::Offset(Relative::Line, 0), |(place, paragraph)| {
-                Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
+                let top = cx.notes.tops.get(&note.provenance);
+                let top = paragraph.at.y + top.copied().unwrap_or(Abs::zero());
+                Position::Offset(Relative::Paragraph, emu(place.at.y - top))
             });
         // A note layout sets on another page than its anchor's line,
         // moved on from a full column (SPEC §7.6), goes to a paragraph that

@@ -747,3 +747,84 @@ fn a_heading_over_ruled_lines_is_one_paragraph() {
     assert_eq!(headings, 1, "{document}");
     assert!(ruled(&paper).len() > ruled(&key).len());
 }
+
+#[test]
+fn an_answer_on_a_master_of_another_width_is_written_as_text() {
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{PROSE}]\n");
+    let (_, key) = paper_and_key(
+        "rule-lines: 6; break-before: page(narrow); } \
+         page.narrow { page-size: A5; margin-inner: 30mm; margin-outer: 30mm;",
+        &text,
+    );
+    let (document, _) = compile(&key);
+    assert!(document.contains("speeds up."), "{document}");
+    assert_eq!(ruled(&key), []);
+    assert!(reported(&key).0.contains(&"rule-lines".to_owned()));
+}
+
+#[test]
+fn a_heading_over_ruled_lines_keeps_its_line_break() {
+    let text = "#figure(class: \"answer\")[= First part \\ Second part]\n";
+    let (_, key) = paper_and_key("rule-lines: 6;", text);
+    let (document, _) = compile(&key);
+    let heading = paragraph_with(&document, "First part");
+    assert!(
+        heading.contains("<w:br/>") && heading.contains("Second part"),
+        "{heading}"
+    );
+}
+
+#[test]
+fn an_answer_that_fills_its_box_has_its_frame() {
+    let text = "Find it.\n\n#figure(class: \"answer\")[It is 4.]\n\nAfter.\n";
+    let (_, key) = paper_and_key(
+        "space-height: 1mm; border: 1pt solid #000000; } \
+         paragraph { space-before: 0pt; space-after: 0pt;",
+        text,
+    );
+    let (document, _) = compile(&key);
+    let answer = paragraph_with(&document, "It is 4.");
+    assert!(answer.contains("<w:pBdr>"), "{answer}");
+    assert!(!answer.contains("<w:keepNext/>"), "{answer}");
+    assert!(exact_empty(&paragraphs(&document)).is_empty());
+}
+
+#[test]
+fn justified_lines_of_an_answer_are_reported() {
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{PROSE}]\n");
+    for justify in [true, false] {
+        let (_, key) = paper_and_key(&format!("rule-lines: 6; justify: {justify};"), &text);
+        let (omitted, _) = reported(&key);
+        assert_eq!(omitted.contains(&"justify".to_owned()), justify);
+    }
+}
+
+#[test]
+fn a_margin_note_stands_beside_its_line_of_an_answer() {
+    let body = PROSE.replace("so the", "so#sidenote[A note.] the");
+    let text = format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n");
+    let (_, key) = paper_and_key(
+        "rule-lines: 6; } page { margin-outer: 55mm; margin-column: outer, width 40mm, gap 6mm;",
+        &text,
+    );
+    let (document, _) = compile(&key);
+    let (_, vertical) = document
+        .split_once("<wp:positionV relativeFrom=\"paragraph\">")
+        .unwrap();
+    let (_, offset) = vertical.split_once("<wp:posOffset>").unwrap();
+    let offset: i64 = offset.split_once('<').unwrap().0.parse().unwrap();
+    // Within its line, 8mm high; its anchor is on the second.
+    assert!(offset.abs() < 288_000, "{offset}");
+}
+
+#[test]
+fn a_rounded_answer_has_one_frame() {
+    let key = world(
+        ".answer { display: overlay; space-height: 60mm; border: 1pt solid #000000; \
+         border-radius: 4pt; }",
+        "Find it.\n\n#section(class: \"answer\")[It is 4.]\n",
+    );
+    let (document, _) = compile(&key);
+    assert!(document.contains("txBox=\"1\""), "{document}");
+    assert!(!document.contains("<w:pBdr>"), "{document}");
+}

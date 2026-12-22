@@ -144,6 +144,19 @@ fn use_master(cx: &mut Cx<'_>) {
     super::grid::master(cx, master.grid.map(|g| g.step));
 }
 
+/// Whether the body of the master the blocks being written are on is as
+/// wide as that of the document's own, by which layout's build-wide lines
+/// are broken.
+pub(super) fn on_own_width(cx: &Cx<'_>) -> bool {
+    let styled = cx.sections.styled;
+    let width = |name| {
+        let page = &styled.master(name, false, false).page;
+        PageMaster::of(page, &styled.properties).body.size.width
+    };
+    let name = cx.sections.stack.last().map(EcoString::as_str);
+    name.is_none() || (width(name).to_pt() - width(None).to_pt()).abs() < 0.01
+}
+
 /// The width the blocks of the body are measured by on the document's own
 /// master: its body's, or a column's where it sets the body in columns.
 pub(super) fn body_width(styled: &Styled) -> Abs {

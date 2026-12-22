@@ -587,13 +587,19 @@ impl<'a> Cx<'a> {
             Some(space) => space,
             None => boxed.min_height,
         };
-        if height.to_pt() < 1.0 {
+        let rest = height.to_pt() >= 1.0;
+        if !rest && !content {
             return;
         }
         if boxed.overlay && !content {
             self.answer(block);
         }
-        let (mut borders, mut shading, frame) = self.frame(block);
+        // A rounded box is drawn around its content ([`super::rounded`]).
+        let drawn = self.framing.contains(&block.location) || self.behind.contains(&block.location);
+        let (mut borders, mut shading, frame) = match drawn && content {
+            true => (None, None, 0),
+            false => self.frame(block),
+        };
         let provenance = self.id(block.span, block.location);
         // No taller than the page, as layout sets it, or, where it may
         // break, in slices of `rule-spacing` as layout divides it, of which
@@ -612,7 +618,7 @@ impl<'a> Cx<'a> {
         if content {
             let body = self.body_drafts(start);
             let framed =
-                super::overlay::join(&mut self.drafts, &body, !breakable, borders, shading);
+                super::overlay::join(&mut self.drafts, &body, !breakable, rest, borders, shading);
             if !framed {
                 // The rest of the space is no box of its own.
                 let missing = [
@@ -626,6 +632,9 @@ impl<'a> Cx<'a> {
                         at: Some(provenance),
                     });
                 }
+            }
+            if !rest {
+                return;
             }
         }
         loop {
@@ -916,6 +925,19 @@ impl<'a> Cx<'a> {
             }
             // Its lines over those of its block's space (SPEC §6.3).
             if let Some(pieces) = &pieces {
+                // Word sets the last line of a paragraph as it falls, which
+                // each is.
+                if pieces.starts().next().is_some()
+                    && styles::paragraph_format(self.props, &paragraph.style).align
+                        == Some(Align::Justify)
+                    && let Some(block) = self.enclosing.last()
+                {
+                    self.omitted.push(folio_ooxml::docx::Omitted {
+                        property: "justify".into(),
+                        element: block.element.to_string(),
+                        at: Some(provenance),
+                    });
+                }
                 let size = styles::font_size(self.props, &paragraph.style);
                 self.write_lines(pieces, &style, &format, items, size, provenance);
                 super::notes::after_paragraph(self, paragraph);
@@ -1324,7 +1346,7 @@ impl<'a> Cx<'a> {
                             piece = before.to_owned();
                         }
                         // The line's end is its paragraph's.
-                        if context.pieces.is_some() {
+                        if context.pieces.is_some_and(|p| !p.whole) {
                             piece.retain(|c| c != '\n');
                         }
                         if piece.is_empty() {
