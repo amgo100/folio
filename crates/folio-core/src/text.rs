@@ -1857,9 +1857,14 @@ impl Collector<'_> {
             // An emptied grid lays out no cells; the grid it measures does.
             if let Some(parent) = self.blocks.last_mut()
                 && let Some(TextFlow::Block(kept)) = parent.children.make_mut().last_mut()
-                && matches!(kept.table, Some(TableRole::Grid { .. }))
             {
-                kept.table = None;
+                if matches!(kept.table, Some(TableRole::Grid { .. })) {
+                    kept.table = None;
+                }
+                // A hidden block draws nothing, by `visibility` too.
+                if space.kind == SpaceKind::Hidden {
+                    kept.backdrop = None;
+                }
             }
             let key = (location, Name::new(block.kind.part()));
             if let Some(space) = self.spaces.get(&key).copied() {
@@ -2488,7 +2493,7 @@ impl Collector<'_> {
         } else if next.is_some_and(|(e, n)| {
             is_builtin(&e.name, "paragraph")
                 && n.template.is_none()
-                && self.one_line(e)
+                && self.one_line(e, n)
                 && layout_role(e, &n.style, self.props) == LayoutRole::Flow
         }) {
             // A slide's title or picture is taken out of its text (SPEC
@@ -2532,7 +2537,7 @@ impl Collector<'_> {
         let mut content = fields.filter(|(key, v)| {
             *key != BODY && matches!(v, eval::Value::Content(_)) && node.template.is_none()
         });
-        if !self.one_line(element) || content.next().is_some() {
+        if !self.one_line(element, node) || content.next().is_some() {
             return Some(
                 "only a heading or another block whose content is text in one paragraph can run in",
             );
@@ -2632,13 +2637,24 @@ impl Collector<'_> {
         )
     }
 
-    /// Whether an element is a block whose body is one paragraph's text.
-    fn one_line(&self, element: &Element) -> bool {
+    /// Whether an element is a block whose body is one paragraph's text, or
+    /// whose template sets no block and shows none of the body, as where a
+    /// placeholder replaces it in its line.
+    fn one_line(&self, element: &Element, node: &StyledNode) -> bool {
+        let of_template = |expansion: &Expansion| {
+            let header = expansion.header.iter().flat_map(|h| h.items.iter());
+            let body = expansion.body.iter().flatten();
+            expansion.body.is_some()
+                && header.chain(body).all(|piece| {
+                    !matches!(piece, TemplatePiece::Block(_) | TemplatePiece::Slot { .. })
+                })
+        };
         element.kind == ElementKind::Block
             && !is_builtin(&element.name, "raw")
             && !self.is_generated(&element.name)
             && !self.spaces.keys().any(|(at, _)| *at == element.location)
-            && matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+            && (matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+                || node.template.as_deref().is_some_and(of_template))
     }
 
     /// Collects the block of a run-in element, which holds nothing: its

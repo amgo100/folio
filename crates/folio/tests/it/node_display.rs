@@ -3,6 +3,8 @@
 //! variant shows as `hidden`, as `space` or as a placeholder keeps its
 //! place, and what it held reaches no output (SPEC §6.4).
 
+use std::io::{Cursor, Read};
+
 use folio::leaks::LEAK_TEXT;
 use folio::span_map::glyphs;
 use folio::{Abs, Name, Pages, Severity, Target, World};
@@ -369,5 +371,150 @@ fn the_text_of_a_hidden_nodes_field_is_a_leak_elsewhere() {
             let codes: Vec<_> = found.iter().filter_map(|d| d.code.as_deref()).collect();
             assert_eq!(codes, vec![LEAK_TEXT; leaks], "{target:?}: {found:?}");
         }
+    }
+}
+
+const SENTENCE: &str = "the resultant force on the trolley is zero throughout";
+
+/// The leaks found when the verdict is a sentence that the document's
+/// subject repeats, by the paper's rules.
+fn subject_leaks(template: &str, rules: &str) -> usize {
+    let content = CONTENT.replace("SECRETVERDICT", SENTENCE).replace(
+        "#element",
+        &format!("#doc(subject: \"{SENTENCE}\")\n\n#element"),
+    );
+    let world = world_of(template, rules, &content);
+    folio::check_leaks(&world, Target::Pdf, Some(&name("paper")), None)
+        .unwrap()
+        .len()
+}
+
+/// So are those of a field in a line, a label or a trailer.
+#[test]
+fn text_hidden_in_a_line_is_a_leak_elsewhere() {
+    let line = render("body: slot(stem) box(\"Rule: \" strong(field(verdict)));");
+    for mode in ["hidden", "none", "placeholder(\"[blank]\")"] {
+        assert_eq!(
+            subject_leaks(&line, &format!("task strong {{ display: {mode}; }}\n")),
+            1,
+            "{mode}"
+        );
+    }
+    assert_eq!(subject_leaks(&line, ""), 0);
+
+    let label =
+        render("body: slot(stem) box(shape(circle((0, 0), 1), label: field(verdict)) field(law));");
+    assert_eq!(
+        subject_leaks(&label, "task shape label { display: none; }\n"),
+        1
+    );
+    assert_eq!(subject_leaks(&label, ""), 0);
+
+    // A trailer that hides something else does not hide that the template
+    // hides the verdict, and one that shows the verdict shows it.
+    let both = |trailer: &str| {
+        format!(
+            "{}task {{ trailer: {trailer}; }}\n",
+            render("body: slot(stem) box(field(verdict));")
+        )
+    };
+    let rules = "task box { display: hidden; }\ntask strong { display: hidden; }\n";
+    assert_eq!(subject_leaks(&both("strong(\"mark\")"), rules), 1);
+    assert_eq!(subject_leaks(&both("field(verdict)"), rules), 0);
+}
+
+/// Words of the template that one element hides and another shows are no
+/// leak.
+#[test]
+fn words_of_a_template_that_another_element_shows_are_no_leak() {
+    let words = "Show every step of your working in the space provided below";
+    let content = format!("{CONTENT}\n#task(class: \"open\")[#stem[Two.] #answer[Three.]]\n");
+    let world = world_of(
+        &render(&format!("body: slot(stem) box(\"{words}\");")),
+        "task.open box { display: hidden; }\n",
+        &content,
+    );
+    let found = folio::check_leaks(&world, Target::Pdf, Some(&name("paper")), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// Its space is not taken a second time after the body.
+#[test]
+fn a_space_part_shown_in_a_line_too_keeps_one_space() {
+    let part = "task > answer { display: space; rule-lines: 3; rule-spacing: 10mm; }\n";
+    let hidden = format!("{part}task box {{ display: hidden; }}\n");
+    let once = world(&render("body: slot(stem) box(slot(answer));"), &hidden);
+    let twice = world(
+        &render("body: slot(stem) field(answer) box(slot(answer));"),
+        &hidden,
+    );
+    let after = |world: &World| place(&pages(world, "paper"), "After").1.to_pt();
+    assert!((after(&once) - after(&twice)).abs() < 0.01);
+}
+
+/// `visibility: hidden` draws nothing of the block either.
+#[test]
+fn an_invisible_node_draws_no_grid() {
+    let shapes = |mode: &str| {
+        let world = world(
+            &render("body: slot(stem) box(slot(answer));"),
+            &format!("task box {{ background-grid: 5mm; {mode} }}\n"),
+        );
+        folio::pages(&world, Target::Pdf, Some(&name("paper")))
+            .unwrap()
+            .unwrap()
+            .pages
+            .iter()
+            .map(|page| format!("{:?}", page.fragment).matches("Shape").count())
+            .sum::<usize>()
+    };
+    assert!(shapes("") > 0);
+    assert_eq!(shapes("visibility: hidden;"), 0);
+    assert_eq!(shapes("display: hidden;"), 0);
+}
+
+/// A placeholder in the line of a run-in element runs in.
+#[test]
+fn a_placeholder_in_a_run_in_element_stays_in_the_line() {
+    let content = "#element lead() { kind: block; body: inline }\n\n\
+                   #lead[SECRETLEAD]\n\nText after it.\n";
+    let world = world_of(
+        "lead { display: run-in; }\nrender lead { body: strong(slot()); }\n",
+        "lead strong { display: placeholder(\"[blank]\"); }\n",
+        content,
+    );
+    assert_nothing_leaks(&world, "run-in");
+    assert_eq!(diagnostics(&world), [] as [String; 0]);
+    let paper = pages(&world, "paper");
+    assert_eq!(place(&paper, "[blank]").1, place(&paper, "Text").1);
+}
+
+/// A hidden header stays inside its element's frame in Word: the header
+/// and the body are rows of one table, as where it is shown.
+#[test]
+fn a_hidden_header_stays_in_its_frame_in_word() {
+    let template = format!(
+        "task {{ border: 1pt solid; padding: 2mm; }}\n{}",
+        render("header: field(law); body: slot(stem);")
+    );
+    for rules in [
+        "",
+        "task header { display: hidden; }\n",
+        "task header { display: space; }\n",
+        "task header { display: placeholder(\"[blank]\"); }\n",
+    ] {
+        let world = world(&template, rules);
+        let compiled = folio::compile(&world, Target::Docx, Some(&name("paper"))).unwrap();
+        let bytes = compiled.output.unwrap().to_vec();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut document = String::new();
+        (archive.by_name("word/document.xml").unwrap())
+            .read_to_string(&mut document)
+            .unwrap();
+        assert_eq!(
+            document.matches("</w:tr>").count(),
+            2,
+            "{rules}: {document}"
+        );
     }
 }

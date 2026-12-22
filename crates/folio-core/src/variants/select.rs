@@ -650,6 +650,7 @@ impl<'a> Select<'a> {
     /// (SPEC §6.3, D-880-1) out of `out`, the element as Select made it,
     /// and records the space of each block that keeps one.
     fn withhold(&mut self, element: &Element, node: &StyledNode, out: Out) -> Out {
+        let (mut text, mut fields) = (EcoVec::new(), EcoVec::new());
         for expansion in [&node.template, &node.trailer].into_iter().flatten() {
             let Some(withheld) = &expansion.withheld else {
                 continue;
@@ -657,14 +658,22 @@ impl<'a> Select<'a> {
             for (name, kind) in &withheld.spaceless {
                 self.warn_node_in_line(name, *kind, node);
             }
-            if !withheld.text.is_empty() || !withheld.fields.is_empty() {
-                self.withheld.push(WithheldText {
-                    location: element.location,
-                    span: element.span,
-                    text: withheld.text.clone(),
-                    fields: withheld.fields.clone(),
-                });
-            }
+            text.extend(withheld.text.iter().cloned());
+            fields.extend(withheld.fields.iter().cloned());
+        }
+        // What the trailer hides, the template may show, and the other way
+        // round.
+        fields.retain(|name| {
+            let mut both = [&node.template, &node.trailer].into_iter().flatten();
+            !both.any(|e| e.shown_fields.contains(name))
+        });
+        if !text.is_empty() || !fields.is_empty() {
+            self.withheld.push(WithheldText {
+                location: element.location,
+                span: element.span,
+                text,
+                fields,
+            });
         }
         let Some(expansion) = node.template.as_ref().filter(|t| t.withheld.is_some()) else {
             return out;
@@ -682,16 +691,17 @@ impl<'a> Select<'a> {
                 .iter()
                 .flat_map(|w| w.replaced.iter().cloned()),
         );
-        fn held(blocks: &[TemplateBlock], all: &mut Vec<Placement>) {
+        let kept = expansion.withheld.as_ref().map_or(&[][..], |w| &w.kept[..]);
+        fn held(blocks: &[TemplateBlock], kept: &[Name], all: &mut Vec<Placement>) {
             for block in blocks {
-                placements(&block.children, all);
+                placements(&block.children, kept, all);
                 let mut inner = Vec::new();
                 spaces_in(&block.children, &mut inner);
-                held(&inner, all);
+                held(&inner, kept, all);
             }
         }
         let blocks = expansion.spaces();
-        held(&blocks, &mut all);
+        held(&blocks, kept, &mut all);
         for block in blocks {
             self.node_space(&full, &full_node, block, &all);
         }
@@ -715,7 +725,8 @@ impl<'a> Select<'a> {
         };
         let measure = self.measures(space.kind, &block.style).then(|| {
             let mut own = Vec::new();
-            placements(&block.children, &mut own);
+            // A field in a held line that places a space is not in it.
+            placements(&block.children, &[], &mut own);
             let mut inner = Vec::new();
             spaces_in(&block.children, &mut inner);
             for inner in inner {

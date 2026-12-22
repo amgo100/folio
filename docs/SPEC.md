@@ -915,6 +915,7 @@ The blocks a render template makes (§5.3) take the same modes: a header, a `row
 - **Content placed twice** is shown where it is first placed (§5.3). Where that is a node one of these modes empties, a later node does not show it either.
 - **A part with a space of its own.** A part shown as a space keeps its space at the node that places it, once: inside a `hidden` node, or one shown as a `space` as tall as its content, the part's space is measured with the node's, which stays blank; a node with ruled lines or a height of its own, or a placeholder, stands for the part's space too. So the space does not move to the end of the body, as it does for a node with `display: none`.
 - **Nodes in a line** (`strong`, `emph`, a badge that is not a cell, and every node of an inline element's template or of a block trailer) have no block to keep: `hidden` and `space` leave them out, with one warning per build and mode, and a placeholder shows its text in the line. A primitive, its label or a backdrop with any of these modes is not drawn.
+- **A trailer** (`trailer`, §5.3) whose paragraph such a node holds has no line to end, as where a hidden element holds it, and stands on a line of its own after the block.
 
 Decision recorded: D-880-1.
 

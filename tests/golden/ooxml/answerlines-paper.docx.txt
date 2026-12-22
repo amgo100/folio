@@ -229,19 +229,67 @@
         <w:spacing w:line="387" w:lineRule="exact"/>
       </w:pPr>
     </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="method"/>
+        <w:tblW w:type="dxa" w:w="6690"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="6690"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="113"/>
+              <w:left w:type="dxa" w:w="113"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="113"/>
+            </w:tcMar>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal5"/>
+              <w:keepNext/>
+              <w:spacing w:line="404" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="113"/>
+              <w:bottom w:type="dxa" w:w="113"/>
+              <w:right w:type="dxa" w:w="113"/>
+            </w:tcMar>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Name the law that gives the force which stops the trolley.</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
-        <w:spacing w:line="404" w:lineRule="exact"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
       </w:pPr>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal6"/>
-      </w:pPr>
-      <w:r>
-        <w:t xml:space="preserve">Name the law that gives the force which stops the trolley.</w:t>
-      </w:r>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -518,7 +566,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="80" w:before="120"/>
+      <w:spacing w:after="80"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -527,14 +575,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:pBdr>
-        <w:top w:color="1F5FA8" w:space="9" w:sz="4" w:val="single"/>
-        <w:left w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
-        <w:bottom w:color="1F5FA8" w:space="8" w:sz="4" w:val="single"/>
-        <w:right w:color="1F5FA8" w:space="6" w:sz="4" w:val="single"/>
-      </w:pBdr>
-      <w:spacing w:after="200" w:before="100" w:line="354" w:lineRule="auto"/>
-      <w:ind w:left="130" w:right="130"/>
+      <w:spacing w:after="100" w:before="20"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
@@ -599,6 +640,26 @@
         </w:tcBorders>
       </w:tcPr>
     </w:tblStylePr>
+  </w:style>
+  <w:style w:styleId="method" w:type="table">
+    <w:name w:val="method"/>
+    <w:uiPriority w:val="59"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
+        <w:right w:color="1F5FA8" w:space="0" w:sz="4" w:val="single"/>
+        <w:insideH w:val="nil"/>
+        <w:insideV w:val="nil"/>
+      </w:tblBorders>
+      <w:tblCellMar>
+        <w:top w:type="dxa" w:w="113"/>
+        <w:left w:type="dxa" w:w="113"/>
+        <w:bottom w:type="dxa" w:w="113"/>
+        <w:right w:type="dxa" w:w="113"/>
+      </w:tblCellMar>
+    </w:tblPr>
   </w:style>
   <w:style w:styleId="complete" w:type="table">
     <w:name w:val="complete"/>
