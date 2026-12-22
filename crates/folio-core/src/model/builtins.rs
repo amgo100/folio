@@ -479,6 +479,16 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 side(),
             ])
             .build(),
+        // Graph paper between two corners: the levels its `grid-levels`
+        // lists, at their printed size whatever scales the drawing
+        // (D-1337-1).
+        element("grid-paper", Block, true)
+            .fields([
+                points("points"),
+                optional("label", FieldType::Content),
+                side(),
+            ])
+            .build(),
         // Primitives drawn and styled together: properties set on a group
         // reach what it holds (SPEC §9.2). With `legend: true`, what it
         // holds are a legend's entries, each a group of a sample and a
@@ -495,7 +505,15 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
 });
 
 /// The graphic primitives of SPEC §9.1, which only a drawing draws.
-pub const GRAPHIC_PRIMITIVES: [&str; 6] = ["path", "shape", "arrow", "label", "axis", "group"];
+pub const GRAPHIC_PRIMITIVES: [&str; 7] = [
+    "path",
+    "shape",
+    "arrow",
+    "label",
+    "axis",
+    "grid-paper",
+    "group",
+];
 
 /// A field of points: an array of points, each an array of two numbers.
 fn points(field: &str) -> FieldDecl {

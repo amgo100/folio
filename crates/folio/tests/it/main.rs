@@ -123,6 +123,7 @@ mod plot_steps;
 mod portable;
 mod pptx;
 mod pptx_flipbook;
+mod pptx_grid;
 mod pptx_template;
 mod promote;
 mod quantities;
