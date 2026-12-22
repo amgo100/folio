@@ -538,9 +538,9 @@ fn word_cuts_a_fitted_tab_and_indents_a_box_in_a_cell() {
 
 /// Word's indents of a fitted block are measured where Word measures them
 /// (D-1632-1): a chip in a list item from the body, its item's indent
-/// counted once; none in a column set, whose columns Word measures from,
-/// nor for a block written as a table, which Word sets as wide as its
-/// column.
+/// counted once; in a column set from the sides of its column (#1732);
+/// and not at all for a block written as a table, which Word sets as wide
+/// as its column.
 #[test]
 fn word_indents_fitted_blocks_only_where_it_measures_them() {
     let style = "chip { width: 50mm; background: #e0e0e0; }\n";
@@ -573,7 +573,11 @@ fn word_indents_fitted_blocks_only_where_it_measures_them() {
     let docx = folio::compile(&world, Target::Docx, None).unwrap();
     let columns = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
     assert!(columns.contains("<w:cols "), "{columns}");
-    assert!(!columns.contains("<w:ind "), "{columns}");
+    // Two columns 3,245 twentieths wide, less the chip's 2,835.
+    assert!(
+        columns.contains(r#"<w:ind w:left="0" w:right="410"/>"#),
+        "{columns}"
+    );
     let framed = document(
         "render card { header: strong(field(label)); body: slot(); }\n\
          card { width: 60mm; align: center; }\n",

@@ -268,6 +268,13 @@ pub(super) fn current_columns(cx: &Cx<'_>) -> Option<Columns> {
     }
 }
 
+/// The block that opened the column set the blocks written now are in, or
+/// `None` where a page's columns hold them.
+pub(super) fn set_block<'a>(cx: &Cx<'a>) -> Option<&'a TextBlock> {
+    cx.sections.sets.last()?;
+    (cx.enclosing.iter().rev().copied()).find(|b| column_set(cx.props, &b.style).is_some())
+}
+
 /// What [`enter`] did, for [`leave`].
 pub(super) struct Entered {
     named: bool,
@@ -277,6 +284,11 @@ pub(super) struct Entered {
 }
 
 impl Entered {
+    /// Whether the block opened a column set, or spans one.
+    pub(super) fn opened(&self) -> bool {
+        self.set
+    }
+
     /// Of a run-in element, whose text starts at the draft `from`: it sets
     /// its marks when it ends, and its line starts any section
     /// ([`starts_line`]).
