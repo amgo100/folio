@@ -873,11 +873,20 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             Auto,
             // `none` is the literal of the expression language.
             PropertyType::None,
-            kw(&["block", "inline", "hidden", "space"]),
+            kw(&["block", "inline", "run-in", "hidden", "space"]),
             // SPEC §6.3: `placeholder("Solution in the mark scheme")`.
             PropertyType::Call(EcoVec::from([n("placeholder")])),
         ]),
         Value::Auto,
+        Layout,
+    );
+    // SPEC §7.2, D-1643-1: what stands between an element set with
+    // `display: run-in` and the paragraph it starts, in the element's
+    // style.
+    prop(
+        "run-in-separator",
+        Str,
+        Value::Str("\u{2003}".into()),
         Layout,
     );
     prop("show-only", Any, Value::None, Layout);
