@@ -242,6 +242,7 @@ fn deck() -> Deck {
         fonts: Vec::new(),
         pictures: Vec::new(),
         placed: Vec::new(),
+        over_text: Vec::new(),
         unsupported: Vec::new(),
         direct: Vec::new(),
         grids: Vec::new(),

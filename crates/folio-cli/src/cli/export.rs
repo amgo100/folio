@@ -207,6 +207,12 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             at(),
             times(*count)
         ),
+        ReportItem::OverText { element, count, .. } => format!(
+            "{}picture placed over the text where Folio sets it: {element}; it stays there \
+             until the text is edited in PowerPoint{}",
+            at(),
+            times(*count)
+        ),
         ReportItem::Font {
             family, embedded, ..
         } => match embedded {

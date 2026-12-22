@@ -161,6 +161,13 @@ enum ItemEntry {
         count: u32,
         location: Option<Location>,
     },
+    /// A picture a PowerPoint file places over a slide's text where
+    /// Folio's layout sets it, such as an icon.
+    OverText {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
     /// A font the file uses.
     Font { family: String, embedded: bool },
     /// How PowerPoint plays a slide's steps and animations (#127).
@@ -265,6 +272,11 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             location: item_location(world, item),
         },
         ReportItem::Placed { element, count, .. } => ItemEntry::Placed {
+            element: element.clone(),
+            count: *count,
+            location: item_location(world, item),
+        },
+        ReportItem::OverText { element, count, .. } => ItemEntry::OverText {
             element: element.clone(),
             count: *count,
             location: item_location(world, item),

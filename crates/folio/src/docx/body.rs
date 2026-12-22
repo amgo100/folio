@@ -1143,6 +1143,12 @@ impl<'a> Cx<'a> {
                             let indent =
                                 styles::points(format.indent_start.unwrap_or(0).max(0) as u32);
                             let line = (self.width - indent).max(Abs::zero());
+                            // In an inline box, the box's shading and border
+                            // behind the picture too, as an icon on a tag has
+                            // them (SPEC §7.2, #1642).
+                            let mut boxed = RunFormat::default();
+                            let at = object.at..object.at + folio_text::OBJECT.len_utf8();
+                            self.inline_boxes(paragraph, at, &mut boxed);
                             match self.render.picture(image, line, provenance) {
                                 Some(picture) => {
                                     // A picture `contain` makes smaller than its
@@ -1156,7 +1162,11 @@ impl<'a> Cx<'a> {
                                     if fitted {
                                         self.report_fitted(provenance);
                                     }
-                                    items.push(Item::Inline(Inline::Picture(picture)));
+                                    items.push(Item::Inline(if boxed != RunFormat::default() {
+                                        Inline::FormattedPicture(picture, boxed)
+                                    } else {
+                                        Inline::Picture(picture)
+                                    }));
                                 }
                                 None => self.warn_once(
                                     "image-format",
