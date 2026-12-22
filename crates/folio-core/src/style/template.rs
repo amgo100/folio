@@ -185,6 +185,9 @@ pub enum BoxGeometry<L> {
     Arrow(EcoVec<BoxPoint<L>>),
     /// The middle of a label's box: in the backdrop of a page master alone.
     Label(BoxPoint<L>),
+    /// The grid that fills a block's box (`background-grid`, SPEC §7.2),
+    /// which no template writes.
+    Grid,
     /// A group, which holds the primitives after it.
     Group,
 }
@@ -2946,6 +2949,7 @@ pub(super) fn absolute(
         },
         BoxGeometry::Arrow(ps) => BoxGeometry::Arrow(points(ps)),
         BoxGeometry::Label(at) => BoxGeometry::Label(point(at)),
+        BoxGeometry::Grid => BoxGeometry::Grid,
         BoxGeometry::Group => BoxGeometry::Group,
     }
 }

@@ -78,6 +78,29 @@ pub struct Selection {
     pub replaced: EcoVec<Location>,
 }
 
+impl Selection {
+    /// The elements that `root`, the selected root, shows: those in it but
+    /// the ones whose content `hidden` or `space` left out.
+    fn shown(&self, root: &Element, out: &mut HashSet<Location>) {
+        fn walk(element: &Element, out: &mut HashSet<Location>) {
+            out.insert(element.location);
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for node in content.nodes() {
+                        if let Node::Element(child) = node {
+                            walk(child, out);
+                        }
+                    }
+                }
+            }
+        }
+        walk(root, out);
+        for space in self.spaces.iter().filter(|space| space.part.is_none()) {
+            out.remove(&space.location);
+        }
+    }
+}
+
 /// What keeps the space of content that a variant does not show (SPEC
 /// §6.3).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -155,7 +178,7 @@ pub fn select_in(
     handout: bool,
 ) -> Selection {
     select_ghosts(
-        db, manifest, variant, props, root, node, sample, handout, None,
+        db, manifest, variant, props, root, node, sample, handout, None, None,
     )
 }
 
@@ -168,7 +191,9 @@ pub fn select_in(
 /// where another variant shows it, its location one of `ghosts`. What no
 /// variant shows, parts, placeholders, `show-only`, speaker notes a
 /// handout leaves out and live regions' renderings are selected as the
-/// variant shows them.
+/// variant shows them. `entries` is the document, where it holds entries of
+/// lists with a body: only those of instances the variant shows are kept
+/// (SPEC §4.5).
 #[allow(clippy::too_many_arguments)]
 pub fn select_ghosts(
     db: &dyn Db,
@@ -180,71 +205,28 @@ pub fn select_ghosts(
     sample: u32,
     handout: bool,
     ghosts: Option<&HashSet<Location>>,
+    entries: Option<&Element>,
 ) -> Selection {
-    let mut select = Select {
-        db,
-        manifest,
-        variant,
-        sample,
-        grid: false,
-        props,
-        display: builtin_id!("display"),
-        show_only: builtin_id!("show-only"),
-        handout,
-        warned: HashSet::new(),
-        spaces: EcoVec::new(),
-        ghosts,
-        ghosted: EcoVec::new(),
-        replaced: EcoVec::new(),
+    // The entries of lists with a body whose instances the variant does
+    // not show (D-1328-1): what it shows is known once all of it is
+    // selected, so a document with such lists is selected twice.
+    let unlisted = if let Some(document) = entries {
+        let first = Select {
+            quiet: true,
+            ..Select::new(db, manifest, variant, props, sample, handout, None)
+        }
+        .run(root, node);
+        let mut shown = HashSet::new();
+        first.shown(first.root.as_ref().unwrap_or(root), &mut shown);
+        crate::model::listed::unlisted(document, &shown)
+    } else {
+        HashSet::new()
     };
-    let out = select.element(root, node, None);
-    let spaces = select.spaces;
-    let ghosts = select.ghosted;
-    let replaced = select.replaced;
-    match out {
-        Out::Same => Selection {
-            root: None,
-            styled: node.clone(),
-            spaces,
-            ghosts,
-            replaced,
-        },
-        // A variant that hides the whole document shows an empty one.
-        Out::Removed => {
-            let mut root = root.clone();
-            let content: Vec<EcoString> = root
-                .fields
-                .iter()
-                .filter(|(_, value)| matches!(value, Value::Content(_)))
-                .map(|(key, _)| key.clone())
-                .collect();
-            for key in content {
-                root.fields.remove(&key);
-            }
-            root.fields
-                .insert(BODY.into(), Value::Content(Content::new()));
-            Selection {
-                root: Some(root),
-                styled: StyledNode {
-                    children: Default::default(),
-                    ..node.clone()
-                },
-                spaces,
-                ghosts,
-                replaced,
-            }
-        }
-        Out::Changed(changed) => {
-            let (root, styled) = *changed;
-            Selection {
-                root: Some(root),
-                styled,
-                spaces,
-                ghosts,
-                replaced,
-            }
-        }
+    Select {
+        unlisted,
+        ..Select::new(db, manifest, variant, props, sample, handout, ghosts)
     }
+    .run(root, node)
 }
 
 /// What Select does with an element or part.
@@ -362,6 +344,11 @@ struct Select<'a> {
     /// Whether the build is a handout (`presentation: handout`), which
     /// leaves out speaker notes (D-1014-4).
     handout: bool,
+    /// Whether to report nothing.
+    quiet: bool,
+    /// The blocks of lists' entries whose instances the variant does not
+    /// show, which are left out ([`crate::model::listed`]).
+    unlisted: HashSet<Location>,
     /// The display modes already warned of in this build.
     warned: HashSet<&'static str>,
     /// The spaces found so far.
@@ -375,7 +362,95 @@ struct Select<'a> {
     replaced: EcoVec<Location>,
 }
 
-impl Select<'_> {
+impl<'a> Select<'a> {
+    fn new(
+        db: &'a dyn Db,
+        manifest: &'a Manifest,
+        variant: Option<&'a Name>,
+        props: &'a Properties,
+        sample: u32,
+        handout: bool,
+        ghosts: Option<&'a HashSet<Location>>,
+    ) -> Self {
+        Self {
+            db,
+            manifest,
+            variant,
+            sample,
+            grid: false,
+            props,
+            display: builtin_id!("display"),
+            show_only: builtin_id!("show-only"),
+            handout,
+            quiet: false,
+            unlisted: HashSet::new(),
+            warned: HashSet::new(),
+            spaces: EcoVec::new(),
+            ghosts,
+            ghosted: EcoVec::new(),
+            replaced: EcoVec::new(),
+        }
+    }
+
+    /// Selects an element, the root of what is selected.
+    fn run(mut self, root: &Element, node: &StyledNode) -> Selection {
+        let out = self.element(root, node, None);
+        let spaces = self.spaces;
+        let ghosts = self.ghosted;
+        let replaced = self.replaced;
+        match out {
+            Out::Same => Selection {
+                root: None,
+                styled: node.clone(),
+                spaces,
+                ghosts,
+                replaced,
+            },
+            // A variant that hides the whole document shows an empty one.
+            Out::Removed => {
+                let mut root = root.clone();
+                let content: Vec<EcoString> = root
+                    .fields
+                    .iter()
+                    .filter(|(_, value)| matches!(value, Value::Content(_)))
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in content {
+                    root.fields.remove(&key);
+                }
+                root.fields
+                    .insert(BODY.into(), Value::Content(Content::new()));
+                Selection {
+                    root: Some(root),
+                    styled: StyledNode {
+                        children: Default::default(),
+                        ..node.clone()
+                    },
+                    spaces,
+                    ghosts,
+                    replaced,
+                }
+            }
+            Out::Changed(changed) => {
+                let (root, styled) = *changed;
+                Selection {
+                    root: Some(root),
+                    styled,
+                    spaces,
+                    ghosts,
+                    replaced,
+                }
+            }
+        }
+    }
+
+    /// Reports a diagnostic, unless what this makes is only looked at.
+    fn report(&self, diagnostic: Diagnostic) {
+        if !self.quiet {
+            diag::report(self.db, diagnostic);
+        }
+    }
+
     /// Selects an element. `only` is the `show-only` of an element around
     /// it that condenses it, when the element is not one of its names.
     fn element(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
@@ -867,6 +942,9 @@ impl Select<'_> {
         {
             return Shown::Removed;
         }
+        if element.is_some_and(|element| self.unlisted.contains(&element.location)) {
+            return Shown::Removed;
+        }
         // A rendering the overflow check measures, in the build it
         // measures them in alone (SPEC §10.6).
         if let Some(element) = element
@@ -883,7 +961,7 @@ impl Select<'_> {
         // leak check reports (SPEC §6.4, D-1014-4).
         if self.handout
             && element.is_some_and(|e| crate::model::is_speaker(&e.name))
-            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline"))
+            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline" | "overlay"))
         {
             return Shown::Removed;
         }
@@ -925,7 +1003,7 @@ impl Select<'_> {
             SpaceKind::Measure => return,
         };
         if self.warned.insert(mode) {
-            diag::report(self.db, Diagnostic::warning(span, message).with_hint(hint));
+            self.report(Diagnostic::warning(span, message).with_hint(hint));
         }
     }
 
@@ -973,16 +1051,11 @@ impl Select<'_> {
                     }
                 ),
             );
-            diag::report(
-                self.db,
-                if declared.is_empty() {
-                    diagnostic
-                        .with_hint("variants are declared as `[variants.<name>]` in folio.toml")
-                } else {
-                    diagnostic
-                        .with_hint(eco_format!("the manifest declares {}", declared.join(", ")))
-                },
-            );
+            self.report(if declared.is_empty() {
+                diagnostic.with_hint("variants are declared as `[variants.<name>]` in folio.toml")
+            } else {
+                diagnostic.with_hint(eco_format!("the manifest declares {}", declared.join(", ")))
+            });
         }
         let here = self.variant.is_some_and(|v| v.as_str() == name.as_str());
         here == inside
@@ -1263,7 +1336,7 @@ fn replaced(element: &Element, body: Content) -> Element {
         let shown: &[&str] = match element.name.name.as_str() {
             "raw" => &["text"],
             "math" => &["tree", "tex"],
-            "image" => &["path", "alt"],
+            "image" | "icon" => &["path", "alt"],
             "link" => &["dest"],
             crate::eval::SCRIPT_NUMBER | crate::eval::SCRIPT_DATE => &["value"],
             _ => &[],

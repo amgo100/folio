@@ -433,6 +433,7 @@ fn word_drawing() -> InlineDrawing {
         height: drawing.height,
         alt: drawing.alt.clone(),
         provenance: drawing.provenance,
+        clip: None,
     };
     InlineDrawing { drawing, fallback }
 }
@@ -447,6 +448,7 @@ fn headers_docx() -> Docx {
         height: 12 * EMU_PER_PT,
         alt: "The school's logo".into(),
         provenance: ProvenanceId(40),
+        clip: None,
     };
     let drawing = word_drawing();
     let behind = Anchored {
@@ -572,6 +574,7 @@ fn sample_docx() -> Docx {
             height: 72 * EMU_PER_PT,
             alt: format!("Figure {n}"),
             provenance: ProvenanceId(10 + n),
+            clip: None,
         })
     };
     let paragraph = |style: BuiltinStyle, content| Paragraph {
@@ -652,6 +655,7 @@ fn sample_pptx() -> Pptx {
                             height: 144 * EMU_PER_PT,
                             alt: "Trajectory".into(),
                             provenance: ProvenanceId(4),
+                            clip: None,
                         },
                     },
                     text(200, "Line one\nline two", 5),

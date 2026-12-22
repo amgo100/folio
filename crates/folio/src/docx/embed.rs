@@ -344,6 +344,8 @@ impl<'a> Gathered<'a> {
                 && within.as_ref().is_none_or(|w| w.contains(index))
         });
         for (_, paragraph) in written {
+            // An edit stops the walk between paragraphs (SPEC §2.3).
+            db.unwind_if_revision_cancelled();
             self.paragraph(props, paragraph);
         }
     }

@@ -1,12 +1,17 @@
 //! The preview end to end: a project copied from the corpus, watched on
 //! disk, served on localhost, read over a websocket.
 
+mod common;
+
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use common::{
+    TIMEOUT, effects_deck, node, playwright, present_corpus, present_dir, present_lesson, tests_dir,
+};
 use crossbeam_channel::{Receiver, unbounded};
 use folio_preview::{Event, Options, Outputs, Preview, Update};
 use folio_render::wire;
@@ -14,9 +19,6 @@ use serde_json::Value;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
-
-/// How long a test waits for the preview.
-const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A copy of a corpus project in a temporary directory.
 fn project(name: &str) -> tempfile::TempDir {
@@ -345,22 +347,6 @@ fn the_viewer_may_be_framed() {
     assert_eq!(header(&head, "X-Frame-Options"), None, "{head}");
 }
 
-/// Whether Node.js can load Playwright and Playwright has its Chromium,
-/// which the browser test drives.
-fn playwright() -> bool {
-    let probe = "process.exit(require('fs').existsSync(\
-                 require('playwright').chromium.executablePath()) ? 0 : 1)";
-    // From the directory the script runs in, so that both find the same
-    // Playwright.
-    std::process::Command::new("node")
-        .current_dir(tests_dir())
-        .args(["-e", probe])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
-}
-
 #[test]
 fn the_viewer_draws_pages_inside_an_iframe() {
     // A page on another origin frames the viewer as VS Code's Simple
@@ -423,36 +409,6 @@ fn the_viewer_shows_the_baseline_grid() {
     let (preview, events) = start(dir.path(), |o| o.watch(false));
     updated(&events, |u| u.pages > 0);
     node("grid.cjs", &[&preview.url()]);
-}
-
-/// Runs a script of this crate's `tests` directory with Node.js and fails
-/// with its output unless it succeeds.
-fn node(script: &str, args: &[&str]) {
-    let mut child = std::process::Command::new("node")
-        .current_dir(tests_dir())
-        .arg(script)
-        .args(args)
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    // The script's own waits end after 30 s; a browser that hangs on
-    // launch or close is killed here.
-    let deadline = Instant::now() + 2 * TIMEOUT;
-    while child.try_wait().unwrap().is_none() {
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{script}: {}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 #[test]
@@ -787,11 +743,6 @@ fn figures_are_served_as_svg() {
             "{bad}"
         );
     }
-}
-
-/// This crate's `tests` directory, which holds the scripts `node` runs.
-fn tests_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")
 }
 
 #[test]
@@ -2298,15 +2249,6 @@ fn an_edit_in_a_package_outside_the_project_is_rebuilt() {
 // ---------------------------------------------------------------------
 // `folio present` (`folio_preview::present`).
 
-/// Presents the acceptance lesson's slides, without the system's fonts.
-fn present_lesson() -> folio_preview::present::Presenter {
-    let lesson = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
-    let options = folio_preview::present::PresentOptions::new(lesson)
-        .variant("slides")
-        .system_fonts(false);
-    folio_preview::present::Presenter::start(options).unwrap()
-}
-
 /// Opens a presentation's websocket with its token.
 fn present_socket(presenter: &folio_preview::present::Presenter) -> WebSocket<TcpStream> {
     let url = format!("ws://{}/ws?token={}", presenter.addr(), presenter.token());
@@ -2432,32 +2374,6 @@ fn a_presentation_needs_its_token() {
         assert!(answer.starts_with("HTTP/1.1 200"), "{script}");
     }
     presenter.stop();
-}
-
-#[test]
-fn a_presentation_steps_within_a_frame() {
-    // The audience view in Chromium (`tests/present.cjs`): each step drawn
-    // within a frame, without holes, and a second window following.
-    // Needs Node.js with Playwright and its Chromium.
-    if !playwright() {
-        eprintln!("skipped: Node.js with Playwright is not installed");
-        return;
-    }
-    let presenter = present_lesson();
-    node("present.cjs", &[&presenter.url(), "12"]);
-    presenter.stop();
-}
-
-/// Presents a corpus project's `slides` variant, without the system's
-/// fonts.
-fn present_corpus(name: &str) -> folio_preview::present::Presenter {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/corpus")
-        .join(name);
-    let options = folio_preview::present::PresentOptions::new(root)
-        .variant("slides")
-        .system_fonts(false);
-    folio_preview::present::Presenter::start(options).unwrap()
 }
 
 #[test]
@@ -3120,25 +3036,6 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     presenter.stop();
 }
 
-#[test]
-fn a_presentation_plays_its_animations_at_60_fps_in_chromium() {
-    // The audience view in Chromium (`tests/present.cjs animation`): the
-    // projectile of `tests/corpus/dynamic`'s last slide, and the falling
-    // ball of `tests/corpus/motion`'s second slide, which its second step
-    // starts, drawn by the view from the table it was sent once, at 60
-    // fps (#1306). Needs Node.js with Playwright and its Chromium.
-    if !playwright() {
-        eprintln!("skipped: Node.js with Playwright is not installed");
-        return;
-    }
-    let dynamic = present_corpus("dynamic");
-    node("present.cjs", &["animation", &dynamic.url(), "3", "0"]);
-    dynamic.stop();
-    let motion = present_corpus("motion");
-    node("present.cjs", &["animation", &motion.url(), "1", "1"]);
-    motion.stop();
-}
-
 /// Reads a presentation's messages until a `state` message.
 fn next_state(ws: &mut WebSocket<TcpStream>) -> Value {
     let (mut slides, mut lists) = (Vec::new(), 0);
@@ -3342,161 +3239,6 @@ fn two_windows_stay_in_sync_in_chromium() {
     presenter.stop();
 }
 
-/// A deck that plays every effect of SPEC §10.2 once (#1302): a slide for
-/// each entrance, exit and emphasis, each of two steps, the slides after
-/// the first entered by each transition. Its directory, and the effects
-/// its moves play, in order, as `effects.js` names them.
-fn effects_deck() -> (tempfile::TempDir, Vec<&'static str>) {
-    let dir = tempfile::tempdir().unwrap();
-    let write = |path: &str, text: &str| {
-        let path = dir.path().join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    };
-    write(
-        "folio.toml",
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-         lang = \"en-GB\"\nstyles = [\"deck.fsty\"]\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
-    );
-    // Each slide: its class, what its controls hold, and the effect.
-    let slides: [(&str, &str, &str); 14] = [
-        (
-            "appear",
-            "#uncover(\"2-\")[Appears at once.]",
-            "entrance: appear",
-        ),
-        (
-            "fade",
-            "#uncover(\"2-\")[Fades in.]",
-            "entrance: fade 300ms",
-        ),
-        (
-            "wipe",
-            "#uncover(\"2-\")[Wipes in from the right.]",
-            "entrance: wipe(from-right) 300ms",
-        ),
-        (
-            "fly",
-            "#uncover(\"2-\")[Flies in from below.]",
-            "entrance: fly-in(from-bottom) 300ms",
-        ),
-        (
-            "zoom",
-            "#uncover(\"2-\")[Zooms in.]",
-            "entrance: zoom 300ms",
-        ),
-        (
-            "pause",
-            "Before the pause, #pause and after it.",
-            "entrance: fade 300ms",
-        ),
-        (
-            "out-fade",
-            "#uncover(\"-1\")[Fades out.] #uncover(\"2-\")[Stays.]",
-            "exit: fade 300ms",
-        ),
-        (
-            "out-wipe",
-            "#uncover(\"-1\")[Wipes out.] #uncover(\"2-\")[Stays.]",
-            "exit: wipe 300ms",
-        ),
-        (
-            "out-fly",
-            "#uncover(\"-1\")[Flies out.] #uncover(\"2-\")[Stays.]",
-            "exit: fly-in(from-top) 300ms",
-        ),
-        (
-            "out-zoom",
-            "#uncover(\"-1\")[Zooms out.] #uncover(\"2-\")[Stays.]",
-            "exit: zoom 300ms",
-        ),
-        (
-            "color",
-            "#alert(\"2\")[Turns red.]",
-            "emphasis-effect: color(#d62728) 300ms",
-        ),
-        (
-            "bold",
-            "#alert(\"2\")[Turns bold.]",
-            "emphasis-effect: bold 300ms",
-        ),
-        (
-            "grow",
-            "#alert(\"2\")[Grows.]",
-            "emphasis-effect: grow 300ms",
-        ),
-        (
-            "pulse",
-            "#alert(\"2\")[Pulses.]",
-            "emphasis-effect: pulse 300ms",
-        ),
-    ];
-    let transitions = ["fade", "wipe(from-left)", "fly-in(from-right)", "zoom"];
-    let mut main = String::from("#doc(title: [Effects])\n");
-    let mut style = String::from(
-        "slide-master \"Deck\" { slide-size: 16:9; }\nheading { slide-role: title; }\n",
-    );
-    let mut expected = Vec::new();
-    for (i, (class, body, effect)) in slides.iter().enumerate() {
-        main.push_str(&format!(
-            "\n#slide(class: \"{class}\")[\n  == {class}\n\n  {body}\n]\n"
-        ));
-        let target = if effect.starts_with("emphasis") {
-            "alert"
-        } else if *class == "pause" {
-            "pause"
-        } else {
-            "uncover"
-        };
-        style.push_str(&format!("slide.{class} {target} {{ {effect}; }}\n"));
-        if i > 0 {
-            let transition = transitions[(i - 1) % transitions.len()];
-            style.push_str(&format!(
-                "slide.{class} {{ transition: {transition} 300ms; }}\n"
-            ));
-            expected.push(match transition.split('(').next().unwrap() {
-                "fade" => "transition:fade",
-                "wipe" => "transition:wipe",
-                "fly-in" => "transition:fly-in",
-                _ => "transition:zoom",
-            });
-        }
-        let name = effect
-            .split(':')
-            .nth(1)
-            .unwrap()
-            .trim()
-            .split([' ', '('])
-            .next()
-            .unwrap();
-        let role = match effect.split(':').next().unwrap() {
-            "entrance" => "entrance",
-            "exit" => "exit",
-            _ if matches!(name, "grow" | "pulse") => "emphasis",
-            _ => "emphasis-to",
-        };
-        // `appear` plays nothing.
-        if name != "appear" {
-            expected.push(leak(format!("{role}:{name}")));
-        }
-    }
-    write("main.fol", &main);
-    write("deck.fsty", &style);
-    (dir, expected)
-}
-
-fn leak(s: String) -> &'static str {
-    Box::leak(s.into_boxed_str())
-}
-
-/// Presents a deck's `slides` variant, without the system's fonts.
-fn present_dir(root: &Path) -> folio_preview::present::Presenter {
-    let options = folio_preview::present::PresentOptions::new(root.to_owned())
-        .variant("slides")
-        .system_fonts(false);
-    folio_preview::present::Presenter::start(options).unwrap()
-}
-
 #[test]
 fn a_presentation_sends_each_slide_s_effects() {
     // The slide message says which control holds what each item draws,
@@ -3561,29 +3303,5 @@ fn a_presentation_sends_each_slide_s_effects() {
     );
     // The first slide has no transition.
     assert_eq!(effects[&0]["transition"], Value::Null);
-    presenter.stop();
-}
-
-#[test]
-fn a_presentation_plays_every_effect() {
-    // Every effect of SPEC §10.2 and every transition plays in the
-    // audience view in Chromium (`tests/present.cjs effects`), each frame
-    // within a frame's time, and the presenter view plays them too.
-    // Needs Node.js with Playwright and its Chromium.
-    if !playwright() {
-        eprintln!("skipped: Node.js with Playwright is not installed");
-        return;
-    }
-    let (dir, expected) = effects_deck();
-    let presenter = present_dir(dir.path());
-    node(
-        "present.cjs",
-        &[
-            "effects",
-            &presenter.url(),
-            &presenter.presenter_url(),
-            &expected.join(","),
-        ],
-    );
     presenter.stop();
 }

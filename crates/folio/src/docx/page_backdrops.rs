@@ -45,6 +45,7 @@ pub(super) fn anchors(cx: &mut Cx<'_>, style: &MasterStyle, mirrored: bool) -> V
             width,
             height,
             alt: String::new(),
+            clip: None,
             provenance,
         };
         let content = match folio_ooxml::shapes::coverage(&piece.drawing) {
