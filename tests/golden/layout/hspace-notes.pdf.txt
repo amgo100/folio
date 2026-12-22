@@ -1,0 +1,89 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 15 line(s)
+  box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 19.83..397.41
+    box (0.00, 0.00) 317.48 × 400.76 main.fol:1:2 baselines 19.83..397.41
+      box (0.00, 0.00) 317.48 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 124.11 16 glyph(s) "Horizontal space"
+      box (0.00, 44.44) 317.48 × 20.21 main.fol:9:2 baselines 13.61..13.61
+        text (0.00, 13.61) SourceSerif4-Regular 10.00 w 116.76 28 glyph(s) "Motion in a straight line, 1"
+      box (0.00, 81.45) 317.48 × 319.31 main.fol:11:1 baselines 17.75..315.96
+        box (0.00, 0.00) 317.48 × 25.69 main.fol:11:1 baselines 17.75..17.75 keep penalty 10000
+          text (0.00, 17.75) SourceSerif4-Bold 14.00 w 46.00 6 glyph(s) "Motion"
+          text (46.00, 17.75) SourceSerif4-Bold 14.00 w 24.00 1 glyph(s) " "
+          text (70.00, 17.75) SourceSerif4-Bold 14.00 w 104.89 18 glyph(s) "in a straight line"
+        box (0.00, 33.69) 317.48 × 83.98 main.fol:13:2 baselines 24.61..66.38
+          shape (0.00, 0.00) M(0.00, 0.00) L(317.48, 0.00) L(317.48, 83.98) L(0.00, 83.98) Z fill #eef2f8ff NonZero main.fol:13:2
+          box (8.00, 11.00) 301.48 × 36.77 main.fol:14:3 baselines 13.61..31.46
+            text (0.00, 13.61) SourceSerif4-Bold 10.00 w 26.20 5 glyph(s) "Given"
+            text (26.20, 13.61) SourceSerif4-Regular 10.00 w 18.00 1 glyph(s) " "
+            box (44.20, 9.19) 19.06 × 4.53 main.fol:14:20
+              text (0.00, 4.42) NewCMMath-Regular 10.00 w 5.72 1 glyph(s) "𝑢"
+              text (8.50, 4.42) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+            box (63.26, 5.32) 35.19 × 8.40 main.fol:14:20
+              text (0.00, 8.29) NewCMMath-Regular 10.00 w 10.00 2 glyph(s) "12"
+              text (11.67, 8.29) NewCMMath-Regular 10.00 w 8.41 1 glyph(s) "m"
+              text (21.74, 8.29) NewCMMath-Regular 10.00 w 3.94 1 glyph(s) "s"
+              text (25.68, 4.66) NewCMMath-Regular 7.00 w 5.45 1 glyph(s) "−"
+              text (31.13, 4.66) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "1"
+            text (98.44, 13.61) SourceSerif4-Regular 10.00 w 18.00 1 glyph(s) " "
+            box (116.44, 9.19) 18.63 × 4.53 main.fol:14:53
+              text (0.00, 4.42) NewCMMath-Regular 10.00 w 5.29 1 glyph(s) "𝑎"
+              text (8.07, 4.42) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+            box (135.07, 5.32) 50.75 × 8.51 main.fol:14:53
+              text (0.00, 8.29) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "−"
+              text (7.78, 8.29) NewCMMath-Regular 10.00 w 17.78 4 glyph(s) "9.81"
+              text (27.23, 8.29) NewCMMath-Regular 10.00 w 8.41 1 glyph(s) "m"
+              text (37.30, 8.29) NewCMMath-Regular 10.00 w 3.94 1 glyph(s) "s"
+              text (41.24, 4.66) NewCMMath-Regular 7.00 w 5.45 1 glyph(s) "−"
+              text (46.69, 4.66) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "2"
+            text (185.82, 13.61) SourceSerif4-Regular 10.00 w 18.00 1 glyph(s) " "
+            box (203.82, 7.35) 16.95 × 6.37 main.fol:14:89
+              text (0.00, 6.26) NewCMMath-Regular 10.00 w 3.61 1 glyph(s) "𝑡"
+              text (6.39, 6.26) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+            box (220.77, 6.95) 18.39 × 6.88 main.fol:14:89
+              text (0.00, 6.66) NewCMMath-Regular 10.00 w 12.78 3 glyph(s) "1.5"
+              text (14.45, 6.66) NewCMMath-Regular 10.00 w 3.94 1 glyph(s) "s"
+            text (239.15, 13.61) SourceSerif4-Regular 10.00 w 18.00 1 glyph(s) " "
+            box (257.15, 9.19) 22.12 × 4.53 main.fol:14:118
+              text (0.00, 4.42) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
+              text (11.56, 4.42) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+            box (0.00, 24.52) 29.86 × 9.00 main.fol:14:118
+              text (0.00, 6.94) NewCMMath-Regular 10.00 w 17.78 4 glyph(s) "0.45"
+              text (19.45, 6.94) NewCMMath-Regular 10.00 w 10.41 2 glyph(s) "kg"
+          box (8.00, 52.77) 301.48 × 20.21 main.fol:16:3 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Bold 10.00 w 20.82 4 glyph(s) "Find"
+            text (20.82, 13.61) SourceSerif4-Regular 10.00 w 20.00 1 glyph(s) " "
+            box (40.82, 9.19) 4.96 × 4.53 main.fol:16:18
+              text (0.00, 4.42) NewCMMath-Regular 10.00 w 4.96 1 glyph(s) "𝑣"
+            text (45.78, 13.61) SourceSerif4-Regular 10.00 w 20.00 1 glyph(s) " "
+            box (65.78, 9.19) 4.69 × 4.53 main.fol:16:30
+              text (0.00, 4.42) NewCMMath-Regular 10.00 w 4.69 1 glyph(s) "𝑠"
+        box (0.00, 125.67) 317.48 × 60.63 main.fol:19:1 baselines 13.61..54.03
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 197.29 48 glyph(s) "A line of justified text keeps a gap of 30 points"
+          text (197.29, 13.61) SourceSerif4-Regular 10.00 w 30.00 1 glyph(s) " "
+          text (227.29, 13.61) SourceSerif4-Regular 10.00 w 90.19 23 glyph(s) "as it is, and stretches"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 317.48 73 glyph(s) "only the spaces between its words to reach the margin on the right of the"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 23.80 5 glyph(s) "page."
+        box (0.00, 191.30) 317.48 × 60.63 main.fol:23:1 baselines 13.61..54.03
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 317.48 69 glyph(s) "A line that ends at a gap drops it, so that the next line of the text"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 317.48 66 glyph(s) "starts at the margin. Words that belong together stay on one line:"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 26.38 4 glyph(s) "Name"
+          text (26.38, 54.03) SourceSerif4-Regular 10.00 w 40.00 1 glyph(s) "\u{a0}"
+          text (66.38, 54.03) SourceSerif4-Regular 10.00 w 168.34 37 glyph(s) "Class, and what follows them goes on."
+        box (0.00, 256.93) 317.48 × 40.42 main.fol:27:2 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 18.00 1 glyph(s) "\u{a0}"
+          text (18.00, 13.61) SourceSerif4-Regular 10.00 w 116.25 28 glyph(s) "This line starts with a gap."
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 36.00 1 glyph(s) "\u{a0}"
+          text (36.00, 33.82) SourceSerif4-Regular 10.00 w 211.59 49 glyph(s) "So does this one, which starts after a line break."
+        box (0.00, 302.35) 317.48 × 16.96 main.fol:30:1 baselines 13.61..13.61
+          shape (8.97, 3.25) M(0.00, 0.00) L(60.59, 0.00) L(60.59, 13.71) L(0.00, 13.71) Z fill #fff0c2ff NonZero main.fol:30:4
+          shape (119.64, 3.25) M(0.00, 0.00) L(34.96, 0.00) L(34.96, 13.71) L(0.00, 13.71) Z fill #fff0c2ff NonZero main.fol:30:45
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 8.97 2 glyph(s) "A "
+          text (11.97, 13.61) SourceSerif4-Regular 10.00 w 26.89 5 glyph(s) "boxed"
+          text (38.86, 13.61) SourceSerif4-Regular 10.00 w 12.00 1 glyph(s) " "
+          text (50.86, 13.61) SourceSerif4-Regular 10.00 w 15.70 3 glyph(s) "gap"
+          text (69.56, 13.61) SourceSerif4-Regular 10.00 w 38.08 8 glyph(s) " and one"
+          text (107.64, 13.61) SourceSerif4-Regular 10.00 w 12.00 1 glyph(s) " "
+          text (122.64, 13.61) SourceSerif4-Regular 10.00 w 28.96 6 glyph(s) "beside"
+          text (154.60, 13.61) SourceSerif4-Regular 10.00 w 29.07 7 glyph(s) " a box."

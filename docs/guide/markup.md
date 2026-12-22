@@ -40,6 +40,19 @@ A blank line starts a new paragraph. Line breaks inside a paragraph are
 spaces.
 ```
 
+`#h(18pt)` leaves a gap of a set width in a line, such as between the
+quantities a question gives. The spaces you type around it do not add to
+it. A line may end at the gap, which then takes no room;
+`breakable: false` keeps what stands on either side on one line:
+
+```fol
+Radius: 0.40 m #h(18pt) Mass: 0.15 kg #h(18pt) Period: 1.2 s
+
+Name #h(6em, breakable: false) Class
+```
+
+In Word and PowerPoint the gap is an ordinary space for now.
+
 `//` starts a comment, which runs to the end of the line and reaches no
 output; `/* … */` comments out several lines.
 
@@ -257,7 +270,9 @@ $:tex \frac{1}{2} m v^2 = m g h $
 It covers the common commands of LaTeX and amsmath: fractions, roots,
 scripts, matrices, `align`, `cases`, delimiters, accents, operators and
 `\text`. An unknown command is an error that suggests the nearest known
-one. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
+one. `\displaystyle` at the start of an inline formula sets it as large as
+a display; the property `math-display: display` does so from a stylesheet,
+for LaTeX and Folio formulas alike. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
 
 ## Quantities and units
 

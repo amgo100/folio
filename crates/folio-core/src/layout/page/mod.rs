@@ -250,8 +250,8 @@ impl Hash for Pages {
     }
 }
 
-/// The most `space-scale` multiplies an answer's height by: more is
-/// taken as this, and the space fits the body anyway.
+/// The most `space-scale` and `space-allowance` multiply a space by, each:
+/// more is taken as this, and the space fits the body anyway.
 pub const MAX_ANSWER_SCALE: f64 = 100.0;
 
 /// The height layout gave a block whose content `hidden` or `space`
