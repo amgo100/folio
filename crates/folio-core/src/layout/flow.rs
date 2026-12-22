@@ -101,6 +101,7 @@ const GLUED: f64 = 100.0 * UNBREAKABLE;
 /// what the sizing of images reads before paragraphs are shaped. With one,
 /// grids are laid out (SPEC §7.4), each cell's content is as wide as its
 /// tracks, and the third value holds the grids laid out.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn slots(
     root: &TextBlock,
     notes: &[TextBlock],
@@ -109,8 +110,11 @@ pub(super) fn slots(
     count: usize,
     maths: &[TextMath],
     pictures: &[Location],
+    containers: &Containers,
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>) {
-    let (slots, widths, _) = slots_with(root, notes, props, width, count, maths, pictures, None);
+    let (slots, widths, _) = slots_with(
+        root, notes, props, width, count, maths, pictures, containers, None,
+    );
     (slots, widths)
 }
 
@@ -127,6 +131,7 @@ pub(super) fn slots_with(
     count: usize,
     maths: &[TextMath],
     pictures: &[Location],
+    containers: &Containers,
     measurer: Option<&mut Measurer<'_>>,
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>, Vec<GridLayout>) {
     struct Walk<'a, 'm, 'p> {
@@ -138,9 +143,9 @@ pub(super) fn slots_with(
         measurer: Option<&'m mut Measurer<'p>>,
         grids: Vec<GridLayout>,
         width: Abs,
+        containers: &'a Containers,
     }
-    // `body` is the content of the outermost box: the body's, a cell's or
-    // a note's.
+    // `body` is the box `align-box: body` stands for ([`frames`]).
     fn walk(block: &TextBlock, boxed: &BlockBox, body: (Abs, Abs), w: &mut Walk<'_, '_, '_>) {
         let (offset, width) = boxed.content();
         if block.part.is_none()
@@ -170,6 +175,10 @@ pub(super) fn slots_with(
             w.grids.push(layout);
             return;
         }
+        let body = match frames(block, w.props, w.containers) {
+            true => (offset, width),
+            false => body,
+        };
         for child in &block.children {
             match child {
                 TextFlow::Paragraph(i) => {
@@ -205,6 +214,7 @@ pub(super) fn slots_with(
         measurer,
         grids: Vec::new(),
         width,
+        containers,
         props,
         pictures,
         displays: maths
@@ -269,6 +279,15 @@ pub fn in_body(block: &TextBlock, props: &Properties) -> bool {
             block.style.value(props, super::builtin(props, "align-box")),
             Some(Value::Keyword(k)) if k.as_str() == "body"
         )
+}
+
+/// Whether the content box of `block` is the one `align-box: body` stands
+/// for in the blocks it holds (D-1646-1): a float's, which stands anywhere
+/// on its page, and that of an element that opens a layout container, whose
+/// regions are laid out from it. A cell's, a note's and the body's root are
+/// the outermost of their flows.
+pub(super) fn frames(block: &TextBlock, props: &Properties, containers: &Containers) -> bool {
+    block.float || containers.find(&block.style, props).is_some()
 }
 
 /// How `width` sizes the box of `block` ([`child_box`]): `None` for a
@@ -2557,9 +2576,10 @@ struct Builder<'a> {
     /// gives them, which a layout container's child flow keeps as wide as
     /// its region ([`Builder::child_box`]).
     sized: usize,
-    /// In the flow of a block measured on its own, the content box of the
-    /// flow around it, which `align-box: body` stands for (D-1646-1); else
-    /// `None`, and it is the content of the outermost open block.
+    /// The box `align-box: body` stands for (D-1646-1) in a float, whose
+    /// content box it is, and in the flow of a block measured on its own,
+    /// where it is that of the flow around it; else `None`, and it is the
+    /// content of the outermost open block.
     frame: Option<(Abs, Abs)>,
 }
 
@@ -3411,6 +3431,10 @@ impl Builder<'_> {
         }
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
+        let around = self.frame;
+        if block.float {
+            self.frame = Some(boxed.content());
+        }
         let sized = asked_width(block, self.props, &self.text.pictures).is_some()
             || in_body(block, self.props);
         self.sized += usize::from(sized);
@@ -3563,6 +3587,7 @@ impl Builder<'_> {
             });
         }
         self.stack.pop();
+        self.frame = around;
         self.sized -= usize::from(sized);
         self.clears.pop();
         self.pending.push(Event::Close(boxed));
@@ -4302,8 +4327,8 @@ impl Builder<'_> {
     }
 
     /// The content box that `align-box: body` stands for (SPEC §7.2,
-    /// D-1646-1): the body's, or in a cell, a note or a container's region
-    /// that one's.
+    /// D-1646-1): the body's, or in a cell, a note, a float or a
+    /// container's region that one's.
     fn frame(&self) -> Option<(Abs, Abs)> {
         self.frame.or_else(|| Some(self.stack.first()?.0.content()))
     }
@@ -4373,6 +4398,7 @@ impl Builder<'_> {
             memo: Some((self.cache, &text.paragraphs[..], maths)),
             containers: self.containers,
             measured: HashMap::new(),
+            framed: super::paragraph::Measures::default(),
             pictures: &text.pictures,
         };
         let spaces: HashMap<(Location, Option<Name>), &TextBlock> = text

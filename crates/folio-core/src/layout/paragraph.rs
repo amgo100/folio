@@ -289,6 +289,22 @@ pub struct Measures {
     pub max: Abs,
 }
 
+impl Measures {
+    /// Makes both at least those of `other`.
+    pub(super) fn grow(&mut self, other: Self) {
+        self.min = self.min.max(other.min);
+        self.max = self.max.max(other.max);
+    }
+
+    /// Both wider by `extra`.
+    pub(super) fn with(self, extra: Abs) -> Self {
+        Self {
+            min: self.min + extra,
+            max: self.max + extra,
+        }
+    }
+}
+
 /// A paragraph's min-content and max-content widths (SPEC §7.4). They do
 /// not depend on a width, so the line-break cache memoises them with the
 /// paragraph's content and style values.

@@ -273,6 +273,10 @@ pub(super) struct Measurer<'a> {
     /// The measures of those elements, by location and width, so that a
     /// container measures each once per layout (#1122).
     pub(super) measured: HashMap<(Location, Abs), Measures>,
+    /// What the blocks measured now that stand in the box around them all
+    /// (`align-box: body`, D-1646-1) need of it, whatever the blocks
+    /// between pad.
+    pub(super) framed: Measures,
     /// The blocks whose `width` sizes the picture they show
     /// ([`crate::text::Text::pictures`]).
     pub(super) pictures: &'a [Location],
@@ -442,7 +446,7 @@ impl Measurer<'_> {
                 (
                     place.column,
                     place.colspan,
-                    self.flow_measures(child, width),
+                    self.cell_measures(child, width),
                 )
             })
             .collect();
@@ -485,6 +489,26 @@ impl Measurer<'_> {
                 .unwrap_or(layout.header_rows);
         }
         layout
+    }
+
+    /// The measures of a cell of a grid `width` wide, with those of the
+    /// blocks that stand in the cell's box, whatever the blocks between pad
+    /// (D-1646-1).
+    fn cell_measures(&mut self, cell: &TextFlow, width: Abs) -> Measures {
+        let around = std::mem::take(&mut self.framed);
+        let mut out = self.flow_measures(cell, width);
+        let framed = std::mem::replace(&mut self.framed, around);
+        if let TextFlow::Block(block) = cell {
+            out.grow(framed.with(self.inset(block, width)));
+        }
+        out
+    }
+
+    /// The padding and borders of a block at its start and end.
+    fn inset(&self, block: &TextBlock, width: Abs) -> Abs {
+        let boxed = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
+        let inset = boxed.inset();
+        inset.left + inset.right
     }
 
     /// The measures of what a block holds, with the padding and borders of
@@ -550,13 +574,8 @@ impl Measurer<'_> {
             };
         }
         let boxed = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
-        let inset = boxed.inset();
-        let extra = inset.left + inset.right;
+        let extra = self.inset(block, width);
         let mut out = Measures::default();
-        let mut grow = |m: Measures| {
-            out.min = out.min.max(m.min);
-            out.max = out.max.max(m.max);
-        };
         if matches!(block.table, Some(TableRole::Grid { .. })) {
             // A nested grid at the width it would have alone: its tracks'
             // least sizes, and its sizes with every cell at max-content.
@@ -572,7 +591,7 @@ impl Measurer<'_> {
             let mut min = vec![Abs::zero(); layout.columns.len()];
             let mut max = vec![Abs::zero(); layout.columns.len()];
             for (child, place) in block.children.iter().zip(&layout.places) {
-                let m = self.flow_measures(child, inner);
+                let m = self.cell_measures(child, inner);
                 if place.colspan == 1 && place.column < min.len() {
                     min[place.column] = min[place.column].max(m.min);
                     max[place.column] = max[place.column].max(m.max);
@@ -584,24 +603,34 @@ impl Measurer<'_> {
                     max[c] = max[c].max(fixed);
                 }
             }
-            grow(Measures {
+            out.grow(Measures {
                 min: total(&min),
                 max: total(&max),
             });
         } else {
             if let Some(natural) = (self.display)(block.location).filter(|_| block.part.is_none()) {
-                grow(Measures {
+                out.grow(Measures {
                     min: natural,
                     max: natural,
                 });
             }
+            let framing = super::flow::frames(block, self.props, self.containers);
+            let around = framing.then(|| std::mem::take(&mut self.framed));
             for child in &block.children {
                 // A block in the margin takes no width in it (SPEC §7.6).
                 if matches!(child, TextFlow::Block(b) if b.margin) {
                     continue;
                 }
                 let m = self.flow_measures(child, width);
-                grow(m);
+                match child {
+                    TextFlow::Block(b) if super::flow::in_body(b, self.props) => {
+                        self.framed.grow(m);
+                    }
+                    _ => out.grow(m),
+                }
+            }
+            if let Some(around) = around {
+                out.grow(std::mem::replace(&mut self.framed, around));
             }
             // An element that opens a layout container is as wide as its
             // container measures it, from the core's measure of its content
@@ -612,10 +641,7 @@ impl Measurer<'_> {
                 out = self.container_measures(block, width, index, trigger, out);
             }
         }
-        Measures {
-            min: out.min + extra,
-            max: out.max + extra,
-        }
+        out.with(extra)
     }
 }
 

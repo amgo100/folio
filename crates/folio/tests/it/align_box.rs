@@ -1,7 +1,7 @@
 //! Blocks aligned in the body's width (`align-box: body`, SPEC §7.2,
 //! D-1646-1), whatever the blocks around them are indented by.
 
-use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Point, Target, World};
+use folio::{Abs, Fragment, FragmentItem, Page, Point, Target, World};
 
 /// A5 with 15mm margins: a body of 118mm, from 15mm.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -13,7 +13,8 @@ const DECLS: &str = "#element chip() {\n  kind: block\n  body: inline\n}\n\n\
 
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [components]\nmulticol = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
@@ -27,13 +28,6 @@ fn world(style: &str, text: &str) -> World {
 fn first_page(world: &World) -> Page {
     let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
     pages.pages[0].clone()
-}
-
-fn diagnostics(world: &World) -> Vec<Diagnostic> {
-    folio::compile(world, Target::Pdf, None)
-        .unwrap()
-        .diagnostics
-        .to_vec()
 }
 
 /// The left edge and width of each shape of a fragment and its
@@ -183,15 +177,7 @@ fn word_leaves_the_indents_of_the_lists_around_it() {
     let text = "- Item\n\n  #chip[Chip]\n\n  After.\n";
     let document = |style: &str| {
         let world = world(style, text);
-        let output = folio::compile(&world, Target::Docx, None)
-            .unwrap()
-            .output
-            .unwrap();
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
-        let mut xml = String::new();
-        std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-            .unwrap();
-        xml
+        part_of(&world, Target::Docx, "word/document.xml")
     };
     let paragraph = |xml: &str| {
         let end = xml.find("Chip").unwrap();
@@ -200,4 +186,112 @@ fn word_leaves_the_indents_of_the_lists_around_it() {
     assert!(paragraph(&document("")).contains("<w:ind"));
     let xml = document("chip { align-box: body; }");
     assert!(!paragraph(&xml).contains("<w:ind"), "{xml}");
+}
+
+#[test]
+fn a_word_list_that_hangs_leaves_the_lists_around_it() {
+    let style = "list-item { marker-position: hanging 8mm; }\n";
+    let text = "- Outer\n\n  #part[\n    - Inner\n  ]\n";
+    let start = |more: &str| {
+        let world = world(&format!("{style}{more}"), text);
+        let xml = part_of(&world, Target::Docx, "word/document.xml");
+        let end = xml.find("Inner").unwrap();
+        let paragraph = &xml[xml[..end].rfind("<w:p>").unwrap()..end];
+        let at = paragraph.find("w:start=\"").or(paragraph.find("w:left=\""));
+        let value = paragraph[at.unwrap()..].split('"').nth(1).unwrap();
+        value.parse::<i32>().unwrap()
+    };
+    // The inner list as it stands on its own: one gutter and one padding.
+    let (nested, body) = (start(""), start("part { align-box: body; }"));
+    assert!((nested - 2 * body).abs() <= 1, "{nested} {body}");
+}
+
+#[test]
+fn powerpoint_leaves_the_levels_of_the_lists_around_it() {
+    let text = "#slide[\n  - Item\n\n    - Inner\n\n      #chip[Chip]\n]\n";
+    let level = |style: &str| {
+        let xml = part_of(&world(style, text), Target::Pptx, "ppt/slides/slide1.xml");
+        let end = xml.find("Chip").unwrap();
+        xml[xml[..end].rfind("<a:p>").unwrap()..end].contains("lvl=\"1\"")
+    };
+    assert!(level(""));
+    assert!(!level("chip { align-box: body; }"));
+}
+
+/// Part `name` of the Office file a build of `target` writes.
+fn part_of(world: &World, target: Target, name: &str) -> String {
+    let output = folio::compile(world, target, None).unwrap().output.unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(output.to_vec())).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut xml).unwrap();
+    xml
+}
+
+#[test]
+fn in_a_float_the_body_is_the_float() {
+    let text = "#part[\n  Before.\n\n  #figure[\n    #part[#chip[Chip]]\n\n    #grid(column-tracks: (1fr, 1fr))[\n      #cell[#chip[a]]\n      #cell[#chip[b]]\n    ]\n  ]\n]\n";
+    for place in ["here", "top"] {
+        let mut found = boxes(
+            &format!(
+                "figure {{ placement: {place}; padding: 0pt; }}\n\
+                 grid {{ align-box: body; column-gap: 0pt; }} cell {{ padding: 0pt; border: none; }}\n\
+                 chip {{ align-box: body; }}"
+            ),
+            text,
+        );
+        // Not the grid's rules.
+        found.dedup();
+        assert!(
+            found.iter().any(|b| near_one(*b, (20.0, 93.0))),
+            "{place}: {found:?}"
+        );
+        assert!(
+            found.iter().any(|b| near_one(*b, (20.0, 46.5))),
+            "{place}: {found:?}"
+        );
+        assert!(
+            found.iter().any(|b| near_one(*b, (66.5, 46.5))),
+            "{place}: {found:?}"
+        );
+    }
+}
+
+fn near_one(a: (f64, f64), b: (f64, f64)) -> bool {
+    (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01
+}
+
+#[test]
+fn a_tables_columns_are_of_its_set_in_a_column_set() {
+    // A set 98mm wide in a body of 118mm. Its table in a part has the
+    // columns the same table has right in the set.
+    let table = "#grid(column-tracks: (1fr, 1fr))[\n  #cell[#chip[a]]\n  #cell[#chip[b]]\n]";
+    let columns = |inside: &str| {
+        boxes(
+            ".cols { columns: 2; column-gap: 0pt; padding: 0pt 0pt 0pt 20mm; }\n\
+             grid { align-box: body; column-gap: 0pt; } cell { padding: 0pt; border: none; }",
+            &format!("#section(class: \"cols\")[\n{inside}\n]\n"),
+        )
+    };
+    near(&columns(&format!("#part[\n{table}\n]")), &columns(table));
+}
+
+#[test]
+fn an_automatic_column_does_not_count_the_insets_between() {
+    let text = "#grid(column-tracks: (auto, 1fr))[\n  #cell[\n    #part[\n      #chip[A chip wider than the part's padding]\n    ]\n  ]\n  #cell[#chip[Beside]]\n]\n";
+    let style = "grid { column-gap: 0pt; } cell { padding: 0pt; border: none; }\n";
+    let first = |of: &str| {
+        let mut found = boxes(&format!("{style}chip {{ align-box: {of}; }}"), text);
+        found.retain(|(_, width)| *width < 117.0);
+        found
+    };
+    let (parent, body) = (first("parent"), first("body"));
+    // As wide as its text both times, the column without the part's 25mm.
+    assert!(
+        (parent[0].1 - body[0].1).abs() < 0.01,
+        "{parent:?} {body:?}"
+    );
+    assert!(
+        (parent[1].0 - body[1].0 - 25.0).abs() < 0.01,
+        "{parent:?} {body:?}"
+    );
 }

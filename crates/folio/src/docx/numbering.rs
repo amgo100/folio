@@ -96,6 +96,10 @@ pub(crate) fn hanging_start<'b>(
                 && matches!(b.element.name.as_str(), "list" | "enum" | "terms"))
                 || folio_core::layout::hanging(&b.style, props).is_some())
     };
+    // A block aligned in the body's box leaves the lists around it
+    // (D-1646-1).
+    let body = |b: &&TextBlock| folio_core::layout::in_body(b, props);
+    let blocks = &blocks[blocks.iter().rposition(body).unwrap_or(0)..];
     let from = blocks.iter().position(|b| list(b)).unwrap_or(blocks.len());
     blocks[from..]
         .iter()

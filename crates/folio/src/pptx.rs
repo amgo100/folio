@@ -4118,6 +4118,12 @@ impl<'a> Cx<'a> {
             self.backdrop_left_out(block);
         }
         let element = block.element.name.as_str();
+        // One aligned in the body's box leaves the levels of the lists
+        // around it (D-1646-1).
+        let depth = match folio_core::layout::in_body(block, self.props) {
+            true => 0,
+            false => depth,
+        };
         let item = block.part.is_none()
             && lists
             && matches!(element, "list-item" | "enum-item" | "term-item");

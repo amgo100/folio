@@ -465,6 +465,7 @@ pub(super) fn lines_at(
         memo: Some((cache, &text.paragraphs[..], &maths)),
         containers,
         measured: HashMap::new(),
+        framed: Measures::default(),
         pictures: &text.pictures,
     };
     // Grids are sized from the content that their hidden cells measure,
@@ -494,6 +495,7 @@ pub(super) fn lines_at(
         text.paragraphs.len(),
         &text.maths,
         &text.pictures,
+        containers,
         Some(&mut measurer),
     );
     let slots: EcoVec<LineSlot> = slots.into();

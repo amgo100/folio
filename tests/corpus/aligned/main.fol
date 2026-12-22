@@ -1,3 +1,5 @@
+#doc(title: [Figures in questions], subject: "Blocks aligned in the body's width")
+
 #element question() {
   kind: block
   body: blocks
@@ -15,10 +17,12 @@
   body: inline
 }
 
-#let slope(width) = draw(width: width)[
+#let slope(width) = draw(width: width, alt: "A slope that rises to the right.")[
   #path((0, 0), (6, 0), (6, 2), (0, 0))
   #label((3, 1.4))[slope]
 ]
+
+= Figures in questions
 
 #figure(class: "band")[The body's width.]
 
