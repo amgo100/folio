@@ -346,6 +346,32 @@ pub struct FrameSide {
     pub space: u32,
 }
 
+/// A line below a paragraph, such as an answer line's (SPEC §6.3). Word
+/// draws it between paragraphs that say the same of it too.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct Rule {
+    /// The line.
+    pub border: Border,
+    /// The space between the text and the line, in points (0 to 31), which
+    /// Word adds to the paragraph's height, whatever its line spacing says.
+    pub space: u32,
+    /// The space on both sides of the line between two paragraphs that say
+    /// the same. Two that differ in it alone have each a line of its own,
+    /// with [`Self::space`] above it and none below.
+    pub between: u32,
+}
+
+impl Rule {
+    /// A line right below the text.
+    pub const fn new(border: Border) -> Self {
+        Self {
+            border,
+            space: 0,
+            between: 0,
+        }
+    }
+}
+
 /// The borders around a paragraph, side by side: Word draws one frame
 /// around consecutive paragraphs that have the same (SPEC §5.3). A side
 /// that is `None` has no border, so a frame with no sides says that a
@@ -431,7 +457,7 @@ pub struct ParagraphFormat {
     pub align: Option<Align>,
     /// A line below, such as an answer line's; a frame's bottom side,
     /// where it has one, is drawn instead.
-    pub border_bottom: Option<Border>,
+    pub border_bottom: Option<Rule>,
     /// Its frame: borders on its sides, which a block's `border` and
     /// `padding` give.
     pub borders: Option<ParagraphBorders>,
@@ -522,13 +548,11 @@ impl ParagraphFormat {
         }
         if self.borders.is_some() || self.border_bottom.is_some() {
             let frame = self.borders.unwrap_or_default();
-            // Without space from the text, as Word adds a border's space to
-            // the height of its paragraph, on both sides of one between
-            // two, whatever the line spacing says (#1730).
-            let rule = self
-                .border_bottom
-                .map(|border| FrameSide { border, space: 0 });
-            let bottom = frame.bottom.or(rule);
+            let rule = self.border_bottom;
+            let bottom = frame.bottom.or(rule.map(|rule| FrameSide {
+                border: rule.border,
+                space: rule.space,
+            }));
             // A frame says each side, a side without a border as none; a
             // rule alone says only its own.
             let framed = self.borders.is_some();
@@ -567,7 +591,7 @@ impl ParagraphFormat {
                     &[
                         ("w:val", "single"),
                         ("w:sz", &rule.border.width.clamp(2, 96).to_string()),
-                        ("w:space", &rule.space.min(31).to_string()),
+                        ("w:space", &rule.between.min(31).to_string()),
                         ("w:color", &rule.border.color.hex()),
                     ],
                 );

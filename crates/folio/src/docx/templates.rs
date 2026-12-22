@@ -824,7 +824,7 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
         space_before: space(boxed.space_before),
         space_after: space(boxed.space_after),
         line_exact: Some(twips(stroke.thickness).clamp(20, MAX_LINE)),
-        border_bottom: Some(border),
+        border_bottom: Some(folio_ooxml::docx::Rule::new(border)),
         ..ParagraphFormat::default()
     };
     // In a framed element, the frame's sides and fill go on past the

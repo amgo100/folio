@@ -453,6 +453,8 @@ fn ruled(world: &World) -> Vec<(u32, String)> {
             });
             // The rule's width, in eighths of a point.
             let rule = attr(p, "w:between", "w:sz").unwrap() * 5 / 2;
+            // Word adds the space between the text and the rule too.
+            let rule = rule + attr(p, "w:bottom", "w:space").unwrap() * 20;
             (
                 line.split('"').next().unwrap().parse::<u32>().unwrap() + rule,
                 text.collect(),
@@ -491,6 +493,43 @@ fn an_answer_over_ruled_lines_is_a_paragraph_for_each_line() {
     let (document, _) = compile(&key);
     assert_eq!(document.matches("<w:numPr>").count(), 1, "{document}");
     assert_eq!(document.matches("<w:tab/>").count(), 1, "{document}");
+}
+
+#[test]
+fn a_formula_over_a_ruled_line_stands_clear_of_the_rule() {
+    let text = "#figure(class: \"answer\")[Plain words.\n\nSpeed $v = s / t$ here.\n\n\
+                Again $v = s / t$ here.\n\n$ a = F / m $\n\nThe end.]\n";
+    let (_, key) = paper_and_key("rule-lines: 10;", text);
+    let (document, _) = compile(&key);
+    let lines: Vec<&str> = paragraphs(&document)
+        .into_iter()
+        .filter(|p| p.contains("<w:between "))
+        .collect();
+    let space = |p: &&str| {
+        (
+            p.contains("<m:oMath"),
+            attr(p, "w:bottom", "w:space").unwrap(),
+            attr(p, "w:between", "w:space").unwrap(),
+        )
+    };
+    let spaces: Vec<_> = lines.iter().map(space).collect();
+    // No two neighbours with a formula say the same: Word would add the
+    // space below the rule between them too, off the lines' pitch.
+    assert_eq!(
+        spaces[..5],
+        [
+            (false, 0, 0),
+            (true, 1, 1),
+            (true, 1, 0),
+            (true, 1, 1),
+            (false, 0, 0),
+        ],
+        "{document}"
+    );
+    // Every line keeps the pitch.
+    let heights: Vec<u32> = ruled(&key).into_iter().map(|(h, _)| h).collect();
+    assert_eq!(heights[1], heights[0]);
+    assert_eq!(heights[2], heights[0]);
 }
 
 #[test]

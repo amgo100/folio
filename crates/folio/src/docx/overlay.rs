@@ -16,7 +16,7 @@ use folio_component::{Abs, ExportClass, Location, Mapping, Value};
 use folio_core::layout::{BreakBefore, GridSnap, Line, SpaceHeight};
 use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow, TextMath};
-use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Run};
+use folio_ooxml::docx::{Border, Inline, LineHeight, ParagraphBorders, ParagraphFormat, Rule, Run};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
@@ -366,7 +366,19 @@ impl<'a> Cx<'a> {
     ) {
         let Some(over) = self.over.last() else { return };
         let height = twips(over.step).saturating_mul(rows);
-        let line = above_rule(height, lines, over.rule);
+        // Word sets a formula lower than Folio may, down to the rule: it
+        // stands a point clear of it, which Word adds to the line (#1768).
+        let formula = |item: &Item| match item {
+            Item::Styled { math, .. } => math.is_some(),
+            Item::Inline(inline) => matches!(inline, Inline::Math(_)),
+            _ => false,
+        };
+        let space = u32::from(over.rule.is_some() && items.iter().any(formula));
+        let line = above_rule(height.saturating_sub(space * 20), lines, over.rule);
+        // Two such lines differ in the space between them, as Word would
+        // add it below the rule too between two that say the same.
+        let above = self.drafts.last().and_then(|d| d.format.border_bottom);
+        let between = space * u32::from(above.is_none_or(|r| r.between == 0));
         // Word cuts off what does not fit a line of exact height: one with
         // a formula, which it sets a little taller than Folio may, or a
         // picture, which it sets on the baseline, grows.
@@ -383,7 +395,11 @@ impl<'a> Cx<'a> {
             true => format.line = Some(LineHeight::AtLeast(line)),
             false => format.line_exact = Some(line),
         }
-        format.border_bottom = over.rule;
+        format.border_bottom = over.rule.map(|border| Rule {
+            border,
+            space,
+            between,
+        });
         format.space_before = Some(0);
         format.space_after = Some(0);
         if !over.breakable {
