@@ -575,17 +575,24 @@ impl<'a> Cx<'a> {
         let (borders, shading, frame) = self.frame(block);
         let provenance = self.id(block.span, block.location);
         // No taller than the page, as layout sets it, or, where it may
-        // break, a line for each page it reaches.
-        let page = self.page.text_height().saturating_sub(frame);
-        let page = page.clamp(20, MAX_LINE);
+        // break, in slices of `rule-spacing` as layout divides it, of which
+        // there are a thousand at most.
         let breakable = space > Abs::zero()
             && matches!(
                 block.style.value(props, props.builtin("space-breakable")),
                 Some(Value::Bool(true))
             );
-        let mut left = twips(height).max(20);
+        // Not clamped as `twips` clamps, since it may take several pages.
+        let mut left = (height.to_pt() * 20.0)
+            .round()
+            .clamp(20.0, f64::from(u32::MAX)) as u32;
+        let slice = match block.style.value(props, props.builtin("rule-spacing")) {
+            Some(Value::Length(l)) if breakable => twips(*l).max(left / 1000),
+            _ => self.page.text_height().saturating_sub(frame),
+        }
+        .clamp(20, MAX_LINE);
         loop {
-            let line = left.min(page);
+            let line = left.min(slice);
             left -= line;
             let last = !breakable || left < 20;
             let flow = self.body_flow();
@@ -604,7 +611,7 @@ impl<'a> Cx<'a> {
                 style,
                 format: ParagraphFormat {
                     line_exact: Some(line),
-                    borders: borders.clone(),
+                    borders,
                     shading,
                     ..ParagraphFormat::default()
                 },

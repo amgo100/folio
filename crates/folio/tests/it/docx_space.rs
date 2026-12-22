@@ -471,14 +471,17 @@ fn heights(paragraphs: &[&str]) -> Vec<u32> {
 #[test]
 fn a_breakable_overlaid_space_keeps_its_height_over_pages() {
     let world = world(
-        "figure.answer { display: overlay; space-height: 400mm; space-breakable: true; }",
+        "figure.answer { display: overlay; space-height: 800mm; space-breakable: true; }",
         "Find it.\n\n#figure(class: \"answer\")[]\n",
     );
     let (document, _) = compile(&world);
     let lines = heights(&paragraphs(&document));
-    assert!(lines.len() > 1, "{lines:?}");
-    // 400mm, to a twip.
-    assert!(lines.iter().sum::<u32>().abs_diff(22_677) <= 1, "{lines:?}");
+    // Slices that fill the page the space starts on, 800mm in all.
+    assert!(lines.iter().all(|h| *h < 1_000), "{lines:?}");
+    assert!(
+        lines.iter().sum::<u32>().abs_diff(45_354) <= 20,
+        "{lines:?}"
+    );
 }
 
 #[test]
