@@ -1152,13 +1152,28 @@ impl Flow {
 fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> Frames {
     let mut unheld = Vec::new();
     let mut held = vec![Held::default(); paragraphs.len()];
+    // The blocks whose frame shapes draw: what leaves the flow from one is
+    // not in its frame, so stands at none of its edges.
+    let drawn: HashSet<_> = (paragraphs.iter().filter_map(|used| used.flow.as_ref()))
+        .filter_map(|f| {
+            let frame = f.frame.as_ref().filter(|frame| frame.borders.behind)?;
+            f.blocks.get(frame.block).map(|b| &b.key)
+        })
+        .collect();
     // The first and last paragraph of each block.
     let mut ends: Ends<'_> = HashMap::new();
     for (i, used) in paragraphs.iter().enumerate() {
-        for block in used.flow.iter().flat_map(|f| &f.blocks) {
-            ends.entry(&block.key)
-                .and_modify(|(_, last)| *last = i)
-                .or_insert((i, i));
+        if let Some(flow) = &used.flow {
+            let out = flow.story.1.is_some();
+            for block in flow
+                .blocks
+                .iter()
+                .filter(|b| !out || !drawn.contains(&b.key))
+            {
+                ends.entry(&block.key)
+                    .and_modify(|(_, last)| *last = i)
+                    .or_insert((i, i));
+            }
         }
     }
     let mut master: Option<&Option<EcoString>> = None;
@@ -1619,6 +1634,9 @@ fn beside_shapes(
                 .as_mut()
                 .filter(|_| above > 0 && flow.text);
             let rest = top.and_then(|borders| borders.hold_top()).unwrap_or(above);
+            if let Some(borders) = &mut paragraph.borders {
+                borders.below_top = rest + inner[i].0;
+            }
             paragraph.space_before = Some(own.max(after) + below + rest + inner[i].0);
         } else if let Some(before) = before.filter(|_| below > 0 && !used.table) {
             signatures[before].paragraph.space_after = Some(own.max(after));

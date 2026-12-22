@@ -47,6 +47,7 @@ pub(super) fn behind(cx: &Cx<'_>, block: &TextBlock) -> bool {
         && boxed.min_height <= Abs::zero()
         && holds_display(cx, block)
         && super::templates::bordered(cx, block)
+        && !holds_table(cx, block)
         && !super::rounded::boxed_in(cx, block)
         && ends(cx, block, false)
         && ends(cx, block, true)
@@ -58,6 +59,19 @@ fn holds_display(cx: &Cx<'_>, block: &TextBlock) -> bool {
         || (block.children.iter()).any(|child| match child {
             TextFlow::Block(child) => {
                 child.table.is_none() && !leaves(cx, child) && holds_display(cx, child)
+            }
+            TextFlow::Paragraph(_) => false,
+        })
+}
+
+/// Whether Word shows something `block` holds in the flow in a table, whose
+/// cells the shapes' indents do not reach.
+fn holds_table(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    block.table.is_some()
+        || (block.children.iter()).any(|child| match child {
+            TextFlow::Block(child) => {
+                !leaves(cx, child)
+                    && (super::templates::in_table(cx, child) || holds_table(cx, child))
             }
             TextFlow::Paragraph(_) => false,
         })
@@ -90,7 +104,7 @@ fn edge<'b>(cx: &Cx<'_>, block: &'b TextBlock, last: bool) -> Option<&'b TextFlo
 }
 
 /// Whether `block` starts, or at its `last` ends, with a paragraph of text
-/// or a display formula, not a table, a rule or a space.
+/// or a display formula, not a table, a picture, a rule or a space.
 fn ends(cx: &Cx<'_>, block: &TextBlock, last: bool) -> bool {
     if is_display(cx, block) {
         return true;
@@ -100,7 +114,11 @@ fn ends(cx: &Cx<'_>, block: &TextBlock, last: bool) -> bool {
     let kept = cx
         .spaces
         .contains_key(&(block.location, block.part.clone()));
-    if block.table.is_some() || ruled || kept {
+    let pictured = block.part.is_none()
+        && (cx.shaped.contains(&block.location)
+            || cx.exports.is_some_and(|e| e.get(&block.location).is_some())
+            || !super::templates::framed_as_block(cx, block));
+    if block.table.is_some() || ruled || kept || pictured {
         return false;
     }
     match edge(cx, block, last) {

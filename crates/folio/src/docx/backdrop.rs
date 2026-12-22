@@ -892,6 +892,7 @@ pub(super) fn anchor(
                 cx.raised.push(Raised {
                     draft,
                     first: k == 0,
+                    drawn: cx.drawn.contains(&block.location),
                     strut: k == 0
                         && cx.drawn.contains(&block.location)
                         && drafts[draft].items.is_empty(),
@@ -980,6 +981,8 @@ pub(super) struct Raised {
     draft: usize,
     /// Whether it is the element's first slice.
     first: bool,
+    /// Whether its shapes draw its frame ([`super::framing`]).
+    drawn: bool,
     /// Whether that is the empty paragraph that stands for its border and
     /// padding above a formula ([`super::framing::strut`]).
     strut: bool,
@@ -1017,6 +1020,17 @@ pub(super) fn settle(
         let Some(at) = (first..body.len().min(first + 2)).find(|&at| holds(&body[at])) else {
             continue;
         };
+        // What runs in to the paragraph after it stands on that one's line,
+        // whose space before and frame Word takes for all of it.
+        let runs_in = |b: &Block| matches!(b, Block::Paragraph(p) if p.run_in);
+        let line = (at..body.len()).find(|&k| !runs_in(&body[k]));
+        let said = match line.and_then(|k| body.get(k)) {
+            Some(Block::Paragraph(line)) => (
+                in_word(line, styles, template, |f| f.space_before),
+                in_word(line, styles, template, |f| f.borders),
+            ),
+            _ => (None, None),
+        };
         let Some((Block::Paragraph(paragraph), above)) = body[..=at].split_last_mut() else {
             continue;
         };
@@ -1032,15 +1046,16 @@ pub(super) fn settle(
         };
         let before = match raised.page_top && !starts_page {
             true => 0,
-            false => in_word(paragraph, styles, template, |f| f.space_before).unwrap_or(0),
+            false => said.0.unwrap_or(0),
         };
         let extra = i64::from(before.saturating_sub(after)) * EMU_PER_PT / 20;
         // Word draws the innermost frame alone, which may be that of a
         // block inside the element.
-        let borders = in_word(paragraph, styles, template, |f| f.borders);
+        let borders = said.1;
         // The border and padding of a frame these shapes draw are in the
         // space before its first paragraph, or its top holds them.
-        let own = borders.filter(|b| b.behind && raised.first);
+        let held = (borders.filter(|b| b.behind && raised.first))
+            .map(|b| i64::from(b.below_top) * EMU_PER_PT / 20);
         let drawn = borders.and_then(|b| b.top);
         // The space inside a frame is in its border's distance from the text,
         // too (#1740).
@@ -1051,12 +1066,11 @@ pub(super) fn settle(
                 && anchored.provenance == raised.provenance
                 && let Position::Offset(Relative::Paragraph, offset) = &mut anchored.vertical
             {
-                *offset = match (own, framed) {
+                *offset = match (held, framed) {
                     _ if raised.strut => extra,
-                    (Some(own), _) => {
-                        let above = own.held_top.map_or(own.height().0.into(), i64::from);
-                        extra - above * EMU_PER_PT / 20
-                    }
+                    (Some(above), _) if raised.drawn => extra - above,
+                    // An element around the one whose frame they draw.
+                    (Some(above), _) => *offset + extra - above,
                     (None, true) => extra,
                     (None, false) => *offset + extra,
                 };

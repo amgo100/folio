@@ -515,7 +515,8 @@ fn frame_of(
             bottom: padded(&boxed.border.bottom, boxed.padding.bottom, bottom),
             right: padded(&boxed.border.right, boxed.padding.right, right),
             behind,
-            held_top: None,
+            held_top: false,
+            below_top: 0,
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;
@@ -704,11 +705,22 @@ pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
     }
 }
 
+/// Whether an element is exported as a table: of a template's header and
+/// body, or of its grid.
+pub(super) fn in_table(cx: &Cx<'_>, element: &TextBlock) -> bool {
+    element.part.is_none()
+        && match cx.mapping(&element.location) {
+            Some(Mapping::Template(ExportClass::Grid)) => true,
+            Some(Mapping::Template(ExportClass::HeaderBody)) => !framed_as_block(cx, element),
+            _ => false,
+        }
+}
+
 /// Whether an element's own block is exported as its text, framed and
 /// filled as its box is: one shown without a template, one whose template
 /// is of block properties only, or one of a header and a body whose header
 /// hiding emptied, which is no table ([`export`]).
-fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
+pub(super) fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
     match cx.mapping(&element.location) {
         None | Some(Mapping::Text | Mapping::Component | Mapping::Template(ExportClass::Block)) => {
             true

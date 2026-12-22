@@ -390,11 +390,13 @@ pub struct ParagraphBorders {
     /// say how far it stands from the text: they indent the paragraph and
     /// none is written.
     pub behind: bool,
-    /// Where such a frame's top is written after all, as a line its colour
-    /// hides, how far that is below the frame's edge, in twentieths of a
-    /// point: Word keeps it at the top of a page, where it drops the space
-    /// before a paragraph.
-    pub held_top: Option<u32>,
+    /// Whether such a frame's top is written after all, as a line its
+    /// colour hides: Word keeps it at the top of a page, where it drops the
+    /// space before a paragraph.
+    pub held_top: bool,
+    /// How far below the top edge of such a frame its first paragraph
+    /// starts, below its space before, in twentieths of a point.
+    pub below_top: u32,
 }
 
 impl ParagraphBorders {
@@ -432,8 +434,8 @@ impl ParagraphBorders {
         }
         top.border.width = 2;
         top.space = space;
-        self.held_top = Some(above);
-        self.held_top
+        self.held_top = true;
+        Some(above)
     }
 
     /// How far its sides stand out from the text above and below, as
@@ -600,7 +602,7 @@ impl ParagraphFormat {
         // The sides written: none of a frame that shapes draw.
         let written = |borders: &ParagraphBorders| match borders.behind {
             true => ParagraphBorders {
-                top: borders.top.filter(|_| borders.held_top.is_some()),
+                top: borders.top.filter(|_| borders.held_top),
                 ..ParagraphBorders::default()
             },
             false => *borders,

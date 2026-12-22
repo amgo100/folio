@@ -491,6 +491,11 @@ pub(super) fn above(
     if value(&next.format, own, |f| f.space_before).unwrap_or(0) != space {
         next.format.space_before = Some(space);
     }
+    // The line that holds the text off the top of a frame shapes draw.
+    let held = value(&first.format, Some(head_own), |f| f.borders);
+    if held.is_some_and(|b| b.behind) {
+        next.format.borders = held;
+    }
     if first.format.indent_start.is_some() {
         next.format.indent_start = first.format.indent_start;
         next.format.hanging = first.format.hanging;

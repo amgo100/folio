@@ -845,6 +845,84 @@ fn shapes_and_text_stand_where_layout_sets_the_block() {
     assert!(said(own, style, "right") > 2000, "{own}");
 }
 
+/// How far below the top of the shapes the first paragraph's text starts,
+/// `text`'s, in twentieths of a point, and the space after `last`.
+fn insets(rules: &str, source: &str, text: &str, last: &str) -> (i64, i64) {
+    let source = format!("Before.\n\n{source}\n\nAfter.\n");
+    let (document, sheet) = compile(&world(&format!("{FILLED}{rules}"), &source));
+    let own = document.split("Before.").nth(1).unwrap();
+    assert!(own.contains(text), "{own}");
+    // Its own style, not that of a paragraph in a text box in it.
+    let id = own.split("<w:pStyle w:val=\"").nth(1).unwrap();
+    let id = format!("w:styleId=\"{}\"", &id[..id.find('"').unwrap()]);
+    let style = sheet.split("<w:style ").find(|s| s.contains(&id)).unwrap();
+    let before = said("", style, "before");
+    let (end, end_style) = paragraph(&document, &sheet, last);
+    let after = said(end, end_style, "after");
+    // Not a float's text box, which can be anchored there too.
+    let group = own
+        .split("<wp:anchor ")
+        .find(|a| a.contains("outer backdrop"));
+    (before - offsets(group.expect(own)).unwrap().1, after)
+}
+
+#[test]
+fn padding_inside_a_framed_block_does_not_move_its_shapes() {
+    let plain = insets("", "#outer[One.\n\n$ a = b $\n\nTwo.]", "One.", "Two.");
+    let rules = "inner { padding: 4pt; }\n";
+    let source = "#outer[#inner[One.]\n\n$ a = b $\n\nTwo.]";
+    let inner = insets(rules, source, "One.", "Two.");
+    assert_eq!(inner, (plain.0 + 80, plain.1));
+}
+
+#[test]
+fn a_float_at_the_edge_of_a_framed_block_takes_no_padding() {
+    let plain = insets("", "#outer[One.\n\n$ a = b $\n\nTwo.]", "One.", "Two.");
+    let rules = "figure { placement: top; }\n";
+    let figure = "#figure(caption: [Seen.])[Drawn.]";
+    let last = format!("#outer[One.\n\n$ a = b $\n\nTwo.\n\n{figure}]");
+    assert_eq!(insets(rules, &last, "One.", "Two."), plain);
+    let first = format!("#outer[{figure}\n\nOne.\n\n$ a = b $\n\nTwo.]");
+    assert_eq!(insets(rules, &first, "One.", "Two."), plain);
+}
+
+#[test]
+fn a_framed_block_that_starts_with_a_run_in_heading_keeps_its_padding() {
+    let rules = "heading { display: run-in; space-before: 0pt; space-after: 0pt; }\n";
+    let source = "Before.\n\n#outer[\n= Head\n\nText.\n\n$ a = b $\n\nTwo.]\n";
+    let (document, sheet) = compile(&world(&format!("{FILLED}{rules}"), source));
+    let (own, style) = paragraph(&document, &sheet, "Text.");
+    let whole = format!("{own}{style}");
+    assert!(
+        whole.contains("<w:top w:val=\"single\" w:sz=\"2\""),
+        "{whole}"
+    );
+    let (head, _) = paragraph(&document, &sheet, "Head");
+    let before = said(own, style, "before");
+    let plain = insets("", "#outer[One.\n\n$ a = b $\n\nTwo.]", "One.", "Two.");
+    assert_eq!(before - offsets(head).unwrap().1, plain.0, "{head}");
+}
+
+#[test]
+fn a_frame_with_a_table_or_a_template_at_its_edge_stays_words() {
+    for (rules, body) in [
+        ("outer { width: 50%; }\n", "#grid[\n| a | b |\n]\n\nTwo."),
+        (
+            "render inner { header: strong(\"T\"); body: slot(); }\n",
+            "#inner[Two.]",
+        ),
+    ] {
+        let source = format!("#outer[One.\n\n$ a = b $\n\n{body}]\n");
+        let (document, sheet) = compile(&world(&format!("{FILLED}{rules}"), &source));
+        let (own, style) = paragraph(&document, &sheet, "One.");
+        assert!(
+            border(style, "left").is_some_and(|b| b.contains("single")),
+            "{style}"
+        );
+        assert_eq!(offsets(own), None, "{own}");
+    }
+}
+
 #[test]
 fn a_formula_in_a_frame_word_keeps_is_reported() {
     // Word anchors no drawing in a table's cell, and a table at the end takes
