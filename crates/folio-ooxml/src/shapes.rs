@@ -636,6 +636,10 @@ pub struct Look {
     /// In capitals, which Office sets itself (`text-transform: uppercase`,
     /// D-1339-1).
     pub caps: bool,
+    /// How far it is raised from the baseline, in thousandths of a percent of
+    /// its size, below it where negative: a quantity's powers. Word raises
+    /// or lowers it as a superscript or subscript.
+    pub baseline: i32,
     /// Hidden: it keeps its place and shows nothing, as text a step hides
     /// does (SPEC §10.4). Only a deck's step slides hide a label's text;
     /// the Word writer, which has no steps, does not read it.

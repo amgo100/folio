@@ -853,7 +853,7 @@ impl shapes::Host for WordHost<'_, '_> {
 /// their looks, without space around it.
 fn label_paragraph(label: &shapes::Label) -> Paragraph {
     use super::body::{MathRun, Run};
-    use super::styles::{Color, FontRef, RunFormat};
+    use super::styles::{Color, FontRef, RunFormat, VertAlign};
     let mut paragraph = Paragraph::default();
     paragraph.format.space_before = Some(0);
     paragraph.format.space_after = Some(0);
@@ -865,6 +865,11 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
         caps: (font && look.caps).then_some(true),
+        vert: match look.baseline {
+            0 => None,
+            1.. => Some(VertAlign::Superscript),
+            _ => Some(VertAlign::Subscript),
+        },
         ..RunFormat::default()
     };
     for piece in &label.pieces {

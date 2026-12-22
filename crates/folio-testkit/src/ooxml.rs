@@ -193,6 +193,7 @@ pub fn sample_drawing() -> shapes::Drawing {
         bold: false,
         italic: false,
         caps: false,
+        baseline: 0,
         hidden: false,
     };
     let span = folio_syntax::Span::detached();

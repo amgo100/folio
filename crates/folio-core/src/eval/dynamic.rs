@@ -437,14 +437,14 @@ pub(crate) fn is_drawn(db: &dyn Db, project: Project, element: &Element) -> bool
 }
 
 /// The states the clock of a dynamic element of a package brings it to from
-/// its start, each with how long after it and its view, and its view half
-/// way to the last. `None` where no clock brings it to an end.
+/// its start, each with how long after it, its view and that half way
+/// through the state, and its view half way to the last. `None` where no clock brings it to an end.
 #[allow(clippy::type_complexity)]
 pub(crate) fn schedule(
     db: &dyn Db,
     project: Project,
     element: &Element,
-) -> Option<(Vec<(Duration, View)>, View)> {
+) -> Option<(Vec<(Duration, View, Option<View>)>, View)> {
     let subject = subject_of(element)?;
     let found = found(db, project, element)?;
     let timed: Vec<(Duration, &Kept)> = found
@@ -463,7 +463,14 @@ pub(crate) fn schedule(
     let half = half.view(&subject);
     let moments = timed
         .iter()
-        .map(|(at, kept)| (*at, kept.view(&subject)))
+        .map(|(at, kept)| {
+            let later = next_of(&kept.now).map(|next| {
+                let mut later = (*kept).clone();
+                later.spent = next / 2;
+                later.view(&subject)
+            });
+            (*at, kept.view(&subject), later)
+        })
         .collect();
     Some((moments, half))
 }

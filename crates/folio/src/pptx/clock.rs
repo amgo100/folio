@@ -175,6 +175,13 @@ fn begin(
     if click < clicks {
         return Err(StillReason::Clicks);
     }
+    // Emphasised by a step as a whole, which its parts are not: each would
+    // grow about its own middle.
+    let emphasised =
+        |a: &Animated| a.target == Target::Shape(index) && a.effect.class == Class::Emphasis;
+    if slide.animation.clicks.iter().flatten().any(emphasised) {
+        return Err(StillReason::FinalState);
+    }
     if !super::motion::visible(slide, index, click) {
         return Err(StillReason::Fallback);
     }
@@ -247,22 +254,28 @@ fn layers(
     let scenes: Vec<(u32, Scene)> = schedule
         .moments
         .iter()
-        .map(|(at, view)| Some((millis(*at), of(view)?)))
+        .map(|(at, view, _)| Some((millis(*at), of(view)?)))
         .collect::<Option<_>>()
         .ok_or(still)?;
     let end = scenes.last().map_or(0, |(at, _)| *at).max(1);
-    // What follows its clock: what the time alone has changed half way.
     let halfway = dynamic.parts(fragment, cx.drawn, Some(&half));
     let ring = ring(&start, cx.drawn, (&half, &halfway));
-    let follows: HashSet<&Key> = start
-        .iter()
-        .filter(|part| {
-            halfway
+    // What follows its clock: what the time alone changes in a state.
+    let mut follows: HashSet<Key> = HashSet::new();
+    for ((_, scene), (.., later)) in scenes.iter().zip(&schedule.moments) {
+        let Some(later) = later else {
+            continue;
+        };
+        let later = dynamic.parts(fragment, cx.drawn, Some(&of(later).ok_or(still)?));
+        for part in dynamic.parts(fragment, cx.drawn, Some(scene)) {
+            if later
                 .iter()
-                .any(|h| h.key == part.key && geometry(h) != geometry(part))
-        })
-        .map(|part| &part.key)
-        .collect();
+                .any(|l| l.key == part.key && geometry(l) != geometry(&part))
+            {
+                follows.insert(part.key);
+            }
+        }
+    }
     // It stays as it starts until the end, but for the ring.
     let held = start
         .iter()
@@ -355,8 +368,9 @@ fn layers(
                 .position(|p| p.shown && p.part.key == part.key);
             if let Some(now) = now {
                 let same = alike(&playing[now].part, &part);
-                // What the time moves or writes waits for the end.
-                let waits = follows.contains(&part.key) && !last;
+                // What the time moves or writes waits for the end, from how
+                // the clock's first state has it.
+                let waits = follows.contains(&part.key) && !last && *at > 0;
                 if same || waits {
                     below = Some(now);
                     continue;
@@ -748,9 +762,14 @@ fn play(slide: &mut DeckSlide, index: usize, click: u32, layers: Vec<Layer>) {
             .extract_if(.., |a| a.target == Target::Shape(index))
             .collect();
         for at in (index..=index + more).filter(|at| !late.contains(at)) {
-            effects.extend(own.iter().map(|a| Animated {
-                target: Target::Shape(at),
-                ..a.clone()
+            effects.extend(own.iter().map(|a| {
+                let mut a = a.clone();
+                a.target = Target::Shape(at);
+                // These move each part from or to a place of its own.
+                if matches!(a.effect.preset, Preset::Zoom | Preset::FlyIn(_)) {
+                    a.effect.preset = Preset::Fade;
+                }
+                a
             }));
         }
     }

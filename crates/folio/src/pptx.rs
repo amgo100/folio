@@ -5131,6 +5131,8 @@ impl<'a> Cx<'a> {
                 location: block.location,
                 kind: FreeKind::Dynamic(dynamic),
             });
+            // What stands in the margin beside it is no part of it.
+            self.beside_picture(block, base, fonts, body, free);
             return;
         }
         // An element shown with a template of a header and a body: grouped
@@ -5564,6 +5566,7 @@ impl<'a> Cx<'a> {
                 bold: style.bold.or(full.bold).unwrap_or(false),
                 italic: style.italic.or(full.italic).unwrap_or(false),
                 caps: style.caps.or(full.caps).unwrap_or(false),
+                baseline: style.baseline.or(full.baseline).unwrap_or(0),
                 hidden: style.hidden,
             }
         };

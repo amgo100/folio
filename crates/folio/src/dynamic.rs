@@ -152,6 +152,8 @@ impl Dynamic {
         }
         for child in &block.children {
             match child {
+                // One in the margin stands outside its box.
+                TextFlow::Block(child) if child.margin => {}
                 TextFlow::Block(child) => self.block(props, collected, child, host),
                 TextFlow::Paragraph(index) => {
                     self.paragraph(props, collected, (block, id), *index, host);
@@ -274,6 +276,17 @@ impl Dynamic {
             return Err(fallback(uncovered.clone()));
         }
         let parts = self.parts(fragment, drawn, None);
+        // Each slice of a text has only some of its lines.
+        let mut texts = HashSet::new();
+        if parts
+            .iter()
+            .any(|p| matches!(&p.key, Key::Text(at) if !texts.insert(*at)))
+        {
+            return Err(fallback(Uncovered {
+                reason: "a text that goes on to the next page".into(),
+                provenance: self.id,
+            }));
+        }
         let drawing = self.grouped(fragment, parts.into_iter().flat_map(|p| p.items).collect());
         match shapes::coverage(&drawing) {
             Ok(()) => Ok(drawing),

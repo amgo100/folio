@@ -1231,6 +1231,11 @@ impl<'a> Cx<'a> {
             bold: run.bold.unwrap_or(false),
             italic: run.italic.unwrap_or(false),
             caps: run.caps.unwrap_or(false),
+            baseline: match run.vert {
+                Some(VertAlign::Superscript) => 30_000,
+                Some(VertAlign::Subscript) => -25_000,
+                _ => 0,
+            },
             hidden: false,
         };
         let mut pieces = Vec::new();

@@ -331,3 +331,69 @@ fn a_footnote_of_a_timer_reaches_word() {
     let note = document.find("Page 12 of the book.").unwrap();
     assert!(picture < note, "{document}");
 }
+
+#[test]
+fn a_state_s_changes_play_when_half_the_time_is_in_a_later_state() {
+    // Red for five seconds, red and amber for seven, then green.
+    let light = "\"red\": (state: \"red-amber\", next: 7s), \"red-amber\": (state: \"green\")";
+    let slides = slides(&self::light(light));
+    let effects = effects(&slides[0]);
+    // The amber lamp lights at five seconds, and the disc below it stays.
+    assert_eq!(count(&effects, "exit", 5000), 1, "{effects:?}");
+    assert_eq!(count(&effects, "entr", 5000), 1, "{effects:?}");
+}
+
+#[test]
+fn a_note_in_the_margin_beside_an_element_reaches_powerpoint() {
+    let text = "  #timer(6min, after: [Next: question 3#sidenote[Bring calculators.]])";
+    let mut world = world(&slide(text));
+    let margin = "slide-master \"Lesson\" { body { left: 1cm; top: 3cm; width: 15cm; height: 10cm; } }\n\
+                  page { margin-column: 5cm right; margin-gap: 5mm; }\n";
+    world
+        .set_source("deck.fsty", &format!("{DECK}{margin}"))
+        .unwrap();
+    let slides = slides(&world);
+    let report = report(&world, Target::Pptx);
+    assert!(
+        slides[0].contains("Bring calculators.") || report.contains("note"),
+        "{report}\n{}",
+        slides[0]
+    );
+}
+
+#[test]
+fn an_emphasised_element_stands_still_as_one_group() {
+    let text = slide("  First.\n\n  #pause\n\n  #alert(\"2-\")[#timer(6min, start: on-step(2))]");
+    let mut world = world(&text);
+    let style = format!("{DECK}alert {{ emphasis-effect: grow; }}\n");
+    world.set_source("deck.fsty", &style).unwrap();
+    let slides = slides(&world);
+    let last = slides.last().unwrap();
+    assert!(!last.contains("wheel(1)"), "{last}");
+    assert_eq!(last.matches("name=\"Folio: timer\"").count(), 1, "{last}");
+}
+
+#[test]
+fn a_quantity_s_power_stays_raised() {
+    let manifest = MANIFEST.replace("[components]\n", "[components]\nunits = {}\n");
+    let mut world = World::new(&manifest).unwrap();
+    for (path, text) in [
+        ("school/lib.fol", LIB),
+        ("school/theme.fsty", THEME),
+        ("deck.fsty", DECK),
+        (
+            "main.fol",
+            "#slide[\n  = Task\n\n  #timer(6min, after: [Use #qty(9.81, \"m/s^2\")])\n]\n",
+        ),
+    ] {
+        world.set_source(path, text).unwrap();
+    }
+    let package = PACKAGE.as_bytes().to_vec();
+    world
+        .set_file("school/folio-package.toml", package)
+        .unwrap();
+    let slides = slides(&world);
+    assert!(slides[0].contains("baseline=\"30000\""), "{}", slides[0]);
+    let document = document(&world);
+    assert!(document.contains("w:val=\"superscript\""), "{document}");
+}

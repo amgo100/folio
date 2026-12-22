@@ -47,8 +47,9 @@ pub fn drawn(db: &dyn Db, build: Build<'_>) -> HashSet<Location> {
 #[non_exhaustive]
 pub struct Schedule {
     /// The states it enters by its clock, in order, each with how long
-    /// after its start.
-    pub moments: Vec<(Duration, View)>,
+    /// after its start, and what it shows half way through it: what differs
+    /// follows the clock. The last has no end.
+    pub moments: Vec<(Duration, View, Option<View>)>,
     /// What it shows half way to the last of them, which tells what runs
     /// down with its time.
     pub half: View,
