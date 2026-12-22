@@ -215,13 +215,17 @@ struct Geometry {
 /// of the columns asked for as the region holds with a gap between each
 /// two, so that none starts past its right edge.
 fn geometry(flow: &ChildFlow, regions: &Regions, cx: &dyn LayoutCx) -> Geometry {
+    geometry_in(flow, regions.size.width, cx)
+}
+
+/// The geometry of the set of `flow` in a region `width` wide.
+fn geometry_in(flow: &ChildFlow, width: Abs, cx: &dyn LayoutCx) -> Geometry {
     let count = match flow.trigger {
         Value::Int(n) => n.clamp(1, MAX_COLUMNS) as usize,
         _ => 1,
     };
     let gap = length(cx, flow, "column-gap").unwrap_or_else(|| em(cx, flow, Em::new(1.0)));
     let gap = gap.max(Abs::zero());
-    let width = regions.size.width;
     let mut count = count;
     while count > 1 && gap * (count - 1) as f64 >= width {
         count -= 1;
@@ -273,6 +277,14 @@ fn right_to_left(tag: &str) -> bool {
 }
 
 impl LayoutContainer for ColumnSet {
+    /// The width of a column, where the set's paragraphs are broken when
+    /// its flow is built (#1679); blocks that span the columns are set
+    /// across them all the same.
+    fn flow_width(&self, flow: &ChildFlow, width: Abs, cx: &dyn LayoutCx) -> Option<Abs> {
+        let geometry = geometry_in(flow, width, cx);
+        (geometry.count > 1).then_some(geometry.column)
+    }
+
     /// The top and foot of each column, where a float of the set whose
     /// `float-area` is `container` stands at its column's width (SPEC §3.3,
     /// §7.5, §13.2), here where it fits or at its column's top or foot, and

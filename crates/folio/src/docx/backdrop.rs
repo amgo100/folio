@@ -24,6 +24,11 @@
 //! backdrop of Folio's size. So its frame follows Folio's pages, which
 //! the export report says of each decorated element (D-1241-1).
 //!
+//! A block's own grid (`background-grid`, §7.2) goes the same way, a shape
+//! for each level whose lines end at the slice's breaks, over the
+//! background and below the borders; behind the room an answer space
+//! keeps, which Word sets as one line, it is one group.
+//!
 //! The element's background is a rectangle at the back of each group, not
 //! shading, which Word draws over a group behind the text; and a backdrop
 //! of only rectangles along the box's edges is no group but the element's
@@ -214,6 +219,16 @@ pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
 /// shows its backdrop; and warns, once per build, of one left out of a
 /// text box or a cell.
 pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize, placed: Placement) {
+    // A part's own grid: Word frames the parts of an element with it, and
+    // no group stands behind one alone.
+    if block.part.is_some() && block.backdrop.is_some() {
+        let at = Some(cx.id(block.span, block.location));
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "background-grid".into(),
+            element: block.element.to_string(),
+            at,
+        });
+    }
     if placed == Placement::None {
         return;
     }
@@ -319,14 +334,17 @@ pub(super) fn anchor(
         // A rounded block's corners are drawn behind its text with its
         // backdrop, or alone ([`super::rounded`]).
         let rounded = cx.behind.contains(&block.location);
-        let drawn = match block.backdrop.clone() {
-            Some(drawn) => drawn,
-            None if rounded => std::sync::Arc::new(folio_core::text::TextBackdrop {
-                items: ecow::EcoVec::new(),
-                slice: false,
-            }),
-            None => continue,
+        if block.backdrop.is_none() && !rounded {
+            continue;
+        }
+        // The block's own grid, below its borders, and what its template
+        // draws, above them.
+        let nothing = folio_core::text::TextBackdrop {
+            items: ecow::EcoVec::new(),
+            slice: block.backdrop.as_ref().is_some_and(|b| b.slice),
         };
+        let (grid, drawn) = block.backdrop.as_ref().map_or((None, None), |b| b.layers());
+        let drawn = drawn.unwrap_or(nothing);
         let Some(laid) = all.get(&block.location) else {
             skipped(cx, block);
             continue;
@@ -339,12 +357,42 @@ pub(super) fn anchor(
             && drafts
                 .get(range.start)
                 .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
+        // An answer space: Word sets the room it keeps as one line, which
+        // no page breaks, so its slices are one box there. A block of
+        // several spaces has a paragraph for each, between which Word's
+        // pages can break: its box is one only where Folio's is.
+        let room = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Space { .. }));
+        // The mark of its own one-cell table is none of what it holds.
+        let kept = drafts
+            .get(range.start + usize::from(in_cell)..range.end)
+            .unwrap_or_default();
+        let rooms = !kept.is_empty() && kept.iter().all(room);
+        let whole_room = rooms && (kept.len() == 1 || laid.len() == 1);
         // A draft a slice can be anchored at: a paragraph of text, not a
-        // table's mark nor a space `hidden` or `space` keeps.
+        // table's mark nor a space `hidden` or `space` keeps, unless the
+        // block holds nothing else.
         let anchorable = |d: &Draft| {
             !d.items
                 .iter()
-                .any(|i| matches!(i, Item::Table(_) | Item::Space { .. }))
+                .any(|i| matches!(i, Item::Table(_)) || !rooms && matches!(i, Item::Space { .. }))
+        };
+        // Whether a draft keeps room: a space of no height is no paragraph
+        // in Word, and what is anchored at it is not there either.
+        let tall = |d: &Draft| {
+            d.items.iter().any(|i| match i {
+                Item::Space { location, part } => pages
+                    .spaces
+                    .iter()
+                    .any(|s| s.location == *location && s.part == *part && s.height > Abs::zero()),
+                _ => false,
+            })
+        };
+        // The element whose space a draft keeps.
+        let space = |d: &Draft| {
+            d.items.iter().find_map(|i| match i {
+                Item::Space { location, .. } => Some(*location),
+                _ => None,
+            })
         };
         // Each slice after the first is anchored after the one before.
         let mut after = range.start;
@@ -370,19 +418,33 @@ pub(super) fn anchor(
         );
         let sliced = drawn.slice
             && laid.len() > 1
+            && !whole_room
             && stacked.height.to_pt() <= folio_core::layout::MAX_BACKDROP_STACK;
+        let joined = whole_room && laid.len() > 1;
+        let laid = match joined {
+            true => &laid[..1],
+            false => &laid[..],
+        };
         let mut above = Abs::zero();
         let last = laid.len().saturating_sub(1);
         // Whether a slice of it is anchored, which the export report says
         // follows Folio's pages (D-1241-1).
         let mut framed = false;
         for (k, &(page, at, slice)) in laid.iter().enumerate() {
-            let size = slice.size;
+            let size = if joined { stacked } else { slice.size };
             let offset = above;
             above += size.height;
             // The draft the slice's group is anchored at.
             let draft = match k {
+                0 if rooms => (range.start..range.end).find(|&d| tall(&drafts[d])),
                 0 => (range.start..range.end).find(|&d| anchorable(&drafts[d])),
+                // The first space the slice before does not hold too.
+                _ if rooms => (after + 1..range.end).find(|&d| {
+                    tall(&drafts[d])
+                        && space(&drafts[d]).is_some_and(|l| {
+                            top_of(slice, l).is_some() && top_of(laid[k - 1].2, l).is_none()
+                        })
+                }),
                 _ => (after..range.end).find(|&d| {
                     d > after
                         && anchorable(&drafts[d])
@@ -395,6 +457,10 @@ pub(super) fn anchor(
                 }),
             };
             let Some(draft) = draft else {
+                // Nothing to draw behind.
+                if size.height <= Abs::zero() {
+                    continue;
+                }
                 let message = match k {
                     0 => {
                         "this element has no paragraph in the Word file to anchor its backdrop at, \
@@ -416,10 +482,12 @@ pub(super) fn anchor(
             // the group must reach up over (#1241).
             let below = match k {
                 0 => Abs::zero(),
-                _ => paragraphs
-                    .get(&draft)
-                    .and_then(|&p| cx.collected.paragraphs.get(p))
-                    .and_then(|p| top_of(slice, p.location))
+                _ => space(&drafts[draft])
+                    .or_else(|| {
+                        let p = cx.collected.paragraphs.get(*paragraphs.get(&draft)?)?;
+                        Some(p.location)
+                    })
+                    .and_then(|l| top_of(slice, l))
                     .unwrap_or(Abs::zero()),
             };
             // The backdrop resolved for the slice: fitted to the slice with
@@ -431,15 +499,31 @@ pub(super) fn anchor(
             // A rounded block's own box as Folio draws it in the slice:
             // its background and borders, and its header's.
             let decorations = match rounded {
-                true => super::rounded::decorations(cx, block, slice, k == 0, k == last),
+                true => super::rounded::decorations(cx, block, slice, size, k == 0, k == last),
                 false => Vec::new(),
             };
             let resolved = match drawn.items.is_empty() {
                 true => None,
                 false => folio_core::layout::resolve_backdrop(&drawn, fitted),
             };
+            // The grid's lines, inside the corners the block is drawn with.
+            let ends = (k == 0, k == last);
+            let radii = match rounded || !super::rounded::rounds(&boxed) {
+                // As its first and last slices are rounded.
+                true if sliced => {
+                    let first = boxed.radii(laid[0].2.size, true, false);
+                    let end = boxed.radii(laid[last].2.size, false, true);
+                    std::array::from_fn(|i| first[i].max(end[i]))
+                }
+                true => boxed.radii(fitted, ends.0, ends.1),
+                false => [0.0; 4],
+            };
+            let lines = grid.as_ref().map_or_else(Vec::new, |grid| {
+                let slice = sliced.then_some((offset, size.height));
+                crate::office_shapes::background_grid(grid, fitted, radii, slice, id)
+            });
             let Some((mut resolved, origin)) = resolved.or_else(|| {
-                rounded.then(|| {
+                (rounded || !lines.is_empty()).then(|| {
                     (
                         folio_core::layout::resolved::ResolvedDrawing::empty(),
                         Point::zero(),
@@ -510,7 +594,9 @@ pub(super) fn anchor(
             // The element's background, at the back of the group, as
             // Word draws a group behind the text below the text's shading
             // (SPEC §11.2): the slice's box filled.
-            // A rounded block's, as Folio draws it.
+            // A rounded block's, as Folio draws it. The block's grid lies
+            // over it and below the borders.
+            let filled = usize::from(boxed.background.is_some());
             if rounded {
                 let at = |p: Point| -> folio_ooxml::shapes::Pt { (emu(p.x), emu(p.y)) };
                 let drawn: Vec<_> = decorations
@@ -527,25 +613,30 @@ pub(super) fn anchor(
                     .map(folio_ooxml::shapes::Item::Shape)
                     .collect();
                 shapes.items.splice(0..0, drawn);
-            } else if let Some(folio_component::Paint::Solid(color)) = &boxed.background {
-                shapes.items.insert(
-                    0,
-                    folio_ooxml::shapes::Item::Shape(folio_ooxml::shapes::Shape {
-                        name: format!("{} background", block.element.name),
-                        geometry: folio_ooxml::shapes::Geometry::Preset {
-                            kind: folio_ooxml::shapes::Preset::Rect,
-                            at: (0, 0),
-                            width: emu(size.width),
-                            height: emu(size.height),
-                        },
-                        fill: Some(folio_ooxml::shapes::Rgba::opaque(folio_ooxml::theme::Rgb(
-                            color.r, color.g, color.b,
-                        ))),
-                        line: None,
-                        text: None,
-                        provenance: id,
-                    }),
-                );
+                let at = filled.min(shapes.items.len());
+                shapes.items.splice(at..at, lines);
+            } else {
+                shapes.items.splice(0..0, lines);
+                if let Some(folio_component::Paint::Solid(color)) = &boxed.background {
+                    shapes.items.insert(
+                        0,
+                        folio_ooxml::shapes::Item::Shape(folio_ooxml::shapes::Shape {
+                            name: format!("{} background", block.element.name),
+                            geometry: folio_ooxml::shapes::Geometry::Preset {
+                                kind: folio_ooxml::shapes::Preset::Rect,
+                                at: (0, 0),
+                                width: emu(size.width),
+                                height: emu(size.height),
+                            },
+                            fill: Some(folio_ooxml::shapes::Rgba::opaque(folio_ooxml::theme::Rgb(
+                                color.r, color.g, color.b,
+                            ))),
+                            line: None,
+                            text: None,
+                            provenance: id,
+                        }),
+                    );
+                }
             }
             // What the backdrop draws in the slice, of the primitives
             // `keep` keeps, over the background where `filled`.
@@ -555,8 +646,24 @@ pub(super) fn anchor(
                     slice: drawn.slice,
                 };
                 let mut fragment = Fragment::new(size);
+                let grid = || match (&grid, sliced) {
+                    (Some(grid), true) => folio_core::layout::grid_slice(
+                        grid,
+                        stacked,
+                        offset,
+                        size.height,
+                        (k == 0, k == last),
+                        radii,
+                    ),
+                    (Some(grid), false) => folio_core::layout::background_grid(grid, size, radii),
+                    (None, _) => Vec::new(),
+                };
                 if filled && rounded {
-                    for (offset, shape) in &decorations {
+                    let fills = usize::from(boxed.background.is_some());
+                    for (i, (offset, shape)) in decorations.iter().enumerate() {
+                        if i == fills {
+                            fragment.items.extend(grid());
+                        }
                         fragment.push(
                             *offset,
                             FragmentItem::shape(
@@ -565,17 +672,23 @@ pub(super) fn anchor(
                             ),
                         );
                     }
-                } else if filled && let Some(paint) = &boxed.background {
-                    fragment.push(
-                        Point::zero(),
-                        FragmentItem::shape(
-                            folio_component::Shape::filled(
-                                folio_component::Path::rect(size.width, size.height),
-                                paint.clone(),
+                    if decorations.len() <= fills {
+                        fragment.items.extend(grid());
+                    }
+                } else if filled {
+                    if let Some(paint) = &boxed.background {
+                        fragment.push(
+                            Point::zero(),
+                            FragmentItem::shape(
+                                folio_component::Shape::filled(
+                                    folio_component::Path::rect(size.width, size.height),
+                                    paint.clone(),
+                                ),
+                                folio_core::span_map::source_ref(block.span),
                             ),
-                            folio_core::span_map::source_ref(block.span),
-                        ),
-                    );
+                        );
+                    }
+                    fragment.items.extend(grid());
                 }
                 fragment.items.extend(match sliced {
                     true => folio_core::layout::backdrop_slice_items(

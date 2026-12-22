@@ -1277,18 +1277,7 @@ fn write_rect(w: &mut XmlWriter) {
 
 fn write_color(w: &mut XmlWriter, color: Color) {
     match color {
-        Color::Scheme(slot) => {
-            // Text and backgrounds name the colour map's names, which the
-            // master maps to the theme's dark and light slots.
-            let name = match slot {
-                ColorSlot::Dark1 => "tx1",
-                ColorSlot::Light1 => "bg1",
-                ColorSlot::Dark2 => "tx2",
-                ColorSlot::Light2 => "bg2",
-                other => other.name(),
-            };
-            w.empty("a:schemeClr", &[("val", name)]);
-        }
+        Color::Scheme(slot) => w.empty("a:schemeClr", &[("val", slot.reference())]),
         Color::Rgb(rgb) => w.empty("a:srgbClr", &[("val", &rgb.hex())]),
     }
 }

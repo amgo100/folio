@@ -770,7 +770,10 @@ impl<'a> Cx<'a> {
                 at: Some(at),
             });
         }
-        (borders, shading, added)
+        // An anchored background is at the back of its own group, which
+        // Word draws below shading.
+        let anchored = block.part.is_none() && self.backgrounds.contains(&block.location);
+        (borders, shading.filter(|_| !anchored), added)
     }
 
     /// What a sized block (SPEC §6.3) adds after the drafts it wrote from
@@ -2843,7 +2846,13 @@ pub(super) fn finish(
         // For a space split into pieces, the space before and page break
         // its draft says, which its first piece takes.
         let mut split = None;
-        let only_space = draft.items.len() == 1;
+        // Of a grid anchored at it too: without its room, none is drawn.
+        let only_space = draft
+            .items
+            .iter()
+            .filter(|i| !matches!(i, Item::Inline(Inline::Anchored(_))))
+            .count()
+            == 1;
         for item in draft.items {
             match item {
                 Item::Inline(inline) => paragraph.content.push(inline),
@@ -3022,9 +3031,12 @@ pub(super) fn finish(
                     }
                     while left > MAX_LINE {
                         // A line of the space alone: what the paragraph
-                        // holds besides is on its last line.
+                        // holds besides is on its last line, but what is
+                        // anchored at the space's top on its first.
                         let mut line = paragraph.clone();
-                        line.content.clear();
+                        let anchored = |i: &Inline| matches!(i, Inline::Anchored(_));
+                        line.content.retain(anchored);
+                        paragraph.content.retain(|i| !anchored(i));
                         line.format.line_exact = Some(MAX_LINE);
                         // Kept with the rest where the space is kept.
                         line.format.keep_next = line.format.keep_lines;
@@ -3158,7 +3170,11 @@ fn keep_with_answers(
         .enumerate()
         .filter_map(|(at, (mark, _))| Some(at..cx.tables.end((*mark)?)?))
         .collect();
-    let is_text = |b: &Block| matches!(b, Block::Paragraph(p) if !p.content.is_empty());
+    // Not what is anchored at it: an answer space's grid.
+    let is_text = |b: &Block| {
+        matches!(b, Block::Paragraph(p)
+            if p.content.iter().any(|i| !matches!(i, Inline::Anchored(_))))
+    };
     for (answer, floor, provenance) in answers {
         // One in a float is kept with nothing in the body.
         if off_flow(answer) {

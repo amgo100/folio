@@ -438,7 +438,7 @@ pub fn backdrop(
 
 /// What a block's own grid draws in its box, as [`backdrop`] draws it, with
 /// its lines kept inside corners of `radii`.
-pub(in crate::layout) fn background_grid(
+pub fn background_grid(
     grid: &TextBackdrop,
     size: folio_component::Size,
     radii: folio_draw::Radii,
@@ -446,6 +446,29 @@ pub(in crate::layout) fn background_grid(
     let mut items = backdrop(grid, size);
     keep_inside(&mut items, size, radii);
     items
+}
+
+/// The lines of a block's own grid as an Office writer draws them in a box
+/// of `size`, or in the slices that make it: [`resolve_backdrop`]'s, kept
+/// inside corners of `radii` and, for a slice, between the breaks at its
+/// top and foot, measured from the box's top. `origin` is where the
+/// resolved drawing's own lies from the box's top-left corner.
+pub fn trim_grid(
+    resolved: &mut ResolvedDrawing,
+    origin: Point,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+    band: Option<(Abs, Abs)>,
+) {
+    let band = band.map(|(top, foot)| (top.to_pt(), foot.to_pt()));
+    for item in resolved.items.make_mut() {
+        let roles = item.roles.clone();
+        for (mark, role) in item.marks.make_mut().iter_mut().zip(roles.iter()) {
+            if matches!(role, MarkRole::Grid(_)) {
+                mark.path = shortened(&mark.path, origin, size, radii, band);
+            }
+        }
+    }
 }
 
 /// Shortens the lines of a block's grid, which run across and down its box
@@ -458,6 +481,23 @@ fn keep_inside(
     if folio_draw::is_square(&radii) {
         return;
     }
+    for (at, item) in items {
+        if let FragmentItem::Shape { shape, .. } = item {
+            shape.path = shortened(&shape.path, *at, size, radii, None);
+        }
+    }
+}
+
+/// A path of lines across and down a box of `size`, `at` from its top-left
+/// corner, with each line shortened to the box's outline, its corners
+/// rounded by `radii`, and to a `band` between two heights from its top.
+fn shortened(
+    path: &Path,
+    at: Point,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+    band: Option<(f64, f64)>,
+) -> Path {
     let (w, h) = (size.width.to_pt(), size.height.to_pt());
     // How far the outline lies in from a side, `along` that side from a
     // corner of radius `r`.
@@ -466,41 +506,43 @@ fn keep_inside(
         r - libm::sqrt((r * r - d * d).max(0.0))
     };
     let [tl, tr, br, bl] = radii;
-    for (at, item) in items {
-        let FragmentItem::Shape { shape, .. } = item else {
+    let (dx, dy) = (at.x.to_pt(), at.y.to_pt());
+    let (top, foot) = band.unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
+    let mut out = Path::new();
+    for line in path.0.chunks(2) {
+        let &[
+            folio_component::PathItem::MoveTo(a),
+            folio_component::PathItem::LineTo(b),
+        ] = line
+        else {
             continue;
         };
-        let mut path = Path::new();
-        for line in shape.path.0.chunks(2) {
-            let &[
-                folio_component::PathItem::MoveTo(a),
-                folio_component::PathItem::LineTo(b),
-            ] = line
-            else {
+        let (ax, ay) = (a.x.to_pt() + dx, a.y.to_pt() + dy);
+        let (bx, by) = (b.x.to_pt() + dx, b.y.to_pt() + dy);
+        let (from, to) = if a.x == b.x {
+            let above = inset(tl, ax).max(inset(tr, w - ax));
+            let below = h - inset(bl, ax).max(inset(br, w - ax));
+            let (lo, hi) = (
+                ay.min(by).max(above).max(top),
+                ay.max(by).min(below).min(foot),
+            );
+            ((ax, lo), (ax, hi))
+        } else {
+            if ay < top || ay > foot {
                 continue;
-            };
-            let (dx, dy) = (at.x.to_pt(), at.y.to_pt());
-            let (ax, ay) = (a.x.to_pt() + dx, a.y.to_pt() + dy);
-            let (bx, by) = (b.x.to_pt() + dx, b.y.to_pt() + dy);
-            let (from, to) = if a.x == b.x {
-                let top = inset(tl, ax).max(inset(tr, w - ax));
-                let foot = h - inset(bl, ax).max(inset(br, w - ax));
-                let (lo, hi) = (ay.min(by).max(top), ay.max(by).min(foot));
-                ((ax, lo), (ax, hi))
-            } else {
-                let left = inset(tl, ay).max(inset(bl, h - ay));
-                let right = w - inset(tr, ay).max(inset(br, h - ay));
-                let (lo, hi) = (ax.min(bx).max(left), ax.max(bx).min(right));
-                ((lo, ay), (hi, ay))
-            };
-            if from.0 < to.0 || from.1 < to.1 {
-                let point = |(x, y): (f64, f64)| Point::new(Abs::pt(x - dx), Abs::pt(y - dy));
-                path.move_to(point(from));
-                path.line_to(point(to));
             }
+            let left = inset(tl, ay).max(inset(bl, h - ay));
+            let right = w - inset(tr, ay).max(inset(br, h - ay));
+            let (lo, hi) = (ax.min(bx).max(left), ax.max(bx).min(right));
+            ((lo, ay), (hi, ay))
+        };
+        if from.0 < to.0 || from.1 < to.1 {
+            let point = |(x, y): (f64, f64)| Point::new(Abs::pt(x - dx), Abs::pt(y - dy));
+            out.move_to(point(from));
+            out.line_to(point(to));
         }
-        shape.path = path;
     }
+    out
 }
 
 /// What a slice of a block broken across pages draws of its backdrop with
@@ -527,7 +569,7 @@ pub fn backdrop_slice(
 /// What a slice draws of a block's own grid, as [`backdrop_slice`] draws its
 /// part of a backdrop, with its lines kept inside the corners of `radii` of
 /// the box the slices make.
-pub(in crate::layout) fn grid_slice(
+pub fn grid_slice(
     backdrop: &TextBackdrop,
     stacked: folio_component::Size,
     offset: Abs,

@@ -201,6 +201,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         row_cells: None,
         in_cell: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
+        slots: Default::default(),
         owners: None,
         columns: None,
         owner_columns: Vec::new(),
@@ -344,6 +345,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         theme.set_font(FontSlot::Minor, minor);
     }
     let mapped = mapped_slots(exported);
+    cx.slots = mapped.clone().into();
     for (slot, rgb) in &mapped {
         theme.set_color(*slot, *rgb);
     }
@@ -3831,6 +3833,8 @@ struct Cx<'a> {
     in_cell: bool,
     /// The colour of the slides, which translucent fills show over.
     under: Rgb,
+    /// The slots of the theme that `@export theme` maps, with their colours.
+    slots: Rc<[(ColorSlot, Rgb)]>,
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
@@ -4346,9 +4350,38 @@ struct Backdrop {
     id: ProvenanceId,
     /// The provenance of each primitive, by its node and instance.
     ids: HashMap<(Span, Location), ProvenanceId>,
+    /// The element's own box, whose corners its grid keeps inside and
+    /// whose borders lie over the grid; without borders where the element
+    /// is written as grouped shapes, whose panel has them.
+    boxed: Box<folio_core::layout::BlockBox>,
+    /// The colour under it, the element's `background`; the panel of an
+    /// element written as grouped shapes, which lies over it, has none.
+    /// `None` where the panel of a grid or a cell below it has the colour.
+    fill: Option<Rgb>,
+    /// The slots `@export theme` maps, as which its box is written.
+    slots: Rc<[(ColorSlot, Rgb)]>,
+    /// The corners of its grid that a cell with none of its own follows.
+    corners: Option<grid::Corners>,
 }
 
 impl Backdrop {
+    /// The element's box, `size` large, as layout draws it: its outline
+    /// filled with the colour under the backdrop, and its borders.
+    fn frame(
+        &self,
+        size: folio_component::Size,
+    ) -> (Option<folio_component::Shape>, Vec<folio_component::Shape>) {
+        let mut boxed = (*self.boxed).clone();
+        boxed.background = self.fill.map(|Rgb(r, g, b)| {
+            folio_component::Paint::Solid(folio_component::Color { r, g, b, a: 255 })
+        });
+        let radii = boxed.radii(size, true, true);
+        let mut shapes = folio_core::layout::rounded_shapes(&boxed, size, radii, true, true);
+        // The filled outline comes first.
+        let borders = shapes.split_off(usize::from(self.fill.is_some()));
+        (shapes.pop(), borders)
+    }
+
     /// Its shapes in a box of `size`, as layout fits it to the element's
     /// box: `None` where it draws nothing, an error where it holds what the
     /// shapes writer cannot write, which [`Backdrop::picture`] draws.
@@ -4356,13 +4389,49 @@ impl Backdrop {
         &self,
         size: folio_component::Size,
     ) -> Option<Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback>> {
-        let (resolved, origin) = folio_core::layout::resolve_backdrop(&self.drawn, size)?;
+        // The element's own grid lies below what its template draws.
+        let (grid, drawn) = self.drawn.layers();
+        let resolved = drawn.and_then(|d| folio_core::layout::resolve_backdrop(&d, size));
+        let mut under: Vec<_> = grid
+            .iter()
+            .flat_map(|grid| {
+                let radii = self.boxed.radii(size, true, true);
+                crate::office_shapes::background_grid(grid, size, radii, None, self.id)
+            })
+            .collect();
+        let (fill, borders) = self.frame(size);
+        // The box of an element too small for its grid to have lines is
+        // still its to draw.
+        let boxed = grid.is_some() && (fill.is_some() || !borders.is_empty());
+        if resolved.is_none() && under.is_empty() && !boxed {
+            return None;
+        }
+        let scheme = |color: &mut folio_ooxml::shapes::Rgba| {
+            let slot = self.slots.iter().find(|(_, c)| *c == color.rgb);
+            color.slot = slot.map(|(slot, _)| *slot);
+        };
+        let mark = |shape: &folio_component::Shape, part: &str| {
+            let at = |p: folio_component::Point| (emu(p.x), emu(p.y));
+            let name = format!("{} {part}", self.name);
+            let mut shape = crate::office_shapes::mark_shape(shape, name, self.id, &at)?;
+            shape.fill.iter_mut().for_each(scheme);
+            shape.line.iter_mut().for_each(|l| scheme(&mut l.color));
+            Some(folio_ooxml::shapes::Item::Shape(shape))
+        };
+        under.splice(0..0, fill.and_then(|s| mark(&s, "background")));
+        under.extend(borders.iter().filter_map(|s| mark(s, "border")));
+        let (resolved, origin) = resolved.unwrap_or_else(|| {
+            (
+                folio_core::layout::resolved::ResolvedDrawing::empty(),
+                folio_component::Point::zero(),
+            )
+        });
         let fallback = self.id;
         let mut id = |span: Span, location: Location| {
             self.ids.get(&(span, location)).copied().unwrap_or(fallback)
         };
         let mut label = |_: &folio_core::layout::resolved::ResolvedLabel| None;
-        let drawing = crate::office_shapes::drawing(
+        let mut drawing = crate::office_shapes::drawing(
             &resolved,
             size,
             origin,
@@ -4373,6 +4442,7 @@ impl Backdrop {
                 label: &mut label,
             },
         );
+        drawing.items.splice(0..0, under);
         Some(match folio_ooxml::shapes::coverage(&drawing) {
             Ok(()) => Ok(Box::new(drawing)),
             Err(uncovered) => Err(folio_ooxml::shapes::Fallback {
@@ -4390,9 +4460,29 @@ impl Backdrop {
         render: &mut Render<'_>,
     ) -> Option<Shape> {
         let mut fragment = Fragment::new(size);
-        fragment
-            .items
-            .extend(folio_core::layout::backdrop_items(&self.drawn, size));
+        let source = folio_core::span_map::source_ref(Span::detached());
+        let mark = |fragment: &mut Fragment, shape| {
+            let item = FragmentItem::shape(shape, source);
+            fragment.push(folio_component::Point::zero(), item);
+        };
+        let (fill, borders) = self.frame(size);
+        if let Some(fill) = fill {
+            mark(&mut fragment, fill);
+        }
+        let (grid, drawn) = self.drawn.layers();
+        if let Some(grid) = grid {
+            let radii = self.boxed.radii(size, true, true);
+            let lines = folio_core::layout::background_grid(&grid, size, radii);
+            fragment.items.extend(lines);
+        }
+        for border in borders {
+            mark(&mut fragment, border);
+        }
+        if let Some(drawn) = drawn {
+            fragment
+                .items
+                .extend(folio_core::layout::backdrop_items(&drawn, size));
+        }
         let image = render.export(&fragment, "")?;
         Some(Shape::Picture {
             frame,
@@ -5134,6 +5224,11 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
         lists: bool,
     ) {
+        // A part's own grid: a slide sets the text of an element's parts
+        // together, and no shape stands behind one alone.
+        if block.part.is_some() && block.backdrop.is_some() && self.hiding == 0 {
+            self.backdrop_left_out(block);
+        }
         // The template part that is the slide's title.
         if self
             .title_part
@@ -5820,8 +5915,8 @@ impl<'a> Cx<'a> {
             "backdrop-left-out",
             block.span,
             "PowerPoint holds this element's text where no backdrop can go (a table, a \
-             table's cell, an element written as grouped shapes, or the slide's title), so its \
-             backdrop is left out of the PowerPoint file"
+             table's cell, an element written as grouped shapes or a part of one, or the slide's \
+             title), so its backdrop or grid is left out of the PowerPoint file"
                 .into(),
         );
     }
@@ -5838,11 +5933,28 @@ impl<'a> Cx<'a> {
                 (key, self.id(item.span, item.location))
             })
             .collect();
+        // The element's colour, as the step shows it, lies under it, over
+        // the slide's.
+        let style = self.step_style(block.location, &block.style);
+        let fill = match Look::styled(self.props, style, block.span, self.under).fill {
+            Some(Color::Rgb(rgb)) => Some(rgb),
+            _ => None,
+        };
         Some(Backdrop {
             drawn,
             name: block.element.name.to_string(),
             id,
             ids,
+            boxed: Box::new(folio_core::layout::BlockBox::of(
+                style,
+                self.props,
+                block.span,
+                Abs::zero(),
+                Abs::zero(),
+            )),
+            fill,
+            slots: self.slots.clone(),
+            corners: None,
         })
     }
 
@@ -6070,7 +6182,10 @@ impl<'a> Cx<'a> {
             name: block.element.name.to_string(),
             header,
             body: (body, body_look),
-            backdrop: self.backdrop(block),
+            backdrop: self.backdrop(block).map(|mut b| {
+                b.boxed.border = Default::default();
+                b
+            }),
         }))
     }
 
@@ -7713,7 +7828,10 @@ fn place(
                 slide.shapes.extend(cells.placed(boxes, area));
                 continue;
             }
-            FreeKind::Over(backdrop) => {
+            FreeKind::Over(mut backdrop) => {
+                if let Some(corners) = backdrop.corners.take() {
+                    corners.follow(boxes, &mut backdrop.boxed.radius);
+                }
                 if let Some((origin, size, fragment)) = boxes.get(&location) {
                     let frame = frame_of(*origin, *size);
                     let shape = backdrop.placed(fragment.size, frame, render);
@@ -7904,12 +8022,19 @@ fn place(
                 let Grouped {
                     name,
                     header,
-                    body: (body, body_look),
+                    body: (body, mut body_look),
                     backdrop,
                 } = *grouped;
                 // Behind its panels; where it cannot be shapes, its
                 // picture behind the placeholders.
                 let size = boxes.get(&location).map(|(_, _, fragment)| fragment.size);
+                // The backdrop holds the element's fill, under what it
+                // draws, which its panel over it would hide.
+                if let Some(backdrop) = &backdrop
+                    && size.is_some_and(|size| backdrop.shapes(size).is_some())
+                {
+                    body_look.fill = None;
+                }
                 let backdrop = match backdrop.zip(size) {
                     Some((b, size)) => match b.shapes(size) {
                         Some(Ok(drawing)) => Some(drawing),

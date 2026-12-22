@@ -310,9 +310,16 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     // With `grid-snap: rows` on a page with a baseline grid, each row is
     // whole grid lines tall in Folio's layout (SPEC §7.3, §7.4): in Word,
     // that height at least.
+    let over_step = cx.over_step(block);
+    let on_lines = grid_box.grid_snap == GridSnap::Rows && over_step.is_some();
     let snapped = match grid_box.grid_snap {
         GridSnap::Rows => {
-            super::grid::row_step(cx).map(|step| snapped_rows(cx, &cells, rows, step))
+            let step = match over_step {
+                // Or whole ruled lines of the space it lies over (§6.3).
+                Some(step) => Some(step),
+                None => super::grid::row_step(cx),
+            };
+            step.map(|step| snapped_rows(cx, &cells, rows, step))
         }
         _ => None,
     };
@@ -451,6 +458,13 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             if cell_look.margins != common.margins {
                 format.margins = Some(cell_look.margins);
                 direct.push("padding");
+            }
+            if on_lines {
+                // Layout gives such a row no padding above and below its
+                // text, which stands on the space's lines (SPEC §6.3).
+                let margins = format.margins.get_or_insert(cell_look.margins);
+                margins.top = 0;
+                margins.bottom = 0;
             }
             if cell_look.fill != common.fill {
                 format.shading = Some(cell_look.fill);
@@ -595,7 +609,11 @@ fn snapped_rows(
         else {
             continue;
         };
-        let lines = twips(laid.size.height).div_ceil(step).max(1);
+        let lines = twips(laid.size.height)
+            // Whole lines may round up past as many rounded ones.
+            .saturating_sub(step / 50)
+            .div_ceil(step)
+            .max(1);
         let height = &mut heights[place.row];
         *height = Some(height.unwrap_or(0).max(lines * step));
     }

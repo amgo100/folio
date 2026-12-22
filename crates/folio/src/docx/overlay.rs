@@ -13,7 +13,7 @@
 use std::ops::Range;
 
 use folio_component::{Abs, ExportClass, Location, Mapping, Value};
-use folio_core::layout::{BreakBefore, Line, SpaceHeight};
+use folio_core::layout::{BreakBefore, GridSnap, Line, SpaceHeight};
 use folio_core::style::Properties;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::{Border, Inline, ParagraphBorders, ParagraphFormat, Run};
@@ -149,6 +149,23 @@ impl<'a> Cx<'a> {
             ruled: 0,
         });
         true
+    }
+
+    /// How far apart the lines are, in twips, that table `table` lies
+    /// over; `None` in a cell of another table there whose rows are not
+    /// whole lines, or in columns, where it is on no lines of the space.
+    pub(super) fn over_step(&self, table: &TextBlock) -> Option<u32> {
+        let over = self.over.last()?;
+        let apart = |b: &&TextBlock| {
+            b.location != table.location
+                && (matches!(b.table, Some(TableRole::Grid { .. }))
+                    && super::body::block_box(self.props, b).grid_snap != GridSnap::Rows
+                    || super::sections::columns_of(self.props, &b.style).is_some())
+        };
+        if self.enclosing.iter().skip(over.depth).any(apart) {
+            return None;
+        }
+        Some(twips(over.step))
     }
 
     /// Which of what layout sets over the open space the paragraph at
@@ -407,7 +424,7 @@ impl<'a> Cx<'a> {
             let foot = next.top + first.baseline + first.descent;
             Some(whole(foot, over.step).saturating_sub(1))
         });
-        let left = whole(over.space.height, over.step);
+        let left = whole(over.space.height + over.step * REACH, over.step);
         let below = match after {
             Some(Some(before)) => before,
             None if left > 0 => over.count.saturating_sub(left),
@@ -436,14 +453,20 @@ impl<'a> Cx<'a> {
     /// on: the lines its content leaves empty follow it.
     pub(super) fn close_over(&mut self, block: &TextBlock, start: usize) {
         let Some(over) = self.over.pop() else { return };
-        let mut left = whole(over.space.height, over.step);
+        let mut left = whole(over.space.height + over.step * REACH, over.step);
         // Those that a block in it leaves empty below the last of what it
         // holds are not among them.
         if let Some(last) = over.space.over.last()
             && over.next == over.space.over.len()
             && !over.bare
         {
-            let lines = (last.end.to_pt() / over.step.to_pt() - FUZZ)
+            // A formula may reach a little below its last line, as where it
+            // is written.
+            let below = match last.lines.is_none() && last.location != Location::DETACHED {
+                true => REACH,
+                false => FUZZ,
+            };
+            let lines = (last.end.to_pt() / over.step.to_pt() - below)
                 .ceil()
                 .max(0.0) as u32;
             left += lines

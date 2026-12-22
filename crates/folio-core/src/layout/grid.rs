@@ -290,11 +290,28 @@ const MAX_MEASURE: f64 = 1_000_000.0;
 /// cell (SPEC §3.3, #1122): the core's measure of its content as one
 /// column and the element's computed values. Nothing is laid out while
 /// tracks are sized, so a region it asks for takes nothing.
-struct MeasureCx<'a> {
+pub(super) struct MeasureCx<'a> {
     core: IntrinsicSizes,
     containers: &'a Containers,
     index: usize,
     style: &'a ComputedStyle,
+}
+
+impl<'a> MeasureCx<'a> {
+    /// The services to container `index` that only answer the computed
+    /// values of an element of `style` (`LayoutContainer::flow_width`).
+    pub(super) fn values(
+        containers: &'a Containers,
+        index: usize,
+        style: &'a ComputedStyle,
+    ) -> Self {
+        Self {
+            core: IntrinsicSizes::default(),
+            containers,
+            index,
+            style,
+        }
+    }
 }
 
 impl LayoutCx for MeasureCx<'_> {

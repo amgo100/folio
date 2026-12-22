@@ -234,6 +234,7 @@ pub fn sample_drawing() -> shapes::Drawing {
                         Some(Rgba {
                             rgb: blue,
                             alpha: 96,
+                            slot: None,
                         }),
                         Some(line(Vec::new())),
                         21,

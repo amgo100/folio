@@ -3232,7 +3232,53 @@
         </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="4" name="shape.bar"/>
+            <p:cNvPr id="4" name="keypoint background"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="6355080" cy="678001"/>
+            </a:xfrm>
+            <a:custGeom>
+              <a:avLst/>
+              <a:gdLst/>
+              <a:ahLst/>
+              <a:cxnLst/>
+              <a:rect b="b" l="0" r="r" t="0"/>
+              <a:pathLst>
+                <a:path h="678001" stroke="0" w="6355080">
+                  <a:moveTo>
+                    <a:pt x="0" y="0"/>
+                  </a:moveTo>
+                  <a:lnTo>
+                    <a:pt x="6355080" y="0"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="6355080" y="678001"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="678001"/>
+                  </a:lnTo>
+                  <a:lnTo>
+                    <a:pt x="0" y="0"/>
+                  </a:lnTo>
+                  <a:close/>
+                </a:path>
+              </a:pathLst>
+            </a:custGeom>
+            <a:solidFill>
+              <a:srgbClr val="FFF4D6"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="5" name="shape.bar"/>
             <p:cNvSpPr/>
             <p:nvPr/>
           </p:nvSpPr>
@@ -3255,7 +3301,7 @@
       </p:grpSp>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr id="5" name="grid"/>
+          <p:cNvPr id="6" name="grid"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
@@ -3269,7 +3315,7 @@
         </p:grpSpPr>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="6" name="TextBox 5"/>
+            <p:cNvPr id="7" name="TextBox 6"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
@@ -3414,7 +3460,7 @@
         </p:sp>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="7" name="TextBox 6"/>
+            <p:cNvPr id="8" name="TextBox 7"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
