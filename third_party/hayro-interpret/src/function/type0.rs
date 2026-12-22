@@ -1,4 +1,4 @@
-use crate::function::{Clamper, TupleVec, Values, interpolate};
+use crate::function::{Clamper, TupleVec, Values, interpolate, keeps};
 use hayro_syntax::bit_reader::BitReader;
 use hayro_syntax::object::Array;
 use hayro_syntax::object::Stream;
@@ -52,6 +52,12 @@ impl Type0 {
 
         let decode = dict.get::<TupleVec>(DECODE).unwrap_or(range.clone());
 
+        // Folio: a function of more inputs than a number has bits could not
+        // have its samples.
+        if sizes.len() > 32 || !keeps(dict, 2 * (encode.len() + decode.len())) {
+            return None;
+        }
+
         // Folio: only the samples the function has are read, however much data
         // follows them, and they are kept in one list, which takes four bytes
         // a sample rather than a map's hundred.
@@ -99,6 +105,12 @@ impl Type0 {
             encode,
             decode,
         })
+    }
+
+    /// What an evaluation costs: a step for every corner of a cell of the
+    /// grid (Folio).
+    pub(super) fn cost(&self) -> u64 {
+        (64 + self.range.len() as u64 * 4).saturating_mul(1 << self.sizes.len())
     }
 
     /// Evaluate a type 0 function with the given input.

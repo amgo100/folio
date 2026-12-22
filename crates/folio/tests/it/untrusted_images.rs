@@ -604,8 +604,112 @@ fn page_trees_that_nest() {
         pdf("", b"0 0 1 1 re f", &nodes).replace_first(b"/Kids [3 0 R]", b"/Kids [5 0 R]")
     };
     read(tree(100, 1), "tree.pdf");
-    cannot_be_read(&error(tree(10_000, 1), "deep.pdf"), "PDF");
-    cannot_be_read(&error(tree(60, 2), "twice.pdf"), "PDF");
+    // Not a figure of the first page that is less deep.
+    wears(tree(300, 1), "deep.pdf");
+    wears(tree(10_000, 1), "deeper.pdf");
+    wears(tree(60, 2), "twice.pdf");
+}
+
+/// A figure is refused as drawing it takes more than Folio does.
+fn wears(bytes: Vec<u8>, name: &str) {
+    let message = error(bytes, name);
+    cannot_be_read(&message, "PDF");
+    assert!(message.contains("more work"), "{message}");
+}
+
+/// Streams that fail, or give nothing, after they were decompressed count
+/// as others do, however often they are read; so do streams of no filter.
+#[test]
+fn streams_that_fail_count() {
+    let resources = "/Resources << /XObject << /X 5 0 R >> >>";
+    let often = "/X Do ".repeat(100_000);
+    let form = |filter: &str, data: &[u8]| {
+        let dict = format!("/Type /XObject /Subtype /Form /BBox [0 0 100 100] {filter}");
+        pdf(resources, often.as_bytes(), &[stream(&dict, data)])
+    };
+    let zeros = deflate(&[0; 1 << 20], 200 << 20);
+    for (name, params) in [
+        ("predictor.pdf", "/Predictor 2 /BitsPerComponent 3"),
+        ("row.pdf", "/Predictor 12 /Columns 2000000000"),
+    ] {
+        let filter = format!("{FLATE} /DecodeParms << {params} >>");
+        wears(form(&filter, &zeros), name);
+    }
+    // Runs without the byte that ends them.
+    let runs = deflate(&[129, 0], (200 << 20) / 64);
+    wears(
+        form("/Filter [/FlateDecode /RunLengthDecode]", &runs),
+        "runs.pdf",
+    );
+    wears(form("", &vec![b' '; 5 << 20]), "plain.pdf");
+    // Four bytes from each `z`.
+    let z = deflate(&[b'z'; 1 << 20], 100 << 20);
+    bursts(form("/Filter [/FlateDecode /ASCII85Decode]", &z), "z.pdf");
+}
+
+/// Functions that keep long lists of numbers, named many times over.
+#[test]
+fn long_functions() {
+    let page = "/Resources << /Shading << /S << /ShadingType 2 /ColorSpace /DeviceRGB \
+                /Coords [0 0 100 0] /Function 5 0 R >> >> >>";
+    let functions = "6 0 R ".repeat(100_000);
+    let stitch = format!(
+        "<< /FunctionType 3 /Functions [{functions}] /Domain [0 1] /Bounds [] /Encode [0 1] >>"
+    );
+    let numbers = "0 ".repeat(1_000_000);
+    let long = format!("<< /FunctionType 2 /Domain [0 1] /C0 [{numbers}] /C1 [{numbers}] /N 1 >>");
+    let functions = [stitch.into_bytes(), long.into_bytes()];
+    wears(pdf(page, b"/S sh", &functions), "long.pdf");
+}
+
+/// A colour of 20 inks takes a million steps to work out from samples, for
+/// each pixel of an image.
+#[test]
+fn sampled_functions_of_many_inputs() {
+    let page = "/Resources << /XObject << /X 5 0 R >> >>";
+    let names: String = (0..20).map(|i| format!("/Ink{i} ")).collect();
+    let function = stream(
+        &format!(
+            "/FunctionType 0 /BitsPerSample 8 /Range [0 1] /Domain [{}] /Size [{}] {FLATE}",
+            "0 1 ".repeat(20),
+            "2 ".repeat(20)
+        ),
+        &deflate(&[0; 1 << 20], 1 << 20),
+    );
+    let figure = |side: usize| {
+        let image = stream(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {side} /Height {side} \
+                 /ColorSpace [/DeviceN [{names}] /DeviceGray 6 0 R] /BitsPerComponent 8 {FLATE}"
+            ),
+            &deflate(&[128; 1 << 10], side * side * 20),
+        );
+        pdf(page, b"/X Do", &[image, function.clone()])
+    };
+    read(figure(1), "small.pdf");
+    wears(figure(1000), "large.pdf");
+}
+
+/// Meshes of many colour components, and of rows of no vertices, which had
+/// no end.
+#[test]
+fn meshes_that_expand() {
+    let page = "/Resources << /Shading << /S 5 0 R >> >>";
+    let mesh = |per_row: usize, components: usize, size: usize| {
+        let dict = format!(
+            "/ShadingType 5 /ColorSpace /DeviceGray /BitsPerCoordinate 1 /BitsPerComponent 1 \
+             /VerticesPerRow {per_row} /Decode [0 1 0 1 {}] {FLATE}",
+            "0 1 ".repeat(components)
+        );
+        pdf(
+            page,
+            b"/S sh",
+            &[stream(&dict, &deflate(&[0; 1 << 10], size))],
+        )
+    };
+    read(mesh(2, 1, 1 << 10), "small.pdf");
+    read(mesh(0, 1, 1 << 10), "endless.pdf");
+    wears(mesh(2, 1000, 200 << 20), "components.pdf");
 }
 
 /// A figure is embedded, in a document that need not be PDF/UA, within the

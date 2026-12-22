@@ -4,7 +4,8 @@ use crate::reader::Reader;
 use crate::trivia::is_white_space_character;
 use alloc::vec::Vec;
 
-pub(crate) fn decode(data: &[u8]) -> Option<Vec<u8>> {
+// Folio: the decoding stops past `limit` bytes, as a `z` writes four.
+pub(crate) fn decode(data: &[u8], limit: usize) -> Option<Vec<u8>> {
     const POW_85: [u32; 5] = [52200625, 614125, 7225, 85, 1];
 
     let mut reader = Reader::new(data);
@@ -59,6 +60,10 @@ pub(crate) fn decode(data: &[u8]) -> Option<Vec<u8>> {
     let mut group = Vec::with_capacity(5);
 
     loop {
+        if decoded.len() > limit {
+            return Some(decoded);
+        }
+
         let Some(b) = read_byte() else {
             // Be lenient and accept what we have (see PDFBOX-5910).
             flush_group(&mut group, &mut decoded)?;

@@ -20,7 +20,8 @@ use core::ops::Deref;
 
 /// Folio: what a page or a node of the page tree is charged, in bytes: more
 /// than its memory, for the time that reading it takes. One deep in the tree
-/// keeps the resources of all the nodes above it, and is charged for them.
+/// keeps the resources of all the nodes above it, and is charged for them, as
+/// it is for its dictionary.
 const PAGE_BYTES: u64 = 8 << 10;
 
 /// Attributes that can be inherited.
@@ -84,7 +85,7 @@ impl<'a> Pages<'a> {
                 )
             {
                 // Folio: each page is charged for.
-                if !dict.charge(PAGE_BYTES) {
+                if !dict.charge(PAGE_BYTES + dict.data().len() as u64 * 16) {
                     break;
                 }
                 pages.push(page);
@@ -122,6 +123,8 @@ fn resolve_pages<'a>(
     // Folio: page trees nested more deeply than `MAX_NESTING` are not read,
     // and each node and page is charged for.
     if depth >= crate::MAX_NESTING {
+        // The pages below would be missing, and others in their place.
+        pages_dict.limits().reach(crate::Limit::Read);
         return None;
     }
 
@@ -145,7 +148,8 @@ fn resolve_pages<'a>(
     let kids = pages_dict.get::<Array<'a>>(KIDS)?;
 
     for dict in kids.iter::<Dict<'_>>() {
-        if !pages_dict.charge(PAGE_BYTES * u64::from(depth / 8 + 1)) {
+        let bytes = PAGE_BYTES * u64::from(depth / 8 + 1) + dict.data().len() as u64 * 16;
+        if !pages_dict.charge(bytes) {
             break;
         }
 

@@ -57,19 +57,24 @@ are trusted:
   counted once, and the most any filter writes; `MAX_READ_BYTES` (2 GiB),
   the most that reading decompresses and builds, counted every time; and
   `Limits`, the meter that the file's cross-reference table carries. Once
-  a limit is reached, nothing more is decompressed.
+  a limit is reached, nothing more is decompressed. `Room` is what one
+  filter may write, and counts what it wrote even where it then failed.
 - `src/pdf.rs`: `Pdf::new_limited`, and `Pdf::limit_reached`, which says
-  which `Limit` a file reached, so that Folio can refuse the figure.
+  which `Limit` a file reached, so that Folio can refuse the figure;
+  `Pdf::lift_limits`, for the embedding, which reads again what Folio has
+  read within the limits.
 - `src/xref.rs`: the limits passed to the reading and repair of the
   cross-reference table; its streams' entries are charged for, and are at
   most `MAX_OBJECTS`; entries of no bytes are refused.
 - `src/object/stream.rs`, `src/filter/mod.rs`, `src/filter/lzw_flate.rs`,
-  `src/filter/run_length.rs`: Flate, LZW and run-length decoding stop past
-  the limit, with a new `DecodeFailure::StreamTooLarge`; the arithmetic of
+  `src/filter/run_length.rs`, `src/filter/ascii_85.rs`: Flate, LZW,
+  run-length and ASCII85 decoding stop past the limit, with a new
+  `DecodeFailure::StreamTooLarge`; a stream's data in the file counts too; the arithmetic of
   the predictors no longer overflows.
 - `src/data.rs`: an object stream is kept with its offsets, read once.
-- `src/object/dict.rs`: `Dict::charge`, with which `hayro-interpret`
-  counts what it builds.
+- `src/object/dict.rs`, `src/object/array.rs`: dictionaries and arrays are
+  charged for each time they are read; `Dict::charge` and `Dict::limits`,
+  with which `hayro-interpret` counts what it builds and computes.
 - `src/page.rs`: page trees nest at most `MAX_NESTING` deep, each node and
   page is charged for, and a page's content streams, joined, are no longer
   than one may be.

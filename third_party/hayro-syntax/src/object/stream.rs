@@ -2,7 +2,7 @@
 
 use crate::crypto::DecryptionTarget;
 use crate::filter::Filter;
-use crate::limits::{Limit, Limits};
+use crate::limits::{Limit, Limits, Room};
 use crate::object;
 use crate::object::Dict;
 use crate::object::Name;
@@ -204,6 +204,9 @@ impl<'a> Stream<'a> {
             .filter_bytes()
             .saturating_add(image_params.height as usize);
         let data = self.raw_data();
+        if !limits.charge(data.len() as u64) {
+            return Err(DecodeFailure::StreamTooLarge);
+        }
         let filters_and_params = self.filters_and_params();
 
         let mut current: Option<FilterResult<'a>> = None;
@@ -213,19 +216,21 @@ impl<'a> Stream<'a> {
             .iter()
             .zip(filters_and_params.params.iter())
         {
-            let new = filter
-                .apply(
-                    current.as_ref().map(|c| c.data.as_ref()).unwrap_or(&data),
-                    params,
-                    image_params,
-                    filter_bytes,
-                )
-                .inspect_err(|e| {
-                    if matches!(e, DecodeFailure::StreamTooLarge) {
-                        limits.reach(Limit::Stream);
-                    }
-                })?;
-            if !limits.charge(new.data.len() as u64) {
+            let room = Room::new(filter_bytes);
+            let new = filter.apply(
+                current.as_ref().map(|c| c.data.as_ref()).unwrap_or(&data),
+                params,
+                image_params,
+                &room,
+            );
+            // What the filter wrote counts even where it then failed.
+            let wrote = new.as_ref().map_or(0, |new| new.data.len() as u64);
+            let fits = limits.charge(room.wrote().max(wrote));
+            if matches!(new, Err(DecodeFailure::StreamTooLarge)) {
+                limits.reach(Limit::Stream);
+            }
+            let new = new?;
+            if !fits {
                 return Err(DecodeFailure::StreamTooLarge);
             }
             current = Some(new);

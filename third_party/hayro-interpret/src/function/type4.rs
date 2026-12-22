@@ -13,6 +13,8 @@ use std::ops::Rem;
 pub(crate) struct Type4 {
     program: Vec<PostScriptOp>,
     clamper: Clamper,
+    // Folio: the bytes the program is written in.
+    len: u64,
 }
 
 impl Type4 {
@@ -30,8 +32,15 @@ impl Type4 {
 
         Some(Self {
             clamper,
+            len: program.len() as u64,
             program: parse_procedure(&program)?,
         })
+    }
+
+    /// What an evaluation costs: a program has no loops, so it runs each
+    /// operator at most once (Folio).
+    pub(super) fn cost(&self) -> u64 {
+        self.len
     }
 
     /// Evaluate the function with the given input.
@@ -580,6 +589,7 @@ mod tests {
     use std::f32::consts::LN_10;
     use std::sync::Arc;
 
+    use hayro_syntax::Limits;
     use hayro_syntax::object::Number;
     use smallvec::smallvec;
 
@@ -622,6 +632,7 @@ mod tests {
         let procedure = parse_procedure(procedure.as_bytes()).unwrap();
 
         let type4 = Type4 {
+            len: prog.len() as u64,
             program: procedure,
             clamper: Clamper {
                 domain: TupleVec::default(),
@@ -910,13 +921,17 @@ mod tests {
     fn domain() {
         let procedure = parse_procedure(b"{  }").unwrap();
 
-        let type4 = Function(Arc::new(FunctionType::Type4(Type4 {
-            program: procedure,
-            clamper: Clamper {
-                domain: smallvec![(-5.0, 5.0), (-5.0, 5.0), (-5.0, 5.0)],
-                range: None,
-            },
-        })));
+        let type4 = Function(
+            Arc::new(FunctionType::Type4(Type4 {
+                len: 4,
+                program: procedure,
+                clamper: Clamper {
+                    domain: smallvec![(-5.0, 5.0), (-5.0, 5.0), (-5.0, 5.0)],
+                    range: None,
+                },
+            })),
+            Limits::default(),
+        );
 
         let input = smallvec![-10.0, -2.0, 6.0];
         let res = type4.eval(input).unwrap();

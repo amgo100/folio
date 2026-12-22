@@ -137,6 +137,14 @@ pub(crate) fn object_offsets(stream: &Stream<'_>, data: &[u8]) -> Option<ObjectO
     if num_objects > MAX_OBJECTS {
         return None;
     }
+    // An object takes four bytes or more here.
+    let most = num_objects.min(data.len() / 4 + 1) as u64;
+    if !stream
+        .dict()
+        .charge(most * size_of::<(u32, usize)>() as u64)
+    {
+        return None;
+    }
 
     let mut r = Reader::new(data);
     let mut offsets = Vec::new();

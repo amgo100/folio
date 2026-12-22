@@ -69,17 +69,22 @@ too (#376, #382):
   functions are read with their depth, at most `MAX_DEPTH` (32), so that a
   long chain of references no longer overflows the stack; every function
   read is charged to the file's limit (`Dict::charge` of `hayro-syntax`),
-  as functions can name each other many times over.
+  with the numbers it keeps (also `src/function/type2.rs`), as functions
+  can name each other many times over, and so is every evaluation, by what
+  it computes: a sampled function's takes a step for each corner of a cell
+  of its grid, two to the power of its inputs.
 - `src/function/type4.rs`: the procedures of a calculator function nest at
   most `MAX_NESTING` deep, and its program is charged for.
 - `src/function/type0.rs`: a sampled function keeps its samples in one
   flat table instead of a hash map, reads no more of them than its `Size`
-  says and is charged for them.
+  says and is charged for them; one of more than 32 inputs is not read.
 - `src/color.rs`: the base, alternate and underlying colour spaces of
   others are read with their depth, at most `MAX_DEPTH` (16), and DeviceN
   reads at most 256 names.
 - `src/shading.rs`: the vertices, triangles and patches of mesh shadings
-  are charged for as they are read.
+  are charged for, by the components of their colors, before they are read;
+  a lattice of rows of fewer than two vertices is refused (rows of none had
+  no end).
 
 The whole change is `third_party/patches/hayro-interpret.patch` in Folio's repository;
 `scripts/patch-third-party.sh` rebuilds this directory from the release and

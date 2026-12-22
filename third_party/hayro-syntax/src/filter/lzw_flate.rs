@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 pub(crate) mod flate {
     use super::*;
     use crate::filter::lzw_flate::{PredictorParams, apply_predictor};
+    use crate::limits::Room;
     use crate::object::Dict;
     use crate::object::stream::DecodeFailure;
 
@@ -16,33 +17,31 @@ pub(crate) mod flate {
     pub(crate) fn decode(
         data: &[u8],
         params: &Dict<'_>,
-        limit: usize,
+        room: &Room,
     ) -> Result<Vec<u8>, DecodeFailure> {
         use flate2::read::{DeflateDecoder, ZlibDecoder};
         use std::io::Read;
 
         // The data, at most one byte past the limit, or `None` where the
         // stream is broken.
-        fn inflate(decoder: impl Read, limit: usize) -> Option<Vec<u8>> {
+        fn inflate(decoder: impl Read, room: &Room) -> Option<Vec<u8>> {
             let mut result = Vec::new();
-            decoder
-                .take((limit as u64).saturating_add(1))
-                .read_to_end(&mut result)
-                .ok()
-                .map(|_| result)
+            let read = decoder
+                .take((room.max as u64).saturating_add(1))
+                .read_to_end(&mut result);
+            room.write(result.len());
+            read.ok().map(|_| result)
         }
 
-        let decoded = inflate(ZlibDecoder::new(data), limit)
-            .or_else(|| inflate(DeflateDecoder::new(data), limit))
+        let decoded = inflate(ZlibDecoder::new(data), room)
+            .or_else(|| inflate(DeflateDecoder::new(data), room))
             .or_else(|| {
                 warn!("flate stream is broken, decoding with fallback");
 
-                fallback::decode(data, limit)
+                fallback(data, room)
             })
             .ok_or(DecodeFailure::StreamDecode)?;
-        if decoded.len() > limit {
-            return Err(DecodeFailure::StreamTooLarge);
-        }
+        let decoded = room.fit(decoded)?;
         let params = PredictorParams::from_params(params);
         apply_predictor(decoded, &params).ok_or(DecodeFailure::StreamDecode)
     }
@@ -51,18 +50,22 @@ pub(crate) mod flate {
     pub(crate) fn decode(
         data: &[u8],
         params: &Dict<'_>,
-        limit: usize,
+        room: &Room,
     ) -> Result<Vec<u8>, DecodeFailure> {
-        let decoded = fallback::decode(data, limit).ok_or(DecodeFailure::StreamDecode)?;
-        if decoded.len() > limit {
-            return Err(DecodeFailure::StreamTooLarge);
-        }
+        let decoded = fallback(data, room).ok_or(DecodeFailure::StreamDecode)?;
+        let decoded = room.fit(decoded)?;
         let params = PredictorParams::from_params(params);
         apply_predictor(decoded, &params).ok_or(DecodeFailure::StreamDecode)
     }
 
     /// Ported from <https://github.com/mozilla/pdf.js/blob/master/src/core/flate_stream.js>
     /// TODO: Rewrite this in idiomatic Rust.
+    fn fallback(data: &[u8], room: &Room) -> Option<Vec<u8>> {
+        let decoded = fallback::decode(data, room.max)?;
+        room.write(decoded.len());
+        Some(decoded)
+    }
+
     mod fallback {
         use alloc::vec;
         use alloc::vec::Vec;
@@ -584,6 +587,7 @@ pub(crate) mod flate {
 pub(crate) mod lzw {
     use crate::bit_reader::BitReader;
     use crate::filter::lzw_flate::{PredictorParams, apply_predictor};
+    use crate::limits::Room;
     use crate::object::Dict;
     use crate::object::stream::DecodeFailure;
     use alloc::vec;
@@ -595,15 +599,15 @@ pub(crate) mod lzw {
     pub(crate) fn decode(
         data: &[u8],
         params: &Dict<'_>,
-        limit: usize,
+        room: &Room,
     ) -> Result<Vec<u8>, DecodeFailure> {
         let params = PredictorParams::from_params(params);
 
-        let decoded =
-            decode_impl(data, params.early_change, limit).ok_or(DecodeFailure::StreamDecode)?;
-        if decoded.len() > limit {
-            return Err(DecodeFailure::StreamTooLarge);
-        }
+        let mut decoded = vec![];
+        let result = decode_impl(data, params.early_change, room.max, &mut decoded);
+        room.write(decoded.len());
+        result.ok_or(DecodeFailure::StreamDecode)?;
+        let decoded = room.fit(decoded)?;
 
         apply_predictor(decoded, &params).ok_or(DecodeFailure::StreamDecode)
     }
@@ -613,23 +617,27 @@ pub(crate) mod lzw {
     const MAX_ENTRIES: usize = 4096;
     const INITIAL_SIZE: u16 = 258;
 
-    fn decode_impl(data: &[u8], early_change: bool, limit: usize) -> Option<Vec<u8>> {
+    fn decode_impl(
+        data: &[u8],
+        early_change: bool,
+        limit: usize,
+        decoded: &mut Vec<u8>,
+    ) -> Option<()> {
         let mut table = Table::new(early_change);
         let mut bit_size = table.code_length();
         let mut reader = BitReader::new(data);
-        let mut decoded = vec![];
         let mut prev = None;
 
         loop {
             if decoded.len() > limit {
-                return Some(decoded);
+                return Some(());
             }
 
             let next = match reader.read(bit_size) {
                 Some(code) => code as usize,
                 None => {
                     warn!("premature EOF in LZW stream, EOD code missing");
-                    return Some(decoded);
+                    return Some(());
                 }
             };
 
@@ -639,7 +647,7 @@ pub(crate) mod lzw {
                     prev = None;
                     bit_size = table.code_length();
                 }
-                EOD => return Some(decoded),
+                EOD => return Some(()),
                 new => {
                     if new > table.size() {
                         warn!("invalid LZW code: {} (table size: {})", new, table.size());
@@ -998,13 +1006,14 @@ impl Predictor for Paeth {
 #[cfg(test)]
 #[rustfmt::skip]
 mod tests {
+    use crate::limits::Room;
     use crate::filter::lzw_flate::{PredictorParams, apply_predictor, flate, lzw};
     use crate::object::Dict;
 
     #[test]
     fn decode_lzw() {
         let input = [0x80, 0x0B, 0x60, 0x50, 0x22, 0x0C, 0x0C, 0x85, 0x01];
-        let decoded = lzw::decode(&input, &Dict::default(), 1 << 20).unwrap();
+        let decoded = lzw::decode(&input, &Dict::default(), &Room::new(1 << 20)).unwrap();
 
         assert_eq!(decoded, vec![45, 45, 45, 45, 45, 65, 45, 45, 45, 66]);
     }
@@ -1015,7 +1024,7 @@ mod tests {
             0x78, 0x9c, 0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x7, 0x0, 0x5, 0x8c, 0x1, 0xf5,
         ];
 
-        let decoded = flate::decode(&input, &Dict::default(), 1 << 20).unwrap();
+        let decoded = flate::decode(&input, &Dict::default(), &Room::new(1 << 20)).unwrap();
         assert_eq!(decoded, b"Hello");
     }
 
@@ -1023,7 +1032,7 @@ mod tests {
     fn decode_flate() {
         let input = [0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0x7, 0x0];
 
-        let decoded = flate::decode(&input, &Dict::default(), 1 << 20).unwrap();
+        let decoded = flate::decode(&input, &Dict::default(), &Room::new(1 << 20)).unwrap();
         assert_eq!(decoded, b"Hello");
     }
     

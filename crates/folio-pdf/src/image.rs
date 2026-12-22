@@ -92,6 +92,12 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     let newer = pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
     if embed && !newer {
         settle(&pdf);
+        if pdf.limit_reached().is_some() {
+            return Err(broken(&"it takes more to read than Folio does"));
+        }
+        // The embedding reads the same again, and would leave out what it
+        // could not read without saying so.
+        pdf.lift_limits();
         return Ok((Drawable::Pdf(PdfDocument::new(pdf)), None));
     }
     let note = (embed && newer).then(|| {

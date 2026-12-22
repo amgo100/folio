@@ -1,4 +1,4 @@
-use crate::function::{Clamper, Function, TupleVec, Values, interpolate};
+use crate::function::{Clamper, Function, TupleVec, Values, interpolate, keeps};
 use hayro_syntax::object::Array;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Object;
@@ -34,6 +34,10 @@ impl Type3 {
         bounds.push(domain.1 + 0.0001);
 
         let encode = dict.get::<TupleVec>(ENCODE)?;
+        // Folio: both are kept.
+        if !keeps(dict, bounds.len() + 2 * encode.len()) {
+            return None;
+        }
 
         Some(Self {
             functions,

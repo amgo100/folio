@@ -62,6 +62,13 @@ impl Pdf {
         self.xref.limits().reached()
     }
 
+    /// Reads the file from now on without limits, unless it has reached one:
+    /// for a caller that has read, within the limits, all that something
+    /// else will read again (Folio).
+    pub fn lift_limits(&self) {
+        self.xref.limits().lift();
+    }
+
     fn load(
         data: impl Into<PdfData>,
         password: &str,

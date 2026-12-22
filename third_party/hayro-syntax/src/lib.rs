@@ -111,7 +111,7 @@ pub mod reader;
 
 pub use data::PdfData;
 pub use filter::*;
-pub use limits::{Limit, MAX_READ_BYTES, MAX_STREAM_BYTES};
+pub use limits::{Limit, Limits, MAX_READ_BYTES, MAX_STREAM_BYTES};
 pub use pdf::*;
 
 // Folio: limits on hostile input (Folio #333; see FOLIO.md).

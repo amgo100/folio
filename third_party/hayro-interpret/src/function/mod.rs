@@ -12,6 +12,7 @@ use crate::function::type0::Type0;
 use crate::function::type2::Type2;
 use crate::function::type3::Type3;
 use crate::function::type4::Type4;
+use hayro_syntax::Limits;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::dict::keys::{DOMAIN, FUNCTION_TYPE, RANGE};
 use hayro_syntax::object::{Object, dict_or_stream};
@@ -36,7 +37,7 @@ pub(super) const MAX_DEPTH: u32 = 32;
 
 /// A PDF function.
 #[derive(Debug, Clone)]
-pub struct Function(Arc<FunctionType>);
+pub struct Function(Arc<FunctionType>, Limits);
 
 impl Function {
     /// Create a new function.
@@ -70,11 +71,23 @@ impl Function {
             _ => return None,
         };
 
-        Some(Self(Arc::new(function_type)))
+        Some(Self(Arc::new(function_type), dict.limits()))
     }
 
     /// Evaluate the function with the given input.
     pub fn eval(&self, input: Values) -> Option<Values> {
+        // Folio: each evaluation is charged for by what it computes, as a
+        // file can have a long one done for every pixel.
+        let cost = match self.0.as_ref() {
+            FunctionType::Type0(t0) => t0.cost(),
+            FunctionType::Type2(t2) => t2.cost(),
+            FunctionType::Type3(_) => 16,
+            FunctionType::Type4(t4) => t4.cost(),
+        };
+        if !self.1.charge(cost) {
+            return None;
+        }
+
         match self.0.as_ref() {
             FunctionType::Type0(t0) => t0.eval(input),
             FunctionType::Type2(t2) => Some(t2.eval(*input.first()?)),
@@ -82,6 +95,12 @@ impl Function {
             FunctionType::Type4(t4) => Some(t4.eval(input)?),
         }
     }
+}
+
+/// Charges for the `numbers` that a function reads from its dictionary and
+/// keeps; `false` when they are more than reading the file may take (Folio).
+fn keeps(dict: &Dict<'_>, numbers: usize) -> bool {
+    dict.charge(numbers as u64 * 32)
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +113,13 @@ impl Clamper {
     fn new(dict: &Dict<'_>) -> Option<Self> {
         let domain = dict.get::<TupleVec>(DOMAIN)?;
         let range = dict.get::<TupleVec>(RANGE);
+        // Folio: both are kept.
+        if !keeps(
+            dict,
+            2 * (domain.len() + range.as_ref().map_or(0, |r| r.len())),
+        ) {
+            return None;
+        }
 
         Some(Self { domain, range })
     }

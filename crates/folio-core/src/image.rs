@@ -122,7 +122,10 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
             })
             .map_err(|_| broken(&"the PDF reader failed on it"))?
             .map_err(|e| broken(&format_args!("{e:?}")))?;
-            let Some(page) = pdf.pages().first() else {
+            // Pages past a limit are missing.
+            let first = pdf.pages().first();
+            pdf_within_limits(&pdf).map_err(|e| broken(&e))?;
+            let Some(page) = first else {
                 return Err(broken(&"it has no pages"));
             };
             let (width, height) = page.render_dimensions();
@@ -309,6 +312,21 @@ fn too_large(total: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks that what was read of a PDF file so far took no more than a file
+/// may.
+fn pdf_within_limits(pdf: &hayro_syntax::Pdf) -> Result<(), String> {
+    match pdf.limit_reached() {
+        Some(hayro_syntax::Limit::Stream) => Err(format!(
+            "its streams take more than the {} decompressed that Folio reads",
+            megabytes(hayro_syntax::MAX_STREAM_BYTES)
+        )),
+        Some(hayro_syntax::Limit::Read) => {
+            Err("its page takes more work to draw than Folio does".into())
+        }
+        None => Ok(()),
+    }
+}
+
 /// Checks that a PDF figure's page can be drawn within the PDF reader's
 /// limits, by converting it to SVG as the PDF writer and the renderer do:
 /// no form XObject that draws itself, no more work than the reader does,
@@ -361,18 +379,7 @@ fn pdf_page_fits(
             _ => {}
         }
     }
-    match pdf.limit_reached() {
-        Some(hayro_syntax::Limit::Stream) => {
-            return Err(format!(
-                "its streams take more than the {} decompressed that Folio reads",
-                megabytes(hayro_syntax::MAX_STREAM_BYTES)
-            ));
-        }
-        Some(hayro_syntax::Limit::Read) => {
-            return Err("its page takes more work to draw than Folio does".into());
-        }
-        None => {}
-    }
+    pdf_within_limits(pdf)?;
     // The writers parse the page converted as an SVG drawing, which holds a
     // copy of an image for each time it is drawn: the drawing is checked as
     // an SVG file is, so that one the writers could not parse, or whose

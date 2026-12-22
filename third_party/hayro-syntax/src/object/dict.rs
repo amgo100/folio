@@ -130,6 +130,12 @@ impl<'a> Dict<'a> {
         self.ctx().xref().limits().charge(bytes)
     }
 
+    /// The limits of the file the dictionary is from, for a reader that goes
+    /// on to do work for it (Folio).
+    pub fn limits(&self) -> crate::Limits {
+        self.ctx().xref().limits()
+    }
+
     pub(crate) fn ctx(&self) -> &ReaderContext<'a> {
         match &self.0 {
             Inner::Empty => ReaderContext::dummy_ref(),
@@ -233,6 +239,13 @@ fn read_inner<'a>(
             Some(())
         },
     )?;
+
+    // Folio: what is read is charged for, as an object can be read any
+    // number of times. A content stream is read once each time it is
+    // decoded, which is charged for already.
+    if !ctx.in_content_stream() && !ctx.xref().limits().charge(data.len() as u64) {
+        return None;
+    }
 
     Some(Dict(Inner::Some(Arc::new(Repr {
         data,

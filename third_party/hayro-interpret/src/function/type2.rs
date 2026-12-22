@@ -1,4 +1,4 @@
-use crate::function::{Clamper, Values};
+use crate::function::{Clamper, Values, keeps};
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Number;
 use hayro_syntax::object::dict::keys::{C0, C1, N};
@@ -18,10 +18,19 @@ impl Type2 {
     pub(crate) fn new(dict: &Dict<'_>) -> Option<Self> {
         let c0 = dict.get::<Values>(C0).unwrap_or(smallvec![0.0]);
         let c1 = dict.get::<Values>(C1).unwrap_or(smallvec![1.0]);
+        // Folio: both are kept.
+        if !keeps(dict, c0.len() + c1.len()) {
+            return None;
+        }
         let clamper = Clamper::new(dict)?;
         let n = dict.get::<Number>(N)?.as_f64() as f32;
 
         Some(Self { c0, c1, clamper, n })
+    }
+
+    /// What an evaluation costs (Folio).
+    pub(super) fn cost(&self) -> u64 {
+        self.c0.len() as u64 * 4
     }
 
     /// Evaluate the function with the given input.

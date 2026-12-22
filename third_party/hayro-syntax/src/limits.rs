@@ -2,7 +2,10 @@
 //! FOLIO.md).
 
 use crate::object::ObjectIdentifier;
+use crate::object::stream::DecodeFailure;
 use crate::sync::{Arc, HashMap, Mutex, MutexExt};
+use alloc::vec::Vec;
+use core::cell::Cell;
 
 /// The most a file's streams other than images may take decompressed, in
 /// bytes: together, each counted once however often it is read, and the
@@ -25,6 +28,40 @@ pub enum Limit {
     Read,
 }
 
+/// What one filter may write, and what it wrote, whether it then failed or
+/// not.
+pub(crate) struct Room {
+    pub(crate) max: usize,
+    wrote: Cell<u64>,
+}
+
+impl Room {
+    pub(crate) fn new(max: usize) -> Self {
+        Self {
+            max,
+            wrote: Cell::new(0),
+        }
+    }
+
+    /// Records that a filter wrote `bytes`.
+    pub(crate) fn write(&self, bytes: usize) {
+        self.wrote
+            .set(self.wrote.get().saturating_add(bytes as u64));
+    }
+
+    /// The data a filter wrote, unless it is longer than it may be.
+    pub(crate) fn fit(&self, data: Vec<u8>) -> Result<Vec<u8>, DecodeFailure> {
+        if data.len() > self.max {
+            return Err(DecodeFailure::StreamTooLarge);
+        }
+        Ok(data)
+    }
+
+    pub(crate) fn wrote(&self) -> u64 {
+        self.wrote.get()
+    }
+}
+
 #[derive(Default)]
 struct Meter {
     /// What was decompressed and built, counted every time.
@@ -34,12 +71,14 @@ struct Meter {
     seen: HashMap<ObjectIdentifier, ()>,
     /// The first limit reached.
     reached: Option<Limit>,
+    /// Whether nothing is counted any more.
+    lifted: bool,
 }
 
-/// The limits of one file, shared by all that reads it; without a meter,
-/// nothing is limited.
+/// The limits of one file, shared by all that reads it ([`Limits::charge`]);
+/// without a meter, nothing is limited.
 #[derive(Clone, Default)]
-pub(crate) struct Limits(Option<Arc<Mutex<Meter>>>);
+pub struct Limits(Option<Arc<Mutex<Meter>>>);
 
 impl core::fmt::Debug for Limits {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -59,6 +98,14 @@ impl Limits {
         self.0.as_ref()?.get().reached
     }
 
+    /// Counts nothing more, unless a limit has been reached.
+    pub(crate) fn lift(&self) {
+        if let Some(meter) = &self.0 {
+            let mut meter = meter.get();
+            meter.lifted = meter.reached.is_none();
+        }
+    }
+
     /// Records that a stream took more than it may.
     pub(crate) fn reach(&self, limit: Limit) {
         if let Some(meter) = &self.0 {
@@ -76,11 +123,14 @@ impl Limits {
 
     /// Counts `bytes` decompressed or built; `false` when that is more than
     /// the file may take.
-    pub(crate) fn charge(&self, bytes: u64) -> bool {
+    pub fn charge(&self, bytes: u64) -> bool {
         let Some(meter) = &self.0 else {
             return true;
         };
         let mut meter = meter.get();
+        if meter.lifted {
+            return true;
+        }
         if meter.reached.is_some() {
             return false;
         }
@@ -99,6 +149,9 @@ impl Limits {
             return true;
         };
         let mut meter = meter.get();
+        if meter.lifted {
+            return true;
+        }
         if meter.seen.insert(id, ()).is_none() {
             meter.streams = meter.streams.saturating_add(bytes);
         }
