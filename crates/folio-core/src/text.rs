@@ -1058,6 +1058,7 @@ impl Collector<'_> {
         if part.is_none() && !self.laid_out {
             self.kept_by_kind(element, style);
         }
+        let backdrop = self.background_grid(element, style);
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -1070,7 +1071,7 @@ impl Collector<'_> {
             float,
             margin,
             note,
-            backdrop: None,
+            backdrop,
             run_in: None,
         });
     }

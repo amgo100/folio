@@ -709,6 +709,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
+    // SPEC §7.2 (#1337): a grid that fills the block's border box behind
+    // its content, a list of levels as `grid-levels` takes.
+    prop("background-grid", Any, Value::None, Layout);
     // SPEC §7.2 (#1630): the radii of the border box's corners, one to
     // four in CSS's order (top-left, top-right, bottom-right,
     // bottom-left), each a length or a ratio of the box's shorter side
@@ -1198,6 +1201,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // on its parts `tick` and `minor-tick`, the latter 1pt in the base
     // stylesheet.
     prop("tick-length", Length, pt(2.0), Layout);
+    // The levels of graph paper, finest first (SPEC §9.2, #1337): each a
+    // spacing and, optionally, a width, a colour and a dash style.
+    prop("grid-levels", Any, mm(5.0), Layout);
     // The corner of the drawing a legend stands in (SPEC §9.3): `auto`
     // for the one whose box meets the fewest of the drawing's lines.
     prop(

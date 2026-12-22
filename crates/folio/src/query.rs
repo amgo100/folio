@@ -846,6 +846,7 @@ impl Walk<'_> {
             .chain(computed)
             .filter(|(key, value)| {
                 !matches!(key.as_str(), "body" | "class" | LIST_ENTRY)
+                    && !eval::is_core_field(key)
                     && **value != eval::Value::None
             })
             .map(|(key, value)| {

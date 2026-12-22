@@ -76,6 +76,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `border-bottom` | As `border-top` | `auto` | no | yes |
 | `border-left` | As `border-top` | `auto` | no | yes |
 | `background` | `none`, or a colour | `none` | no | yes |
+| `background-grid` | `none`, or a grid behind the block, across its whole box: a list of levels as [`grid-levels`](#graphics) takes, such as `5mm` or `2mm 0.3pt #c4c4c4, 10mm 0.6pt #808080`. Answer space (`display: space`) shows it | `none` | no | yes in PDF and the preview; in Word and PowerPoint not yet behind answer space |
 | `border-radius` | One radius for every corner, or a list of one to four, as in CSS (from the top-left corner, clockwise): `6pt`, `6pt 0pt`; each a length or a ratio of the box's shorter side (`50%` makes a pill), none negative. The background and borders follow the rounded corners; a block broken across pages rounds only the corners each page's part has, a table's corner cells take its corners, and an inline box (a pill) rounds the ends its line holds. On an image it clips the image to its box's rounded corners | `0pt` | no | yes in PDF and the preview; Word and PowerPoint draw square corners for now, except PowerPoint's shapes of inline boxes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
@@ -192,7 +193,7 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 
 ## Graphics
 
-Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `arrow`, `label`, `axis`, `group`); set on any element, they inherit into the drawings inside it.
+Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `arrow`, `label`, `axis`, `grid-paper`, `group`); set on any element, they inherit into the drawings inside it.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -214,6 +215,7 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
 | `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
 | `tick-length` | A length: how far an axis's tick reaches on each side of it, set on its parts `axis > tick` and `axis > minor-tick` (minor ticks 1pt, and hidden, by default) | `2pt` | yes | yes |
+| `grid-levels` | The levels of graph paper (`#grid-paper`, and the paper under a plot), finest first: each a distance between lines and, optionally, their width, colour and dash style, such as `2mm 0.3pt #c4c4c4, 10mm 0.6pt #808080`; or `none` | `5mm` | yes | yes |
 | `legend-position` | `auto` (the corner whose block meets the least of the drawing's lines), `top-left`, `top-right`, `bottom-left`, `bottom-right`: the corner of the drawing a legend (`group(legend: true)`) stands in, inside the box its axes enclose where it has axes, set on the legend's group | `auto` | yes | yes |
 | `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | no | yes |
 | `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | no | yes |
@@ -306,6 +308,8 @@ With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
 ## Plot
 
 The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. A series or fit with a `name` (`#series(.., name: "Measured")`) has an entry in the plot's legend, which a rule on `legend` styles, hides (`legend { display: none; }`) or places (`legend { legend-position: bottom-right; }`). It adds properties of its own: one its fits read, and two for its axes, whose ticks and minor ticks `tick-length` and `axis > minor-tick` style (see [Graphics](#graphics)).
+
+`plot grid-paper { display: block; }` puts graph paper under a plot, with the levels its `grid-levels` lists. For a plot whose values fall on the paper's lines, write what a square of the coarsest level is worth along `x` and `y`: `#plot(x: (0, 50, "t", "s"), y: (0, 12, "V", "V"), square: (10, 4))`. The plot is then as large as its squares, with a tick at each.
 
 ```
 fit { stroke: 0.8pt dashed; show-equation: true; }
