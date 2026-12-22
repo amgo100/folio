@@ -124,10 +124,7 @@ pub(crate) fn render_node(
     svg_settings: SvgSettings,
     surface: &mut Surface,
 ) {
-    let filter_work = match node {
-        Node::Group(group) => TreeFilterWork::of_group(group),
-        _ => TreeFilterWork::default(),
-    };
+    let filter_work = TreeFilterWork::of_node(node);
     let mut fc = ProcessContext::new(Arc::make_mut(&mut tree_fontdb), svg_settings, filter_work);
     group::render_node(node, surface, &mut fc);
 }

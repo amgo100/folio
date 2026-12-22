@@ -234,9 +234,13 @@ fn gif_rgba(bytes: &[u8]) -> Option<Rgba> {
     })
 }
 
+/// An SVG drawing parsed, unless its filters, those on its text among them,
+/// take more work than Folio does (SPEC §14.3), which the PDF writer
+/// reports.
 fn svg_tree(bytes: &[u8], fonts: Option<Arc<usvg::fontdb::Database>>) -> Option<Arc<usvg::Tree>> {
     usvg::Tree::from_data(bytes, &svg_options(fonts))
         .ok()
+        .filter(resvg::TreeFilterWork::fits)
         .map(Arc::new)
 }
 
@@ -282,28 +286,25 @@ pub(crate) fn draw(
             let size = tree.size();
             let sx = width / size.width();
             let sy = height / size.height();
+            let transform = sk::Transform::from_row(sx, 0.0, 0.0, sy, x, y);
             // Filters that would take more work than Folio allows at this
-            // size (SPEC §14.3) are drawn with fewer pixels, with the whole
-            // drawing, which is then scaled up.
-            let most = resvg::TreeFilterWork::of(tree)
+            // size (SPEC §14.3) are drawn with fewer pixels: all that falls
+            // on the pixmap, on a smaller one that is then scaled up.
+            let (w, h) = (pixmap.width() as f32, pixmap.height() as f32);
+            let most = resvg::TreeFilterWork::on_canvas(tree, w / sx, h / sy)
                 .total()
                 .scale_within(resvg::MAX_FILTER_WORK) as f32;
             if sx.max(sy) > most {
-                let pixels = |side: f32| ((side * most).floor() as u32).max(1);
-                let small = sk::Pixmap::new(pixels(size.width()), pixels(size.height()));
-                if let Some(mut small) = small {
-                    let (w, h) = (small.width() as f32, small.height() as f32);
-                    let fit = sk::Transform::from_scale(w / size.width(), h / size.height());
-                    resvg::render(tree, fit, &mut small.as_mut());
-                    draw(
-                        pixmap,
-                        &Decoded::Pixels(small.into()),
-                        (x, y, width, height),
-                    );
+                let fewer = most / sx.max(sy);
+                let pixels = |side: f32| ((side * fewer).floor() as u32).max(1);
+                if let Some(mut small) = sk::Pixmap::new(pixels(w), pixels(h)) {
+                    let (fx, fy) = (small.width() as f32 / w, small.height() as f32 / h);
+                    let transform = transform.post_scale(fx, fy);
+                    resvg::render(tree, transform, &mut small.as_mut());
+                    draw(pixmap, &Decoded::Pixels(small), (0.0, 0.0, w, h));
                 }
                 return;
             }
-            let transform = sk::Transform::from_row(sx, 0.0, 0.0, sy, x, y);
             resvg::render(tree, transform, &mut pixmap.as_mut());
         }
     }

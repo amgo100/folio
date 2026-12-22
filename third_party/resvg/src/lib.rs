@@ -27,7 +27,7 @@ mod render;
 // Folio: the work filters take, bounded before anything is drawn (#377).
 mod work;
 
-pub use work::{FilterWork, MAX_FILTER_WORK, TreeFilterWork};
+pub use work::{FilterWork, MAX_FILTER_WORK, TOO_MUCH_WORK, TreeFilterWork};
 
 /// Renders a tree onto the pixmap.
 ///

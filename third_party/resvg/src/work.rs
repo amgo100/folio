@@ -7,7 +7,7 @@
 //! The estimate walks the tree as `render` does and counts, for each group
 //! with filters and all that is drawn inside it, the pixels of each layer
 //! and of each filter primitive's result. It is a little more than what
-//! `render` does, as a layer cut to its canvas counts whole.
+//! `render` does.
 
 use std::collections::HashMap;
 
@@ -20,6 +20,21 @@ use usvg::{Group, Node, Paint};
 /// the result of each primitive, of four bytes a pixel, for at least one
 /// unit a pixel: about 3 seconds and 512 MB.
 pub const MAX_FILTER_WORK: f64 = (1u32 << 27) as f64;
+
+/// Why a drawing that does not [fit](TreeFilterWork::fits) is refused.
+pub const TOO_MUCH_WORK: &str = "its filters, masks or patterns take more work to draw than \
+     Folio does; make the filter regions smaller or use fewer filters";
+
+/// The side, in pixels, that a drawing with filters can always be drawn at:
+/// one whose filters take more than [`MAX_FILTER_WORK`] even with its longer
+/// side at this size is refused, and any other is drawn with as many pixels
+/// as the limit allows.
+const LEAST_SIDE: f64 = 256.0;
+
+/// The most octaves `feTurbulence` adds up. Each has half the strength of
+/// the one before, so the rest would change no channel of eight bits by more
+/// than a hundredth of a step.
+pub(crate) const MAX_OCTAVES: u32 = 16;
 
 /// What visiting a node counts for, so that a drawing whose masks, patterns
 /// or filters draw each other again and again ends the walk.
@@ -76,19 +91,48 @@ pub struct TreeFilterWork {
 }
 
 impl TreeFilterWork {
-    /// Walks a tree.
+    /// Walks a tree drawn on a canvas of its own size.
     pub fn of(tree: &usvg::Tree) -> Self {
-        Self::of_group(tree.root())
+        let size = tree.size();
+        Self::on_canvas(tree, size.width(), size.height())
     }
 
-    /// Walks what a group draws, the group included.
-    pub fn of_group(group: &Group) -> Self {
-        let mut walk = Walk::default();
+    /// Walks a tree drawn on a canvas of a size in the tree's units, which
+    /// layers are cut by.
+    pub fn on_canvas(tree: &usvg::Tree, width: f32, height: f32) -> Self {
+        Self::of_group(tree.root(), Canvas::new(width, height))
+    }
+
+    /// Walks what a node draws on a canvas as large as its layer.
+    pub fn of_node(node: &Node) -> Self {
+        match (node, node.abs_layer_bounding_box()) {
+            (Node::Group(group), Some(b)) => {
+                Self::of_group(group, Canvas::new(b.width(), b.height()))
+            }
+            _ => Self::default(),
+        }
+    }
+
+    fn of_group(group: &Group, canvas: Canvas) -> Self {
+        let mut walk = Walk {
+            work: FilterWork::default(),
+            groups: HashMap::new(),
+            canvas,
+        };
         walk.group(group, Transform::identity(), None);
         TreeFilterWork {
             total: walk.work,
             groups: walk.groups,
         }
+    }
+
+    /// Whether the filters of a tree take at most [`MAX_FILTER_WORK`] with
+    /// its longer side at 256 pixels, so that it can be drawn. False too for
+    /// a tree whose masks, patterns or filters draw each other again and
+    /// again.
+    pub fn fits(tree: &usvg::Tree) -> bool {
+        let side = f64::from(tree.size().width().max(tree.size().height()));
+        Self::of(tree).total.at(LEAST_SIDE / side) <= MAX_FILTER_WORK
     }
 
     /// The work of them all, at scales of the tree's own units. Past
@@ -108,36 +152,54 @@ impl TreeFilterWork {
         if !scale.is_finite() {
             return None;
         }
-        let own = Self::of_group(group).total;
+        let layer = group.layer_bounding_box().transform(group.transform())?;
+        let own = Self::of_group(group, Canvas::new(layer.width(), layer.height())).total;
         Some(own.scale_within(part.scaled(scale)))
     }
 }
 
-#[derive(Default)]
 struct Walk {
     work: FilterWork,
     groups: HashMap<*const Group, FilterWork>,
+    canvas: Canvas,
+}
+
+/// The largest layer: `render` cuts layers to two canvases around the
+/// canvas.
+#[derive(Clone, Copy)]
+struct Canvas {
+    width: f64,
+    height: f64,
+}
+
+impl Canvas {
+    fn new(width: f32, height: f32) -> Self {
+        Canvas {
+            width: f64::from(width) * 5.0,
+            height: f64::from(height) * 5.0,
+        }
+    }
 }
 
 /// The pixels of a layer at scale 1, with those it is rounded out by.
 #[derive(Clone, Copy)]
 struct Layer {
-    area: f64,
-    edge: f64,
+    width: f64,
+    height: f64,
 }
 
 impl Layer {
-    fn new(rect: usvg::NonZeroRect, ts: Transform) -> Option<Self> {
-        let rect = rect.transform(ts)?;
-        Some(Self::of_size(rect.width(), rect.height()))
+    fn new(width: f32, height: f32) -> Self {
+        Layer {
+            width: f64::from(width),
+            height: f64::from(height),
+        }
     }
 
-    fn of_size(width: f32, height: f32) -> Self {
-        let (width, height) = (f64::from(width), f64::from(height));
-        // Up to two pixels and the rounding on each side.
+    fn cut(self, width: f64, height: f64) -> Self {
         Layer {
-            area: width * height,
-            edge: 5.0 * (width + height),
+            width: self.width.min(width),
+            height: self.height.min(height),
         }
     }
 }
@@ -151,8 +213,9 @@ impl Walk {
     /// Counts passes over a layer.
     fn passes(&mut self, layer: Layer, passes: f64) {
         self.work.add(FilterWork {
-            area: layer.area * passes,
-            edge: layer.edge * passes,
+            area: layer.width * layer.height * passes,
+            // Up to two pixels and the rounding on each side.
+            edge: 5.0 * (layer.width + layer.height) * passes,
             fixed: 25.0 * passes,
         });
     }
@@ -190,9 +253,11 @@ impl Walk {
 
     /// A group rasterised in a layer of its own.
     fn isolated(&mut self, group: &Group, ts: Transform) {
-        let Some(layer) = Layer::new(group.layer_bounding_box(), ts) else {
+        let Some(bounds) = group.layer_bounding_box().transform(ts) else {
             return;
         };
+        let layer =
+            Layer::new(bounds.width(), bounds.height()).cut(self.canvas.width, self.canvas.height);
         self.passes(layer, 2.0);
         self.children(group, ts, Some(layer));
         for filter in group.filters() {
@@ -220,12 +285,19 @@ impl Walk {
                 Node::Path(path) => self.path(path, ts, layer),
                 Node::Text(text) => self.group(text.flattened(), ts, layer),
                 Node::Image(image) => {
+                    let canvas = self.canvas;
                     if let Some(layer) = layer {
                         self.passes(layer, 2.0);
+                        // A drawing in a layer has the layer as its canvas.
+                        self.canvas = Canvas {
+                            width: layer.width * 5.0,
+                            height: layer.height * 5.0,
+                        };
                     }
                     if let usvg::ImageKind::SVG(tree) = image.kind() {
                         self.group(tree.root(), ts, layer);
                     }
+                    self.canvas = canvas;
                 }
             }
         }
@@ -237,14 +309,10 @@ impl Walk {
             // Painting a shape is much faster than a pass of a filter.
             const PAINT: f64 = 1.0 / 16.0;
             let bounds = path.stroke_bounding_box().transform(ts);
-            let painted = bounds.map_or(layer, |b| Layer::of_size(b.width(), b.height()));
-            self.passes(
-                Layer {
-                    area: painted.area.min(layer.area),
-                    edge: painted.edge.min(layer.edge),
-                },
-                PAINT,
-            );
+            let painted = bounds.map_or(layer, |b| {
+                Layer::new(b.width(), b.height()).cut(layer.width, layer.height)
+            });
+            self.passes(painted, PAINT);
         }
         let paints = [
             path.fill().map(usvg::Fill::paint),
@@ -254,7 +322,7 @@ impl Walk {
             if let Paint::Pattern(pattern) = paint {
                 let (sx, sy) = ts.pre_concat(pattern.transform()).get_scale();
                 let rect = pattern.rect();
-                let tile = layer.map(|_| Layer::of_size(rect.width() * sx, rect.height() * sy));
+                let tile = layer.map(|_| Layer::new(rect.width() * sx, rect.height() * sy));
                 if let Some(tile) = tile {
                     self.passes(tile, 1.0);
                 }
@@ -345,6 +413,6 @@ fn passes_of(kind: &Kind) -> f64 {
                 let matrix = fe.matrix();
                 2.0 + f64::from(matrix.columns()) * f64::from(matrix.rows()) / 2.0
             }
-            Kind::Turbulence(fe) => 5.0 + 2.0 * f64::from(fe.num_octaves()),
+            Kind::Turbulence(fe) => 5.0 + 2.0 * f64::from(fe.num_octaves().min(MAX_OCTAVES)),
         }
 }

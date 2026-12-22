@@ -921,6 +921,9 @@ fn overworks(bytes: Vec<u8>) {
 #[test]
 fn a_filter_over_a_wide_region_is_drawn() {
     read(WIDE_FILTER.to_vec(), "wide.svg");
+    let wider = String::from_utf8(WIDE_FILTER.to_vec()).unwrap();
+    let wider = wider.replace("-450", "-49950").replace("1000", "100000");
+    read(wider.into_bytes(), "wider.svg");
     read(filtered(r#"<feMorphology radius="45"/>"#), "spread.svg");
 }
 
@@ -931,19 +934,48 @@ fn filters_of_much_work() {
     overworks(filtered(
         &r#"<feGaussianBlur stdDeviation="9"/>"#.repeat(1000),
     ));
-    overworks(filtered(
-        r#"<feTurbulence baseFrequency="0.1" numOctaves="4000000000"/>"#,
-    ));
     let kernel = "1 ".repeat(101 * 101);
     overworks(filtered(&format!(
         r#"<feConvolveMatrix order="101" kernelMatrix="{kernel}"/>"#
     )));
-    overworks(
-        String::from_utf8(WIDE_FILTER.to_vec())
-            .unwrap()
-            .replace("-450", "-49950")
-            .replace("1000", "100000")
-            .into_bytes(),
+}
+
+/// Filters on text, which the core reads without fonts: the PDF writer
+/// refuses them, in `check` too.
+#[test]
+fn filters_of_much_work_on_text() {
+    let blurs = r#"<feGaussianBlur stdDeviation="9"/>"#.repeat(1000);
+    overworks(svg(
+        &format!(r#"<filter id="f" x="-9" y="-9" width="20" height="20">{blurs}</filter>"#),
+        r##"<text y="50" font-size="50" font-family="Source Sans 3" filter="url(#f)">x</text>"##,
+    ));
+}
+
+/// Primitives that took long for each pixel, however few (#377): four
+/// billion octaves of noise, also at frequencies past the range of an
+/// integer, and a kernel much wider than the image it wraps around.
+#[test]
+fn filters_that_took_long_for_each_pixel() {
+    for frequency in ["0.1", "1e30"] {
+        for stitch in ["", r#"stitchTiles="stitch""#] {
+            let noise = format!(
+                r#"<feTurbulence baseFrequency="{frequency}" numOctaves="4000000000" {stitch}/>"#
+            );
+            read(filtered(&noise), "noise.svg");
+        }
+    }
+    let kernel = "1 ".repeat(100_000);
+    let wrap = format!(
+        r#"<feConvolveMatrix order="100000 1" targetX="99999" edgeMode="wrap" kernelMatrix="{kernel}"/>"#
+    );
+    read(
+        svg(
+            &format!(
+                r#"<filter id="f" filterUnits="userSpaceOnUse" x="50" y="50" width="0.1" height="0.1">{wrap}</filter>"#
+            ),
+            r##"<path d="M9 9h80v80H9z" filter="url(#f)"/>"##,
+        ),
+        "wrap.svg",
     );
 }
 

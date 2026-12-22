@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 22:27:44.898575580 +0000
++++ b/Cargo.toml	2026-12-22 22:38:59.741955000 +0000
 @@ -73,6 +73,11 @@
  name = "minimal"
  path = "examples/minimal.rs"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 22:27:44.898681940 +0000
-@@ -0,0 +1,38 @@
++++ b/FOLIO.md	2026-12-22 22:38:59.742201178 +0000
+@@ -0,0 +1,43 @@
 +# resvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `resvg` 0.47.0
@@ -50,6 +50,11 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +- `src/filter/morphology.rs`: `feMorphology` in time that does not depend
 +  on its radius, with the same result: rows first, then columns, each with
 +  a sliding window (#377).
++- `src/filter/turbulence.rs`, `src/filter/convolve_matrix.rs`,
++  `src/filter/mod.rs`: `feTurbulence` adds up at most 16 octaves, as the
++  rest are too weak to show, and its integers wrap at frequencies past
++  their range rather than panic in a debug build; a kernel that wraps
++  around the image finds its pixel in one step (#377).
 +- `Cargo.toml`: depends on `libm`.
 +
 +The whole change is `third_party/patches/resvg.patch` in Folio's repository;
@@ -57,7 +62,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
 --- a/src/filter/color_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/color_matrix.rs	2026-12-22 22:27:44.900357499 +0000
++++ b/src/filter/color_matrix.rs	2026-12-22 22:38:59.745580966 +0000
 @@ -53,8 +53,9 @@
          }
          ColorMatrix::HueRotate(angle) => {
@@ -72,7 +77,7 @@ diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
                  0.715 - 0.715 * a1 - 0.715 * a2,
 diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
 --- a/src/filter/component_transfer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/component_transfer.rs	2026-12-22 22:27:44.900422672 +0000
++++ b/src/filter/component_transfer.rs	2026-12-22 22:38:59.745604222 +0000
 @@ -65,7 +65,7 @@
              amplitude,
              exponent,
@@ -82,9 +87,32 @@ diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
      };
  
      (f32_bound(0.0, c, 1.0) * 255.0) as u8
+diff -ruN a/src/filter/convolve_matrix.rs b/src/filter/convolve_matrix.rs
+--- a/src/filter/convolve_matrix.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/filter/convolve_matrix.rs	2026-12-22 22:38:59.745672353 +0000
+@@ -45,15 +45,10 @@
+                         ty = bound(0, ty, height_max);
+                     }
+                     EdgeMode::Wrap => {
+-                        while tx < 0 {
+-                            tx += src.width as i32;
+-                        }
+-                        tx %= src.width as i32;
+-
+-                        while ty < 0 {
+-                            ty += src.height as i32;
+-                        }
+-                        ty %= src.height as i32;
++                        // Folio: not a width at a time, which took long for
++                        // a kernel much wider than the image (#377).
++                        tx = tx.rem_euclid(src.width as i32);
++                        ty = ty.rem_euclid(src.height as i32);
+                     }
+                 }
+ 
 diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
 --- a/src/filter/iir_blur.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/iir_blur.rs	2026-12-22 22:27:44.900628368 +0000
++++ b/src/filter/iir_blur.rs	2026-12-22 22:38:59.745713177 +0000
 @@ -135,8 +135,11 @@
          (1.0, 1.0)
      };
@@ -101,7 +129,7 @@ diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
  
 diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
 --- a/src/filter/lighting.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lighting.rs	2026-12-22 22:27:44.900690223 +0000
++++ b/src/filter/lighting.rs	2026-12-22 22:38:59.745741439 +0000
 @@ -197,7 +197,7 @@
              if fe.specular_exponent().approx_eq_ulps(&1.0, 4) {
                  n_dot_h
@@ -152,9 +180,33 @@ diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
              let compute = |x| (f32_bound(0.0, x as f32 * factor, 255.0) + 0.5) as u8;
  
              Color::new_rgb(
+diff -ruN a/src/filter/mod.rs b/src/filter/mod.rs
+--- a/src/filter/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/filter/mod.rs	2026-12-22 22:38:59.745760858 +0000
+@@ -241,15 +241,16 @@
+ #[inline]
+ fn f32_bound(min: f32, val: f32, max: f32) -> f32 {
+     debug_assert!(min.is_finite());
+-    debug_assert!(val.is_finite());
+     debug_assert!(max.is_finite());
+ 
+     if val > max {
+         max
+-    } else if val < min {
+-        min
+-    } else {
++    } else if val >= min {
+         val
++    } else {
++        // Folio: a value that is no number too, which noise of an enormous
++        // frequency gives, not a panic in a debug build (#377).
++        min
+     }
+ }
+ 
 diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
 --- a/src/filter/morphology.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/morphology.rs	2026-12-22 22:27:44.900868089 +0000
++++ b/src/filter/morphology.rs	2026-12-22 22:38:59.745786880 +0000
 @@ -1,6 +1,8 @@
  // Copyright 2020 the Resvg Authors
  // SPDX-License-Identifier: Apache-2.0 OR MIT
@@ -347,9 +399,78 @@ diff -ruN a/src/filter/morphology.rs b/src/filter/morphology.rs
 -    // Do not use `mem::swap` because `data` referenced via FFI.
 -    src.data.copy_from_slice(buf.data);
  }
+diff -ruN a/src/filter/turbulence.rs b/src/filter/turbulence.rs
+--- a/src/filter/turbulence.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/filter/turbulence.rs	2026-12-22 22:38:59.745801218 +0000
+@@ -198,7 +198,9 @@
+     x *= base_freq_x;
+     y *= base_freq_y;
+     let mut ratio = 1.0;
+-    for _ in 0..num_octaves {
++    // Folio: no octave too weak to show, so that a figure cannot ask for four
++    // billion of them (#377).
++    for _ in 0..num_octaves.min(crate::work::MAX_OCTAVES) {
+         if fractal_sum {
+             sum += noise2(color_channel, x, y, lattice_selector, gradient, stitch) / ratio;
+         } else {
+@@ -211,10 +213,10 @@
+         if let Some(ref mut stitch) = stitch {
+             // Update stitch values. Subtracting PerlinN before the multiplication and
+             // adding it afterward simplifies to subtracting it once.
+-            stitch.width *= 2;
+-            stitch.wrap_x = 2 * stitch.wrap_x - PERLIN_N;
+-            stitch.height *= 2;
+-            stitch.wrap_y = 2 * stitch.wrap_y - PERLIN_N;
++            stitch.width = stitch.width.wrapping_mul(2);
++            stitch.wrap_x = stitch.wrap_x.wrapping_mul(2).wrapping_sub(PERLIN_N);
++            stitch.height = stitch.height.wrapping_mul(2);
++            stitch.wrap_y = stitch.wrap_y.wrapping_mul(2).wrapping_sub(PERLIN_N);
+         }
+     }
+ 
+@@ -231,31 +233,33 @@
+ ) -> f64 {
+     let t = x + PERLIN_N as f64;
+     let mut bx0 = t as i32;
+-    let mut bx1 = bx0 + 1;
++    // Folio: wrapping here and in the stitching below, as a frequency can
++    // take these past the range of an integer (#377).
++    let mut bx1 = bx0.wrapping_add(1);
+     let rx0 = t - t as i64 as f64;
+     let rx1 = rx0 - 1.0;
+     let t = y + PERLIN_N as f64;
+     let mut by0 = t as i32;
+-    let mut by1 = by0 + 1;
++    let mut by1 = by0.wrapping_add(1);
+     let ry0 = t - t as i64 as f64;
+     let ry1 = ry0 - 1.0;
+ 
+     // If stitching, adjust lattice points accordingly.
+     if let Some(info) = stitch_info {
+         if bx0 >= info.wrap_x {
+-            bx0 -= info.width;
++            bx0 = bx0.wrapping_sub(info.width);
+         }
+ 
+         if bx1 >= info.wrap_x {
+-            bx1 -= info.width;
++            bx1 = bx1.wrapping_sub(info.width);
+         }
+ 
+         if by0 >= info.wrap_y {
+-            by0 -= info.height;
++            by0 = by0.wrapping_sub(info.height);
+         }
+ 
+         if by1 >= info.wrap_y {
+-            by1 -= info.height;
++            by1 = by1.wrapping_sub(info.height);
+         }
+     }
+ 
 diff -ruN a/src/image.rs b/src/image.rs
 --- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/image.rs	2026-12-22 22:27:44.901076208 +0000
++++ b/src/image.rs	2026-12-22 22:38:59.745835584 +0000
 @@ -59,6 +59,27 @@
      use std::io::Cursor;
      use usvg::ImageRendering;
@@ -473,7 +594,7 @@ diff -ruN a/src/image.rs b/src/image.rs
  
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 22:27:44.901133150 +0000
++++ b/src/lib.rs	2026-12-22 22:38:59.745852217 +0000
 @@ -24,6 +24,10 @@
  mod mask;
  mod path;
@@ -481,14 +602,14 @@ diff -ruN a/src/lib.rs b/src/lib.rs
 +// Folio: the work filters take, bounded before anything is drawn (#377).
 +mod work;
 +
-+pub use work::{FilterWork, MAX_FILTER_WORK, TreeFilterWork};
++pub use work::{FilterWork, MAX_FILTER_WORK, TOO_MUCH_WORK, TreeFilterWork};
  
  /// Renders a tree onto the pixmap.
  ///
 diff -ruN a/src/work.rs b/src/work.rs
 --- a/src/work.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/work.rs	2026-12-22 22:27:44.901616908 +0000
-@@ -0,0 +1,350 @@
++++ b/src/work.rs	2026-12-22 22:38:59.746577858 +0000
+@@ -0,0 +1,418 @@
 +// Folio: this file is Folio's own (Folio's SPEC §14.3, #377).
 +
 +//! How much work the filters of a drawing take to rasterise, from the tree
@@ -498,7 +619,7 @@ diff -ruN a/src/work.rs b/src/work.rs
 +//! The estimate walks the tree as `render` does and counts, for each group
 +//! with filters and all that is drawn inside it, the pixels of each layer
 +//! and of each filter primitive's result. It is a little more than what
-+//! `render` does, as a layer cut to its canvas counts whole.
++//! `render` does.
 +
 +use std::collections::HashMap;
 +
@@ -511,6 +632,21 @@ diff -ruN a/src/work.rs b/src/work.rs
 +/// the result of each primitive, of four bytes a pixel, for at least one
 +/// unit a pixel: about 3 seconds and 512 MB.
 +pub const MAX_FILTER_WORK: f64 = (1u32 << 27) as f64;
++
++/// Why a drawing that does not [fit](TreeFilterWork::fits) is refused.
++pub const TOO_MUCH_WORK: &str = "its filters, masks or patterns take more work to draw than \
++     Folio does; make the filter regions smaller or use fewer filters";
++
++/// The side, in pixels, that a drawing with filters can always be drawn at:
++/// one whose filters take more than [`MAX_FILTER_WORK`] even with its longer
++/// side at this size is refused, and any other is drawn with as many pixels
++/// as the limit allows.
++const LEAST_SIDE: f64 = 256.0;
++
++/// The most octaves `feTurbulence` adds up. Each has half the strength of
++/// the one before, so the rest would change no channel of eight bits by more
++/// than a hundredth of a step.
++pub(crate) const MAX_OCTAVES: u32 = 16;
 +
 +/// What visiting a node counts for, so that a drawing whose masks, patterns
 +/// or filters draw each other again and again ends the walk.
@@ -567,19 +703,48 @@ diff -ruN a/src/work.rs b/src/work.rs
 +}
 +
 +impl TreeFilterWork {
-+    /// Walks a tree.
++    /// Walks a tree drawn on a canvas of its own size.
 +    pub fn of(tree: &usvg::Tree) -> Self {
-+        Self::of_group(tree.root())
++        let size = tree.size();
++        Self::on_canvas(tree, size.width(), size.height())
 +    }
 +
-+    /// Walks what a group draws, the group included.
-+    pub fn of_group(group: &Group) -> Self {
-+        let mut walk = Walk::default();
++    /// Walks a tree drawn on a canvas of a size in the tree's units, which
++    /// layers are cut by.
++    pub fn on_canvas(tree: &usvg::Tree, width: f32, height: f32) -> Self {
++        Self::of_group(tree.root(), Canvas::new(width, height))
++    }
++
++    /// Walks what a node draws on a canvas as large as its layer.
++    pub fn of_node(node: &Node) -> Self {
++        match (node, node.abs_layer_bounding_box()) {
++            (Node::Group(group), Some(b)) => {
++                Self::of_group(group, Canvas::new(b.width(), b.height()))
++            }
++            _ => Self::default(),
++        }
++    }
++
++    fn of_group(group: &Group, canvas: Canvas) -> Self {
++        let mut walk = Walk {
++            work: FilterWork::default(),
++            groups: HashMap::new(),
++            canvas,
++        };
 +        walk.group(group, Transform::identity(), None);
 +        TreeFilterWork {
 +            total: walk.work,
 +            groups: walk.groups,
 +        }
++    }
++
++    /// Whether the filters of a tree take at most [`MAX_FILTER_WORK`] with
++    /// its longer side at 256 pixels, so that it can be drawn. False too for
++    /// a tree whose masks, patterns or filters draw each other again and
++    /// again.
++    pub fn fits(tree: &usvg::Tree) -> bool {
++        let side = f64::from(tree.size().width().max(tree.size().height()));
++        Self::of(tree).total.at(LEAST_SIDE / side) <= MAX_FILTER_WORK
 +    }
 +
 +    /// The work of them all, at scales of the tree's own units. Past
@@ -599,36 +764,54 @@ diff -ruN a/src/work.rs b/src/work.rs
 +        if !scale.is_finite() {
 +            return None;
 +        }
-+        let own = Self::of_group(group).total;
++        let layer = group.layer_bounding_box().transform(group.transform())?;
++        let own = Self::of_group(group, Canvas::new(layer.width(), layer.height())).total;
 +        Some(own.scale_within(part.scaled(scale)))
 +    }
 +}
 +
-+#[derive(Default)]
 +struct Walk {
 +    work: FilterWork,
 +    groups: HashMap<*const Group, FilterWork>,
++    canvas: Canvas,
++}
++
++/// The largest layer: `render` cuts layers to two canvases around the
++/// canvas.
++#[derive(Clone, Copy)]
++struct Canvas {
++    width: f64,
++    height: f64,
++}
++
++impl Canvas {
++    fn new(width: f32, height: f32) -> Self {
++        Canvas {
++            width: f64::from(width) * 5.0,
++            height: f64::from(height) * 5.0,
++        }
++    }
 +}
 +
 +/// The pixels of a layer at scale 1, with those it is rounded out by.
 +#[derive(Clone, Copy)]
 +struct Layer {
-+    area: f64,
-+    edge: f64,
++    width: f64,
++    height: f64,
 +}
 +
 +impl Layer {
-+    fn new(rect: usvg::NonZeroRect, ts: Transform) -> Option<Self> {
-+        let rect = rect.transform(ts)?;
-+        Some(Self::of_size(rect.width(), rect.height()))
++    fn new(width: f32, height: f32) -> Self {
++        Layer {
++            width: f64::from(width),
++            height: f64::from(height),
++        }
 +    }
 +
-+    fn of_size(width: f32, height: f32) -> Self {
-+        let (width, height) = (f64::from(width), f64::from(height));
-+        // Up to two pixels and the rounding on each side.
++    fn cut(self, width: f64, height: f64) -> Self {
 +        Layer {
-+            area: width * height,
-+            edge: 5.0 * (width + height),
++            width: self.width.min(width),
++            height: self.height.min(height),
 +        }
 +    }
 +}
@@ -642,8 +825,9 @@ diff -ruN a/src/work.rs b/src/work.rs
 +    /// Counts passes over a layer.
 +    fn passes(&mut self, layer: Layer, passes: f64) {
 +        self.work.add(FilterWork {
-+            area: layer.area * passes,
-+            edge: layer.edge * passes,
++            area: layer.width * layer.height * passes,
++            // Up to two pixels and the rounding on each side.
++            edge: 5.0 * (layer.width + layer.height) * passes,
 +            fixed: 25.0 * passes,
 +        });
 +    }
@@ -681,9 +865,11 @@ diff -ruN a/src/work.rs b/src/work.rs
 +
 +    /// A group rasterised in a layer of its own.
 +    fn isolated(&mut self, group: &Group, ts: Transform) {
-+        let Some(layer) = Layer::new(group.layer_bounding_box(), ts) else {
++        let Some(bounds) = group.layer_bounding_box().transform(ts) else {
 +            return;
 +        };
++        let layer =
++            Layer::new(bounds.width(), bounds.height()).cut(self.canvas.width, self.canvas.height);
 +        self.passes(layer, 2.0);
 +        self.children(group, ts, Some(layer));
 +        for filter in group.filters() {
@@ -711,12 +897,19 @@ diff -ruN a/src/work.rs b/src/work.rs
 +                Node::Path(path) => self.path(path, ts, layer),
 +                Node::Text(text) => self.group(text.flattened(), ts, layer),
 +                Node::Image(image) => {
++                    let canvas = self.canvas;
 +                    if let Some(layer) = layer {
 +                        self.passes(layer, 2.0);
++                        // A drawing in a layer has the layer as its canvas.
++                        self.canvas = Canvas {
++                            width: layer.width * 5.0,
++                            height: layer.height * 5.0,
++                        };
 +                    }
 +                    if let usvg::ImageKind::SVG(tree) = image.kind() {
 +                        self.group(tree.root(), ts, layer);
 +                    }
++                    self.canvas = canvas;
 +                }
 +            }
 +        }
@@ -728,14 +921,10 @@ diff -ruN a/src/work.rs b/src/work.rs
 +            // Painting a shape is much faster than a pass of a filter.
 +            const PAINT: f64 = 1.0 / 16.0;
 +            let bounds = path.stroke_bounding_box().transform(ts);
-+            let painted = bounds.map_or(layer, |b| Layer::of_size(b.width(), b.height()));
-+            self.passes(
-+                Layer {
-+                    area: painted.area.min(layer.area),
-+                    edge: painted.edge.min(layer.edge),
-+                },
-+                PAINT,
-+            );
++            let painted = bounds.map_or(layer, |b| {
++                Layer::new(b.width(), b.height()).cut(layer.width, layer.height)
++            });
++            self.passes(painted, PAINT);
 +        }
 +        let paints = [
 +            path.fill().map(usvg::Fill::paint),
@@ -745,7 +934,7 @@ diff -ruN a/src/work.rs b/src/work.rs
 +            if let Paint::Pattern(pattern) = paint {
 +                let (sx, sy) = ts.pre_concat(pattern.transform()).get_scale();
 +                let rect = pattern.rect();
-+                let tile = layer.map(|_| Layer::of_size(rect.width() * sx, rect.height() * sy));
++                let tile = layer.map(|_| Layer::new(rect.width() * sx, rect.height() * sy));
 +                if let Some(tile) = tile {
 +                    self.passes(tile, 1.0);
 +                }
@@ -836,6 +1025,6 @@ diff -ruN a/src/work.rs b/src/work.rs
 +                let matrix = fe.matrix();
 +                2.0 + f64::from(matrix.columns()) * f64::from(matrix.rows()) / 2.0
 +            }
-+            Kind::Turbulence(fe) => 5.0 + 2.0 * f64::from(fe.num_octaves()),
++            Kind::Turbulence(fe) => 5.0 + 2.0 * f64::from(fe.num_octaves().min(MAX_OCTAVES)),
 +        }
 +}

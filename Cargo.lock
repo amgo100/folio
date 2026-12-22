@@ -956,6 +956,7 @@ dependencies = [
  "krilla-svg",
  "kurbo",
  "libm",
+ "resvg",
  "usvg",
 ]
 

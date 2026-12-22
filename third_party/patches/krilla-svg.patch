@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 22:27:44.751200867 +0000
++++ b/Cargo.toml	2026-12-22 22:38:59.606153239 +0000
 @@ -40,6 +40,10 @@
  [dependencies.fontdb]
  version = "0.23.0"
@@ -14,7 +14,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  features = ["raster-images"]
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 22:27:44.751362942 +0000
++++ b/FOLIO.md	2026-12-22 22:38:59.606384271 +0000
 @@ -0,0 +1,39 @@
 +# krilla-svg 0.8.1, patched for Folio
 +
@@ -48,8 +48,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +
 +- `src/filter.rs`, `src/lib.rs`: filters are rasterised with fewer pixels
 +  where the filters of the drawing together would take more work than
-+  `resvg::MAX_FILTER_WORK`, each in proportion to its share (Folio's SPEC
-+  §14.3, D-377-1).
++  `resvg::MAX_FILTER_WORK`, each in proportion to its share, and never with
++  less than a pixel on a side (Folio's SPEC §14.3, D-377-1).
 +
 +The whole change is `third_party/patches/krilla-svg.patch` in Folio's
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
@@ -57,8 +57,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/filter.rs b/src/filter.rs
 --- a/src/filter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter.rs	2026-12-22 22:27:44.751891127 +0000
-@@ -47,8 +47,12 @@
++++ b/src/filter.rs	2026-12-22 22:38:59.607256659 +0000
+@@ -47,16 +47,21 @@
              x_scale.min(y_scale)
          };
  
@@ -72,9 +72,20 @@ diff -ruN a/src/filter.rs b/src/filter.rs
      };
  
      let pixmap_size = Size::from_wh(
+         layer_bbox.width() * raster_scale,
+         layer_bbox.height() * raster_scale,
+     )?;
+-    let width = pixmap_size.width().round() as u32;
+-    let height = pixmap_size.height().round() as u32;
++    // Folio: at least a pixel, so that a thin shape is not left out.
++    let width = (pixmap_size.width().round() as u32).max(1);
++    let height = (pixmap_size.height().round() as u32).max(1);
+ 
+     let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+ 
 diff -ruN a/src/group.rs b/src/group.rs
 --- a/src/group.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/group.rs	2026-12-22 22:27:44.751940101 +0000
++++ b/src/group.rs	2026-12-22 22:38:59.607267560 +0000
 @@ -68,6 +68,13 @@
          Node::Image(i) => {
              image::render(i, surface, process_context);
@@ -91,7 +102,7 @@ diff -ruN a/src/group.rs b/src/group.rs
  }
 diff -ruN a/src/image.rs b/src/image.rs
 --- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/image.rs	2026-12-22 22:27:44.752009122 +0000
++++ b/src/image.rs	2026-12-22 22:38:59.607278544 +0000
 @@ -30,8 +30,10 @@
              let image = Image::from_png(d.clone().into(), false).ok()?;
              surface.draw_image(image, size);
@@ -200,7 +211,7 @@ diff -ruN a/src/image.rs b/src/image.rs
 +}
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-12-22 22:27:44.752067640 +0000
++++ b/src/lib.rs	2026-12-22 22:38:59.607292789 +0000
 @@ -18,6 +18,7 @@
  use krilla::paint::FillRule;
  use krilla::surface::Surface;
@@ -244,15 +255,12 @@ diff -ruN a/src/lib.rs b/src/lib.rs
      group::render(tree.root(), surface, &mut fc);
  }
  
-@@ -111,7 +124,11 @@
+@@ -111,7 +124,8 @@
      svg_settings: SvgSettings,
      surface: &mut Surface,
  ) {
 -    let mut fc = ProcessContext::new(Arc::make_mut(&mut tree_fontdb), svg_settings);
-+    let filter_work = match node {
-+        Node::Group(group) => TreeFilterWork::of_group(group),
-+        _ => TreeFilterWork::default(),
-+    };
++    let filter_work = TreeFilterWork::of_node(node);
 +    let mut fc = ProcessContext::new(Arc::make_mut(&mut tree_fontdb), svg_settings, filter_work);
      group::render_node(node, surface, &mut fc);
  }

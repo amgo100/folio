@@ -59,8 +59,9 @@ pub(crate) fn render(
         layer_bbox.width() * raster_scale,
         layer_bbox.height() * raster_scale,
     )?;
-    let width = pixmap_size.width().round() as u32;
-    let height = pixmap_size.height().round() as u32;
+    // Folio: at least a pixel, so that a thin shape is not left out.
+    let width = (pixmap_size.width().round() as u32).max(1);
+    let height = (pixmap_size.height().round() as u32).max(1);
 
     let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
 

@@ -31,6 +31,11 @@ carries a comment that starts with `Folio:`.
 - `src/filter/morphology.rs`: `feMorphology` in time that does not depend
   on its radius, with the same result: rows first, then columns, each with
   a sliding window (#377).
+- `src/filter/turbulence.rs`, `src/filter/convolve_matrix.rs`,
+  `src/filter/mod.rs`: `feTurbulence` adds up at most 16 octaves, as the
+  rest are too weak to show, and its integers wrap at frequencies past
+  their range rather than panic in a debug build; a kernel that wraps
+  around the image finds its pixel in one step (#377).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/resvg.patch` in Folio's repository;

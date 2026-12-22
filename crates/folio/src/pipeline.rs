@@ -429,7 +429,13 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             );
             continue;
         }
-        let missing = svg_missing(db, SvgImageText::new(db, image.loaded.image.clone(), key));
+        let drawing = SvgImageText::new(db, image.loaded.image.clone(), key);
+        if let Some(why) = svg_refused(db, drawing) {
+            let message = eco_format!("this SVG file cannot be read: {why}");
+            diag::report(db, Diagnostic::error(at, message));
+            continue;
+        }
+        let missing = svg_missing(db, drawing);
         if missing.is_empty() {
             continue;
         }
@@ -473,6 +479,13 @@ struct SvgImageText<'db> {
     image: folio_component::Image,
     #[returns(copy)]
     fonts: SvgFontsKey<'db>,
+}
+
+/// Why an SVG image cannot be drawn with its text in its fonts: the core,
+/// which reads it without fonts, does not see the filters on its text.
+#[salsa::tracked(returns(ref))]
+fn svg_refused<'db>(db: &'db dyn Db, key: SvgImageText<'db>) -> Option<EcoString> {
+    svg_fonts(db, key.fonts(db)).refuses(key.image(db).bytes())
 }
 
 /// The characters of an SVG image's text that are not drawn in its fonts

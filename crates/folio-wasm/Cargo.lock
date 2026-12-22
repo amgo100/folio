@@ -670,6 +670,7 @@ dependencies = [
  "krilla",
  "krilla-svg",
  "kurbo",
+ "resvg",
  "usvg",
 ]
 
