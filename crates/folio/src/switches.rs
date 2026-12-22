@@ -22,14 +22,16 @@ pub(crate) enum InScope {
 /// typed, if that is in an `@variant` scope of a stylesheet's block or of a
 /// scoped rule: `content` says which of the two the text is.
 pub(crate) fn in_scope(lead: &str, content: bool) -> Option<InScope> {
-    let (before, _) = lead.rsplit_once("@variant")?;
     // The statement it stands in, without its comments.
-    let start = if content {
-        before.rfind("#rule")?
+    let statement = if content {
+        let (before, _) = lead.rsplit_once("@variant")?;
+        without_comments(&lead[before.rfind("#rule")?..], false)?
     } else {
-        before.rfind(['{', '}', ';']).map_or(0, |i| i + 1)
+        let text = without_comments(lead, true)?;
+        let before = &text[..text.rfind("@variant")?];
+        let start = before.rfind(['{', '}', ';']).map_or(0, |i| i + 1);
+        text[start..].to_owned()
     };
-    let statement = without_comments(&lead[start..])?;
     let (before, scope) = statement.rsplit_once("@variant")?;
     let before = match before.strip_prefix("#rule") {
         Some(rest) if content => rest.trim(),
@@ -64,20 +66,28 @@ pub(crate) fn in_scope(lead: &str, content: bool) -> Option<InScope> {
 }
 
 /// Text without its comments, each a space; `None` where it ends in one.
-fn without_comments(text: &str) -> Option<String> {
+/// With `strings`, what looks like a comment in a string is none.
+fn without_comments(text: &str, strings: bool) -> Option<String> {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(at) = rest.find('/') {
-        let (before, comment) = rest.split_at(at);
+    while let Some(at) = rest.find(['/', '"']) {
+        let (before, found) = rest.split_at(at);
         out.push_str(before);
-        rest = if comment.starts_with("//") {
-            &comment[comment.find('\n')?..]
-        } else if comment.starts_with("/*") {
-            &comment[comment.find("*/")? + 2..]
+        if found.starts_with("//") {
+            rest = &found[found.find('\n')?..];
+            out.push(' ');
+        } else if found.starts_with("/*") {
+            rest = &found[found.find("*/")? + 2..];
+            out.push(' ');
         } else {
-            &comment[1..]
-        };
-        out.push(' ');
+            let end = match found.starts_with('"') && strings {
+                // To its closing quote, or the rest of an open string.
+                true => found[1..].find('"').map_or(found.len(), |i| i + 2),
+                false => 1,
+            };
+            out.push_str(&found[..end]);
+            rest = &found[end..];
+        }
     }
     out.push_str(rest);
     Some(out)
@@ -189,6 +199,9 @@ mod tests {
             ("@target pdf @variant ", Some(InScope::Variant)),
             ("@variant /* all */ exam, ", Some(InScope::Variant)),
             ("#rule @target pdf @variant[", Some(InScope::Switch)),
+            ("// student; teacher\n@variant ", Some(InScope::Variant)),
+            ("a { b: \"//\"; }\n@variant[", Some(InScope::Switch)),
+            ("// a; @variant[", None),
             ("// for @variant ", None),
             ("// for @variant\n", None),
             ("/* for @variant ", None),

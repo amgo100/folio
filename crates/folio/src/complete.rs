@@ -143,7 +143,8 @@ fn content(
     });
     if quoted {
         let leaf = root.leaf_at(byte, Side::Before)?;
-        return named_in_string(world, &leaf, typed, byte);
+        return named_in_string(world, &leaf, typed, byte)
+            .or_else(|| scope(world, lead, typed, true));
     }
     if let Some(items) = scope(world, lead, typed, true) {
         return Some(items);

@@ -171,6 +171,11 @@ fn conditions_complete() {
         ["audience="]
     );
 
+    assert_eq!(
+        content("#rule @variant[audience=\"", "\"] heading { color: red; }"),
+        ["student", "teacher"]
+    );
+
     let mut sheet = |text: &str| -> Vec<String> { found("s.fsty", text, "") };
     assert_eq!(sheet("@variant "), ["handout", "key"]);
     assert_eq!(sheet("@variant["), ["audience=", "answers="]);

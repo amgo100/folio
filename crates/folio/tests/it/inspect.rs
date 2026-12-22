@@ -276,10 +276,7 @@ fn a_condition_shows_its_switches() {
     );
     assert_eq!(
         fields("#except-variant(switches: (audience: \"teacher\"))[a]\n"),
-        [
-            field("switches", true, Some("(audience: \"teacher\")")),
-            field("audience", false, None)
-        ]
+        [field("switches", true, Some("(audience: \"teacher\")"))]
     );
     assert_eq!(
         fields("#except-variant(variants: (\"b\", \"c\"))[a]\n"),

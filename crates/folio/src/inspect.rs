@@ -369,7 +369,9 @@ fn condition_fields(fields: &mut Vec<Field>, written: &Args) {
     fields.retain(|f| f.name != "switches" || given(f));
     let switches = fields.iter().filter(|f| !is_variant(f) && given(f)).count();
     if switches > 0 {
-        fields.retain(|f| !is_variant(f) || given(f));
+        // Nor another value for a switch the dictionary may give.
+        let dictionary = fields.iter().any(|f| f.name == "switches");
+        fields.retain(|f| given(f) || !(is_variant(f) || dictionary));
         for field in fields.iter_mut().filter(|f| f.written.is_some()) {
             field.required = switches == 1;
         }
