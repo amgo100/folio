@@ -10,6 +10,7 @@ use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Regis
 use folio_syntax::Span;
 
 use super::flow::Flow;
+use super::master::BaselineGrid;
 use crate::component::ComponentHost;
 use crate::style::{ComputedStyle, PropId, Properties};
 
@@ -82,6 +83,25 @@ impl Containers {
     pub(super) fn get(&self, index: usize) -> Option<&dyn LayoutContainer> {
         let host = self.list.get(index)?;
         host.component.layout_container(host.name.as_str())
+    }
+
+    /// Whether container `index` sets a block of `style` across its
+    /// columns rather than in one, by the property its declaration names
+    /// for that (`OfficeColumns::span`, SPEC §3.2), at the keyword `all`.
+    pub(super) fn spans(&self, index: usize, style: &ComputedStyle) -> bool {
+        let Some(host) = self.list.get(index) else {
+            return false;
+        };
+        let span = host
+            .component
+            .declarations
+            .containers
+            .iter()
+            .find(|d| d.name == host.name)
+            .and_then(|d| d.office_columns.as_ref())
+            .and_then(|c| c.span.clone());
+        span.and_then(|name| self.value_of(index, style, name.as_str()))
+            .is_some_and(|v| matches!(&v, Value::Keyword(k) if k.as_str() == "all"))
     }
 
     /// The qualified name of container `index`, for diagnostics.
@@ -237,6 +257,12 @@ pub(super) struct ContainerLeaf {
     pub body: Abs,
     /// How tall the child flow is, unbroken, as one column.
     pub height: Abs,
+    /// Over the lines of a space (`display: overlay`, SPEC §6.3, #1679),
+    /// those lines as a baseline grid from the top of its regions, which
+    /// its lines stand on unless its `grid-snap` keeps them apart, and how
+    /// tall it is laid out in one region, which the lines it takes of the
+    /// space are counted by; `None` elsewhere.
+    pub over: Option<(Option<BaselineGrid>, Option<Abs>)>,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -311,6 +337,7 @@ impl ContainerLeaf {
             || self.width != other.width
             || self.body != other.body
             || self.style != other.style
+            || self.over != other.over
         {
             return false;
         }
@@ -396,6 +423,7 @@ impl ContainerLeaf {
             width,
             body,
             height,
+            over: None,
         }
     }
 }

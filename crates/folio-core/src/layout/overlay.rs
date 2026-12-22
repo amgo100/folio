@@ -145,6 +145,34 @@ impl Overlay {
         })
     }
 
+    /// How far apart its lines are.
+    pub(super) fn step(&self) -> Abs {
+        self.grid.step
+    }
+
+    /// The first of its lines at or below `y`, from the top of its content.
+    pub(super) fn snap(&self, y: Abs) -> Abs {
+        self.grid.snap(y)
+    }
+
+    /// Its lines for content that starts `top` below the top of its own,
+    /// such as a cell of a table in it: nothing of that content set yet,
+    /// and its leaves drawing none of the lines, which the leaves that hold
+    /// it draw.
+    pub(super) fn within(&self, top: Abs) -> Self {
+        Self {
+            block: self.block.clone(),
+            grid: BaselineGrid {
+                offset: self.grid.offset - top,
+                ..self.grid
+            },
+            ends: EcoVec::new(),
+            tops: EcoVec::new(),
+            drawn: Abs::zero(),
+            height: Abs::zero(),
+        }
+    }
+
     /// How many whole lines there are in `height`, from the top of the
     /// content, and what is left of it.
     pub(super) fn lines(&self, height: Abs) -> (usize, Abs) {
@@ -188,6 +216,39 @@ impl Overlay {
             strut: Strut::of(segments, size),
             thickness,
         })
+    }
+
+    /// Its lines as a baseline grid for content that starts `top` below
+    /// the top of its own and is set where they are met as pages are
+    /// broken, such as a layout container's child flow (#1679): the place
+    /// of the baselines of text of `segments`, or `size` high, standing on
+    /// them as a paragraph's lines do, from `top`, within one step; on a
+    /// finer grid where `snap` is a ratio.
+    pub(super) fn baselines(
+        &self,
+        snap: GridSnap,
+        top: Abs,
+        segments: &[SegmentMetrics],
+        size: Abs,
+    ) -> BaselineGrid {
+        let grid = match snap {
+            GridSnap::Fraction(fraction) => self.grid.fraction(fraction),
+            _ => self.grid,
+        };
+        let strut = Strut::of(segments, size);
+        let thickness = self
+            .block
+            .rules
+            .as_ref()
+            .and_then(|r| r.stroke.as_ref())
+            .map_or(Abs::zero(), |s| s.thickness);
+        let foot = strut.descent + strut.size * CLEARANCE + thickness;
+        let step = grid.step.to_pt();
+        let offset = (grid.offset - top - foot).to_pt().rem_euclid(step);
+        BaselineGrid {
+            step: grid.step,
+            offset: Abs::pt(if offset >= step - FUZZ { 0.0 } else { offset }),
+        }
     }
 
     /// What `grid-snap-align` puts above `block`, which snaps as a whole and

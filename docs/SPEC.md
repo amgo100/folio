@@ -300,6 +300,10 @@ trait LayoutContainer: Send + Sync {
     /// `cx` answers `value` only: nothing is laid out here.
     fn float_areas(&self, flow: &ChildFlow, regions: &Regions,
                    cx: &dyn LayoutCx) -> EcoVec<FloatArea>;
+
+    /// The one width it sets the child flow's blocks at in a region `width` wide,
+    /// such as a column's (§6.3, #1679); `None` by default. `cx` answers `value` only.
+    fn flow_width(&self, flow: &ChildFlow, width: Abs, cx: &dyn LayoutCx) -> Option<Abs>;
 }
 
 struct ContainerDecl { name: Name, trigger: Name }  // the property that opens it
@@ -908,10 +912,12 @@ Answer space is laid out as a *sized block*, through block properties that any b
 - **A grid of its own.** Ruled lines are a baseline grid for what lies over them, from the top of the block's content box, `rule-spacing` apart; `grid-snap` and `grid-snap-align`, read from the innermost block as on a page (§7.3), say how content meets it. A paragraph's lines stand one to a line of the grid, all at one height, their descent just above the rule, and a line too tall for one stands on the next it is clear of; text whose font size is at most the spacing takes one. A display formula, a figure or any other block snaps as a block, its excess where `grid-snap-align` puts it, and the text after it stands on the next line clear of it. A ratio sets lines on a finer grid, and `grid-snap: none` leaves a block at its own spacing. The spaces between the blocks inside are dropped: a paragraph starts on the next line. On the page's own baseline grid the block snaps as a whole, as its space does.
 - **Graph paper.** In a space without ruled lines, the lines of the finest level of its `background-grid` (§7.2) are that grid, counted as they are drawn, from the top of the block's border box: each line of text stands on the next of them it is clear of, so text taller than a square takes several. The block draws the grid as the space alone does.
 - **A plain space** (a box, without ruled lines or a grid) has no grid: its content keeps its own leading and spaces from the top of the box, but for spaces that would collapse through its edges, which are dropped.
-- **Column sets and tables** in it snap as a block: the lines inside them keep their own spacing, with the rules behind them. A column set counts as tall as its content is in one column, so the block may be left with fewer empty lines than its space has. An answer inside a column set, whose lines are counted at the width of the page's body and broken again at the column's, may be taller or shorter than its space by the lines that differ.
-- **Floats.** The block stays where it is written, whatever its `placement`, as a space does, and so do floats in it. A block inside it that `extend` widens is broken into lines again at that width, which may take fewer lines than were counted, and then leaves the block that much shorter.
+- **Tables** in it stand on its lines: each band of rows ends on one, and the lines in its cells stand on the grid as the block's own do, with the rules behind the cells and a space in a cell drawing its own (#1679). A table with `grid-snap: none` or `block` stands among the lines as a whole, and so does a column set.
+- **Column sets** in it stand on its lines: the space's lines are their regions' baseline grid (§3.3, §7.3), its text standing on them as a paragraph's lines do, and a set counts as tall as it is laid out in one region, its columns balanced, so the block keeps the empty lines its space has below it. A set taller than a page counts as tall as its content in one column, and its footnotes take none of the lines. An answer inside a column set counts its lines at the column's width, which the container gives (`LayoutContainer::flow_width`), so the key's columns hold what the paper's do; inside a block set across the columns (`column-span: all`), at their width (#1679).
+- **Floats.** The block stays where it is written, whatever its `placement`, as a space does, and so do floats in it. `extend` widens no block inside it: the space's lines do not reach into the margin column, and the content keeps the lines the paper counts (D-1679-1).
+- **A breakable space inside it** (`space-breakable: true`) sets what its content leaves empty as lines of the outer block's grid, so a page may break between any two of them, as in the outer space (#1679).
 
-Decision recorded: D-1327-1.
+Decisions recorded: D-1327-1; D-1679-1 (#1679): a block in content laid over its space does not reach into the margin column, so that the key keeps the paper's lines.
 
 ### 6.4 Guarantees
 
