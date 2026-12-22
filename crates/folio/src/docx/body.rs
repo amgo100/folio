@@ -175,6 +175,10 @@ impl<'a> Cx<'a> {
             Some(super::rounded::Rounding::TextBox(boxed)) => {
                 self.boxes.insert(block.location, boxed);
             }
+            Some(super::rounded::Rounding::Flowing(flowing)) => {
+                self.behind.insert(block.location);
+                self.flowing.insert(block.location, flowing);
+            }
             Some(super::rounded::Rounding::Behind) => {
                 self.behind.insert(block.location);
             }
@@ -4061,7 +4065,7 @@ pub(super) struct InColumn {
     /// The block that opened the set, with its border and padding at each
     /// side; none
     /// for a page's columns.
-    set: Option<(Location, [Abs; 2])>,
+    pub(super) set: Option<(Location, [Abs; 2])>,
     /// That block's own columns and gap, which a set in a set has in
     /// layout but not in Word.
     own: Option<(u32, Abs)>,
@@ -4105,7 +4109,7 @@ impl InColumn {
     /// How far `x`, from the body's side, is from the side of the column it
     /// is in; none where layout's columns are not Word's, as in a set with
     /// padding.
-    fn offset(&self, x: Abs, places: &HashMap<Location, drawing::Place>) -> Option<Abs> {
+    pub(super) fn offset(&self, x: Abs, places: &HashMap<Location, drawing::Place>) -> Option<Abs> {
         if let Some((set, inset)) = &self.set {
             let set = places.get(set)?;
             let across = self.width * f64::from(self.count)

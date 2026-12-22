@@ -242,13 +242,16 @@ impl Docx {
             pkg.relate_package(rel_type::CORE_PROPERTIES, core);
         }
         let mut used: Vec<String> = Vec::new();
-        // The styles of paragraphs that name a list themselves.
+        // The styles of paragraphs that name a list themselves, or that Enter
+        // repeats.
         let mut listed: Vec<String> = Vec::new();
         for paragraph in self.paragraphs() {
             if !used.contains(&paragraph.style) {
                 used.push(paragraph.style.clone());
             }
-            if paragraph.format.numbering.is_some() && !listed.contains(&paragraph.style) {
+            if (paragraph.format.numbering.is_some() || paragraph.stays)
+                && !listed.contains(&paragraph.style)
+            {
                 listed.push(paragraph.style.clone());
             }
         }

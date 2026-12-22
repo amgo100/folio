@@ -65,12 +65,14 @@ fn docx() -> Docx {
                 style: BuiltinStyle::Title.id(),
                 format: Default::default(),
                 run_in: false,
+                stays: false,
                 content: vec![Inline::Run(Run::new(TITLE, ProvenanceId(1)).into())],
             },
             Paragraph {
                 style: BuiltinStyle::Normal.id(),
                 format: Default::default(),
                 run_in: false,
+                stays: false,
                 content: vec![
                     Inline::Run(Run::new(BODY, ProvenanceId(2)).into()),
                     Inline::Run(Run::new(" Use\u{1}", ProvenanceId(6)).into()),
@@ -87,6 +89,7 @@ fn docx() -> Docx {
                 style: BuiltinStyle::Heading(1).id(),
                 format: Default::default(),
                 run_in: false,
+                stays: false,
                 content: vec![
                     picture(svg(), 1),
                     picture(Image::Png(png()), 2),

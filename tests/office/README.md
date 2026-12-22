@@ -317,6 +317,24 @@ The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (wh
 - **A drawing anchored in the middle of a paragraph** is drawn on the page of the text it is anchored in. An offset of 0 from the margin is the top of the page's body; in a table's cell, the top of the cell's text on that page. Word repeats a cell's top and bottom margins on every page the cell goes on to.
 - **Limits.** Word sets a line a few points lower than Folio and may fit a line or two fewer on a page, so the last slice of a long block can end above its last lines, and an edit that moves lines to another page leaves the slices as they were (§16.2). LibreOffice draws no shape anchored in the part of a paragraph that goes on to a new page.
 
+### Rounded blocks Word breaks across pages (§7.2, #1755): confirmed
+
+Folio's own output, in Word 16.0 build 20527, 22 December 2026, exported to PDF. The first version, a one-cell table of a low row, the text's row and a low row, each low row anchoring its rounded end:
+
+- **The text's row takes the cell's shading and side borders on every page**, also after ten more lines are typed. With the table half a border inside the shapes, the lines meet: no step on the left, 0.07pt on the right (0.18pt in the shading of a block with a left border only). LibreOffice shows a step of about 1.4pt on the right of an indented block; Word does not.
+- **A row whose first paragraph is kept with the next is kept whole** with the row after it. A text of several pages that started with a heading left its rounded top alone on a page.
+- **A low row after the text goes to the next page alone** where the text's last line fits and it does not (the last paragraph moved down by 52pt to 60pt), with the shape anchored in it.
+- **`w:trHeight` with `atLeast` does not count the cell's top and bottom margins**: a header's row of 34.7pt with margins of 2.85pt each was about 5.5pt taller.
+- **LibreOffice** drops some shapes anchored in the part of a cell that goes on to a new page, so the bottom is anchored in a lowest row of its own, not at the end of the text's cell.
+
+The second version, with a header's row of three cells, a leading heading in a row of its own and the bottom anchored in a 1pt row after the text:
+
+- **A block that starts with a heading** stays on one page with it, with no gap in the background between the two rows.
+- **The rounded bottom is on the page of the last line** wherever Word breaks. With the text moved down by 48pt to 60pt it reaches into the page's bottom margin, whole, and only the empty row after it goes to the next page, where what follows the block starts lower by its height (20pt here).
+- **A header's row grows** by a line (20.2pt) for a second line typed in it, with no gap in the background or the side lines. Its text starts 3.2pt lower below it than Folio's, as Word puts a line's leading above its text.
+- **Text typed after Enter at a paragraph's end has the format of its mark**, not of the text before it: a header's bold is now on its mark as well as on its text, and a second line typed in it is bold.
+- **The background of a cell after one with a right border** starts at the middle of that border and ends as much before its own right border (2pt and 1pt lines: a white line of 0.84pt), where only the first cell names the border. A cell that names its own left border starts and ends at its lines' inner edges, so the cell after a header names the header's border too, and the white line is gone.
+
 ### Line spacing and list indents (§7.2, §11.3, #1728): confirmed
 
 `line-spacing.pptx` exported as PDF by PowerPoint on Windows, December 2026. The baseline of the first line below its box's top, in points:

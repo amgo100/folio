@@ -178,7 +178,7 @@ pub(crate) fn columns_of(
 
 /// The columns a style sets its content in, with the mapping that sets
 /// them.
-fn column_set<'p>(
+pub(super) fn column_set<'p>(
     props: &'p folio_core::style::Properties,
     style: &ComputedStyle,
 ) -> Option<(Columns, &'p ColumnProps)> {

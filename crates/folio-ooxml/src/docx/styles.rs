@@ -103,6 +103,26 @@ impl RunFormat {
         }
     }
 
+    /// What `self` and `other` say alike.
+    pub(crate) fn common(&self, other: &Self) -> Self {
+        fn alike<T: PartialEq + Clone>(one: &Option<T>, other: &Option<T>) -> Option<T> {
+            one.clone().filter(|_| one == other)
+        }
+        Self {
+            style: alike(&self.style, &other.style),
+            font: alike(&self.font, &other.font),
+            size: alike(&self.size, &other.size),
+            color: alike(&self.color, &other.color),
+            bold: alike(&self.bold, &other.bold),
+            italic: alike(&self.italic, &other.italic),
+            vert: alike(&self.vert, &other.vert),
+            shading: alike(&self.shading, &other.shading),
+            border: alike(&self.border, &other.border),
+            caps: alike(&self.caps, &other.caps),
+            tracking: alike(&self.tracking, &other.tracking),
+        }
+    }
+
     /// What `self` says that differs from `base`, which is what text in
     /// `self`'s format says beyond a style of `base`'s. A bold or italic
     /// that `base` does not set is taken as off.

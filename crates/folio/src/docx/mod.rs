@@ -238,6 +238,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         framing: Default::default(),
         boxes: Default::default(),
         behind: Default::default(),
+        flowing: Default::default(),
         fitted: Vec::new(),
         unfitted: Vec::new(),
         in_body: Vec::new(),
@@ -657,6 +658,9 @@ struct Cx<'a> {
     /// The rounded blocks whose corners are drawn behind their text, in a
     /// one-cell table without borders or fill ([`rounded`]).
     behind: HashSet<Location>,
+    /// Those of them whose background Word draws, as it breaks them across
+    /// pages ([`rounded`], #1755).
+    flowing: HashMap<Location, Box<rounded::Flowing>>,
     /// The blocks that `width` makes narrower than their column, with the
     /// drafts of their paragraphs, which are indented to the box layout
     /// gives them ([`body::fit`]), inner blocks before the blocks around
