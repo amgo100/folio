@@ -83,7 +83,7 @@ mod cache;
 mod container;
 mod flow;
 mod footnote;
-mod frame;
+mod page_backdrop;
 mod furniture;
 mod grid;
 mod inline;
@@ -108,7 +108,7 @@ use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
-pub use self::frame::{FrameLabel, PlacedFrame, ReservedRegion};
+pub use self::page_backdrop::{PageBackdropLabel, PlacedPageBackdrop, ReservedRegion};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};

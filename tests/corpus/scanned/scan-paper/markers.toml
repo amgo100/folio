@@ -9,7 +9,7 @@ width = 40
 height = 12
 foot = 8
 
-[frame]
+[backdrop]
 inset = 17
 radius = 2
 

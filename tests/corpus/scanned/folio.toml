@@ -5,12 +5,12 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/shared.fsty"]
 
-# Page frames (`frame`, SPEC §7.1, #1637): the graphics a page master draws
+# Page backdrops (`backdrop`, SPEC §7.1, #1637): the graphics a page master draws
 # on each of its pages. The paper is one a school scans: a package computes
 # four corner brackets on white plates, the plate for the page's code, a
-# rounded scan frame and the note set into each side edge from a marker
-# profile in a data file, and reserves the code's plate and the frame by
-# name. The slides have a frame on their slide master: a copper bar across
+# rounded scan backdrop and the note set into each side edge from a marker
+# profile in a data file, and reserves the code's plate and the backdrop by
+# name. The slides have a backdrop on their slide master: a copper bar across
 # the top and the mode along the foot.
 [components]
 "@school/scan-paper" = { path = "scan-paper" }

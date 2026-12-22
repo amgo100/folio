@@ -137,8 +137,8 @@ pub struct MasterStyle {
     pub footer: ComputedStyle,
     /// What its pages draw behind all they show, after the background:
     /// graphic primitives on the page (SPEC §7.1, D-1637-1), with their
-    /// styles, as the page's `frame` gives them.
-    pub frame: Option<Arc<super::PageFrame>>,
+    /// styles, as the page's `backdrop` gives them.
+    pub backdrop: Option<Arc<super::PageBackdrop>>,
     /// The colour its pages are filled with, behind all they show: a
     /// slide's background (SPEC §11.3), on the masters of slides alone.
     pub background: Option<folio_component::Color>,
@@ -722,7 +722,7 @@ fn style_walk(
                 let key = MatchKey::new(db, build, view.clone(), None);
                 let matched = match_node(db, key).clone();
                 let style = walker.compute(None, &matched, &EcoVec::new());
-                let (header, footer, frame, parts) = walker.master_furniture(
+                let (header, footer, backdrop, parts) = walker.master_furniture(
                     name,
                     first,
                     left,
@@ -738,7 +738,7 @@ fn style_walk(
                     page: style,
                     header,
                     footer,
-                    frame,
+                    backdrop,
                     background: None,
                     parts,
                 });
@@ -777,7 +777,7 @@ fn style_walk(
 }
 
 impl<'a> Walker<'a> {
-    /// The styles of the header, the footer, the frame and the furniture's
+    /// The styles of the header, the footer, the backdrop and the furniture's
     /// items and pieces of master `name`'s pages, first or not, on the left
     /// or the right, whose page takes `page`, in the furniture's parent
     /// `root` (D-1331-1, D-1638-1). The warnings of items that take the
@@ -796,7 +796,7 @@ impl<'a> Walker<'a> {
     ) -> (
         ComputedStyle,
         ComputedStyle,
-        Option<Arc<super::PageFrame>>,
+        Option<Arc<super::PageBackdrop>>,
         FurnitureParts,
     ) {
         let db = self.db;
@@ -820,7 +820,7 @@ impl<'a> Walker<'a> {
         };
         let header = part(self, "header");
         let footer = part(self, "footer");
-        let frame = self.page_frame(page, context, root, first, left, two_sided);
+        let backdrop = self.page_backdrop(page, context, root, first, left, two_sided);
         // The items and pieces of the header and footer
         // (D-1331-1): parts of the page's header or footer, as
         // `page header start` and `page footer piece.stamp`
@@ -950,7 +950,7 @@ impl<'a> Walker<'a> {
                 parts.header = items;
             }
         }
-        (header, footer, frame, parts)
+        (header, footer, backdrop, parts)
     }
 
     /// A walker of a build's document, placing every grid's blocks in
@@ -996,8 +996,8 @@ impl<'a> Walker<'a> {
             target: (!build.untargeted(db)).then(|| build.target(db)),
             expansions: HashMap::new(),
             trailers: HashMap::new(),
-            frames: HashMap::new(),
-            frame_deck: (None, EcoVec::new()),
+            backdrops: HashMap::new(),
+            backdrop_deck: (None, EcoVec::new()),
             unknown_templates: HashSet::new(),
             cell_columns: HashMap::new(),
             columns_in_order: Vec::new(),
@@ -1266,11 +1266,11 @@ struct Walker<'a> {
     /// The `trailer` declarations compiled, by declaration, element and
     /// the component whose default sheet declares it, if one does.
     trailers: HashMap<TrailerKey, Option<Arc<Template>>>,
-    /// The `frame` declarations of page masters compiled.
-    frames: super::frame::Compiled,
-    /// The deck section of the slide whose frame is drawn, and the deck's
+    /// The `backdrop` declarations of page masters compiled.
+    backdrops: super::page_backdrop::Compiled,
+    /// The deck section of the slide whose backdrop is drawn, and the deck's
     /// sections' titles (D-1638-2): none and empty but for a slide's.
-    frame_deck: (Option<usize>, EcoVec<EcoString>),
+    backdrop_deck: (Option<usize>, EcoVec<EcoString>),
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
@@ -1912,12 +1912,12 @@ impl<'a> Walker<'a> {
         Some(expansion)
     }
 
-    /// The frame of a page master whose style is `page` (SPEC §7.1), seen
+    /// The backdrop of a page master whose style is `page` (SPEC §7.1), seen
     /// by what it draws as `context`, on the document's first page or
     /// another, on the left or the right, mirrored there where the document
-    /// is `two_sided`: its primitives styled below the page's part `frame`,
+    /// is `two_sided`: its primitives styled below the page's part `backdrop`,
     /// by the rules that name the page alone, inheriting from `root`.
-    fn page_frame(
+    fn page_backdrop(
         &mut self,
         page: &ComputedStyle,
         context: Option<ContextKey<'a>>,
@@ -1925,14 +1925,14 @@ impl<'a> Walker<'a> {
         first: bool,
         left: bool,
         two_sided: bool,
-    ) -> Option<Arc<super::PageFrame>> {
+    ) -> Option<Arc<super::PageBackdrop>> {
         let props = &self.cascade.properties;
-        let Computed::Template(declaration) = page.get(props, builtin_id!("frame")) else {
+        let Computed::Template(declaration) = page.get(props, builtin_id!("backdrop")) else {
             return None;
         };
         let declaration = declaration.clone();
         let master = crate::layout::PageMaster::of(page, props);
-        let on = super::FramePage {
+        let on = super::BackdropPage {
             master: if two_sided && left {
                 master.mirrored()
             } else {
@@ -1940,12 +1940,12 @@ impl<'a> Walker<'a> {
             },
             first,
             left,
-            section: self.frame_deck.0,
-            sections: self.frame_deck.1.clone(),
+            section: self.backdrop_deck.0,
+            sections: self.backdrop_deck.1.clone(),
             scope: root.tokens().cloned(),
         };
         let key = (declaration, on);
-        if !self.frames.contains_key(&key) {
+        if !self.backdrops.contains_key(&key) {
             let (declaration, _) = &key;
             let (file, sheet) = match self.component_sheet_of(declaration) {
                 Some((namespace, sheet)) => (
@@ -1955,9 +1955,9 @@ impl<'a> Walker<'a> {
                 ),
                 None => (self.file_of(declaration.span()), None),
             };
-            // A page rule sets no tokens; a slide's frame is drawn in
+            // A page rule sets no tokens; a slide's backdrop is drawn in
             // those the slide sets (D-1638-1). Its errors are reported,
-            // those of a section's frame too: a build keeps each once.
+            // those of a section's backdrop too: a build keeps each once.
             let (_, on) = &key;
             let values = Values::new(self.compiler.values, file)
                 .in_sheet(sheet)
@@ -1968,24 +1968,24 @@ impl<'a> Walker<'a> {
                 schema: None,
                 applies: true,
             }
-            .frame(declaration, on.clone());
-            self.frames.insert(key.clone(), compiled);
+            .backdrop(declaration, on.clone());
+            self.backdrops.insert(key.clone(), compiled);
         }
-        let compiled = self.frames[&key].clone();
-        let part = NodeName::Part(Name::new(super::FRAME_PART).expect("an identifier"));
-        let (style, context) = self.frame_part(part, EcoVec::new(), context, root);
+        let compiled = self.backdrops[&key].clone();
+        let part = NodeName::Part(Name::new(super::BACKDROP_PART).expect("an identifier"));
+        let (style, context) = self.page_backdrop_part(part, EcoVec::new(), context, root);
         if template::displays_none(&style, &self.cascade.properties) {
             return None;
         }
         let mut items = EcoVec::new();
-        self.frame_items(&compiled, context, &style, false, &mut items);
-        (!items.is_empty()).then(|| Arc::new(super::PageFrame { items }))
+        self.page_backdrop_items(&compiled, context, &style, false, &mut items);
+        (!items.is_empty()).then(|| Arc::new(super::PageBackdrop { items }))
     }
 
-    /// The style of a part or primitive of a page's frame under `parent`,
+    /// The style of a part or primitive of a page's backdrop under `parent`,
     /// and the context of what it holds: only rules that name the page
     /// reach it, as its header and footer.
-    fn frame_part(
+    fn page_backdrop_part(
         &mut self,
         name: NodeName,
         classes: EcoVec<EcoString>,
@@ -1999,31 +1999,31 @@ impl<'a> Walker<'a> {
         let matched: EcoVec<u32> = match_node(self.db, key)
             .iter()
             .copied()
-            .filter(|&r| super::frame::is_frame(&self.cascade.rules[r as usize].selector.steps))
+            .filter(|&r| super::page_backdrop::is_page_backdrop(&self.cascade.rules[r as usize].selector.steps))
             .collect();
         let style = self.compute(Some(parent), &matched, &EcoVec::new());
         (style, Some(ContextKey::new(self.db, view, context)))
     }
 
-    /// The primitives of a page's frame styled under `parent`, a group's in
+    /// The primitives of a page's backdrop styled under `parent`, a group's in
     /// its place; `body` for those in a group placed in the body.
-    fn frame_items(
+    fn page_backdrop_items(
         &mut self,
         items: &[template::BoxGraphic],
         context: Option<ContextKey<'a>>,
         parent: &ComputedStyle,
         body: bool,
-        out: &mut EcoVec<super::FrameDrawn>,
+        out: &mut EcoVec<super::PageBackdropDrawn>,
     ) {
         for (nth, graphic) in items.iter().enumerate() {
             let name = NodeName::Element(QualifiedName::unqualified(graphic.name.clone()));
-            let (style, inner) = self.frame_part(name, graphic.classes.clone(), context, parent);
+            let (style, inner) = self.page_backdrop_part(name, graphic.classes.clone(), context, parent);
             if template::displays_none(&style, &self.cascade.properties) {
                 continue;
             }
-            let body = body || graphic.framed.body;
+            let body = body || graphic.on_page.body;
             if matches!(graphic.geometry, template::BoxGeometry::Group) {
-                self.frame_items(&graphic.children, inner, &style, body, out);
+                self.page_backdrop_items(&graphic.children, inner, &style, body, out);
                 continue;
             }
             let font = match style.value(&self.cascade.properties, builtin_id!("font-size")) {
@@ -2034,16 +2034,16 @@ impl<'a> Walker<'a> {
                 font,
                 root: style.root_size(),
             };
-            out.push(super::FrameDrawn {
+            out.push(super::PageBackdropDrawn {
                 name: graphic.name.clone(),
                 geometry: template::absolute(&graphic.geometry, sizes),
                 body,
-                region: graphic.framed.region.clone(),
+                region: graphic.on_page.region.clone(),
                 label: graphic
-                    .framed
+                    .on_page
                     .text
                     .clone()
-                    .map(|text| (text, graphic.framed.turn)),
+                    .map(|text| (text, graphic.on_page.turn)),
                 classes: graphic.classes.clone(),
                 style,
                 nth,
@@ -3750,7 +3750,7 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                         let page = walker.compute(None, &matched, &decls);
                         let default = styled.master(None, first, left);
                         let context = Some(ContextKey::new(db, view, None));
-                        let frame = walker.page_frame(
+                        let backdrop = walker.page_backdrop(
                             &page,
                             context,
                             &styled.root.style,
@@ -3765,7 +3765,7 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                             page,
                             header: default.header.clone(),
                             footer: default.footer.clone(),
-                            frame,
+                            backdrop,
                             background,
                             parts: default.parts.clone(),
                         });
@@ -3787,17 +3787,17 @@ pub(crate) struct ScopedMaster<'a> {
     /// The tokens the slide sets, if any.
     pub(crate) scope: Option<Arc<TokenScope>>,
     /// The slide's outermost deck section, from 1, and the titles of the
-    /// deck's, which its frame is told (D-1638-2).
+    /// deck's, which its backdrop is told (D-1638-2).
     pub(crate) section: Option<usize>,
     pub(crate) sections: EcoVec<EcoString>,
 }
 
 /// The page masters `requests` name, each a copy of a master whose
-/// header, footer, frame and furniture parts are styled again in the
+/// header, footer, backdrop and furniture parts are styled again in the
 /// tokens a slide sets for its subtree, under a name of its own
 /// (D-1638-1): a slide's furniture is styled in the slide's scope, so
 /// `slide.solo { $mode: $mode-solo; }` reaches its header and footer, and
-/// its frame is told the slide's deck section (D-1638-2).
+/// its backdrop is told the slide's deck section (D-1638-2).
 pub(crate) fn scoped_masters(
     db: &dyn Db,
     build: Build<'_>,
@@ -3820,10 +3820,10 @@ pub(crate) fn scoped_masters(
             Some(scope) => styled.root.style.with_scope(Some(scope.clone())),
             None => styled.root.style.clone(),
         };
-        walker.frame_deck = (request.section, request.sections.clone());
+        walker.backdrop_deck = (request.section, request.sections.clone());
         // A slide's pages take the default master's header and footer
         // ([`slide_masters`]).
-        let (header, footer, frame, parts) = walker.master_furniture(
+        let (header, footer, backdrop, parts) = walker.master_furniture(
             None,
             master.first,
             master.left,
@@ -3836,7 +3836,7 @@ pub(crate) fn scoped_masters(
             name: Some(request.name.clone()),
             header,
             footer,
-            frame,
+            backdrop,
             parts,
             ..master.clone()
         });

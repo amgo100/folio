@@ -678,18 +678,18 @@ pub(crate) fn split(
     // the scope.
     let mut scopes: Vec<Arc<crate::style::TokenScope>> = Vec::new();
     let mut scoped: Vec<ScopedName> = Vec::new();
-    // Where the slides' masters draw frames and the deck has sections,
-    // each slide's frame is told its outermost section (D-1638-2).
-    let frame = crate::style::builtin_id_of("frame");
-    let framed = !plan.sections.is_empty()
+    // Where the slides' masters draw backdrops and the deck has sections,
+    // each slide's backdrop is told its outermost section (D-1638-2).
+    let backdrop = crate::style::builtin_id_of("backdrop");
+    let on_page = !plan.sections.is_empty()
         && slide_masters(db, build).iter().any(|m| {
             matches!(
-                m.page.get(&styled.properties, frame),
+                m.page.get(&styled.properties, backdrop),
                 crate::style::Computed::Template(_)
             )
         });
     let outer = outer_sections(&plan.sections);
-    let section_titles: EcoVec<EcoString> = if framed {
+    let section_titles: EcoVec<EcoString> = if on_page {
         outer
             .iter()
             .map(|&i| {
@@ -748,15 +748,15 @@ pub(crate) fn split(
             None => masters.push(name),
         }
         // A slide that sets tokens has its furniture styled in them
-        // (D-1638-1), and a slide in a deck section its frame told the
+        // (D-1638-1), and a slide in a deck section its backdrop told the
         // section (D-1638-2): masters of their own, by the tokens and the
         // section.
-        let section = if framed {
+        let section = if on_page {
             outer_section(&plan.sections, &outer, i, slide)
         } else {
             None
         };
-        if slide.scope.is_some() || framed {
+        if slide.scope.is_some() || on_page {
             let base = masters.pop().expect("the slide's master");
             let mut scoped_name = base.clone();
             if let Some(scope) = &slide.scope {
@@ -766,7 +766,7 @@ pub(crate) fn split(
                 });
                 scoped_name.push_str(&eco_format!("-t{index}"));
             }
-            if framed {
+            if on_page {
                 scoped_name.push_str(&eco_format!("-s{}", section.unwrap_or(0)));
             }
             if !scoped.iter().any(|(n, ..)| *n == scoped_name) {

@@ -111,7 +111,7 @@ enum BoxItem {
 }
 
 /// A primitive of a backdrop, its geometry in the element's border box, or
-/// of a page master's `frame`, its geometry on the page (SPEC §7.1).
+/// of a page master's `backdrop`, its geometry on the page (SPEC §7.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(super) struct BoxGraphic {
     pub(super) name: Name,
@@ -119,8 +119,8 @@ pub(super) struct BoxGraphic {
     pub(super) classes: EcoVec<EcoString>,
     pub(super) children: EcoVec<BoxGraphic>,
     pub(super) span: Span,
-    /// What only a page's frame gives a primitive.
-    pub(super) framed: super::frame::Framed,
+    /// What only a page's backdrop gives a primitive.
+    pub(super) on_page: super::page_backdrop::OnPage,
 }
 
 /// What a graphic primitive placed in a box is part of.
@@ -128,8 +128,8 @@ pub(super) struct BoxGraphic {
 pub(super) enum BoxOf {
     /// A render template's `backdrop` (SPEC §5.3).
     Backdrop,
-    /// A page master's `frame` (SPEC §7.1).
-    Frame,
+    /// A page master's `backdrop` (SPEC §7.1).
+    Page,
 }
 
 impl BoxOf {
@@ -137,7 +137,7 @@ impl BoxOf {
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Backdrop => "backdrop",
-            Self::Frame => "frame",
+            Self::Page => "backdrop",
         }
     }
 }
@@ -161,7 +161,7 @@ pub enum BoxGeometry<L> {
     /// A rectangle by two opposite corners.
     Rect(BoxPoint<L>, BoxPoint<L>),
     /// A rectangle with rounded corners, by two opposite corners and the
-    /// radius of all four, a ratio of the box's shorter side: in the frame
+    /// radius of all four, a ratio of the box's shorter side: in the backdrop
     /// of a page master alone (SPEC §7.1).
     RoundedRect(BoxPoint<L>, BoxPoint<L>, BoxLen<L>),
     /// A circle: its centre and radius, a ratio of the box's shorter side.
@@ -183,7 +183,7 @@ pub enum BoxGeometry<L> {
     },
     /// An arrow through points.
     Arrow(EcoVec<BoxPoint<L>>),
-    /// The middle of a label's box: in the frame of a page master alone.
+    /// The middle of a label's box: in the backdrop of a page master alone.
     Label(BoxPoint<L>),
     /// A group, which holds the primitives after it.
     Group,
@@ -723,7 +723,7 @@ impl Compile<'_> {
         }
     }
 
-    /// Compiles a primitive of a backdrop or of a page's frame.
+    /// Compiles a primitive of a backdrop or of a page's backdrop.
     pub(super) fn box_graphic(&self, call: ast::FuncCall<'_>, of: BoxOf) -> Option<BoxGraphic> {
         let ast::Expr::Ident(callee) = call.callee() else {
             self.error(
@@ -735,7 +735,7 @@ impl Compile<'_> {
         };
         let span = call.span();
         let name = callee.get().as_str();
-        let label = of == BoxOf::Frame && name == "label";
+        let label = of == BoxOf::Page && name == "label";
         if !label && !matches!(name, "shape" | "path" | "arrow" | "group") {
             self.error(
                 callee.span(),
@@ -745,9 +745,9 @@ impl Compile<'_> {
                         "a backdrop draws `shape`, `path`, `arrow` and `group`; an element's \
                          text belongs in its header and body"
                     }
-                    BoxOf::Frame => {
-                        "a page's frame draws `shape`, `path`, `arrow`, `group` and `label`, \
-                         and what the frame functions of packages give"
+                    BoxOf::Page => {
+                        "a page's backdrop draws `shape`, `path`, `arrow`, `group` and `label`, \
+                         and what the backdrop functions of packages give"
                     }
                 }),
             );
@@ -757,7 +757,7 @@ impl Compile<'_> {
         let mut classes = EcoVec::new();
         let mut closed = false;
         let mut smooth = false;
-        let mut framed = super::frame::Framed::default();
+        let mut on_page = super::page_backdrop::OnPage::default();
         for arg in call.args().items() {
             match arg {
                 ast::Arg::Pos(expr) => positional.push(expr),
@@ -766,9 +766,9 @@ impl Compile<'_> {
                     let expr = n.expr();
                     match key.as_str() {
                         "of" | "region" | "rotate"
-                            if of == BoxOf::Frame && super::frame::takes(name, key) =>
+                            if of == BoxOf::Page && super::page_backdrop::takes(name, key) =>
                         {
-                            self.frame_argument(key, expr, &mut framed)?;
+                            self.page_argument(key, expr, &mut on_page)?;
                         }
                         "class" => {
                             let Some(Declared::Value(eval::Value::Str(text))) =
@@ -844,12 +844,12 @@ impl Compile<'_> {
                 let [at, text] = positional[..] else {
                     self.arity(
                         span,
-                        "a frame's `label` takes a point and its text, such as \
+                        "a backdrop's `label` takes a point and its text, such as \
                          `label((50%, 10mm), \"Do not write below\")`",
                     );
                     return None;
                 };
-                framed.text = Some(self.frame_text(text)?);
+                on_page.text = Some(self.page_text(text)?);
                 BoxGeometry::Label(self.box_point(at, of)?)
             }
             "shape" => {
@@ -892,13 +892,13 @@ impl Compile<'_> {
             classes,
             children,
             span,
-            framed,
+            on_page,
         })
     }
 
     /// A shape's geometry in a backdrop: `rect(a, b)`, `circle(c, r)`,
     /// `ellipse(c, rx, ry)`, `polygon(..)` or `polyline(..)`; in a page's
-    /// frame, `rect` takes a `radius:` too.
+    /// backdrop, `rect` takes a `radius:` too.
     fn box_geometry(&self, expr: ast::Expr<'_>, of: BoxOf) -> Option<BoxGeometry<eval::Length>> {
         let ast::Expr::FuncCall(call) = expr else {
             self.error(
@@ -918,7 +918,7 @@ impl Compile<'_> {
             match arg {
                 ast::Arg::Pos(e) => args.push(e),
                 ast::Arg::Named(n)
-                    if of == BoxOf::Frame
+                    if of == BoxOf::Page
                         && callee.get().as_str() == "rect"
                         && n.name().get().as_str() == "radius" =>
                 {
@@ -1092,7 +1092,7 @@ impl Compile<'_> {
                             BoxOf::Backdrop => {
                                 "a plain number has no unit in a backdrop, which has none"
                             }
-                            BoxOf::Frame => "a plain number has no unit in a page's frame",
+                            BoxOf::Page => "a plain number has no unit in a page's backdrop",
                         }),
                     );
                     None
@@ -1710,15 +1710,15 @@ impl Compile<'_> {
         true
     }
 
-    /// The text of a label of a page's frame: text in quotes.
-    fn frame_text(&self, expr: ast::Expr<'_>) -> Option<EcoString> {
+    /// The text of a label of a page's backdrop: text in quotes.
+    fn page_text(&self, expr: ast::Expr<'_>) -> Option<EcoString> {
         match self.values.single(expr)? {
             Declared::Value(eval::Value::Str(text)) => Some(text),
             _ => {
                 self.error(
                     expr.span(),
-                    "the text of a frame's label is text in quotes",
-                    Some("a page's frame is the same on every page of its master"),
+                    "the text of a backdrop's label is text in quotes",
+                    Some("a page's backdrop is the same on every page of its master"),
                 );
                 None
             }
