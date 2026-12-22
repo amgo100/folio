@@ -94,7 +94,9 @@ the Rust version `RUST_TOOLCHAIN` names in the workflow; raise it there,
 with the lints a newer clippy brings fixed in the same pull request. Tests
 that are skipped where a tool is missing must run there, so the jobs fail
 when Playwright, its Chromium, Electron, `xvfb-run`, LibreOffice or
-Poppler is missing.
+Poppler is missing. Ubuntu's packages are installed by
+`.github/scripts/apt-install.sh`, which gives up on a slow mirror and
+tries the next.
 
 Before a push, run `cargo fmt --all --check`, clippy on the crates you
 changed and the tests your change affects. On Windows and macOS, CI runs
