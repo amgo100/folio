@@ -89,7 +89,7 @@ use krilla::tagging::{ArtifactType, ContentTag, Identifier, SpanTag, TagId};
 use krilla::text::{GlyphId, KrillaGlyph};
 use krilla::{Data, SerializeSettings};
 
-use self::tags::{InMath, Tagger};
+use self::tags::{InMath, MathRun, Tagger};
 
 /// The accessibility standard a PDF is written for (SPEC §11.1): a document
 /// that meets it claims it, and one that does not says why
@@ -2139,8 +2139,7 @@ impl Writer<'_> {
             // A line that is a token of a formula, such as an overline.
             FragmentItem::Shape { shape, source, .. }
                 if self.in_artifact == 0
-                    && let InMath::Token(token) =
-                        self.tagger.math(node, *source, None, pt(at.x)) =>
+                    && let InMath::Token(token) = self.tagger.math(node, *source, None) =>
             {
                 self.tagger.advance();
                 let id = surface.start_tagged(ContentTag::Other);
@@ -2388,7 +2387,13 @@ impl Writer<'_> {
         if !artifact {
             let source = run.glyphs.first().map(|g| g.source.0);
             let source = source.unwrap_or(SourceRef::DETACHED);
-            match self.tagger.math(node, source, Some(&run.text), pt(at.x)) {
+            let piece = MathRun {
+                source,
+                text: run.text.clone(),
+                size: run.size,
+                at,
+            };
+            match self.tagger.math(node, source, Some(piece)) {
                 InMath::No => {}
                 InMath::Token(token) => {
                     pieces

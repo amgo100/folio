@@ -1304,9 +1304,8 @@ fn entry_links(
 /// text starts with the marker's.
 ///
 /// With `ua2`, as PDF/UA-2 asks, each formula is MathML too, a group with a
-/// caption is one of its own ([`Role::Captioned`]), what the margin holds
-/// beside a paragraph's text is a note in it, and a paragraph that holds
-/// blocks, as an input on a slide with a live region does, is a group.
+/// caption is one of its own ([`Role::Captioned`]), and what the margin
+/// holds beside a paragraph's text is a note in it.
 pub(crate) fn structure(
     block: &TextBlock,
     text: &Text,
@@ -1498,14 +1497,8 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         let inside = held(paragraph, s, in_note, &|at| run_in.range.contains(&at));
         tag.children.extend(inside);
     }
-    if s.ua2 {
-        let blocks = |child: &TextFlow| matches!(child, TextFlow::Block(_));
-        if tag.role == Role::Paragraph && block.children.iter().any(blocks) {
-            tag.role = Role::Group;
-        }
-        if tag.role == Role::Group && tag.children.iter().any(|c| c.role == Role::Caption) {
-            tag.role = Role::Captioned;
-        }
+    if s.ua2 && tag.role == Role::Group && tag.children.iter().any(|c| c.role == Role::Caption) {
+        tag.role = Role::Captioned;
     }
     tag
 }

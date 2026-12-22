@@ -46,7 +46,7 @@ use std::collections::HashMap;
 use std::num::{NonZeroU16, NonZeroU64};
 
 use ecow::EcoString;
-use folio_component::{Abs, Location, SourceRef};
+use folio_component::{Abs, Location, Point, SourceRef};
 use folio_math::mathml::{Body, Element, plain};
 use krilla::destination::XyzDestination;
 use krilla::embed::{AssociationKind, EmbeddedFile, MimeType};
@@ -132,9 +132,33 @@ struct Tokens {
     waiting: HashMap<SourceRef, Vec<(usize, Option<EcoString>)>>,
     /// The content of each token.
     content: Vec<Vec<Identifier>>,
-    /// The piece drawn last: its source, text, place across the page and
-    /// token. A tall delimiter's parts, one above the other, are one token's.
-    last: Option<(SourceRef, EcoString, f32, usize)>,
+    /// The glyph run drawn last, and its token.
+    last: Option<(MathRun, usize)>,
+}
+
+/// A glyph run of a formula.
+#[derive(Debug, Clone)]
+pub(crate) struct MathRun {
+    /// The node it names.
+    pub(crate) source: SourceRef,
+    /// The text it shows.
+    pub(crate) text: EcoString,
+    /// Its font size.
+    pub(crate) size: Abs,
+    /// Its place on the page.
+    pub(crate) at: Point,
+}
+
+impl MathRun {
+    /// Whether it may be the part of a tall delimiter that follows the part
+    /// `last`: the same text of the same node in the same size, straight
+    /// above or below it.
+    fn stacks_on(&self, last: &Self) -> bool {
+        self.source == last.source
+            && self.text == last.text
+            && self.size == last.size
+            && self.at.x == last.at.x
+    }
 }
 
 /// What a glyph run or a line drawn in a formula is.
@@ -396,35 +420,34 @@ impl<'a> Tagger<'a> {
         }
     }
 
-    /// What a glyph run that shows `text`, or a line without, is in the
-    /// formula `node`: it names `source` and is drawn at `x` from the left.
-    /// The first token not drawn yet that has it takes it.
-    pub(crate) fn math(
-        &mut self,
-        node: usize,
-        source: SourceRef,
-        text: Option<&str>,
-        x: f32,
-    ) -> InMath {
+    /// What a glyph run, or a line of `source`, is in the formula `node`:
+    /// the first token not drawn yet that has it takes it. A tall
+    /// delimiter's parts are one token's: math layout draws them one after
+    /// the other from its foot up, while what it draws of the same node
+    /// twice, as the same symbol in both parts of a fraction, goes down.
+    pub(crate) fn math(&mut self, node: usize, source: SourceRef, run: Option<MathRun>) -> InMath {
         let Some(tokens) = self.named.as_mut().and_then(|n| n.formulas.get_mut(&node)) else {
             return InMath::No;
         };
-        let text = text.map(plain);
-        if let (Some((last, shown, at, token)), Some(text)) = (&tokens.last, &text)
-            && *last == source
-            && shown == text
-            && *at == x
-        {
-            return InMath::Token(*token);
-        }
-        let found = tokens.waiting.get_mut(&source).and_then(|waiting| {
+        let text = run.as_ref().map(|run| plain(&run.text));
+        let part_of = |upward: bool| match (&tokens.last, &run) {
+            (Some((last, token)), Some(run))
+                if run.stacks_on(last) && (!upward || run.at.y < last.at.y) =>
+            {
+                Some(*token)
+            }
+            _ => None,
+        };
+        let part = part_of(true);
+        let token = part.or_else(|| {
+            let waiting = tokens.waiting.get_mut(&source)?;
             let at = waiting.iter().position(|(_, t)| *t == text)?;
             Some(waiting.remove(at).0)
         });
-        let Some(token) = found else {
+        let Some(token) = token.or_else(|| part_of(false)) else {
             return InMath::Structure;
         };
-        tokens.last = text.map(|text| (source, text, x, token));
+        tokens.last = run.map(|run| (run, token));
         InMath::Token(token)
     }
 
@@ -1312,6 +1335,7 @@ impl<'a> Tagger<'a> {
             }
         }
         if ua2 {
+            tree.children = lift(std::mem::take(&mut tree.children));
             misnested(&tree, &mut misplaced);
         }
         Finished {
@@ -1438,6 +1462,39 @@ impl Tokens {
         walk(root, &mut tokens);
         tokens
     }
+}
+
+/// `nodes` with the blocks that a paragraph holds, such as a figure
+/// anchored in its text, after it, as PDF 2.0 has none in a `P`: its text
+/// is read whole and then they are. A paragraph of nothing else, such as
+/// an input's on a slide, is a `Div` around them.
+fn lift(nodes: Vec<Node>) -> Vec<Node> {
+    let is_block = |node: &Node| {
+        matches!(node, Node::Group(group) if matches!(group.tag, TagKind::Div(_))
+            || !allows(Some(&KTag::P.into()), &group.tag))
+    };
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let Node::Group(mut group) = node else {
+            out.push(node);
+            continue;
+        };
+        group.children = lift(group.children);
+        let mut blocks = Vec::new();
+        if matches!(group.tag, TagKind::P(_)) && group.children.iter().any(is_block) {
+            if group.children.iter().all(is_block) {
+                let mut tag = TagKind::from(KTag::Div);
+                tag.set_id(group.tag.id().cloned());
+                tag.set_location(group.tag.location());
+                group.tag = tag;
+            } else {
+                (blocks, group.children) = group.children.into_iter().partition(is_block);
+            }
+        }
+        out.push(group.into());
+        out.extend(blocks);
+    }
+    out
 }
 
 /// Notes the elements that stand where PDF 2.0 does not allow them (ISO/TS

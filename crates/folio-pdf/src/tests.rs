@@ -2116,7 +2116,7 @@ fn formula() -> (Vec<Fragment>, Tag) {
     };
     let formula = Tag {
         text: Some("x = 2".into()),
-        math: Some(std::sync::Arc::new(math)),
+        math: Some(Arc::new(math)),
         ..Tag::new(Role::Formula, at(4))
     };
     let structure = tag(
@@ -2191,11 +2191,7 @@ fn formulas_are_mathml_in_pdf_ua_2() {
         extracted.strings
     );
 
-    let ua_1 = text(
-        &write(&super::tests::document(&pages, &structure))
-            .unwrap()
-            .bytes,
-    );
+    let ua_1 = text(&write(&tests::document(&pages, &structure)).unwrap().bytes);
     assert!(ua_1.contains("/Alt(x = 2)"));
     assert!(!ua_1.contains("MathML") && !ua_1.contains("/AF"));
 }
@@ -2254,11 +2250,7 @@ fn a_captioned_group_is_a_section_of_its_own() {
     assert!(written.warnings[0].message.contains("PDF/UA-2"));
     assert!(!text(&written.bytes).contains("pdfuaid:part"));
     // PDF 1.7 says nothing of it.
-    assert!(
-        write(&super::tests::document(&pages, &group))
-            .unwrap()
-            .pdf_ua
-    );
+    assert!(write(&tests::document(&pages, &group)).unwrap().pdf_ua);
 }
 
 /// What PDF/UA-2 asks for beside PDF/UA-1: a language, and no character

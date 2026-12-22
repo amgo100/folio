@@ -1284,6 +1284,51 @@ fn the_structure_of_pdf_ua_2() {
     assert!(text.contains("/NoteType/Footnote"));
 }
 
+/// A document of `main` written for PDF/UA-2, which claims it.
+fn built_as_ua_2(main: &str) -> Vec<u8> {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
+                    [output]\npdf-standard = \"ua-2\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>2</pdfuaid:part>"));
+    pdf
+}
+
+/// PDF 2.0 has no blocks in a `P`, so a figure anchored in a paragraph's
+/// text follows the paragraph, whose text keeps its formulas in their
+/// places.
+#[test]
+fn a_figure_anchored_in_text_follows_its_paragraph() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Waves])\n\nLet $x = 5$ be one#figure[Drawn.][Cap.] and then $y$ after it.\n",
+    );
+    let tree = structure_tree(&pdf);
+    let math = "      math\n        mi\n";
+    assert!(
+        tree.contains(&format!(
+            "  P\n    Formula\n{math}        mo\n        mn\n    Formula\n{math}  Sect\n    P\n    Caption\n"
+        )),
+        "{tree}"
+    );
+}
+
+/// Each token of a formula's MathML holds what is drawn for it, also where
+/// one node of the source is drawn twice, one above the other, and where a
+/// delimiter is built of parts.
+#[test]
+fn repeated_symbols_and_tall_delimiters_keep_their_tokens() {
+    let pdf = built_as_ua_2(
+        "#doc(title: [Fractions])\n\n#let a = $x$\n\n$ #a / #a $\n\n\
+         #let bar = $abs(mat(1; 2; 3; 4; 5; 6))$\n\n$ #bar + #bar $\n\n\
+         $ (mat(1; 2; 3; 4; 5; 6; 7)) quad lr([mat(1; 2; 3; 4; 5; 6; 7)]) quad \
+         cases(1, 2, 3, 4, 5, 6, 7) $\n",
+    );
+    assert_eq!(formulas_in_mathml(&pdf), 3);
+}
+
 /// The notes use every structure role that the built-in elements map to.
 #[test]
 fn notes_have_every_role() {
