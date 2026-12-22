@@ -439,6 +439,10 @@ pub struct Page {
     /// The boxes its master's backdrop reserves by name (`region:`, SPEC
     /// §7.1). Not part of the page's content hash.
     pub regions: EcoVec<super::ReservedRegion>,
+    /// The name of its master (SPEC §7.1): the named master its content
+    /// asks for, `blank` for a padding page, `None` for the default
+    /// master. Not part of the page's content hash.
+    pub master_name: Option<EcoString>,
     /// Its furniture, part by part, as it is drawn in [`Page::fragment`]
     /// (#1638): what PowerPoint writes as text boxes of each slide. Not
     /// part of the page's content hash, which its fragment gives.
@@ -3410,6 +3414,7 @@ fn build_pages(
                 baselines: EcoVec::new(),
                 rebroken: EcoVec::new(),
                 regions: reserved,
+                master_name: blank.master.clone(),
                 furniture,
                 backdrop: style.backdrop.clone(),
             });
@@ -3769,6 +3774,7 @@ fn build_pages(
                 .collect(),
             rebroken: rebroken_paragraphs,
             regions: reserved,
+            master_name: dressing.master.clone(),
             master: page_master,
             furniture,
             backdrop: style.backdrop.clone(),
@@ -3886,6 +3892,7 @@ fn build_pages(
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
             regions: reserved,
+            master_name: blank.master.clone(),
             furniture,
             backdrop: style.backdrop.clone(),
         });

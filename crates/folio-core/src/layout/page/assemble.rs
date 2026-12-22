@@ -1458,6 +1458,7 @@ impl super::Page {
             insert_backdrop(&mut page.fragment, &self.master, backdrop.clone());
         }
         page.regions = self.regions.clone();
+        page.master_name = self.master_name.clone();
         page
     }
 
@@ -1474,6 +1475,7 @@ impl super::Page {
             baselines: EcoVec::new(),
             rebroken: EcoVec::new(),
             regions: EcoVec::new(),
+            master_name: None,
             furniture: EcoVec::new(),
             backdrop: None,
         }

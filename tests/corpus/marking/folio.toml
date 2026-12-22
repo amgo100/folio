@@ -3,6 +3,7 @@ entry = "main.fol"
 edition = "2027"
 compiler = "0.0.0"
 lang = "en-GB"
+styles = ["styles/paper.fsty"]
 
 # A scanned class test's marking file as a package's output (D-1645-1):
 # Folio writes no marking format of its own; the school's package

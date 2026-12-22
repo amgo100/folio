@@ -1,6 +1,9 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 595.28 × 841.89, 2 page(s)
 page 1 595.28 × 841.89, 13 line(s)
+  box (0.00, 0.00) 595.28 × 841.89 artifact
+    shape (28.05, 813.84) M(0.30, -785.50) L(538.88, -785.50) L(538.88, -0.30) L(0.30, -0.30) Z stroke #000000ff 0.60 Butt Miter styles/paper.fsty:6:5
+    shape (28.05, 813.84) M(397.15, -805.34) L(538.88, -805.34) L(538.88, -788.33) L(397.15, -788.33) Z stroke #000000ff 0.60 Butt Miter styles/paper.fsty:7:5
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 23.52..366.39
     box (0.00, 0.00) 481.89 × 373.16 main.fol:1:2 baselines 23.52..366.39
       box (0.00, 0.00) 481.89 × 32.28 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
@@ -68,6 +71,9 @@ page 1 595.28 × 841.89, 13 line(s)
                               text (185.19, 15.97) NewCM10-Regular 11.00 w 11.00 1 glyph(s) "\u{2003}"
                               text (422.08, 15.97) NewCM10-Regular 11.00 w 11.62 3 glyph(s) "[2]"
 page 2 595.28 × 841.89, 1 line(s)
+  box (0.00, 0.00) 595.28 × 841.89 artifact
+    shape (28.05, 813.84) M(0.30, -785.50) L(538.88, -785.50) L(538.88, -0.30) L(0.30, -0.30) Z stroke #000000ff 0.60 Butt Miter styles/paper.fsty:6:5
+    shape (28.05, 813.84) M(397.15, -805.34) L(538.88, -805.34) L(538.88, -788.33) L(397.15, -788.33) Z stroke #000000ff 0.60 Butt Miter styles/paper.fsty:7:5
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 22.68..475.08
     box (0.00, 0.00) 481.89 × 478.33 main.fol:1:2 baselines 22.68..475.08
       box (0.00, 0.00) 481.89 × 478.33 main.fol:6:1 baselines 22.68..475.08
