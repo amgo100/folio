@@ -1,0 +1,13 @@
+slide-master "Plain" {
+  slide-size: 16:9;
+  title { font-size: 30pt; }
+  body  { font-size: 18pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+doc { presentation: deck; font: "Source Serif 4"; }
+heading { slide-role: title; }
+
+image.square { aspect-ratio: 1; object-fit: cover; }
+image.round { aspect-ratio: 1; object-fit: cover; border-radius: 50%; }
+image.whole { aspect-ratio: 1; object-fit: contain; object-position: centre top; }
+image.leaf { aspect-ratio: 2; object-fit: cover; object-position: centre 20%; border-radius: 16pt 0pt; }
