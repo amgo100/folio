@@ -914,3 +914,73 @@ fn a_backdrop_a_step_fills_does_not_keep_its_text_still() {
     assert!(!report.contains("Restyled"), "{report}");
     assert!(slides(&world).concat().contains("C00000"), "{report}");
 }
+
+/// What a build's warnings say is left out is not in its deck: what a timer
+/// that plays shows is not warned of, though the deck that plays nothing,
+/// which the writer reads first, leaves it out.
+#[test]
+fn what_a_state_shows_is_not_warned_of() {
+    let warned = |rules: &str, body: &str, message: &str| {
+        let body = format!("  #timer(3min, warn-at: 1min, start: on-step(1))\n\n  {body}");
+        let deck = styled(rules, &slide(&body));
+        let compiled = folio::compile(&deck, Target::Pptx, Some(&variant())).unwrap();
+        let checked = folio::check(&deck, Target::Pptx, Some(&variant())).unwrap();
+        assert_eq!(compiled.diagnostics, checked.diagnostics);
+        let says = compiled.diagnostics.iter();
+        let says = says.filter(|d| d.message.contains(message)).count();
+        (slides(&deck)[0].contains("Done"), says)
+    };
+    // An inline element, alone in its paragraph, plays; in the middle of
+    // one it cannot, and its static state leaves it out.
+    let inline = "strong { visibility: hidden; }\n\
+                  section:has(timer:over) strong { visibility: visible; }\n";
+    let spaceless = "takes no space";
+    assert_eq!(warned(inline, "*Done*", spaceless), (true, 0));
+    assert_eq!(warned(inline, "Now *Done* here", spaceless), (false, 1));
+    // A reference to what a state shows has something to refer to.
+    let hidden = "hint { visibility: hidden; }\n";
+    let shown = format!("{hidden}section:has(timer:over) hint {{ visibility: visible; }}\n");
+    let body = "#hint[= Done <done>]\n\n  See @done.";
+    let nothing = "nothing to refer to";
+    assert_eq!(warned(&shown, body, nothing), (true, 0));
+    assert_eq!(warned(hidden, body, nothing), (false, 1));
+}
+
+/// A warning of what a deck shows stays the deck's own where the group's
+/// other variants, or its PDF build, whose tree the group counts on, say
+/// the same (#1712).
+#[test]
+fn a_decks_own_warning_stays_in_a_numbering_group() {
+    let manifest = MANIFEST.replace(
+        "[variants.slides]",
+        "[numbering-groups.g]\nvariants = [\"slides\", \"other\"]\n\
+         shared-counters = [\"figure\"]\n\n[variants.other]\ntargets = [\"pptx\"]\n\n\
+         [variants.slides]",
+    );
+    let rules = "strong { display: hidden; }\n@target pptx { emph { color: red; } }\n";
+    let mut deck = styled(rules, &slide("  Now *Done* here, _then_ on."));
+    deck.set_manifest(&manifest).unwrap();
+    let compiled = folio::compile(&deck, Target::Pptx, Some(&variant())).unwrap();
+    let says = compiled.diagnostics.iter();
+    let says = says
+        .filter(|d| d.message.contains("takes no space"))
+        .count();
+    assert_eq!(says, 1, "{:?}", compiled.diagnostics);
+}
+
+/// What a sample of a live region alone leaves out is warned of too.
+#[test]
+fn a_samples_warning_reaches_the_build() {
+    let body = "  #slider(\"a\", min: 0, max: 2, step: 1, value: 0)\n\n  \
+                #live(reserve: (100%, 2cm), samples: ((a: 2),), a => \
+                [#if a > 1 [Now *Done* here] else [None]])";
+    let mut deck = styled("strong { display: hidden; }\n", &slide(body));
+    let manifest = MANIFEST.replace("[components]\n", "[components]\ninputs = {}\n");
+    deck.set_manifest(&manifest).unwrap();
+    let compiled = folio::compile(&deck, Target::Pptx, Some(&variant())).unwrap();
+    let says = compiled.diagnostics.iter();
+    let says = says
+        .filter(|d| d.message.contains("takes no space"))
+        .count();
+    assert_eq!(says, 1, "{:?}", compiled.diagnostics);
+}

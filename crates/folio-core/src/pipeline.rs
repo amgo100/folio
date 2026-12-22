@@ -140,7 +140,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         None => Unseen::None,
     };
     let select = |root: &Element, node: &crate::style::StyledNode, entries: Option<&Element>| {
-        crate::variants::select::select_ghosts(
+        let selection = crate::variants::select::select_ghosts(
             db,
             project.manifest(db),
             variant.as_ref(),
@@ -152,7 +152,11 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             unseen,
             elsewhere.as_ref(),
             entries,
-        )
+        );
+        for warning in &selection.spaceless {
+            diag::report_shown(db, build, warning.clone());
+        }
+        selection
     };
     let selection = select(root, &styled.root, doc.uses.entries.then_some(&doc.root));
     // The sampled states of animations (SPEC §10.3), each selected as the
