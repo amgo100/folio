@@ -412,6 +412,29 @@ fn a_space_that_starts_a_line_stays_in_word_and_powerpoint() {
 }
 
 #[test]
+fn a_space_that_starts_an_item_beside_shapes_is_not_in_its_indent() {
+    // A shape stands behind the pill, so Folio sets the items' indents.
+    let sheet = "pill { border: 1pt solid #000000; padding: 0pt 3pt; }";
+    let indent = |gap: &str| {
+        let source = format!(
+            "#element pill() {{\n  kind: inline\n  body: inline\n}}\n\n#slide[\n- {gap}Speed #pill[one]\n]"
+        );
+        let xml = part(
+            &world(&source, sheet),
+            Target::Pptx,
+            "ppt/slides/slide1.xml",
+        );
+        let start = number(&xml, "Content", " marL=\"") + number(&xml, "Content", " indent=\"");
+        (start, xml)
+    };
+    let (plain, _) = indent("");
+    let (gapped, xml) = indent("#h(36pt) ");
+    assert!(plain > 0.0, "{plain}");
+    assert!((plain - gapped).abs() < 2.0, "{plain} {gapped} {xml}");
+    assert!(xml.contains("<a:t>\u{a0}</a:t>"), "{xml}");
+}
+
+#[test]
 fn a_space_in_a_slide_title_says_the_size_it_is_made_up_at() {
     let sheet = "heading { font-size: 28pt; }";
     let world = world("#slide[\n= Mass#h(30pt)Speed\n]", sheet);

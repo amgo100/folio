@@ -9839,7 +9839,9 @@ fn line_count(fragment: &Fragment) -> usize {
 
 /// Where the first line of a fragment's own text starts, whose first
 /// characters are `marker`, and where what follows the marker does: words,
-/// a picture or a formula. `None` where its text does not start with it.
+/// a picture, a formula or a horizontal space, which starts a line as a
+/// no-break space (SPEC §4.2) and is written in the text. `None` where its
+/// text does not start with it.
 fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
     let line = fragment.first_baseline;
     let mut items: Vec<_> = fragment
@@ -9853,6 +9855,8 @@ fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
         .collect();
     items.sort_by(|(a, _), (b, _)| a.x.to_pt().total_cmp(&b.x.to_pt()));
     let mut left = marker.trim_end();
+    // The spaces that part it from the text, one where it names none.
+    let mut parting = marker[left.len()..].chars().count().max(1);
     let mut start = None;
     let mut end = Abs::zero();
     for (at, item) in items {
@@ -9870,8 +9874,10 @@ fn after_marker(fragment: &Fragment, marker: &str) -> Option<(Abs, Abs)> {
                 .get(glyph.range.start as usize..glyph.range.end as usize)?;
             if !left.is_empty() {
                 left = left.strip_prefix(text)?;
-            } else if !text.trim_start().is_empty() {
+            } else if !text.trim_start().is_empty() || (parting == 0 && text == "\u{a0}") {
                 return Some((start?, x));
+            } else {
+                parting = parting.saturating_sub(1);
             }
             x += glyph.x_advance.at(run.size);
         }
