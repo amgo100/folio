@@ -9,3 +9,5 @@
 A small picture can stand in a line, like this arrow
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 between two words.
+
+#icon("assets/clock.svg", alt: "Time") Allow ten minutes for this task.

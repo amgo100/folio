@@ -8,7 +8,7 @@
 
 use std::io::{Cursor, Read};
 
-use folio::{Name, Target, World};
+use folio::{BuildKey, Name, ReportItem, Target, World};
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -379,4 +379,179 @@ fn answer_space_in_a_cell_keeps_only_within_its_cell() {
         "{document}"
     );
     assert!(!paragraph_with(&document, "Before the table.").contains("<w:keepNext/>"));
+}
+
+#[test]
+fn an_overlaid_answer_stays_in_the_flow_and_an_empty_one_keeps_its_lines() {
+    let world = world(
+        "figure.answer { display: overlay; rule-lines: 4; placement: wrap; width: 40%; }",
+        "Find it.\n\n#figure(class: \"answer\")[It is 4 m/s.]\n\n\
+         And this.\n\n#figure(class: \"answer\")[]\n\nAfter.\n",
+    );
+    let (document, _) = compile(&world);
+    assert!(document.contains("It is 4"), "{document}");
+    assert!(!document.contains("wp:anchor"), "{document}");
+    assert_eq!(exact_empty(&paragraphs(&document)).len(), 4, "{document}");
+}
+
+#[test]
+fn an_empty_overlaid_answer_breaks_as_its_space_does() {
+    for display in ["space", "overlay"] {
+        let world = world(
+            &format!(
+                "figure.answer {{ display: {display}; rule-lines: 4; space-breakable: true; }}"
+            ),
+            "Find it.\n\n#figure(class: \"answer\")[]\n",
+        );
+        let (document, _) = compile(&world);
+        let paragraphs = paragraphs(&document);
+        let lines = exact_empty(&paragraphs);
+        assert_eq!(lines.len(), 4, "{display}");
+        assert!(
+            !lines.iter().any(|l| l.contains("<w:keepNext/>")),
+            "{display}"
+        );
+    }
+}
+
+#[test]
+fn an_overlaid_answer_without_lines_keeps_or_reports_its_space() {
+    let of = |body: &str| {
+        let world = world(
+            "figure.answer { display: overlay; space-height: 60mm; }",
+            &format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n"),
+        );
+        let (document, _) = compile(&world);
+        let key = BuildKey {
+            variant: Some(Name::new("paper").unwrap()),
+            version: None,
+            target: Target::Docx,
+        };
+        let reports = folio::export_report(&world, [key]).unwrap();
+        let omitted = reports[0].items.iter().any(|item| {
+            matches!(
+                &item.item,
+                ReportItem::Unsupported { property, .. } if property == "space-height"
+            )
+        });
+        (exact_empty(&paragraphs(&document)).len(), omitted)
+    };
+    assert_eq!(of(""), (1, false));
+    assert_eq!(of("It is 4."), (0, true));
+}
+
+#[test]
+fn an_empty_overlaid_answer_is_kept_with_its_question_on_one_page() {
+    for style in ["rule-lines: 4;", "space-height: 400mm;"] {
+        let world = world(
+            &format!("figure.answer {{ display: overlay; {style} }}"),
+            "Find it.\n\n#figure(class: \"answer\")[]\n",
+        );
+        let (document, _) = compile(&world);
+        let paragraphs = paragraphs(&document);
+        let question = paragraphs.iter().find(|p| p.contains("Find it.")).unwrap();
+        assert!(question.contains("<w:keepNext/>"), "{style} {question}");
+        // No line is taller than an A4 page (16,838 twips).
+        let lines = heights(&paragraphs);
+        assert!(lines.iter().all(|h| *h < 16_838), "{style} {lines:?}");
+    }
+}
+
+/// The heights of the empty exact lines, in twips.
+fn heights(paragraphs: &[&str]) -> Vec<u32> {
+    exact_empty(paragraphs)
+        .iter()
+        .map(|line| {
+            let (_, height) = line.split_once("w:line=\"").unwrap();
+            height.split('"').next().unwrap().parse().unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_breakable_overlaid_space_keeps_its_height_over_pages() {
+    let world = world(
+        "figure.answer { display: overlay; space-height: 800mm; space-breakable: true; }",
+        "Find it.\n\n#figure(class: \"answer\")[]\n",
+    );
+    let (document, _) = compile(&world);
+    let lines = heights(&paragraphs(&document));
+    // Slices that fill the page the space starts on, 800mm in all.
+    assert!(lines.iter().all(|h| *h < 1_000), "{lines:?}");
+    assert!(
+        lines.iter().sum::<u32>().abs_diff(45_354) <= 20,
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn an_answer_space_in_a_float_keeps_nothing_with_it() {
+    for display in ["space", "overlay"] {
+        let world = world(
+            &format!(
+                "figure.top {{ placement: top; }}\n\
+                 figure.answer {{ display: {display}; rule-lines: 4; }}"
+            ),
+            "Before it.\n\n#figure(class: \"top\")[#figure(class: \"answer\")[]]\n\n\
+             After it.\n",
+        );
+        let (document, _) = compile(&world);
+        let paragraphs = paragraphs(&document);
+        let before = paragraphs
+            .iter()
+            .find(|p| p.contains("Before it."))
+            .unwrap();
+        assert!(!before.contains("<w:keepNext/>"), "{display} {before}");
+    }
+}
+
+#[test]
+fn an_empty_answer_sized_by_its_least_height_breaks_as_its_space_does() {
+    let of = |breakable: bool| {
+        let world = world(
+            &format!(
+                "figure.answer {{ display: overlay; min-height: 400mm; \
+                 space-breakable: {breakable}; }}"
+            ),
+            "Find it.\n\n#figure(class: \"answer\")[]\n",
+        );
+        let (document, _) = compile(&world);
+        let find = paragraph_with(&document, "Find it.").contains("<w:keepNext/>");
+        assert!(find, "{document}");
+        let paragraphs = paragraphs(&document);
+        let heights = exact_empty(&paragraphs).into_iter().map(|p| {
+            let (_, line) = p.split_once("w:line=\"").unwrap();
+            line.split('"').next().unwrap().parse::<u32>().unwrap()
+        });
+        heights.sum::<u32>()
+    };
+    // 400mm in twips.
+    assert!(of(true).abs_diff(22677) < 30, "{}", of(true));
+    assert!(of(false) < 17000);
+}
+
+#[test]
+fn text_of_an_answer_in_a_float_does_not_snap_to_the_page_in_word() {
+    let of = |display: &str| {
+        let world = world(
+            &format!(
+                "page {{ baseline-grid: 23pt; }}\nfigure.out {{ placement: auto; }}\n\
+                 figure.answer {{ display: {display}; space-height: 20mm; }}"
+            ),
+            "Before.\n\n#figure(class: \"out\")[#figure(class: \"answer\")[Text.]]\n\nAfter.\n",
+        );
+        paragraph_with(&compile(&world).0, "Text.").contains("w:line=\"460\"")
+    };
+    assert_eq!((of("block"), of("overlay")), (false, false));
+}
+
+#[test]
+fn an_answer_with_text_is_not_kept_with_what_follows_it() {
+    let world = world(
+        "figure.answer { display: overlay; min-height: 30mm; }",
+        "Find it.\n\n#figure(class: \"answer\")[It is 4.]\n\nAfter.\n",
+    );
+    let (document, _) = compile(&world);
+    let answer = paragraph_with(&document, "It is 4.");
+    assert!(!answer.contains("<w:keepNext/>"), "{document}");
 }

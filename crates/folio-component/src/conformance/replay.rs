@@ -397,6 +397,7 @@ fn look(item: &GraphicItem) -> Look {
         Primitive::Path { closed: true, .. } => ("closed path", Vec::new()),
         Primitive::Path { .. } => ("path", Vec::new()),
         Primitive::Axis { .. } => ("axis", Vec::new()),
+        Primitive::GridPaper { .. } => ("graph paper", Vec::new()),
         Primitive::Label { .. } => ("label", Vec::new()),
         Primitive::Shape { geometry } => (
             match geometry {

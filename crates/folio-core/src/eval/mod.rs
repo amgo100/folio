@@ -110,10 +110,10 @@ mod decl;
 mod element;
 mod error;
 mod generate;
-pub use self::generate::is_own_field;
+pub use self::generate::is_core_field;
 pub(crate) use self::generate::{
-    DRAWN_FROM, DrawInputs, DrawKey, Drawn, HELD_BACK, SHOWN_IN, Shown, drawing, drawing_at_once,
-    drawn_from, instance_children, is_wrapper, plain, state_names,
+    DRAWN_FILL, DRAWN_FROM, DRAWN_UNIT, DrawInputs, DrawKey, Drawn, HELD_BACK, SHOWN_IN, Shown,
+    drawing, drawing_at_once, drawn_from, instance_children, is_wrapper, plain, state_names,
 };
 mod face;
 mod graphic;

@@ -133,7 +133,7 @@ pub use self::furniture::{
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::graphic::{
     AxisTitle, AxisTitleForm, GeneratorDecl, Geometry, Graphic, GraphicCx, GraphicItem,
-    GraphicPoint, GraphicProblem, LabelPiece, LabelSide, LabelText, Primitive,
+    GraphicPoint, GraphicProblem, GridLevel, LabelPiece, LabelSide, LabelText, Primitive,
 };
 pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::importer::{ImportError, ImporterDecl, RESERVED_FORMATS};

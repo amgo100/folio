@@ -29,6 +29,9 @@ pub struct Uses {
     /// condition's or a published-value reference's key: a superset of the
     /// triggers and references the checks of dynamic elements read.
     pub refs: bool,
+    /// Whether it holds an entry of a list with a body, which Select
+    /// leaves out where the variant does not show its instance.
+    pub(crate) entries: bool,
 }
 
 impl Uses {
@@ -53,6 +56,7 @@ impl Uses {
             // Cloned only when new.
             self.names.insert(element.name.clone());
         }
+        self.entries |= super::listed::is_entry(element);
         let mut walk = Walk::new(self);
         for (_, value) in element.fields.iter() {
             if !matches!(value, Value::Content(_)) {
@@ -65,6 +69,7 @@ impl Uses {
     pub(crate) fn extend(&mut self, other: &Uses) {
         self.names.extend(other.names.iter().cloned());
         self.refs |= other.refs;
+        self.entries |= other.entries;
     }
 }
 

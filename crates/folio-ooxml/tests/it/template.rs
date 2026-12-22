@@ -225,6 +225,7 @@ fn text(text: &str, id: u32) -> TextBody {
         }])],
         shrink: None,
         columns: None,
+        anchor: None,
     }
 }
 

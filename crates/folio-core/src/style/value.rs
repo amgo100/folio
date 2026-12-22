@@ -387,6 +387,22 @@ fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
     }
 }
 
+/// Whether a value holds a length relative to a font size.
+fn relative(declared: &Declared) -> bool {
+    fn value(v: &eval::Value) -> bool {
+        match v {
+            eval::Value::Length(l) => l.em.get() != 0.0 || l.rem.get() != 0.0,
+            eval::Value::Array(items) => items.iter().any(value),
+            _ => false,
+        }
+    }
+    match declared {
+        Declared::Value(v) => value(v),
+        Declared::List(items) => items.iter().any(relative),
+        _ => false,
+    }
+}
+
 /// The signs of each length of a value that is a length or a list of
 /// them, as [`signs`] gives them: the items as written where the value
 /// is a list.
@@ -591,6 +607,16 @@ fn out_of_range(
             ),
             _ => None,
         },
+        // The levels of a grid (SPEC §7.2, §9.2, D-1337-1).
+        "grid-levels" | "background-grid" => {
+            // Lengths in `em` are ordered at the element's own font size,
+            // which the text stage checks.
+            if relative(declared) {
+                None
+            } else {
+                folio_component::GridLevel::list(computed).err()
+            }
+        }
         // A symbol and optionally its size (SPEC §9.2).
         "symbol" => match computed {
             Value::Array(items)
