@@ -563,13 +563,15 @@ pub(crate) fn view(
         reads,
         content: ContentFinder::default(),
     };
-    InstanceTree::new(cx.in_element(root))
+    let mut roots = Vec::new();
+    cx.in_element(root, &mut roots);
+    InstanceTree::new(roots)
 }
 
 impl Cx<'_> {
     /// The component's instances in an element: the element itself if it
     /// is one, else those in its fields, in their order.
-    fn in_element(&mut self, element: &Element) -> Vec<Instance> {
+    fn in_element(&mut self, element: &Element, out: &mut Vec<Instance>) {
         let namespace = element.name.namespace.as_ref();
         let owner = self
             .components
@@ -583,24 +585,27 @@ impl Cx<'_> {
                 .aggregate_decl(element.name.name.as_str())
                 .is_some()
             {
-                return Vec::new();
+                return;
             }
-            return vec![self.instance(element, component)];
+            let instance = self.instance(element, component);
+            out.push(instance);
+            return;
         }
-        let mut out = Vec::new();
         for (key, value) in element.fields.iter() {
-            if !holds_style_values(element, key) {
-                self.in_value(value, &mut out);
+            // Most fields are plain values, which hold no instance.
+            if matches!(value, Value::Content(_) | Value::Array(_) | Value::Dict(_))
+                && !holds_style_values(element, key)
+            {
+                self.in_value(value, out);
             }
         }
-        out
     }
 
     /// The component's instances in a field's value, at any depth that no
     /// other instance of the component is between.
     fn in_value(&mut self, value: &Value, out: &mut Vec<Instance>) {
         match value {
-            Value::Content(content) => out.extend(self.in_content(content)),
+            Value::Content(content) => self.in_content(content, out),
             // A list or dictionary without content holds no instance: it is
             // not walked, as its shared parts could take exponential time.
             _ if !self.content.holds(value) => {}
@@ -618,14 +623,12 @@ impl Cx<'_> {
         }
     }
 
-    fn in_content(&mut self, content: &Content) -> Vec<Instance> {
-        let mut out = Vec::new();
+    fn in_content(&mut self, content: &Content, out: &mut Vec<Instance>) {
         for node in content.nodes() {
             if let Node::Element(element) = node {
-                out.extend(self.in_element(element));
+                self.in_element(element, out);
             }
         }
-        out
     }
 
     /// The view of one of the component's instances: its fields that are
@@ -647,7 +650,8 @@ impl Cx<'_> {
             };
             match value {
                 Value::Content(content) => {
-                    let children = self.in_content(content);
+                    let mut children = Vec::new();
+                    self.in_content(content, &mut children);
                     parts.push(Part::new(name, children).with_empty(content.is_empty()));
                 }
                 // Style values are no part of an instance a lint judges,

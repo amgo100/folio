@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter, Write};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -523,7 +523,7 @@ impl LazyHash {
     pub(crate) fn write<H: Hasher>(&self, state: &mut H, parts: impl FnOnce(&mut dyn Hasher)) {
         match &self.0 {
             Some(cell) => state.write_u64(*cell.get_or_init(|| {
-                let mut hasher = DefaultHasher::new();
+                let mut hasher = crate::hash::keyed();
                 parts(&mut hasher);
                 hasher.finish()
             })),
@@ -1211,7 +1211,9 @@ impl Debug for Dict {
 
 impl FromIterator<(EcoString, Value)> for Dict {
     fn from_iter<T: IntoIterator<Item = (EcoString, Value)>>(iter: T) -> Self {
+        let iter = iter.into_iter();
         let mut map = Pairs::default();
+        map.slots.reserve_exact(iter.size_hint().0);
         for (key, value) in iter {
             map.insert(key, value);
         }
@@ -1655,7 +1657,7 @@ impl Hash for NativeFunc {
 #[derive(Clone)]
 pub struct Closure(Arc<(u64, ClosureRepr)>);
 
-#[derive(Hash, Eq, PartialEq)]
+#[derive(Eq, PartialEq)]
 struct ClosureRepr {
     /// The `Closure` syntax node: parameters and body.
     node: SyntaxNode,
@@ -1669,6 +1671,46 @@ struct ClosureRepr {
     defaults: EcoVec<Value>,
     /// One more than the deepest value it captured or holds as a default.
     depth: Depth,
+}
+
+impl Hash for ClosureRepr {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            node,
+            file,
+            name,
+            captured,
+            defaults,
+            depth,
+        } = self;
+        hash_syntax(node, state);
+        file.hash(state);
+        name.hash(state);
+        captured.hash(state);
+        defaults.hash(state);
+        depth.hash(state);
+    }
+}
+
+/// Hashes the syntax under `node` without recursion: a chain of a math
+/// operator such as `1/1/…/x` nests the syntax up to 2,048 levels deep
+/// (#380), and the frames of a hasher that is not optimised would fill a
+/// thread's stack on the way down.
+///
+/// A node counts by its span, kind, number of children and own text. The
+/// messages of errors and warnings are left out, which equality compares.
+fn hash_syntax(node: &SyntaxNode, state: &mut impl Hasher) {
+    let mut left = vec![node];
+    while let Some(node) = left.pop() {
+        let children = node.children();
+        node.span().hash(state);
+        node.kind().hash(state);
+        children.len().hash(state);
+        if children.len() == 0 {
+            node.leaf_text().hash(state);
+        }
+        left.extend(children);
+    }
 }
 
 impl Closure {
@@ -1688,7 +1730,7 @@ impl Closure {
             defaults,
             depth: Depth(depth),
         };
-        let mut state = DefaultHasher::new();
+        let mut state = crate::hash::keyed();
         repr.hash(&mut state);
         Self(Arc::new((state.finish(), repr)))
     }
@@ -1942,6 +1984,8 @@ pub struct Arg {
 
 #[cfg(test)]
 mod tests {
+    use std::hash::DefaultHasher;
+
     use super::*;
 
     /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and

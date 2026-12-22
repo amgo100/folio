@@ -55,7 +55,7 @@ test("Alt+Down moves a question past the next, and undo puts it back", { skip },
   await window.waitForFunction(() => document.activeElement?.closest("#doc-outline")
     && document.activeElement.textContent?.includes("A cyclist rides"));
   await window.locator("#editor").focus();
-  await window.keyboard.press("Control+z");
+  await window.keyboard.press("ControlOrMeta+z");
   await until("undo puts it back", (s) => s.text === before);
 });
 
