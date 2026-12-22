@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-12-22 20:25:07.754285417 +0000
++++ b/Cargo.toml	2026-12-22 20:26:24.748704618 +0000
 @@ -79,6 +79,11 @@
  [dependencies.bumpalo]
  version = "3.16.0"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-12-22 20:25:07.754360014 +0000
-@@ -0,0 +1,34 @@
++++ b/FOLIO.md	2026-12-22 20:26:24.748755715 +0000
+@@ -0,0 +1,42 @@
 +# krilla 0.8.2, patched for Folio
 +
 +This is the crates.io release of `krilla` 0.8.2
@@ -46,6 +46,14 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +
 +- `src/configure/validate.rs`: the level `Accessibility::UA2`, for PDF 2.0:
 +  its XMP properties and what it forbids beside what PDF/UA-1 does.
++- `src/interchange/tagging/`, `src/serialize.rs`: for PDF 2.0, the document
++  and titles in the namespace of PDF 2.0, by its name in ISO 32000-2, notes
++  as `FENote` with their type (`Tag::with_note_type`), elements of MathML in
++  its namespace (`Tag::MathML`), the lists of PDF 2.0
++  (`ListNumbering::Unordered`, `Ordered` and `Description`), and elements
++  that refer to others (`TagGroup::with_refs`). `generated.rs` comes from
++  `generate.toml` through the `codegen` tool of krilla's repository at its
++  tag `krilla-v0.8.2`. A PDF of version 1.7 or below is written as before.
 +
 +The whole change is `third_party/patches/krilla.patch` in Folio's
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
@@ -53,7 +61,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
 --- a/src/configure/validate.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/configure/validate.rs	2026-12-22 20:25:07.755090210 +0000
++++ b/src/configure/validate.rs	2026-12-22 20:26:24.749686613 +0000
 @@ -1088,13 +1088,33 @@
      ///
      /// [`TagKind`]: crate::interchange::tagging::TagKind
@@ -161,7 +169,7 @@ diff -ruN a/src/configure/validate.rs b/src/configure/validate.rs
  }
 diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
 --- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/graphics/shading_function.rs	2026-12-22 20:25:07.755277759 +0000
++++ b/src/graphics/shading_function.rs	2026-12-22 20:26:24.749969439 +0000
 @@ -124,7 +124,9 @@
  
      let dx = end.x - start.x;
@@ -173,9 +181,741 @@ diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
  
      (
          Transform::from_rotate_at(angle, start.x, start.y),
+diff -ruN a/src/interchange/tagging/fmt.rs b/src/interchange/tagging/fmt.rs
+--- a/src/interchange/tagging/fmt.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interchange/tagging/fmt.rs	2026-12-22 20:26:24.750287753 +0000
+@@ -7,7 +7,7 @@
+ use crate::tagging::{
+     Attr, BBox, BlockAlign, BorderStyle, ColumnDimensions, GlyphOrientationVertical, Identifier,
+     IdentifierInner, IdentifierType, InlineAlign, LayoutAttr, LineHeight, ListAttr, ListNumbering,
+-    NaiveRgbColor, Node, Placement, Sides, StructAttr, TableAttr, TableHeaderScope, TagGroup,
++    NaiveRgbColor, Node, NoteType, Placement, Sides, StructAttr, TableAttr, TableHeaderScope, TagGroup,
+     TagId, TagKind, TagTree, TextAlign, TextDecorationType, WritingMode,
+ };
+ 
+@@ -158,6 +158,7 @@
+             TagKind::Title(_) => write!(f, "Title"),
+             TagKind::Strong(_) => write!(f, "Strong"),
+             TagKind::Em(_) => write!(f, "Em"),
++            TagKind::MathML(tag) => write!(f, "MathML {}", tag.element()),
+         }?;
+         writeln!(f)?;
+ 
+@@ -177,7 +178,8 @@
+         use StructAttr::*;
+         use TableAttr::*;
+ 
+-        if let Attr::Struct(StructAttr::HeadingLevel(_)) = self {
++        // Both are written with the tag's name.
++        if let Attr::Struct(StructAttr::HeadingLevel(_) | StructAttr::MathElement(_)) = self {
+             return Ok(());
+         }
+ 
+@@ -186,6 +188,9 @@
+             Attr::Struct(struct_attr) => match struct_attr {
+                 Id(id) => writeln!(f, "/Id: {}", id.display()),
+                 Lang(lang) => writeln!(f, "/Lang: {lang:?}"),
++                NoteType(ty) => writeln!(f, "/NoteType: {}", ty.display()),
++                MathElement(_) => unreachable!(),
++                MathAttributes(attributes) => writeln!(f, "/MathML: {attributes:?}"),
+                 AltText(alt) => writeln!(f, "/Alt: {alt:?}"),
+                 Expanded(e) => writeln!(f, "/E: {e:?}"),
+                 ActualText(actual) => writeln!(f, "/ActualText: {actual:?}"),
+@@ -338,6 +343,9 @@
+     fn output_indent(&self, f: &mut impl std::fmt::Write, _: Indent) -> std::fmt::Result {
+         match self {
+             ListNumbering::None => write!(f, "None"),
++            ListNumbering::Unordered => write!(f, "Unordered"),
++            ListNumbering::Ordered => write!(f, "Ordered"),
++            ListNumbering::Description => write!(f, "Description"),
+             ListNumbering::Disc => write!(f, "Disc"),
+             ListNumbering::Circle => write!(f, "Circle"),
+             ListNumbering::Square => write!(f, "Square"),
+@@ -349,6 +357,17 @@
+         }
+     }
+ }
++
++impl ValueOutput for NoteType {}
++impl Output for NoteType {
++    fn output_indent(&self, f: &mut impl std::fmt::Write, _: Indent) -> std::fmt::Result {
++        match self {
++            NoteType::Footnote => write!(f, "Footnote"),
++            NoteType::Endnote => write!(f, "Endnote"),
++            NoteType::None => write!(f, "None"),
++        }
++    }
++}
+ 
+ impl ValueOutput for TableHeaderScope {}
+ impl Output for TableHeaderScope {
+diff -ruN a/src/interchange/tagging/generate.toml b/src/interchange/tagging/generate.toml
+--- a/src/interchange/tagging/generate.toml	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interchange/tagging/generate.toml	2026-12-22 20:26:24.750358046 +0000
+@@ -235,8 +235,11 @@
+ # A foot- or endnote, potentially referred to from within the text.
+ #
+ # **Best practice**: It may have a label as a child.
++#
++# In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
+ [Tag.Note]
+ optional = [
++  "Struct::NoteType",
+   "Layout::SpaceBefore",
+   "Layout::SpaceAfter",
+   "Layout::StartIndent",
+@@ -365,6 +368,14 @@
+ [Tag.Strong]
+ # Encloses content that is emphasized, most commonly *italic* text.
+ [Tag.Em]
++# An element of MathML, such as `mfrac`, named without a prefix: an element of
++# the MathML namespace in PDF 2.0, and a `Span` in versions before it.
++#
++# **Best practice**: `math` should only appear within a Formula, and every
++# other element within a `math`.
++[Tag.MathML]
++required = ["Struct::MathElement"]
++optional = ["Struct::MathAttributes"]
+ 
+ [Attr.Struct]
+ # The tag id.
+@@ -387,6 +398,14 @@
+ # The heading level
+ HeadingLevel = { name = "level", type = "NonZeroU16", accessor = "Copy" }
+ 
++# The type of a foot- or endnote. It is only written in PDF 2.0.
++NoteType = { type = "NoteType", accessor = "Copy" }
++
++# The name of a MathML element, such as `mfrac`.
++MathElement = { name = "element", type = "String", accessor = "AsRef<str>" }
++# The attributes of a MathML element, by name.
++MathAttributes = { name = "attributes", type = "Vec<(String, String)>", accessor = "AsRef<[(String, String)]>" }
++
+ [Attr.List]
+ # The list numbering.
+ Numbering = { type = "ListNumbering", accessor = "Copy" }
+diff -ruN a/src/interchange/tagging/generated.rs b/src/interchange/tagging/generated.rs
+--- a/src/interchange/tagging/generated.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interchange/tagging/generated.rs	2026-12-22 20:26:24.750373547 +0000
+@@ -83,6 +83,8 @@
+     /// A foot- or endnote, potentially referred to from within the text.
+     ///
+     /// **Best practice**: It may have a label as a child.
++    ///
++    /// In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
+     Note(Tag<kind::Note>),
+     /// A reference to elsewhere in the document.
+     ///
+@@ -132,6 +134,12 @@
+     Strong(Tag<kind::Strong>),
+     /// Encloses content that is emphasized, most commonly *italic* text.
+     Em(Tag<kind::Em>),
++    /// An element of MathML, such as `mfrac`, named without a prefix: an element of
++    /// the MathML namespace in PDF 2.0, and a `Span` in versions before it.
++    ///
++    /// **Best practice**: `math` should only appear within a Formula, and every
++    /// other element within a `math`.
++    MathML(Tag<kind::MathML>),
+ }
+ 
+ impl TagKind {
+@@ -177,6 +185,7 @@
+             Self::Title(tag) => tag.as_any(),
+             Self::Strong(tag) => tag.as_any(),
+             Self::Em(tag) => tag.as_any(),
++            Self::MathML(tag) => tag.as_any(),
+         }
+     }
+ 
+@@ -223,6 +232,7 @@
+             Self::Title(tag) => tag.as_any_mut(),
+             Self::Strong(tag) => tag.as_any_mut(),
+             Self::Em(tag) => tag.as_any_mut(),
++            Self::MathML(tag) => tag.as_any_mut(),
+         }
+     }
+ 
+@@ -328,6 +338,21 @@
+         self.as_any().level()
+     }
+ 
++    /// The type of a foot- or endnote. It is only written in PDF 2.0.
++    pub fn note_type(&self) -> Option<NoteType> {
++        self.as_any().note_type()
++    }
++
++    /// The name of a MathML element, such as `mfrac`.
++    pub fn element(&self) -> Option<&str> {
++        self.as_any().element()
++    }
++
++    /// The attributes of a MathML element, by name.
++    pub fn attributes(&self) -> Option<&[(String, String)]> {
++        self.as_any().attributes()
++    }
++
+     /// The list numbering.
+     pub fn numbering(&self) -> Option<ListNumbering> {
+         self.as_any().numbering()
+@@ -844,6 +869,21 @@
+         self.get_struct(StructAttr::HEADING_LEVEL).map(StructAttr::unwrap_level)
+     }
+ 
++    /// The type of a foot- or endnote. It is only written in PDF 2.0.
++    pub fn note_type(&self) -> Option<NoteType> {
++        self.get_struct(StructAttr::NOTE_TYPE).map(StructAttr::unwrap_note_type)
++    }
++
++    /// The name of a MathML element, such as `mfrac`.
++    pub fn element(&self) -> Option<&str> {
++        self.get_struct(StructAttr::MATH_ELEMENT).map(StructAttr::unwrap_element)
++    }
++
++    /// The attributes of a MathML element, by name.
++    pub fn attributes(&self) -> Option<&[(String, String)]> {
++        self.get_struct(StructAttr::MATH_ATTRIBUTES).map(StructAttr::unwrap_attributes)
++    }
++
+     /// The list numbering.
+     pub fn numbering(&self) -> Option<ListNumbering> {
+         self.get_list(ListAttr::NUMBERING).map(ListAttr::unwrap_numbering)
+@@ -1632,6 +1672,8 @@
+     /// A foot- or endnote, potentially referred to from within the text.
+     ///
+     /// **Best practice**: It may have a label as a child.
++    ///
++    /// In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
+     #[derive(Clone, Debug, PartialEq)]
+     pub struct Note;
+ 
+@@ -1711,6 +1753,14 @@
+     #[derive(Clone, Debug, PartialEq)]
+     pub struct Em;
+ 
++    /// An element of MathML, such as `mfrac`, named without a prefix: an element of
++    /// the MathML namespace in PDF 2.0, and a `Span` in versions before it.
++    ///
++    /// **Best practice**: `math` should only appear within a Formula, and every
++    /// other element within a `math`.
++    #[derive(Clone, Debug, PartialEq)]
++    pub struct MathML;
++
+ }
+ 
+ impl From<Tag<kind::Part>> for TagKind {
+@@ -3444,9 +3494,27 @@
+     /// A foot- or endnote, potentially referred to from within the text.
+     ///
+     /// **Best practice**: It may have a label as a child.
++    ///
++    /// In PDF 2.0 it is a `FENote`, whose type `with_note_type` sets.
+     #[allow(non_upper_case_globals)]
+     pub const Note: Tag<kind::Note> = Tag::new();
+ 
++    /// The type of a foot- or endnote. It is only written in PDF 2.0.
++    pub fn note_type(&self) -> Option<NoteType> {
++        self.inner.get_struct(StructAttr::NOTE_TYPE).map(StructAttr::unwrap_note_type)
++    }
++
++    /// Set the type of a foot- or endnote. It is only written in PDF 2.0.
++    pub fn set_note_type(&mut self, note_type: Option<NoteType>) {
++        self.inner.set_or_remove_struct(StructAttr::NOTE_TYPE, note_type.map(StructAttr::NoteType));
++    }
++
++    /// Set the type of a foot- or endnote. It is only written in PDF 2.0.
++    pub fn with_note_type(mut self, note_type: Option<NoteType>) -> Self {
++        self.set_note_type(note_type);
++        self
++    }
++
+     /// The spacing before the block-level element.
+     pub fn space_before(&self) -> Option<f32> {
+         self.inner.get_layout(LayoutAttr::SPACE_BEFORE).map(LayoutAttr::unwrap_space_before)
+@@ -4116,6 +4184,57 @@
+     pub const Em: Tag<kind::Em> = Tag::new();
+ }
+ 
++impl From<Tag<kind::MathML>> for TagKind {
++    fn from(value: Tag<kind::MathML>) -> Self {
++        Self::MathML(value)
++    }
++}
++impl Tag<kind::MathML> {
++    /// An element of MathML, such as `mfrac`, named without a prefix: an element of
++    /// the MathML namespace in PDF 2.0, and a `Span` in versions before it.
++    ///
++    /// **Best practice**: `math` should only appear within a Formula, and every
++    /// other element within a `math`.
++    #[allow(non_snake_case)]
++    pub fn MathML(element: String) -> Tag<kind::MathML> {
++        let mut tag = Tag::new();
++        tag.set_element(element);
++        tag
++    }
++
++    /// The name of a MathML element, such as `mfrac`.
++    pub fn element(&self) -> &str {
++        self.inner.get_struct(StructAttr::MATH_ELEMENT).unwrap().unwrap_element()
++    }
++
++    /// Set the name of a MathML element, such as `mfrac`.
++    pub fn set_element(&mut self, element: String) {
++        self.inner.set_struct(StructAttr::MathElement(element));
++    }
++
++    /// Set the name of a MathML element, such as `mfrac`.
++    pub fn with_element(mut self, element: String) -> Self {
++        self.set_element(element);
++        self
++    }
++
++    /// The attributes of a MathML element, by name.
++    pub fn attributes(&self) -> Option<&[(String, String)]> {
++        self.inner.get_struct(StructAttr::MATH_ATTRIBUTES).map(StructAttr::unwrap_attributes)
++    }
++
++    /// Set the attributes of a MathML element, by name.
++    pub fn set_attributes(&mut self, attributes: Option<Vec<(String, String)>>) {
++        self.inner.set_or_remove_struct(StructAttr::MATH_ATTRIBUTES, attributes.map(StructAttr::MathAttributes));
++    }
++
++    /// Set the attributes of a MathML element, by name.
++    pub fn with_attributes(mut self, attributes: Option<Vec<(String, String)>>) -> Self {
++        self.set_attributes(attributes);
++        self
++    }
++}
++
+ #[derive(Clone, Debug, PartialEq)]
+ pub(crate) enum Attr {
+     Struct(StructAttr),
+@@ -4189,6 +4308,12 @@
+     Title(String),
+     /// The heading level
+     HeadingLevel(NonZeroU16),
++    /// The type of a foot- or endnote. It is only written in PDF 2.0.
++    NoteType(NoteType),
++    /// The name of a MathML element, such as `mfrac`.
++    MathElement(String),
++    /// The attributes of a MathML element, by name.
++    MathAttributes(Vec<(String, String)>),
+ }
+ 
+ impl StructAttr {
+@@ -4199,6 +4324,9 @@
+     pub(crate) const ACTUAL_TEXT: usize = 4;
+     pub(crate) const TITLE: usize = 5;
+     pub(crate) const HEADING_LEVEL: usize = 6;
++    pub(crate) const NOTE_TYPE: usize = 7;
++    pub(crate) const MATH_ELEMENT: usize = 8;
++    pub(crate) const MATH_ATTRIBUTES: usize = 9;
+ 
+         #[inline(always)]
+         fn unwrap_id(&self) -> &TagId {
+@@ -4255,6 +4383,30 @@
+                 _ => unreachable!(),
+             }
+         }
++
++        #[inline(always)]
++        fn unwrap_note_type(&self) -> NoteType {
++            match self {
++                Self::NoteType(val) => *val,
++                _ => unreachable!(),
++            }
++        }
++
++        #[inline(always)]
++        fn unwrap_element(&self) -> &str {
++            match self {
++                Self::MathElement(val) => val.as_ref(),
++                _ => unreachable!(),
++            }
++        }
++
++        #[inline(always)]
++        fn unwrap_attributes(&self) -> &[(String, String)] {
++            match self {
++                Self::MathAttributes(val) => val.as_ref(),
++                _ => unreachable!(),
++            }
++        }
+ }
+ 
+ impl Ordinal for StructAttr {
+@@ -4267,6 +4419,9 @@
+             Self::ActualText(_) => Self::ACTUAL_TEXT,
+             Self::Title(_) => Self::TITLE,
+             Self::HeadingLevel(_) => Self::HEADING_LEVEL,
++            Self::NoteType(_) => Self::NOTE_TYPE,
++            Self::MathElement(_) => Self::MATH_ELEMENT,
++            Self::MathAttributes(_) => Self::MATH_ATTRIBUTES,
+         }
+     }
+ }
+@@ -4278,7 +4433,7 @@
+ }
+ 
+ impl ListAttr {
+-    pub(crate) const NUMBERING: usize = 7;
++    pub(crate) const NUMBERING: usize = 10;
+ 
+         #[inline(always)]
+         fn unwrap_numbering(&self) -> ListNumbering {
+@@ -4317,11 +4472,11 @@
+ }
+ 
+ impl TableAttr {
+-    pub(crate) const SUMMARY: usize = 8;
+-    pub(crate) const HEADER_SCOPE: usize = 9;
+-    pub(crate) const CELL_HEADERS: usize = 10;
+-    pub(crate) const ROW_SPAN: usize = 11;
+-    pub(crate) const COL_SPAN: usize = 12;
++    pub(crate) const SUMMARY: usize = 11;
++    pub(crate) const HEADER_SCOPE: usize = 12;
++    pub(crate) const CELL_HEADERS: usize = 13;
++    pub(crate) const ROW_SPAN: usize = 14;
++    pub(crate) const COL_SPAN: usize = 15;
+ 
+         #[inline(always)]
+         fn unwrap_summary(&self) -> &str {
+@@ -4443,36 +4598,36 @@
+ }
+ 
+ impl LayoutAttr {
+-    pub(crate) const PLACEMENT: usize = 13;
+-    pub(crate) const WRITING_MODE: usize = 14;
+-    pub(crate) const B_BOX: usize = 15;
+-    pub(crate) const WIDTH: usize = 16;
+-    pub(crate) const HEIGHT: usize = 17;
+-    pub(crate) const BACKGROUND_COLOR: usize = 18;
+-    pub(crate) const BORDER_COLOR: usize = 19;
+-    pub(crate) const BORDER_STYLE: usize = 20;
+-    pub(crate) const BORDER_THICKNESS: usize = 21;
+-    pub(crate) const PADDING: usize = 22;
+-    pub(crate) const COLOR: usize = 23;
+-    pub(crate) const SPACE_BEFORE: usize = 24;
+-    pub(crate) const SPACE_AFTER: usize = 25;
+-    pub(crate) const START_INDENT: usize = 26;
+-    pub(crate) const END_INDENT: usize = 27;
+-    pub(crate) const TEXT_INDENT: usize = 28;
+-    pub(crate) const TEXT_ALIGN: usize = 29;
+-    pub(crate) const BLOCK_ALIGN: usize = 30;
+-    pub(crate) const INLINE_ALIGN: usize = 31;
+-    pub(crate) const TABLE_BORDER_STYLE: usize = 32;
+-    pub(crate) const TABLE_PADDING: usize = 33;
+-    pub(crate) const BASELINE_SHIFT: usize = 34;
+-    pub(crate) const LINE_HEIGHT: usize = 35;
+-    pub(crate) const TEXT_DECORATION_COLOR: usize = 36;
+-    pub(crate) const TEXT_DECORATION_THICKNESS: usize = 37;
+-    pub(crate) const TEXT_DECORATION_TYPE: usize = 38;
+-    pub(crate) const GLYPH_ORIENTATION_VERTICAL: usize = 39;
+-    pub(crate) const COLUMN_COUNT: usize = 40;
+-    pub(crate) const COLUMN_GAP: usize = 41;
+-    pub(crate) const COLUMN_WIDTHS: usize = 42;
++    pub(crate) const PLACEMENT: usize = 16;
++    pub(crate) const WRITING_MODE: usize = 17;
++    pub(crate) const B_BOX: usize = 18;
++    pub(crate) const WIDTH: usize = 19;
++    pub(crate) const HEIGHT: usize = 20;
++    pub(crate) const BACKGROUND_COLOR: usize = 21;
++    pub(crate) const BORDER_COLOR: usize = 22;
++    pub(crate) const BORDER_STYLE: usize = 23;
++    pub(crate) const BORDER_THICKNESS: usize = 24;
++    pub(crate) const PADDING: usize = 25;
++    pub(crate) const COLOR: usize = 26;
++    pub(crate) const SPACE_BEFORE: usize = 27;
++    pub(crate) const SPACE_AFTER: usize = 28;
++    pub(crate) const START_INDENT: usize = 29;
++    pub(crate) const END_INDENT: usize = 30;
++    pub(crate) const TEXT_INDENT: usize = 31;
++    pub(crate) const TEXT_ALIGN: usize = 32;
++    pub(crate) const BLOCK_ALIGN: usize = 33;
++    pub(crate) const INLINE_ALIGN: usize = 34;
++    pub(crate) const TABLE_BORDER_STYLE: usize = 35;
++    pub(crate) const TABLE_PADDING: usize = 36;
++    pub(crate) const BASELINE_SHIFT: usize = 37;
++    pub(crate) const LINE_HEIGHT: usize = 38;
++    pub(crate) const TEXT_DECORATION_COLOR: usize = 39;
++    pub(crate) const TEXT_DECORATION_THICKNESS: usize = 40;
++    pub(crate) const TEXT_DECORATION_TYPE: usize = 41;
++    pub(crate) const GLYPH_ORIENTATION_VERTICAL: usize = 42;
++    pub(crate) const COLUMN_COUNT: usize = 43;
++    pub(crate) const COLUMN_GAP: usize = 44;
++    pub(crate) const COLUMN_WIDTHS: usize = 45;
+ 
+         #[inline(always)]
+         fn unwrap_placement(&self) -> Placement {
+diff -ruN a/src/interchange/tagging/mod.rs b/src/interchange/tagging/mod.rs
+--- a/src/interchange/tagging/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interchange/tagging/mod.rs	2026-12-22 20:26:24.750430671 +0000
+@@ -557,6 +557,11 @@
+             Self::TFoot(_) => write_kind_compat(sc, struct_elem, StructRole2::TFoot),
+             Self::Span(_) => write_kind_compat(sc, struct_elem, StructRole2::Span),
+             Self::InlineQuote(_) => write_kind_1_7(struct_elem, StructRole::Quote),
++            // Folio: PDF 2.0 has `FENote` for `Note`, which PDF/UA-2
++            // forbids (ISO 14289-2, 8.2.5.14).
++            Self::Note(_) if pdf_version >= PdfVersion::Pdf20 => {
++                struct_elem.kind_2(StructRole2::FENote, sc.pdf2_ns.ssn_ref);
++            }
+             Self::Note(_) => write_kind_1_7(struct_elem, StructRole::Note),
+             Self::Reference(_) => write_kind_1_7(struct_elem, StructRole::Reference),
+             Self::BibEntry(_) => write_kind_1_7(struct_elem, StructRole::BibEntry),
+@@ -570,7 +575,19 @@
+             // Custom structure roles that are registered in the `RoleMap`.
+             Self::Datetime(_) => write_kind_custom(sc, struct_elem, Name(b"Datetime")),
+             Self::Terms(_) => write_kind_custom(sc, struct_elem, Name(b"Terms")),
++            // Folio: PDF 2.0 has `Title`, which the custom namespace does
++            // not map.
++            Self::Title(_) if pdf_version >= PdfVersion::Pdf20 => {
++                struct_elem.kind_2(StructRole2::Title, sc.pdf2_ns.ssn_ref);
++            }
+             Self::Title(_) => write_kind_custom(sc, struct_elem, Name(b"Title")),
++            // Folio: an element of the MathML namespace, which PDF 2.0
++            // allows (ISO 32000-2, 14.8.6.3).
++            Self::MathML(tag) if pdf_version >= PdfVersion::Pdf20 => {
++                struct_elem.custom_kind(Name(tag.element().as_bytes()));
++                struct_elem.namespace(sc.mathml_ns());
++            }
++            Self::MathML(_) => write_kind_1_7(struct_elem, StructRole::Span),
+             // PDF 2.0 structure roles that are conditionally registered.
+             Self::Hn(tag) => {
+                 let role2 = StructRole2::Heading(tag.level());
+@@ -647,6 +664,7 @@
+             Self::Title(_) => PdfVersion::Pdf14,
+             Self::Strong(_) => PdfVersion::Pdf14,
+             Self::Em(_) => PdfVersion::Pdf14,
++            Self::MathML(_) => PdfVersion::Pdf14,
+         }
+     }
+ 
+@@ -748,6 +766,11 @@
+     pub tag: TagKind,
+     /// The children of the tag group.
+     pub children: Vec<Node>,
++    /// Folio: the ids of the tag groups it refers to (`/Ref`), such as the
++    /// note of a [`Tag::Reference`], and the references of a [`Tag::Note`],
++    /// which PDF/UA-2 asks to name each other. They are only written in
++    /// PDF 2.0.
++    pub refs: Vec<TagId>,
+ }
+ 
+ impl TagGroup {
+@@ -756,6 +779,7 @@
+         Self {
+             tag: tag.into(),
+             children: vec![],
++            refs: vec![],
+         }
+     }
+ 
+@@ -764,9 +788,16 @@
+         Self {
+             tag: tag.into(),
+             children,
++            refs: vec![],
+         }
+     }
+ 
++    /// Folio: set the ids of the tag groups it refers to ([`Self::refs`]).
++    pub fn with_refs(mut self, refs: Vec<TagId>) -> Self {
++        self.refs = refs;
++        self
++    }
++
+     /// Append a new child to the tag group.
+     pub fn push(&mut self, child: impl Into<Node>) {
+         self.children.push(child.into())
+@@ -781,7 +812,12 @@
+         note_id: &mut u32,
+         struct_elems: &mut Chunk,
+     ) -> KrillaResult<Reference> {
+-        let elem_ref = sc.new_ref();
++        // Folio: an element with an id has its reference before the tree is
++        // written, as others may name it.
++        let elem_ref = match self.tag.id().and_then(|id| sc.tag_ref(id)) {
++            Some(elem_ref) => elem_ref,
++            None => sc.new_ref(),
++        };
+         let mut children_refs = vec![];
+ 
+         for child in &self.children {
+@@ -866,12 +902,33 @@
+                 }
+ 
+                 // Not really an attribute
+-                StructAttr::HeadingLevel(_) => (),
++                StructAttr::HeadingLevel(_) | StructAttr::MathElement(_) => (),
++                // Written with the attributes below.
++                StructAttr::NoteType(_) | StructAttr::MathAttributes(_) => (),
+             }
+         }
+ 
++        // Folio: the elements it refers to. An unknown id is an error of
++        // `validate`.
++        if pdf_version >= PdfVersion::Pdf20 && !self.refs.is_empty() {
++            struct_elem.refs(self.refs.iter().filter_map(|id| sc.tag_ref(id)));
++        }
++
+         let mut attributes = LazyCell::new(|| struct_elem.attributes());
+ 
++        // Folio: the attributes of notes and of MathML, for PDF 2.0.
++        if pdf_version >= PdfVersion::Pdf20 {
++            if let Some(note_type) = tag.note_type() {
++                attributes.push().note().note_type(note_type.to_pdf());
++            }
++            if let Some(values) = tag.attributes().filter(|values| !values.is_empty()) {
++                let mut math = attributes.push().namespace(sc.mathml_ns());
++                for (name, value) in values {
++                    math.pair(Name(name.as_bytes()), TextStr(value));
++                }
++            }
++        }
++
+         // Lazily initialize the list attributes to avoid an empty array.
+         let mut list_attributes = LazyCell::new(|| attributes.push().list());
+         for attr in tag.attrs.iter() {
+@@ -880,7 +937,7 @@
+             };
+             match attr {
+                 ListAttr::Numbering(numbering) => {
+-                    list_attributes.list_numbering(numbering.to_pdf());
++                    list_attributes.list_numbering(numbering.to_pdf(pdf_version));
+                 }
+             }
+         }
+@@ -1103,6 +1160,12 @@
+             }
+         }
+ 
++        for id in &self.refs {
++            if !id_tree.contains_key(id) {
++                return Err(KrillaError::UnknownTagId(id.clone(), self.tag.location()));
++            }
++        }
++
+         for child in self.children.iter() {
+             if let Node::Group(group) = child {
+                 group.validate(id_tree)?;
+@@ -1110,6 +1173,18 @@
+         }
+         Ok(())
+     }
++
++    /// Folio: gives every group with an id in it a reference.
++    fn register_ids(&self, sc: &mut SerializeContext) {
++        if let Some(id) = self.tag.id() {
++            sc.register_tag_id(id.clone());
++        }
++        for child in &self.children {
++            if let Node::Group(group) = child {
++                group.register_ids(sc);
++            }
++        }
++    }
+ }
+ 
+ /// A tag tree.
+@@ -1162,6 +1237,11 @@
+         id_tree_map: &mut BTreeMap<TagId, Ref>,
+         struct_tree_ref: Ref,
+     ) -> KrillaResult<Ref> {
++        for child in &self.children {
++            if let Node::Group(group) = child {
++                group.register_ids(sc);
++            }
++        }
+         let root_ref = sc.new_ref();
+         let mut struct_elems = sc.new_chunk();
+ 
+@@ -1188,7 +1268,9 @@
+         }
+ 
+         let mut struct_elem = struct_elems.indirect(root_ref).start::<StructElement>();
+-        struct_elem.kind(StructRole::Document);
++        // Folio: in PDF 2.0, of its namespace, as PDF/UA-2 asks (ISO
++        // 14289-2, 8.2.5.2).
++        write_kind_compat(sc, &mut struct_elem, StructRole2::Document);
+         struct_elem.parent(struct_tree_ref);
+         if let Some(lang) = &self.lang {
+             if sc.serialize_settings().pdf_version() >= PdfVersion::Pdf14 {
+diff -ruN a/src/interchange/tagging/tag.rs b/src/interchange/tagging/tag.rs
+--- a/src/interchange/tagging/tag.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/interchange/tagging/tag.rs	2026-12-22 20:26:24.750453763 +0000
+@@ -3,6 +3,7 @@
+ 
+ use smallvec::SmallVec;
+ 
++use crate::configure::PdfVersion;
+ use crate::geom::Rect;
+ use crate::surface::Location;
+ 
+@@ -202,6 +203,15 @@
+ pub enum ListNumbering {
+     /// No numbering.
+     None,
++    /// Folio: an unordered list with unspecified bullets. PDF 2.0; no
++    /// numbering in versions before it.
++    Unordered,
++    /// Folio: an ordered list with unspecified numbering. PDF 2.0; no
++    /// numbering in versions before it.
++    Ordered,
++    /// Folio: a list of terms and their descriptions. PDF 2.0; no numbering
++    /// in versions before it.
++    Description,
+     /// Solid circular bullets.
+     Disc,
+     /// Open circular bullets.
+@@ -221,9 +231,17 @@
+ }
+ 
+ impl ListNumbering {
+-    pub(crate) fn to_pdf(self) -> pdf_writer::types::ListNumbering {
++    pub(crate) fn to_pdf(self, version: PdfVersion) -> pdf_writer::types::ListNumbering {
+         match self {
+             ListNumbering::None => pdf_writer::types::ListNumbering::None,
++            ListNumbering::Unordered | ListNumbering::Ordered | ListNumbering::Description
++                if version < PdfVersion::Pdf20 =>
++            {
++                pdf_writer::types::ListNumbering::None
++            }
++            ListNumbering::Unordered => pdf_writer::types::ListNumbering::Unordered,
++            ListNumbering::Ordered => pdf_writer::types::ListNumbering::Ordered,
++            ListNumbering::Description => pdf_writer::types::ListNumbering::Description,
+             ListNumbering::Disc => pdf_writer::types::ListNumbering::Disc,
+             ListNumbering::Circle => pdf_writer::types::ListNumbering::Circle,
+             ListNumbering::Square => pdf_writer::types::ListNumbering::Square,
+@@ -235,6 +253,27 @@
+         }
+     }
+ }
++
++/// Folio: the type of a foot- or endnote.
++#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
++pub enum NoteType {
++    /// A footnote.
++    Footnote,
++    /// An endnote.
++    Endnote,
++    /// Another note, such as one in the margin.
++    None,
++}
++
++impl NoteType {
++    pub(crate) fn to_pdf(self) -> pdf_writer::types::NoteType {
++        match self {
++            NoteType::Footnote => pdf_writer::types::NoteType::Footnote,
++            NoteType::Endnote => pdf_writer::types::NoteType::Endnote,
++            NoteType::None => pdf_writer::types::NoteType::None,
++        }
++    }
++}
+ 
+ /// The scope of a table header cell.
+ #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 diff -ruN a/src/page.rs b/src/page.rs
 --- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/page.rs	2026-12-22 20:25:07.755558376 +0000
++++ b/src/page.rs	2026-12-22 20:26:24.750489807 +0000
 @@ -40,6 +40,8 @@
      trim_box: Option<Rect>,
      /// The actual content boundaries
@@ -340,3 +1080,110 @@ diff -ruN a/src/page.rs b/src/page.rs
          if let Some(struct_parent) = self.struct_parent {
              page.struct_parents(struct_parent);
          }
+diff -ruN a/src/serialize.rs b/src/serialize.rs
+--- a/src/serialize.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/serialize.rs	2026-12-22 20:26:24.749708967 +0000
+@@ -24,7 +24,7 @@
+ use crate::interactive::destination::{NamedDestination, XyzDestination};
+ use crate::interchange::embed::EmbeddedFile;
+ use crate::interchange::outline::Outline;
+-use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagTree};
++use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagId, TagTree};
+ use crate::page::{InternalPage, PageLabel, PageLabelContainer};
+ #[cfg(feature = "pdf")]
+ use crate::pdf::{PdfDocument, PdfSerializerContext};
+@@ -287,6 +287,7 @@
+         let pdf2_ns = Pdf2Namespaces {
+             ssn_ref: cur_ref.bump(),
+             krilla_ref: cur_ref.bump(),
++            mathml_ref: None,
+         };
+ 
+         let chunk_settings = Settings {
+@@ -544,6 +545,31 @@
+         }
+     }
+ 
++    /// Folio: the ref of the MathML namespace, which is written with the tag
++    /// tree.
++    pub(crate) fn mathml_ns(&mut self) -> Ref {
++        match self.pdf2_ns.mathml_ref {
++            Some(ref_) => ref_,
++            None => {
++                let ref_ = self.new_ref();
++                self.pdf2_ns.mathml_ref = Some(ref_);
++                ref_
++            }
++        }
++    }
++
++    /// Folio: gives the tag group with an id its ref, before the tag tree
++    /// is written, so that others can name it.
++    pub(crate) fn register_tag_id(&mut self, id: TagId) {
++        let ref_ = self.new_ref();
++        self.global_objects.tag_refs.entry(id).or_insert(ref_);
++    }
++
++    /// Folio: the ref of the tag group with an id, if the tag tree has one.
++    pub(crate) fn tag_ref(&self, id: &TagId) -> Option<Ref> {
++        self.global_objects.tag_refs.get(id).copied()
++    }
++
+     pub(crate) fn register_named_destination(&mut self, nd: NamedDestination) -> Option<Ref> {
+         if let Some((dest_ref, existing)) =
+             self.global_objects.named_destinations.get(nd.name.as_ref())
+@@ -850,7 +876,12 @@
+                 // PDF 2.0 standard structure namespace
+                 namespaces.item(self.pdf2_ns.ssn_ref);
+                 let mut ns_chunk = self.new_chunk();
+-                ns_chunk.namespace(self.pdf2_ns.ssn_ref).pdf_2_ns();
++                // Folio: the namespace as ISO 32000-2, 14.8.6 names it,
++                // which PDF/UA-2 asks for; `pdf-writer` 0.15 writes
++                // another.
++                ns_chunk
++                    .namespace(self.pdf2_ns.ssn_ref)
++                    .ns(TextStr("http://iso.org/pdf2/ssn"));
+                 sub_chunks.push(ns_chunk);
+ 
+                 // Custom krilla namspace
+@@ -866,6 +897,17 @@
+ 
+                 ns.finish();
+                 sub_chunks.push(ns_chunk);
++
++                // Folio: the MathML namespace, if an element is in it, by
++                // its name in MathML (`pdf-writer` 0.15 writes another).
++                if let Some(mathml_ref) = self.pdf2_ns.mathml_ref {
++                    namespaces.item(mathml_ref);
++                    let mut ns_chunk = self.new_chunk();
++                    ns_chunk
++                        .namespace(mathml_ref)
++                        .ns(TextStr("http://www.w3.org/1998/Math/MathML"));
++                    sub_chunks.push(ns_chunk);
++                }
+             }
+             tree.children().item(document_ref);
+ 
+@@ -1037,10 +1079,12 @@
+ }
+ 
+ pub(crate) struct Pdf2Namespaces {
+-    /// The ref of the PDF 2.0 standard structure namspace (`https://www.iso.org/pdf2/ssn`).
++    /// The ref of the PDF 2.0 standard structure namspace (`http://iso.org/pdf2/ssn`).
+     pub(crate) ssn_ref: Ref,
+     /// The ref of the custom krilla namespace used for role mapping.
+     pub(crate) krilla_ref: Ref,
++    /// Folio: the ref of the MathML namespace, once an element is in it.
++    pub(crate) mathml_ref: Option<Ref>,
+ }
+ 
+ #[derive(Default)]
+@@ -1066,6 +1110,8 @@
+     outline: MaybeTaken<Option<Outline>>,
+     /// Stores the tag tree.
+     tag_tree: MaybeTaken<Option<TagTree>>,
++    /// Folio: the refs of the tag groups with ids.
++    tag_refs: HashMap<TagId, Ref>,
+     /// Stores the association of the names of embedded files to their refs,
+     /// for the catalog dictionary.
+     pub(crate) embedded_files: MaybeTaken<BTreeMap<String, Ref>>,

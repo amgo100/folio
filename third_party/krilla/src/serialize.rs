@@ -24,7 +24,7 @@ use crate::graphics::separation::SeparationColorSpace;
 use crate::interactive::destination::{NamedDestination, XyzDestination};
 use crate::interchange::embed::EmbeddedFile;
 use crate::interchange::outline::Outline;
-use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagTree};
+use crate::interchange::tagging::{AnnotationIdentifier, PageTagIdentifier, TagId, TagTree};
 use crate::page::{InternalPage, PageLabel, PageLabelContainer};
 #[cfg(feature = "pdf")]
 use crate::pdf::{PdfDocument, PdfSerializerContext};
@@ -287,6 +287,7 @@ impl SerializeContext {
         let pdf2_ns = Pdf2Namespaces {
             ssn_ref: cur_ref.bump(),
             krilla_ref: cur_ref.bump(),
+            mathml_ref: None,
         };
 
         let chunk_settings = Settings {
@@ -542,6 +543,31 @@ impl SerializeContext {
         } else {
             None
         }
+    }
+
+    /// Folio: the ref of the MathML namespace, which is written with the tag
+    /// tree.
+    pub(crate) fn mathml_ns(&mut self) -> Ref {
+        match self.pdf2_ns.mathml_ref {
+            Some(ref_) => ref_,
+            None => {
+                let ref_ = self.new_ref();
+                self.pdf2_ns.mathml_ref = Some(ref_);
+                ref_
+            }
+        }
+    }
+
+    /// Folio: gives the tag group with an id its ref, before the tag tree
+    /// is written, so that others can name it.
+    pub(crate) fn register_tag_id(&mut self, id: TagId) {
+        let ref_ = self.new_ref();
+        self.global_objects.tag_refs.entry(id).or_insert(ref_);
+    }
+
+    /// Folio: the ref of the tag group with an id, if the tag tree has one.
+    pub(crate) fn tag_ref(&self, id: &TagId) -> Option<Ref> {
+        self.global_objects.tag_refs.get(id).copied()
     }
 
     pub(crate) fn register_named_destination(&mut self, nd: NamedDestination) -> Option<Ref> {
@@ -850,7 +876,12 @@ impl SerializeContext {
                 // PDF 2.0 standard structure namespace
                 namespaces.item(self.pdf2_ns.ssn_ref);
                 let mut ns_chunk = self.new_chunk();
-                ns_chunk.namespace(self.pdf2_ns.ssn_ref).pdf_2_ns();
+                // Folio: the namespace as ISO 32000-2, 14.8.6 names it,
+                // which PDF/UA-2 asks for; `pdf-writer` 0.15 writes
+                // another.
+                ns_chunk
+                    .namespace(self.pdf2_ns.ssn_ref)
+                    .ns(TextStr("http://iso.org/pdf2/ssn"));
                 sub_chunks.push(ns_chunk);
 
                 // Custom krilla namspace
@@ -866,6 +897,17 @@ impl SerializeContext {
 
                 ns.finish();
                 sub_chunks.push(ns_chunk);
+
+                // Folio: the MathML namespace, if an element is in it, by
+                // its name in MathML (`pdf-writer` 0.15 writes another).
+                if let Some(mathml_ref) = self.pdf2_ns.mathml_ref {
+                    namespaces.item(mathml_ref);
+                    let mut ns_chunk = self.new_chunk();
+                    ns_chunk
+                        .namespace(mathml_ref)
+                        .ns(TextStr("http://www.w3.org/1998/Math/MathML"));
+                    sub_chunks.push(ns_chunk);
+                }
             }
             tree.children().item(document_ref);
 
@@ -1037,10 +1079,12 @@ impl<T> DerefMut for MaybeTaken<T> {
 }
 
 pub(crate) struct Pdf2Namespaces {
-    /// The ref of the PDF 2.0 standard structure namspace (`https://www.iso.org/pdf2/ssn`).
+    /// The ref of the PDF 2.0 standard structure namspace (`http://iso.org/pdf2/ssn`).
     pub(crate) ssn_ref: Ref,
     /// The ref of the custom krilla namespace used for role mapping.
     pub(crate) krilla_ref: Ref,
+    /// Folio: the ref of the MathML namespace, once an element is in it.
+    pub(crate) mathml_ref: Option<Ref>,
 }
 
 #[derive(Default)]
@@ -1066,6 +1110,8 @@ pub(crate) struct GlobalObjects {
     outline: MaybeTaken<Option<Outline>>,
     /// Stores the tag tree.
     tag_tree: MaybeTaken<Option<TagTree>>,
+    /// Folio: the refs of the tag groups with ids.
+    tag_refs: HashMap<TagId, Ref>,
     /// Stores the association of the names of embedded files to their refs,
     /// for the catalog dictionary.
     pub(crate) embedded_files: MaybeTaken<BTreeMap<String, Ref>>,
