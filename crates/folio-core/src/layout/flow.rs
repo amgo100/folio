@@ -60,11 +60,11 @@ use super::grid::{GridLayout, MeasureCx, Measurer, Place, bands, total};
 use super::inline::InlineBox;
 use super::master::{
     AlignContent, BlockBox, BlockWidth, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Radius,
-    Rules, Sides, length, stroke,
+    Rules, Sides, length, space_allowance, space_scale, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
-use super::page::{MAX_ANSWER_SCALE, Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
+use super::page::{Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
     SegmentMetrics,
@@ -5009,8 +5009,8 @@ impl Builder<'_> {
     /// hidden cell, which its band sets whole, is a box as tall as the
     /// content. Answer space keeps its box and its ruled lines; without
     /// them, its content box is `space-height` tall, or, for `auto`, as
-    /// tall as the content's times `space-scale`, and at least its
-    /// `min-height`.
+    /// tall as the content's times `space-allowance`, both times
+    /// `space-scale`, and at least its `min-height`.
     fn space(
         &mut self,
         block: &TextBlock,
@@ -5575,7 +5575,8 @@ impl Builder<'_> {
 
     /// How tall the content box of `block`'s space without ruled lines is
     /// (SPEC §6.3): its `space-height`, or, for `auto`, as tall as
-    /// `content`, the block as it would be shown, times `space-scale`.
+    /// `content`, the block as it would be shown, times `space-allowance`;
+    /// both times `space-scale`.
     fn space_height(
         &self,
         block: &TextBlock,
@@ -5587,13 +5588,14 @@ impl Builder<'_> {
                 .style
                 .value(self.props, super::builtin(self.props, name))
         };
-        if let Some(Value::Length(height)) = value("space-height") {
-            return *height;
-        }
-        let scale = value("space-scale")
-            .and_then(crate::style::number)
-            .map_or(1.0, |n| n.clamp(0.0, MAX_ANSWER_SCALE));
-        content.map_or(Abs::zero(), |m| self.content_height(m, boxed)) * scale
+        let height = match value("space-height") {
+            Some(Value::Length(height)) => *height,
+            _ => {
+                content.map_or(Abs::zero(), |m| self.content_height(m, boxed))
+                    * space_allowance(&block.style, self.props)
+            }
+        };
+        height * space_scale(&block.style, self.props)
     }
 
     /// How far below the top of the content of the open block over lines
