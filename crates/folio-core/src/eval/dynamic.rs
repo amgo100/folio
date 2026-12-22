@@ -102,6 +102,26 @@ impl<'a> Functions<'a> {
         error
     }
 
+    /// What the element's drawing shows as `kept`, in words; `None` where
+    /// the package does not say.
+    fn described(&self, subject: &Subject, kept: &Kept) -> Result<Option<EcoString>, Diagnostic> {
+        let Some(alt) = &self.decl.alt else {
+            return Ok(None);
+        };
+        let now = Value::Dict(kept.drawn());
+        match self.call(alt, [Value::Dict(subject.it.clone()), now])? {
+            Value::Str(text) => Ok(Some(text)),
+            Value::None => Ok(None),
+            other => {
+                let message = eco_format!(
+                    "{} is no description: it is a string",
+                    super::ops::a_type(other.type_name())
+                );
+                Err(self.failed(alt, Diagnostic::error(Span::detached(), message)))
+            }
+        }
+    }
+
     /// Calls one of the functions with `values`, within [`LIVE`].
     fn call(
         &self,
@@ -513,6 +533,88 @@ pub(crate) fn views(db: &dyn Db, project: Project, element: &Element) -> Vec<Vie
     out
 }
 
+/// Where a build first found the dynamic element of a package whose drawing
+/// `element` is, or `element` itself, in a state (SPEC §10.5).
+fn kept_in(db: &dyn Db, project: Project, element: &Element, state: &Name) -> Option<Kept> {
+    let name = &element.name.name;
+    let owner = drawn_element(name.as_str());
+    let key = owner
+        .and_then(|owner| {
+            let namespace = element.name.namespace.as_ref()?;
+            Functions::of(db, project, namespace, owner.as_str())?;
+            key(db, project, &owner, element)
+        })
+        .or_else(|| key(db, project, name, element))?;
+    let found = explored(db, key).as_ref()?;
+    let met = |moment: &&Moment| state_of(&moment.kept.now).as_ref() == Some(state);
+    found.moments.iter().find(met).map(|m| m.kept.clone())
+}
+
+/// The view a static target shows of a dynamic element of a package in the
+/// state its `static-state` names: the first in it a build tries. `element`
+/// is the element or its drawing. `None` where no event a build tries
+/// brings it there.
+pub(crate) fn view_in(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+    state: &Name,
+) -> Option<View> {
+    let kept = kept_in(db, project, element, state)?;
+    Some(kept.view(&subject_of(element)?))
+}
+
+/// The body a static target shows of an inline dynamic element of a package
+/// that gives its text, in the state its `static-state` names, as [`view_in`] finds it. `None`
+/// for any other element, or where no event a build tries brings it there.
+pub(crate) fn static_text(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+    state: &Name,
+) -> Option<Content> {
+    let subject = subject_of(element)?;
+    let namespace = element.name.namespace.as_ref()?;
+    let functions = Functions::of(db, project, namespace, element.name.name.as_str())?;
+    functions.decl.text.as_ref()?;
+    let kept = kept_in(db, project, element, state)?;
+    let words = functions.words(&subject, &kept.pictured())?.ok()?;
+    Some(text_body(&words, element.span))
+}
+
+/// The body of an inline element that shows `text`: on one line, where its
+/// other texts take its place.
+fn text_body(text: &str, span: Span) -> Content {
+    let text = text
+        .chars()
+        .map(|c| if c.is_whitespace() { '\u{a0}' } else { c })
+        .collect();
+    Content::node(Node::Text { text, span })
+}
+
+/// The view of a dynamic element of a package as it starts.
+pub(crate) fn first_view(element: &Element) -> Option<View> {
+    let subject = subject_of(element)?;
+    Some(Kept::first(&subject).view(&subject))
+}
+
+/// What the drawing of a dynamic element of a package shows in a state, in
+/// words, as [`view_in`] finds it, or why its package cannot say; `None`
+/// where no event a build tries brings it there.
+pub(crate) fn alt_in(
+    db: &dyn Db,
+    project: Project,
+    drawing: &Element,
+    state: &Name,
+) -> Option<Result<Option<EcoString>, Diagnostic>> {
+    let owner = drawn_element(drawing.name.name.as_str())?;
+    let namespace = drawing.name.namespace.as_ref()?;
+    let functions = Functions::of(db, project, namespace, owner.as_str())?;
+    let subject = subject_of(drawing)?;
+    let kept = kept_in(db, project, drawing, state)?;
+    Some(functions.described(&subject, &kept))
+}
+
 /// Whether a package of the project draws a dynamic element.
 pub(crate) fn any_drawn(db: &dyn Db, project: Project) -> bool {
     packages(db, project)
@@ -886,38 +988,14 @@ impl Vm<'_> {
         let span = element.span;
         if let Some(shown) = subject.words {
             element.fields.insert(SUBJECT.into(), Value::Str(text));
-            // On one line, where its later texts take its place.
-            let text = shown
-                .chars()
-                .map(|c| if c.is_whitespace() { '\u{a0}' } else { c })
-                .collect();
-            return Ok(Some(Content::node(Node::Text { text, span })));
+            return Ok(Some(text_body(&shown, span)));
         }
         let mut body = Content::new();
         if functions.decl.draw.is_some()
             && let Some(name) = drawing_name(&owner)
         {
             let kept = Kept::first(&subject);
-            let alt = match &functions.decl.alt {
-                None => None,
-                Some(alt) => {
-                    let now = Value::Dict(kept.drawn());
-                    match functions.call(alt, [Value::Dict(subject.it.clone()), now]) {
-                        Ok(Value::Str(text)) => Some(text),
-                        Ok(Value::None) => None,
-                        Ok(other) => {
-                            let message = eco_format!(
-                                "{} is no description: it is a string",
-                                super::ops::a_type(other.type_name())
-                            );
-                            return Err(reported(
-                                functions.failed(alt, Diagnostic::error(Span::detached(), message)),
-                            ));
-                        }
-                        Err(error) => return Err(reported(error)),
-                    }
-                }
-            };
+            let alt = functions.described(&subject, &kept).map_err(reported)?;
             let mut drawing = self.part(
                 &namespace,
                 name,

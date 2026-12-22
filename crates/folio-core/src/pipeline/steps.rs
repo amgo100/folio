@@ -441,7 +441,7 @@ pub(crate) fn style(
         let (Some(&slide), Some(found)) = (on_slide.get(location), matched.get(location)) else {
             continue;
         };
-        let last = slides.slides[slide].steps;
+        let last = slides.slides[slide].last_step();
         for &r in found {
             let steps = StepSet::of_selector(&rules[r].steps);
             if !warned[r] && steps.lowest() > last {
@@ -467,7 +467,7 @@ pub(crate) fn style(
     // of that step, each slide's on its own elements, so that what the
     // rules change reaches all they hold through the cascade, relative
     // values included; it is compared with the style stage's tree.
-    let Some(base) = crate::style::styles(db, build).as_ref() else {
+    let Some(base) = crate::style::shown_styles(db, build) else {
         return out;
     };
     let mut before = HashMap::new();
@@ -477,9 +477,12 @@ pub(crate) fn style(
     let mut layouts: Vec<Vec<LayoutKey>> = vec![Vec::new(); slides.slides.len()];
     for step in 1..=highest {
         let decls = decls(slides, &found, |slide| {
-            (slide.steps >= step).then_some(step)
+            (slide.steps >= step).then_some(step.min(slide.last_step()))
         });
-        let restyled_root = if decls.is_empty() {
+        // The slides of which it is a moment, with what their dynamic
+        // elements' states then give (SPEC §10.5).
+        let moments = moments_at(db, build, slides, step);
+        let restyled_root = if decls.is_empty() && moments.is_empty() {
             None
         } else {
             // The slides the step's rules reach, with what holds them.
@@ -489,8 +492,33 @@ pub(crate) fn style(
                     targets.insert(slides.slides[s].start);
                 }
             }
+            targets.extend(moments.iter().map(|(start, _)| *start));
             let mut affected = HashSet::new();
             holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+            // The static states' rules hold over every step's (SPEC §10.5),
+            // and those of a slide's moment in their place.
+            let mut decls = decls;
+            let held = |at: &Location| {
+                let slide = &slides.slides[*on_slide.get(at)?];
+                let found = moments.iter().find(|(start, _)| *start == slide.start);
+                found.map(|(_, held)| *held)
+            };
+            let fixed = crate::style::static_state::static_decls(db, build)
+                .into_iter()
+                .flatten()
+                .filter(|(at, _)| held(at).is_none());
+            // Of each moment's, those on its own slide: it has the elements
+            // of the others as they start.
+            let now = moments.iter().flat_map(|(start, held)| {
+                held.iter().filter(move |(at, _)| {
+                    on_slide
+                        .get(*at)
+                        .is_some_and(|&s| slides.slides[s].start == *start)
+                })
+            });
+            for (at, fixed) in fixed.chain(now) {
+                decls.entry(*at).or_default().extend(fixed.iter().cloned());
+            }
             crate::style::styled_with_steps(db, build, decls, &base.root, affected)
         };
         let mut after = HashMap::new();
@@ -535,6 +563,33 @@ pub(crate) fn style(
     }
     restyler.finish();
     out
+}
+
+/// The slides of which a step is a moment ([`Slide::moments`]), by their
+/// elements, with the declarations of their dynamic elements' states then.
+#[allow(clippy::type_complexity)]
+fn moments_at<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+    slides: &Slides,
+    step: u32,
+) -> Vec<(
+    Location,
+    &'db HashMap<Location, EcoVec<crate::style::StepDecl>>,
+)> {
+    if build.played(db).is_none() {
+        return Vec::new();
+    }
+    let moments = crate::runtime::moments(db, build);
+    slides
+        .slides
+        .iter()
+        .filter(|slide| slide.steps >= step)
+        .filter_map(|slide| {
+            let n = step.checked_sub(slide.last_step() + 1)?;
+            Some((slide.start, moments.decls(slide.start, n as usize)?))
+        })
+        .collect()
 }
 
 /// The `:step` rules of a build and what they match ([`matched`]).
@@ -693,7 +748,7 @@ pub(crate) fn decls_at(
     step: u32,
 ) -> HashMap<Location, EcoVec<crate::style::StepDecl>> {
     let found = matched(db, build, styled, slides, root);
-    decls(slides, &found, |slide| Some(step.min(slide.steps)))
+    decls(slides, &found, |slide| Some(step.min(slide.last_step())))
 }
 
 /// The style of every element of a styled tree, by location.

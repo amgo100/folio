@@ -69,7 +69,7 @@ pub struct Selection {
     /// replaced, in the order Select met them: inner ones, within content
     /// kept for measuring, before outer ones.
     pub spaces: EcoVec<Space>,
-    /// In a build that shows what its variant hides ([`select_ghosts`]),
+    /// In a build that shows what its variant hides (`select_ghosts`),
     /// the elements kept that it would leave out, outer ones before inner
     /// ones; empty in every other build.
     pub ghosts: EcoVec<Location>,
@@ -178,7 +178,17 @@ pub fn select_in(
     handout: bool,
 ) -> Selection {
     select_ghosts(
-        db, manifest, variant, props, root, node, sample, handout, false, None, None,
+        db,
+        manifest,
+        variant,
+        props,
+        root,
+        node,
+        sample,
+        handout,
+        Unseen::None,
+        None,
+        None,
     )
 }
 
@@ -197,7 +207,7 @@ pub fn select_in(
 /// lists with a body: only those of instances the variant shows are kept
 /// (SPEC §4.5).
 #[allow(clippy::too_many_arguments)]
-pub fn select_ghosts(
+pub(crate) fn select_ghosts(
     db: &dyn Db,
     manifest: &Manifest,
     variant: Option<&Name>,
@@ -206,7 +216,7 @@ pub fn select_ghosts(
     node: &StyledNode,
     sample: u32,
     handout: bool,
-    unseen: bool,
+    unseen: Unseen<'_>,
     ghosts: Option<&HashSet<Location>>,
     entries: Option<&Element>,
 ) -> Selection {
@@ -334,6 +344,28 @@ impl Edits {
     }
 }
 
+/// The elements that `visibility: hidden` hides which Select keeps, as a
+/// state may show them (D-1712-1).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Unseen<'a> {
+    /// None, for a file that shows every element in one state.
+    None,
+    /// All, for a live build.
+    All,
+    /// Those a moment of a deck shows ([`crate::runtime::moments`]).
+    Some(&'a HashSet<Location>),
+}
+
+impl Unseen<'_> {
+    fn keeps(self, element: Location) -> bool {
+        match self {
+            Self::None => false,
+            Self::All => true,
+            Self::Some(kept) => kept.contains(&element),
+        }
+    }
+}
+
 struct Select<'a> {
     db: &'a dyn Db,
     manifest: &'a Manifest,
@@ -347,9 +379,8 @@ struct Select<'a> {
     display: PropId,
     show_only: PropId,
     visibility: PropId,
-    /// Whether to keep elements that `visibility: hidden` hides, which a
-    /// state of a live build may show.
-    unseen: bool,
+    /// Which elements that `visibility: hidden` hides to keep.
+    unseen: Unseen<'a>,
     /// Whether the build is a handout (`presentation: handout`), which
     /// leaves out speaker notes (D-1014-4).
     handout: bool,
@@ -391,7 +422,7 @@ impl<'a> Select<'a> {
             display: builtin_id!("display"),
             show_only: builtin_id!("show-only"),
             visibility: builtin_id!("visibility"),
-            unseen: false,
+            unseen: Unseen::None,
             handout,
             quiet: false,
             unlisted: HashSet::new(),
@@ -982,7 +1013,7 @@ impl<'a> Select<'a> {
         // the page after; a part, which no state shows, is hidden alike.
         if matches!(display, Some(Style::Keyword(_) | Style::Auto) | None)
             && !matches!(display, Some(Style::Keyword(k)) if k.as_str() == "hidden")
-            && !(self.unseen && element.is_some())
+            && !(element.is_some() && self.unseen.keeps(node.location))
             && crate::style::is_invisible(&node.style, self.props, self.visibility)
         {
             return Shown::Space(SpaceKind::Hidden);

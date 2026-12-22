@@ -359,8 +359,16 @@ pub struct Slide {
     /// `None` for a slide before the first deck section.
     pub section: Option<usize>,
     /// How many steps it has (§10.1): the highest step its controls name,
-    /// and at least 1.
+    /// and at least 1, and in a deck one more for each of its
+    /// [`Self::moments`].
     pub steps: u32,
+    /// The moments after its last step at which the dynamic elements that
+    /// PowerPoint plays by time restyle others (SPEC §10.5, D-1712-2), each
+    /// a step after it. Empty in every other build.
+    pub moments: EcoVec<Moment>,
+    /// What the dynamic elements of a slide with [`Self::moments`] hide
+    /// before the first of them, its space kept.
+    pub start_hidden: EcoVec<Location>,
     /// Its step controls, in document order ([`super::steps`]).
     pub controls: EcoVec<StepControl>,
     /// How it is entered (SPEC §10.2): the computed `transition` of the
@@ -390,7 +398,24 @@ pub struct Slide {
     pub areas: Option<Arc<SlideAreas>>,
 }
 
+/// A moment of a slide's dynamic elements that PowerPoint plays by time
+/// ([`Slide::moments`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Moment {
+    /// How long after the elements start.
+    pub at: std::time::Duration,
+    /// What their states hide at it, its space kept.
+    pub hidden: EcoVec<Location>,
+}
+
 impl Slide {
+    /// The last step its controls name: those after it are its
+    /// [`Self::moments`].
+    pub fn last_step(&self) -> u32 {
+        let moments = u32::try_from(self.moments.len()).unwrap_or(u32::MAX);
+        self.steps.saturating_sub(moments).max(1)
+    }
+
     /// Whether layout aligns any of its content (`align-content`).
     pub fn aligns(&self) -> bool {
         self.align_content != AlignContent::Start
@@ -1305,6 +1330,17 @@ impl Slide {
     /// (SPEC §10.1): each with all it holds.
     pub fn state(&self, step: u32) -> StepState {
         let mut state = StepState::default();
+        let last = self.last_step();
+        // A moment shows the last step as its elements then have it.
+        let moment = step.checked_sub(last + 1);
+        state.hidden.extend(match moment {
+            None => &self.start_hidden,
+            Some(n) => match self.moments.get(n as usize) {
+                Some(moment) => &moment.hidden,
+                None => &self.start_hidden,
+            },
+        });
+        let step = step.min(last);
         for control in &self.controls {
             let on = control.steps.contains(step);
             match control.kind {
@@ -1775,6 +1811,8 @@ impl Plan<'_> {
                 handout_notes: EcoVec::new(),
                 section: self.sections.len().checked_sub(1),
                 steps: 1,
+                moments: EcoVec::new(),
+                start_hidden: EcoVec::new(),
                 controls: EcoVec::new(),
                 transition: None,
                 master: slide_master(self.styled, node),
@@ -1855,6 +1893,8 @@ impl Plan<'_> {
                     handout_notes: EcoVec::new(),
                     section: Some(section),
                     steps: 1,
+                    moments: EcoVec::new(),
+                    start_hidden: EcoVec::new(),
                     controls: EcoVec::new(),
                     transition: None,
                     // The heading is the slide, so it gives what a
