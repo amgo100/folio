@@ -161,14 +161,21 @@ fn a_tab_moves_with_its_box() {
     assert!(paragraph.contains(r#"w:before="0""#), "{paragraph}");
 }
 
-/// A rounded block broken across pages is drawn behind its text on every
-/// page it is on, one that holds only the middle of a paragraph too: each
+/// Squares behind a field, which Word draws from Folio's layout: a cell's
+/// shading would cover them.
+const SQUARES: &str = "field { background-grid: 5mm 0.3pt #c4c4c4; }\n";
+
+/// A rounded block broken across pages whose background Word cannot draw is
+/// drawn behind its text on every page it is on, one that holds only the middle of a paragraph too: each
 /// later slice from the top of its page's body, anchored in the text that
 /// stands on that page (#1727).
 #[test]
 fn a_long_block_is_drawn_on_every_page() {
     let sentence = "A step of the reasoning that runs on for several lines of the block. ";
-    let w = world(FIELD, &format!("#field[\n  {}\n]\n", sentence.repeat(110)));
+    let w = world(
+        &format!("{FIELD}{SQUARES}"),
+        &format!("#field[\n  {}\n]\n", sentence.repeat(110)),
+    );
     let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
     let lines: Vec<usize> = pages.pages.iter().map(|p| p.lines.len()).collect();
     assert!(lines.len() >= 3, "{lines:?}");
@@ -306,7 +313,7 @@ fn a_box_clears_a_wrapped_float() {
 fn a_slice_is_not_anchored_in_a_table_it_holds() {
     let sentence = "A step of the reasoning that runs on for several lines of the block. ";
     let w = world(
-        FIELD,
+        &format!("{FIELD}{SQUARES}"),
         &format!(
             "#field[\n  {}\n\n  #grid(column-tracks: (1fr, 1fr))[\n    | One | Two |\n    | Three | Four |\n  ]\n\n  {}\n]\n",
             sentence.repeat(55),
@@ -378,6 +385,373 @@ fn a_slice_is_not_anchored_in_a_box_it_holds() {
         .count();
     assert_eq!(slices, pages.pages.len(), "{messages:?}");
     assert!(slices > 1);
+}
+
+/// The rows of the last table of a document part, each its XML.
+fn rows(document: &str) -> Vec<&str> {
+    let table = &document[document.rfind("<w:tbl>").expect("a table")..];
+    table
+        .split("<w:tr>")
+        .skip(1)
+        .map(|row| &row[..row.find("</w:tr>").unwrap()])
+        .collect()
+}
+
+/// A field long enough for three pages.
+fn long(call: &str) -> String {
+    let sentence = "A step of the reasoning that runs on for several lines of the block. ";
+    format!("{call}[\n  {}\n]\n", sentence.repeat(110))
+}
+
+/// Word draws the background and the side borders of a rounded block broken
+/// across pages, in the row of its text, which it breaks where it breaks the
+/// text; its rounded top and bottom are a shape each behind a low row, whose
+/// lines meet the row's borders (#1755). The bottom is anchored in a lowest
+/// row that goes on with the text's, so that it is on the page of the text's
+/// end where the room kept for it is not.
+#[test]
+fn word_draws_the_background_of_a_long_block() {
+    let w = world(
+        &format!("{FIELD}field {{ border: 2pt solid #1f5fa8; }}\n"),
+        &long("#field"),
+    );
+    let (document, _) = document(&w);
+    let rows = rows(&document);
+    assert_eq!(rows.len(), 4);
+    let shading = "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"E8EEF7\"/>";
+    assert!(rows[1].contains(shading) && !rows[1].contains("<w:drawing>"));
+    let borders = between(rows[1], "<w:tcBorders>", "</w:tcBorders>");
+    assert!(borders.contains("<w:left ") && borders.contains("<w:right "));
+    assert!(!borders.contains("<w:top ") && !borders.contains("<w:bottom "));
+    // A row that may break, its cell with no margin Word would repeat on
+    // each page.
+    assert!(!rows[1].contains("cantSplit"));
+    let margins = between(rows[1], "<w:tcMar>", "</w:tcMar>");
+    assert!(margins.contains("<w:top w:w=\"0\"") && margins.contains("<w:bottom w:w=\"0\""));
+    // Its border and padding: 10pt above and below, there with the 1pt of
+    // the row its bottom is anchored in.
+    for (row, tall) in [(rows[0], 200), (rows[3], 180)] {
+        let height = format!("<w:trHeight w:val=\"{tall}\"");
+        assert!(row.contains(&height) && !row.contains("<w:shd"), "{row}");
+    }
+    assert!(rows[2].contains(shading) && rows[2].contains(borders));
+    assert!(rows[2].contains("w:line=\"20\" w:lineRule=\"exact\""));
+    assert!(rows[2].contains("<wp:anchor ") && !rows[3].contains("<wp:anchor "));
+    assert!(rows[0].contains("<w:keepNext/>"));
+    // One shape each, none of them placed from a page.
+    let caps = placed(&document);
+    assert_eq!(caps.len(), 2, "{caps:#?}");
+    assert!(caps.iter().all(|c| c.from == "paragraph"), "{caps:#?}");
+    // The table stands half a border inside the shapes on each side, as Word
+    // centres a border on its cell's edge.
+    let twips = |xml: &str, from: &str| between(xml, from, "\"").parse::<i64>().unwrap() * 635;
+    let indent = twips(&document, "<w:tblInd w:w=\"");
+    let wide = twips(&document, "<w:tblW w:w=\"");
+    let text = twips(margins, "<w:left w:w=\"");
+    for cap in &caps {
+        let across = between(&cap.xml, "<wp:positionH ", "</wp:positionH>");
+        let at: i64 = between(across, "<wp:posOffset>", "<").parse().unwrap();
+        let width: i64 = between(&cap.xml, "<wp:extent cx=\"", "\"").parse().unwrap();
+        let left = indent + text + at;
+        assert_eq!(indent - left, 12_700);
+        let right = left + width - (indent + wide);
+        assert!((right - 12_700).abs() <= 635, "{right}");
+    }
+}
+
+/// So does one that holds a heading and a footnote, or whose border is on
+/// one side; the export report says nothing of Folio's pages. The heading,
+/// kept with the text after it, is a row of its own: Word would keep the
+/// whole row of a text that starts with it on the page of the row below.
+#[test]
+fn a_long_block_with_a_heading_follows_words_pages() {
+    let w = world(
+        &format!("{FIELD}field {{ border-left: 3pt solid #1f5fa8; }}\n"),
+        &long("#field").replacen("[\n", "[\n  == Inside\n\n  Noted.#footnote[A note.]\n\n", 1),
+    );
+    let (xml, _) = document(&w);
+    let rows = rows(&xml);
+    assert_eq!(rows.len(), 5);
+    for row in &rows[1..4] {
+        let borders = between(row, "<w:tcBorders>", "</w:tcBorders>");
+        assert!(borders.contains("<w:left ") && !borders.contains("<w:right "));
+        assert!(row.contains("<w:shd "));
+    }
+    assert!(rows[1].contains("Inside") && rows[1].contains("Heading"));
+    assert!(rows[2].contains("<w:footnoteReference") && !rows[2].contains("<w:keepNext/>"));
+    assert!(rows[2].contains("<w:spacing w:before=\"0\""));
+    let report = folio::export_report(
+        &w,
+        [folio::BuildKey {
+            variant: None,
+            version: None,
+            target: Target::Docx,
+        }],
+    )
+    .unwrap();
+    assert!(!format!("{report:?}").contains("FromPages"), "{report:?}");
+}
+
+/// A template's header is a row Word grows: a cell with the header's
+/// background between two with the block's, no height set, its corners in the
+/// shapes above and below it; Enter in it gives another of its lines.
+#[test]
+fn a_long_block_s_header_grows_with_its_text() {
+    let w = world(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
+         card > header { background: #1f5fa8; border-radius: 3pt; padding: 2pt 6pt; }\n",
+        &long("#card()"),
+    );
+    let (document, messages) = document(&w);
+    let rows = rows(&document);
+    assert_eq!(rows.len(), 6, "{messages:?}");
+    assert!(rows[0].contains("1F5FA8") && rows[0].contains("E8EEF7"));
+    assert!(rows[1].contains("Key idea") && !rows[1].contains("<w:trHeight "));
+    let fills: Vec<&str> = rows[1]
+        .split("w:fill=\"")
+        .skip(1)
+        .map(|rest| &rest[..6])
+        .collect();
+    assert_eq!(fills, ["E8EEF7", "1F5FA8", "E8EEF7"]);
+    // As wide as the padding beside it.
+    assert!(rows[1].contains("<w:tcW w:w=\"160\""), "{}", rows[1]);
+    // Enter at its end goes on in its bold.
+    let header = &rows[1][..rows[1].find("Key idea").unwrap()];
+    let bold = "<w:rPr><w:b/><w:bCs/></w:rPr>";
+    assert!(header.contains(&format!("{bold}</w:pPr>")), "{header}");
+    assert!(rows[2].contains("1F5FA8") && rows[2].contains("<w:keepNext/>"));
+    assert!(rows[2].contains("<w:gridSpan w:val=\"3\"/>"));
+    assert!(rows[3].contains("<w:shd"));
+    assert_eq!(placed(&document).len(), 3);
+}
+
+/// The edges of the header of a long block, styled so, and its row's.
+fn header_of(card: &str, header: &str) -> (Vec<String>, String) {
+    let w = world(
+        &format!(
+            "render card {{ header: strong(field(label)); body: slot(); }}\n\
+             card {{ background: #e8eef7; padding: 8pt; breakable: true; {card} }}\n\
+             card > header {{ background: #1f5fa8; padding: 2pt 6pt; {header} }}\n"
+        ),
+        &long("#card()"),
+    );
+    let (xml, _) = document(&w);
+    let rows = rows(&xml);
+    let edges = placed(&xml).into_iter().map(|p| p.xml).collect();
+    let row = rows.iter().find(|row| row.contains("Key idea")).unwrap();
+    (edges, (*row).to_owned())
+}
+
+/// A header with corners deeper than its padding is taller by as much at
+/// both ends, so that its text stays in the middle.
+#[test]
+fn a_header_s_deep_corners_keep_its_text_in_the_middle() {
+    let (edges, row) = header_of("border-radius: 6pt;", "border-radius: 5pt 5pt 0pt 0pt;");
+    assert_eq!(edges.len(), 3);
+    let cell = row
+        .split("<w:tc>")
+        .find(|c| c.contains("Key idea"))
+        .unwrap();
+    // 5pt of corner above the text, 2pt of padding and 3pt more below it.
+    let margins = between(cell, "<w:tcMar>", "</w:tcMar>");
+    assert!(margins.contains("<w:top w:w=\"0\""), "{margins}");
+    assert!(margins.contains("<w:bottom w:w=\"100\""), "{margins}");
+}
+
+/// A header as wide as its text takes the room Word needs for its line from
+/// what is beside it.
+#[test]
+fn a_header_as_wide_as_its_text_keeps_its_line() {
+    let width = |header: &str| {
+        let (_, row) = header_of("border-radius: 6pt;", header);
+        let cell = row
+            .split("<w:tc>")
+            .find(|c| c.contains("Key idea"))
+            .unwrap();
+        let width = between(cell, "<w:tcW w:w=\"", "\"");
+        width.parse::<u32>().unwrap()
+    };
+    let fitted = width("width: fit-content;");
+    // Bold 10pt text of 8 letters: 38pt or so, 12pt of padding, and room.
+    assert!((1040..1200).contains(&fitted), "{fitted}");
+    assert!(width("") > 6000);
+}
+
+/// A text all kept with the next, or that starts with many such paragraphs,
+/// is one row Word breaks, its first paragraph not kept.
+#[test]
+fn a_long_text_kept_with_the_next_still_breaks() {
+    let w = world(
+        &format!("{FIELD}field > paragraph {{ keep-with-next: true; }}\n"),
+        &format!("#field[\n{}]\n", "  One line of it.\n\n".repeat(60)),
+    );
+    let (xml, _) = document(&w);
+    let rows = rows(&xml);
+    assert_eq!(rows.len(), 4);
+    assert!(!rows[1].contains("cantSplit"));
+    let first = between(rows[1], "<w:p>", "</w:p>");
+    assert!(first.contains("<w:keepNext w:val=\"0\"/>"), "{first}");
+}
+
+/// Where a header's side border stands on the block's, one edge of a cell
+/// would be both: the block keeps the shapes drawn from Folio's layout.
+#[test]
+fn a_header_s_border_on_the_block_s_keeps_its_shapes() {
+    let rounded = |border: &str, header: &str| {
+        let w = world(
+            &format!(
+                "render card {{ header: strong(field(label)); body: slot(); }}\n\
+                 card {{ background: #e8eef7; {border} border-radius: 6pt; \
+                 breakable: true; }}\n\
+                 card > header {{ background: #1f5fa8; padding: 2pt 6pt; {header} }}\n"
+            ),
+            &long("#card()"),
+        );
+        let (xml, _) = document(&w);
+        xml.contains("name=\"card edge\"")
+    };
+    let (block, header) = ("border: 1pt solid #1f5fa8;", "border: 1pt solid #a03020;");
+    assert!(rounded(block, "") && rounded("", header));
+    assert!(!rounded(block, header));
+}
+
+/// The cell after a header with a border names that border too: Word leaves
+/// a white line beside the block's own border otherwise.
+#[test]
+fn the_cell_after_a_bordered_header_names_its_border() {
+    let (_, row) = header_of(
+        "border: 1pt solid #1f5fa8; border-radius: 6pt;",
+        "border: 2pt solid #a03020;",
+    );
+    let cells: Vec<&str> = row.split("<w:tc>").skip(1).collect();
+    assert_eq!(cells.len(), 3);
+    let line = |cell: &str, side: &str| {
+        let borders = between(cell, "<w:tcBorders>", "</w:tcBorders>");
+        between(borders, &format!("<w:{side} "), "/>").to_owned()
+    };
+    assert_eq!(line(cells[2], "left"), line(cells[1], "right"));
+    assert!(line(cells[2], "right").contains("1F5FA8"));
+}
+
+/// A corner deeper than the padding makes its low row as tall as it, as the
+/// row of the text is square; one much deeper, and a translucent background,
+/// which a cell cannot have, are drawn from Folio's layout as before.
+#[test]
+fn a_corner_word_cannot_draw_in_a_row() {
+    let slices = |style: &str| {
+        let w = world(&format!("{FIELD}{style}"), &long("#field"));
+        let (xml, _) = document(&w);
+        let heights: Vec<String> = xml
+            .split("<w:trHeight w:val=\"")
+            .skip(1)
+            .map(|rest| rest[..rest.find('"').unwrap()].to_owned())
+            .collect();
+        (xml.contains("<w:shd"), heights)
+    };
+    let heights = |of: [&str; 2]| of.map(str::to_owned).to_vec();
+    let grown = slices("field { border-radius: 14pt 14pt 4pt 4pt; }\n");
+    assert_eq!(grown, (true, heights(["280", "140"])));
+    let deep = slices("field { border-radius: 40pt; }\n");
+    assert_eq!(deep, (false, heights(["160", "160"])));
+    let clear = slices("field { background: #1f5fa840; }\n");
+    assert_eq!(clear, (false, heights(["160", "160"])));
+}
+
+/// Blocks whose box Word's cells cannot take over keep the shapes drawn from
+/// Folio's layout: one whose template's header is written among its
+/// paragraphs, one that opens a column set, one whose own ruled lines or
+/// `min-height`, not its text, make it long, and one its pages set at
+/// different widths.
+#[test]
+fn a_long_block_no_table_holds_keeps_its_shapes() {
+    let list = "list { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
+                 render list { header: strong(\"Steps\"); body: slot(); }\n";
+    let one = "#field[One line of text.]\n".to_owned();
+    for (style, text) in [
+        (list.to_owned(), "- One step.\n".repeat(90)),
+        (format!("{FIELD}field {{ columns: 2; }}\n"), long("#field")),
+        (
+            format!(
+                "{FIELD}field {{ rule-lines: 60; rule-spacing: 8mm; rule-breakable: true; }}\n"
+            ),
+            one,
+        ),
+        (
+            format!("{FIELD}field {{ min-height: 170mm; }}\n"),
+            format!(
+                "{}#field[\n{}]\n",
+                "Above it.\n\n".repeat(14),
+                "  Inside it.\n\n".repeat(16)
+            ),
+        ),
+        (
+            format!("{FIELD}field {{ min-height: 170mm; padding: 20pt; }}\n"),
+            format!(
+                "{}#field[\n{}]\n",
+                "Above it.\n\n".repeat(14),
+                "  Inside it.\n\n".repeat(16)
+            ),
+        ),
+        (
+            format!("{FIELD}page:first {{ margin-inner: 35mm; margin-outer: 35mm; }}\n"),
+            long("#field"),
+        ),
+    ] {
+        let mut w = world(&style, &text);
+        if style.contains("columns") {
+            w = world(&style, &text);
+        }
+        let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+        assert!(pages.pages.len() > 1, "{style}");
+        let (xml, messages) = document(&w);
+        assert!(!xml.contains("<w:shd"), "{style}{messages:?}");
+        assert!(xml.contains("backdrop\""), "{style}{messages:?}");
+    }
+}
+
+/// A block in from its column's side stands there in Word too.
+#[test]
+fn a_long_block_in_a_column_keeps_its_place() {
+    let style = format!(
+        "{FIELD}card {{ columns: 2; column-gap: 10pt; }}\nlist {{ padding-start: 12pt; }}\n"
+    );
+    let text = format!(
+        "#card[\n  - Item\n\n    {}\n]\n",
+        long("#field").replace('\n', "\n    ")
+    );
+    let w = world(&style, &text);
+    let (xml, messages) = document(&w);
+    assert!(xml.contains("<w:shd"), "{messages:?}");
+    let number = |from: &str| between(&xml, from, "\"").parse::<f64>().unwrap() / 20.0;
+    let (indent, wide) = (number("<w:tblInd w:w=\""), number("<w:tblW w:w=\""));
+    assert!(indent >= 12.0, "{indent}");
+    let column = (118.0 * 72.0 / 25.4 - 10.0) / 2.0;
+    assert!(
+        (indent + wide - column).abs() < 0.2,
+        "{indent} {wide} {column}"
+    );
+}
+
+/// The space between a header and its body is the row's between them alone.
+#[test]
+fn a_long_block_sets_the_space_below_its_header_once() {
+    let w = world(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card { background: #e8eef7; border-radius: 6pt; padding: 8pt; breakable: true; }\n\
+         card > paragraph { space-before: 12pt; }\n",
+        &long("#card()"),
+    );
+    let (xml, _) = document(&w);
+    let rows = rows(&xml);
+    assert_eq!(rows.len(), 6);
+    assert!(rows[2].contains("<w:trHeight w:val=\"240\""), "{}", rows[2]);
+    assert!(rows[1].contains("w:after=\"0\""), "{}", rows[1]);
+    assert!(
+        rows[3].contains("<w:spacing w:before=\"0\""),
+        "{}",
+        &rows[3][..900]
+    );
 }
 
 /// A rounded box in a column takes the width its line lacks from its own
