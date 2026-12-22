@@ -106,6 +106,10 @@ marginfigure paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; j
 // They reach 1pt each side of it, half a tick's 2pt.
 axis > minor-tick { display: none; tick-length: 1pt; }
 
+// Graph paper (SPEC §9.1): one light grey line for the levels that give
+// no line of their own. Labels may stand on it (SPEC §9.3).
+grid-paper { stroke: 0.3pt #b0b0b0; label-avoid: none; }
+
 // Slides (SPEC §10.4): in a handout, each slide starts a page, its picture
 // at the top and its handout notes after it. A deck sets each slide on
 // pages of its slide master, whatever this asks.

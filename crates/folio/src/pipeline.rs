@@ -39,7 +39,7 @@ use folio_core::project::ProjectPath;
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
 use folio_core::style::{NodeName, Piece, StyledNode};
-use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, text};
+use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, TextParagraph, text};
 use folio_pdf::{
     Destination, Link, LinkTarget, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag,
 };
@@ -1362,8 +1362,11 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     let mut tag = Tag::new(role, located(block.span, block.location));
     // A float may be drawn out of reading order (SPEC §7.5, #791); its
     // parts, such as its caption, are drawn inside its box.
-    // So is a block in the margin beside its flow (SPEC §7.6).
-    tag.float = (block.float || (block.margin && !in_note)) && block.part.is_none();
+    // So are a block in the margin beside its flow (SPEC §7.6), and a run-in
+    // element, whose box is inside that of the paragraph it starts, though
+    // it is read before it (SPEC §7.2).
+    tag.float = (block.float || (block.margin && !in_note) || block.run_in.is_some())
+        && block.part.is_none();
     match role {
         Role::Heading => tag.text = block_text(block, text),
         // A space shows no formula, though it shares its location with the
@@ -1403,53 +1406,83 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
                 tag.children.push(s.of(block, in_note));
             }
             TextFlow::Paragraph(index) => {
+                // What a run-in element holds is in the element's node, which
+                // stands before the paragraph's (SPEC §7.2).
                 let paragraph = &text.paragraphs[*index];
-                // A formula's first chunk, as the others continue it, and
-                // each image and drawing, with its alt text as its description.
-                let objects = paragraph.objects.iter().filter_map(|object| {
-                    let (role, description) = if let Some(m) = object.math.filter(|m| m.chunk == 0)
-                    {
-                        let math = text.maths.get(m.formula);
-                        (Role::Formula, math.and_then(formula_alt))
-                    } else if let Some(image) = &object.image {
-                        (Role::Figure, image.alt.clone().and_then(clean))
-                    } else if let Some(slide) = &object.slide {
-                        // A slide of a handout is a figure, described by
-                        // its title (SPEC §10.4, §11.1).
-                        (Role::Figure, clean(slide.alt.clone()))
-                    } else if let Some(drawing) = &object.drawing {
-                        // A template's drawing decorates its element, as
-                        // its rules do: an artifact, in no structure node.
-                        if drawing.decorative {
-                            return None;
-                        }
-                        // A drawing is a figure, its labels read by its
-                        // description (SPEC §9.4).
-                        (Role::Figure, drawing.alt.clone().and_then(clean))
-                    } else {
-                        return None;
-                    };
-                    let mut child = Tag::new(role, located(object.span, object.location));
-                    child.text = description;
-                    Some((object.at, child))
-                });
-                // A footnote's note, whose boxes the page builder draws
-                // inside the paragraph's on the page of its anchor
-                // (SPEC §7.8, §11.1).
-                let notes = paragraph.notes.iter().filter(|_| !in_note).map(|anchor| {
-                    let mut note = s.of(&text.notes[anchor.note], true);
-                    // Drawn after its page's body (SPEC §7.8).
-                    note.foot = true;
-                    (anchor.range.start, note)
-                });
-                let mut children: Vec<(usize, Tag)> = objects.chain(notes).collect();
-                children.sort_by_key(|(at, _)| *at);
-                tag.children
-                    .extend(children.into_iter().map(|(_, child)| child));
+                let run_in = |at: usize| paragraph.run_ins.iter().any(|r| r.range.contains(&at));
+                let inside = held(paragraph, s, in_note, &|at| !run_in(at));
+                tag.children.extend(inside);
             }
         }
     }
+    if let Some(run_in) = &block.run_in
+        && let Some(paragraph) = text.paragraphs.get(run_in.paragraph)
+    {
+        let inside = held(paragraph, s, in_note, &|at| run_in.range.contains(&at));
+        tag.children.extend(inside);
+    }
     tag
+}
+
+/// The nodes of what a paragraph holds besides its text, in order, where
+/// `keep` keeps the place of it in the text: its formulas, images and
+/// drawings, and, but in a footnote (`in_note`), the notes of the footnotes
+/// anchored in it.
+fn held(
+    paragraph: &TextParagraph,
+    s: &Structure<'_>,
+    in_note: bool,
+    keep: &dyn Fn(usize) -> bool,
+) -> Vec<Tag> {
+    let text = s.text;
+    // A formula's first chunk, as the others continue it, and
+    // each image and drawing, with its alt text as its description.
+    let objects = paragraph
+        .objects
+        .iter()
+        .filter(|o| keep(o.at))
+        .filter_map(|object| {
+            let (role, description) = if let Some(m) = object.math.filter(|m| m.chunk == 0) {
+                let math = text.maths.get(m.formula);
+                (Role::Formula, math.and_then(formula_alt))
+            } else if let Some(image) = &object.image {
+                (Role::Figure, image.alt.clone().and_then(clean))
+            } else if let Some(slide) = &object.slide {
+                // A slide of a handout is a figure, described by
+                // its title (SPEC §10.4, §11.1).
+                (Role::Figure, clean(slide.alt.clone()))
+            } else if let Some(drawing) = &object.drawing {
+                // A template's drawing decorates its element, as
+                // its rules do: an artifact, in no structure node.
+                if drawing.decorative {
+                    return None;
+                }
+                // A drawing is a figure, its labels read by its
+                // description (SPEC §9.4).
+                (Role::Figure, drawing.alt.clone().and_then(clean))
+            } else {
+                return None;
+            };
+            let mut child = Tag::new(role, located(object.span, object.location));
+            child.text = description;
+            Some((object.at, child))
+        });
+    // A footnote's note, whose boxes the page builder draws
+    // inside the paragraph's on the page of its anchor
+    // (SPEC §7.8, §11.1).
+    let notes = paragraph
+        .notes
+        .iter()
+        .filter(|a| !in_note && keep(a.range.start))
+        .map(|anchor| {
+            let mut note = s.of(&text.notes[anchor.note], true);
+            // Drawn after its page's body (SPEC §7.8).
+            note.foot = true;
+            (anchor.range.start, note)
+        });
+    let mut children: Vec<(usize, Tag)> = objects.chain(notes).collect();
+    children.sort_by_key(|(at, _)| *at);
+    children.into_iter().map(|(_, child)| child).collect()
 }
 
 /// The formula of a display, a block of a `math` element: that of its
@@ -1496,10 +1529,21 @@ fn formula_alt(math: &TextMath) -> Option<EcoString> {
 /// this text (SPEC §11.1).
 fn block_text(block: &TextBlock, text: &Text) -> Option<EcoString> {
     let mut words = String::new();
-    for child in &block.children {
-        if let TextFlow::Paragraph(index) = child {
-            let paragraph = &text.paragraphs[*index];
-            let shown = paragraph.shaped.text();
+    // A run-in element's text is the part of the paragraph after it that is
+    // the element's (SPEC §7.2).
+    let own = block
+        .run_in
+        .iter()
+        .map(|r| (r.paragraph, Some(r.range.clone())));
+    let held = block.children.iter().filter_map(|child| match child {
+        TextFlow::Paragraph(index) => Some((*index, None)),
+        TextFlow::Block(_) => None,
+    });
+    for (index, range) in own.chain(held) {
+        if let Some(paragraph) = text.paragraphs.get(index) {
+            let all = paragraph.shaped.text();
+            let range = range.unwrap_or(0..all.len());
+            let shown = &all[..range.end];
             // What replaces parts of the text, in order: an anchor by
             // nothing, a formula's first chunk by its reading and its other
             // chunks by nothing, an image by its description.
@@ -1509,7 +1553,7 @@ fn block_text(block: &TextBlock, text: &Text) -> Option<EcoString> {
                 .map(|anchor| (anchor.range.clone(), None))
                 .collect();
             for object in &paragraph.objects {
-                let end = shown[object.at..]
+                let end = all[object.at..]
                     .chars()
                     .next()
                     .map_or(object.at, |c| object.at + c.len_utf8());
@@ -1526,8 +1570,9 @@ fn block_text(block: &TextBlock, text: &Text) -> Option<EcoString> {
                 };
                 splices.push((object.at..end, with));
             }
+            splices.retain(|(r, _)| range.start <= r.start && r.end <= range.end);
             splices.sort_by_key(|(range, _)| range.start);
-            let mut at = 0;
+            let mut at = range.start;
             words.push(' ');
             for (range, with) in splices {
                 if range.start < at {

@@ -372,6 +372,8 @@ pub struct DeckPicture {
     pub alt: String,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+    /// How it is cropped and its corners rounded, if it is (#1633).
+    pub clip: Option<crate::content::PictureClip>,
 }
 
 /// A cell of a table.
@@ -498,8 +500,26 @@ pub struct Panel {
     /// The space between its edges and its text, in EMU: left, top,
     /// right, bottom.
     pub insets: [i64; 4],
-    /// Its text, formatted directly.
+    /// Its text, formatted directly unless `master_text`.
     pub body: TextBody,
+    /// Whether its text is in the body styles of the slide's master, its
+    /// runs carrying only what differs, as a grid's cell's is (SPEC
+    /// §11.3): a text box takes nothing from the master's body style, so
+    /// its own list styles repeat it.
+    pub master_text: bool,
+}
+
+/// A grid written as shapes, for the export report (SPEC §11.3, #1639).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct GridShapes {
+    /// Its provenance.
+    pub at: ProvenanceId,
+    /// The element in a cell that a PowerPoint table cannot hold; `None`
+    /// where its stylesheet asks for shapes.
+    pub holds: Option<String>,
+    /// Whether its cells are shapes of their own, not one group, because a
+    /// step changes what it holds.
+    pub ungrouped: bool,
 }
 
 /// A line's colour, width and dashes.
@@ -722,6 +742,8 @@ pub struct Deck {
     /// What the slides format directly, or hold as fixed text, for the
     /// export report.
     pub direct: Vec<crate::docx::Direct>,
+    /// The grids written as shapes, for the export report.
+    pub grids: Vec<GridShapes>,
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
@@ -794,6 +816,7 @@ impl Default for Deck {
             placed: Vec::new(),
             unsupported: Vec::new(),
             direct: Vec::new(),
+            grids: Vec::new(),
             sections: Vec::new(),
             others: Vec::new(),
         }
@@ -1854,6 +1877,9 @@ impl Deck {
                 Some(direct.at),
             );
         }
+        for grid in &self.grids {
+            report.grid(grid.holds.as_deref(), grid.ungrouped, grid.at);
+        }
         for fallback in &self.pictures {
             report.picture(
                 &fallback.element,
@@ -1877,6 +1903,7 @@ impl Deck {
             let mut cx = SlideCx {
                 pkg: &mut pkg,
                 part,
+                master: self.master_of(slide),
                 media: &mut media,
                 log: Log {
                     log: &mut log,
@@ -2921,21 +2948,28 @@ impl Deck {
             w.end("p:spPr");
             w.start("p:txBody", &[]);
             let [l, t, r, b] = panel.insets.map(|i| i.max(0).to_string());
-            w.start(
-                "a:bodyPr",
-                &[
-                    ("wrap", "square"),
-                    ("lIns", &l),
-                    ("tIns", &t),
-                    ("rIns", &r),
-                    ("bIns", &b),
-                    ("rtlCol", "0"),
-                ],
-            );
+            let columns = TextColumns::attrs(panel.body.columns);
+            let mut attrs = vec![
+                ("wrap", "square"),
+                ("lIns", l.as_str()),
+                ("tIns", &t),
+                ("rIns", &r),
+                ("bIns", &b),
+            ];
+            attrs.extend(columns.iter().map(|(k, v)| (*k, v.as_str())));
+            attrs.push(("rtlCol", "0"));
+            w.start("a:bodyPr", &attrs);
             w.empty("a:noAutofit", &[]);
             w.end("a:bodyPr");
-            w.empty("a:lstStyle", &[]);
-            write_paragraphs(w, &panel.body, &self.language, &mut cx.log, true, fallback);
+            let own = !panel.master_text;
+            if own {
+                w.empty("a:lstStyle", &[]);
+            } else {
+                w.start("a:lstStyle", &[]);
+                write_levels(w, &base_style(&cx.master.body, FontRef::Minor), true);
+                w.end("a:lstStyle");
+            }
+            write_paragraphs(w, &panel.body, &self.language, &mut cx.log, own, fallback);
             w.end("p:txBody");
             w.end("p:sp");
         }
@@ -3047,13 +3081,15 @@ impl Deck {
         w.end("p:nvPicPr");
         w.start("p:blipFill", &[]);
         write_blip(w, &ids);
+        crate::content::write_src_rect(w, picture.clip.as_ref());
         w.start("a:stretch", &[]);
         w.empty("a:fillRect", &[]);
         w.end("a:stretch");
         w.end("p:blipFill");
         w.start("p:spPr", &[]);
         write_xfrm(w, "a:xfrm", frame);
-        write_rect(w);
+        // Its radii resolved for the frame it is written at.
+        crate::content::write_picture_geometry(w, frame.width, frame.height, picture.clip.as_ref());
         w.end("p:spPr");
         w.end("p:pic");
         cx.log.picture(picture);
@@ -3164,6 +3200,8 @@ impl Deck {
 struct SlideCx<'a> {
     pkg: &'a mut Package,
     part: PartId,
+    /// The slide's master.
+    master: &'a Master,
     media: &'a mut Media,
     log: Log<'a>,
 }
@@ -3582,6 +3620,7 @@ mod tests {
             height: 100,
             alt: String::new(),
             provenance: ProvenanceId(0),
+            clip: None,
         };
         let area = Frame {
             x: 0,

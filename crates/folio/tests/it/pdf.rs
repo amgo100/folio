@@ -157,6 +157,14 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
                 .map(|o| (o.location.source, o.location.instance)),
         )
         .collect();
+    // The lists that hold formulas: an entry of an outline is located as the
+    // outline, so a formula in it shares its location with the list's box.
+    let lists: HashSet<Location> = text
+        .paragraphs
+        .iter()
+        .filter(|p| p.objects.iter().any(|o| o.location == p.location))
+        .map(|p| (p.location.source, p.location.instance))
+        .collect();
     let notes: HashSet<Location> = text
         .notes
         .iter()
@@ -168,7 +176,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
     let mut first_page: HashMap<Location, usize> = HashMap::new();
     let mut on_page = Vec::new();
     for (i, page) in pages.pages.iter().enumerate() {
-        collect_maths(&page.fragment, &maths, &mut drawn, &mut |at| {
+        collect_maths(&page.fragment, &maths, &lists, &mut drawn, &mut |at| {
             first_page.entry(at).or_insert(i);
         });
         let mut page_notes = Vec::new();
@@ -579,27 +587,41 @@ fn write_out(out: &Path, name: &str, pdf: &[u8], world: &World, variant: Option<
 }
 
 /// The text of the boxes of formulas in `fragment`, by formula, calling
-/// `seen` with each.
+/// `seen` with each. The box of one of `lists` that holds a box of the same
+/// location is the list's, not a formula's.
 fn collect_maths(
     fragment: &Fragment,
     maths: &HashSet<Location>,
+    lists: &HashSet<Location>,
     drawn: &mut HashMap<Location, Vec<String>>,
     seen: &mut dyn FnMut(Location),
 ) {
     for (_, item) in fragment.items.iter() {
         if let FragmentItem::Group(group) = item {
             let location = (group.location().source, group.location().instance);
-            if maths.contains(&location) {
+            let list = lists.contains(&location) && holds(group, location);
+            if maths.contains(&location) && !list {
                 let mut text = String::from(MATH_START);
                 runs(group, &mut text);
                 text.push(MATH_END);
                 drawn.entry(location).or_default().push(text);
                 seen(location);
             } else {
-                collect_maths(group, maths, drawn, seen);
+                collect_maths(group, maths, lists, drawn, seen);
             }
         }
     }
+}
+
+/// Whether a box inside `fragment` has `location`.
+fn holds(fragment: &Fragment, location: Location) -> bool {
+    fragment.items.iter().any(|(_, item)| match item {
+        FragmentItem::Group(group) => {
+            (group.location().source, group.location().instance) == location
+                || holds(group, location)
+        }
+        _ => false,
+    })
 }
 
 /// The text of the boxes of notes in `fragment`, at `at`, each line of it

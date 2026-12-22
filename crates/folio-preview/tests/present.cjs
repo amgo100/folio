@@ -53,8 +53,16 @@ const TIMEOUT = 30000;
 // One frame at 60 Hz, in milliseconds.
 const FRAME = 1000 / 60;
 
-async function open(browser, url, problems, report = 'folioPresented', options = {}) {
+// `late` names a script of the page that arrives late, after a connection
+// made before it would be open.
+async function open(browser, url, problems, report = 'folioPresented', options = {}, late = null) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, ...options });
+  if (late) {
+    await page.route((at) => at.pathname === late, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.continue();
+    });
+  }
   page.on('pageerror', (e) => problems.push(String(e)));
   const reports = [];
   let wake = null;
@@ -313,7 +321,8 @@ async function animation() {
   const browser = await chromium.launch();
   const problems = [];
   try {
-    const a = await open(browser, url, problems);
+    // The last script arrives late: the view must still ask for the tables.
+    const a = await open(browser, url, problems, 'folioPresented', {}, '/animate.js');
     const drawn = [];
     await a.exposeFunction('folioAnimated', (r) => drawn.push(r));
     await a.until((r) => r.slide === 0 && r.step === 1 && !r.holes, 'the first step without holes');

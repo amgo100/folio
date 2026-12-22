@@ -287,9 +287,24 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([FieldDecl::required(name("target"), FieldType::Element)])
             .positional(["target"])
             .build(),
+        // With a body, `#list-of(question)[| #counter() | #field("marks") |]`
+        // sets the body once for each instance (D-1328-1): the document
+        // model makes the entries ([`super::listed`]).
         element("list-of", Block, true)
             .fields([FieldDecl::required(name("target"), FieldType::Element)])
             .positional(["target"])
+            .body(content(Blocks))
+            .build(),
+        // What `counter()`, `term()` and `field(..)` show of an entry's
+        // instance in the body of a `list-of` (SPEC §4.5): only evaluation
+        // makes it, and the document model gives it its instance.
+        element(super::listed::LIST_VALUE, ElementKind::Inline, false)
+            .fields([
+                FieldDecl::required(name("show"), FieldType::Str),
+                optional("field", FieldType::Str),
+                optional("target", FieldType::Str),
+                optional("instance", FieldType::Int),
+            ])
             .build(),
         element("total", ElementKind::Inline, true)
             .fields([
@@ -474,6 +489,16 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 side(),
             ])
             .build(),
+        // Graph paper between two corners: the levels its `grid-levels`
+        // lists, at their printed size whatever scales the drawing
+        // (D-1337-1).
+        element("grid-paper", Block, true)
+            .fields([
+                points("points"),
+                optional("label", FieldType::Content),
+                side(),
+            ])
+            .build(),
         // Primitives drawn and styled together: properties set on a group
         // reach what it holds (SPEC §9.2). With `legend: true`, what it
         // holds are a legend's entries, each a group of a sample and a
@@ -490,7 +515,15 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
 });
 
 /// The graphic primitives of SPEC §9.1, which only a drawing draws.
-pub const GRAPHIC_PRIMITIVES: [&str; 6] = ["path", "shape", "arrow", "label", "axis", "group"];
+pub const GRAPHIC_PRIMITIVES: [&str; 7] = [
+    "path",
+    "shape",
+    "arrow",
+    "label",
+    "axis",
+    "grid-paper",
+    "group",
+];
 
 /// A field of points: an array of points, each an array of two numbers.
 fn points(field: &str) -> FieldDecl {
