@@ -292,6 +292,13 @@ pub(crate) fn lay_out(
     let document = folio::document_versioned(world, variant, version)
         .map_err(failed)?
         .ok_or_else(|| HostError("the document could not be evaluated".into()))?;
+    let mut handles = Handles::new(&document, &fragments);
+    if handles.has_declared_notes()
+        && let Some(text) =
+            folio::text_versioned(world, target, variant, version).map_err(failed)?
+    {
+        handles.set_in_text(&text);
+    }
     let key = BuildKey {
         variant: variant.cloned(),
         version: version.cloned(),
@@ -312,7 +319,7 @@ pub(crate) fn lay_out(
         lists: lists.iter().map(folio_render::wire::encode).collect(),
         caret,
         fonts: build_fonts(world, target, variant)?,
-        handles: Arc::new(Handles::new(&document, &fragments)),
+        handles: Arc::new(handles),
         index: Arc::new(Index::new(world, &fragments)),
         overrides: Arc::new(overrides),
         frames: Arc::new(

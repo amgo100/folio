@@ -131,13 +131,11 @@ fn binds(
                     .flatten()
                     .unwrap_or_else(other)
             }),
-        Some(ast::Imports::Wildcard) => {
-            match file(seen).and_then(|file| exported(world, &file, name, seen)) {
-                Some(found) => found,
-                // A module that is not a file of the project may hold any name.
-                None => Some(other()),
-            }
-        }
+        // A module that is not a file of the project, as `calc` or a
+        // package's, is taken to hold no such name.
+        Some(ast::Imports::Wildcard) => file(seen)
+            .and_then(|file| exported(world, &file, name, seen))
+            .flatten(),
         None => None,
     };
     listed.or_else(|| module.then(|| file(seen).map_or_else(other, Binding::Module)))
@@ -227,6 +225,7 @@ mod tests {
             [Some(false)]
         );
         // By the module's name, and an element of another name.
+        assert_eq!(at_marks("#import calc: *\n\nOne^\n"), [None]);
         let module = "#import \"notes.fol\"\n\nOne^\n\n#import notes: *\n\nTwo^\n";
         assert_eq!(at_marks(module), [None, element]);
         assert_eq!(

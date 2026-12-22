@@ -18,9 +18,10 @@ impl JsPages {
         self.pages().margin_column(page as usize)
     }
 
-    /// The names of the margin notes on the pages, as their handles name
-    /// them (`sidenote`, `project.hint`), once each: the elements whose
-    /// handle drags them to another anchor (#1614).
+    /// The margin notes on the pages, each by its instance as an overlay
+    /// mark's `span` names it, `"node:instance"` in decimal: the elements
+    /// whose handle drags them to another anchor. A note a stylesheet sets
+    /// in the text (`placement: here`) is not among them (#1614).
     #[napi]
     pub fn margin_notes(&self) -> Vec<String> {
         self.pages().margin_notes()

@@ -39,7 +39,7 @@ export interface AddonPages {
   floatTargets?(page: number, element: number): unknown[];
   /** The margin column of a page (API 0.2.29, #150). */
   marginColumn?(page: number): unknown;
-  /** The names of the margin notes on the pages (API 0.2.50, #1614). */
+  /** The instances of the margin notes on the pages (API 0.2.50, #1614). */
   marginNotes?(): string[];
   /** The parts of the pages that show bytes of a source, where a comment is drawn (API 0.2.23, #173). */
   find?(path: string, start: number, end: number): CommentArea[];

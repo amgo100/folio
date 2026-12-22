@@ -201,11 +201,11 @@ export interface EditorCore {
    */
   marginColumn?(page: number): NoteRect | null | Promise<NoteRect | null>;
   /**
-   * The names of the margin notes on the pages laid out last, as handles
-   * name them (`Pages.marginNotes`, API 0.2.50, #1614): sidenotes, margin
-   * figures and the notes a component or the project declares
-   * (`project.hint`). Optional: without it only sidenotes and margin
-   * figures are dragged as notes.
+   * The margin notes on the pages laid out last, each by its instance as a
+   * mark's `span` names it, `"source:instance"` in decimal
+   * (`Pages.marginNotes`, API 0.2.50, #1614), without the notes a
+   * stylesheet sets in the text. Optional: without it only sidenotes and
+   * margin figures are dragged as notes.
    */
   marginNotes?(): string[] | Promise<string[]>;
   /** Where a margin note dropped at a point would be anchored, drawn as a caret at the end of the body line it would follow (`Project.noteAnchor`); with the note dragged, only where its drop would move it. */
@@ -331,7 +331,7 @@ export interface AddonPages {
   floatTargets?(page: number, element: number): FloatTarget[];
   /** A page's margin column (API 0.2.27 or later). */
   marginColumn?(page: number): NoteRect | null;
-  /** The names of the margin notes on the pages (API 0.2.50 or later, #1614). */
+  /** The margin notes on the pages, each `"node:instance"` in decimal (API 0.2.50 or later, #1614). */
   marginNotes?(): string[];
 }
 

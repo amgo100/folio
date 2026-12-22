@@ -148,7 +148,17 @@ fn a_note_the_project_declares_is_added_and_moved_as_a_sidenote() {
     );
     host.set_source("main.fol", &main).expect("a source");
     let pages = host.pages("pdf", None, None).expect("laid out");
-    assert_eq!(pages.margin_notes(), ["project.hint", "sidenote"]);
+    let notes: Vec<_> = pages
+        .margin_notes()
+        .iter()
+        .map(|span| {
+            let (node, instance) = span.split_once(':').unwrap();
+            let found = pages.element_of(node.parse().unwrap(), instance.parse().unwrap());
+            pages.element(found.unwrap()).unwrap().name
+        })
+        .collect();
+    assert_eq!(notes.last().map(|n| n.as_str()), Some("project.hint"));
+    assert!(notes.iter().any(|n| n == "sidenote") && !notes.iter().any(|n| n == "footnote"));
     let margin = pages.margin_column(0).expect("a margin column");
     let x = margin["x"].as_f64().unwrap() + 5.0;
     let top = margin["y"].as_f64().unwrap() + 6.0;

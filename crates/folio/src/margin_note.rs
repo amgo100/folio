@@ -143,17 +143,6 @@ pub fn anchor(
     anchor_in(files, handles, caret, frame, page, point, |_, _, _| true)
 }
 
-/// The calls a note is not anchored inside: the footnotes and margin notes,
-/// but not a note that page `page` shows in its body, where its stylesheet
-/// sets it as a block (`placement: here`, SPEC §7.5).
-fn note_spans(handles: &Handles, frame: &Frame, page: usize) -> HashSet<Span> {
-    handles.note_spans(|on, rect| {
-        let middle = rect.origin.x + rect.size.width / 2.0;
-        let body = frame.body;
-        on == page && body.origin.x <= middle && middle <= body.origin.x + body.size.width
-    })
-}
-
 /// [`anchor`] among the places `accept` takes (a file, its source and a
 /// byte in it).
 fn anchor_in(
@@ -165,7 +154,7 @@ fn anchor_in(
     point: Point,
     accept: impl Fn(FileId, &Source, usize) -> bool,
 ) -> Option<(usize, usize)> {
-    let notes = note_spans(handles, frame, page);
+    let notes = handles.note_spans();
     let mut lines = caret.line_ends(page, frame.body);
     let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
     // Nearest down the page, then across it, so that of lines level with
@@ -226,8 +215,7 @@ pub fn move_place(
     let span = handles.span(element);
     let id = span.id().ok_or(NoteError::NotANote)?;
     let source = Files::source(world, id).ok_or(NoteError::NotANote)?;
-    let moved =
-        embedded(&source, span, &note_spans(handles, frame, page)).ok_or(NoteError::NotANote)?;
+    let moved = embedded(&source, span, &handles.note_spans()).ok_or(NoteError::NotANote)?;
     let path = Files::path(world, id).ok_or(NoteError::NotANote)?;
     let text = source.text();
     let remove = removal(text, &moved);

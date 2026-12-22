@@ -31,14 +31,18 @@ impl EditPages {
         }))
     }
 
-    /// The names of the margin notes on the pages (sidenotes, margin
-    /// figures and the notes a component or the project declares), as
-    /// their handles name them (`project.hint`), once each (#1614).
+    /// The margin notes on the pages (sidenotes, margin figures and the
+    /// notes a component or the project declares), each by its instance as
+    /// an overlay's marks name it, `"node:instance"` in decimal, without
+    /// those a stylesheet sets in the text (#1614).
     pub fn margin_notes(&self) -> Vec<String> {
-        self.handles()
-            .margin_note_names()
-            .into_iter()
-            .map(str::to_owned)
+        let handles = self.handles();
+        handles
+            .margin_notes()
+            .map(|i| {
+                let at = handles.location(i);
+                format!("{}:{}", at.source.0, at.instance)
+            })
             .collect()
     }
 }

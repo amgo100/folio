@@ -26,7 +26,7 @@ const MIN_COLUMN = 6;
 
 /**
  * The built-in elements whose handle anchors them again: margin notes
- * (SPEC §7.6). A core with `marginNotes` names the notes a component or
+ * (SPEC §7.6). A core with `marginNotes` lists the notes a component or
  * the project declares too (#1614).
  */
 const NOTES: ReadonlySet<string> = new Set(["sidenote", "marginfigure"]);
@@ -63,7 +63,7 @@ export class BlockHandles {
   /** The width a resize would give it, while its grip is dragged. */
   resizing: { page: number; ref: InstanceRef; box: Rect; width: number } | null = null;
   /** The margin note the hovered block is, or is inside (`own` where it is the note), whose drag onto the body anchors it again. */
-  note: { page: number; ref: InstanceRef; own: boolean; /** A declared note's box, which tells whether it stands in the margin. */ box: Rect | null } | null = null;
+  note: { page: number; ref: InstanceRef; own: boolean } | null = null;
   /** The columns of the grid the hovered block is in, whose edges between columns are dragged. */
   columns: { page: number; table: TableColumns } | null = null;
   /** The edge of a grid's columns being dragged, and where it would go. */
@@ -91,8 +91,8 @@ export class BlockHandles {
   private adding = false;
   // Each page's margin column, with the list it was asked for.
   private readonly margins = new Map<number, { list: unknown; rect: NoteRect | null }>();
-  /** The margin notes' names on the pages laid out last, by their lists. */
-  private noteNames: { lists: unknown; names: ReadonlySet<string> } | null = null;
+  /** The margin notes on the pages laid out last, by their lists. */
+  private noted: { lists: unknown; notes: ReadonlySet<string> } | null = null;
 
   constructor(session: EditorSession) {
     this.session = session;
@@ -144,13 +144,8 @@ export class BlockHandles {
     // The block, or the nearest element around it, that is a margin note:
     // a paragraph inside a note drags the note onto the body, and among
     // the note's blocks while in the margin.
-    // A mark's box: all its element's boxes on the page, together.
-    const boxOf = (m: SnapMark) => union(handles.filter((h) => h.span.source === m.span.source
-      && h.span.instance === m.span.instance && (h.handle === "block" || h.handle === "breadcrumb")).map((h) => h.rect));
-    const noted = own ? [own, ...around].find((m) => notes.has(m.element)) : undefined;
-    this.note = noted && this.core.moveNote
-      ? { page, ref: noted.span, own: noted === own, box: NOTES.has(noted.element) ? null : boxOf(noted) }
-      : null;
+    const noted = own ? [own, ...around].find((m) => NOTES.has(m.element) || notes.has(`${m.span.source}:${m.span.instance}`)) : undefined;
+    this.note = noted && this.core.moveNote ? { page, ref: noted.span, own: noted === own } : null;
     if (this.core.tableColumns && this.core.resizeColumn) {
       let table: TableColumns | null = null;
       try {
@@ -173,7 +168,10 @@ export class BlockHandles {
         }
         if (seq !== this.seq || this.dragged !== null) return;
         if (targets.length > 0) {
-          this.float = { page, ref: m.span, targets, box: boxOf(m), own: i === 0 };
+          // Its box: all its marks' boxes on the page, together.
+          const same = handles.filter((h) => h.span.source === m.span.source && h.span.instance === m.span.instance
+            && (h.handle === "block" || h.handle === "breadcrumb"));
+          this.float = { page, ref: m.span, targets, box: union(same.map((h) => h.rect)), own: i === 0 };
           break;
         }
       }
@@ -253,11 +251,9 @@ export class BlockHandles {
     this.draggedRef = grip.span;
     this.dragged = hovered.element;
     // Only where the core answered the page's margin column: a core
-    // without margin notes drags the note as any block or float, and so
-    // is a declared note that its stylesheet sets in the text dragged.
+    // without margin notes drags the note as any block or float.
     const note = this.note;
-    const margin = note?.page === hovered.page ? this.margins.get(note.page)?.rect : null;
-    if (note && margin && (!note.box || centred(note.box, margin))) {
+    if (note && note.page === hovered.page && this.margins.get(note.page)?.rect) {
       // A margin note: dragged onto the body, anchored where it lands; a
       // block inside it also moves among its blocks while in the margin.
       this.noteRef = note.ref;
@@ -501,23 +497,22 @@ export class BlockHandles {
   }
 
   /**
-   * The names of the margin notes on the pages shown (#1614), asked for
-   * once per layout: an answer that names none, as before the core has
+   * The margin notes on the pages shown, by their instances (#1614), asked
+   * for once per layout: an answer that lists none, as before the core has
    * pages, is asked for again.
    */
   private async notesShown(): Promise<ReadonlySet<string>> {
     const lists = this.session.view().lists;
-    if (this.noteNames?.lists === lists) return this.noteNames.names;
-    if (!this.core.marginNotes) return NOTES;
-    let named: string[];
+    if (this.noted?.lists === lists) return this.noted.notes;
+    let listed: string[];
     try {
-      named = await this.core.marginNotes();
+      listed = (await this.core.marginNotes?.()) ?? [];
     } catch {
-      return NOTES;
+      listed = [];
     }
-    const names = new Set([...NOTES, ...named]);
-    if (named.length > 0) this.noteNames = { lists, names };
-    return names;
+    const notes = new Set(listed);
+    if (notes.size > 0) this.noted = { lists, notes };
+    return notes;
   }
 
   /** Asks for page `page`'s margin column where it is not known for the list shown. */
@@ -634,12 +629,6 @@ export function resizeRect(box: Rect): Rect {
 /** How a float target reads beside its mark: the declarations it sets. */
 export function describe(target: FloatTarget): string {
   return target.set.map(([p, v]) => `${p}: ${v ?? "auto"}`).join("; ");
-}
-
-/** Whether the middle of a box, across the page, is within a column: a block of the text that reaches into the margin is not. */
-function centred(box: Rect, column: Rect): boolean {
-  const middle = box.x + box.width / 2;
-  return middle >= column.x && middle <= column.x + column.width;
 }
 
 function union(rects: Rect[]): Rect {

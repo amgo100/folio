@@ -128,18 +128,21 @@ for (const inText of [false, true]) {
   await hintSession.open(source);
   const hintHandles = new BlockHandles(hintSession);
   const hintPages = hinted.pages("pdf", null, null);
-  assert.ok(hintPages.marginNotes().includes("project.hint"), "the pages name the hint a margin note");
   let rect = null;
+  let listed = null;
   for (let i = 0; rect === null; i++) {
     const element = hintPages.element(i);
     if (!element) break;
     if (element.name !== "project.hint") continue;
     const marks = decode(hintPages.overlay(0, { block: i })).overlay.marks;
-    rect = marks.find((m) => m.kind === "handle" && m.handle === "block")?.rect ?? null;
+    const mark = marks.find((m) => m.kind === "handle" && m.handle === "block");
+    rect = mark?.rect ?? null;
+    listed = mark ? hintPages.marginNotes().includes(`${mark.span.source}:${mark.span.instance}`) : null;
   }
   assert.ok(rect, "the hint is on the first page");
   await hintHandles.hover(0, rect.x + rect.width / 2, rect.y + rect.height / 2);
-  assert.notEqual(hintHandles.note, null, "the hint is known as a note");
+  assert.equal(listed, !inText, "the pages list the hint where it is in the margin");
+  assert.equal(hintHandles.note !== null, !inText);
   assert.equal(await hintHandles.startDrag(), true);
   assert.equal(hintHandles.noting, !inText, inText ? "a hint in the text drags as a block" : "a hint in the margin drags as a note");
 }
