@@ -275,6 +275,20 @@ fn a_condition_shows_its_switches() {
         [field("audience", true, Some("\"teacher\""))]
     );
     assert_eq!(
+        fields("#except-variant(switches: (audience: \"teacher\"))[a]\n"),
+        [
+            field("switches", true, Some("(audience: \"teacher\")")),
+            field("audience", false, None)
+        ]
+    );
+    assert_eq!(
+        fields("#except-variant(variants: (\"b\", \"c\"))[a]\n"),
+        [
+            field("variant", true, None),
+            field("variants", false, Some("(\"b\", \"c\")"))
+        ]
+    );
+    assert_eq!(
         fields("#except-variant(\"other\")[a]\n"),
         [
             field("variant", true, Some("\"other\"")),
@@ -287,5 +301,5 @@ fn a_condition_shows_its_switches() {
     use folio::edit::Schemas;
     let schemas = folio::edit::WorldSchemas::new(&world);
     let schema = schemas.element("in-variant").unwrap();
-    assert!(schema.field("audience").is_some() && schema.field("switches").is_none());
+    assert!(schema.field("audience").is_some());
 }

@@ -20,10 +20,26 @@ pub(crate) enum InScope {
 
 /// What may be written at the end of `lead`, the text before the name
 /// typed, if that is in an `@variant` scope of a stylesheet's block or of a
-/// scoped rule.
-pub(crate) fn in_scope(lead: &str) -> Option<InScope> {
-    let (_, scope) = lead.rsplit_once("@variant")?;
-    if scope.contains(['{', '}', ';', '@']) {
+/// scoped rule: `content` says which of the two the text is.
+pub(crate) fn in_scope(lead: &str, content: bool) -> Option<InScope> {
+    let (before, _) = lead.rsplit_once("@variant")?;
+    // The statement it stands in, without its comments.
+    let start = if content {
+        before.rfind("#rule")?
+    } else {
+        before.rfind(['{', '}', ';']).map_or(0, |i| i + 1)
+    };
+    let statement = without_comments(&lead[start..])?;
+    let (before, scope) = statement.rsplit_once("@variant")?;
+    let before = match before.strip_prefix("#rule") {
+        Some(rest) if content => rest.trim(),
+        _ => before.trim(),
+    };
+    let stands = before.is_empty() || (before.starts_with('@') && !before.contains(['{', ';']));
+    if !stands
+        || scope.contains(['{', '}', ';', '@'])
+        || !scope.starts_with(|c: char| c.is_whitespace() || c == '[')
+    {
         return None;
     }
     let (closed, open) = scope.rsplit_once('[').unwrap_or((scope, ""));
@@ -45,6 +61,26 @@ pub(crate) fn in_scope(lead: &str) -> Option<InScope> {
     let before = scope.trim_end();
     let spaced = before.len() < scope.len();
     ((before.is_empty() && spaced) || before.ends_with(',')).then_some(InScope::Variant)
+}
+
+/// Text without its comments, each a space; `None` where it ends in one.
+fn without_comments(text: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('/') {
+        let (before, comment) = rest.split_at(at);
+        out.push_str(before);
+        rest = if comment.starts_with("//") {
+            &comment[comment.find('\n')?..]
+        } else if comment.starts_with("/*") {
+            &comment[comment.find("*/")? + 2..]
+        } else {
+            &comment[1..]
+        };
+        out.push(' ');
+    }
+    out.push_str(rest);
+    Some(out)
 }
 
 /// Whether an element's name is one that switches are given to.
@@ -148,6 +184,16 @@ mod tests {
     fn places_in_a_scope() {
         let value = |s: &str| Some(InScope::Value(s.into()));
         for (lead, expected) in [
+            ("a { b: c; }\n@variant ", Some(InScope::Variant)),
+            ("// a note\n@variant ", Some(InScope::Variant)),
+            ("@target pdf @variant ", Some(InScope::Variant)),
+            ("@variant /* all */ exam, ", Some(InScope::Variant)),
+            ("#rule @target pdf @variant[", Some(InScope::Switch)),
+            ("// for @variant ", None),
+            ("// for @variant\n", None),
+            ("/* for @variant ", None),
+            ("@variant-table, ", None),
+            ("heading @variant ", None),
             ("@variant ", Some(InScope::Variant)),
             ("@variant exam, ", Some(InScope::Variant)),
             ("@variant[", Some(InScope::Switch)),
@@ -162,7 +208,10 @@ mod tests {
             ("@variant exam { ", None),
             ("@variant exam @target ", None),
         ] {
-            assert_eq!(in_scope(lead), expected, "{lead:?}");
+            let content = lead.starts_with("#rule");
+            assert_eq!(in_scope(lead, content), expected, "{lead:?}");
         }
+        // In content, only in a scoped rule.
+        assert_eq!(in_scope("The @variant ", true), None);
     }
 }

@@ -156,7 +156,14 @@ fn conditions_complete() {
         ["none", "appendix"]
     );
     assert_eq!(content("#if variant == \"k", "\" [a]"), ["key"]);
-    // Not in text, nor in another string.
+    // Not after the string, in text, nor in another string.
+    assert!(content("#in-variant(\"key\"", ")[a]").is_empty());
+    assert!(content("#if variant == \"key\"", " [a]").is_empty());
+    assert!(content("The @variant ", "").is_empty());
+    assert!(
+        content("See @variant-table. #figure(caption: [a], ", ")[b]")
+            .contains(&"placement: ".to_owned())
+    );
     assert!(content("Flip the switch.", "").is_empty());
     assert!(content("#let a = \"", "\"").is_empty());
     assert_eq!(
@@ -169,5 +176,7 @@ fn conditions_complete() {
     assert_eq!(sheet("@variant["), ["audience=", "answers="]);
     assert_eq!(sheet("@variant[audience="), ["student", "teacher"]);
     assert_eq!(sheet("@variant key, [answers=ap"), ["appendix"]);
+    assert!(sheet("heading[level=").is_empty());
+    assert!(sheet("// rules for @variant\nfig").contains(&"figure".to_owned()));
     assert!(sheet("@variant[audience=teacher] { fig").contains(&"figure".to_owned()));
 }

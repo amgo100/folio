@@ -143,9 +143,9 @@ fn content(
     });
     if quoted {
         let leaf = root.leaf_at(byte, Side::Before)?;
-        return named_in_string(world, &leaf, typed);
+        return named_in_string(world, &leaf, typed, byte);
     }
-    if let Some(items) = scope(world, lead, typed) {
+    if let Some(items) = scope(world, lead, typed, true) {
         return Some(items);
     }
     // A switch a script reads: `switch.audience`.
@@ -246,10 +246,10 @@ fn switch_values(world: &World, switch: &str, typed: &str) -> Vec<Item> {
 }
 
 /// Completion in an `@variant` scope (SPEC §6.1): variants, switches and
-/// their values.
-fn scope(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
+/// their values. `content` for a scoped rule's, else a stylesheet's.
+fn scope(world: &World, lead: &str, typed: &str, content: bool) -> Option<Vec<Item>> {
     use crate::switches::InScope;
-    Some(match crate::switches::in_scope(lead)? {
+    Some(match crate::switches::in_scope(lead, content)? {
         InScope::Variant => variants(world, typed),
         InScope::Switch => switches(world, "", "=", typed),
         InScope::Value(switch) => switch_values(world, &switch, typed),
@@ -259,8 +259,15 @@ fn scope(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
 /// Completion in a string that names a variant or a switch's value: an
 /// argument of `#in-variant` or `#except-variant`, or what a script compares
 /// `variant` or a switch with.
-fn named_in_string(world: &World, leaf: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>> {
-    if leaf.kind() != SyntaxKind::Str {
+fn named_in_string(
+    world: &World,
+    leaf: &LinkedNode<'_>,
+    typed: &str,
+    byte: usize,
+) -> Option<Vec<Item>> {
+    // After its closing quote, the string is complete.
+    let closed = |text: &str| text.len() > 1 && text.ends_with('"');
+    if leaf.kind() != SyntaxKind::Str || (byte == leaf.range().end && closed(leaf.leaf_text())) {
         return None;
     }
     let mut at = leaf.parent()?.clone();
@@ -327,6 +334,8 @@ fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>
     Some(
         own.chain(universal)
             .filter(|(name, _)| name.starts_with(typed) && !given.contains(name))
+            // A condition's switches are fields of their own.
+            .filter(|(name, _)| !(crate::switches::takes_switches(&element) && name == "switches"))
             .map(|(name, detail)| Item {
                 insert: eco_format!("{name}: "),
                 label: name,
@@ -342,12 +351,12 @@ fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
     if lead.ends_with("#{") {
         return Some(labels(world, typed));
     }
-    if let Some(items) = scope(world, lead, typed) {
+    if let Some(items) = scope(world, lead, typed, false) {
         return Some(items);
     }
     match block(lead) {
         Block::Selector => {
-            if lead.ends_with(['$', '#', '@', ':', '[']) {
+            if lead.ends_with(['$', '#', '@', ':', '[', '=', '"']) {
                 return None;
             }
             let mut items = elements(world, typed, false);

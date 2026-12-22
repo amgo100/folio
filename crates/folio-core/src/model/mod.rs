@@ -49,8 +49,8 @@ pub fn schema<'a>(
 /// The schema of an element as an editor offers its fields: [`schema`],
 /// with the project's switches as fields of `#in-variant` and
 /// `#except-variant`, each a choice of its values, as a call writes them
-/// (`audience: "teacher"`, SPEC §6.2). Evaluation gathers them in one
-/// field, `switches`, which an editor does not offer.
+/// (`audience: "teacher"`, SPEC §6.2), beside the field `switches` that
+/// evaluation gathers them in.
 pub fn editing_schema<'a>(
     db: &'a dyn Db,
     project: Project,

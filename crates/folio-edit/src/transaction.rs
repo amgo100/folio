@@ -765,13 +765,12 @@ impl Arg {
 
 /// The fields a call gives by name, for `ElementSchema::bind_positional`:
 /// `named`, and `variant` where an `#in-variant` or `#except-variant` names
-/// switches in its place, so that `#in-variant(audience: "teacher")[..]`
+/// switches or `variants` in its place, so that `#in-variant(audience: "teacher")[..]`
 /// gives its block to the body (SPEC §6.2). The schema is one that has the
 /// project's switches as fields.
 pub fn given_by_name<'a>(schema: &ElementSchema, mut named: Vec<&'a str>) -> Vec<&'a str> {
     let condition = matches!(schema.name.as_str(), "in-variant" | "except-variant");
-    let is_switch = |name: &&str| *name != "variants" && schema.field(name).is_some();
-    if condition && named.iter().any(is_switch) {
+    if condition && named.iter().any(|name| schema.field(name).is_some()) {
         named.push("variant");
     }
     named

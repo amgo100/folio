@@ -65,7 +65,6 @@ pub(crate) fn editing_schemas(db: &dyn Db, project: Project) -> Vec<ElementSchem
         .filter_map(|name| crate::model::builtin(name))
         .map(|builtin| {
             let mut schema = builtin.schema.clone();
-            schema.fields.retain(|f| f.name.as_str() != SWITCHES);
             schema
                 .fields
                 .extend(switches.iter().map(|(switch, values)| {

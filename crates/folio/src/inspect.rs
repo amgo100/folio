@@ -365,6 +365,8 @@ pub fn inspect(
 fn condition_fields(fields: &mut Vec<Field>, written: &Args) {
     let is_variant = |f: &Field| matches!(f.name.as_str(), "variant" | "variants");
     let given = |f: &Field| f.written.is_some();
+    // The dictionary of switches only where a call writes it.
+    fields.retain(|f| f.name != "switches" || given(f));
     let switches = fields.iter().filter(|f| !is_variant(f) && given(f)).count();
     if switches > 0 {
         fields.retain(|f| !is_variant(f) || given(f));

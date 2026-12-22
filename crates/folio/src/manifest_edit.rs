@@ -145,7 +145,9 @@ pub enum Change {
         styles: Vec<String>,
     },
     /// Adds a switch with its values, or sets the values of the one of that
-    /// name.
+    /// name. Where the default changes, the variants that had it give it
+    /// from then on, so that none changes; a value a variant has cannot be
+    /// left out.
     SetSwitch {
         /// Its name.
         name: String,
@@ -314,7 +316,24 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
                 root.insert("switches", Item::Table(t));
             }
             let switches = table(root, "switches", false)?;
+            let default = |item: Option<&Item>| {
+                let first = item?.as_array()?.get(0)?.as_str()?;
+                Some(first.to_owned())
+            };
+            let before = default(switches.get(name));
             set(switches, name, array(values));
+            // Another default does not change the variants that had the one
+            // before: they now give it.
+            if let Some(before) = before.filter(|b| values.first() != Some(b)) {
+                let variants = root.get_mut("variants").and_then(Item::as_table_like_mut);
+                for (_, variant) in variants.into_iter().flat_map(|v| v.iter_mut()) {
+                    if let Some(variant) = variant.as_table_like_mut()
+                        && !variant.contains_key(name)
+                    {
+                        variant.insert(name, value(before.as_str()));
+                    }
+                }
+            }
         }
         Change::RemoveSwitch { name } => {
             let removed = root
@@ -559,6 +578,21 @@ mod tests {
         let noted = given.replace("\"teacher\"]", "\"teacher\"]  # who for");
         let more = change(&noted, set(&["student", "teacher", "parent"]));
         assert!(more.contains("\"parent\"]  # who for"), "{more}");
+        // Another default changes no variant.
+        let swapped = change(&given, set(&["teacher", "student"]));
+        let world = World::new(&swapped).unwrap();
+        let has: Vec<_> = settings(&world)
+            .variants
+            .into_iter()
+            .map(|v| (v.name, v.switches["audience"].clone()))
+            .collect();
+        let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+        assert_eq!(
+            has,
+            [pair("exam", "student"), pair("markscheme", "teacher")]
+        );
+        // So the default cannot go while a variant has it.
+        assert!(edit(&given, &set(&["teacher", "parent"])).is_err());
         // A value a variant has cannot go, nor one be given that is not there.
         assert!(edit(&given, &set(&["student", "parent"])).is_err());
         assert!(edit(&given, &give("parent")).is_err());
