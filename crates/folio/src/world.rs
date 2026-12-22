@@ -7,7 +7,7 @@ use std::io;
 use std::num::NonZeroU16;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
@@ -57,7 +57,10 @@ pub struct World {
     db: Database,
     project: Project,
     ids: Arc<FileIds>,
-    nodes: Arc<NodeIds>,
+    /// The identities of the sources' nodes: made the first time a host
+    /// asks for one, and kept up by every edit from then on, so that a world
+    /// nobody asks, as in a one-shot build, pays nothing for them (#358).
+    nodes: Arc<OnceLock<NodeIds>>,
     /// The text of `folio.toml` and of `folio.lock`, which diagnostics
     /// point into.
     manifest_text: Lines<String>,
@@ -837,7 +840,7 @@ impl World {
                 let mut source = old.clone();
                 source.replace(text);
                 set_source(&mut self.db, file, source.clone());
-                Arc::make_mut(&mut self.nodes).update(old.root(), source.root());
+                self.update_node_ids(&old, &source);
                 self.set_text_start(old.id(), 0);
             }
             return Ok(old.id());
@@ -850,7 +853,9 @@ impl World {
         } else {
             Source::new(id, text)
         };
-        Arc::make_mut(&mut self.nodes).insert(source.root());
+        if let Some(nodes) = self.made_node_ids() {
+            nodes.insert(source.root());
+        }
         let file = SourceFile::builder(path.clone(), source)
             .durability(Durability::LOW)
             .new(&self.db);
@@ -922,7 +927,7 @@ impl World {
         let old = source.clone();
         let reparsed = source.edit(range, with);
         set_source(&mut self.db, file, source.clone());
-        Arc::make_mut(&mut self.nodes).update(old.root(), source.root());
+        self.update_node_ids(&old, &source);
         // The text is no longer the file's, as in `set_source`.
         self.set_text_start(old.id(), 0);
         Ok(reparsed)
@@ -953,7 +958,7 @@ impl World {
         }
         if current.text() != new.text() {
             set_source(&mut self.db, file, new.clone());
-            Arc::make_mut(&mut self.nodes).update(current.root(), new.root());
+            self.update_node_ids(&current, &new);
             self.set_text_start(current.id(), 0);
         }
         Ok(true)
@@ -975,7 +980,9 @@ impl World {
             .edit_sources(|sources| sources.remove(&path))
             .expect("the source is there");
         let id = file.source(&self.db).id();
-        Arc::make_mut(&mut self.nodes).remove(id);
+        if let Some(nodes) = self.made_node_ids() {
+            nodes.remove(id);
+        }
         Arc::make_mut(&mut self.ids).release(&path);
         self.set_text_start(id, 0);
         true
@@ -1209,18 +1216,52 @@ impl World {
     /// as long as it lives (SPEC §12.4). A span from a fragment is
     /// [`span_map::span`](crate::span_map::span) of its reference.
     ///
+    /// The world gives its nodes their ids when a host first asks for one,
+    /// here, in [`Self::node_span`] or by [`Self::detached`], and keeps them
+    /// up from then on.
+    ///
     /// Node ids depend on the order of edits. They serve selections, the
     /// inspector and runtime state, never undo or anything saved. The nodes
     /// of a bundled package's files, which nothing edits, have none
     /// ([`Self::is_bundled`]).
     pub fn node_id(&self, span: Span) -> Option<NodeId> {
-        self.nodes.id(span)
+        self.node_ids().id(span)
     }
 
     /// The span of a node in the current revision of its source, if it
     /// still lives.
     pub fn node_span(&self, id: NodeId) -> Option<Span> {
-        self.nodes.span(id)
+        self.node_ids().span(id)
+    }
+
+    /// The identities of the sources' nodes, made now if no host asked for
+    /// one before: in path order, so that they are the same whichever handle
+    /// of the world makes them.
+    fn node_ids(&self) -> &NodeIds {
+        self.nodes.get_or_init(|| {
+            let mut nodes = NodeIds::new();
+            for (path, file) in self.project.sources(&self.db) {
+                if !self.is_bundled(path.as_str()) {
+                    nodes.insert(file.source(&self.db).root());
+                }
+            }
+            nodes
+        })
+    }
+
+    /// The identities of the sources' nodes to change, if they were made.
+    fn made_node_ids(&mut self) -> Option<&mut NodeIds> {
+        // Handles share the cell until one makes or changes them.
+        self.nodes.get()?;
+        Arc::make_mut(&mut self.nodes).get_mut()
+    }
+
+    /// Carries the identities of a source's nodes, if they were made, over a
+    /// change of its text.
+    fn update_node_ids(&mut self, old: &Source, new: &Source) {
+        if let Some(nodes) = self.made_node_ids() {
+            nodes.update(old.root(), new.root());
+        }
     }
 
     /// How often the world's page cache had a page (SPEC §2.3): `hits` the
@@ -1288,6 +1329,8 @@ impl World {
     /// again only what depends on them. The world's event hook is not
     /// carried over.
     pub fn detached(&self) -> World {
+        // Made before the two part, so that both know a node by one id.
+        self.node_ids();
         let old = &self.db;
         let project = self.project;
         let db = Database::new(None);
@@ -2081,5 +2124,60 @@ mod tests {
         // a component's default sheet, from its text.
         let (world, _) = build("exam = {}\n", "#never-parsed[A block.]\n");
         assert_eq!(parsed(&world), [true, false]);
+    }
+
+    const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                            compiler = \"0.0.0\"\nlang = \"en\"\n";
+
+    /// The span of the first text node of `main.fol` that reads `text`.
+    fn text(world: &World, text: &str) -> folio_syntax::Span {
+        let source = world.source("main.fol").unwrap();
+        let at = source.text().find(text).unwrap();
+        folio_syntax::LinkedNode::new(source.root())
+            .leaf_at(at, folio_syntax::Side::After)
+            .unwrap()
+            .span()
+    }
+
+    /// Edits and builds give no node an id until a host asks for one
+    /// (#358); from then on every change of the sources keeps them up.
+    #[test]
+    fn node_ids_are_made_when_first_asked_for() {
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("main.fol", "One.\n\n*Two*.\n").unwrap();
+        world.set_source("other.fol", "Other.\n").unwrap();
+        world.edit_source("main.fol", 0..3, "First").unwrap();
+        world.set_source("other.fol", "Another.\n").unwrap();
+        world.remove_source("other.fol");
+        let compiled = crate::compile(&world, Target::Pdf, None).unwrap();
+        assert!(compiled.output.is_some(), "{:?}", compiled.diagnostics);
+        assert!(world.nodes.get().is_none(), "a build made node ids");
+
+        // A handle that asks makes them for every handle.
+        let two = world.clone().node_id(text(&world, "Two")).expect("an id");
+        assert!(world.nodes.get().is_some());
+        world.edit_source("main.fol", 0..5, "1").unwrap();
+        world.set_source("new.fol", "New.\n").unwrap();
+        assert_eq!(world.node_id(text(&world, "Two")), Some(two));
+        assert_eq!(world.node_span(two), Some(text(&world, "Two")));
+        let new = world.source("new.fol").unwrap().root().span();
+        assert!(world.node_id(new).is_some());
+        world.remove_source("new.fol");
+        assert_eq!(world.node_id(new), None);
+    }
+
+    /// A detached world knows each node by the id this one does, though
+    /// nobody had asked for one when it was made.
+    #[test]
+    fn a_detached_world_has_the_same_node_ids() {
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("main.fol", "One.\n\n*Two*.\n").unwrap();
+        let detached = world.detached();
+        world
+            .edit_source("main.fol", 0..0, "*New* text.\n\n")
+            .unwrap();
+        let id = world.node_id(text(&world, "Two"));
+        assert!(id.is_some());
+        assert_eq!(detached.node_id(text(&detached, "Two")), id);
     }
 }
