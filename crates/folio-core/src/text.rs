@@ -796,6 +796,7 @@ fn collector<'a>(
             .collect(),
         handout_slides: 0,
         pending: Vec::new(),
+        apart: HashSet::new(),
         trailers_set: Vec::new(),
         blocks: Vec::new(),
         root: None,
@@ -946,6 +947,9 @@ struct Collector<'a> {
     /// The slides of a handout collected so far.
     handout_slides: usize,
     pending: Vec<CollectedParagraph>,
+    /// The paragraphs in `pending` that [`Self::detached`] collected: of a
+    /// drawing's labels and of the boxes of missing images.
+    apart: HashSet<usize>,
     /// The element instances whose block trailer is set (SPEC §5.1).
     trailers_set: Vec<Location>,
     /// The blocks being collected, innermost last.

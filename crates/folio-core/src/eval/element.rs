@@ -581,7 +581,8 @@ impl Vm<'_> {
                 BuildMode::Build => {
                     self.project.manifest(self.db).formatting.mode.v == FormattingMode::Strict
                 }
-                // It keeps no output, as for system fonts.
+                // The preview shows the draft, as it does with system
+                // fonts; `folio watch` writes no file with a box in it.
                 BuildMode::Watch => false,
             };
             if complete || !is_builtin(element, "image") {

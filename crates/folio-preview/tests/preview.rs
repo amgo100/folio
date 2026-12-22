@@ -1906,6 +1906,57 @@ fn the_first_version_is_previewed_with_every_versions_diagnostics() {
 }
 
 #[test]
+fn a_strict_project_previews_a_missing_image_and_writes_no_file() {
+    let dir = project("exam");
+    let main = dir.path().join("main.fol");
+    let mut text = std::fs::read_to_string(&main).unwrap();
+    text.push_str("\n#image(\"nowhere.png\", alt: \"A ball\")\n");
+    std::fs::write(&main, text).unwrap();
+    let manifest = dir.path().join("folio.toml");
+    let mut text = std::fs::read_to_string(&manifest).unwrap();
+    assert!(!text.contains("[formatting]"));
+    text.push_str("\n[formatting]\nmode = \"strict\"\n");
+    std::fs::write(&manifest, text).unwrap();
+    // Whether each build handed over has errors, which leave it unwritten.
+    let handed: Arc<Mutex<Vec<bool>>> = Arc::default();
+    let sink = handed.clone();
+    let (preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(Duration::from_millis(200))
+            .on_outputs(move |outputs: &Outputs| {
+                let mut sink = sink.lock().unwrap();
+                sink.extend(
+                    outputs
+                        .outputs
+                        .iter()
+                        .map(|(o, _)| o.result.as_ref().unwrap().has_errors()),
+                );
+            })
+    });
+    let nowhere = |update: &Update| -> Vec<folio::Severity> {
+        update
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("nowhere"))
+            .map(|d| d.severity)
+            .collect()
+    };
+    let first = updated(&events, |u| u.pages > 0);
+    assert_eq!(nowhere(&first), [folio::Severity::Warning], "{first:?}");
+    // The files are refused, and the preview says why.
+    let second = updated(&events, |u| u.revision == first.revision);
+    assert_eq!(
+        nowhere(&second),
+        [folio::Severity::Warning, folio::Severity::Error],
+        "{second:?}"
+    );
+    let handed = handed.lock().unwrap();
+    assert!(!handed.is_empty());
+    assert!(handed.iter().all(|errors| *errors), "{handed:?}");
+    preview.stop();
+}
+
+#[test]
 fn the_errors_of_builds_not_written_follow_the_preview_s() {
     // The exam is previewed; the mark scheme alone has an error, which the
     // check of the preview does not find.

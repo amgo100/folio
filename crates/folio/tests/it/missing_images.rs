@@ -158,7 +158,7 @@ fn ci_and_strict_builds_refuse_it() {
     );
     assert!(drawn(&strict).boxes.is_empty());
 
-    // The preview keeps no output, so it shows the draft.
+    // The preview shows the draft.
     strict.set_mode(BuildMode::Watch);
     assert_eq!(
         problems(&strict, Target::Pdf),
@@ -180,6 +180,25 @@ fn a_character_no_font_has_is_no_error_in_it() {
     );
     assert!(compiled.output.is_some());
     assert_eq!(drawn(&world).boxes.len(), 1);
+}
+
+#[test]
+fn a_drawing_s_label_keeps_its_words_around_the_box() {
+    let world = world(
+        "#draw(alt: \"d\")[\n  #path((0, 0), (4, 3))\n  #label((1, 1))[Before \
+         #image(\"ball.png\", alt: \"Ball\", width: 50pt) after]\n]\n",
+        "",
+    );
+    assert_eq!(
+        problems(&world, Target::Pdf),
+        missing(Severity::Warning, "ball.png")
+    );
+    let drawn = drawn(&world);
+    assert_eq!(drawn.boxes.len(), 1);
+    let text: String = drawn.text.iter().map(|(t, _)| t.as_str()).collect();
+    for word in ["Before", "Ball", "after"] {
+        assert!(text.contains(word), "{text}");
+    }
 }
 
 #[test]
