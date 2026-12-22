@@ -838,7 +838,14 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepLines/>
+      <w:pBdr>
+        <w:top w:color="7A7A7A" w:space="0" w:sz="4" w:val="single"/>
+        <w:left w:color="7A7A7A" w:space="0" w:sz="4" w:val="single"/>
+        <w:bottom w:color="7A7A7A" w:space="0" w:sz="4" w:val="single"/>
+        <w:right w:color="7A7A7A" w:space="0" w:sz="4" w:val="single"/>
+      </w:pBdr>
       <w:spacing w:after="200" w:before="200" w:line="324" w:lineRule="atLeast"/>
+      <w:ind w:left="10" w:right="10"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>

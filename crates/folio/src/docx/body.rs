@@ -234,6 +234,8 @@ impl<'a> Cx<'a> {
                 id,
                 element: block.element.to_string(),
                 cell,
+                column: super::sections::current_columns(self)
+                    .map(|c| (self.width, styles::points(c.space))),
                 outer,
                 aside: self.in_body[aside..].to_vec(),
             });
@@ -242,8 +244,7 @@ impl<'a> Cx<'a> {
             self.in_body.push(start..self.drafts.len());
         }
         // What leaves the flow is not narrowed with the blocks around it.
-        if block.float
-            || block.element.name.as_str() == "footnote"
+        if block.element.name.as_str() == "footnote"
             || super::notes::is_margin_note(block)
             || drawing::out_of_flow(self, block).is_some()
         {
@@ -288,12 +289,12 @@ impl<'a> Cx<'a> {
     }
 
     /// Whether `width` sizes a block's box (D-1632-1) in the body's flow,
-    /// where Word's paragraph indents can narrow its paragraphs to it: not
-    /// in a note, a float or a rounded block's text box or table, which
-    /// their own writers place from layout ([`super::rounded`]), nor a
+    /// or a column's, where Word's paragraph indents can narrow its
+    /// paragraphs to it: not in a note, a float out of the flow or a rounded
+    /// block's text box or table, which their own writers place from layout ([`super::rounded`]), nor a
     /// framed element's tab, whose cell is cut to it ([`super::tables::fit_tabs`]).
     fn fits(&self, block: &TextBlock) -> bool {
-        self.narrowed(block) && self.in_flow(block) && !self.enclosing.iter().any(|b| b.float)
+        self.narrowed(block) && self.in_text(block)
     }
 
     /// Whether a block stands in the body's own flow, not in a table's cell.
@@ -304,11 +305,16 @@ impl<'a> Cx<'a> {
     /// Whether a block stands in the body's flow or a cell in it, where
     /// Word's indents are from the sides layout measures from.
     fn in_flow(&self, block: &TextBlock) -> bool {
+        // Word's indents are from a column's sides, not the body's.
+        self.in_text(block) && super::sections::current_columns(self).is_none()
+    }
+
+    /// Whether a block stands in the body's flow, one of its columns or a
+    /// cell in it.
+    fn in_text(&self, block: &TextBlock) -> bool {
         !self.collected.pictures.contains(&block.location)
             && !self.note_style
             && !super::notes::is_margin_note(block)
-            // Word's indents are from a column's sides, not the body's.
-            && super::sections::current_columns(self).is_none()
             && !(block.part.as_ref().is_some_and(|p| p.as_str() == "header")
                 && self.tabs.iter().any(|tab| tab.1 == block.location))
             && self.enclosing.iter().all(|b| {
@@ -486,8 +492,10 @@ impl<'a> Cx<'a> {
         }
         let start = self.drafts.len();
         let hang = self.hang;
+        let floor = self.frame_floor;
         if float.is_some() {
             self.render.floats.open += 1;
+            self.frame_floor = self.enclosing.len().saturating_sub(1);
             // A text box cuts off what reaches past it.
             self.hang = Hang::Never;
         }
@@ -597,6 +605,7 @@ impl<'a> Cx<'a> {
         if let Some(kind) = float {
             self.render.floats.open -= 1;
             self.hang = hang;
+            self.frame_floor = floor;
             let end = self.drafts.len();
             if end > start {
                 let space =
@@ -651,6 +660,7 @@ impl<'a> Cx<'a> {
             SpaceKind::Sized => self.frame(block),
             _ => (None, None, 0),
         };
+        super::templates::unframed(self, Some(block));
         let breakable = kind != SpaceKind::Sized || self.space_breakable(block);
         let flow = self.body_flow();
         let style = self.styles.exact_paragraph(&self.defaults, flow);
@@ -715,6 +725,7 @@ impl<'a> Cx<'a> {
             return;
         };
         let rule = rules.stroke.as_ref().map(stroke_border);
+        super::templates::unframed(self, None);
         if rules.stroke.as_ref().is_some_and(|s| s.dash.is_some()) {
             let at = self.id(block.span, block.location);
             self.omitted.push(folio_ooxml::docx::Omitted {
@@ -873,6 +884,7 @@ impl<'a> Cx<'a> {
                 return;
             }
         }
+        super::templates::unframed(self, Some(block));
         // What stands above an empty box that a table keeps apart from it
         // has no frame.
         let frame = if borders.is_some() || !content {
@@ -3803,6 +3815,8 @@ pub(super) struct Fitted {
     /// whose box layout's is measured in, and that block's border and
     /// padding at the start.
     cell: Option<(Abs, Location, Abs)>,
+    /// In a column set: the width of its columns and the gap between them.
+    column: Option<(Abs, Abs)>,
     /// The list indent its box stands in already, which its paragraphs'
     /// own list indents count too.
     outer: i32,
@@ -3835,6 +3849,7 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
         id,
         element,
         cell,
+        column,
         outer,
         aside,
     } in fitted.iter().rev()
@@ -3846,11 +3861,16 @@ pub(super) fn fit(cx: &mut Cx<'_>, drafts: &mut [Draft], pages: &folio_core::lay
             // From the body's sides, where layout sets the box, which
             // stands inside any list item's indent already.
             None => {
-                let body = pages.pages[place.page].master.body.size.width;
-                (
-                    twips(place.at.x).max(0),
-                    twips(body - place.at.x - place.size.width).max(0),
-                )
+                // In a column, from the sides of the one it stands in.
+                let (width, x) = match column {
+                    Some((width, gap)) => {
+                        let step = (*width + *gap).to_pt().max(1.0);
+                        let before = ((place.at.x.to_pt() + 0.5) / step).floor().max(0.0);
+                        (*width, place.at.x - Abs::pt(before * step))
+                    }
+                    None => (pages.pages[place.page].master.body.size.width, place.at.x),
+                };
+                (twips(x).max(0), twips(width - x - place.size.width).max(0))
             }
             // From the cell's content box.
             Some((width, within, inset)) => {
