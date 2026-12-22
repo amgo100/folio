@@ -1348,3 +1348,48 @@ fn a_column_set_taller_than_an_answer_grows_it_by_whole_lines() {
         );
     }
 }
+
+#[test]
+fn an_answer_across_a_column_sets_columns_counts_its_lines_at_their_width() {
+    let text = format!(
+        "#section(class: \"two\")[Question.\n\n#section(class: \"wide\")[#figure(class: \"answer\")[{}]]\n\nAfter.]\n",
+        prose(30)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n.wide { column-span: all; }\n\
+                 figure.answer { rule-lines: 6; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| {
+        pages(&world_in_columns(
+            &format!("{ANSWER}{style}{variant}"),
+            &text,
+        ))
+    };
+    let (paper, key) = (of(PAPER), of(KEY));
+    assert_same_rules(&paper, &key);
+    assert_same_end(&paper, &key);
+}
+
+#[test]
+fn a_column_set_with_a_footnote_in_an_answer_keeps_the_papers_lines() {
+    // The note goes to the foot of the page, and takes none of the lines.
+    let text = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}#footnote[A note.] {}]]\n\nAfter.\n",
+        prose(20),
+        prose(20)
+    );
+    let style = ".two { columns: 2; column-gap: 6mm; }\n\
+                 figure.answer { rule-lines: 10; rule-spacing: 8mm; }\n";
+    let of = |variant: &str| {
+        pages(&world_in_columns(
+            &format!("{ANSWER}{style}{variant}"),
+            &text,
+        ))
+    };
+    let (paper, key) = (of(PAPER), of(KEY));
+    let count = |p: &Pages| {
+        page_shapes(&p.pages[0])
+            .iter()
+            .filter(|(_, w)| *w > Abs::mm(100.0))
+            .count()
+    };
+    assert_eq!(count(&paper), count(&key));
+}

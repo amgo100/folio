@@ -3665,6 +3665,7 @@ impl Builder<'_> {
             || leaves.iter().all(|item| {
                 item.stack.len() == depth
                     && !matches!(&item.leaf, Leaf::Paragraph(p) if p.on_grid.is_some())
+                    && !matches!(&item.leaf, Leaf::Container(c) if c.over.is_some())
             });
         if leaves.is_empty() || !whole || end <= Abs::zero() {
             return;
@@ -4135,16 +4136,22 @@ impl Builder<'_> {
             unextended: self.over_space(),
             narrower: Abs::zero(),
         };
-        builder.narrower = self
+        // Inside the columns of an outer set, the region is as much
+        // narrower as they are; a set that `extend` widens on its page is
+        // counted at no narrower width.
+        let outer = self.narrower.min(width);
+        let narrower = self
             .containers
             .get(index)
+            .filter(|_| !self.stack.iter().any(|(b, _)| b.extend != Extend::None))
             .and_then(|container| {
                 let cx = MeasureCx::values(self.containers, index, &block.style);
                 let flow = folio_component::ChildFlow::new(block.location, trigger.clone(), 0);
-                container.flow_width(&flow, width, &cx)
+                container.flow_width(&flow, width - outer, &cx)
             })
-            .filter(|w| w.to_pt().is_finite() && *w >= Abs::zero() && *w < width)
-            .map_or(Abs::zero(), |w| width - w);
+            .filter(|w| w.to_pt().is_finite() && *w >= Abs::zero() && *w < width - outer)
+            .map_or(Abs::zero(), |w| width - outer - w);
+        builder.narrower = outer + narrower;
         let content = self
             .shared
             .block(Arc::new(plain_box(block.span, x, width)), self.now);
@@ -4158,7 +4165,12 @@ impl Builder<'_> {
                 TextFlow::Block(b) => {
                     let child = content.child(&b.style, self.props, b.span);
                     let child = self.shared.block(child, self.now);
+                    // A block set across the columns is counted at their
+                    // width.
+                    let spans = narrower > Abs::zero() && self.containers.spans(index, &b.style);
+                    builder.narrower = if spans { outer } else { outer + narrower };
                     builder.block(b, child);
+                    builder.narrower = outer + narrower;
                 }
             }
         }
@@ -4250,14 +4262,23 @@ impl Builder<'_> {
         let (Some(top), Some(over)) = (self.reached(), &self.over) else {
             return;
         };
+        // A set that keeps its own spacing, or snaps as a block, stands
+        // among the lines as a whole.
+        let snap = self
+            .stack
+            .last()
+            .map_or(GridSnap::Auto, |(b, _)| b.grid_snap);
+        if !on_lines(snap) {
+            return;
+        }
         let first = leaf.flow.items.iter().find_map(|item| match &item.leaf {
             Leaf::Paragraph(p) => Some(p.clone()),
             _ => None,
         });
         let size = length(&leaf.style, self.props, "font-size");
         let grid = match &first {
-            Some(p) => over.baselines(top, &p.metrics, p.style.font_size),
-            None => over.baselines(top, &[], size),
+            Some(p) => over.baselines(snap, top, &p.metrics, p.style.font_size),
+            None => over.baselines(snap, top, &[], size),
         };
         leaf.over = Some((grid, None));
         let caches = Caches {
@@ -4274,7 +4295,7 @@ impl Builder<'_> {
             self.height,
             true,
             None,
-            false,
+            true,
             false,
             Limits::DEFAULT,
             Some(grid),

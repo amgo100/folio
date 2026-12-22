@@ -211,13 +211,19 @@ impl Overlay {
     /// the top of its own and is set where they are met as pages are
     /// broken, such as a layout container's child flow (#1679): the place
     /// of the baselines of text of `segments`, or `size` high, standing on
-    /// them as a paragraph's lines do, from `top`, within one step.
+    /// them as a paragraph's lines do, from `top`, within one step; on a
+    /// finer grid where `snap` is a ratio.
     pub(super) fn baselines(
         &self,
+        snap: GridSnap,
         top: Abs,
         segments: &[SegmentMetrics],
         size: Abs,
     ) -> BaselineGrid {
+        let grid = match snap {
+            GridSnap::Fraction(fraction) => self.grid.fraction(fraction),
+            _ => self.grid,
+        };
         let strut = Strut::of(segments, size);
         let thickness = self
             .block
@@ -226,10 +232,10 @@ impl Overlay {
             .and_then(|r| r.stroke.as_ref())
             .map_or(Abs::zero(), |s| s.thickness);
         let foot = strut.descent + strut.size * CLEARANCE + thickness;
-        let step = self.grid.step.to_pt();
-        let offset = (self.grid.offset - top - foot).to_pt().rem_euclid(step);
+        let step = grid.step.to_pt();
+        let offset = (grid.offset - top - foot).to_pt().rem_euclid(step);
         BaselineGrid {
-            step: self.grid.step,
+            step: grid.step,
             offset: Abs::pt(if offset >= step - FUZZ { 0.0 } else { offset }),
         }
     }
