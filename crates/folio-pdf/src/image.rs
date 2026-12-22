@@ -16,6 +16,7 @@ use krilla::pdf::{Pdf, PdfDocument};
 use krilla::surface::Surface;
 use krilla_svg::{SurfaceExt, SvgSettings};
 
+use crate::Standard;
 use crate::svg_fonts::SvgFonts;
 
 /// An image as krilla draws it.
@@ -50,11 +51,11 @@ fn data(image: &Image) -> Data {
 }
 
 /// The image ready to draw, or why it cannot be: a file broken in a way
-/// that reading its size did not show. `embed` says whether a PDF figure
-/// may be embedded as it is; else it is converted to vector paths. A PDF
-/// figure of a version newer than the output's (PDF 1.7) is converted too,
-/// with a warning, the second value (SPEC §11.1).
-pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared {
+/// that reading its size did not show. A PDF figure is embedded as it is
+/// in a file written for the standard `embed`, and converted to vector
+/// paths where that is `None`. One of a version newer than the file's, as
+/// PDF 2.0 is than the PDF 1.7 of PDF/UA-1, is converted too, with a warning, the second value (SPEC §11.1).
+pub(crate) fn prepare(image: &Image, embed: Option<Standard>, fonts: &SvgFonts) -> Prepared {
     let broken = |why: &dyn std::fmt::Display| -> EcoString {
         eco_format!(
             "this {} image cannot be drawn: {why}",
@@ -87,12 +88,13 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     let pdf = Pdf::new(Arc::new(Shared(image.bytes().clone())))
         .map_err(|e| broken(&format_args!("{e:?}")))?;
     let pdf = Arc::new(pdf);
-    let newer = pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
-    if embed && !newer {
+    let newer =
+        embed == Some(Standard::Ua1) && pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
+    if embed.is_some() && !newer {
         settle(&pdf);
         return Ok((Drawable::Pdf(PdfDocument::new(pdf)), None));
     }
-    let note = (embed && newer).then(|| {
+    let note = newer.then(|| {
         EcoString::from(
             "this PDF image is of a newer PDF version than the output (1.7), \
              so it is converted to vector paths and its text to outlines",
@@ -401,7 +403,7 @@ mod tests {
             KImage::from_custom(shaped(2, 4), false).unwrap()
         );
         let image = Image::new(bytes.into(), ImageFormat::Gif);
-        let (drawable, _) = prepare(&image, false, &SvgFonts::none()).unwrap();
+        let (drawable, _) = prepare(&image, None, &SvgFonts::none()).unwrap();
         let Drawable::Raster(raster, _) = drawable else {
             panic!("a raster");
         };
@@ -415,7 +417,7 @@ mod tests {
     fn a_form_that_draws_itself_ends() {
         let bytes = include_bytes!("../../folio-core/tests/untrusted/form-cycle.pdf");
         let image = Image::new(bytes.as_slice().into(), ImageFormat::Pdf);
-        let (drawable, _) = prepare(&image, false, &SvgFonts::none()).unwrap();
+        let (drawable, _) = prepare(&image, None, &SvgFonts::none()).unwrap();
         assert!(matches!(drawable, Drawable::Svg(_)));
     }
 }

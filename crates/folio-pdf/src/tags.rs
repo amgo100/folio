@@ -470,7 +470,7 @@ impl<'a> Tagger<'a> {
             _ => None,
         };
         let part = part_of(true);
-        let mut next = || {
+        let next = || {
             let waiting = tokens.waiting.get_mut(&source)?;
             let at = waiting.iter().position(|(_, t)| *t == text)?;
             Some(waiting.remove(at).0)
@@ -1364,10 +1364,14 @@ impl<'a> Tagger<'a> {
 
     /// The tag tree, in the document's language, the headings for the
     /// outline, and what PDF/UA-1 does not allow in it.
-    pub(crate) fn finish(mut self, lang: Option<&str>) -> Finished {
+    pub(crate) fn finish(
+        mut self,
+        lang: Option<&str>,
+        page_of: &dyn Fn(&str) -> Option<usize>,
+    ) -> Finished {
         let mut tree = TagTree::new().with_lang(lang.map(String::from));
         let ua2 = self.named.is_some();
-        let (destinations, pages) = self.name();
+        let (destinations, pages) = self.name(page_of);
         let mut taken: Vec<Option<Out<'a>>> = self.nodes.into_iter().map(Some).collect();
         let mut misplaced = Vec::new();
         let top = Place::Other;
@@ -1426,7 +1430,10 @@ impl<'a> Tagger<'a> {
     /// other, and hands the formulas the content of their tokens. Returns
     /// the element of each destination and of the first content of each
     /// page.
-    fn name(&mut self) -> (HashMap<usize, TagId>, HashMap<usize, TagId>) {
+    fn name(
+        &mut self,
+        page_of: &dyn Fn(&str) -> Option<usize>,
+    ) -> (HashMap<usize, TagId>, HashMap<usize, TagId>) {
         let Some(mut named) = self.named.take() else {
             return Default::default();
         };
@@ -1460,9 +1467,6 @@ impl<'a> Tagger<'a> {
             .iter()
             .map(|(&page, &node)| (page, self.identify(node)))
             .collect();
-        // The first content of the document, for a destination whose element
-        // shows none, nor any around it.
-        let first = named.first.keys().min().and_then(|page| pages.get(page));
         let mut destinations = HashMap::new();
         for (i, destination) in named.destinations.iter().enumerate() {
             let arrived = named.arrived.get(&destination.location);
@@ -1470,7 +1474,9 @@ impl<'a> Tagger<'a> {
             let element = node
                 .and_then(|node| self.shown(node))
                 .map(|node| self.identify(node))
-                .or_else(|| first.cloned());
+                // One whose element shows none, nor any around it, leads to
+                // the first content of its page.
+                .or_else(|| first_from(&pages, page_of(&destination.name).unwrap_or(0)));
             destinations.extend(element.map(|element| (i, element)));
         }
         (destinations, pages)
@@ -1981,6 +1987,15 @@ fn group(
     })
 }
 
+/// The first content of `page`, or else of the first page after it with any,
+/// or of the last before it.
+fn first_from(pages: &HashMap<usize, TagId>, page: usize) -> Option<TagId> {
+    let nearest = pages
+        .keys()
+        .min_by_key(|&&p| (p < page, p.abs_diff(page)))?;
+    pages.get(nearest).cloned()
+}
+
 /// The outline: a bookmark for each heading, nested by level, and one for
 /// each of `groups` before the headings on its pages, which it holds: a
 /// heading is a level deeper for each group whose pages hold its page.
@@ -1994,27 +2009,16 @@ pub(crate) fn outline(
     let mut groups: Vec<&crate::BookmarkGroup> =
         groups.iter().filter(|g| !g.pages.is_empty()).collect();
     groups.sort_by_key(|g| (g.pages.start, g.level));
-    // The bookmark of a group: at the top of its first page, whose first
-    // content, or else that of the first page after it with any, is its
-    // element.
+    // The bookmark of a group: at the top of its first page.
     let bookmark = |group: &crate::BookmarkGroup| {
         let page = group.pages.start;
-        let shown = |after: bool| {
-            pages
-                .keys()
-                .copied()
-                .filter(|&p| (p >= page) == after)
-                .min_by_key(|&p| p.abs_diff(page))
-        };
         Heading {
             level: group.level.max(1),
             text: group.title.clone(),
             page,
             top: 0.0,
             node: Tagger::TOP,
-            element: shown(true)
-                .or_else(|| shown(false))
-                .and_then(|p| pages.get(&p).cloned()),
+            element: first_from(pages, page),
         }
     };
     let mut marks: Vec<Heading> = Vec::with_capacity(headings.len() + groups.len());

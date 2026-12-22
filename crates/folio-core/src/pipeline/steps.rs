@@ -490,6 +490,9 @@ pub(crate) fn style(
             for location in decls.keys() {
                 if let Some(&s) = on_slide.get(location) {
                     targets.insert(slides.slides[s].start);
+                    // Where it is written, which is not in what holds the
+                    // slide when it is collected (§6.2).
+                    targets.insert(*location);
                 }
             }
             targets.extend(moments.iter().map(|(start, _)| *start));

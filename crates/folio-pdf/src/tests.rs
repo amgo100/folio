@@ -1950,6 +1950,28 @@ fn the_check_prepares_figures_as_the_writer_draws_them() {
     assert_eq!(written.warnings, checked.warnings);
 }
 
+/// In a document written for PDF/UA-2, which is PDF 2.0, no PDF figure is
+/// of a newer version: one of PDF 2.0 is embedded, with no warning.
+#[test]
+fn a_figure_of_pdf_2_is_embedded_in_pdf_2() {
+    let (pages, root) = figure_page(pdf_figure(b"%PDF-2.0"));
+    let document = Document {
+        standard: Standard::Ua2,
+        ..document(&pages, &root)
+    };
+    let checked = preflight(&document);
+    assert!(!checked.pdf_ua);
+    let newer = |w: &Warning| w.message.contains("newer PDF version");
+    assert!(
+        !checked.warnings.iter().any(newer),
+        "{:?}",
+        checked.warnings
+    );
+    let written = write_checked(&document, &checked).unwrap();
+    assert!(written.bytes.starts_with(b"%PDF-2.0"));
+    assert_eq!(written.warnings, checked.warnings);
+}
+
 /// A PDF 1.x figure of such a document is embedded, as the writer does,
 /// with no warning.
 #[test]
@@ -2068,6 +2090,44 @@ fn document_ua_2<'a>(pages: &'a [Fragment], structure: &'a Tag) -> Document<'a> 
         standard: Standard::Ua2,
         ..document(pages, structure)
     }
+}
+
+/// A destination at a box that shows no content, such as one with only a
+/// border, leads to the first content of its page, not of the document.
+#[test]
+fn a_destination_without_content_leads_to_its_page() {
+    let paragraph = |source| tag(Role::Paragraph, source, vec![]);
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![paragraph(3), paragraph(2), paragraph(4)],
+    );
+    let pages = [
+        page(vec![boxed(1, vec![boxed(3, vec![run("First", 3)])])]),
+        page(vec![boxed(
+            1,
+            vec![boxed(2, vec![]), boxed(4, vec![run("After", 4)])],
+        )]),
+    ];
+    let navigation = navigation(vec![]);
+    let document = Document {
+        navigation: &navigation,
+        ..document_ua_2(&pages, &structure)
+    };
+    let written = write(&document).unwrap();
+    assert!(written.pdf_ua, "{:?}", written.warnings);
+    let pdf = text(&written.bytes);
+    // The number of the object that `key` names in the object with `with`.
+    let named = |with: &str, key: &str| -> String {
+        let object = pdf.split("endobj").find(|o| o.contains(with)).unwrap();
+        let (_, rest) = object.split_once(key).unwrap();
+        rest.split(' ').next().unwrap().to_string()
+    };
+    let element = named("/SD[", "/SD[");
+    assert_eq!(
+        named(&format!("\n{element} 0 obj"), "/Pg "),
+        named("/SD[", "/D[")
+    );
 }
 
 /// PDF/UA-2 is PDF 2.0 (D-162-1): the claim names its part and revision,

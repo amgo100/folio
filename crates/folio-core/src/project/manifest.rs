@@ -13,6 +13,8 @@ use super::values::{
 };
 use super::{ProjectError, Spanned};
 use crate::diag::Diagnostic;
+use crate::variants::condition;
+use folio_component::UNIVERSAL_FIELDS;
 
 /// A parsed `folio.toml`: the project's entry point, pinned versions,
 /// components, variants, numbering groups, formatting mode, output naming
@@ -23,6 +25,8 @@ pub struct Manifest {
     pub project: Project,
     /// `[components]`.
     pub components: Components,
+    /// `[switches]`, in declaration order.
+    pub switches: Vec<Switch>,
     /// `[variants.*]`, in declaration order.
     pub variants: Vec<Variant>,
     /// `[numbering-groups.*]`, in declaration order.
@@ -213,6 +217,18 @@ pub enum ComponentSource {
     Version(Spanned<semver::VersionReq>),
 }
 
+/// A switch of `[switches]`: something that differs between variants, such
+/// as who a copy is for, with the values it can have (SPEC §6.1, D-1329-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Switch {
+    /// The switch's name, as `@variant[audience=teacher]`,
+    /// `#in-variant(audience: ..)` and `switch.audience` write it.
+    pub name: Spanned<Name>,
+    /// Its values; at least one. The first is the value of a variant that
+    /// gives none.
+    pub values: Vec<Spanned<Name>>,
+}
+
 /// `[variants.<name>]`: a named output of the document (SPEC §6.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Variant {
@@ -227,6 +243,9 @@ pub struct Variant {
     /// the PDF, each named by the package's namespace and the output's
     /// name: `scan.marking` (D-1645-1).
     pub outputs: Vec<Spanned<QualifiedName>>,
+    /// The switches it gives a value, each with that value: `audience =
+    /// "teacher"`. [`Manifest::switch_value`] adds the defaults.
+    pub switches: Vec<(Name, Spanned<Name>)>,
 }
 
 /// `[numbering-groups.<name>]`: variants that agree on numbering (SPEC §6.1).
@@ -525,6 +544,7 @@ impl Manifest {
             &[
                 "project",
                 "components",
+                "switches",
                 "variants",
                 "numbering-groups",
                 "formatting",
@@ -556,10 +576,16 @@ impl Manifest {
             ..components
         };
 
+        let switches = root
+            .get("switches")
+            .and_then(|v| v.table(&mut cx, "`[switches]`".into()))
+            .map(|table| read_switches(&mut cx, &table))
+            .unwrap_or_default();
+
         let variants = root
             .get("variants")
             .and_then(|v| v.table(&mut cx, "`[variants]`".into()))
-            .map(|table| read_variants(&mut cx, &table))
+            .map(|table| read_variants(&mut cx, &table, &switches))
             .unwrap_or_default();
 
         let numbering_groups = root
@@ -619,6 +645,7 @@ impl Manifest {
         let manifest = project.map(|project| Self {
             project,
             components,
+            switches,
             variants,
             numbering_groups,
             formatting,
@@ -653,6 +680,30 @@ impl Manifest {
     /// The variant with the given name.
     pub fn variant(&self, name: &str) -> Option<&Variant> {
         self.variants.iter().find(|v| v.name.v.as_str() == name)
+    }
+
+    /// The value of a switch in a variant, or in the only build of a project
+    /// without variants: what the variant gives it, or else the first of its
+    /// values. `None` for a switch the project does not declare.
+    pub fn switch_value(&self, variant: Option<&Name>, switch: &str) -> Option<&Name> {
+        let declared = self.switches.iter().find(|s| s.name.v.as_str() == switch)?;
+        variant
+            .and_then(|v| self.variant(v.as_str()))
+            .and_then(|v| v.switches.iter().find(|(name, _)| name.as_str() == switch))
+            .map(|(_, value)| &value.v)
+            .or_else(|| declared.values.first().map(|v| &v.v))
+    }
+
+    /// The value of every switch in a variant, in the order the project
+    /// declares them ([`Manifest::switch_value`]).
+    pub fn switch_values(&self, variant: Option<&Name>) -> Vec<(Name, Name)> {
+        self.switches
+            .iter()
+            .filter_map(|switch| {
+                let value = self.switch_value(variant, switch.name.v.as_str())?;
+                Some((switch.name.v.clone(), value.clone()))
+            })
+            .collect()
     }
 
     /// The numbering group a variant belongs to, if any.
@@ -914,7 +965,67 @@ fn parse_version_req(text: &str) -> Result<semver::VersionReq, Invalid> {
     })
 }
 
-fn read_variants(cx: &mut Cx, table: &Table<'_>) -> Vec<Variant> {
+/// The keys of `[variants.<name>]` that are not switches.
+const VARIANT_KEYS: &[&str] = &["targets", "styles", "outputs"];
+
+/// Whether a switch cannot have a name: a variant's own keys, which
+/// `[variants.<name>]` reads, and the fields that `#in-variant` has beside
+/// switches.
+fn is_reserved_switch(name: &str) -> bool {
+    VARIANT_KEYS.contains(&name)
+        || [
+            condition::VARIANT,
+            condition::VARIANTS,
+            condition::SWITCHES,
+            "body",
+        ]
+        .contains(&name)
+        || UNIVERSAL_FIELDS.contains(&name)
+}
+
+fn read_switches(cx: &mut Cx, table: &Table<'_>) -> Vec<Switch> {
+    let mut switches = Vec::new();
+    for (key, value) in table.entries() {
+        let name = match parse_name(key.name) {
+            Ok(name) => cx.spanned(name, key.span.clone()),
+            Err(invalid) => {
+                cx.invalid(key.span.clone(), invalid);
+                continue;
+            }
+        };
+        if is_reserved_switch(key.name) {
+            let error = cx.error(
+                key.span.clone(),
+                eco_format!("a switch cannot be called `{}`", key.name),
+            );
+            error.hint(if VARIANT_KEYS.contains(&key.name) {
+                eco_format!(
+                    "`{}` in `[variants.<name>]` has a meaning already",
+                    key.name
+                )
+            } else {
+                eco_format!("`#in-variant({}: ..)` has a meaning already", key.name)
+            });
+        }
+        let values = value.parse_list(cx, parse_name);
+        if values.is_empty() && value.is_empty_array() {
+            cx.error(
+                value.span.clone(),
+                eco_format!("switch `{}` has no values", key.name),
+            )
+            .hint("list its values, the usual one first: `[\"student\", \"teacher\"]`");
+        }
+        switches.push(Switch { name, values });
+    }
+    switches
+}
+
+fn read_variants(cx: &mut Cx, table: &Table<'_>, switches: &[Switch]) -> Vec<Variant> {
+    let keys: Vec<&str> = VARIANT_KEYS
+        .iter()
+        .copied()
+        .chain(switches.iter().map(|s| s.name.v.as_str()))
+        .collect();
     let mut variants = Vec::new();
     for (key, value) in table.entries() {
         let name = match parse_name(key.name) {
@@ -927,7 +1038,7 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>) -> Vec<Variant> {
         let Some(entry) = value.table(cx, eco_format!("`[variants.{}]`", key.name)) else {
             continue;
         };
-        entry.check_keys(cx, &["targets", "styles", "outputs"]);
+        entry.check_keys(cx, &keys);
         let targets = match entry.require(cx, "targets") {
             Some(v) => {
                 let targets = v.parse_list(cx, parse_target);
@@ -950,11 +1061,44 @@ fn read_variants(cx: &mut Cx, table: &Table<'_>) -> Vec<Variant> {
             .get("outputs")
             .map(|v| v.parse_list(cx, parse_qualified_name))
             .unwrap_or_default();
+        let mut given = Vec::new();
+        for switch in switches {
+            let name = &switch.name.v;
+            if is_reserved_switch(name.as_str()) {
+                continue;
+            }
+            let value = entry.get(name.as_str());
+            let Some(value) = value.and_then(|v| v.parse(cx, parse_name)) else {
+                continue;
+            };
+            if !switch.values.iter().any(|v| v.v == value.v) {
+                let values: Vec<&str> = switch.values.iter().map(|v| v.v.as_str()).collect();
+                // A switch without values has an error of its own.
+                if !values.is_empty() {
+                    let text = value.v.as_str();
+                    let range = match value.span.get() {
+                        DiagSpanKind::Range { range, .. } => range,
+                        _ => 0..0,
+                    };
+                    let error = cx.error(
+                        range,
+                        eco_format!("the switch `{name}` has no value `{text}`"),
+                    );
+                    error.hint(match suggest(text, &values) {
+                        Some(close) => eco_format!("did you mean `{close}`?"),
+                        None => eco_format!("expected {}", list(&values)),
+                    });
+                }
+                continue;
+            }
+            given.push((name.clone(), value));
+        }
         variants.push(Variant {
             name,
             targets,
             styles,
             outputs,
+            switches: given,
         });
     }
     variants

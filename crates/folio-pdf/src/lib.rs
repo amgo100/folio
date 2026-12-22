@@ -768,17 +768,24 @@ pub fn preflight(document: &Document<'_>) -> Preflight {
 /// cancelled does (SPEC §2.3), to stop checking a document that an edit
 /// has made stale.
 pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Preflight {
-    preflight_with_images(document, check, &mut image_warning_message)
+    preflight_with_images(document, check, &mut |image, ua| {
+        image_warning_message(image, ua, document.standard)
+    })
 }
 
 /// The message of the warning that drawing an image gives, if any, in a
-/// file that claims PDF/UA-1 (`ua`) or not: what [`preflight()`] finds for
-/// each image. It depends only on the image and `ua`, so a caller that
+/// file written for `standard` that claims it (`ua`) or not: what
+/// [`preflight()`] finds for each image. It depends only on these, so a caller that
 /// checks a document again after an edit can keep it
 /// ([`preflight_with_images`]).
-pub fn image_warning_message(image: &folio_component::Image, ua: bool) -> Option<EcoString> {
+pub fn image_warning_message(
+    image: &folio_component::Image,
+    ua: bool,
+    standard: Standard,
+) -> Option<EcoString> {
     // What drawing gives does not depend on the fonts of SVG text.
-    image_message(&image::prepare(image, !ua, &SvgFonts::none()))
+    let embed = (!ua).then_some(standard);
+    image_message(&image::prepare(image, embed, &SvgFonts::none()))
 }
 
 /// Checks a document as [`preflight_with`] does, finding the warning of
@@ -828,7 +835,9 @@ pub fn preflight_with_images(
             met,
         };
     }
-    let missing = tagger.finish(document.info.lang.as_deref()).missing;
+    let missing = tagger
+        .finish(document.info.lang.as_deref(), &|_| None)
+        .missing;
     let dry = dry.expect("the check walks dry");
     let mut errors = dry.notdef;
     errors.extend(dry.unmapped);
@@ -996,7 +1005,7 @@ pub fn write_checked_with(
                 &checked.met,
                 false,
                 check,
-                &mut image_warning_message,
+                &mut |image, ua| image_warning_message(image, ua, document.standard),
             );
             for warning in why {
                 if !warnings.contains(&warning) {
@@ -1139,7 +1148,7 @@ fn render_checked(
     let own_id = |index: usize| TagId::from(format!("d{index}").into_bytes());
     if document.standard == Standard::Ua2 {
         for (i, destination) in document.navigation.destinations.iter().enumerate() {
-            if let Some(place) = writer.links.places.get_mut(&destination.name)
+            if let Some((_, place)) = writer.links.places.get_mut(&destination.name)
                 && place.element().is_none()
             {
                 *place = place.clone().with_element(Some(own_id(i)));
@@ -1197,9 +1206,11 @@ fn render_checked(
         pages,
         headings,
         missing,
-    } = tagger.finish(document.info.lang.as_deref());
+    } = tagger.finish(document.info.lang.as_deref(), &|name| {
+        links.places.get(name).map(|&(page, _)| page)
+    });
     for destination in &document.navigation.destinations {
-        if let Some(place) = links.places.get(&destination.name) {
+        if let Some((_, place)) = links.places.get(&destination.name) {
             let mut place = place.clone();
             // A document without any content has no element to lead to.
             if destinations.is_empty() {
@@ -1256,14 +1267,10 @@ fn page_number(index: usize) -> u32 {
 
 /// The annotation of a link over an area of a page, or `None` when it
 /// goes nowhere.
-fn link_annotation(
-    link: &Link,
-    places: &HashMap<EcoString, XyzDestination>,
-    area: Rect,
-) -> Option<Annotation> {
+fn link_annotation(link: &Link, places: &Places, area: Rect) -> Option<Annotation> {
     let (target, name) = match link.target.as_ref()? {
         LinkTarget::Destination(name) => {
-            let place = places.get(name)?;
+            let (_, place) = places.get(name)?;
             let target = Target::Destination(krilla::destination::Destination::Named(
                 NamedDestination::new(name.to_string(), place.clone()),
             ));
@@ -1339,6 +1346,8 @@ struct Writer<'a> {
     /// Whether the file claims PDF/UA-1, which does not allow PDF figures
     /// to be embedded as they are.
     ua: bool,
+    /// The standard the file is written for.
+    standard: Standard,
     /// Each image prepared, with the warning drawing it gives.
     images: HashMap<folio_component::Image, image::Prepared>,
     /// For [`preflight()`]: the images met, each with its source and where
@@ -1382,7 +1391,7 @@ struct Writer<'a> {
 /// being drawn.
 struct Links<'a> {
     /// Where each named destination is.
-    places: HashMap<EcoString, XyzDestination>,
+    places: Places,
     /// For each source of links, its links in order, by index into
     /// [`Navigation::links`], and how many runs of its glyphs have been
     /// drawn.
@@ -1641,6 +1650,9 @@ impl Area {
     }
 }
 
+/// The page of each named destination, by its index, and its place there.
+type Places = HashMap<EcoString, (usize, XyzDestination)>;
+
 /// Where each named destination of a document is: the top left corner of
 /// the first group or object of its element instance that the pages draw,
 /// or else of the first glyph that names the instance.
@@ -1648,7 +1660,7 @@ impl Area {
 /// In PDF/UA-2 a destination names a structure element too, which holds no
 /// artifact: an instance that earlier steps of a slide show as copies is
 /// where it is content, so that the page and the element agree.
-fn places(document: &Document<'_>) -> HashMap<EcoString, XyzDestination> {
+fn places(document: &Document<'_>) -> Places {
     let destinations = &document.navigation.destinations;
     let mut places = HashMap::new();
     if destinations.is_empty() {
@@ -1738,7 +1750,7 @@ fn places(document: &Document<'_>) -> HashMap<EcoString, XyzDestination> {
             let point = krilla::geom::Point::from_xy(pt(at.x), pt(at.y));
             places
                 .entry(destination.name.clone())
-                .or_insert_with(|| XyzDestination::new(page, point));
+                .or_insert_with(|| (page, XyzDestination::new(page, point)));
         }
     }
     places
@@ -1858,6 +1870,7 @@ impl<'a> Writer<'a> {
                 ..Dry::default()
             }),
             ua: false,
+            standard: document.standard,
             images: HashMap::new(),
             met: Vec::new(),
             deferred: Vec::new(),
@@ -2259,7 +2272,7 @@ impl Writer<'_> {
             }
             return;
         }
-        let embed = !self.ua;
+        let embed = (!self.ua).then_some(self.standard);
         let prepared = self
             .images
             .entry(image.image.clone())

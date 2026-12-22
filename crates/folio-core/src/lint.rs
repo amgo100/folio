@@ -59,7 +59,8 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
 }
 
 /// The lint `variant-condition` over a content file (SPEC §6.2): a warning
-/// at each `if` whose condition only compares `variant` with names and
+/// at each `if` whose condition only compares `variant`, or a switch, with
+/// names and
 /// whose branches are markup that `#in-variant` and `#except-variant`
 /// could hold as it is: inline markup, or blocks without headings, list
 /// items or labels where the `if` stands alone between paragraph breaks.
@@ -153,7 +154,8 @@ fn walk_conditions(node: &SyntaxNode, top: bool, out: &mut EcoVec<Diagnostic>) {
 
 /// The warning for an `if` that tests only the variant: `variant == "a"`,
 /// `variant != "a"`, `variant in ("a", "b")` or `variant not in (..)`,
-/// either way round.
+/// either way round, or a switch of it in the same ways,
+/// `switch.audience == "teacher"`.
 fn variant_condition(conditional: ast::Conditional<'_>, alone: bool) -> Option<Diagnostic> {
     // `#in-variant` holds markup, inline or blocks, so an `if` that
     // chooses such markup could be written with it. Blocks in running text
@@ -176,8 +178,19 @@ fn variant_condition(conditional: ast::Conditional<'_>, alone: bool) -> Option<D
     let Expr::Binary(binary) = condition else {
         return None;
     };
-    let is_variant =
-        |expr: Expr<'_>| matches!(expr, Expr::Ident(ident) if ident.as_str() == "variant");
+    // What it tests: `variant`, or a switch, `switch.audience`.
+    let subject = |expr: Expr<'_>| -> Option<Option<EcoString>> {
+        match expr {
+            Expr::Ident(ident) if ident.as_str() == "variant" => Some(None),
+            Expr::FieldAccess(access) => match access.target() {
+                Expr::Ident(ident) if ident.as_str() == "switch" => {
+                    Some(Some(access.field().get().clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    };
     let name = |expr: Expr<'_>| match expr {
         Expr::Str(text) => Some(vec![text.get()]),
         _ => None,
@@ -196,12 +209,15 @@ fn variant_condition(conditional: ast::Conditional<'_>, alone: bool) -> Option<D
     };
     let (lhs, rhs) = (binary.lhs(), binary.rhs());
     let op = binary.op();
-    let listed = match op {
+    let (switch, listed) = match op {
         // `in` a string tests for a substring, so only a list names
         // variants.
-        BinOp::Eq | BinOp::Neq if is_variant(lhs) => name(rhs)?,
-        BinOp::Eq | BinOp::Neq if is_variant(rhs) => name(lhs)?,
-        BinOp::In | BinOp::NotIn if is_variant(lhs) => names(rhs)?,
+        BinOp::Eq | BinOp::Neq => match (subject(lhs), subject(rhs)) {
+            (Some(tested), _) => (tested, name(rhs)?),
+            (_, Some(tested)) => (tested, name(lhs)?),
+            _ => return None,
+        },
+        BinOp::In | BinOp::NotIn => (subject(lhs)?, names(rhs)?),
         _ => return None,
     };
     // `variant in ()` names no variant: it is always false, not a choice
@@ -210,26 +226,41 @@ fn variant_condition(conditional: ast::Conditional<'_>, alone: bool) -> Option<D
         return None;
     }
     let quoted: Vec<String> = listed.iter().map(|n| format!("{n:?}")).collect();
-    let hint = match (op, &listed[..]) {
-        (BinOp::Eq | BinOp::In, [name]) => eco_format!(
-            "write the content as `#in-variant({name:?})[..]`, or give it an element that \
-             `@variant` rules in the stylesheet show or hide"
+    let element = match op {
+        BinOp::Eq | BinOp::In => "in-variant",
+        _ => "except-variant",
+    };
+    let (argument, scope, tested) = match &switch {
+        None => (
+            quoted.join(", "),
+            format!("@variant {}", listed.join(", ")),
+            "the variant".to_string(),
         ),
-        (BinOp::Neq | BinOp::NotIn, [name]) => eco_format!(
-            "write the content as `#except-variant({name:?})[..]`, or give it an element that \
-             `@variant` rules in the stylesheet show or hide"
-        ),
-        _ => eco_format!(
-            "give the content an element that `@variant {}` rules in the stylesheet show or \
-             hide",
-            listed.join(", ")
+        Some(switch) => (
+            match &quoted[..] {
+                [value] => format!("{switch}: {value}"),
+                values => format!("{switch}: ({})", values.join(", ")),
+            },
+            format!(
+                "@variant{}",
+                listed
+                    .iter()
+                    .map(|value| format!("[{switch}={value}]"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            format!("the switch `{switch}`"),
         ),
     };
+    let hint = eco_format!(
+        "write the content as `#{element}({argument})[..]`, or give it an element that `{scope}` \
+         rules in the stylesheet show or hide"
+    );
     Some(
         Diagnostic::warning(
             binary.to_untyped().span(),
             eco_format!(
-                "this `if` only tests whether the variant is {}, which the content can say \
+                "this `if` only tests whether {tested} is {}, which the content can say \
                  without a script",
                 quoted.join(" or ")
             ),
@@ -339,7 +370,7 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
     let Some(host) = component_host(db, project).as_ref() else {
         return;
     };
-    let root = match crate::pipeline::selected_root(db, build) {
+    let root = match crate::pipeline::counted_root(db, build) {
         Some(root) => root,
         None => match document(
             db,
@@ -532,13 +563,15 @@ pub(crate) fn view(
         reads,
         content: ContentFinder::default(),
     };
-    InstanceTree::new(cx.in_element(root))
+    let mut roots = Vec::new();
+    cx.in_element(root, &mut roots);
+    InstanceTree::new(roots)
 }
 
 impl Cx<'_> {
     /// The component's instances in an element: the element itself if it
     /// is one, else those in its fields, in their order.
-    fn in_element(&mut self, element: &Element) -> Vec<Instance> {
+    fn in_element(&mut self, element: &Element, out: &mut Vec<Instance>) {
         let namespace = element.name.namespace.as_ref();
         let owner = self
             .components
@@ -552,24 +585,27 @@ impl Cx<'_> {
                 .aggregate_decl(element.name.name.as_str())
                 .is_some()
             {
-                return Vec::new();
+                return;
             }
-            return vec![self.instance(element, component)];
+            let instance = self.instance(element, component);
+            out.push(instance);
+            return;
         }
-        let mut out = Vec::new();
         for (key, value) in element.fields.iter() {
-            if !holds_style_values(element, key) {
-                self.in_value(value, &mut out);
+            // Most fields are plain values, which hold no instance.
+            if matches!(value, Value::Content(_) | Value::Array(_) | Value::Dict(_))
+                && !holds_style_values(element, key)
+            {
+                self.in_value(value, out);
             }
         }
-        out
     }
 
     /// The component's instances in a field's value, at any depth that no
     /// other instance of the component is between.
     fn in_value(&mut self, value: &Value, out: &mut Vec<Instance>) {
         match value {
-            Value::Content(content) => out.extend(self.in_content(content)),
+            Value::Content(content) => self.in_content(content, out),
             // A list or dictionary without content holds no instance: it is
             // not walked, as its shared parts could take exponential time.
             _ if !self.content.holds(value) => {}
@@ -587,14 +623,12 @@ impl Cx<'_> {
         }
     }
 
-    fn in_content(&mut self, content: &Content) -> Vec<Instance> {
-        let mut out = Vec::new();
+    fn in_content(&mut self, content: &Content, out: &mut Vec<Instance>) {
         for node in content.nodes() {
             if let Node::Element(element) = node {
-                out.extend(self.in_element(element));
+                self.in_element(element, out);
             }
         }
-        out
     }
 
     /// The view of one of the component's instances: its fields that are
@@ -616,7 +650,8 @@ impl Cx<'_> {
             };
             match value {
                 Value::Content(content) => {
-                    let children = self.in_content(content);
+                    let mut children = Vec::new();
+                    self.in_content(content, &mut children);
                     parts.push(Part::new(name, children).with_empty(content.is_empty()));
                 }
                 // Style values are no part of an instance a lint judges,

@@ -52,3 +52,17 @@ fn a_declaration_no_build_reads_is_left_out() {
         }]
     );
 }
+
+/// An element's name in a `:not(..)` leads to its definition, as elsewhere
+/// in a selector (#1342).
+#[test]
+fn an_element_left_out_is_defined() {
+    let mut world = World::new(&format!("{MANIFEST}styles = [\"s.fsty\"]\n")).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let sheet = "question:not(:has(part)) { color: #111111; }\n";
+    world.set_source("s.fsty", sheet).unwrap();
+    assert_eq!(
+        definition::definition(&world, "s.fsty", sheet.find("part").unwrap() + 2),
+        [Target::Schema("exam.part".into())]
+    );
+}

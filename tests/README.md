@@ -94,13 +94,33 @@ the Rust version `RUST_TOOLCHAIN` names in the workflow; raise it there,
 with the lints a newer clippy brings fixed in the same pull request. Tests
 that are skipped where a tool is missing must run there, so the jobs fail
 when Playwright, its Chromium, Electron, `xvfb-run`, LibreOffice or
-Poppler is missing.
+Poppler is missing. Ubuntu's packages are installed by
+`.github/scripts/apt-install.sh`, which gives up on a slow mirror and
+tries the next.
 
 Before a push, run `cargo fmt --all --check`, clippy on the crates you
-changed and the tests your change affects. CI has no Windows, macOS or
-aarch64 job and does not run the other rows of the table above: the full
-tests, the benchmarks, fuzzing, `tests/pdf/corpus.py` and
-`tests/office/check.py`. Run those locally when the table says so.
+changed and the tests your change affects. On Windows and macOS, CI runs
+only Folio Studio's tests (below), it has no aarch64 Linux job, and it does
+not run the other rows of the table above: the full tests, the benchmarks,
+fuzzing, `tests/pdf/corpus.py` and `tests/office/check.py`. Run those
+locally when the table says so.
+
+Two more workflows run Folio Studio on Windows and macOS. On Windows they
+run on every push to `main` that concerns them and on the pull requests
+that change what they check, so that other pull requests do not wait for
+them:
+
+| Workflow | On pull requests that change | What it does |
+| --- | --- | --- |
+| `studio.yml` | `studio/`, `packages/` | the TypeScript packages' checks, then `cargo test -p folio-node --all-features --test it studio`: Studio's smoke test and its end-to-end tests (`studio/e2e`) in Electron |
+| `studio-installers.yml` | Studio's packaging, `scripts/addon/` | the unsigned installer built, installed on the runner and opened on the acceptance exam (`studio/scripts/check-package.mjs`), then thrown away: nothing is published (`docs/studio-packaging.md`) |
+
+A pull request on which they run merges when they passed too.
+
+On macOS both run once a day on `main`, and by hand (*Run workflow* on the
+Actions page). GitHub has few macOS runners and cancels a job that finds
+none in a quarter of an hour, so a macOS run never holds back a merge: one
+that was cancelled says nothing, and one that failed is filed as a bug.
 
 ### Per-PR and full tests
 
@@ -250,8 +270,8 @@ since an edit inside an instance's markup gives it a new location; a
 
 ## Office checks
 
-Hosted CI runs only the normal test suite and has no Windows runner (SPEC
-§14.2, decision D-88-1), so the Office checks run in three places:
+Hosted CI runs only the normal test suite and has no Windows runner with
+Office (SPEC §14.2, decision D-88-1), so the Office checks run in three places:
 
 - **Golden files**, in the normal test suite: `cargo test -p folio-testkit
   --test it golden::ooxml` normalises every DOCX and PPTX output of every

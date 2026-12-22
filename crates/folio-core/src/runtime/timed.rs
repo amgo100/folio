@@ -1,5 +1,5 @@
-//! The dynamic elements of a deck that PowerPoint plays by time, and what
-//! their states restyle outside them (SPEC §10.5, §11.3, D-1712-2).
+//! The dynamic elements of a deck that PowerPoint plays, by time or by
+//! clicks on them, and what their states restyle outside them (SPEC §10.5, §11.3, D-1712-2).
 //!
 //! A dynamic element whose clock brings it from its start to an end enters
 //! its states at times known when the deck is written
@@ -7,7 +7,11 @@
 //! elements of its slide, each such time is a moment of the slide: a step
 //! after its last ([`crate::pipeline::slides::Slide::moments`]), styled by
 //! the rules of the states its elements are then in, so that the writer sees
-//! what a moment changes as it sees what a step changes. The writer tries
+//! what a moment changes as it sees what a step changes. A dynamic element
+//! that clicks on it bring to a last state ([`super::clicks`]) has a moment
+//! for each click. Clicks on two elements may come in any order, so nothing
+//! that clicks change is changed by anything else, and the moments of the
+//! one can follow the last of the other. The writer tries
 //! what a deck may play ([`playable`]) and asks again without what it could
 //! not write as an effect, which is then in its elements' static states
 //! ([`Played`]).
@@ -20,7 +24,7 @@ use folio_component::{ElementKind, Location, Name, Target, View};
 
 use super::sites::{Site, StartSite, collect, sites, slide_of};
 use crate::db::{Build, Db, Played};
-use crate::pipeline::slides::{Moment, Slides};
+use crate::pipeline::slides::{Cause, Moment, Slides};
 use crate::style::static_state::{decls_where, holds_dynamic, is_in, named, read_states};
 use crate::style::{Condition, StateStyles, StepDecl, StyledNode, state_styles, styles};
 
@@ -43,6 +47,51 @@ pub(crate) struct Moments {
 
 /// A dynamic element with the views its clock brings it to.
 type Clocked<'a> = (&'a Site, Vec<(Duration, View)>);
+
+/// The dynamic elements of a slide that play.
+#[derive(Default)]
+struct Playing<'a> {
+    clocked: Vec<Clocked<'a>>,
+    /// Those that clicks change, with their views from the start on.
+    clicked: Vec<(&'a Site, Vec<View>)>,
+}
+
+impl Playing<'_> {
+    /// Its moments ([`crate::pipeline::slides::Slide::moments`]), with the
+    /// states of its elements at each.
+    fn moments(&self) -> Vec<(Cause, HashMap<Location, EcoVec<Name>>)> {
+        let times: BTreeSet<Duration> = self
+            .clocked
+            .iter()
+            .flat_map(|(_, moments)| moments.iter().map(|(at, _)| *at))
+            .collect();
+        let mut out = Vec::new();
+        for time in times {
+            let now = self.clocked.iter().filter_map(|(site, moments)| {
+                let (_, view) = moments.iter().rfind(|(at, _)| *at <= time)?;
+                Some((site.element.location, view.states.clone()))
+            });
+            out.push((Cause::Time(time), now.collect()));
+        }
+        // Each after the last of those before it: nothing that clicks on
+        // one change is another's too.
+        for (site, views) in &self.clicked {
+            let mut now: HashMap<_, _> =
+                out.last().map(|(_, now)| now).cloned().unwrap_or_default();
+            for (n, view) in views.iter().enumerate().skip(1) {
+                now.insert(site.element.location, view.states.clone());
+                let click = u32::try_from(n).unwrap_or(u32::MAX);
+                out.push((Cause::Click(site.element.location, click), now.clone()));
+            }
+        }
+        out
+    }
+
+    fn locations(&self) -> impl Iterator<Item = Location> {
+        let clocked = self.clocked.iter().map(|(site, _)| site.element.location);
+        clocked.chain(self.clicked.iter().map(|(site, _)| site.element.location))
+    }
+}
 
 /// The moments of a slide.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -150,9 +199,9 @@ pub fn follows(db: &dyn Db, build: Build<'_>) -> HashSet<Location> {
         .collect()
 }
 
-/// What PowerPoint may play of a deck's dynamic elements by time, for a
-/// deck to try: each that its package draws and whose clock brings it to an
-/// end, where a rule reads its states or it has a static state of its own.
+/// What PowerPoint may play of a deck's dynamic elements, for a deck to
+/// try: each that its package draws and whose clock, or clicks on it, bring
+/// it to an end, where a rule reads its states or it has a static state of its own.
 /// `None` where there is none, whose deck is the build's own. `barred` are
 /// those a deck was tried with and could not play.
 pub fn playable(db: &dyn Db, build: Build<'_>, barred: &[Location]) -> Option<Played> {
@@ -168,7 +217,8 @@ pub fn playable(db: &dyn Db, build: Build<'_>, barred: &[Location]) -> Option<Pl
     let sites = sites(db, build);
     let follows = follows(db, build);
     let mut slides: HashMap<Location, usize> = HashMap::new();
-    let plays: EcoVec<Location> = sites
+    let mut clicked: HashSet<Location> = HashSet::new();
+    let mut plays: EcoVec<Location> = sites
         .iter()
         .filter(|site| {
             // PowerPoint has no start for one that a label or the presenter
@@ -176,7 +226,9 @@ pub fn playable(db: &dyn Db, build: Build<'_>, barred: &[Location]) -> Option<Pl
             follows.contains(&site.element.location)
                 && !barred.contains(&site.element.location)
                 && !matches!(site.start, Some(StartSite::On(_) | StartSite::Manual))
-                && super::schedule(db, build, site).is_some()
+                && (super::schedule(db, build, site).is_some()
+                    || super::clicks(db, build, site).is_some()
+                        && clicked.insert(site.element.location))
         })
         .map(|site| {
             slides.insert(site.element.location, site.slide);
@@ -185,6 +237,33 @@ pub fn playable(db: &dyn Db, build: Build<'_>, barred: &[Location]) -> Option<Pl
         .collect();
     if plays.is_empty() {
         return None;
+    }
+    let mut parents: HashMap<Location, Location> = HashMap::new();
+    if let Some(root) = crate::pipeline::matched_root(db, build) {
+        super::walk(root, &mut |element, parent| {
+            if let Some(parent) = parent {
+                parents.entry(element.location).or_insert(parent.location);
+            }
+        });
+    }
+    let above = |at: Location| {
+        std::iter::successors(Some(at), |at| parents.get(at).copied()).take(parents.len() + 1)
+    };
+    // One that clicks change and that another's states change too, itself,
+    // what holds it or what it holds, does not play: they may come in any
+    // order.
+    if !clicked.is_empty() {
+        let within = |at: Location, holder: Location| above(at).any(|at| at == holder);
+        let restyled = foreign(matched, &plays, &held_by(db, build, &plays));
+        plays.retain(|play| {
+            let changes = |(by, target): &(Location, Location)| {
+                by != play && (within(*play, *target) || within(*target, *play))
+            };
+            !clicked.contains(play) || !restyled.iter().any(changes)
+        });
+        if plays.is_empty() {
+            return None;
+        }
     }
     // What they restyle on other slides, which PowerPoint cannot change.
     let own = held_by(db, build, &plays);
@@ -213,12 +292,26 @@ pub fn playable(db: &dyn Db, build: Build<'_>, barred: &[Location]) -> Option<Pl
     }
     let restyled = foreign(matched, &plays, &own);
     let unwritten = unwritten(db, build, matched, &restyled);
+    // What clicks on one element change and another's states change too, or
+    // something that holds it or that it holds.
+    let mut shared: HashSet<Location> = HashSet::new();
+    for (play, target) in &restyled {
+        for (other, outer) in &restyled {
+            if play != other
+                && (clicked.contains(play) || clicked.contains(other))
+                && above(*target).any(|at| at == *outer)
+            {
+                shared.extend([*target, *outer]);
+            }
+        }
+    }
     // Another slide's, another's that a clock changes, or one that effects
     // cannot change.
     let stays = |play: &Location, target: &Location| {
         on.get(target) != slides.get(play)
             || clocked.contains_key(target)
             || unwritten.contains(target)
+            || shared.contains(target)
     };
     // A slide's moments count from one start, that of the last to start of
     // those whose states restyle something, as a later click ends what
@@ -250,7 +343,11 @@ pub fn playable(db: &dyn Db, build: Build<'_>, barred: &[Location]) -> Option<Pl
             let mut all = restyled.iter();
             all.any(|(at, target)| at == *play && !stays(at, target))
         };
-        plays.iter().filter(restyles)
+        // A click on one needs no start in common.
+        plays
+            .iter()
+            .filter(|play| !clicked.contains(play))
+            .filter(restyles)
     };
     for play in restylers() {
         if let Some(&slide) = slides.get(play) {
@@ -488,14 +585,17 @@ fn moments_of(db: &dyn Db, build: Build<'_>) -> Option<Moments> {
         .filter(|(_, target)| !played.still.contains(target))
         .map(|(play, _)| play)
         .collect();
-    let mut by_slide: HashMap<usize, Vec<Clocked<'_>>> = HashMap::new();
+    let mut by_slide: HashMap<usize, Playing<'_>> = HashMap::new();
     for site in &sites {
-        if played.plays.contains(&site.element.location)
-            && let Some(schedule) = super::schedule(db, plain, site)
-        {
+        if !played.plays.contains(&site.element.location) {
+            continue;
+        }
+        let on = by_slide.entry(site.slide).or_default();
+        if let Some(schedule) = super::schedule(db, plain, site) {
             let moments = schedule.moments.into_iter().map(|(at, view, _)| (at, view));
-            let on = by_slide.entry(site.slide).or_default();
-            on.push((site, moments.collect()));
+            on.clocked.push((site, moments.collect()));
+        } else if let Some(views) = super::clicks(db, plain, site) {
+            on.clicked.push((site, views));
         }
     }
     let visibility = crate::style::builtin_id!("visibility");
@@ -514,23 +614,7 @@ fn moments_of(db: &dyn Db, build: Build<'_>) -> Option<Moments> {
     };
     let before = invisible(&start);
     for (slide, playing) in by_slide {
-        let times: BTreeSet<Duration> = playing
-            .iter()
-            .flat_map(|(_, moments)| moments.iter().map(|(at, _)| *at))
-            .collect();
-        let states: Vec<(Duration, HashMap<Location, EcoVec<Name>>)> = times
-            .into_iter()
-            .map(|time| {
-                let now = playing
-                    .iter()
-                    .filter_map(|(site, moments)| {
-                        let (_, view) = moments.iter().rfind(|(at, _)| *at <= time)?;
-                        Some((site.element.location, view.states.clone()))
-                    })
-                    .collect();
-                (time, now)
-            })
-            .collect();
+        let states = playing.moments();
         let hidden: Vec<Vec<Location>> = states.iter().map(|(_, now)| invisible(now)).collect();
         // Hidden at some of them, or at the start, and not at others.
         let all = || std::iter::once(&before).chain(&hidden);
@@ -545,9 +629,7 @@ fn moments_of(db: &dyn Db, build: Build<'_>) -> Option<Moments> {
             let hidden = hidden.iter().filter(|at| varying.contains(at));
             hidden.filter(|at| !holder(at)).copied().collect()
         };
-        if playing
-            .iter()
-            .any(|(site, _)| restyles.contains(&site.element.location))
+        if playing.locations().any(|at| restyles.contains(&at))
             && let Some(start) = starts.get(slide)
         {
             let found = SlideMoments {
@@ -555,9 +637,9 @@ fn moments_of(db: &dyn Db, build: Build<'_>) -> Option<Moments> {
                 moments: states
                     .iter()
                     .zip(&hidden)
-                    .map(|((at, now), hidden)| {
+                    .map(|((cause, now), hidden)| {
                         let moment = Moment {
-                            at: *at,
+                            cause: *cause,
                             hidden: of(hidden),
                         };
                         (moment, decls(now, false))
