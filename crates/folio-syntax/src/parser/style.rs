@@ -324,7 +324,7 @@ fn selector(p: &mut Parser<'_>) {
             }
         }
         if at_compound_start(p) {
-            compound_selector(p, false);
+            compound_selector(p, Within::default());
         } else if at_tilde(p) {
             tilde(p);
             continue;
@@ -371,15 +371,24 @@ fn tilde(p: &mut Parser<'_>) {
 /// `exam.question` is parsed as the name `exam` followed by the class
 /// `question`; the style stage reads it as a qualified name when `exam` is a
 /// component namespace (SPEC §3.6).
-fn compound_selector(p: &mut Parser<'_>, in_has: bool) {
+fn compound_selector(p: &mut Parser<'_>, within: Within) {
     let m = p.marker();
     p.eat_if(SyntaxKind::Ident);
-    compound_selector_parts(p, m, in_has);
+    compound_selector_parts(p, m, within);
+}
+
+/// The pseudo-classes whose argument a compound selector is in.
+#[derive(Debug, Copy, Clone, Default)]
+struct Within {
+    /// In `:has(..)`.
+    has: bool,
+    /// In `:not(..)`.
+    not: bool,
 }
 
 /// Parses the parts of a compound selector after its element name, if any,
 /// and wraps everything from the marker.
-fn compound_selector_parts(p: &mut Parser<'_>, m: Marker, in_has: bool) {
+fn compound_selector_parts(p: &mut Parser<'_>, m: Marker, within: Within) {
     loop {
         if p.marker() != m && p.had_trivia() {
             break;
@@ -388,7 +397,7 @@ fn compound_selector_parts(p: &mut Parser<'_>, m: Marker, in_has: bool) {
             SyntaxKind::Dot => class_selector(p),
             SyntaxKind::IdSelector => p.eat(),
             SyntaxKind::LeftBracket => attr_selector(p),
-            SyntaxKind::Colon => pseudo_class(p, in_has),
+            SyntaxKind::Colon => pseudo_class(p, within),
             _ if at_content_id_selector(p) => {
                 p.relex_id_selector();
                 p.eat();
@@ -407,7 +416,7 @@ fn compound_selector_parts(p: &mut Parser<'_>, m: Marker, in_has: bool) {
 /// at the marker, in a value: `heading[level=2]` in
 /// `x: heading[level=2], slide;`.
 pub(super) fn value_selector(p: &mut Parser<'_>, m: Marker) {
-    compound_selector_parts(p, m, false);
+    compound_selector_parts(p, m, Within::default());
 }
 
 /// Parses a class selector: `.hard`.
@@ -477,9 +486,9 @@ fn attr_value(p: &mut Parser<'_>) {
     }
 }
 
-/// Parses a pseudo-class: `:first`, `:nth(2)`, `:has(answer)`, `:step(2-)`,
-/// or a component state such as `:expired`.
-fn pseudo_class(p: &mut Parser<'_>, in_has: bool) {
+/// Parses a pseudo-class: `:first`, `:nth(2)`, `:has(answer)`,
+/// `:not(.hard)`, `:step(2-)`, or a component state such as `:expired`.
+fn pseudo_class(p: &mut Parser<'_>, within: Within) {
     let Some(p) = &mut p.increase_depth() else {
         return;
     };
@@ -494,17 +503,17 @@ fn pseudo_class(p: &mut Parser<'_>, in_has: bool) {
         return;
     }
 
-    let m_name = p.marker();
     let name = p.current_text();
     p.eat();
-    let takes_args = matches!(name, "nth" | "nth-col" | "has" | "step");
+    let takes_args = matches!(name, "nth" | "nth-col" | "has" | "not" | "step");
     if p.directly_at(SyntaxKind::LeftParen) {
         let m_args = p.marker();
         p.with_nl_mode(AtNewline::Continue, |p| {
             p.assert(SyntaxKind::LeftParen);
             match name {
                 "nth" | "nth-col" => nth_arg(p),
-                "has" => has_arg(p, in_has),
+                "has" => has_arg(p, within),
+                "not" => not_arg(p, within),
                 "step" => step_spec(p),
                 _ => {}
             }
@@ -518,7 +527,7 @@ fn pseudo_class(p: &mut Parser<'_>, in_has: bool) {
             }
         });
         p.wrap(m_args, SyntaxKind::PseudoArgs);
-        if !takes_args && name != "not" {
+        if !takes_args {
             p[m_args]
                 .convert_to_error(eco_format!("the pseudo-class `:{name}` takes no arguments"));
         }
@@ -527,14 +536,11 @@ fn pseudo_class(p: &mut Parser<'_>, in_has: bool) {
             "nth" => "`:nth(2)`",
             "nth-col" => "`:nth-col(1)`",
             "has" => "`:has(answer)`",
+            "not" => "`:not(.hard)`",
             _ => "`:step(2-)`",
         };
         p.expected("argument list");
         p.hint(&eco_format!("write {example}"));
-    }
-    if name == "not" {
-        p[m_name].convert_to_error("the pseudo-class `:not` is not supported");
-        p[m_name].hint("give the elements to exclude a class, or use `:has`");
     }
     p.wrap(m, SyntaxKind::PseudoClass);
 }
@@ -568,11 +574,17 @@ fn nth_arg(p: &mut Parser<'_>) {
 /// node's direct children. Deep tests (`:has(a b)`, `:has(a > b)`, nested
 /// `:has`) are rejected, because a rule may depend only on a node's direct
 /// children (SPEC §5.1).
-fn has_arg(p: &mut Parser<'_>, in_has: bool) {
+fn has_arg(p: &mut Parser<'_>, within: Within) {
     if at_compound_start(p) {
         let m = p.marker();
-        compound_selector(p, true);
-        if in_has {
+        compound_selector(
+            p,
+            Within {
+                has: true,
+                ..within
+            },
+        );
+        if within.has {
             p[m].convert_to_error("`:has` cannot be nested");
             p[m].hint("`:has` tests direct children only");
         }
@@ -585,6 +597,42 @@ fn has_arg(p: &mut Parser<'_>, in_has: bool) {
         skip_to_close(p);
         p.wrap_error(m, "`:has` is limited to direct children");
         p.hint("write `:has(answer)` to test for a child `answer`");
+    }
+}
+
+/// Parses the argument of `:not`: one compound selector, which the node
+/// must not match (SPEC §5.1, D-1342-1). A list (`:not(a, b)`), a
+/// combinator (`:not(a b)`) and a nested `:not` are rejected: write
+/// `:not(a):not(b)` for the first, and the second would test more than the
+/// node itself.
+fn not_arg(p: &mut Parser<'_>, within: Within) {
+    if at_compound_start(p) {
+        let m = p.marker();
+        compound_selector(
+            p,
+            Within {
+                not: true,
+                ..within
+            },
+        );
+        if within.not {
+            p[m].convert_to_error("`:not` cannot be nested");
+            p[m].hint("`:not(:not(a))` is `a`");
+        }
+    } else if !p.at_set(syntax_set!(Gt, Plus, Comma)) {
+        p.expected("selector");
+        return;
+    }
+    if p.at(SyntaxKind::Comma) {
+        let m = p.marker();
+        skip_to_close(p);
+        p.wrap_error(m, "`:not` takes one compound selector");
+        p.hint("write `:not(.a):not(.b)` to exclude both");
+    } else if p.at_set(syntax_set!(Gt, Plus)) || at_compound_start(p) || at_tilde(p) {
+        let m = p.marker();
+        skip_to_close(p);
+        p.wrap_error(m, "`:not` tests the node itself");
+        p.hint("give it one compound selector, such as `:not(.hard)` or `:not(:has(part))`");
     }
 }
 

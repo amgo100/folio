@@ -257,6 +257,9 @@ pub struct Coverage {
     /// The dynamic elements played on one slide (SPEC §10.5), whose timed effects are
     /// among [`Self::effects`].
     pub timed: u32,
+    /// The dynamic elements that clicks on them play on one slide (SPEC
+    /// §10.5), whose effects are among [`Self::effects`].
+    pub interactive: u32,
     /// The slides of flipbooks of drawings written as shapes, a slide per
     /// frame that PowerPoint moves on from by itself (`advTm`).
     pub frame_slides: u32,

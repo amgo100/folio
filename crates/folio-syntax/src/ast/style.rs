@@ -520,6 +520,16 @@ impl<'a> AttrSelector<'a> {
     pub fn value(self) -> Option<Expr<'a>> {
         self.0.children().filter_map(SyntaxNode::cast).nth(1)
     }
+
+    /// The value compared with where it is a word or a string: `teacher` in
+    /// a test of a switch, `[audience=teacher]`.
+    pub fn word(self) -> Option<EcoString> {
+        match self.value()? {
+            Expr::Ident(ident) => Some(ident.get().clone()),
+            Expr::Str(text) => Some(text.get()),
+            _ => None,
+        }
+    }
 }
 
 /// The comparison of an attribute test.
@@ -540,8 +550,8 @@ pub enum AttrOp {
 }
 
 node! {
-    /// A pseudo-class: `:first`, `:nth(2)`, `:has(answer)`, `:step(2-)`, or a
-    /// component state such as `:expired`.
+    /// A pseudo-class: `:first`, `:nth(2)`, `:has(answer)`, `:not(.hard)`,
+    /// `:step(2-)`, or a component state such as `:expired`.
     struct PseudoClass
 }
 
@@ -563,6 +573,11 @@ impl<'a> PseudoClass<'a> {
 
     /// The child tested by `:has(..)`.
     pub fn has(self) -> Option<CompoundSelector<'a>> {
+        self.args()?.try_cast_first()
+    }
+
+    /// The compound selector of `:not(..)`, which the node must not match.
+    pub fn negated(self) -> Option<CompoundSelector<'a>> {
         self.args()?.try_cast_first()
     }
 

@@ -336,3 +336,46 @@ fn inline_drawings_are_sized_by_width_without_a_warning() {
         "{found:?}"
     );
 }
+
+/// What `:not(..)` cannot hold, and what it cannot test of a page
+/// (D-1342-1); `page:not(:first)` is a page that is not the first.
+#[test]
+fn what_a_negation_cannot_test() {
+    let world = world(
+        "page:not(:last) { margin-top: 1cm; }\n\
+         page:not(:has(heading)) { margin-top: 1cm; }\n\
+         page:not([level=1]) { margin-top: 1cm; }\n\
+         page:not(:first) { margin-top: 2cm; }\n\
+         page:not(:left):not(page:right) { margin-top: 2cm; }\n\
+         heading:not(:step(2)) { color: #ff0000; }\n\
+         list:has(list-item:not(:first)) { color: #ff0000; }\n\
+         heading:not(:left) { color: #ff0000; }\n\
+         heading:not([levle=2]) { color: #ff0000; }\n\
+         paragraph:not(figrue) { color: #ff0000; }\n",
+        "Text.\n",
+    );
+    let messages: Vec<String> = compile(&world, Target::Pdf)
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "`page:last` cannot match: pages are told apart only as the first and by their \
+             side, `page:first`, `page:left` and `page:right`, so the rule is ignored",
+            "`page:has(..)` cannot match yet: a page has no children or steps, so the rule is \
+             ignored",
+            "`page:not(..)` tests a page as the first, by its side or by its master's name, \
+             so this rule is ignored",
+            "`:step(..)` belongs on the last compound of a selector, outside `:has(..)` and \
+             `:not(..)`",
+            "the child in `:has(..)` cannot have pseudo-classes, but for `:not(..)` without any",
+            "`:left` tells pages apart by their side, so it matches only `page`; the rule is \
+             ignored",
+            "`heading` has no field `levle`, so `:not(..)` would leave nothing out; the rule is \
+             ignored",
+            "unknown element `figrue`; the rule matches nothing",
+        ]
+    );
+}

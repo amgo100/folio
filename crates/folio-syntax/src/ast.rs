@@ -101,7 +101,7 @@ use std::num::NonZeroUsize;
 use std::ops::Deref;
 use std::path::Path;
 
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use unscanny::Scanner;
 
 use crate::{Span, SyntaxKind, SyntaxNode, is_ident, is_newline};
@@ -2588,10 +2588,66 @@ impl<'a> RuleScope<'a> {
         self.0.children().nth(1).map_or("", |node| node.leaf_text())
     }
 
-    /// The variants or targets.
+    /// The variants or targets it names. A variant scope may hold tests of
+    /// switches beside them: [`RuleScope::tests`] gives both.
     pub fn names(self) -> impl Iterator<Item = Ident<'a>> {
         self.0.children().skip(2).filter_map(SyntaxNode::cast)
     }
+
+    /// What it is limited to, any of which is enough: names, and tests of
+    /// the variant's switches (SPEC §6.1).
+    pub fn tests(self) -> Vec<ScopeTest<'a>> {
+        let mut out = Vec::new();
+        let mut together = false;
+        for node in self.0.children().skip(2) {
+            if let Some(name) = node.cast::<Ident<'a>>() {
+                out.push(ScopeTest::Name(name));
+            } else if let Some(test) = node.cast::<AttrSelector<'a>>() {
+                match out.last_mut() {
+                    Some(ScopeTest::Switches(tests)) if together => tests.push(test),
+                    _ => out.push(ScopeTest::Switches(vec![test])),
+                }
+                together = true;
+            }
+            if node.kind() == SyntaxKind::Comma {
+                together = false;
+            }
+        }
+        out
+    }
+
+    /// The scope as canonical text, without its `@`: `target pdf, docx`,
+    /// `variant exam, [audience=teacher]`, `variant[audience=teacher]`.
+    pub fn text(self) -> EcoString {
+        let mut out = EcoString::from(self.kind());
+        for (i, test) in self.tests().iter().enumerate() {
+            match (i, test) {
+                (0, ScopeTest::Name(_)) => out.push(' '),
+                (0, ScopeTest::Switches(_)) => {}
+                _ => out.push_str(", "),
+            }
+            match test {
+                ScopeTest::Name(name) => out.push_str(name.get()),
+                ScopeTest::Switches(tests) => {
+                    for test in tests {
+                        let value = test.word().unwrap_or_default();
+                        out.push_str(&eco_format!("[{}={value}]", test.field().get()));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// One of the things a variant or target scope is limited to.
+#[derive(Debug, Clone)]
+pub enum ScopeTest<'a> {
+    /// A variant or target by its name: `markscheme`.
+    Name(Ident<'a>),
+    /// Tests of a variant's switches, which hold together:
+    /// `[audience=teacher][answers=appendix]`.
+    Switches(Vec<AttrSelector<'a>>),
 }
 
 node! {
