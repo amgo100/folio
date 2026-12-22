@@ -14476,7 +14476,7 @@
                     <a:t>m s</a:t>
                   </a:r>
                   <a:r>
-                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:rPr b="0" baseline="30000" i="0" lang="en-GB" sz="900">
                       <a:solidFill>
                         <a:srgbClr val="000000"/>
                       </a:solidFill>
@@ -17422,7 +17422,7 @@
                     <a:t>m s</a:t>
                   </a:r>
                   <a:r>
-                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:rPr b="0" baseline="30000" i="0" lang="en-GB" sz="900">
                       <a:solidFill>
                         <a:srgbClr val="000000"/>
                       </a:solidFill>

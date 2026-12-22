@@ -62,12 +62,7 @@ impl Drawing {
         fn items(list: &mut [Item], f: &mut dyn FnMut(&mut ProvenanceId)) {
             for item in list {
                 match item {
-                    Item::Shape(shape) => {
-                        f(&mut shape.provenance);
-                        if let Some(label) = &mut shape.text {
-                            label_provenances(&mut *label, f);
-                        }
-                    }
+                    Item::Shape(shape) => shape.provenances_mut(f),
                     Item::Label(label) => label_provenances(label, f),
                     Item::Group(group) => {
                         f(&mut group.provenance);
@@ -77,17 +72,19 @@ impl Drawing {
                 }
             }
         }
-        fn label_provenances(label: &mut Label, f: &mut dyn FnMut(&mut ProvenanceId)) {
-            f(&mut label.provenance);
-            for piece in &mut label.pieces {
-                match piece {
-                    Piece::Run { provenance, .. } => f(provenance),
-                    Piece::Math { math, .. } => f(&mut math.provenance),
-                }
-            }
-        }
         f(&mut self.provenance);
         items(&mut self.items, f);
+    }
+
+    /// The drawing in the box of what it draws, its lines' width aside,
+    /// with the place of that box in its own; `None` where it draws
+    /// nothing.
+    pub fn trimmed(mut self) -> Option<(Pt, Self)> {
+        let (left, top, right, bottom) = items_bounds(&self.items)?;
+        shift(&mut self.items, (-left, -top));
+        self.width = (right - left).max(1);
+        self.height = (bottom - top).max(1);
+        Some(((left, top), self))
     }
 
     /// Its labels, in document order, those written as a shape's own
@@ -106,6 +103,52 @@ impl Drawing {
         let mut out = Vec::new();
         items(&self.items, &mut out);
         out
+    }
+}
+
+fn label_provenances(label: &mut Label, f: &mut dyn FnMut(&mut ProvenanceId)) {
+    f(&mut label.provenance);
+    for piece in &mut label.pieces {
+        match piece {
+            Piece::Run { provenance, .. } => f(provenance),
+            Piece::Math { math, .. } => f(&mut math.provenance),
+        }
+    }
+}
+
+/// Moves items by `by`.
+pub fn shift(items: &mut [Item], by: Pt) {
+    let move_by = |p: &mut Pt| *p = (p.0 + by.0, p.1 + by.1);
+    let paths = |paths: &mut Vec<Path>| {
+        for segment in paths.iter_mut().flat_map(|p| &mut p.segments) {
+            match segment {
+                Segment::Move(p) | Segment::Line(p) => move_by(p),
+                Segment::Cubic(a, b, c) => [a, b, c].into_iter().for_each(move_by),
+                Segment::Close => {}
+            }
+        }
+    };
+    for item in items {
+        match item {
+            Item::Shape(shape) => {
+                match &mut shape.geometry {
+                    Geometry::Preset { at, .. } => move_by(at),
+                    Geometry::Line { from, to } => [from, to].into_iter().for_each(move_by),
+                    Geometry::Custom(custom) => paths(custom),
+                }
+                if let Some(line) = &mut shape.line {
+                    for end in line.head.iter_mut().chain(&mut line.tail) {
+                        paths(&mut end.drawn);
+                    }
+                }
+                if let Some(label) = &mut shape.text {
+                    move_by(&mut label.at);
+                }
+            }
+            Item::Label(label) => move_by(&mut label.at),
+            Item::Group(group) => shift(&mut group.items, by),
+            Item::Unsupported { .. } => {}
+        }
     }
 }
 
@@ -159,6 +202,17 @@ pub struct Shape {
     pub text: Option<Box<Label>>,
     /// Where it comes from.
     pub provenance: ProvenanceId,
+}
+
+impl Shape {
+    /// Calls `f` on every provenance the shape holds: its own, and its
+    /// text's.
+    pub fn provenances_mut(&mut self, f: &mut dyn FnMut(&mut ProvenanceId)) {
+        f(&mut self.provenance);
+        if let Some(label) = &mut self.text {
+            label_provenances(label, f);
+        }
+    }
 }
 
 /// A colour with its alpha, as DrawingML's `srgbClr` or `schemeClr` with
@@ -519,6 +573,18 @@ pub fn native_end(kind: EndKind) -> Option<&'static str> {
     }
 }
 
+/// How the lines of a text box stand between its sides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum TextAlign {
+    /// Flush left.
+    #[default]
+    Start,
+    /// Centred.
+    Center,
+    /// Flush right.
+    End,
+}
+
 /// A label: a box of text at a place in the drawing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Label {
@@ -532,6 +598,11 @@ pub struct Label {
     pub height: i64,
     /// Its text, in order.
     pub pieces: Vec<Piece>,
+    /// Whether its text breaks into lines as wide as its box; a label of a
+    /// drawing stands on one.
+    pub wraps: bool,
+    /// How its lines stand in its box.
+    pub align: TextAlign,
     /// How many quarter turns its text takes clockwise in its box, whose
     /// width and height are as the box stands: sideways, the width is the
     /// height of the text's line.
@@ -588,6 +659,10 @@ pub struct Look {
     /// In capitals, which Office sets itself (`text-transform: uppercase`,
     /// D-1339-1).
     pub caps: bool,
+    /// How far it is raised from the baseline, in thousandths of a percent of
+    /// its size, below it where negative: a quantity's powers. Word raises
+    /// or lowers it as a superscript or subscript.
+    pub baseline: i32,
     /// Hidden: it keeps its place and shows nothing, as text a step hides
     /// does (SPEC §10.4). Only a deck's step slides hide a label's text;
     /// the Word writer, which has no steps, does not read it.
@@ -775,9 +850,9 @@ pub(crate) trait Host {
     fn shape(&mut self, name: &str, provenance: ProvenanceId);
     /// Writes a label's text: a slide's `p:txBody`, or a Word text box's
     /// paragraphs, logging its runs. `fallback` writes formulas as their
-    /// readings, for a slide's fallback shapes; `centred` centres the
+    /// readings, for a slide's fallback shapes; `align` sets the
     /// paragraph, for a shape's own text.
-    fn label(&mut self, w: &mut XmlWriter, label: &Label, fallback: bool, centred: bool);
+    fn label(&mut self, w: &mut XmlWriter, label: &Label, fallback: bool, align: TextAlign);
 }
 
 /// Which file a group is written into.
@@ -856,6 +931,22 @@ pub(crate) fn write_slide_group(
     writer.host.shape(&drawing.name, drawing.provenance);
     writer.items(w, &drawing.items);
     w.end("p:grpSp");
+}
+
+/// Writes a shape of a drawing on a slide in no group, in the slide's
+/// coordinates, with the first id `host` gives.
+pub(crate) fn write_slide_shape(w: &mut XmlWriter, shape: &Shape, host: &mut dyn Host) {
+    let mut shape = shape.clone();
+    if let Some(line) = &mut shape.line {
+        line.head = None;
+        line.tail = None;
+    }
+    Writer {
+        flavour: Flavour::Slide,
+        host,
+        fallback: false,
+    }
+    .shape(w, &shape);
 }
 
 /// Writes a drawing as a Word group's `a:graphic` (`wpg:wgp`), sized as
@@ -1082,14 +1173,14 @@ impl Writer<'_> {
                 w.empty("a:noAutofit", &[]);
                 w.end("a:bodyPr");
                 w.empty("a:lstStyle", &[]);
-                self.host.label(w, label, self.fallback, true);
+                self.host.label(w, label, self.fallback, TextAlign::Center);
                 w.end("p:txBody");
             }
             (Flavour::Slide, None) => {}
             (Flavour::Word, Some(label)) => {
                 w.start("wps:txbx", &[]);
                 w.start("w:txbxContent", &[]);
-                self.host.label(w, label, false, true);
+                self.host.label(w, label, false, TextAlign::Center);
                 w.end("w:txbxContent");
                 w.end("wps:txbx");
                 w.start("wps:bodyPr", &CENTRED_BODY);
@@ -1107,7 +1198,7 @@ impl Writer<'_> {
         let id = self.host.next_id().to_string();
         let sp = self.flavour.sp();
         let mut body = vec![
-            ("wrap", "none"),
+            ("wrap", if label.wraps { "square" } else { "none" }),
             ("lIns", "0"),
             ("tIns", "0"),
             ("rIns", "0"),
@@ -1156,13 +1247,13 @@ impl Writer<'_> {
                 w.empty("a:noAutofit", &[]);
                 w.end("a:bodyPr");
                 w.empty("a:lstStyle", &[]);
-                self.host.label(w, label, self.fallback, false);
+                self.host.label(w, label, self.fallback, label.align);
                 w.end("p:txBody");
             }
             Flavour::Word => {
                 w.start("wps:txbx", &[]);
                 w.start("w:txbxContent", &[]);
-                self.host.label(w, label, false, false);
+                self.host.label(w, label, false, label.align);
                 w.end("w:txbxContent");
                 w.end("wps:txbx");
                 w.start("wps:bodyPr", &body);
@@ -1593,6 +1684,8 @@ mod tests {
                 width: i64::MAX,
                 height: 10,
                 pieces: Vec::new(),
+                wraps: false,
+                align: TextAlign::Start,
                 turns: 0,
                 provenance: ProvenanceId(4),
             })],

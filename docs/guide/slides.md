@@ -621,7 +621,15 @@ When Folio builds the deck it tries the element out, with its timed events
 and some clicks, to find how each state looks and keep room for it. A
 mistake in any state is an error then, not during the lesson. If something
 still goes wrong live, the element keeps its last picture and the presenter
-view says why. PDF, PowerPoint and Word show the first state.
+view says why.
+
+PDF and Word show the first state. PowerPoint plays an element whose timed
+events come to an end without a click or a key, started with its slide, on
+a step or by a click: its states change at their times, and a ring that
+empties clockwise from its top does so smoothly. Text that counts, such as a timer's figures,
+stays as it starts until the last state, and the next click on the slide
+ends what is running. Any other element shows its first state there, and
+the export report says why (`folio check --report export`).
 
 [This project](examples/slides/score) holds the score. The one in
 [`tests/corpus/timers`](../../tests/corpus/timers) has a timer with a

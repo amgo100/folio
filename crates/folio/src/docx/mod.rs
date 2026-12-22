@@ -243,6 +243,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
+        shaped: folio_core::runtime::drawn(db, build),
         over: Vec::new(),
         fixed_lines: Vec::new(),
     };
@@ -670,6 +671,9 @@ struct Cx<'a> {
     /// The decorated blocks whose frames are placed from Folio's pages,
     /// for the export report (D-1241-1).
     from_pages: Vec<(String, ProvenanceId)>,
+    /// The elements whose states follow a clock, such as a timer, written
+    /// as they start ([`crate::dynamic`]).
+    shaped: HashSet<Location>,
     /// The open blocks whose content is written over their ruled lines,
     /// innermost last ([`overlay`]).
     over: Vec<overlay::Over<'a>>,

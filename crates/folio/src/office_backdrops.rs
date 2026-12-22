@@ -122,6 +122,8 @@ pub(crate) fn pieces(
                 width: emu(text.size.width),
                 height: emu(text.size.height),
                 pieces,
+                wraps: false,
+                align: shapes::TextAlign::Start,
                 // Folio's turns go the other way round.
                 turns: match label.turn {
                     Turn::None => 0,
@@ -201,6 +203,7 @@ fn runs(
                         Some(Value::Keyword(k)) if matches!(k.as_str(), "italic" | "oblique")
                     ),
                     caps: transform == "uppercase",
+                    baseline: 0,
                     hidden: false,
                 },
                 provenance,

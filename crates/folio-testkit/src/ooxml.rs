@@ -193,6 +193,7 @@ pub fn sample_drawing() -> shapes::Drawing {
         bold: false,
         italic: false,
         caps: false,
+        baseline: 0,
         hidden: false,
     };
     let span = folio_syntax::Span::detached();
@@ -368,6 +369,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                     },
                     provenance: ProvenanceId(30),
                 }],
+                wraps: false,
+                align: shapes::TextAlign::Start,
                 provenance: ProvenanceId(30),
             }),
             // A disc with its number as its own text (#1644).
@@ -396,6 +399,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                         },
                         provenance: ProvenanceId(33),
                     }],
+                    wraps: false,
+                    align: shapes::TextAlign::Start,
                     provenance: ProvenanceId(33),
                 })),
                 provenance: ProvenanceId(33),
@@ -418,6 +423,8 @@ pub fn sample_drawing() -> shapes::Drawing {
                         provenance: ProvenanceId(32),
                     },
                 ],
+                wraps: false,
+                align: shapes::TextAlign::Start,
                 provenance: ProvenanceId(23),
             }),
         ],

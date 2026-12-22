@@ -127,7 +127,12 @@ fn write_one(
         Preset::Zoom => w.empty("p:zoom", &[]),
         // Emphasis effects name no transition (`Preset::named` gives
         // none of them): a cut, as for `appear`.
-        Preset::FontColor(_) | Preset::Bold | Preset::Grow | Preset::Pulse => w.empty("p:cut", &[]),
+        Preset::FontColor(_)
+        | Preset::Bold
+        | Preset::Grow
+        | Preset::Pulse
+        | Preset::Wheel
+        | Preset::LineColor(_) => w.empty("p:cut", &[]),
     }
     w.end("p:transition");
 }

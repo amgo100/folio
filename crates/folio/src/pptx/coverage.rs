@@ -5,7 +5,8 @@
 //!
 //! - **Native**: the clicks of each PowerPoint slide's build sequence and
 //!   their effects by class and preset, as PowerPoint's animation pane
-//!   lists them, with the swaps among them; the motion paths of
+//!   lists them, with the swaps among them and the timed effects of
+//!   dynamic elements; the motion paths of
 //!   continuous animations; the flipbooks of sampled frames played on one
 //!   slide.
 //! - **Split**: each step that starts a PowerPoint slide of its own, with
@@ -133,8 +134,14 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
     }
     for site in folio_core::runtime::sites(db, build) {
         let entry = still.entry(site.slide).or_default();
-        let fallback = Still::new(site.element.name.name.as_str(), StillReason::Fallback);
-        entry.push(fallback);
+        // A dynamic element that is shapes says how it plays (`super::clock`).
+        let element = site.element.name.name.as_str();
+        let location = site.element.location;
+        let played = made.dynamics.iter().find(|(at, _)| *at == location);
+        match played {
+            Some((_, reason)) => entry.extend(reason.map(|reason| Still::new(element, reason))),
+            None => entry.push(Still::new(element, StillReason::Fallback)),
+        }
     }
     for region in folio_core::live::runtime_regions(db, build) {
         let entry = still.entry(region.slide).or_default();
@@ -178,6 +185,11 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
                 let (class, preset) = effect_name(animated.effect.class, animated.effect.preset);
                 coverage.effect(class, preset);
             }
+            for timed in slide.timelines.iter().flat_map(|t| &t.effects) {
+                let (class, preset) = effect_name(timed.effect.class, timed.effect.preset);
+                coverage.effect(class, preset);
+            }
+            coverage.timed += slide.timelines.len() as u32;
             coverage.motions += slide.motions.len() as u32;
             coverage.flipbooks += slide.flipbooks.len() as u32;
             coverage.frame_slides += u32::from(slide.advance.is_some());
@@ -263,6 +275,7 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
             || coverage.transition.is_some()
             || coverage.motions > 0
             || coverage.flipbooks > 0
+            || coverage.timed > 0
             || coverage.samples > 0
             || !coverage.still.is_empty();
         if animated {
@@ -293,6 +306,7 @@ fn provenance_of(slide: &DeckSlide, target: Target) -> Option<ProvenanceId> {
         Target::Shape(index) => match slide.shapes.get(index)? {
             Shape::Picture { picture, .. } => Some(picture.provenance),
             Shape::Drawing { drawing, .. } => Some(drawing.provenance),
+            Shape::Lone { shape, .. } => Some(shape.provenance),
             _ => None,
         },
         // A backdrop's group, behind the placeholders.
@@ -337,6 +351,8 @@ fn effect_name(class: Class, preset: Preset) -> (&'static str, &'static str) {
         Preset::Bold => "Bold Reveal",
         Preset::Grow => "Grow/Shrink",
         Preset::Pulse => "Pulse",
+        Preset::Wheel => "Wheel",
+        Preset::LineColor(_) => "Line Color",
     };
     (class_name, preset)
 }

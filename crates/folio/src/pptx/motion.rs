@@ -295,15 +295,21 @@ pub(super) fn visible(slide: &DeckSlide, index: usize, click: u32) -> bool {
     shown
 }
 
-/// Puts `shape` at `at` among a slide's shapes, the effects and motions on
-/// the shapes after it following them.
-fn insert(slide: &mut DeckSlide, at: usize, shape: Shape) {
+/// Puts `shape` at `at` among a slide's shapes, what plays on the shapes
+/// after it following them.
+pub(super) fn insert(slide: &mut DeckSlide, at: usize, shape: Shape) {
     slide.shapes.insert(at, shape);
+    shift(slide, at, 1);
+}
+
+/// Moves what plays on the shapes from `from` on to the shapes `by` after
+/// them, as shapes put before them move them.
+pub(super) fn shift(slide: &mut DeckSlide, from: usize, by: usize) {
     let shift = |target: &mut Target| {
         if let Target::Shape(i) = target
-            && *i >= at
+            && *i >= from
         {
-            *i += 1;
+            *i += by;
         }
     };
     for click in &mut slide.animation.clicks {
@@ -313,6 +319,14 @@ fn insert(slide: &mut DeckSlide, at: usize, shape: Shape) {
     }
     for motion in &mut slide.motions {
         shift(&mut motion.target);
+    }
+    for flipbook in &mut slide.flipbooks {
+        flipbook.frames.iter_mut().for_each(shift);
+    }
+    for timeline in &mut slide.timelines {
+        for timed in &mut timeline.effects {
+            shift(&mut timed.target);
+        }
     }
 }
 

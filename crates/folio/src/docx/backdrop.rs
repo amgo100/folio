@@ -233,11 +233,12 @@ pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize, plac
         return;
     }
     let end = cx.drafts.len();
-    // Written as a picture of its box.
+    // Written as a picture of its box, as a dynamic element with a backdrop is.
     let pictured = cx.drafts[start..end].iter().any(|d| {
-        d.items
-            .iter()
-            .any(|i| matches!(i, Item::Laid { location, .. } if *location == block.location))
+        d.items.iter().any(|i| {
+            matches!(i, Item::Laid { location, .. } | Item::Dynamic(location, _)
+                    if *location == block.location)
+        })
     });
     if pictured {
         return;
