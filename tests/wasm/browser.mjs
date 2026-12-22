@@ -3,8 +3,8 @@
 // compiler built for WebAssembly (`crates/folio-wasm`) in a Web Worker
 // (worker.mjs). Every build's output must have the SHA-256 the
 // determinism test records for the native build
-// (`crates/folio/tests/determinism/digests.txt`), and the acceptance
-// lesson's deck must step through every slide and step, move by label and
+// (`crates/folio/tests/determinism/digests/<project>.txt`), and the
+// acceptance lesson's deck must step through every slide and step, move by label and
 // draw a thumbnail. The projects are the lesson and `figures`, whose SVG,
 // PDF and raster figures go through the rasteriser's SIMD paths in the
 // pictures DOCX keeps as fallbacks (third_party/README.md).
@@ -36,9 +36,11 @@ try {
 }
 
 const corpus = path.join(root, 'tests/corpus');
-// The digests of the native outputs, by file name (`lesson-slides.pdf`).
-const digests = new Map(fs.readFileSync(path.join(root, 'crates/folio/tests/determinism/digests.txt'), 'utf8')
-  .split('\n').filter(Boolean).map((l) => l.split(/\s+/)).map(([d, f]) => [f, d]));
+// The digests of a project's native outputs, by file name
+// (`lesson-slides.pdf`).
+const digests = (name) => Object.fromEntries(
+  fs.readFileSync(path.join(root, `crates/folio/tests/determinism/digests/${name}.txt`), 'utf8')
+    .split('\n').filter(Boolean).map((l) => l.split(/\s+/)).map(([d, f]) => [f, d]));
 
 // Each project's files by kind, as paths under /project/<name>/, and the
 // digests its builds must have.
@@ -56,8 +58,7 @@ const projects = ['lesson', 'figures'].map((name) => {
       else files.push(rel);
     }
   })(dir);
-  const expected = Object.fromEntries([...digests].filter(([f]) => f.startsWith(name + '-')));
-  return { name, sources, files, fonts, lockfile: fs.existsSync(path.join(dir, 'folio.lock')), expected };
+  return { name, sources, files, fonts, lockfile: fs.existsSync(path.join(dir, 'folio.lock')), expected: digests(name) };
 });
 
 // What the page runs: opens the project in the worker, compiles every
