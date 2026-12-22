@@ -376,7 +376,9 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
     use folio_core::eval::{Content, Node, Value as EvalValue};
     use folio_syntax::ast;
 
-    struct Walk {
+    struct Walk<'a> {
+        db: &'a dyn Db,
+        build: Build<'a>,
         variant: Option<String>,
         target: String,
         /// The scoped rules that apply where the walk is: each subject's
@@ -385,7 +387,7 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
         out: HashMap<Location, Mask>,
     }
 
-    impl Walk {
+    impl Walk<'_> {
         fn applies(&self, scope: Option<&str>) -> bool {
             scope.is_none_or(|s| Some(s) == self.variant.as_deref() || s == self.target)
         }
@@ -461,13 +463,7 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
                         let Some(rule) = syntax.cast::<ast::ScopedRule<'_>>() else {
                             continue;
                         };
-                        let applies = rule.scopes().all(|scope| {
-                            scope.names().any(|n| {
-                                let n = n.get().as_str();
-                                Some(n) == self.variant.as_deref() || n == self.target
-                            })
-                        });
-                        if !applies {
+                        if !folio_core::variants::rule_applies(self.db, self.build, rule) {
                             continue;
                         }
                         let fields = rule
@@ -494,6 +490,8 @@ fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Loca
     }
 
     let mut walk = Walk {
+        db,
+        build,
         variant: build.variant(db).as_ref().map(|v| v.to_string()),
         target: build.target(db).to_string(),
         rules: Vec::new(),

@@ -1,0 +1,57 @@
+#element scheme() {
+  kind: block
+  body: blocks
+}
+
+#element teachernote() {
+  kind: block
+  body: blocks
+}
+
+#doc(title: [Moments and equilibrium])
+
+= Section A
+
+#question[
+  A uniform door of weight $qty("120", "N")$ hangs on two hinges.
+  #part(marks: 2)[
+    State the conditions for equilibrium.
+    #scheme[
+      - No resultant force.
+      - No resultant moment about any point.
+    ]
+    #teachernote[Many forget the moment.]
+  ]
+  #part(marks: 3)[
+    The door is $qty("0.80", "m")$ wide and the hinges are $qty("1.5", "m")$
+    apart. Find the horizontal force on the top hinge.
+    #scheme[
+      Moments about the bottom hinge:
+      $ F times 1.5 = 120 times 0.40 $ <moments>
+      so $F = qty("32", "N")$.
+    ]
+  ]
+]
+
+#question(marks: 1)[
+  Which way does the lower hinge push the door?
+  #scheme[Away from the wall, as @moments has no other horizontal force.]
+]
+
+#in-variant("booklet")[
+  = Mark schemes
+
+  #collected("schemes")
+]
+
+#in-variant("table")[
+  = Mark schemes
+
+  #grid(column-tracks: (18mm, 1fr, 16mm))[
+    | Part | Scheme | Marks |
+    |---|---|---|
+    #collected("schemes")[
+      | #full-number() | #slot() | #field("marks") |
+    ]
+  ]
+]
