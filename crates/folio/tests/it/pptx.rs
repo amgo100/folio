@@ -1699,7 +1699,8 @@ fn a_grouped_header_keeps_the_slide_title_and_transparency() {
 fn a_grouped_element_may_hold_a_table_and_stays_text_in_a_cell() {
     // A table in a slot is the element's content, not its template's: the
     // element is still grouped, the table placed over it. In a table cell,
-    // which holds text only, the element is its text.
+    // which holds text only, the element is its text, where the grid is
+    // asked to be a table.
     let element = "#element example() {\n  kind: block\n  body: slots(statement: blocks)\n  \
                    counter: auto\n  ref-key: \"example\"\n  words: (en: \"Example\")\n}\n\n";
     let styles = format!(
@@ -1721,7 +1722,7 @@ fn a_grouped_element_may_hold_a_table_and_stays_text_in_a_cell() {
     assert!(group < table, "{slide}");
 
     let in_cell = world(
-        &styles,
+        &format!("{styles}grid {{ pptx-grid: table; }}\n"),
         &format!(
             "{element}== Motion\n\n#grid[\n  | #example[#statement[A ball is dropped.]] | b |\n]\n"
         ),

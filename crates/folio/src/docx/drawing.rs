@@ -116,6 +116,7 @@ impl<'a> Render<'a> {
             height: emu(size.height.to_pt()),
             alt: alt.to_owned(),
             provenance,
+            clip: None,
         })
     }
 
@@ -133,16 +134,23 @@ impl<'a> Render<'a> {
         let loaded = &image.loaded;
         let bytes = loaded.image.bytes().to_vec();
         let upright = loaded.image.orientation() == Orientation::Normal;
-        let size = image_size(image, line);
+        let crate::office_shapes::OfficePicture { size, clip, .. } =
+            crate::office_shapes::picture_clip(image, image_size(image, line));
+        // A cropped image is stored whole, at its own shape, which the crop
+        // reads in proportions of.
+        let whole = match &clip {
+            Some(clip) if clip.crop != [0; 4] => folio_core::layout::image_view(image, size).1,
+            _ => size,
+        };
         let stored = match loaded.image.format() {
             ImageFormat::Png => Image::Png(bytes),
             ImageFormat::Jpeg if upright => Image::Jpeg(bytes),
             _ => {
-                let mut fragment = Fragment::new(size);
+                let mut fragment = Fragment::new(whole);
                 fragment.items.push((
                     Point::zero(),
                     FragmentItem::Image(ImageBox::new(
-                        size,
+                        whole,
                         loaded.image.clone(),
                         Location::DETACHED,
                     )),
@@ -156,6 +164,7 @@ impl<'a> Render<'a> {
             height: emu(size.height.to_pt()),
             alt: image.alt.as_deref().unwrap_or("").to_owned(),
             provenance,
+            clip,
         })
     }
 }
@@ -175,28 +184,16 @@ fn capped(size: Size) -> Size {
     Size::new(size.width * scale, size.height * scale)
 }
 
-/// The size of an image in lines `line` wide, as layout sizes it: its
-/// `width` as a length, or a share of the line, and its natural width
-/// narrowed to the line for `auto`; its height in proportion. A side
+/// The size of an image's box in lines `line` wide, as layout sizes it
+/// (`folio_core::layout::image_size`, its `aspect-ratio` included). A side
 /// longer than Word's largest page narrows both in proportion.
 fn image_size(image: &TextImage, line: folio_component::Abs) -> Size {
-    use folio_component::{Abs, Value};
-    let natural = image.loaded.size;
-    let line = line.max(Abs::zero());
-    let width = match &image.width {
-        Value::Length(length) => *length,
-        Value::Ratio(ratio) => line * ratio.get(),
-        Value::Number(number) => line * number.get(),
-        Value::Int(number) => line * *number as f64,
-        _ => natural.width.min(line),
-    }
-    .max(Abs::zero());
-    let height = if natural.width > Abs::zero() {
-        natural.height * (width.to_pt() / natural.width.to_pt())
-    } else {
-        natural.height
-    };
-    capped(Size::new(width, height.max(Abs::zero())))
+    let line = line.max(folio_component::Abs::zero());
+    capped(folio_core::layout::image_size(
+        image,
+        line,
+        folio_component::Abs::zero(),
+    ))
 }
 
 /// The fonts of a [`Render`], as `folio-render` reads them.

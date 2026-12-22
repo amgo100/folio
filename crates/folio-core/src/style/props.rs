@@ -709,6 +709,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
+    // SPEC §7.2 (#1337): a grid that fills the block's border box behind
+    // its content, a list of levels as `grid-levels` takes.
+    prop("background-grid", Any, Value::None, Layout);
     // SPEC §7.2 (#1630): the radii of the border box's corners, one to
     // four in CSS's order (top-left, top-right, bottom-right,
     // bottom-left), each a length or a ratio of the box's shorter side
@@ -873,11 +876,20 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             Auto,
             // `none` is the literal of the expression language.
             PropertyType::None,
-            kw(&["block", "inline", "hidden", "space"]),
+            kw(&["block", "inline", "run-in", "hidden", "space"]),
             // SPEC §6.3: `placeholder("Solution in the mark scheme")`.
             PropertyType::Call(EcoVec::from([n("placeholder")])),
         ]),
         Value::Auto,
+        Layout,
+    );
+    // SPEC §7.2, D-1643-1: what stands between an element set with
+    // `display: run-in` and the paragraph it starts, in the element's
+    // style.
+    prop(
+        "run-in-separator",
+        Str,
+        Value::Str("\u{2003}".into()),
         Layout,
     );
     prop("show-only", Any, Value::None, Layout);
@@ -1185,10 +1197,21 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("label-gap", Length, pt(3.0), Layout);
+    // Whether labels and legends keep clear of a primitive's lines, or
+    // treat them as paper: `none` (SPEC §9.3, D-1230-1).
+    prop(
+        "label-avoid",
+        any_of([Auto, PropertyType::None]),
+        Value::Auto,
+        Layout,
+    );
     // How far an axis's tick reaches on each side of it (SPEC §9.2): read
     // on its parts `tick` and `minor-tick`, the latter 1pt in the base
     // stylesheet.
     prop("tick-length", Length, pt(2.0), Layout);
+    // The levels of graph paper, finest first (SPEC §9.2, #1337): each a
+    // spacing and, optionally, a width, a colour and a dash style.
+    prop("grid-levels", Any, mm(5.0), Layout);
     // The corner of the drawing a legend stands in (SPEC §9.3): `auto`
     // for the one whose box meets the fewest of the drawing's lines.
     prop(
@@ -1429,6 +1452,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "docx-note",
         kw(&["text-box", "footnote"]),
         Value::Keyword(n("text-box")),
+        Paint,
+    );
+
+    // SPEC §11.3, #1639: what a grid becomes in PowerPoint: a table, a
+    // shape for each cell where layout sets it, or as its cells need.
+    prop(
+        "pptx-grid",
+        any_of([Auto, kw(&["table", "shapes"])]),
+        Value::Auto,
         Paint,
     );
 

@@ -112,11 +112,11 @@ pub use self::inline::draws_box;
 pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
-    Radius, Region, Rules, Sides,
+    Radius, Region, Rules, Sides, stroke,
 };
 use self::math::maths;
 pub(crate) use self::math::redraw;
-pub use self::math::{Display, LaidMath, Maths, Number};
+pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
     MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
     clip_below, drawing_items, resolve_backdrop, resolved,

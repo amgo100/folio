@@ -43,10 +43,11 @@ A proptest's `<name>.proptest-regressions` file sits beside its module in
 
 These stay executables of their own, each for the reason its crate's
 `tests/it/main.rs` gives: `folio`'s `determinism` and `cancellation`,
-`folio-cli`'s `toolchain`, `folio-core`'s `memory` and `folio-text`'s
-`shaping_thread`. Crates with
-one test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it as
-it is.
+`folio-cli`'s `toolchain`, `folio-core`'s `memory`, `folio-text`'s
+`shaping_thread` and `folio-preview`'s `frames`, whose tests time frames in
+Chromium and so run beside no other test. Crates with
+one other test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it
+as it is.
 
 **Adding a test file.** Put it in `tests/it/<name>.rs` and add `mod
 <name>;` to `tests/it/main.rs`, in alphabetical order. A file left at
