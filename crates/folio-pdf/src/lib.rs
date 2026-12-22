@@ -66,7 +66,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::Range;
 use std::sync::Arc;
 
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use folio_component::{
     Abs, FillRule, FontId, Fragment, FragmentItem, GlyphRun, ImageBox, LineCap, LineJoin, Location,
     Paint, PathItem, Point, Shape, SourceRef,
@@ -566,6 +566,10 @@ pub struct Tag {
     /// the page's body before its notes. Its place in the structure, where
     /// its anchor is, does not change.
     pub foot: bool,
+    /// Whether it is a note set in the margin (SPEC §7.6), which PDF 2.0
+    /// does not count among the footnotes, though [`Self::foot`] draws it
+    /// as one.
+    pub margin: bool,
     /// Whether it is a float (SPEC §7.5), which the page builder may draw
     /// out of reading order: at the top of its anchor's page, above the
     /// text before it, at the top or foot of a later page, or on a page of
@@ -595,6 +599,7 @@ impl Tag {
             text: None,
             children: Vec::new(),
             foot: false,
+            margin: false,
             float: false,
             boxless: false,
             math: None,
@@ -976,7 +981,9 @@ pub fn write_checked_with(
     let first_result = match first.result {
         // An element where PDF does not allow it, which the validator
         // does not check, fails PDF/UA-1 as the errors it finds do.
-        Ok(_) if !first.missing.misplaced.is_empty() => Err(KrillaError::Validation(Vec::new())),
+        Ok(_) if !first.missing.misplaced.is_empty() || !first.missing.unmathed.is_empty() => {
+            Err(KrillaError::Validation(Vec::new()))
+        }
         other => other,
     };
     let (bytes, pdf_ua) = match first_result {
@@ -1044,8 +1051,14 @@ fn reasons(
             }
         }
     }
-    // krilla's validator does not check where elements stand: the tagger
-    // does.
+    // krilla's validator does not check that formulas are MathML nor where
+    // elements stand: the tagger does.
+    for &source in &missing.unmathed {
+        let warning = formula_without_mathml(source, standard);
+        if !why.contains(&warning) {
+            why.push(warning);
+        }
+    }
     for &source in &missing.misplaced {
         let warning = misplaced_element(source, standard);
         if !why.contains(&warning) {
@@ -2725,6 +2738,19 @@ fn misplaced_element(source: SourceRef, standard: Standard) -> Warning {
             ),
         ),
         hint: Some("the PDF is still tagged, as fully as Folio can tag it".into()),
+    }
+}
+
+/// The warning for a formula without MathML, which PDF/UA-2 asks for: one
+/// too large to have any.
+fn formula_without_mathml(source: SourceRef, standard: Standard) -> Warning {
+    Warning {
+        source,
+        message: unclaimed(standard, "this formula is too large to write as MathML"),
+        hint: Some(eco_format!(
+            "break it into formulas of at most {} parts",
+            folio_math::mathml::MAX_ELEMENTS
+        )),
     }
 }
 

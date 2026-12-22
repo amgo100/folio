@@ -499,7 +499,14 @@ impl Writer<'_> {
                 self.left -= 1;
                 tds.push(Element::new("mtd", self.nodes(cell.nodes(), alphabet)));
             }
-            // Every row has every column.
+            // Every row has every column. The cells it lacks count too: a
+            // short row after a long one has many.
+            let empty = columns - tds.len();
+            if empty >= self.left {
+                self.left = 0;
+                break;
+            }
+            self.left -= empty;
             tds.resize_with(columns, || Element::new("mtd", Vec::new()));
             trs.push(Element::new("mtr", tds));
         }
@@ -842,6 +849,20 @@ mod tests {
             row = Row::new([Node::Frac(std::sync::Arc::new(frac))]);
         }
         let formula = Formula::row(row, Span::detached());
+        assert_eq!(
+            formula.mathml(&NumberFormat::POINT, VectorStyle::BoldUpright, true),
+            None
+        );
+        // One long row makes every short row after it as long.
+        let long = Row::new((0..1200).map(|_| Node::AlignPoint(Span::detached())));
+        let short = Row::new([Node::number("1".into(), Span::detached())]);
+        let lines = std::iter::once(long).chain((0..1200).map(|_| short.clone()));
+        let span = Span::detached();
+        let formula = Formula::new(lines.map(|row| crate::Line {
+            row,
+            label: None,
+            span,
+        }));
         assert_eq!(
             formula.mathml(&NumberFormat::POINT, VectorStyle::BoldUpright, true),
             None

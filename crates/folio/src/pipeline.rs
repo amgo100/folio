@@ -1560,6 +1560,7 @@ fn held(
             let mut note = s.of(&text.notes[anchor.note], true);
             // Drawn after its page's body (SPEC §7.8).
             note.foot = true;
+            note.margin = text.notes[anchor.note].margin;
             if s.ua2 && matches!(note.role, Role::Group | Role::Captioned) {
                 note.role = Role::Note;
             }

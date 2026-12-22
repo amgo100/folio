@@ -2317,3 +2317,23 @@ fn footnotes_have_a_type_in_pdf_ua_2() {
     assert!(pdf.contains("/S/FENote"));
     assert!(pdf.contains("/NoteType/Footnote"));
 }
+
+/// PDF/UA-2 requires MathML for mathematics: a formula without any, as one
+/// too large for it has none, keeps the document from claiming it, with a
+/// warning at the formula, which has its alternate description.
+#[test]
+fn a_formula_without_mathml_does_not_claim_pdf_ua_2() {
+    let (pages, mut structure) = formula();
+    structure.children[0].children[0].math = None;
+    let document = document_ua_2(&pages, &structure);
+    let written = write(&document).unwrap();
+    assert!(!written.pdf_ua);
+    assert_eq!(written.warnings, preflight(&document).warnings);
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert_eq!(written.warnings[0].source, SourceRef(4));
+    assert!(written.warnings[0].message.contains("MathML"));
+    let pdf = text(&written.bytes);
+    assert!(!pdf.contains("pdfuaid:part"));
+    assert!(pdf.contains("/Alt(x = 2)"));
+    assert!(write(&tests::document(&pages, &structure)).unwrap().pdf_ua);
+}

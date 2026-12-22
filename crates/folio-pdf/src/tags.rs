@@ -75,6 +75,8 @@ pub(crate) struct Tagger<'a> {
     untitled: Vec<SourceRef>,
     /// The sources of figures with content but no alternate description.
     undescribed: Vec<SourceRef>,
+    /// For PDF/UA-2, the formulas with content but no MathML.
+    unmathed: Vec<SourceRef>,
     /// The `Link` node of each run of a link's glyphs, by the run's index.
     links: Vec<Option<usize>>,
     /// The nodes of the inline formulas and images that hold content of
@@ -194,6 +196,8 @@ pub(crate) struct Missing {
     pub(crate) untitled: Vec<SourceRef>,
     /// Figures with content but no alternate description.
     pub(crate) undescribed: Vec<SourceRef>,
+    /// For PDF/UA-2, formulas with content but no MathML.
+    pub(crate) unmathed: Vec<SourceRef>,
     /// Elements that stand where PDF does not allow them ([`Place`]),
     /// such as a paragraph in a table's row: the element's source, or
     /// that of the element around it.
@@ -310,6 +314,7 @@ impl<'a> Tagger<'a> {
             headings: Vec::new(),
             untitled: Vec::new(),
             undescribed: Vec::new(),
+            unmathed: Vec::new(),
             links: Vec::new(),
             link_objects: HashMap::new(),
             feet: HashMap::new(),
@@ -1246,11 +1251,19 @@ impl<'a> Tagger<'a> {
         }
     }
 
-    /// Notes a figure without an alternate description when `target`,
-    /// which content is about to be added to, is one that shows nothing
-    /// yet.
+    /// Notes a figure without an alternate description, or for PDF/UA-2 a
+    /// formula without MathML, when `target`, which content is about to be
+    /// added to, is one that shows nothing yet.
     fn note_figure(&mut self, target: usize) {
         let out = &self.nodes[target];
+        if self.named.is_some()
+            && let Kind::Input(tag) = out.kind
+            && tag.role == Role::Formula
+            && tag.math.is_none()
+            && out.kids.is_empty()
+        {
+            self.unmathed.push(tag.source);
+        }
         if let Kind::Input(tag) = out.kind
             && tag.role == Role::Figure
             && out.kids.is_empty()
@@ -1346,6 +1359,7 @@ impl<'a> Tagger<'a> {
             missing: Missing {
                 untitled: self.untitled,
                 undescribed: self.undescribed,
+                unmathed: self.unmathed,
                 misplaced,
             },
         }
@@ -1873,7 +1887,7 @@ fn group(
             Role::Label => KTag::Lbl.into(),
             Role::Caption => KTag::Caption.into(),
             Role::Note => KTag::Note
-                .with_note_type(Some(if tag.foot {
+                .with_note_type(Some(if tag.foot && !tag.margin {
                     NoteType::Footnote
                 } else {
                     NoteType::None

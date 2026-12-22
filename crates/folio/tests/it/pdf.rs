@@ -1281,7 +1281,9 @@ fn the_structure_of_pdf_ua_2() {
         assert!(tree.contains(expected), "no {expected:?} in\n{tree}");
     }
     let text = String::from_utf8_lossy(&pdf);
-    assert!(text.contains("/NoteType/Footnote"));
+    // The footnote; the sidenote and the margin figure.
+    assert_eq!(text.matches("/NoteType/Footnote").count(), 1);
+    assert_eq!(text.matches("/NoteType/None").count(), 2);
 }
 
 /// A document of `main` written for PDF/UA-2, which claims it.
