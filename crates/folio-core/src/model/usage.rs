@@ -32,6 +32,8 @@ pub struct Uses {
     /// Whether it holds an entry of a list with a body, which Select
     /// leaves out where the variant does not show its instance.
     pub(crate) entries: bool,
+    /// Whether it prints a collection (SPEC §6.2).
+    pub collected: bool,
 }
 
 impl Uses {
@@ -57,6 +59,8 @@ impl Uses {
             self.names.insert(element.name.clone());
         }
         self.entries |= super::listed::is_entry(element);
+        self.collected |=
+            super::collected::is_collected(element) || super::collected::row(element).is_some();
         let mut walk = Walk::new(self);
         for (_, value) in element.fields.iter() {
             if !matches!(value, Value::Content(_)) {
@@ -70,6 +74,7 @@ impl Uses {
         self.names.extend(other.names.iter().cloned());
         self.refs |= other.refs;
         self.entries |= other.entries;
+        self.collected |= other.collected;
     }
 }
 

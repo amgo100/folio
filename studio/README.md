@@ -67,8 +67,9 @@ when the folder holds a `folio.toml` or a file the template writes) and
 opens it.
 
 *Project Settings…* (File menu, palette) shows `folio.toml` as a form: the
-language, stylesheets, variants with their targets, numbering groups and
-output (folio-node's `Project.settings()` and `editSettings`, through
+language, stylesheets, switches with their values, variants with their
+targets and a value for each switch, numbering groups and output
+(folio-node's `Project.settings()` and `editSettings`, through
 `folio::manifest_edit`, which keeps the file's comments and layout). Each
 change is written to the folder at once, not as an undo step, and every
 window reads its builds again; a change the manifest's rules refuse is

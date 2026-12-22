@@ -650,6 +650,10 @@ struct PageOut {
     queue: EcoVec<Carried>,
     /// The source of a footnote that overflows the page, and by how much.
     note_overflow: Option<(Span, Abs)>,
+    /// How tall the notes at its foot are with the separator.
+    notes_height: Abs,
+    /// Whether a layout container on it left out notes of its regions.
+    notes_left: bool,
     /// What else the page reports as `page-overflow` warnings: problems of
     /// the layout containers on it (SPEC §3.3) and page breaks it could not
     /// make, each with its source.
@@ -675,6 +679,8 @@ struct PageOut {
     cost: u64,
     /// The height of the page's last line of text, zero where it has none.
     last_line: Abs,
+    /// The leading of that line's paragraph.
+    last_leading: Option<Abs>,
     /// The sidenotes anchored on the page, set in its margin column, each
     /// with the heights of its anchor line from the top of the body (SPEC §7.6).
     margin: EcoVec<(Arc<super::flow::Note>, super::flow::Level)>,
@@ -859,7 +865,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
-    let containers = Containers::new(host.as_ref(), styled);
+    let containers = Containers::new(host.as_ref(), styled, build.target(db));
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
@@ -1376,7 +1382,7 @@ pub fn page_backdrop_pieces(
             cache: db.layout_cache(),
             shared: &cache.shared,
             now: cache.now(),
-            containers: &Containers::new(host.as_ref(), styled),
+            containers: &Containers::new(host.as_ref(), styled, build.target(db)),
         },
         host: host.as_ref(),
         call: None,
@@ -2794,7 +2800,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         styled,
         furnish: Some(&furnish),
         backdrop: Some(&backdrop),
-        containers: &Containers::new(host.as_ref(), styled),
+        containers: &Containers::new(host.as_ref(), styled, build.target(db)),
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
@@ -3582,6 +3588,7 @@ fn build_pages(
             container_floats: None,
             column_breaks: false,
             until: None,
+            taller: None,
             align: input.slides.and_then(|slides| {
                 run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
             }),

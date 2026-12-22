@@ -156,6 +156,7 @@ const STYLE_INSERTIONS: &[&str] = &[
     "render ",
     "as ",
     "@variant ",
+    "@variant[a=b]",
     "@import ",
     ":has(",
     ":step(2-",

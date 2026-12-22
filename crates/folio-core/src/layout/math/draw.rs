@@ -87,7 +87,7 @@ pub(super) fn drawings(
             collected.paragraphs.len(),
             &collected.maths,
             &collected.pictures,
-            &super::super::Containers::new(host.as_ref(), styled),
+            &super::super::Containers::new(host.as_ref(), styled, build.target(db)),
         )
         .0
     });
@@ -808,15 +808,17 @@ pub(in crate::layout) fn from_bez(path: &BezPath) -> Path {
     out
 }
 
-/// The paragraphs of the labels of a build's drawings, by index: they are
-/// set on lines of their own, so the lines the `lines` query breaks them
-/// into at the body's width are not reported.
+/// The paragraphs of the labels of a build's drawings, by index, and of the
+/// boxes that stand for missing images: they are set on lines of their own,
+/// so the lines the `lines` query breaks them into at the body's width are
+/// not reported.
 pub(in crate::layout) fn label_paragraphs(text: &Text) -> HashSet<usize> {
-    text.paragraphs
-        .iter()
-        .flat_map(|p| p.objects.iter().filter_map(|o| o.drawing.as_deref()))
+    let objects = || text.paragraphs.iter().flat_map(|p| &p.objects);
+    objects()
+        .filter_map(|o| o.drawing.as_deref())
         .flat_map(|d| std::iter::once(d).chain(d.states.iter().map(|s| &**s)))
         .flat_map(drawing_labels)
+        .chain(objects().filter_map(|o| Some(o.placeholder.as_ref()?.paragraph)))
         .collect()
 }
 
@@ -1190,6 +1192,7 @@ pub(in crate::layout) fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
     LaidImage {
         metrics,
         items,
+        placeholder: None,
         drawing: Some(Arc::new(resolved)),
         states: EcoVec::new(),
     }

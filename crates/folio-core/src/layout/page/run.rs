@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::locate::Location;
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, ContainerState, Size};
+use folio_component::{Abs, ContainerState, FlowStretch, Size};
 use folio_syntax::Span;
 
 use super::super::container::{ContainerLeaf, ContainerRead};
@@ -100,6 +100,9 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// before at the latest, even where that leaf would fit
     /// (`LayoutCx::flow_into_before`, SPEC §3.3, D-1126-1).
     pub(in crate::layout) until: Option<usize>,
+    /// For a region of a layout container, what makes its flow taller than
+    /// it is (`LayoutCx::flow_stretched`, SPEC §3.3).
+    pub(in crate::layout) taller: Option<Taller>,
     /// How the page aligns the content of the slide that starts on it
     /// (`align-content`, SPEC §11.3), if it does.
     pub(in crate::layout) align: Option<SlideAlign>,
@@ -110,6 +113,42 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// For the region of an area of a slide, the page's baseline grid as it
     /// runs from the area's top (SPEC §7.3, §11.3).
     pub(in crate::layout) area_grid: Option<BaselineGrid>,
+}
+
+/// What makes the flow of a region of a layout container taller, where the
+/// container asks for that (`LayoutCx::flow_stretched`, SPEC §3.3).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(in crate::layout) enum Taller {
+    /// The space between blocks before leaf `.0` of the flow, `.1` wider.
+    Space(usize, Abs),
+    /// Paragraph leaf `.0` of the flow, set a line longer.
+    Paragraph(usize),
+}
+
+impl Taller {
+    /// It as a container passes it back, `space` being how wide the space
+    /// it widens is.
+    pub(in crate::layout) fn encode(self, space: Option<Abs>) -> FlowStretch {
+        let code = match self {
+            Self::Space(k, by) => EcoVec::from([k as u64, by.to_pt().to_bits()]),
+            Self::Paragraph(k) => EcoVec::from([k as u64]),
+        };
+        FlowStretch::new(code, space)
+    }
+
+    /// What [`Self::encode`] gave, or `None` for a code a container made
+    /// up.
+    pub(in crate::layout) fn decode(stretch: &FlowStretch) -> Option<Self> {
+        match *stretch.code.as_slice() {
+            [k] => Some(Self::Paragraph(usize::try_from(k).ok()?)),
+            [k, by] => {
+                let by = f64::from_bits(by);
+                by.is_finite()
+                    .then_some(Self::Space(usize::try_from(k).ok()?, Abs::pt(by)))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The [`PageRequest::area_tops`] of the page that starts at leaf `item` of
@@ -854,6 +893,7 @@ impl<'a> Run<'a> {
             container_floats: None,
             column_breaks: false,
             until: None,
+            taller: None,
             align: None,
             area_tops: EcoVec::new(),
             area_grid: None,
@@ -1456,6 +1496,14 @@ impl<'a> Run<'a> {
             width
         };
         let shift = at.dx();
+        // Where the region is to be taller, by a space or a line (SPEC
+        // §3.3).
+        let taller = page.taller.filter(|_| self.main);
+        let spaced = match taller {
+            Some(Taller::Space(at, by)) if at == k && from == 0 => Some(item.before.spaced(by)),
+            _ => None,
+        };
+        let start = spaced.as_ref().unwrap_or(&item.before);
         let empty = |before: &Boundary| Placed {
             before: before.clone(),
             item: k,
@@ -1468,27 +1516,27 @@ impl<'a> Run<'a> {
             shift: Abs::zero(),
         };
         match &item.leaf {
-            Leaf::Empty => self.leaves.push(empty(&item.before)),
+            Leaf::Empty => self.leaves.push(empty(start)),
             Leaf::Band(band) => {
-                let before = item.before.clone();
+                let before = start.clone();
                 self.read_band(k, band, None, before, false);
             }
             Leaf::Container(_) => {
-                let before = item.before.clone();
+                let before = start.clone();
                 self.read_container(k, None, before);
             }
             Leaf::Box(object) if object.spare.is_some() => {
                 let object = self.spare(k, object);
                 self.leaves.push(Placed {
                     object: Some(object),
-                    ..empty(&item.before)
+                    ..empty(start)
                 });
             }
             Leaf::Box(object) => {
                 let body = page.body;
                 self.leaves.push(Placed {
                     object: Some(BlockObject::at_width(object, body, width)),
-                    ..empty(&item.before)
+                    ..empty(start)
                 });
             }
             Leaf::Paragraph(info) => {
@@ -1513,6 +1561,9 @@ impl<'a> Run<'a> {
                         })
                         .collect();
                     (info.with_slots(&slots, page.caches), true)
+                } else if taller == Some(Taller::Paragraph(k)) {
+                    let paragraph = info.looser_at(body, width, page.caches);
+                    (shifted(paragraph, -shift), true)
                 } else {
                     let (paragraph, rebroken) = info.at_width(body, width, page.caches);
                     (shifted(paragraph, -shift), rebroken)
@@ -1527,12 +1578,12 @@ impl<'a> Run<'a> {
                     || paragraph.hooked
                     || (self.main && item.stack.iter().any(|(b, _)| b.extend != Extend::None));
                 if paragraph.layout.lines.is_empty() {
-                    self.leaves.push(empty(&item.before));
+                    self.leaves.push(empty(start));
                     return;
                 }
                 for line in from..paragraph.layout.lines.len() {
                     let before = if line == 0 {
-                        item.before.clone()
+                        start.clone()
                     } else {
                         item.between(&paragraph, line)
                     };
@@ -3085,6 +3136,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         .filter(|(k, _, _)| *k < found.end)
         .map(|(_, note, e)| (note.location, floats.top + e.top))
         .collect();
+    let last = run.leaves[..found.end]
+        .iter()
+        .rev()
+        .find(|leaf| leaf.line.is_some());
     let out = PageOut {
         hash: content_hash(&fragment),
         fragment,
@@ -3098,6 +3153,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         overflow,
         queue,
         note_overflow,
+        notes_height: found.notes.height,
+        notes_left: (run.leaves[..found.end].iter())
+            .filter_map(|leaf| leaf.container.as_ref())
+            .any(|laid| laid.notes_left),
         reports,
         inner,
         wrap_moved: floats.moved(floats.entries.len()).into_iter().collect(),
@@ -3125,11 +3184,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             run.boundary(found.end).penalty
         }
         .to_bits(),
-        last_line: run.leaves[..found.end]
-            .iter()
-            .rev()
-            .find(|leaf| leaf.line.is_some())
-            .map_or(Abs::zero(), |leaf| leaf.height()),
+        last_line: last.map_or(Abs::zero(), |leaf| leaf.height()),
+        last_leading: last
+            .and_then(|leaf| leaf.line.as_ref())
+            .map(|(info, _)| info.leading),
         handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
         point,

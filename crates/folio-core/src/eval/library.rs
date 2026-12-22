@@ -134,6 +134,27 @@ pub(super) const LIST_VALUES: &[(&str, NativeFn)] = &[
     ("field", list_field),
 ];
 
+/// What the body of `#collected("schemes")[..]` shows besides
+/// [`LIST_VALUES`] (SPEC §6.2, D-1335-1).
+pub(super) const COLLECTED_VALUES: &[(&str, NativeFn)] = &[
+    (crate::model::collected::FULL_NUMBER, list_full_number),
+    ("slot", list_slot),
+];
+
+/// `full-number()`: the number of an entry's element in full, *3(b)(ii)*.
+fn list_full_number(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    list_value(vm, crate::model::collected::FULL_NUMBER, None, args.span)
+}
+
+/// `slot()`: what is collected in an entry.
+fn list_slot(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    Ok(Value::Content(vm.builtin(
+        crate::model::collected::SLOT,
+        Vec::new(),
+        args.span,
+    )?))
+}
+
 /// `counter()`: the instance's number, as a template's `counter()` shows
 /// it.
 fn list_counter(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {

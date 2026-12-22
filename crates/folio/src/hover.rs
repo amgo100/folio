@@ -5,6 +5,8 @@
 //!   as go-to-definition shows it ([`crate::definition::schema_text`]).
 //! - A field of an element's call (`caption:`): its type, its default and
 //!   the element it belongs to.
+//! - A switch, where a script, a scope or a call names it: its values and
+//!   the variants that have each.
 //! - A property in a stylesheet: its type, initial value, inheritance,
 //!   whether it affects layout or only paint, and the component it comes
 //!   from.
@@ -69,6 +71,12 @@ fn at_leaf(world: &World, leaf: &LinkedNode<'_>, path: &str) -> Option<Hover> {
             text: token_text(world, &token, path),
         });
     }
+    if let Some(switch) = crate::switches::named_at(world, leaf) {
+        return Some(Hover {
+            range,
+            text: crate::switches::describe(world, &switch),
+        });
+    }
     if let Some((namespace, name)) = crate::definition::element_at(world, leaf) {
         let element = crate::definition::resolve_element(world, namespace.as_deref(), &name)?;
         let text = crate::definition::schema_text(world, &element.to_string())?;
@@ -124,7 +132,7 @@ fn field_text(world: &World, call: &LinkedNode<'_>, field: &str) -> Option<Strin
         _ => return None,
     };
     let element = crate::definition::resolve_element(world, namespace.as_deref(), &name)?;
-    let schema = folio_core::model::schema(world.db(), world.project(), &element)?;
+    let schema = folio_core::model::editing_schema(world.db(), world.project(), &element)?;
     if let Some(decl) = schema.fields.iter().find(|f| f.name.as_str() == field) {
         let default = match &decl.default {
             Some(value) => format!(", default `{}`", crate::explain::value_text(value)),

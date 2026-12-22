@@ -288,11 +288,11 @@ impl Frame {
 /// large item costs little, and is compared within one process, never
 /// written out.
 pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::hash::{Hash, Hasher};
 
     use crate::eval::Value;
 
-    fn walk(value: &Value, hasher: &mut DefaultHasher, budget: &mut u32) {
+    fn walk(value: &Value, hasher: &mut impl Hasher, budget: &mut u32) {
         if *budget == 0 {
             return;
         }
@@ -325,7 +325,7 @@ pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
         }
     }
 
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = crate::hash::keyed();
     walk(item, &mut hasher, &mut 256);
     hasher.finish()
 }
