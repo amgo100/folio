@@ -125,8 +125,9 @@ use self::math::maths;
 pub(crate) use self::math::{ChangedLabel, redraw, relook, resolve_again};
 pub use self::math::{Display, LaidMath, Maths, Number, image_radii, image_size, image_view};
 pub use self::math::{
-    MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
-    background_grid, clip_below, drawing_items, grid_slice, resolve_backdrop, resolved, trim_grid,
+    MAX_BACKDROP_STACK, Refit, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
+    background_grid, clip_below, drawing_items, grid_slice, refitted, resolve_backdrop, resolved,
+    scaled, trim_grid,
 };
 pub(crate) use self::page::StepHides;
 pub(crate) use self::page::redecorated;

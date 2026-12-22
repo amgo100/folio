@@ -15,7 +15,10 @@ use folio_draw::{
     Vec2,
 };
 
+mod refit;
 pub mod resolved;
+
+pub use self::refit::{Refit, refitted};
 
 use self::resolved::{
     MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
@@ -25,6 +28,7 @@ use self::resolved::{
 
 use std::sync::Arc;
 
+use super::super::Cache;
 use super::{Images, LaidImage, LaidMath, Maths};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
@@ -34,7 +38,7 @@ use crate::layout::flow::{Alone, set_alone};
 use crate::layout::paragraph::ObjectMetrics;
 use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
-use crate::style::{BoxGeometry, BoxLen, BoxPoint};
+use crate::style::{BoxGeometry, BoxLen, BoxPoint, Properties};
 use crate::text::{
     BackdropItem, Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt,
     LegendCorner, Look, Text, TextBackdrop, TextDrawing, TextParagraph,
@@ -135,34 +139,10 @@ pub(super) fn drawings(
     for (location, drawing, target) in &wanted {
         let (location, drawing) = (*location, *drawing);
         db.unwind_if_revision_cancelled();
-        // Its labels set, whose lines come from the line-break cache; the
-        // drawing is laid out again only where they or it changed (SPEC
-        // §9.4).
-        // An animation's state sets the labels of its other states too,
-        // which its box holds (SPEC §10.3).
-        let labels: Vec<(usize, Option<Alone>)> = drawing_labels(drawing)
-            .chain(
-                drawing
-                    .states
-                    .iter()
-                    .flat_map(|state| drawing_labels(state)),
-            )
-            .map(|index| {
-                let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
-                let alone = paragraph.and_then(|p| {
-                    let alone = set_alone(p, props, &mut metrics, &maths, cache)?;
-                    Some(boxed(alone, p.location))
-                });
-                (index, alone)
-            })
-            .collect();
-        let lay = |drawing: &TextDrawing| {
-            cache.drawing(drawing, labels.clone(), || {
-                let set: HashMap<usize, Option<Alone>> = labels.iter().cloned().collect();
-                let mut label = |index: usize| set.get(&index).cloned().flatten();
-                lay_out(drawing, &mut label)
-            })
-        };
+        // The drawing is laid out again only where its labels or it changed
+        // (SPEC §9.4).
+        let labels = set_labels(drawing, text, props, &mut metrics, &maths, cache);
+        let lay = |drawing: &TextDrawing| lay_cached(drawing, &labels, cache);
         let (laid, problems) = match target {
             None => lay(drawing),
             Some(Fit::Default) => lay(&sized(drawing, Abs::cm(crate::text::GENERATED_WIDTH_CM))),
@@ -211,6 +191,45 @@ pub(super) fn drawings(
         out.insert(location, laid);
     }
     Images(out)
+}
+
+/// The labels of a drawing by their paragraphs, set, whose lines come from
+/// the line-break cache. An animation's state sets the labels of its other
+/// states too, which its box holds (SPEC §10.3).
+fn set_labels(
+    drawing: &TextDrawing,
+    text: &Text,
+    props: &Properties,
+    metrics: &mut FaceMetrics<'_>,
+    maths: &Maths,
+    cache: &Cache,
+) -> Vec<(usize, Option<Alone>)> {
+    let states = drawing.states.iter();
+    drawing_labels(drawing)
+        .chain(states.flat_map(|state| drawing_labels(state)))
+        .map(|index| {
+            let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
+            let alone = paragraph.and_then(|p| {
+                let alone = set_alone(p, props, metrics, maths, cache)?;
+                Some(boxed(alone, p.location))
+            });
+            (index, alone)
+        })
+        .collect()
+}
+
+/// A drawing laid out with its labels set, from the world's cache where it
+/// was before.
+fn lay_cached(
+    drawing: &TextDrawing,
+    labels: &[(usize, Option<Alone>)],
+    cache: &Cache,
+) -> (LaidImage, Vec<Diagnostic>) {
+    cache.drawing(drawing, labels.to_vec(), || {
+        let set: HashMap<usize, Option<Alone>> = labels.iter().cloned().collect();
+        let mut label = |index: usize| set.get(&index).cloned().flatten();
+        lay_out(drawing, &mut label)
+    })
 }
 
 /// A label set on its own lines in one box of its paragraph's instance,
