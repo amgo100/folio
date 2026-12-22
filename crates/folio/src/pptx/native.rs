@@ -1295,6 +1295,7 @@ mod tests {
         let made = |alerted: Vec<Location>| Made {
             slide: DeckSlide::new(0),
             owners: vec![inner],
+            areas: Vec::new(),
             placed: Placed::default(),
             alerted,
             step: 1,
