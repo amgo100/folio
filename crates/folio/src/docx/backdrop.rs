@@ -354,10 +354,15 @@ pub(super) fn anchor(
         // several spaces has a paragraph for each, between which Word's
         // pages can break: its box is one only where Folio's is.
         let room = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Space { .. }));
-        let rooms = drafts
+        // A rounded block's table mark, before what its cell holds, is none.
+        let kept: Vec<&Draft> = drafts
             .get(range.clone())
-            .is_some_and(|kept| !kept.is_empty() && kept.iter().all(room));
-        let whole_room = rooms && (range.len() == 1 || laid.len() == 1);
+            .unwrap_or_default()
+            .iter()
+            .filter(|d| !matches!(d.items.as_slice(), [Item::Table(_)]))
+            .collect();
+        let rooms = !kept.is_empty() && kept.iter().all(|d| room(d));
+        let whole_room = rooms && (kept.len() == 1 || laid.len() == 1);
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
         // paragraph.
@@ -497,7 +502,7 @@ pub(super) fn anchor(
             // A rounded block's own box as Folio draws it in the slice:
             // its background and borders, and its header's.
             let decorations = match rounded {
-                true => super::rounded::decorations(cx, block, slice, k == 0, k == last),
+                true => super::rounded::decorations(cx, block, slice, size, k == 0, k == last),
                 false => Vec::new(),
             };
             let resolved = match drawn.items.is_empty() {

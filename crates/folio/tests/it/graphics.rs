@@ -2446,6 +2446,19 @@ fn a_tall_answer_space_has_its_grid_from_its_top_in_word() {
     assert!(word[..group].rfind("<w:p>") < Some(first), "{word}");
     assert!(!word[first..group].contains("</w:p>"), "{word}");
 
+    // A rounded block around such a space has its box as tall as the grid.
+    let wrapped = WORKING.replace("#working[Words.]", "")
+        + "#element sheet() {\n  kind: block\n  body: blocks\n}\n\n#sheet[#working[Words.]]\n";
+    let style = "sheet { background-grid: 5mm; background: #eeeeee; border-radius: 6mm; } \
+                 working { display: space; space-height: 600mm; space-breakable: true; }";
+    let (word, messages) = office(&world(style, &wrapped), Target::Docx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let grid = heights(&word, "grid-paper level 1");
+    let fill = heights(&word, "sheet border");
+    assert!(grid.first().is_some_and(|h| *h > 1600.0), "{word}");
+    assert_eq!(fill.len(), 1, "{word}");
+    assert!((fill[0] - grid[0]).abs() < 1.0, "{fill:?} {grid:?}");
+
     let style = "working { display: space; space-height: 20mm; background-grid: 5mm; }";
     let two = format!("{WORKING}\n#working[Words.]\n");
     let (word, _) = office(&world(style, &two), Target::Docx);
