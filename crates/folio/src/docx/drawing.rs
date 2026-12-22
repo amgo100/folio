@@ -414,8 +414,13 @@ pub(super) enum FloatKind {
     /// A rounded block in the flow, in a text box of its own where it
     /// stands, with the text above and below it ([`super::rounded`]).
     /// `lacking` is the width it wants beyond layout's for its one line of
-    /// text, to be taken from beside it on the start and end sides `open`.
-    Framed { lacking: Abs, open: (bool, bool) },
+    /// text, to be taken from beside it on the start and end sides `open`, in
+    /// the `column` the block stands in, if any.
+    Framed {
+        lacking: Abs,
+        open: (bool, bool),
+        column: Option<super::body::InColumn>,
+    },
     /// The header of a rounded block, in a text box in front of the
     /// block's at `at` in it, `size` large ([`super::rounded`]).
     Tab { at: Point, size: Size },

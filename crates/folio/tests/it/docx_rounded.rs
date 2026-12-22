@@ -20,7 +20,7 @@ const FIELD: &str = "field { background: #e8eef7; border-radius: 6pt; padding: 8
 
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
@@ -378,4 +378,25 @@ fn a_slice_is_not_anchored_in_a_box_it_holds() {
         .count();
     assert_eq!(slices, pages.pages.len(), "{messages:?}");
     assert!(slices > 1);
+}
+
+/// A rounded box in a column takes the width its line lacks from its own
+/// column, not from the one beside it (#1727).
+#[test]
+fn a_box_in_a_column_is_widened_within_it() {
+    let w = world(
+        "field { background: #e8eef7; border-radius: 3pt; width: fit-content; padding: 0pt; }\n\
+         .two { columns: 2; column-gap: 6mm; }\n",
+        "#section(class: \"two\")[\n#field[Impulse is a change of momentum]\n]\n",
+    );
+    let (xml, _) = document(&w);
+    let boxed = placed(&xml).remove(0).xml;
+    let across = between(&boxed, "<wp:positionH ", "</wp:positionH>");
+    let at: f64 = between(across, "<wp:posOffset>", "<").parse().unwrap();
+    let wide: f64 = between(&boxed, "<wp:extent cx=\"", "\"").parse().unwrap();
+    // The first of two columns of 56mm in the 118mm body.
+    let column = 56.0 * 72.0 / 25.4;
+    let end = (at + wide) / 12_700.0;
+    assert!(end <= column + 0.1, "{end}pt in a column of {column}pt");
+    assert!(end > column - 3.0, "the text nearly fills it: {end}pt");
 }

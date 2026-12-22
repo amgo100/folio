@@ -337,6 +337,7 @@ pub(super) fn square(cx: &mut Cx<'_>, block: &TextBlock) {
 /// its paragraphs' inside it, as in a table's cell.
 pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>) {
     cx.framing.insert(block.location);
+    let column = cx.in_column();
     // What it holds stays in its box, as in a float's.
     cx.render.floats.open += 1;
     let around = cx.enter_cell(super::styles::CellEdges::Kept);
@@ -378,6 +379,7 @@ pub(super) fn write<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, boxed: Box<Boxed>
         kind: super::drawing::FloatKind::Framed {
             lacking: twentieths(boxed.lacking.0),
             open: boxed.lacking.1,
+            column,
         },
         space,
         look: Some(Box::new(look)),

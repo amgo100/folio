@@ -241,15 +241,7 @@ impl<'a> Cx<'a> {
                     let align = styles::paragraph_format(self.props, &block.style).align;
                     (inset.left + inset.right, super::tables::room_sides(align))
                 },
-                column: super::sections::current_columns(self).map(|c| InColumn {
-                    width: self.width,
-                    gap: styles::points(c.space),
-                    count: c.count,
-                    set: super::sections::set_block(self).map(|b| {
-                        let inset = block_box(self.props, b).inset();
-                        (b.location, [inset.left, inset.right])
-                    }),
-                }),
+                column: self.in_column(),
                 outer,
                 aside: self.in_body[aside..].to_vec(),
             });
@@ -3438,7 +3430,13 @@ fn anchor_floats(
         let end = block_of.get(range.end).copied().unwrap_or(body.len());
         start..end.max(start)
     };
-    let locations: HashSet<Location> = floats.list.iter().map(|f| f.location).collect();
+    let sets = floats.list.iter().filter_map(|f| match f.kind {
+        FloatKind::Framed { column, .. } => column?.set.map(|(set, _)| set),
+        _ => None,
+    });
+    let locations: HashSet<Location> = (floats.list.iter().map(|f| f.location))
+        .chain(sets)
+        .collect();
     let places = drawing::places(pages, &locations);
     let chosen: Vec<(&drawing::Float, drawing::Place)> = floats
         .list
@@ -3619,18 +3617,29 @@ fn anchor_floats(
                 Some(i64::from(above_box(block, &place, start)) * TWIP)
             })
             .unwrap_or(0);
-        // The width it lacks for its one line, from the body beside it.
+        // The width it lacks for its one line, from the body beside it, or
+        // from the column it stands in.
         let widened = match float.kind {
-            FloatKind::Framed { lacking, open } => {
-                let body = pages.pages[place.page].master.body.size.width;
-                let beside = body - place.at.x - place.size.width;
-                let (before, after) = super::tables::take_beside(
-                    twips(lacking),
-                    open,
-                    twips(place.at.x.max(Abs::zero())),
-                    twips(beside.max(Abs::zero())),
-                );
-                (styles::points(before), styles::points(after))
+            FloatKind::Framed {
+                lacking,
+                open,
+                column,
+            } => {
+                let stands = match column {
+                    Some(column) => column
+                        .offset(place.at.x, &places)
+                        .map(|x| (column.width, x)),
+                    None => Some((pages.pages[place.page].master.body.size.width, place.at.x)),
+                };
+                stands.map_or((Abs::zero(), Abs::zero()), |(width, x)| {
+                    let (before, after) = super::tables::take_beside(
+                        twips(lacking),
+                        open,
+                        twips(x.max(Abs::zero())),
+                        twips((width - x - place.size.width).max(Abs::zero())),
+                    );
+                    (styles::points(before), styles::points(after))
+                })
             }
             _ => (Abs::zero(), Abs::zero()),
         };
@@ -3975,8 +3984,8 @@ pub(super) struct Fitted {
 
 /// The columns a fitted block stands in, as Word sets them: across the
 /// margins, whatever holds them.
-#[derive(Debug)]
-struct InColumn {
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) struct InColumn {
     width: Abs,
     gap: Abs,
     count: u32,
@@ -3984,6 +3993,21 @@ struct InColumn {
     /// side; none
     /// for a page's columns.
     set: Option<(Location, [Abs; 2])>,
+}
+
+impl Cx<'_> {
+    /// The columns the block being written stands in, if any.
+    pub(super) fn in_column(&self) -> Option<InColumn> {
+        super::sections::current_columns(self).map(|c| InColumn {
+            width: self.width,
+            gap: styles::points(c.space),
+            count: c.count,
+            set: super::sections::set_block(self).map(|b| {
+                let inset = block_box(self.props, b).inset();
+                (b.location, [inset.left, inset.right])
+            }),
+        })
+    }
 }
 
 impl InColumn {
