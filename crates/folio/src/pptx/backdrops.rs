@@ -112,10 +112,11 @@ fn backdrop_shapes(
     ids: &mut Ids,
 ) -> Vec<BackdropShape> {
     let (db, build) = (cx.db, cx.render.build);
-    let pieces = crate::office_backdrops::pieces(db, build, backdrop, master, &mut |span, location| {
-        *ids.entry((span, location))
-            .or_insert_with(|| cx.id(span, location))
-    });
+    let pieces =
+        crate::office_backdrops::pieces(db, build, backdrop, master, &mut |span, location| {
+            *ids.entry((span, location))
+                .or_insert_with(|| cx.id(span, location))
+        });
     let mut out = Vec::new();
     for piece in pieces {
         if folio_ooxml::shapes::coverage(&piece.drawing).is_err() {
