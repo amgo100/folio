@@ -291,7 +291,8 @@ fn the_pages_list_the_notes_that_hang_on_an_anchor() {
     let listed = |placement: &str, ghosts: bool| {
         let mut host = Host::new(
             "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-             styles = [\"main.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n",
+             styles = [\"main.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
+             [variants.markscheme]\ntargets = [\"pdf\"]\n",
             None,
         )
         .expect("a manifest");
