@@ -1312,7 +1312,7 @@ impl Find<'_> {
                 // for some variants holds blocks where it stands as a
                 // block (SPEC §6.2), and the slides among them (#1687).
                 let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide))
-                    || crate::model::is_block(element.kind);
+                    || element.kind == ElementKind::Block;
                 if !above.is_empty() && !block {
                     return;
                 }
