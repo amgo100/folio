@@ -528,20 +528,29 @@ impl<'a> Cx<'a> {
         if over {
             self.close_over(block, start);
         } else if match exported {
-            // What content over a space leaves of it is the room its
-            // `align-content` places around it.
-            None => room.is_none() || !block_box(self.props, block).overlay,
+            None => true,
             Some(super::templates::Exported::Picture) => false,
             // In its table already ([`super::tables::framed`]).
             Some(super::templates::Exported::Table) => {
                 !block_box(self.props, block).overlay || self.framing.contains(&block.location)
             }
         } {
-            self.sized(block, start, false);
+            // What content over a space without lines leaves of it is the
+            // room its `align-content` places around it.
+            let boxed = block_box(self.props, block);
+            match room {
+                // Its lines stand below the room above them.
+                Some(_) if boxed.overlay && boxed.rules.is_some() => {
+                    self.sized(block, content, false);
+                }
+                Some(_) if boxed.overlay => {}
+                _ => self.sized(block, start, false),
+            }
         }
         if let Some((above, below)) = room {
             self.drop_edges(content, above > 0, below > 0);
             self.keep_room(block, below);
+            self.join_room(block, start);
         }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
@@ -884,7 +893,10 @@ impl<'a> Cx<'a> {
             return None;
         }
         let boxed = block_box(self.props, block);
-        if boxed.min_height <= Abs::zero() || boxed.align_content == AlignContent::Start {
+        // Content over a space has the space's height for one.
+        if boxed.min_height <= Abs::zero() && !boxed.overlay
+            || boxed.align_content == AlignContent::Start
+        {
             return None;
         }
         // The last layout pass of the page-number fixpoint, which lays the
@@ -977,6 +989,26 @@ impl<'a> Cx<'a> {
         self.kept(below, with_next);
         let provenance = self.id(block.span, block.location);
         self.report_direct("align-content", block, DirectReason::FixedPlace, provenance);
+    }
+
+    /// Frames the content of `block` and the room around it, the drafts
+    /// from `start` on, as one where it lies over a space without lines
+    /// (`display: overlay`, SPEC §6.3), and keeps it whole unless the space
+    /// may break.
+    fn join_room(&mut self, block: &TextBlock, start: usize) {
+        let boxed = block_box(self.props, block);
+        if !boxed.overlay || boxed.rules.is_some() {
+            return;
+        }
+        let body = self.body_drafts(start);
+        let drawn = self.framing.contains(&block.location) || self.behind.contains(&block.location);
+        if !drawn {
+            let (borders, shading, _) = self.frame(block);
+            super::overlay::join(&mut self.drafts, &body, false, borders, shading);
+        }
+        if !self.space_breakable(block) {
+            super::tables::keep_with_next(self, &body, false);
+        }
     }
 
     /// Notes direct formatting of a property on a block's element.

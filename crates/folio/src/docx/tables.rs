@@ -1275,7 +1275,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
             _ => {
                 super::templates::body(cx, block);
                 // What content laid over a space leaves of it.
-                if boxed.overlay && body_height.is_none() {
+                if boxed.overlay && (body_height.is_none() || boxed.rules.is_some()) {
                     cx.sized(block, start, true);
                 }
             }
