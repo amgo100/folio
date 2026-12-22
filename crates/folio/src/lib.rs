@@ -95,7 +95,7 @@ use std::time::Duration;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_core::db::Read;
-use folio_core::diag::Reported;
+use folio_core::diag::{Reported, ReportedShown};
 use rayon::prelude::*;
 
 pub use folio_component::{
@@ -224,6 +224,8 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
         build,
         collect(pipeline::compile_build::accumulated::<Reported>(db, build)),
     );
+    let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
+    add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, true));
     strict_a11y(world, build, &mut diagnostics);
@@ -380,6 +382,8 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
         build,
         collect(pipeline::check_build::accumulated::<Reported>(db, build)),
     );
+    let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
+    add_shown(db, build, found, &mut diagnostics);
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, false));
     strict_a11y(world, build, &mut diagnostics);
@@ -624,6 +628,27 @@ fn collect(reported: Vec<&Reported>) -> EcoVec<Diagnostic> {
         .filter(|reported| seen.insert(&reported.0))
         .map(|reported| reported.0.clone())
         .collect()
+}
+
+/// Adds to a build's diagnostics those about what it shows, each once: of
+/// all that were `found`, only those of the build whose slides its deck
+/// has, as making a deck looks at others too ([`ReportedShown`]). They are
+/// the build's own, whatever other variants report ([`own`]).
+fn add_shown(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    found: Vec<&ReportedShown>,
+    diagnostics: &mut EcoVec<Diagnostic>,
+) {
+    if found.is_empty() {
+        return;
+    }
+    let made = pipeline::pptx_build(db, build).shown_id(db);
+    for shown in found.into_iter().filter(|s| s.build == made) {
+        if !diagnostics.contains(&shown.diagnostic) {
+            diagnostics.push(shown.diagnostic.clone());
+        }
+    }
 }
 
 /// The files a query and the queries it depends on read, each once: a
@@ -1489,6 +1514,8 @@ pub fn compile_versioned(
             build,
             collect(pipeline::compile_build::accumulated::<Reported>(db, build)),
         );
+        let found = pipeline::compile_build::accumulated::<ReportedShown>(db, build);
+        add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, true));
         strict_a11y(world, build, &mut diagnostics);
@@ -1553,6 +1580,8 @@ pub fn check_versioned(
             build,
             collect(pipeline::check_build::accumulated::<Reported>(db, build)),
         );
+        let found = pipeline::check_build::accumulated::<ReportedShown>(db, build);
+        add_shown(db, build, found, &mut diagnostics);
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, false));
         strict_a11y(world, build, &mut diagnostics);

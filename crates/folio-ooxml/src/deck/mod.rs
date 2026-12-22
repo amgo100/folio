@@ -677,9 +677,10 @@ pub struct DeckSlide {
     /// The text of its layout's other areas (SPEC §11.3, D-1640-1), above
     /// its body.
     pub areas: Vec<AreaText>,
-    /// Its pictures that go in picture placeholders, in order: those its
-    /// layout has no placeholder for are placed as shapes in the frame the
-    /// caller gives.
+    /// Its pictures that go in picture placeholders, in order, each with
+    /// the area it is fitted in: its placeholder's, or less where something
+    /// stands with it there. Those its layout has no placeholder for are
+    /// placed as shapes that fill the frame.
     pub pictures: Vec<(DeckPicture, Frame)>,
     /// Its other shapes, back to front, above the placeholders.
     pub shapes: Vec<Shape>,
@@ -2800,14 +2801,14 @@ impl Deck {
             self.write_area(&mut w, shape_id, area, slide, cx);
         }
         // Pictures fill the layout's picture placeholders in order, at a
-        // frame that keeps their shape inside the placeholder's; the rest
-        // are shapes at the caller's frames.
+        // frame that keeps their shape inside the area the caller gives;
+        // the rest are shapes at the caller's frames.
         let mut picture_places = layout
             .placeholders
             .iter()
             .filter(|p| p.kind == PlaceholderKind::Picture)
             .enumerate()
-            .map(|(i, p)| (i as u32, p.frame));
+            .map(|(i, _)| i as u32);
         for (n, (picture, frame)) in slide.pictures.iter().enumerate() {
             let shape_id = next_id();
             animated.push((
@@ -2816,11 +2817,11 @@ impl Deck {
                 effects::Built::Picture,
             ));
             match picture_places.next() {
-                Some((i, area)) => {
+                Some(i) => {
                     let idx = ph(&PlaceholderKind::Picture, i as usize)
                         .and_then(|a| a.into_iter().find(|(k, _)| *k == "idx").map(|(_, v)| v))
                         .unwrap_or_else(|| (OTHER_IDX + 100 + i).to_string());
-                    let frame = fit(picture, area);
+                    let frame = fit(picture, *frame);
                     self.write_picture(&mut w, shape_id, frame, picture, Some(&idx), cx)?;
                 }
                 None => self.write_picture(&mut w, shape_id, *frame, picture, None, cx)?,
