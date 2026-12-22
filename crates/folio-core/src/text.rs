@@ -4346,6 +4346,14 @@ pub(crate) fn declared_role(element: &Element) -> LayoutRole {
     }
 }
 
+/// Whether `element` is a margin note by its kind (SPEC §7.6): an element
+/// of kind `note` other than the footnote, so a sidenote, a margin figure,
+/// or one a component or the project declares (#1334), wherever its
+/// `placement` puts it.
+pub fn is_margin_note(element: &Element) -> bool {
+    declared_role(element) == LayoutRole::Margin
+}
+
 /// Whether the template an element is shown with places the instances of
 /// `element` with `slot(s, element)` itself: those inside it are its.
 fn takes(node: &StyledNode, element: &QualifiedName) -> bool {

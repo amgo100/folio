@@ -75,6 +75,7 @@ pub mod promote;
 pub mod query;
 pub mod regions;
 pub mod rename;
+mod scope;
 pub mod served;
 pub mod span_map;
 pub mod spell;
