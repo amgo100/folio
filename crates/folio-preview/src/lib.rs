@@ -628,14 +628,13 @@ impl Preview {
     /// Codespace), as `vscode.env.asExternalUri` gives it for [`Self::url`].
     /// Requests whose `Host` header names that address, and websockets
     /// opened from a page of its origin, pass those checks; they still need
-    /// the session token. Any other host stays refused (D-397-1). Fails when
-    /// the URI is not an absolute `http` or `https` address with a host, or
-    /// when eight external addresses are accepted already.
+    /// the session token. Any other host stays refused (D-397-1). The eight
+    /// addresses named last are accepted. Fails when the URI is not an
+    /// absolute `http` or `https` address with a host.
     pub fn accept_external(&self, uri: &str) -> Result<(), Error> {
         let external = http::External::parse(uri).map_err(Error)?;
-        self.externals
-            .accept(self.addr.port(), external)
-            .map_err(Error)
+        self.externals.accept(self.addr.port(), external);
+        Ok(())
     }
 
     /// Tells the preview that the files or directories at these paths were

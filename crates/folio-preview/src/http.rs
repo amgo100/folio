@@ -148,7 +148,8 @@ fn local_hosts(port: u16) -> Vec<String> {
     hosts
 }
 
-/// The most external addresses one server accepts.
+/// The most external addresses one server accepts at a time: a session whose
+/// port is forwarded again and again names a new one each time.
 pub(crate) const MAX_EXTERNAL: usize = 8;
 
 /// An external address through which an editor reaches the preview: a port
@@ -170,10 +171,11 @@ impl External {
     /// Reads the scheme and authority of an absolute `http` or `https`
     /// URI, as `vscode.env.asExternalUri` gives it. Refuses user
     /// information, an empty host, a host with characters no host name or
-    /// IP address has, and a port out of range.
+    /// IP address has, and a port out of range. The errors leave the URI
+    /// out, since it holds the session token.
     pub(crate) fn parse(uri: &str) -> Result<Self, String> {
         let invalid =
-            |why: &str| format!("`{uri}` is not an address the preview can accept: {why}");
+            |why: &str| format!("the external address is not one the preview can accept: {why}");
         let (scheme, rest) = uri
             .split_once("://")
             .ok_or_else(|| invalid("it is not an absolute URI"))?;
@@ -281,23 +283,18 @@ pub(crate) struct Externals(Arc<Mutex<Vec<External>>>);
 impl Externals {
     /// Accepts the host and origin of an external address for the server on
     /// `port` as well as its local ones. An address that is one of the
-    /// local ones, or already accepted, changes nothing. Fails when the
-    /// server accepts [`MAX_EXTERNAL`] addresses already.
-    pub(crate) fn accept(&self, port: u16, external: External) -> Result<(), String> {
+    /// local ones takes no place. Past [`MAX_EXTERNAL`] addresses, the one
+    /// named longest ago is accepted no more.
+    pub(crate) fn accept(&self, port: u16, external: External) {
         if external.is_local(port) {
-            return Ok(());
+            return;
         }
         let mut accepted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if accepted.contains(&external) {
-            return Ok(());
-        }
+        accepted.retain(|e| *e != external);
         if accepted.len() >= MAX_EXTERNAL {
-            return Err(format!(
-                "the preview accepts {MAX_EXTERNAL} external addresses at most"
-            ));
+            accepted.remove(0);
         }
         accepted.push(external);
-        Ok(())
     }
 
     /// Whether an accepted address passes the test.
@@ -393,9 +390,7 @@ mod tests {
 
     /// Accepts an address, as an editor names it, for a server on `port`.
     fn accept(externals: &Externals, port: u16, uri: &str) {
-        externals
-            .accept(port, External::parse(uri).unwrap())
-            .unwrap();
+        externals.accept(port, External::parse(uri).unwrap());
     }
 
     #[test]
@@ -436,6 +431,8 @@ mod tests {
             "http://[::1]x/",
         ] {
             assert!(External::parse(bad).is_err(), "{bad} is refused");
+            let error = External::parse(&format!("{bad}?token=secret"));
+            assert!(!error.unwrap_err().contains("secret"), "{bad}");
         }
     }
 
@@ -523,8 +520,17 @@ mod tests {
             }
         }
         assert_eq!(count(), MAX_EXTERNAL);
-        let more = External::parse("http://localhost:6000/").unwrap();
-        assert!(externals.accept(4, more).is_err());
+        // The first is named again, so the second is the oldest, whose
+        // place the next address takes.
+        accept(&externals, 4, "http://localhost:5000/");
+        accept(&externals, 4, "http://localhost:6000/");
+        assert_eq!(count(), MAX_EXTERNAL);
+        let accepted = |port: u16| {
+            parse(&format!("GET / HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"))
+                .host_is_local(4, &externals)
+        };
+        assert!(accepted(5000) && accepted(5002) && accepted(6000));
+        assert!(!accepted(5001));
     }
 
     #[test]

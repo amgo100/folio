@@ -70,7 +70,9 @@ exports.activate = (context) => {
       if (vscode.workspace.getConfiguration('folio').get('preview.openIn') === 'editor') {
         await vscode.commands.executeCommand('simpleBrowser.show', external.toString(true));
       } else {
-        await vscode.env.openExternal(external);
+        // The local address: VS Code forwards it itself, as asExternalUri
+        // did, and would forward the external one a second time.
+        await vscode.env.openExternal(local);
       }
       previewRunning = true;
       const editor = vscode.window.activeTextEditor;
