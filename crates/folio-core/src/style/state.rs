@@ -475,7 +475,7 @@ fn owners(
 
 /// Finds the nodes of the elements `wanted` in a styled tree: the first of
 /// each.
-fn find_nodes<'a>(
+pub(crate) fn find_nodes<'a>(
     node: &'a StyledNode,
     wanted: &HashSet<Location>,
     out: &mut HashMap<Location, &'a StyledNode>,
@@ -690,7 +690,7 @@ fn walk_changed(
 
 /// Finds the elements of a styled tree that `targets` holds, and those
 /// that hold them: what a set of states styles again.
-fn holding(
+pub(super) fn holding(
     node: &StyledNode,
     targets: &HashSet<Location>,
     path: &mut Vec<Location>,

@@ -319,6 +319,7 @@ fn coverage_line(c: &Coverage) -> String {
             Some("live") => "not played: its static rendering",
             Some("clicks") => "not played: a click after its start would end it",
             Some("figures") => "played, its figures as they start until its time is up",
+            Some("restyled") => "not changed with the states of a dynamic element",
             _ => continue,
         };
         parts.push(format!("{} {why}", still.element));

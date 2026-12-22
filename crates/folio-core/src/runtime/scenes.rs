@@ -72,6 +72,50 @@ pub struct Scene {
     pub fragment: Fragment,
     /// Its drawings, by location.
     pub drawings: HashMap<Location, SceneDrawing>,
+    /// What of it `visibility: hidden` hides in the view's states, with all
+    /// that holds, by location.
+    pub hidden: HashSet<Location>,
+}
+
+/// What of the element `visibility: hidden` hides where `styled` is the
+/// style its states give it.
+fn hidden_in(
+    db: &dyn Db,
+    build: Build<'_>,
+    site: &Site,
+    styled: &[super::sites::StyledGroup<'_>],
+) -> HashSet<Location> {
+    let Some(tree) = crate::pipeline::step_styled(db, build) else {
+        return HashSet::new();
+    };
+    let restyled: HashMap<Location, &crate::style::ComputedStyle> = styled
+        .iter()
+        .flat_map(|(_, style)| &style.restyled)
+        .map(|(location, style)| (*location, style))
+        .collect();
+    let mut hidden = crate::style::invisible(&tree.properties, &tree.root, &restyled);
+    hidden.retain(|at| site.held.contains(at));
+    hidden
+}
+
+/// What the dynamic elements that a deck plays ([`Build::played`]) hide of
+/// themselves as they start, by location.
+pub fn hidden_at_start(db: &dyn Db, build: Build<'_>) -> HashSet<Location> {
+    let base = build.base(db);
+    let mut out = HashSet::new();
+    if base.played(db).is_none() || super::moments(db, base).kept.is_empty() {
+        return out;
+    }
+    for site in super::sites(db, base) {
+        let plays = |played: &crate::db::Played| played.plays.contains(&site.element.location);
+        if base.played(db).as_ref().is_some_and(plays)
+            && let Some(view) = crate::eval::dynamic::first_view(&site.element)
+        {
+            let styled = state_style_of(db, base, 1, &site, &view);
+            out.extend(hidden_in(db, base, &site, &styled));
+        }
+    }
+    out
 }
 
 /// A drawing of a dynamic element in a view.
@@ -135,5 +179,10 @@ pub fn scene(
     for (matched, style) in &styled {
         fragment = crate::style::repaint(&fragment, matched, Some(style)).fragment;
     }
-    Some(Scene { fragment, drawings })
+    let hidden = hidden_in(db, build, site, &styled);
+    Some(Scene {
+        fragment,
+        drawings,
+        hidden,
+    })
 }

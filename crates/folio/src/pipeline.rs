@@ -818,10 +818,40 @@ pub(crate) fn pptx_written(db: &dyn Db, build: Build<'_>) -> Office<Bytes> {
 
 /// The deck of a build of the PPTX target, with the provenance of what it
 /// holds ([`crate::pptx::deck`]): a query, so that the writer and the leak
-/// check (SPEC §6.4) make it once.
+/// check (SPEC §6.4) make it once. It plays what it can of the build's
+/// dynamic elements by time (SPEC §10.5, D-1712-2): what a try could not
+/// play is in its static state in the next.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
-    crate::pptx::deck(db, build)
+    let mut barred: Vec<Location> = Vec::new();
+    let mut still: Vec<Location> = Vec::new();
+    loop {
+        // Without those that did not play, another may (its start is the
+        // slide's then).
+        let mut played = folio_core::runtime::playable(db, build, &barred);
+        if let Some(played) = &mut played {
+            let more = still.iter().filter(|at| !played.still.contains(at));
+            let more: Vec<Location> = more.copied().collect();
+            played.still.extend(more);
+        }
+        let made = crate::pptx::deck(db, build.with_played(db, played))?;
+        // Each try leaves out more than the one before.
+        let (plays, targets) = made.newly_unplayed();
+        if plays.is_empty() && targets.is_empty() {
+            return Some(made);
+        }
+        barred.extend(plays);
+        still.extend(targets);
+    }
+}
+
+/// The build whose slides the deck of a build of the PPTX target shows: the
+/// build, playing the dynamic elements that its deck does ([`pptx_made`]).
+pub(crate) fn pptx_build<'db>(db: &'db dyn Db, build: Build<'db>) -> Build<'db> {
+    match pptx_made(db, build) {
+        Some(made) => build.with_played(db, made.played.clone()),
+        None => build,
+    }
 }
 
 /// The document a build of the DOCX target writes (SPEC §11.2): its

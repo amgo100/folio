@@ -414,6 +414,9 @@ pub enum StillReason {
     /// What of a dynamic element that plays follows its clock in no native effect,
     /// such as its figures: as it starts, until its time is up.
     Figures,
+    /// An element that a dynamic element's states restyle (SPEC §10.5) in a way
+    /// no native effect plays, or on another slide: as the static state has it.
+    Restyled,
 }
 
 /// The report of one written file.

@@ -36,7 +36,7 @@ use folio_component::{
     Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Mapping,
     SourceRef, Value,
 };
-use folio_core::db::{Build, Db};
+use folio_core::db::{Build, Db, Played};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
 use folio_core::layout::AlignContent;
@@ -133,6 +133,37 @@ pub(crate) struct Made {
     /// style than the text stage did, by a `:step` rule or an alert's
     /// emphasis, with what it is set in: the faces it needs (#1038).
     pub stepped: Vec<crate::docx::embed::Extra>,
+    /// What of the dynamic elements it was to play by time (SPEC §10.5) it
+    /// could not: a deck that has some is made again without
+    /// ([`Self::newly_unplayed`]).
+    pub unplayed: Unplayed,
+    /// The dynamic elements the deck was made to play by time
+    /// ([`Build::played`]), whose build its slides are of.
+    pub played: Option<Played>,
+}
+
+/// What a deck could not play by time ([`Made::unplayed`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Unplayed {
+    /// The dynamic elements themselves.
+    pub plays: Vec<Location>,
+    /// The elements their states restyle.
+    pub targets: Vec<Location>,
+}
+
+impl Made {
+    /// The dynamic elements that the deck was to play and did not, and what
+    /// it was to restyle and did not, to make it again without; none where
+    /// it played all it was to.
+    pub(crate) fn newly_unplayed(&self) -> (Vec<Location>, Vec<Location>) {
+        let Some(played) = &self.played else {
+            return (Vec::new(), Vec::new());
+        };
+        let Unplayed { plays, targets } = &self.unplayed;
+        let plays = plays.iter().filter(|at| played.plays.contains(at));
+        let targets = targets.iter().filter(|at| !played.still.contains(at));
+        (plays.copied().collect(), targets.copied().collect())
+    }
 }
 
 /// A piece of a run's text and where it comes from ([`Made::pieces`]).
@@ -194,6 +225,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         render: Render::new(db, build),
         mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
         step: None,
+        redrawn: HashSet::new(),
+        graphics: HashMap::new(),
         changes: false,
         parents: HashMap::new(),
         hiding: 0,
@@ -240,6 +273,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         faces: folio_core::fonts::fonts(db, build.project(db)),
         inline_math: Vec::new(),
         shaped: folio_core::runtime::drawn(db, build),
+        hidden_at_start: folio_core::runtime::hidden_at_start(db, build),
         dynamics: HashMap::new(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
@@ -615,6 +649,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
                 .unwrap_or_else(|| default_body(size));
             let mut free = Vec::new();
+            let mut pictured = Vec::new();
 
             cx.skip.clear();
             cx.pictures.clear();
@@ -773,6 +808,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         }
                         if holds {
                             placed.push(location);
+                            pictured.push(location);
                             out.pictures.push((picture, body_frame));
                         } else {
                             free.push(Free {
@@ -926,6 +962,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .collect();
             deck_slides.push(Draft {
                 out,
+                title: title_block.map(|block| block.location),
+                pictured,
                 elsewhere,
                 free,
                 laid,
@@ -934,7 +972,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 body_frame,
                 title_in: titled
                     .map(|_| (moved_title, title.filter(|_| titled.is_some_and(|t| t.2)))),
-                title,
+                own_title: title,
                 title_frame: moved_title
                     .or_else(|| deck_layout.and_then(|l| l.frame(&PlaceholderKind::Title)))
                     .unwrap_or_else(|| default_frame(size, &PlaceholderKind::Title)),
@@ -1009,6 +1047,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let layout = layout_of(slide.layout.as_ref());
         deck_slides.push(Draft {
             out: DeckSlide::new(layout),
+            title: None,
+            pictured: Vec::new(),
             elsewhere: Vec::new(),
             free: Vec::new(),
             laid: Vec::new(),
@@ -1019,7 +1059,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
                 .unwrap_or_else(|| default_body(size)),
             title_in: None,
-            title: None,
+            own_title: None,
             title_frame: default_frame(size, &PlaceholderKind::Title),
             owners: Vec::new(),
             fitting: Fitting::of(props, &styled.root.style, None),
@@ -1276,6 +1316,19 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let flipbooks = flipbook::before_planning(db, build, &deck_slides, &mut drawings);
     // The boxes behind text that is on another slide or page than they are.
     let mut left_boxes: Vec<Location> = Vec::new();
+    // The dynamic elements the deck is to play by time, by their slides,
+    // and what their states restyle (SPEC §10.5).
+    let played = build.played(db).clone();
+    let playing: Vec<(usize, Location)> = match &played {
+        None => Vec::new(),
+        Some(played) => folio_core::runtime::sites(db, build)
+            .into_iter()
+            .map(|site| (site.slide, site.element.location))
+            .filter(|(_, at)| played.plays.contains(at))
+            .collect(),
+    };
+    let restyled = folio_core::runtime::restyled_by(db, build);
+    let mut unplayed = Unplayed::default();
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     // What the step planner made of each slide's steps, for the animation
@@ -1464,7 +1517,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
         let (moved_title, shared_title) = first.title_in.unwrap_or_default();
-        let title_at = first.title;
+        let title_at = first.own_title;
         let (first_frame, title_frame, fitting, span, group, text) = (
             first.body_frame,
             first.title_frame,
@@ -1491,8 +1544,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut stepped = true;
         // The element of each shape each step places, for the planner.
         let mut placements = Vec::new();
-        // And the number of each step, whether shapes stand on its body's
-        // lines, and its areas' texts.
+        // And the number of each step, its title and pictures, whether shapes
+        // stand on its body's lines, and its areas' texts.
         let mut numbers = Vec::new();
         let mut step_lined: Vec<bool> = Vec::new();
         let mut step_parts: Vec<Vec<Part>> = Vec::new();
@@ -1501,6 +1554,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         {
             let Draft {
                 mut out,
+                title,
+                pictured,
                 mut free,
                 body_frame,
                 owners,
@@ -1643,7 +1698,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &mut cx.render,
             );
             placements.push(placed);
-            numbers.push(step);
+            numbers.push((step, title, pictured));
             step_lined.push(lined);
             steps.push((out, owners, elsewhere));
             step_parts.push(areas);
@@ -1738,7 +1793,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         for (at, (out, owners, _)) in steps.iter_mut().enumerate() {
             let measured = Measured {
                 extents: step_inner
-                    .get(&(group, numbers[at]))
+                    .get(&(group, numbers[at].0))
                     .unwrap_or(measured.extents),
                 ..measured
             };
@@ -1833,6 +1888,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             build.sample(db).is_some()
                 || source.is_some_and(|s| !folio_core::live::sample_pages(db, build, s).is_empty())
         };
+        // The dynamic elements it plays by time, and what they restyle.
+        let plays_here: HashSet<Location> = playing
+            .iter()
+            .filter(|(slide, _)| *slide == group)
+            .map(|(_, at)| *at)
+            .collect();
+        let restyled_here: Vec<Location> = restyled
+            .iter()
+            .filter(|(play, _)| plays_here.contains(play))
+            .map(|(_, target)| *target)
+            .collect();
         // What the coverage says of the slide where the planner does not
         // join its steps (#127).
         let mut planning = match () {
@@ -1850,29 +1916,62 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .zip(step_parts)
                 .zip(placements)
                 .zip(numbers)
-                .map(|((((slide, owners), parts), placed), step)| native::Made {
-                    slide,
-                    owners,
-                    areas: parts.into_iter().map(|p| (p.area, p.owners)).collect(),
-                    placed,
-                    alerted: source.state(step).alerted,
-                    step,
-                })
+                .map(
+                    |((((slide, owners), parts), placed), (step, title, pictured))| native::Made {
+                        slide,
+                        title,
+                        pictures: pictured,
+                        owners,
+                        areas: parts.into_iter().map(|p| (p.area, p.owners)).collect(),
+                        placed,
+                        alerted: source.state(step).alerted,
+                        step,
+                    },
+                )
                 .collect();
             let controls = native::Controls {
                 controls: &source.controls,
                 parents: &cx.parents,
                 text,
                 flipbooks: &flipbooks,
+                restyled: &restyled_here,
             };
-            let (joined, planned) = native::join(made, &controls);
-            for (slide, steps) in joined {
+            let at: Vec<u32> = source.moments.iter().map(|m| clock::millis(m.at)).collect();
+            let moments = native::Moments {
+                at: &at,
+                plays: &plays_here,
+            };
+            let joined = native::join(made, &moments, &controls);
+            for (slide, steps) in joined.slides {
                 shown.insert(fitted.len(), steps);
                 fitted.push(slide);
             }
-            planning = coverage::Planning::Joined(planned);
+            if !joined.timed.is_empty()
+                && let Some(last) = fitted.last_mut()
+            {
+                last.timelines.push(clock::waiting(joined.timed));
+            }
+            // And the backdrops a moment would draw another way.
+            for at in &cx.redrawn {
+                unplayed.targets.extend(cx.related(*at, &restyled_here));
+            }
+            for culprit in joined.unplayed {
+                let targets = culprit.map(|at| cx.related(at, &restyled_here));
+                match targets.filter(|targets| !targets.is_empty()) {
+                    Some(targets) => unplayed.targets.extend(targets),
+                    // Whose change it is, nothing says: any of them.
+                    None if !restyled_here.is_empty() => {
+                        unplayed.targets.extend(&restyled_here);
+                    }
+                    None => unplayed.plays.extend(plays_here.iter().copied()),
+                }
+            }
+            planning = coverage::Planning::Joined(joined.planned);
+        } else if source.is_some_and(|s| !s.moments.is_empty()) {
+            // Its steps are slides of their own, which no clock spans.
+            unplayed.plays.extend(plays_here.iter().copied());
         }
-        let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
+        let steps = source.map_or(1, Slide::last_step) as usize;
         groups.push((group, start..fitted.len(), steps));
         plannings.push(coverage::Recorded {
             group,
@@ -1925,7 +2024,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             dynamics: &cx.dynamics,
             boxes: &boxes,
             drawn: &drawn,
+            restyled: &restyled,
         },
+        &mut unplayed.plays,
     );
     // And the flipbooks of their sampled frames (SPEC §10.3).
     let fitted = flipbook::apply(
@@ -2141,6 +2242,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         exported: cx.render.exported,
         pieces: cx.pieces,
         stepped: cx.stepped,
+        unplayed,
+        played,
     };
     // Colours of the slots the stylesheets map are the slots themselves,
     // so that a theme change in PowerPoint restyles them (SPEC §11.2).
@@ -2487,6 +2590,10 @@ fn footer_parts(
 /// body fitted to its placeholder.
 struct Draft {
     out: DeckSlide,
+    /// The element that is its title, or whose part is.
+    title: Option<Location>,
+    /// The elements in its picture placeholders.
+    pictured: Vec<Location>,
     free: Vec<Free>,
     body_frame: Frame,
     /// The frame of its layout's title placeholder, or of the text box
@@ -2495,8 +2602,9 @@ struct Draft {
     /// On a slide set by areas, the frame of the title's area where it is
     /// not `title`, and the title where its area holds more than it.
     title_in: Option<(Option<Frame>, Option<Location>)>,
-    /// The title, where an element is one.
-    title: Option<Location>,
+    /// The title where an element is one, not a part of a template, whose
+    /// box is its element's.
+    own_title: Option<Location>,
     /// The block each body paragraph is the content of.
     owners: Vec<Location>,
     /// The pictures, tables and formulas that leave the body.
@@ -2531,7 +2639,7 @@ impl Draft {
             .chain(&self.elsewhere)
             .chain(self.areas.iter().flat_map(|part| &part.elsewhere))
             .copied()
-            .chain(self.title)
+            .chain(self.own_title)
             .chain(self.free.iter().flat_map(Free::measured))
     }
 
@@ -4596,6 +4704,8 @@ fn one_slide(collected: &Collected) -> Slides {
             handout_notes: Default::default(),
             section: None,
             steps: 1,
+            moments: Default::default(),
+            start_hidden: Default::default(),
             controls: Default::default(),
             transition: None,
             master: None,
@@ -4697,6 +4807,11 @@ struct Cx<'a> {
     /// The step being written, for a slide split into a slide per step
     /// (SPEC §10.4).
     step: Option<StepView>,
+    /// The elements that a moment restyles in what their backdrop inherits,
+    /// which keeps its look.
+    redrawn: HashSet<Location>,
+    /// What the backdrop of each element inherits on the last step written.
+    graphics: HashMap<Location, std::sync::Arc<folio_core::style::PropertyGroup>>,
     /// Whether a step of the slide being written changes a drawing on it,
     /// which then takes its place and look from the step's pages (#1269).
     changes: bool,
@@ -4825,6 +4940,8 @@ struct Cx<'a> {
     /// The block elements whose states follow a clock (SPEC §10.5), and
     /// the dynamic elements made of them, as the last step that shows each does.
     shaped: HashSet<Location>,
+    /// What those that play by time hide of themselves as they start.
+    hidden_at_start: HashSet<Location>,
     dynamics: clock::Dynamics,
 }
 
@@ -4873,6 +4990,8 @@ struct StepView {
     restyled: HashMap<Location, ComputedStyle>,
     /// Its number, from 1.
     number: u32,
+    /// Whether it is a moment after the slide's steps ([`Slide::moments`]).
+    moment: bool,
 }
 
 impl StepView {
@@ -4903,6 +5022,7 @@ impl StepView {
                 .map(|s| s.restyled.iter().cloned().collect())
                 .unwrap_or_default(),
             number: step,
+            moment: step > slide.last_step(),
         }
     }
 }
@@ -5765,6 +5885,27 @@ impl<'a> Cx<'a> {
         });
     }
 
+    /// Those of `of` that are an element, hold it or are in it: the elements
+    /// whose restyling may be a change of it.
+    fn related(&self, element: Location, of: &[Location]) -> Vec<Location> {
+        let within = |inner: Location, outer: Location| {
+            let mut at = Some(inner);
+            // A tree, so the walk ends at the root; bounded all the same.
+            for _ in 0..=self.parents.len() {
+                match at {
+                    Some(here) if native::same_element(here, outer) => return true,
+                    Some(here) => at = self.parents.get(&here).copied(),
+                    None => return false,
+                }
+            }
+            false
+        };
+        of.iter()
+            .copied()
+            .filter(|&at| within(element, at) || within(at, element))
+            .collect()
+    }
+
     /// The name of the element at `location`, for the export report.
     fn element_name(&self, location: Location) -> Option<String> {
         fn walk(node: &folio_core::style::StyledNode, out: &mut HashMap<Location, String>) {
@@ -5795,6 +5936,37 @@ impl<'a> Cx<'a> {
             .as_ref()
             .and_then(|step| step.restyled.get(&location))
             .unwrap_or(style)
+    }
+
+    /// How text of `location` in `style` is set on the step being written.
+    /// At a moment, text of a part of its template keeps the part's own
+    /// style, in the colour the element's states give where it has the
+    /// element's.
+    fn step_text(&self, location: Location, style: &ComputedStyle) -> TextStyle {
+        let now = run_style(self.props, self.step_style(location, style));
+        let moment = self.step.as_ref().is_some_and(|step| step.moment);
+        let Some(block) = self.blocks.get(&location).filter(|_| moment) else {
+            return now;
+        };
+        if block.style == *style {
+            return now;
+        }
+        let mut own = run_style(self.props, style);
+        if own.color == run_style(self.props, &block.style).color {
+            own.color = now.color;
+        }
+        own
+    }
+
+    /// The look of a block's box ([`Look::of`]) on the step being written.
+    fn look_of(&self, block: &TextBlock, under: Rgb) -> Look {
+        match block.part {
+            Some(_) => Look::of(self.props, block, under),
+            None => {
+                let style = self.step_style(block.location, &block.style);
+                Look::styled(self.props, style, block.span, under)
+            }
+        }
     }
 
     /// The family a run in `style` is written in, where Folio knows it:
@@ -6328,6 +6500,9 @@ impl<'a> Cx<'a> {
                     self.away.push(block.location);
                     return;
                 }
+                if self.step.as_ref().is_some_and(|step| step.moment) {
+                    self.changes |= self.step_changes_block(block);
+                }
                 let provenance = self.id(block.span, block.location);
                 free.push(Free {
                     location: block.location,
@@ -6386,9 +6561,13 @@ impl<'a> Cx<'a> {
             }
             self.changes |= self.step_changes_block(block);
             let (props, collected) = (self.props, self.collected);
+            let hidden = self.hidden_at_start.clone();
             let mut host = DynamicHost { cx: self, fonts };
-            let dynamic = Rc::new(Dynamic::of(props, collected, block, &mut host));
-            self.dynamics.insert(block.location, dynamic.clone());
+            let dynamic = Rc::new(Dynamic::of(props, collected, block, &hidden, &mut host));
+            // As the slide's own steps have it: its moments keep it so.
+            if !self.step.as_ref().is_some_and(|step| step.moment) {
+                self.dynamics.insert(block.location, dynamic.clone());
+            }
             free.push(Free {
                 location: block.location,
                 kind: FreeKind::Dynamic(dynamic),
@@ -6594,7 +6773,8 @@ impl<'a> Cx<'a> {
             && self.hiding == 0
         {
             let provenance = self.id(math.span, math.location);
-            let style = fonts.refer(&run_style(self.props, &block.style));
+            let style = self.step_style(block.location, &block.style);
+            let style = fonts.refer(&run_style(self.props, style));
             let body = folio_ooxml::omml::fits(&math.formula)
                 .then(|| self.display_math(math, &style, provenance));
             if body.is_none() {
@@ -6924,6 +7104,14 @@ impl<'a> Cx<'a> {
     /// An element's backdrop, with the provenance of what it draws.
     fn backdrop(&mut self, block: &TextBlock) -> Option<Backdrop> {
         let drawn = block.backdrop.clone()?;
+        let graphics = folio_core::style::GroupId::GRAPHICS;
+        let style = self.step_style(block.location, &block.style);
+        let group = style.group(graphics).clone();
+        if !self.step.as_ref().is_some_and(|step| step.moment) {
+            self.graphics.insert(block.location, group);
+        } else if self.graphics.get(&block.location) != Some(&group) {
+            self.redrawn.insert(block.location);
+        }
         Some(self.backdrop_of(block, drawn))
     }
 
@@ -7149,12 +7337,12 @@ impl<'a> Cx<'a> {
     ) -> FreeKind {
         // The element's box over the slide's background; its header over
         // the element's box.
-        let body_look = Look::of(self.props, block, self.under);
+        let body_look = self.look_of(block, self.under);
         let under = match body_look.fill {
             Some(Color::Rgb(rgb)) => rgb,
             _ => self.under,
         };
-        let header_look = header.map(|header| Look::of(self.props, header, under));
+        let header_look = header.map(|header| self.look_of(header, under));
         // The boxes of the header's own blocks that show (a template's
         // `box(..)` with its background, a badge's border), which its one
         // text box would leave out (#1689).
@@ -7289,7 +7477,7 @@ impl<'a> Cx<'a> {
             if away {
                 continue;
             }
-            let look = Look::of(self.props, b, under);
+            let look = self.look_of(b, under);
             path.push(b.location);
             if look.fill.is_some() || look.borders.iter().any(Option::is_some) {
                 out.push((path.clone(), look.clone()));
@@ -8177,14 +8365,14 @@ impl<'a> Cx<'a> {
                         } else {
                             self.piece(Span::detached(), location, &piece);
                         }
-                        let computed = self.step_style(location, &style.style);
                         // As the text stage set it, where a step may
                         // set it otherwise.
                         let plain = self
                             .step
                             .is_some()
                             .then(|| fonts.refer(&run_style(self.props, &style.style)));
-                        let mut style = fonts.refer(&run_style(self.props, computed));
+                        let now = self.step_text(location, &style.style);
+                        let mut style = fonts.refer(&now);
                         shown.apply(&mut style);
                         raised_size(&mut style);
                         if let Some(plain) = plain {
@@ -8313,8 +8501,8 @@ impl<'a> Cx<'a> {
             // the box is drawn from the step that shows it.
             let hidden =
                 shown == Shown::Hidden || paused_from.is_some_and(|at| inline.range.start >= at);
-            let laid =
-                folio_core::layout::BlockBox::for_office(&inline.style, self.props, inline.span);
+            let style = self.step_style(inline.location, &inline.style);
+            let laid = folio_core::layout::BlockBox::for_office(style, self.props, inline.span);
             let border = [
                 &laid.border.top,
                 &laid.border.left,
