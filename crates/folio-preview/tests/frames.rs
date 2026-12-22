@@ -23,7 +23,6 @@ fn a_presentation_steps_within_a_frame() {
     // within a frame, without holes, and a second window following.
     // Needs Node.js with Playwright and its Chromium.
     if !playwright() {
-        let _alone = alone();
         eprintln!("skipped: Node.js with Playwright is not installed");
         return;
     }
@@ -41,7 +40,6 @@ fn a_presentation_plays_its_animations_at_60_fps_in_chromium() {
     // starts, drawn by the view from the table it was sent once, at 60
     // fps (#1306). Needs Node.js with Playwright and its Chromium.
     if !playwright() {
-        let _alone = alone();
         eprintln!("skipped: Node.js with Playwright is not installed");
         return;
     }
@@ -61,7 +59,6 @@ fn a_presentation_plays_every_effect() {
     // within a frame's time, and the presenter view plays them too.
     // Needs Node.js with Playwright and its Chromium.
     if !playwright() {
-        let _alone = alone();
         eprintln!("skipped: Node.js with Playwright is not installed");
         return;
     }
