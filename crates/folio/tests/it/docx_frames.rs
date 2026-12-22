@@ -876,6 +876,21 @@ fn padding_inside_a_framed_block_does_not_move_its_shapes() {
 }
 
 #[test]
+fn a_formula_alone_on_a_page_of_its_frame_keeps_its_own_line() {
+    let rules = format!("{FILLED}math {{ break-before: page; }}\n");
+    let text = "#outer[One.\n\n$ a = b $]\n\nAfter.\n";
+    let (document, sheet) = compile(&world(&rules, text));
+    let (formula, _) = paragraph(&document, &sheet, "<m:oMathPara");
+    assert!(!formula.contains("wp:anchor"), "{formula}");
+    let (after, _) = paragraph(&document, &sheet, "After.");
+    assert!(after.contains("outer backdrop"), "{after}");
+    assert!(
+        after.contains("<wp:positionV relativeFrom=\"margin\"><wp:posOffset>0<"),
+        "{after}"
+    );
+}
+
+#[test]
 fn a_float_at_the_edge_of_a_framed_block_takes_no_padding() {
     let plain = insets("", "#outer[One.\n\n$ a = b $\n\nTwo.]", "One.", "Two.");
     let rules = "figure { placement: top; }\n";

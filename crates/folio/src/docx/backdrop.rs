@@ -517,8 +517,24 @@ pub(super) fn anchor(
             // The paragraph that starts nearest the slice's middle, which is
             // on the page in Word too where its breaks are a few lines off;
             // else the middle line of the one paragraph on the page.
-            // A display formula where it holds no text: Word keeps one on a
-            // line of its own only alone in its paragraph.
+            // Where it holds no text, only display formulas, the paragraph of
+            // text that starts next on the page after the element: Word
+            // keeps a formula on a line of its own only alone in its
+            // paragraph, so one of them holds it only where none does
+            // (measured, #1767).
+            let beside = |drafts: &[Draft]| {
+                (range.end..drafts.len())
+                    .take_while(|d| !matches!(drafts[*d].items.as_slice(), [Item::Table(_)]))
+                    .find(|d| {
+                        let starts = (pages.pages[page].lines.iter())
+                            .any(|l| l.line == 0 && paragraphs.get(d) == Some(&l.paragraph));
+                        starts
+                            && holds(&drafts[*d])
+                            && !cx.displays.contains_key(d)
+                            && !cx.notes.holds(*d)
+                            && !floats.list.iter().any(|f| f.drafts.contains(d))
+                    })
+            };
             let formula = |drafts: &[Draft]| {
                 (after + 1..range.end).find(|d| {
                     let at = cx.displays.get(d).and_then(|l| top_of(slice, *l));
@@ -526,7 +542,10 @@ pub(super) fn anchor(
                 })
             };
             let held = match held.is_empty() && at_top {
-                true => formula(drafts).map(|d| (d, 0)).into_iter().collect(),
+                true => (formula(drafts))
+                    .map(|d| (beside(drafts).unwrap_or(d), 0))
+                    .into_iter()
+                    .collect(),
                 false => held,
             };
             let middle = held.len() / 2;
