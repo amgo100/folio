@@ -612,3 +612,21 @@ fn word_leaves_notes_and_keeps_lists_in_a_fitted_block() {
         .expect("a start indent");
     assert!(left > 3855, "{ind}");
 }
+
+#[test]
+fn the_rules_an_answer_in_a_column_lies_over_are_as_wide_as_the_column() {
+    let style = format!("{COLUMNS}figure {{ display: overlay; rule-lines: 4; }}\n");
+    let world = world(
+        &style,
+        "#section(class: \"two\")[\n#figure[Nine.]\n\n#figure[Ten.]\n]\n",
+    );
+    let mut rules = Vec::new();
+    shapes(&first_page(&world).fragment, Point::zero(), &mut rules);
+    assert_eq!(rules.len(), 8, "{rules:?}");
+    for (x, width) in rules {
+        assert!(
+            close(x, column_at(x)) && close(width, column()),
+            "{x:?} {width:?}"
+        );
+    }
+}

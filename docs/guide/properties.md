@@ -90,18 +90,18 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `object-fit` | `fill`, `contain` or `cover`: how an image fills a box of another shape: stretched to it, whole inside it, or covering it and cropped by it | `fill` | no | images only; in Word and PowerPoint a cropped picture keeps its whole image, and `contain` gives the picture the fitted image's size |
 | `object-position` | `auto`, or a place across the box and one down it (`left top`, `centre 25%`), each a ratio of the room the image leaves (`0%` the start, `100%` the end), a length from the start, or `left`, `centre`, `right`, `top`, `bottom`; one value places the image across, or down for `top` and `bottom`; `auto` centres it | `auto` | no | images only |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
-| `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
+| `rule-lines` | `none`, or a number of ruled lines after the content, or under it with `display: overlay`, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
 | `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |
 | `rule-breakable` | `true`, `false`: a page break may fall between ruled lines | `false` | no | yes |
 | `space-height` | `auto` (the height of the content it replaces), or a length | `auto` | no | yes |
-| `space-scale` | A number above 0 and at most 100 that multiplies the height of `display: space` | `1` | no | yes |
-| `space-breakable` | `true`, `false`: a page break may divide the space of `display: space` | `false` | no | yes |
+| `space-scale` | A number above 0 and at most 100 that multiplies the height of `display: space` and `overlay` | `1` | no | yes |
+| `space-breakable` | `true`, `false`: a page break may divide the space of `display: space` and `overlay` | `false` | no | yes |
 | `box-decoration-break` | `slice`, `clone`: where a line breaks inside an inline element's box, whether each part is left open at the break or closed with the box's padding and borders | `slice` | no | in PDF and `folio present`; in Word an inline box is run shading and a run border without padding; in PowerPoint a box with a border is a shape where the slide's layout sets each part, and one without is a highlight |
 | `grid-snap` | `auto`, `none`, `lines`, `block`, `rows` or a fraction: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block. `rows` on a table makes each row whole grid lines tall. A fraction above 0 and at most 1 (`1/2`, `0.5` or `50%`) puts every baseline on a finer grid of that fraction of the step, as a large heading of several lines may want; the line after it is on the page's grid again. Not inherited, so the paragraphs of a block that snaps as a whole snap their own lines | `auto` | no | yes |
 | `grid-snap-align` | `below`, `above` or `centre`: where the space a block that snaps as a whole leaves goes, after it, before it or half each | `below` | no | yes |
 
-`rule-*` and `answer-*` belong to answer space in exams: see the [exam guide](exam.md).
+`rule-*` and `space-*` belong to answer space: see the [exam guide](exam.md). With `display: overlay`, content stands on the ruled lines of its space, or on the finest lines of its `background-grid`, and `grid-snap` and `grid-snap-align` on the blocks inside it say how.
 
 ## Numbering
 
@@ -122,7 +122,7 @@ Applies to any element.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `display` | `auto`, `none`, `block`, `inline`, `run-in`, `hidden`, `space`, or `placeholder("…")`. `run-in` sets a heading, or another block of one paragraph's text, at the start of the paragraph after it | `auto` | no | yes |
+| `display` | `auto`, `none`, `block`, `inline`, `run-in`, `hidden`, `space`, `overlay`, or `placeholder("…")`. `run-in` sets a heading, or another block of one paragraph's text, at the start of the paragraph after it | `auto` | no | yes |
 | `run-in-separator` | A string: what stands between a `display: run-in` element and the paragraph it starts, in the element's own look: `". "` | an em space | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
 

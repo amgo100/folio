@@ -328,7 +328,7 @@ pub(in crate::layout) struct Piece {
     /// Which read of the run it is part of: the index of its first part.
     pub(super) read: usize,
     /// Where the part starts and ends, from the top of the read.
-    from: Abs,
+    pub(super) from: Abs,
     pub(super) to: Abs,
     /// How many leaves of each cell's flow the read has placed by the end
     /// of the part, and how many it has in all.
@@ -1415,10 +1415,16 @@ impl<'a> Run<'a> {
         if info.layout.lines.is_empty() {
             return;
         }
+        // The text over a space keeps its lines on the space's, as wide as
+        // the block (SPEC §6.3), and nothing wraps beside a space without
+        // it either: its margin figures stay in the column in both.
+        let item = self.leaves[i].item;
+        if self.flow.items[item].stack.iter().any(|(b, _)| b.overlay) {
+            return;
+        }
         // A paragraph in a block that reaches into the margin column has no
         // column beside it to reach from: its margin figures are notes set
         // after the block (SPEC §7.6).
-        let item = self.leaves[i].item;
         if !self
             .page
             .reach(self.flow.items[item].stack.iter().map(|(b, _)| b))
@@ -1570,6 +1576,16 @@ impl<'a> Run<'a> {
         };
         let leaf = &self.leaves[i];
         let item = &self.flow.items[leaf.item];
+        // Content over a space stands where the space has it, on its lines
+        // where it has any: the block snaps as a whole, as the space alone
+        // does (SPEC §6.3).
+        let over = item.stack.iter().find(|(b, _)| b.overlay);
+        if let Some((b, _)) = over {
+            return Some(match b.grid_snap {
+                GridSnap::None => Snapped::None,
+                _ => Snapped::Block(b.grid_align),
+            });
+        }
         let (mode, align) = item
             .stack
             .last()

@@ -972,6 +972,7 @@ mod tests {
                     beside: EcoVec::new(),
                     clears: false,
                     blank: None,
+                    over: None,
                 })
                 .collect(),
             end: Default::default(),
