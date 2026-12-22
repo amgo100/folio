@@ -1390,7 +1390,7 @@ impl<'a> Cx<'a> {
     /// §10.5), in a paragraph of its own.
     fn dynamic(&mut self, block: &'a TextBlock) {
         let (props, collected) = (self.props, self.collected);
-        let dynamic = Dynamic::of(props, collected, block, self);
+        let dynamic = Dynamic::of(props, collected, block, &HashSet::new(), self);
         let style = self.paragraph_style(&block.style);
         self.drafts.push(Draft {
             style,

@@ -29,6 +29,11 @@
 #   styles based on it.
 # - Every other paragraph must read as before. A paragraph holding a run of
 #   a changed character style is not compared as a whole.
+# - Word gives a run-in heading and the text after its style separator as
+#   one paragraph, in the heading's style. It is read as its parts, each a
+#   paragraph of the file, and each part is checked against its own style.
+#   Text after the separator that keeps the colour the heading had, by
+#   formatting of its own, is listed under `notes` (#1738).
 # - A style named like a variant ("X 2") of a style that exists but not
 #   based on it fails.
 #
@@ -70,22 +75,72 @@ function Get-RestyleText($range) {
   $text.Trim()
 }
 
-# Every paragraph of every story, in a fixed order.
+# The parts of paragraph `$p`, as ranges in order: the paragraph itself,
+# unless it holds style separators, the hidden paragraph marks that end
+# run-in headings. Word counts what such marks join as one paragraph, but
+# gives a position inside it the paragraph of its own part to a range that
+# reads hidden text, so the parts are found from the last one back. The
+# ranges keep that setting, which `Paragraphs` needs to name a part's style.
+function Get-RestyleParts($p) {
+  $whole = $p.Range
+  if (-not $p.IsStyleSeparator) { return ,@($whole) }
+  $parts = @()
+  $end = $whole.End
+  while ($end -gt $whole.Start) {
+    $part = $whole.Duplicate
+    $part.TextRetrievalMode.IncludeHiddenText = $true
+    $part.SetRange($end - 1, $end)
+    $start = [Math]::Max([int]$part.Paragraphs.Item(1).Range.Start, [int]$whole.Start)
+    if ($start -ge $end) { throw "no start found for the part that ends at $end" }
+    $part.SetRange($start, $end)
+    $parts = @($part) + $parts
+    $end = $start
+  }
+  ,$parts
+}
+
+# Every paragraph of every story, in a fixed order, one with style
+# separators as its parts. Where Word shows hidden text or all marks, a
+# setting of the user's that the check leaves alone, it counts the parts as
+# paragraphs, so they are numbered here as it joins them otherwise: the
+# result does not depend on the setting. `start` is the colour of the first
+# character of a part after a separator, and null elsewhere.
 function Get-RestyleParagraphs($doc) {
   $out = New-Object System.Collections.ArrayList
   foreach ($s in (Get-RestyleStories $doc)) {
     $n = 0
+    $part = 0  # the parts read of a paragraph that goes on, else 0
     foreach ($p in $s[1].Paragraphs) {
-      $n += 1
-      [void]$out.Add([ordered]@{
-        where = "story $($s[0]), paragraph $n"
-        key = "$($s[0])@$($p.Range.Start)"
-        style = "$($p.Style.NameLocal)"
-        text = Get-RestyleText $p.Range
-        underline = [int]$p.Range.Font.Underline
-        colour = [int]$p.Range.Font.Color
-        formulas = [int]$p.Range.OMaths.Count
-      })
+      if ($part -eq 0) { $n += 1 }
+      $parts = Get-RestyleParts $p
+      # One part that ends with a separator: the next paragraph goes on.
+      $open = $parts.Count -eq 1 -and $p.IsStyleSeparator
+      for ($i = 0; $i -lt $parts.Count; $i += 1) {
+        $r = $parts[$i]
+        $where = "story $($s[0]), paragraph $n"
+        $style = if ($parts.Count -gt 1) { $r.Paragraphs.Item(1).Style } else { $p.Style }
+        $first = $null
+        if ($parts.Count -gt 1 -or $open -or $part -gt 0) {
+          $part += 1
+          $where += ", part $part"
+          if ($part -gt 1) {
+            $c = $r.Duplicate
+            $c.SetRange($r.Start, $r.Start + 1)
+            $first = [int]$c.Font.Color
+          }
+        }
+        [void]$out.Add([ordered]@{
+          where = $where
+          key = "$($s[0])@$($r.Start)"
+          style = "$($style.NameLocal)"
+          text = Get-RestyleText $r
+          underline = [int]$r.Font.Underline
+          colour = [int]$r.Font.Color
+          formulas = [int]$r.OMaths.Count
+          start = $first
+        })
+      }
+      if (-not $open) { $part = 0 }
     }
   }
   ,$out
@@ -97,6 +152,9 @@ function Get-RestyleRuns($doc, $name) {
   $out = New-Object System.Collections.ArrayList
   foreach ($s in (Get-RestyleStories $doc)) {
     $r = $s[1].Duplicate
+    # So that a run ends at a style separator, and its paragraph is the
+    # part Get-RestyleParts gives.
+    $r.TextRetrievalMode.IncludeHiddenText = $true
     $f = $r.Find
     $f.ClearFormatting()
     $f.Text = ""
@@ -196,7 +254,8 @@ function Open-RestyleDoc($word, $path) {
   # FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, PasswordDocument,
   # PasswordTemplate, Revert, WritePasswordDocument, WritePasswordTemplate,
   # Format, Encoding, Visible, OpenAndRepair, DocumentDirection, NoEncodingDialog
-  $word.Documents.Open($path, $false, $true, $false, "", "", $false, "", "", 0, 0, $false, $false, 0, $true)
+  # The cast unwraps the string: Word can hang on a path PowerShell wrapped.
+  $word.Documents.Open([string]$path, $false, $true, $false, "", "", $false, "", "", 0, 0, $false, $false, 0, $true)
 }
 
 # Compares one paragraph or run `b` (before) and `a` (after) of a style in
@@ -355,6 +414,15 @@ function Test-Restyle($word, $path) {
             continue
           } elseif ($a.underline -ne $b.underline -or $a.colour -ne $b.colour) {
             $rec.failures += "changed, though its style is not based on it: $($b.where) ($($b.style)): '$($b.text)'"
+          }
+          # The text after a run-in heading that carries the heading's
+          # colour itself.
+          if ($kind -eq "paragraph" -and $b.start -ne $null) {
+            $h = $before[$i - 1]
+            if ($chains[$h.style] -contains $style -and $after[$i - 1].colour -ne $h.colour -and
+                $b.start -eq $h.colour -and $b.start -ne $colour[$b.style] -and $a.start -eq $b.start) {
+              $rec.notes += "starts in the old colour of the run-in heading before it: $($b.where) ($($b.style)): '$($b.text)'"
+            }
           }
         }
       }

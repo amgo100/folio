@@ -431,40 +431,12 @@ pub(crate) fn write_timing(
             w.start("p:childTnLst", &[]);
             for (n, &(animated, shape, built)) in click.iter().enumerate() {
                 let effect = animated.effect;
-                let paragraph = animated.paragraph.filter(|_| built == Built::Text);
-                // Emphasis on a paragraph joins its shape's group of entrances,
-                // as the verified fixture writes a colour change by paragraph.
-                let emphasis = effect.class == Class::Emphasis;
-                let by_paragraph = paragraph.map(|_| match effect.class {
-                    Class::Exit => Class::Exit,
-                    Class::Entrance | Class::Emphasis => Class::Entrance,
-                });
-                // A paragraph that already enters or leaves in a group starts
-                // another, as a whole shape's second effect does; an emphasis
-                // joins the last group its paragraph entered in, or the first.
-                let fits = |g: &Group| {
-                    by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
-                };
-                let at = match (emphasis, paragraph) {
-                    (true, Some(p)) => groups
-                        .iter()
-                        .rposition(|g| fits(g) && g.paragraphs.contains(&p))
-                        .or_else(|| groups.iter().position(fits)),
-                    _ => groups.iter().position(|g| {
-                        fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))
-                    }),
-                };
-                let at = at.unwrap_or_else(|| {
-                    groups.push(Group {
-                        shape,
-                        by_paragraph,
-                        built,
-                        paragraphs: Vec::new(),
-                    });
-                    groups.len() - 1
-                });
-                groups[at].paragraphs.extend(paragraph);
-                let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
+                let (grp, paragraph) = group_of(
+                    &mut groups,
+                    (shape, built),
+                    effect.class,
+                    animated.paragraph,
+                );
                 let target = Element { shape, paragraph };
                 let node = if n == 0 { "clickEffect" } else { "withEffect" };
                 write_effect(w, &mut ids, effect, target, grp, (node, 0));
@@ -539,6 +511,52 @@ pub(crate) fn write_timing(
     w.end("p:timing");
 }
 
+/// The number, among those of its shape, of the build group that an effect
+/// joins or starts, and the paragraph it plays on, where the shape is text:
+/// a whole shape's effect has a group of its own, and those on paragraphs one
+/// per class.
+fn group_of(
+    groups: &mut Vec<Group>,
+    (shape, built): (u32, Built),
+    class: Class,
+    paragraph: Option<u32>,
+) -> (usize, Option<u32>) {
+    let paragraph = paragraph.filter(|_| built == Built::Text);
+    // Emphasis on a paragraph joins its shape's group of entrances, as the
+    // verified fixture writes a colour change by paragraph.
+    let emphasis = class == Class::Emphasis;
+    let by_paragraph = paragraph.map(|_| match class {
+        Class::Exit => Class::Exit,
+        Class::Entrance | Class::Emphasis => Class::Entrance,
+    });
+    // A paragraph that already enters or leaves in a group starts another,
+    // as a whole shape's second effect does; an emphasis joins the last
+    // group its paragraph entered in, or the first.
+    let fits =
+        |g: &Group| by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph;
+    let at = match (emphasis, paragraph) {
+        (true, Some(p)) => groups
+            .iter()
+            .rposition(|g| fits(g) && g.paragraphs.contains(&p))
+            .or_else(|| groups.iter().position(fits)),
+        _ => groups
+            .iter()
+            .position(|g| fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))),
+    };
+    let at = at.unwrap_or_else(|| {
+        groups.push(Group {
+            shape,
+            by_paragraph,
+            built,
+            paragraphs: Vec::new(),
+        });
+        groups.len() - 1
+    });
+    groups[at].paragraphs.extend(paragraph);
+    let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
+    (grp, paragraph)
+}
+
 /// An effect of a click with its shape's id and build.
 type Clicked<'a> = (&'a Animated, u32, Built);
 
@@ -561,8 +579,8 @@ struct Click<'a> {
 
 /// A timeline's effects (`super::timeline`), all in one stage that starts
 /// with it, each waiting its own delay, as PowerPoint writes effects that
-/// play "with previous" after a delay, and each a build group of its own on
-/// its shape. `first` is the node type of the first.
+/// play "with previous" after a delay, each on a whole shape a build group of
+/// its own. `first` is the node type of the first.
 fn write_timeline(
     w: &mut XmlWriter,
     ids: &mut Ids,
@@ -576,17 +594,9 @@ fn write_timeline(
     start_at(w, "0");
     w.start("p:childTnLst", &[]);
     for (n, &(timed, shape, built)) in timing.iter().enumerate() {
-        let grp = groups.iter().filter(|g| g.shape == shape).count();
-        groups.push(Group {
-            shape,
-            by_paragraph: None,
-            built,
-            paragraphs: Vec::new(),
-        });
-        let target = Element {
-            shape,
-            paragraph: None,
-        };
+        let class = timed.effect.class;
+        let (grp, paragraph) = group_of(groups, (shape, built), class, timed.paragraph);
+        let target = Element { shape, paragraph };
         let node = if n == 0 { first } else { "withEffect" };
         write_effect(w, ids, timed.effect, target, grp, (node, timed.at.into()));
     }
@@ -1375,6 +1385,7 @@ mod tests {
         };
         let timed = |at, shape, class, preset, duration| Timed {
             at,
+            paragraph: None,
             target: Target::Shape(shape),
             effect: Effect {
                 class,

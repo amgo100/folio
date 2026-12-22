@@ -34,12 +34,13 @@
 //! goes back by another colour change, while nothing takes bolding or
 //! growing away, so those split there.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use folio_component::Location;
 use folio_core::pipeline::steps::{ControlKind, Effect as Named, StepControl};
 use folio_ooxml::deck::effects::{Animated, Animation, Class, Effect, Preset, Target};
 use folio_ooxml::deck::plan::{self, Action, Kind, Object, Seen, Step, Supports};
+use folio_ooxml::deck::timeline::Timed;
 use folio_ooxml::deck::transition::Transition;
 use folio_ooxml::deck::{
     AreaText, Color, DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody,
@@ -79,6 +80,10 @@ impl Placed {
 pub(super) struct Made {
     /// The slide.
     pub slide: DeckSlide,
+    /// The element that is its title, or whose part is.
+    pub title: Option<Location>,
+    /// The elements in its picture placeholders.
+    pub pictures: Vec<Location>,
     /// The block each body paragraph is the content of.
     pub owners: Vec<Location>,
     /// The area of each of its [`DeckSlide::areas`], by its place among
@@ -99,6 +104,18 @@ impl Made {
         let (_, owners) = self.areas.iter().find(|(key, _)| *key == area)?;
         owners.get(n).copied()
     }
+
+    /// The element a part shows, where it shows one.
+    fn element(&self, key: Key) -> Option<Location> {
+        match key {
+            Key::Title => self.title,
+            Key::Paragraph(n) => self.owners.get(n).copied(),
+            Key::AreaParagraph(area, n) => self.owner(area, n),
+            Key::Shape(at, _) | Key::Behind(at, _) => at,
+            Key::Picture(n) => self.pictures.get(n).copied(),
+            Key::Body | Key::Area(_) => None,
+        }
+    }
 }
 
 /// What the effects of a slide's elements are: the controls that hide and
@@ -115,7 +132,33 @@ pub(super) struct Controls<'a> {
     /// from its start (SPEC §10.3), which show their state at `from` before
     /// it: the change to the start's state splits, as those slides need,
     /// instead of swapping the group.
-    pub flipbooks: &'a std::collections::HashSet<Location>,
+    pub flipbooks: &'a HashSet<Location>,
+    /// The elements that the states of the slide's dynamic elements restyle
+    /// at its moments (SPEC §10.5), whose text's one colour is an emphasis.
+    pub restyled: &'a [Location],
+}
+
+/// The moments of a slide, whose slides follow those of its steps
+/// ([`folio_core::pipeline::slides::Slide::moments`]).
+pub(super) struct Moments<'a> {
+    /// When each is, in milliseconds after its dynamic elements start.
+    pub at: &'a [u32],
+    /// The dynamic elements that play, whose shapes `super::clock` plays.
+    pub plays: &'a HashSet<Location>,
+}
+
+/// What [`join`] makes of a slide.
+#[derive(Default)]
+pub(super) struct Joined {
+    /// The slides, each with the steps it shows, from 1: click `k` of a
+    /// joined slide brings in the `k`-th step after its first.
+    pub slides: Vec<(DeckSlide, std::ops::RangeInclusive<u32>)>,
+    pub planned: Planned,
+    /// What plays on the last of them at the slide's moments, in order.
+    pub timed: Vec<Timed>,
+    /// The elements that a moment changes in a way PowerPoint cannot play,
+    /// each of a part it changes; `None` for a part of no one element.
+    pub unplayed: Vec<Option<Location>>,
 }
 
 /// A part of a slide, as the planner keys it.
@@ -174,30 +217,24 @@ const PLACED: Frame = Frame {
 };
 
 /// The slides of a slide's steps as PowerPoint shows them: where the
-/// planner joins steps, one slide with a click for each change. Each with
-/// the steps it shows, from 1: click `k` of a joined slide brings in the
-/// `k`-th step after its first.
-pub(super) fn join(
-    made: Vec<Made>,
-    controls: &Controls<'_>,
-) -> (Vec<(DeckSlide, std::ops::RangeInclusive<u32>)>, Planned) {
+/// planner joins steps, one slide with a click for each change. What changes
+/// at its `moments`, whose slides are the last of `made`, plays on the last
+/// of them by time.
+pub(super) fn join(made: Vec<Made>, moments: &Moments<'_>, controls: &Controls<'_>) -> Joined {
+    let steps = made.len().saturating_sub(moments.at.len());
     if made.len() < 2 {
-        let slides = made
-            .into_iter()
-            .enumerate()
-            .map(|(k, m)| {
-                let step = u32::try_from(k + 1).unwrap_or(u32::MAX);
-                (m.slide, step..=step)
-            })
-            .collect();
-        return (slides, Planned::default());
+        let slides = made.into_iter().map(|m| (m.slide, 1..=1)).collect();
+        return Joined {
+            slides,
+            ..Joined::default()
+        };
     }
     let mut objects: Vec<Object<Key>> = Vec::new();
-    let mut steps: Vec<Step<Key, Look, Emph>> = made
+    let mut seen: Vec<Step<Key, Look, Emph>> = made
         .iter()
         .map(|m| describe(m, &mut objects, controls))
         .collect();
-    pulses(&mut steps);
+    pulses(&mut seen);
     // A drawing whose flipbook runs as split slides keeps them: any change
     // of it splits, as it did before groups took effects.
     let writes = |action: &Action<Key, Emph>| {
@@ -208,22 +245,168 @@ pub(super) fn join(
         let flipping = matches!(key, Key::Shape(Some(at), _) if controls.flipbooks.contains(at));
         !flipping && writes(action)
     };
-    let planned = plan::plan_with(&objects, &steps, SUPPORTS, &writes);
-    let summary = Planned::of(&planned);
-    let mut out = Vec::with_capacity(planned.slides.len());
-    for slide in &planned.slides {
+    let planned = plan::plan_with(&objects, &seen[..steps], SUPPORTS, &writes);
+    let mut out = Joined {
+        planned: Planned::of(&planned),
+        ..Joined::default()
+    };
+    let every: Vec<&Made> = made.iter().collect();
+    for (n, slide) in planned.slides.iter().enumerate() {
         let range = (slide.first as usize - 1)..(slide.last() as usize);
         let shown = slide.first..=slide.last();
+        if n + 1 == planned.slides.len() && !moments.at.is_empty() {
+            // The slide of the last step goes on through the moments.
+            let first = range.start;
+            let Run {
+                at,
+                clicks,
+                unplayed,
+            } = timed(
+                &objects,
+                &mut seen,
+                (first, steps),
+                &every,
+                moments,
+                &writes,
+            );
+            out.unplayed = unplayed;
+            if at.len() > range.len() {
+                let on: Vec<&Made> = at.iter().map(|&at| every[at]).collect();
+                let looks: Vec<_> = at.iter().map(|&at| seen[at].clone()).collect();
+                let mut slide = joined(&on, &looks, &clicks, controls);
+                let later = slide.animation.clicks.split_off(range.len() - 1);
+                out.timed = later
+                    .into_iter()
+                    .zip(&at[range.len()..])
+                    .flat_map(|(effects, &step)| {
+                        let at = moments.at[step - steps];
+                        effects.into_iter().map(move |a| by_time(a, at))
+                    })
+                    .collect();
+                out.slides.push((slide, shown));
+                continue;
+            }
+        }
         if slide.clicks.is_empty() {
-            out.push((made[range.start].slide.clone(), shown));
+            out.slides.push((made[range.start].slide.clone(), shown));
             continue;
         }
-        out.push((
-            joined(&made[range.clone()], &steps[range], &slide.clicks, controls),
-            shown,
-        ));
+        let slide = joined(&every[range.clone()], &seen[range], &slide.clicks, controls);
+        out.slides.push((slide, shown));
     }
-    (out, summary)
+    out
+}
+
+/// An effect of a click as it plays at a moment. A change of colour or of
+/// what is in view is there at once, as in a live presentation; a copy
+/// fades in.
+fn by_time(animated: Animated, at: u32) -> Timed {
+    let mut effect = animated.effect;
+    if matches!(effect.preset, Preset::FontColor(_) | Preset::Appear) {
+        effect.duration = 1;
+    }
+    Timed {
+        at,
+        target: animated.target,
+        paragraph: animated.paragraph,
+        effect,
+    }
+}
+
+/// The steps and moments of a slide's last PowerPoint slide ([`timed`]).
+struct Run {
+    /// Those that change something in view, by their place among all.
+    at: Vec<usize>,
+    /// A click for each after the first.
+    clicks: Vec<Vec<Action<Key, Emph>>>,
+    /// The element of each part that a moment changes in a way the writer
+    /// cannot write, which stays as the last step has it.
+    unplayed: Vec<Option<Location>>,
+}
+
+/// The steps from `first` on, with the moments after the `steps`.
+fn timed(
+    objects: &[Object<Key>],
+    seen: &mut [Step<Key, Look, Emph>],
+    (first, steps): (usize, usize),
+    made: &[&Made],
+    moments: &Moments<'_>,
+    writes: &dyn Fn(&Action<Key, Emph>) -> bool,
+) -> Run {
+    let (before, after) = seen.split_at_mut(steps);
+    let last = &before[steps - 1];
+    let freeze = |after: &mut [Step<Key, Look, Emph>], key: Key| {
+        for step in after {
+            match last.get(&key) {
+                Some(seen) => step.insert(key, seen.clone()),
+                None => step.remove(&key),
+            };
+        }
+    };
+    let mut unplayed = Vec::new();
+    // The elements that play are drawn as they start.
+    for object in objects {
+        if let Key::Shape(Some(at), _) | Key::Behind(Some(at), _) = object.key
+            && moments.plays.contains(&at)
+        {
+            freeze(after, object.key);
+        }
+    }
+    let mut still: HashSet<usize> = HashSet::new();
+    // Each pass freezes a part or leaves out a moment, or is the last.
+    loop {
+        let mut at: Vec<usize> = (first..steps).collect();
+        let mut shown = last;
+        for (n, step) in after.iter().enumerate() {
+            if step != shown && !still.contains(&n) {
+                at.push(steps + n);
+                shown = step;
+            }
+        }
+        let of = |at: usize| match at.checked_sub(steps) {
+            None => before[at].clone(),
+            Some(n) => after[n].clone(),
+        };
+        let looks: Vec<_> = at.iter().map(|&at| of(at)).collect();
+        let mut planned = plan::plan_with(objects, &looks, SUPPORTS, writes);
+        let split = planned.slides.get(1).map(|s| (s.first, s.split.clone()));
+        let Some((step, reason)) = split else {
+            let clicks = planned.slides.pop().map(|s| s.clicks).unwrap_or_default();
+            return Run {
+                at,
+                clicks,
+                unplayed,
+            };
+        };
+        match reason {
+            Some(
+                plan::Reason::Moved(key)
+                | plan::Reason::Partial(key)
+                | plan::Reason::Unsupported(key),
+            ) => {
+                let on = made[steps - 1..].iter().rev();
+                unplayed.push(on.clone().find_map(|made| made.element(key)));
+                freeze(after, key);
+            }
+            // Nothing in view changes at it.
+            _ => {
+                let place = at
+                    .get(step as usize - 1)
+                    .and_then(|at| at.checked_sub(steps));
+                match place {
+                    Some(n) => still.insert(n),
+                    // The steps themselves join: they did without it.
+                    None => {
+                        return Run {
+                            at: (first..steps).collect(),
+                            clicks: Vec::new(),
+                            unplayed: vec![None],
+                        };
+                    }
+                };
+            }
+        }
+    }
 }
 
 /// What the step planner made of a slide's steps, for the PPTX build's
@@ -663,8 +846,30 @@ fn emphasis_of(
             let plain = look.runs.iter().all(|r| r.style.bold != Some(true));
             (None, plain.then_some(Mask::Bold))
         }
+        // One that a moment restyles: its colour is what changes.
+        (None, None) if is_restyled(owner, controls) => match colour_of(look, controls.text) {
+            Some(colour) => (Some(Emph::Colour(Some(colour))), Some(Mask::Colour)),
+            None => (None, None),
+        },
         (None, None) => (None, None),
     }
+}
+
+/// Whether a moment restyles an element or one that holds it.
+fn is_restyled(element: Location, controls: &Controls<'_>) -> bool {
+    if controls.restyled.is_empty() {
+        return false;
+    }
+    let mut at = Some(element);
+    // A tree, so the walk ends at the root; bounded all the same.
+    for _ in 0..=controls.parents.len() {
+        let Some(here) = at else { break };
+        if controls.restyled.iter().any(|r| same_element(*r, here)) {
+            return true;
+        }
+        at = controls.parents.get(&here).copied();
+    }
+    false
 }
 
 /// A paragraph's look without what its alerts paint.
@@ -742,7 +947,7 @@ fn frame_of(shape: &Shape) -> Frame {
 /// One slide of the steps `made`, each object as the first of them that
 /// shows it has it, with a click for each step after the first.
 fn joined(
-    made: &[Made],
+    made: &[&Made],
     steps: &[Step<Key, Look, Emph>],
     clicks: &[Vec<Action<Key, Emph>>],
     controls: &Controls<'_>,
@@ -1019,7 +1224,7 @@ fn joined(
                     if let Action::Enter(_) = action
                         && !emphasised
                         && let Some(effect) =
-                            element.and_then(|e| alert_of(e, &made[n + 1], controls))
+                            element.and_then(|e| alert_of(e, made[n + 1], controls))
                         && matches!(effect.preset, Preset::Grow | Preset::Pulse)
                     {
                         animated.push(Animated {
@@ -1154,7 +1359,7 @@ fn made(at: Location) -> bool {
 /// Whether a location is an element's, or that of what was made of it,
 /// such as the paragraph of its text: what made it is in the instance's
 /// top two bits (`folio_core::locate`).
-fn same_element(element: Location, at: Location) -> bool {
+pub(super) fn same_element(element: Location, at: Location) -> bool {
     const MADE: u64 = 0b11 << 62;
     element.source == at.source && element.instance & !MADE == at.instance & !MADE
 }
@@ -1290,10 +1495,13 @@ mod tests {
             controls: &controls,
             parents: &parents,
             text: Some(BLACK),
-            flipbooks: &std::collections::HashSet::new(),
+            flipbooks: &HashSet::new(),
+            restyled: &[],
         };
         let made = |alerted: Vec<Location>| Made {
             slide: DeckSlide::new(0),
+            title: None,
+            pictures: Vec::new(),
             owners: vec![inner],
             areas: Vec::new(),
             placed: Placed::default(),
@@ -1388,7 +1596,8 @@ mod tests {
             controls: &controls,
             parents: &parents,
             text: Some(BLACK),
-            flipbooks: &std::collections::HashSet::new(),
+            flipbooks: &HashSet::new(),
+            restyled: &[],
         };
         // The alert holds it nearest, but the uncover brings it in.
         let entrance = super::effect(Some(alert), Class::Entrance, (1, 2), &controls);
@@ -1417,7 +1626,8 @@ mod tests {
             controls: &leaving,
             parents: &parents,
             text: Some(BLACK),
-            flipbooks: &std::collections::HashSet::new(),
+            flipbooks: &HashSet::new(),
+            restyled: &[],
         };
         let exit = super::effect(Some(gone), Class::Exit, (2, 3), &controls);
         assert_eq!(exit.preset, Preset::Fade);
