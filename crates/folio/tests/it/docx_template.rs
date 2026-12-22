@@ -357,3 +357,31 @@ fn a_backdrop_stands_by_the_templates_spaces() {
     };
     assert_eq!(offset("9pt"), offset("40pt"));
 }
+
+#[test]
+fn a_shifted_frame_counts_from_the_templates_indent() {
+    // The template's `question` has its own border and no indent from the
+    // end, so of two neighbours the second stands a twip in from there, not
+    // from where the document's own border would set it (#1740).
+    let mut world = world(
+        &format!(
+            "{STYLES}note {{ export-name: \"question\"; border: 1pt solid #112233; \
+             padding: 5pt; }}\n"
+        ),
+        Some(school()),
+    );
+    world
+        .set_source(
+            "main.fol",
+            "#element note() { kind: block }\n\n#note[One.]\n\n#note[Two.]\n\n#note[Three.]\n",
+        )
+        .unwrap();
+    let (parts, _) = compile(&world, "sheet", Target::Docx);
+    let styles = part(&parts, "word/styles.xml");
+    let at = styles
+        .find(r#"<w:basedOn w:val="SchoolQuestion"/>"#)
+        .unwrap();
+    let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+    assert!(style.contains(r#"<w:ind w:right="1"/>"#), "{style}");
+    assert!(!style.contains("w:pBdr"), "{style}");
+}

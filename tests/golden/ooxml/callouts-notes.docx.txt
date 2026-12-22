@@ -1448,9 +1448,9 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:color="F2F2F2" w:space="4" w:sz="2" w:val="single"/>
+        <w:top w:color="F2F2F2" w:space="9" w:sz="2" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="6" w:sz="24" w:val="single"/>
-        <w:bottom w:color="F2F2F2" w:space="4" w:sz="2" w:val="single"/>
+        <w:bottom w:color="F2F2F2" w:space="7" w:sz="2" w:val="single"/>
         <w:right w:color="F2F2F2" w:space="6" w:sz="2" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="F2F2F2" w:val="clear"/>

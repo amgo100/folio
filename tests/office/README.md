@@ -353,6 +353,16 @@ The second version, with a header's row of three cells, a leading heading in a r
 - **Word** sets the baseline of an exactly spaced line four fifths of the spacing below its top: 36.0pt down a line of 45.0pt (Cambria), and in the discs of `tests/corpus/discs` 8.8pt down one of 11.0pt (Source Serif 4), where the text rectangle of a shape starts its line's width further in.
 - PowerPoint embedded Calibri for Source Serif 4 in the PDF but set the lines by Source Serif 4's own metrics.
 
+### Neighbouring frames (§11.2, #1740): confirmed
+
+Word 16.0 build 20527 on Windows 11, 22 December 2026, on a hand-made document of bordered and filled paragraphs, exported as PDF and measured:
+
+- **Word joins the frames of consecutive paragraphs** whose borders, their distances from the text and their indents are the same. A right indent 1 twip larger on the second keeps the two apart, for rules at one side, whole boxes and fills without a border alike.
+- **A different `w:space` on one paragraph splits a box**, so every paragraph of an element says the same.
+- **Restyling:** a style based on a framed one that changes only `w:ind` takes the new borders and fill of the one it is based on; one that writes only some sides in `w:pBdr` takes the others from there, and keeps its own.
+- **Line spacing:** with `atLeast`, the height of the first line beyond its text stands above the frame, not in it: 7.1pt of an 18pt line of 9.5pt Arial, so neighbours stand that much further apart and a one-line rule is 10.9pt tall. With `exact` and with a multiple the frame holds the whole line, `exact` with the extra height above the text and a multiple with it below.
+- **LibreOffice differs:** it joins fills without a border whatever their indents, and does not split a box at a different `w:space`. Judge both in Word.
+
 ## Notes for the writers
 
 What a writer must do that the specification does not spell out:

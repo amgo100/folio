@@ -156,7 +156,7 @@
         <w:pBdr>
           <w:top w:color="1F5FA8" w:space="6" w:sz="8" w:val="single"/>
           <w:left w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
-          <w:bottom w:color="1F5FA8" w:space="6" w:sz="8" w:val="single"/>
+          <w:bottom w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
           <w:right w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
         </w:pBdr>
         <w:shd w:color="auto" w:fill="E9F1FA" w:val="clear"/>
@@ -547,7 +547,7 @@
       <w:pBdr>
         <w:top w:color="1F5FA8" w:space="6" w:sz="8" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
-        <w:bottom w:color="1F5FA8" w:space="6" w:sz="8" w:val="single"/>
+        <w:bottom w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
         <w:right w:color="1F5FA8" w:space="12" w:sz="8" w:val="single"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E9F1FA" w:val="clear"/>
