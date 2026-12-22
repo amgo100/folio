@@ -346,3 +346,46 @@ fn an_icon_in_a_highlighted_tag_on_a_slide_keeps_the_highlight() {
     let run = &slide[slide[..at].rfind("<a:r>").unwrap()..at];
     assert!(run.contains("<a:highlight>"), "{run}");
 }
+
+/// The `marL` and `indent` of the first list item on a deck's slide, and
+/// where its icon starts, all from the left of the body's text, in EMU.
+fn item_with_icon(sheet: &str) -> (i64, i64, i64) {
+    let parts = office(
+        "#slide[\n= Timing\n\n- #icon(\"clock.svg\") Allow ten minutes.\n]\n",
+        sheet,
+        "deck",
+        Target::Pptx,
+    );
+    let slide = text_of(&parts, "ppt/slides/slide1.xml");
+    let number = |xml: &str, attribute: &str| -> i64 {
+        let start = xml.find(attribute).unwrap() + attribute.len();
+        let end = start + xml[start..].find('"').unwrap();
+        xml[start..end].parse().unwrap()
+    };
+    let content = &slide[slide.find("name=\"Content\"").unwrap()..];
+    let text = number(content, "<a:off x=\"") + 91_440;
+    let item = &content[content.rfind("<a:pPr").unwrap()..];
+    assert!(!item[..item.find("</a:pPr>").unwrap()].contains("buNone"));
+    let picture = &slide[slide.find("<p:pic>").unwrap()..];
+    (
+        number(item, "marL=\""),
+        number(item, "indent=\""),
+        number(picture, "<a:off x=\"") - text,
+    )
+}
+
+#[test]
+fn a_list_item_on_a_slide_has_its_bullet_then_its_icon_then_its_words() {
+    // The bullet in the line, where the lines after the first start: the
+    // text of the first line starts where the icon stands (#1728).
+    let (margin, indent, icon) = item_with_icon("");
+    assert!(margin >= 0 && indent > 0, "{margin} {indent}");
+    assert!(
+        (margin + indent - icon).abs() <= 2,
+        "{margin} {indent} {icon}"
+    );
+    // And one hanging in a gutter, before the text of every line.
+    let (margin, indent, icon) = item_with_icon("list-item { marker-position: hanging 18pt; }\n");
+    assert!((indent + 18 * 12_700).abs() <= 2, "{indent}");
+    assert!((margin - icon).abs() <= 2, "{margin} {icon}");
+}

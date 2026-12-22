@@ -690,7 +690,13 @@ pub(crate) fn write_anchored(
             w.start("mc:AlternateContent", &[]);
             // A label alone is a text box and no group, which LibreOffice
             // sets in the page's corner in a header.
-            let alone = matches!(drawing.drawing.items.as_slice(), [shapes::Item::Label(_)]);
+            // One centred in its box is not alone, as its box is written
+            // wider than it (`shapes::label_box`).
+            let alone = matches!(
+                drawing.drawing.items.as_slice(),
+                [shapes::Item::Label(label)]
+                    if label.wraps || label.align == shapes::TextAlign::Start
+            );
             match alone {
                 true => w.start("mc:Choice", &[("Requires", "wps")]),
                 false => w.start(

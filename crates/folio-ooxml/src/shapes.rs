@@ -80,7 +80,7 @@ impl Drawing {
     /// with the place of that box in its own; `None` where it draws
     /// nothing.
     pub fn trimmed(mut self) -> Option<(Pt, Self)> {
-        let (left, top, right, bottom) = items_bounds(&self.items)?;
+        let (left, top, right, bottom) = items_bounds(&self.items, Flavour::Slide)?;
         shift(&mut self.items, (-left, -top));
         self.width = (right - left).max(1);
         self.height = (bottom - top).max(1);
@@ -1046,7 +1046,7 @@ impl Writer<'_> {
 
     /// A nested group, its children in the drawing's coordinates.
     fn group(&mut self, w: &mut XmlWriter, group: &Group) {
-        let bounds = items_bounds(&group.items).unwrap_or((0, 0, 1, 1));
+        let bounds = items_bounds(&group.items, self.flavour).unwrap_or((0, 0, 1, 1));
         let placed = Placed {
             x: bounds.0,
             y: bounds.1,
@@ -1097,20 +1097,31 @@ impl Writer<'_> {
     fn shape(&mut self, w: &mut XmlWriter, shape: &Shape) {
         let line = shape.line.as_ref();
         let (head, tail) = native_ends(shape);
-        self.sp(
-            w,
-            &shape.name,
-            shape.provenance,
-            shape.text.as_deref(),
-            |w| {
-                write_geometry(w, &shape.geometry);
-                write_fill(w, shape.fill);
-                match line {
-                    Some(line) => write_line(w, line, head, tail),
-                    None => write_no_line(w),
-                }
-            },
-        );
+        // Text too wide for the shape's text rectangle in Word is a label
+        // over it.
+        let (text, over) = match shape.text.as_deref() {
+            Some(text) if self.flavour == Flavour::Word && !holds_text(&shape.geometry, text) => {
+                (None, Some(text))
+            }
+            text => (text, None),
+        };
+        self.sp(w, &shape.name, shape.provenance, text, |w| {
+            write_geometry(w, &shape.geometry);
+            write_fill(w, shape.fill);
+            match line {
+                Some(line) => write_line(w, line, head, tail),
+                None => write_no_line(w),
+            }
+        });
+        if let Some(over) = over {
+            self.label(
+                w,
+                &Label {
+                    align: TextAlign::Center,
+                    ..over.clone()
+                },
+            );
+        }
         let Some(line) = line else { return };
         for end in drawn_ends(shape, head, tail) {
             // Filled kinds take the line's colour as their fill; stroked
@@ -1169,7 +1180,7 @@ impl Writer<'_> {
         match (self.flavour, text) {
             (Flavour::Slide, Some(label)) => {
                 w.start("p:txBody", &[]);
-                w.start("a:bodyPr", &CENTRED_BODY);
+                w.start("a:bodyPr", &centred_body(self.flavour));
                 w.empty("a:noAutofit", &[]);
                 w.end("a:bodyPr");
                 w.empty("a:lstStyle", &[]);
@@ -1183,7 +1194,7 @@ impl Writer<'_> {
                 self.host.label(w, label, false, TextAlign::Center);
                 w.end("w:txbxContent");
                 w.end("wps:txbx");
-                w.start("wps:bodyPr", &CENTRED_BODY);
+                w.start("wps:bodyPr", &centred_body(self.flavour));
                 w.empty("a:noAutofit", &[]);
                 w.end("wps:bodyPr");
             }
@@ -1197,8 +1208,12 @@ impl Writer<'_> {
     fn label(&mut self, w: &mut XmlWriter, label: &Label) {
         let id = self.host.next_id().to_string();
         let sp = self.flavour.sp();
+        let wrap = match label.wraps || stands_in_box(label, self.flavour) {
+            true => "square",
+            false => "none",
+        };
         let mut body = vec![
-            ("wrap", if label.wraps { "square" } else { "none" }),
+            ("wrap", wrap),
             ("lIns", "0"),
             ("tIns", "0"),
             ("rIns", "0"),
@@ -1232,8 +1247,8 @@ impl Writer<'_> {
             2 => &[("rot", "10800000")],
             _ => &[],
         };
-        let size = (label.width.max(1), label.height.max(1));
-        write_xfrm(w, half, label.at, size);
+        let (at, size) = label_box(label, self.flavour);
+        write_xfrm(w, half, at, size);
         w.start("a:prstGeom", &[("prst", Preset::Rect.name())]);
         w.empty("a:avLst", &[]);
         w.end("a:prstGeom");
@@ -1266,16 +1281,85 @@ impl Writer<'_> {
     }
 }
 
-/// The body of a shape's own text: on one line, without insets, in the
-/// shape's middle.
-const CENTRED_BODY: [(&str, &str); 6] = [
-    ("wrap", "none"),
-    ("lIns", "0"),
-    ("tIns", "0"),
-    ("rIns", "0"),
-    ("bIns", "0"),
-    ("anchor", "ctr"),
-];
+/// The body of a shape's own text: without insets, in the shape's middle.
+/// On a slide it does not wrap; in Word it wraps at the shape's sides, as
+/// Word shrinks a shape whose text does not wrap to its text (#1728).
+fn centred_body(flavour: Flavour) -> [(&'static str, &'static str); 6] {
+    let wrap = match flavour {
+        Flavour::Slide => "none",
+        Flavour::Word => "square",
+    };
+    [
+        ("wrap", wrap),
+        ("lIns", "0"),
+        ("tIns", "0"),
+        ("rIns", "0"),
+        ("bIns", "0"),
+        ("anchor", "ctr"),
+    ]
+}
+
+/// Whether a label on one line is written to wrap at its box's sides all
+/// the same: in Word, one that its box centres or sets flush right. Word
+/// shrinks the box of text that does not wrap to that text from the left,
+/// which moves the text off its place where its font is narrower there
+/// (#1728). Text flush left stands where the box starts either way.
+fn stands_in_box(label: &Label, flavour: Flavour) -> bool {
+    flavour == Flavour::Word && !label.wraps && label.align != TextAlign::Start
+}
+
+/// A label's box as it is written: its own, and where Word would break the
+/// one line that fills it ([`stands_in_box`]) as soon as it sets it wider
+/// than Folio, with room beside it, on the sides its text does not stand
+/// against: half its line's height on each.
+fn label_box(label: &Label, flavour: Flavour) -> (Pt, (i64, i64)) {
+    let (mut at, mut size) = (label.at, (label.width.max(1), label.height.max(1)));
+    if stands_in_box(label, flavour) {
+        let sideways = label.turns % 2 == 1;
+        let room = if sideways { size.0 } else { size.1 } / 2;
+        // How much of it is before the box's left or top: both sides of
+        // centred text, else the side its line starts on, which a half
+        // turn and three quarter turns swap.
+        let (before, both) = match label.align {
+            TextAlign::Center => (room, 2 * room),
+            _ if matches!(label.turns % 4, 2 | 3) => (0, room),
+            _ => (room, room),
+        };
+        match sideways {
+            true => (at.1, size.1) = (at.1 - before, size.1 + both),
+            false => (at.0, size.0) = (at.0 - before, size.0 + both),
+        }
+    }
+    (at, size)
+}
+
+/// Whether a shape's own text fits on one line between the sides of the
+/// rectangle Word sets it in: an ellipse's or a rounded rectangle's is
+/// inside its curves, and text wider than it would break.
+fn holds_text(geometry: &Geometry, label: &Label) -> bool {
+    let Geometry::Preset {
+        kind,
+        width,
+        height,
+        ..
+    } = geometry
+    else {
+        return true;
+    };
+    // The insets of `ellipse` and `roundRect` in DrawingML's definitions:
+    // the corner of a box drawn on the curve at 45 degrees.
+    let inset = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
+    let within = match kind {
+        Preset::Rect => *width as f64,
+        Preset::Ellipse => *width as f64 * (1.0 - inset),
+        Preset::Rounded(radii) => {
+            let radius = fit_emu(*width, *height, *radii).into_iter().max();
+            *width as f64 - 2.0 * inset * radius.unwrap_or(0) as f64
+        }
+    };
+    // With some room, as Word may set the text a little wider.
+    label.width as f64 * 1.05 <= within
+}
 
 /// A native line end: its DrawingML type and its length.
 type Native = Option<(&'static str, i64)>;
@@ -1359,7 +1443,7 @@ fn geometry_bounds(geometry: &Geometry) -> Option<Bounds> {
     }
 }
 
-fn items_bounds(items: &[Item]) -> Option<Bounds> {
+fn items_bounds(items: &[Item], flavour: Flavour) -> Option<Bounds> {
     let mut bounds = None;
     for item in items {
         let inner = match item {
@@ -1375,13 +1459,11 @@ fn items_bounds(items: &[Item]) -> Option<Bounds> {
                 }
                 b
             }
-            Item::Label(label) => Some((
-                label.at.0,
-                label.at.1,
-                label.at.0 + label.width,
-                label.at.1 + label.height,
-            )),
-            Item::Group(group) => items_bounds(&group.items),
+            Item::Label(label) => {
+                let ((x, y), (width, height)) = label_box(label, flavour);
+                Some((x, y, x + width, y + height))
+            }
+            Item::Group(group) => items_bounds(&group.items, flavour),
             Item::Unsupported { .. } => None,
         };
         if let Some((l, t, r, b)) = inner {
@@ -1627,6 +1709,79 @@ mod tests {
         assert!(xml.contains(r#"<a:alpha val="50196"/>"#), "{xml}");
         assert!(xml.contains(r#"<a:ds d="400000" sp="200000"/>"#), "{xml}");
         assert!(xml.contains("<a:round/>"), "{xml}");
+    }
+
+    fn label(width: i64, height: i64, align: TextAlign) -> Label {
+        Label {
+            name: "label".into(),
+            at: (100_000, 200_000),
+            width,
+            height,
+            pieces: Vec::new(),
+            wraps: false,
+            align,
+            turns: 0,
+            provenance: ProvenanceId(0),
+        }
+    }
+
+    #[test]
+    fn a_label_centred_in_word_has_room_on_both_sides_of_its_line() {
+        let centred = label(60_000, 20_000, TextAlign::Center);
+        assert!(stands_in_box(&centred, Flavour::Word));
+        assert_eq!(
+            label_box(&centred, Flavour::Word),
+            ((90_000, 200_000), (80_000, 20_000))
+        );
+        // Sideways, its line runs down the box.
+        let sideways = Label {
+            width: 20_000,
+            height: 60_000,
+            turns: 1,
+            ..centred.clone()
+        };
+        assert_eq!(
+            label_box(&sideways, Flavour::Word),
+            ((100_000, 190_000), (20_000, 80_000))
+        );
+        // Flush right, only on the left; half a turn, on the right.
+        let end = label(60_000, 20_000, TextAlign::End);
+        assert_eq!(
+            label_box(&end, Flavour::Word),
+            ((90_000, 200_000), (70_000, 20_000))
+        );
+        let turned = Label { turns: 2, ..end };
+        assert_eq!(
+            label_box(&turned, Flavour::Word),
+            ((100_000, 200_000), (70_000, 20_000))
+        );
+        // Flush left, and on a slide, it keeps its box and does not wrap.
+        for (label, flavour) in [
+            (label(60_000, 20_000, TextAlign::Start), Flavour::Word),
+            (centred, Flavour::Slide),
+        ] {
+            assert!(!stands_in_box(&label, flavour));
+            assert_eq!(
+                label_box(&label, flavour),
+                ((100_000, 200_000), (60_000, 20_000))
+            );
+        }
+    }
+
+    #[test]
+    fn a_disc_holds_the_text_that_fits_inside_its_curve() {
+        let disc = Geometry::Preset {
+            kind: Preset::Ellipse,
+            at: (0, 0),
+            width: 100_000,
+            height: 100_000,
+        };
+        // 70,711 between the sides of the rectangle inside it.
+        assert!(holds_text(&disc, &label(67_000, 20_000, TextAlign::Center)));
+        assert!(!holds_text(
+            &disc,
+            &label(68_000, 20_000, TextAlign::Center)
+        ));
     }
 
     #[test]

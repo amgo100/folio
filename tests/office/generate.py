@@ -2718,6 +2718,76 @@ def flipbook() -> None:
     pptx_package(HERE / "pptx" / "flipbook.pptx", slides)
 
 
+# --- #1728: where PowerPoint sets a line's baseline -------------------------
+
+
+def line_spacing() -> None:
+    """20pt text in five fonts at exact and relative line spacings, and list
+    items with other margins and indents (#1728), to export as PDF."""
+    ids = iter(range(2, 1000))
+
+    def box(name: str, x: float, y: float, paras: str) -> str:
+        return (
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{next(ids)}" name="{name}"/>'
+            f'<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm>'
+            f'<a:off x="{emu(x)}" y="{emu(y)}"/><a:ext cx="{emu(150)}" cy="{emu(84)}"/>'
+            f'</a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>'
+            f'<p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="t">'
+            f'<a:noAutofit/></a:bodyPr><a:lstStyle/>{paras}</p:txBody></p:sp>'
+        )
+
+    def text(words: str, font: str, size: int) -> str:
+        return (
+            f'<a:r><a:rPr lang="en-GB" sz="{size}"><a:latin typeface="{font}"/></a:rPr>'
+            f"<a:t>{words}</a:t></a:r>"
+        )
+
+    def line(words: str, font: str, spacing: str, before: int = 0, small: str = "") -> str:
+        return (
+            f'<a:p><a:pPr marL="0" indent="0"><a:lnSpc>{spacing}</a:lnSpc>'
+            f'<a:spcBef><a:spcPts val="{before}"/></a:spcBef><a:buNone/></a:pPr>'
+            + text(words, font, 2000)
+            + (text(small, font, 1000) if small else "")
+            + "</a:p>"
+        )
+
+    spacings = [(f"E{pt}", f'<a:spcPts val="{pt}00"/>') for pt in (16, 24, 30, 40)]
+    spacings += [(f"P{pct}", f'<a:spcPct val="{pct}000"/>') for pct in (100, 150)]
+    shapes = ""
+    fonts = ["Source Serif 4", "Calibri", "Arial", "Cambria", "Times New Roman"]
+    for row, font in enumerate(fonts):
+        for column, (tag, spacing) in enumerate(spacings):
+            name = f"{chr(65 + row)}{tag}"
+            paras = (
+                line(f"H{name}a", font, spacing)
+                + line(f"H{name}b", font, spacing)
+                + line(f"H{name}c", font, spacing, 600, "Hs")
+            )
+            shapes += box(name, 20 + column * 155, 10 + row * 88, paras)
+
+    bullet = '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>'
+    number = '<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/>'
+    items = [
+        (22, 0, None, bullet),
+        (22, 0, 40, bullet),
+        (40, -18, None, bullet),
+        (0, 22, None, bullet),
+        (22, 0, 30, bullet),
+        (22, 0, 40, number),
+    ]
+    for column, (margin, indent, tab, marker) in enumerate(items):
+        tag = f"L{chr(65 + column)}"
+        stops = f'<a:tabLst><a:tab pos="{emu(tab)}" algn="l"/></a:tabLst>' if tab else ""
+        item = (
+            f'<a:p><a:pPr marL="{emu(margin)}" indent="{emu(indent)}"><a:lnSpc>'
+            f'<a:spcPts val="2400"/></a:lnSpc>{marker}{stops}</a:pPr>'
+            + text(f"{tag}one wrapping {tag}two words {tag}three", "Arial", 1600)
+            + "</a:p>"
+        )
+        shapes += box(f"list{column}", 20 + column * 155, 450, item)
+    pptx_package(HERE / "pptx" / "line-spacing.pptx", [(slide_xml(shapes), [])])
+
+
 def main() -> None:
     columns_balance()
     baseline_grid()
@@ -2734,6 +2804,7 @@ def main() -> None:
     group_effects()
     group_children()
     flipbook()
+    line_spacing()
 
 
 if __name__ == "__main__":

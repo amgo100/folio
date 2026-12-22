@@ -189,3 +189,63 @@ fn pills_written_by_one_helper_are_drawn_once_each_on_their_own_slides() {
         "{second}"
     );
 }
+
+/// The numbers of an attribute in every tag that starts with `tag`.
+fn numbers(xml: &str, tag: &str, attribute: &str) -> Vec<f64> {
+    xml.split(tag)
+        .skip(1)
+        .map(|rest| {
+            let start = rest.find(attribute).unwrap() + attribute.len();
+            let rest = &rest[start..];
+            rest[..rest.find('"').unwrap()].parse().unwrap()
+        })
+        .collect()
+}
+
+/// The baselines of a page's lines, down the page.
+fn baselines(fragment: &folio::Fragment, y: f64, out: &mut Vec<f64>) {
+    for (at, item) in &fragment.items {
+        match item {
+            folio::FragmentItem::Group(group) => baselines(group, y + at.y.to_pt(), out),
+            folio::FragmentItem::Text(_) => {
+                let line = y + at.y.to_pt();
+                if out.last().is_none_or(|last| (last - line).abs() > 0.5) {
+                    out.push(line);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn the_text_of_a_slide_with_pills_stands_on_layouts_baselines_in_powerpoint() {
+    let text = "#slide[\n= Tags\n\nA tag #pill[Higher] here.\n\nThen #pill[Done] there.\n\n\
+                And #pill[Core] last.\n]\n";
+    let slide = parts(&world("pptx", text), Target::Pptx, "ppt/slides/slide1.xml");
+    let name = Name::new("a").unwrap();
+    let pages = folio::pages(&world("pdf", text), Target::Pdf, Some(&name))
+        .unwrap()
+        .unwrap();
+    let mut expected = Vec::new();
+    baselines(&pages.pages[0].fragment, 0.0, &mut expected);
+    assert_eq!(expected.len(), 4, "{expected:?}");
+    // The body's text starts 0.05in below the top of its box, and
+    // PowerPoint sets the baseline of an exactly spaced line three quarters
+    // of the spacing below the line's top (tests/office/README.md).
+    let content = &slide[slide.find("name=\"Content\"").unwrap()..];
+    let mut top = numbers(content, "<a:off ", "y=\"")[0] / 12_700.0 + 3.6;
+    let paragraphs: Vec<&str> = content.split("<a:pPr").skip(1).collect();
+    assert_eq!(paragraphs.len(), 4, "{content}");
+    for (paragraph, expected) in paragraphs.iter().zip(&expected) {
+        let spacing = numbers(paragraph, "<a:lnSpc>", "val=\"")[0] / 100.0;
+        let before = numbers(paragraph, "<a:spcBef>", "val=\"");
+        top += before.first().copied().unwrap_or(0.0) / 100.0;
+        let baseline = top + 0.75 * spacing;
+        assert!(
+            (baseline - expected).abs() < 0.1,
+            "{baseline} for {expected}: {content}"
+        );
+        top += spacing;
+    }
+}
