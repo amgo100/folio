@@ -591,7 +591,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
 /// Whether text that starts at `from` can hang past the end of its line
 /// (`trailer-position: margin`): only after text that runs left to right,
 /// since the line's order puts it before a right-to-left end.
-pub(crate) fn hangs(shaped: &folio_text::Shaped, from: usize) -> bool {
+pub(crate) fn hangs(shaped: &Shaped, from: usize) -> bool {
     let before = shaped.items.partition_point(|item| item.range.start < from);
     let level = match before.checked_sub(1).and_then(|i| shaped.items.get(i)) {
         Some(item) => item.level.max(shaped.level),
