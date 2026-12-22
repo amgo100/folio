@@ -97,7 +97,8 @@ mod set;
 pub mod typing;
 
 use crate::db::component_host;
-use container::Containers;
+pub(crate) use container::Containers;
+pub(crate) use flow::draws_no_box;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;

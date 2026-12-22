@@ -168,6 +168,26 @@ fn items_of_a_stylesheet() {
     assert_eq!(layout.declarations().count(), 1);
 }
 
+/// A slide layout holds rules for its areas beside its declarations (SPEC
+/// §11.3, D-1640-1), and no tokens.
+#[test]
+fn area_rules_of_a_slide_layout() {
+    let text = "slide-layout \"Timed\" { clock: area(70%, 5%, 25%, 15%); \
+                clock { align-content: center; } }\n";
+    ok(text);
+    let root = root(text);
+    let StyleItem::SlideLayout(layout) = items(&root)[0] else {
+        panic!()
+    };
+    assert_eq!(layout.declarations().count(), 1);
+    let rule = layout.rules().next().unwrap();
+    assert_eq!(rule.name().as_str(), "clock");
+    assert_eq!(
+        rule.declarations().next().unwrap().property().as_str(),
+        "align-content"
+    );
+}
+
 /// The text of each selector in a list.
 fn text_of_selectors(list: ast::SelectorList<'_>) -> Vec<String> {
     list.iter()

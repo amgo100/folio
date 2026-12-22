@@ -351,9 +351,11 @@ pub enum SyntaxKind {
     RenderBlock,
     /// A slide master: `slide-master "Akademeia" { .. }`.
     SlideMaster,
-    /// The body of a slide master, with declarations and placeholder rules.
+    /// The body of a slide master or a slide layout, with declarations and
+    /// the rules of its placeholders or areas.
     MasterBlock,
-    /// A placeholder rule in a slide master: `title { font-size: 32pt; }`.
+    /// A placeholder rule in a slide master, `title { font-size: 32pt; }`, or
+    /// the rule of an area in a slide layout, `timer { align-content: center; }`.
     PlaceholderRule,
     /// A slide layout: `slide-layout "Title and Content" { .. }`.
     SlideLayout,
