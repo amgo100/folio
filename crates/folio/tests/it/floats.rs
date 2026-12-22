@@ -9,6 +9,7 @@ use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
                     margin-inner: 12mm; margin-outer: 12mm; }\n\
                     doc { font: \"Source Serif 4\"; font-size: 9pt; }\n\
+                    figure { placement: auto; }\n\
                     figure.box { min-height: 40mm; border: 0.5pt; }\n\
                     figure.tall { min-height: 80mm; border: 0.5pt; }\n\
                     figure.top { placement: top; }\n\
@@ -262,4 +263,33 @@ fn a_numbering_group_that_shares_footnotes_keeps_their_document_order() {
     };
     assert!(marker("Note of the figure").starts_with('1'));
     assert!(marker("Note of the body").starts_with('2'));
+}
+
+#[test]
+fn a_figure_stays_where_it_is_written_unless_a_stylesheet_floats_it() {
+    // D-883-1, #883: the base stylesheet keeps figures in place. In a list
+    // item, as a diagram of a worksheet's question, and between paragraphs.
+    let text = format!(
+        "{}\n\n#figure(class: \"tall\", caption: [Diagram.])[Drawn]\n\nFollowing text.\n\n\
+         + Item.\n\n  #figure(class: \"tall\", caption: [Answer.])[Here]\n\n  Rest of it.\n",
+        "Filler stands here.\n\n".repeat(9)
+    );
+    let order = |style: &str| {
+        let pages = pages(&world(style, &text));
+        ["Diagram", "Following", "Item", "Answer", "Rest"].map(|word| find(&pages, word))
+    };
+    // PAGE floats figures, as `placement: auto` and `float` do.
+    let kept = order("figure { placement: here; }\n");
+    assert!(kept.is_sorted_by(|a, b| a <= b), "{kept:?}");
+    let floated = order("");
+    assert!(floated[0] > floated[1], "{floated:?}");
+    assert_eq!(floated, order("figure { placement: float; }\n"));
+    // Without a rule of the project's, a figure stays.
+    let bare = PAGE.replace("figure { placement: auto; }\n", "");
+    assert_ne!(bare, PAGE);
+    let mut world = world("", &text);
+    world.set_source("main.fsty", &bare).unwrap();
+    let pages = pages(&world);
+    let default = ["Diagram", "Following", "Item", "Answer", "Rest"].map(|w| find(&pages, w));
+    assert_eq!(default, kept);
 }

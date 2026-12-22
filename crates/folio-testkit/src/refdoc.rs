@@ -110,7 +110,7 @@ heading { font: \"Source Sans 3\"; space-before: 12pt; space-after: 6pt; keep-wi
 heading[level=1] { font-size: 17pt; }
 heading[level=2] { font-size: 13pt; }
 heading[level=3] { font-size: 11pt; }
-figure { space-before: 8pt; space-after: 8pt; }
+figure { placement: auto; space-before: 8pt; space-after: 8pt; }
 figure.top { placement: top; }
 figure.bottom { placement: bottom; }
 grid.results { space-before: 6pt; space-after: 6pt; }
