@@ -814,7 +814,7 @@ impl<'a> Cx<'a> {
                 format: ParagraphFormat {
                     keep_next: (!breakable && !last).then_some(true),
                     line_exact: Some(above_rule(line, 1, rule)),
-                    border_bottom: rule,
+                    border_bottom: rule.map(folio_ooxml::docx::Rule::new),
                     ..ParagraphFormat::default()
                 },
                 items: Vec::new(),
