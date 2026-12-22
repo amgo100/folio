@@ -1303,6 +1303,31 @@ fn a_column_set_in_an_answer_stands_on_its_lines() {
 }
 
 #[test]
+fn a_short_column_set_keeps_its_columns_with_an_answer() {
+    // The lines of an answer over a space are counted in the set's columns,
+    // so `column-min-lines` leaves the set in them, in an answer or around
+    // one (SPEC §13.2, D-1344-1).
+    let inside = format!(
+        "Question.\n\n#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+        prose(40)
+    );
+    let around = format!(
+        "#section(class: \"two\")[Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.]\n",
+        prose(18)
+    );
+    let style = |rules: &str| {
+        format!(
+            ".two {{ columns: 2; column-gap: 6mm; {rules} }}\n\
+             figure.answer {{ rule-lines: 10; rule-spacing: 8mm; }}\n"
+        )
+    };
+    for text in [inside, around] {
+        let of = |rules: &str| pages(&world(&format!("{ANSWER}{}{KEY}", style(rules)), &text));
+        assert_eq!(of("").hashes, of("column-min-lines: 40;").hashes);
+    }
+}
+
+#[test]
 fn a_column_set_taller_than_an_answer_grows_it_by_whole_lines() {
     // Its columns take more lines than the space has: the key grows by
     // the lines they take past them, and the set draws its rules.

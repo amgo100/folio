@@ -104,8 +104,8 @@ impl Containers {
         self.find(style, props).is_some()
     }
 
-    /// Whether the build's layout only measures
-    /// ([`LayoutCx::measures_only`](folio_component::LayoutCx::measures_only)).
+    /// Whether the build's layout only measures, for a target that sets
+    /// its own pages.
     pub(super) fn measures_only(&self) -> bool {
         self.measures_only
     }
@@ -298,9 +298,9 @@ pub(super) struct ContainerLeaf {
     /// Over such lines, how tall the container sets the whole of it in one
     /// region, which the lines left empty below it are counted by.
     pub alone: Option<Abs>,
-    /// Whether its build's layout only measures
-    /// ([`Containers::measures_only`]), which its container may read.
-    pub measures_only: bool,
+    /// Whether its container is to keep to the width its flow was built
+    /// for ([`LayoutCx::keeps_width`](folio_component::LayoutCx::keeps_width)).
+    pub keeps_width: bool,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -376,7 +376,7 @@ impl ContainerLeaf {
             || self.body != other.body
             || self.style != other.style
             || self.over != other.over
-            || self.measures_only != other.measures_only
+            || self.keeps_width != other.keeps_width
         {
             return false;
         }
@@ -464,7 +464,7 @@ impl ContainerLeaf {
             height,
             over: None,
             alone: None,
-            measures_only: false,
+            keeps_width: false,
         }
     }
 }

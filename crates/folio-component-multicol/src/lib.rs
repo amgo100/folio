@@ -471,7 +471,7 @@ impl LayoutContainer for ColumnSet {
                 // The segment starts on a grid line from the set's top, so the
                 // grid stands from its top as from the set's.
                 filled = balance(cx, &run, at.clone(), grid, filled, line, weight);
-                if let Some(step) = step.filter(|_| !cx.measures_only()) {
+                if let Some(step) = step.filter(|_| !cx.keeps_width()) {
                     filled = level(cx, &run, at.clone(), filled, step);
                 }
             }
@@ -521,8 +521,8 @@ fn is_short(
         _ => 1,
     };
     // Word and PowerPoint keep the columns, and so does what is measured
-    // for them.
-    if least <= 1 || geometry.count <= 1 || cx.measures_only() {
+    // for them, and text whose lines were counted in columns.
+    if least <= 1 || geometry.count <= 1 || cx.keeps_width() {
         return false;
     }
     let step = grid.map(|(step, _)| step);
@@ -749,13 +749,17 @@ fn balance(
     let mut low = (to_units(full.height_sum / geometry.count as f64) - 1)
         .max(0)
         .min(high);
-    let mut candidates = vec![full];
+    let mut candidates = Vec::new();
     // Each layout is checked to the resolution of half a point, or of one
     // grid line.
     let resolution = if step.is_some() { 1 } else { 50 };
     let mut tries = 0;
     let evenly = low;
-    let mut lowered = low == 0;
+    // Notes that the whole region leaves out are no reason against a height.
+    let left = full.notes_left;
+    let fits = |filled: &Filled| filled.ended && (left || !filled.notes_left);
+    let mut lowered = low == 0 || left;
+    candidates.push(full);
     while tries < MAX_TRIES {
         if high - low <= resolution {
             // Material spread evenly takes less than its columns add up to
@@ -772,7 +776,7 @@ fn balance(
         tries += 1;
         let mid = low + (high - low) / 2;
         match fill(cx, run, at.clone(), height(mid), false) {
-            Some(filled) if filled.whole() => {
+            Some(filled) if fits(&filled) => {
                 high = to_units(filled.fragment.size.height).min(mid);
                 candidates.push(filled);
             }
@@ -819,7 +823,7 @@ fn balance(
             }
             tried.push(units);
             if let Some(filled) = fill(cx, run, at.clone(), height(units), false)
-                && filled.whole()
+                && fits(&filled)
             {
                 candidates.push(filled);
             }
@@ -883,7 +887,7 @@ fn level(
     let mut end = filled.next.as_ref();
     for (i, start) in filled.starts.iter().enumerate().rev() {
         if i + 1 < feet.len() || (longest - feet[i].0).to_pt() > LEVEL {
-            ways.extend(cx.stretches(run.flow, start.as_ref(), end, line));
+            ways.extend(cx.stretches(run.flow, start.as_ref(), end, run.geometry.column, line));
         }
         end = start.as_ref();
     }

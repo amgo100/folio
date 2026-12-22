@@ -70,6 +70,8 @@ pub(in crate::layout) struct Laid {
     /// The part of the child flow its layout read, which the page cache
     /// compares (#1195); `None` where it read the whole flow.
     pub(in crate::layout) read: Option<ContainerRead>,
+    /// Whether notes at the foot of its regions did not fit there.
+    pub(in crate::layout) notes_left: bool,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
@@ -289,19 +291,36 @@ pub(in crate::layout) fn lay_alone(
         .filter(|laid| laid.resume.is_none())
     };
     // The child flow's height leaves out the notes set at a region's foot:
-    // where they find no room beside its content, it takes more.
+    // where they find no room beside its content, it takes theirs too.
     let mut laid = lay(room);
-    for more in [2.0, 4.0, 8.0] {
-        if laid.as_ref().is_some_and(|laid| laid.reports.is_empty()) {
-            break;
+    if laid.as_ref().is_none_or(|laid| laid.notes_left) {
+        let notes = notes_height(&leaf.flow);
+        if notes > Abs::zero() {
+            laid = lay(room + notes).or(laid);
         }
-        laid = lay(room * more).or(laid);
     }
     let laid = laid
         // Its room is the height of the whole child flow.
         .map(|laid| Laid { read: None, ..laid })
         .unwrap_or_else(|| lay_whole(leaf, caches, width));
     whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
+}
+
+/// How tall the notes anchored in the paragraphs of `flow` are at a region's
+/// foot, with the separator above them; zero where there are none.
+fn notes_height(flow: &Flow) -> Abs {
+    let mut height = Abs::zero();
+    for item in &flow.items {
+        if let Leaf::Paragraph(info) = &item.leaf {
+            for anchor in &info.notes {
+                height += super::super::flow::flow_height(&anchor.note.flow);
+            }
+        }
+    }
+    if height > Abs::zero() {
+        height += super::super::footnote::SKIP;
+    }
+    height
 }
 
 /// How tall `leaf`, over the lines of a space, is laid out alone at the
@@ -451,6 +470,8 @@ struct PieceMarks {
     reports: EcoVec<(Span, EcoString)>,
     /// Whether notes were carried past it.
     lost: bool,
+    /// Whether any did not fit in it: carried past it, or taller than it.
+    notes_left: bool,
     baselines: EcoVec<Abs>,
     floats: EcoVec<(Arc<Float>, Abs)>,
     margin: EcoVec<(Arc<Note>, Abs)>,
@@ -495,6 +516,7 @@ impl Cx<'_> {
             to: State::end(len),
             page_notes: !self.in_regions,
             read: Some(self.read),
+            notes_left: marks.notes_left,
         }
     }
 }
@@ -711,6 +733,7 @@ impl Cx<'_> {
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;
         fragment.push_fragment(Point::new(-leaf.x, Abs::zero()), inner);
+        let notes_left = !out.queue.is_empty() || out.note_overflow.is_some();
         self.pieces.push((
             fragment.clone(),
             PieceMarks {
@@ -718,6 +741,7 @@ impl Cx<'_> {
                 nested,
                 reports,
                 lost: !out.queue.is_empty(),
+                notes_left,
                 baselines: out.baselines.clone(),
                 floats: out.handed.clone(),
                 margin: out.margin.clone(),
@@ -731,7 +755,7 @@ impl Cx<'_> {
         FlowPiece::new(fragment, next, false)
             .with_break(f64::from_bits(out.cost), out.last_line)
             .with_leading(out.last_leading)
-            .with_notes_left(!out.queue.is_empty() || out.note_overflow.is_some())
+            .with_notes_left(notes_left)
     }
 }
 
@@ -763,6 +787,7 @@ impl LayoutCx for Cx<'_> {
         _flow: &ChildFlow,
         from: Option<&FlowPosition>,
         to: Option<&FlowPosition>,
+        width: Abs,
         by: Abs,
     ) -> EcoVec<FlowStretch> {
         let flow = &self.leaf.flow;
@@ -783,10 +808,15 @@ impl LayoutCx for Cx<'_> {
             .collect();
         spaces.sort_by(|a, b| b.1.to_pt().total_cmp(&a.1.to_pt()).then(b.0.cmp(&a.0)));
         // The longest paragraphs first, whose lines have the least to
-        // stretch: those that start in the part. One that fits a line stays
-        // one.
+        // stretch: those that start in the part. One that fits a line of
+        // the regions stays one.
+        let (leaf, caches) = (self.leaf, self.caches);
+        let region = (width + (leaf.body - leaf.width)).max(Abs::zero());
         let lines = |k: usize| match &flow.items[k].leaf {
-            Leaf::Paragraph(info) if info.on_grid.is_none() => info.layout.lines.len(),
+            Leaf::Paragraph(info) if info.on_grid.is_none() => {
+                let (info, _) = info.at_width(leaf.body, region, caches);
+                info.layout.lines.len()
+            }
             _ => 0,
         };
         let first = start.item + usize::from(start.line > 0);
@@ -873,8 +903,8 @@ impl LayoutCx for Cx<'_> {
         self.in_regions = true;
     }
 
-    fn measures_only(&self) -> bool {
-        self.leaf.measures_only
+    fn keeps_width(&self) -> bool {
+        self.leaf.keeps_width
     }
 
     fn measure(&mut self, _flow: &ChildFlow) -> IntrinsicSizes {
@@ -938,6 +968,7 @@ fn piece_marks(
         }
         out.reports.extend(marks.reports.iter().cloned());
         out.lost |= marks.lost;
+        out.notes_left |= marks.notes_left;
         return;
     }
     for (pos, item) in &fragment.items {

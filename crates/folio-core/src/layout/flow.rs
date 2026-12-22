@@ -4954,7 +4954,13 @@ impl Builder<'_> {
             (x, width, self.width),
             height,
         );
-        leaf.measures_only = self.containers.measures_only();
+        // Text over a space is broken, and its lines counted, at the width
+        // `flow_width` gave (#1679).
+        let counted = leaf.flow.items.iter().any(|item| {
+            let nested = matches!(&item.leaf, Leaf::Container(inner) if inner.keeps_width);
+            nested || item.stack.iter().any(|(b, _)| b.overlay)
+        });
+        leaf.keeps_width = self.containers.measures_only() || self.over_space() || counted;
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where
         // they collapse with the spaces there as they would without the

@@ -710,7 +710,7 @@ pub trait LayoutCx {
     }
 
     /// The ways the core finds to make the part of `flow` from `from` to
-    /// `to` (its end when `None`) `by` taller, a line of its text, the best
+    /// `to` (its end when `None`), in regions `width` wide, `by` taller, a line of its text, the best
     /// first: `by` more space between two of its blocks, where a region may
     /// break at no cost and has a space already, the widest space first,
     /// and then a paragraph set a line longer than its best breaks, where
@@ -725,9 +725,10 @@ pub trait LayoutCx {
         flow: &ChildFlow,
         from: Option<&FlowPosition>,
         to: Option<&FlowPosition>,
+        width: Abs,
         by: Abs,
     ) -> EcoVec<FlowStretch> {
-        let _ = (flow, from, to, by);
+        let _ = (flow, from, to, width, by);
         EcoVec::new()
     }
 
@@ -778,12 +779,13 @@ pub trait LayoutCx {
         None
     }
 
-    /// Whether the layout only measures for a target that sets its own
-    /// pages, Word or PowerPoint, which writes a container as its
-    /// declaration maps it: the container then sets its content as that
-    /// target does, so that what is measured fits there. The default is
-    /// `false`. Added under interface version 1.
-    fn measures_only(&self) -> bool {
+    /// Whether the container is to set the flow in regions of the width
+    /// [`LayoutContainer::flow_width`] gave, and its lines as they come:
+    /// where the core has counted lines at that width, for text over
+    /// answer lines (SPEC §6.3), and where the layout only measures for
+    /// Word or PowerPoint, which set the container as its declaration maps
+    /// it. The default is `false`. Added under interface version 1.
+    fn keeps_width(&self) -> bool {
         false
     }
 

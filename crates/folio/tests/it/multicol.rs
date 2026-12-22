@@ -1562,6 +1562,32 @@ fn a_short_set_with_notes_ends_below_them() {
     }
 }
 
+/// A set in a table cell takes room for its notes, and no more; and one
+/// whose note fits nowhere is balanced all the same, not filled in order.
+#[test]
+fn a_set_gives_its_notes_the_room_they_take() {
+    let per = "footnote-columns: per-column;";
+    let noted = format!("{} Noted.#footnote[A note.]", prose(3, 60));
+    let cell = format!(
+        "{ELEMENT}Before it.\n\n#grid[\n#cell[#set(class: \"bal\")[{noted}]]\n]\n\nAfter it.\n"
+    );
+    for rules in ["columns: 1;", "column-fill: auto;"] {
+        let sheet = short_sheet(&format!(".bal {{ {per} {rules} }}\n"));
+        let laid = pages(&world_with(&cell, &sheet));
+        let runs = page_runs(&laid.pages[0]);
+        let at = |t: &str| runs.iter().find(|(_, r)| r.contains(t)).unwrap().0.y;
+        let gap = at("A note") - at("Noted");
+        assert!(gap > Abs::zero() && gap < Abs::pt(45.0), "{rules} {gap:?}");
+    }
+    let long = format!("{}.#footnote[{}]", prose(3, 60), prose(5, 900));
+    let sheet = short_sheet(&format!(".bal {{ {per} }}\n"));
+    let laid = pages(&world_with(&set_of("bal", &long), &sheet));
+    let runs = page_runs(&laid.pages[0]);
+    // Not filled in order down to the page's foot, 552pt below its top.
+    let after = runs.iter().find(|(_, t)| t.contains("After")).unwrap().0.y;
+    assert!(after < Abs::pt(400.0), "{after:?}");
+}
+
 /// Levelling columns breaks no paragraph that fits a line, and leaves no
 /// word alone (SPEC §13.2, D-1344-2).
 #[test]
