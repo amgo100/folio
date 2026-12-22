@@ -355,11 +355,15 @@ pub(super) fn anchor(
             continue;
         };
         // An answer space: Word sets the room it keeps as one line, which
-        // no page breaks, so its slices are one box there.
+        // no page breaks, so its slices are one box there. A block of
+        // several spaces has a paragraph for each, between which Word's
+        // pages can break: its box is one only where Folio's is.
         let room = |d: &Draft| d.items.iter().any(|i| matches!(i, Item::Space { .. }));
         let whole_room = drafts
             .get(range.clone())
-            .filter(|kept| !kept.is_empty() && kept.iter().all(room))
+            .filter(|kept| {
+                !kept.is_empty() && kept.iter().all(room) && (kept.len() == 1 || laid.len() == 1)
+            })
             .map(|_| range.start);
         // An element shown with a header and a body is a one-cell table:
         // its first draft marks the table, the next its cell's first
@@ -482,8 +486,14 @@ pub(super) fn anchor(
                 false => folio_core::layout::resolve_backdrop(&drawn, fitted),
             };
             // The grid's lines, inside the corners the block is drawn with.
-            let ends = (sliced || k == 0, sliced || k == last);
+            let ends = (k == 0, k == last);
             let radii = match rounded || !super::rounded::rounds(&boxed) {
+                // As its first and last slices are rounded.
+                true if sliced => {
+                    let first = boxed.radii(laid[0].2.size, true, false);
+                    let end = boxed.radii(laid[last].2.size, false, true);
+                    std::array::from_fn(|i| first[i].max(end[i]))
+                }
                 true => boxed.radii(fitted, ends.0, ends.1),
                 false => [0.0; 4],
             };

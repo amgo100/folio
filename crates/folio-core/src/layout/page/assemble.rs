@@ -38,6 +38,9 @@ pub(in crate::layout) struct Keepout {
 pub(in crate::layout) struct Slice {
     /// The element instance whose block it is.
     pub(in crate::layout) location: Location,
+    /// How many of the boxes around it are the same instance's: a part of
+    /// a template stands in its element's box, at the same location.
+    pub(in crate::layout) depth: usize,
     /// The block's backdrop.
     pub(in crate::layout) backdrop: Arc<TextBackdrop>,
     /// The size of the slice's border box.
@@ -219,6 +222,11 @@ impl Assembler {
         if waits && let (Some(slices), Some(backdrop)) = (&mut self.slices, &block.backdrop) {
             slices.push(Slice {
                 location: open.location,
+                depth: self
+                    .open
+                    .iter()
+                    .filter(|o| o.location == open.location)
+                    .count(),
                 backdrop: backdrop.clone(),
                 size,
                 starts,

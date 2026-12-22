@@ -2295,9 +2295,12 @@ pub(super) fn finish(
                     }
                     while left > MAX_LINE {
                         // A line of the space alone: what the paragraph
-                        // holds besides is on its last line.
+                        // holds besides is on its last line, but what is
+                        // anchored at the space's top on its first.
                         let mut line = paragraph.clone();
-                        line.content.clear();
+                        let anchored = |i: &Inline| matches!(i, Inline::Anchored(_));
+                        line.content.retain(anchored);
+                        paragraph.content.retain(|i| !anchored(i));
                         line.format.line_exact = Some(MAX_LINE);
                         // Kept with the rest where the space is kept.
                         line.format.keep_next = line.format.keep_lines;
@@ -2411,7 +2414,11 @@ fn keep_with_answers(
         .enumerate()
         .filter_map(|(at, (mark, _))| Some(at..cx.tables.end((*mark)?)?))
         .collect();
-    let is_text = |b: &Block| matches!(b, Block::Paragraph(p) if !p.content.is_empty());
+    // Not what is anchored at it: an answer space's grid.
+    let is_text = |b: &Block| {
+        matches!(b, Block::Paragraph(p)
+            if p.content.iter().any(|i| !matches!(i, Inline::Anchored(_))))
+    };
     for (answer, floor, provenance) in answers {
         let mut kept = None;
         for draft in (floor..answer).rev() {

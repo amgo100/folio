@@ -2082,6 +2082,60 @@ fn a_background_grid_lies_between_the_background_and_the_borders() {
     }
 }
 
+/// A part's box stands at its element's location: each one's grid is drawn
+/// in its own box on every page the two break over, below its content, and
+/// goes on where it stopped (#1337).
+#[test]
+fn a_part_s_grid_goes_on_across_pages_in_its_own_box() {
+    fn check(fragment: &Fragment, grids: &mut Vec<(f64, usize)>) {
+        let mut content = false;
+        for (at, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => {
+                    content = true;
+                    check(group, grids);
+                }
+                FragmentItem::Shape { .. } => {
+                    assert!(!content, "a grid over the text of its box");
+                    let mut drawn = (Vec::new(), Vec::new());
+                    let mut alone = Fragment::new(fragment.size);
+                    alone.push(*at, item.clone());
+                    walk(&alone, Point::zero(), &mut drawn.0, &mut drawn.1);
+                    let foot = drawn.0[0].points.iter().map(|p| p.1).fold(0.0, f64::max);
+                    assert!(foot <= fragment.size.height.to_pt() + 0.01, "{foot}");
+                    grids.push((foot, drawn.0[0].points.len()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let long = EXAMPLE.replace("A ball falls.", &"A ball falls.\n\n".repeat(120));
+    let of = |style: &str| -> Vec<Vec<(f64, usize)>> {
+        let w = world(
+            &format!("render example {{ body: box(slot()); }}\n{style}"),
+            &long,
+        );
+        let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+        assert!(pages.pages.len() > 2);
+        pages
+            .pages
+            .iter()
+            .map(|page| {
+                let mut grids = Vec::new();
+                check(&page.fragment, &mut grids);
+                grids
+            })
+            .collect()
+    };
+    let part = of("example > box { background-grid: 5mm; }");
+    assert!(part.iter().all(|g| g.len() == 1), "{part:?}");
+    // Both: as each alone.
+    let both = of("example { background-grid: 5mm; } example > box { background-grid: 5mm; }");
+    for (alone, both) in part.iter().zip(&both) {
+        assert_eq!(both, &[alone[0], alone[0]]);
+    }
+}
+
 #[test]
 fn a_background_grid_keeps_inside_rounded_corners() {
     let text = "#element working() {\n  kind: block\n  body: blocks\n}\n\n#working[Words.]\n";
@@ -2372,6 +2426,25 @@ fn a_grid_broken_across_pages_is_shapes_on_each_in_word() {
     assert!(levels.iter().all(|h| *h < 800.0), "{levels:?}");
 }
 
+/// The grid of an answer space taller than Word sets a line starts at the
+/// space's top, and the space is no text for the next one to keep with.
+#[test]
+fn a_tall_answer_space_has_its_grid_from_its_top_in_word() {
+    let style = "working { display: space; space-height: 600mm; space-breakable: true; \
+                 background-grid: 5mm; }";
+    let (word, _) = office(&world(style, WORKING), Target::Docx);
+    let group = word.find("<wpg:wgp>").expect(&word);
+    let first = word.find(r#"w:line="31680""#).expect(&word);
+    assert!(word[..group].rfind("<w:p>") < Some(first), "{word}");
+    assert!(!word[first..group].contains("</w:p>"), "{word}");
+
+    let style = "working { display: space; space-height: 20mm; background-grid: 5mm; }";
+    let two = format!("{WORKING}\n#working[Words.]\n");
+    let (word, _) = office(&world(style, &two), Target::Docx);
+    assert_eq!(word.matches("<wpg:wgp>").count(), 2, "{word}");
+    assert!(!word.contains("<w:keepNext"), "{word}");
+}
+
 /// The grid of a rounded block lies over its background and below its
 /// border in Word, and over its fill in PowerPoint.
 #[test]
@@ -2416,5 +2489,24 @@ fn a_part_s_grid_is_reported_in_office() {
     assert!(
         format!("{report:?}").contains("background-grid"),
         "{report:?}"
+    );
+    let warned = |style: &str, text: &str| {
+        let (_, messages) = office(&world(style, text), Target::Pptx);
+        assert!(
+            messages.iter().any(|m| m.contains("grid is left out")),
+            "{messages:?}"
+        );
+    };
+    let slide = EXAMPLE
+        .replace("#example(title", "#slide[\n= Paper\n\n#example(title")
+        .trim_end()
+        .to_owned()
+        + "\n]\n";
+    warned(style, &slide);
+    // A part that is a table, and one that is the slide's title.
+    warned(
+        "render example { body: grid(field(title), slot(), columns: 2); }\n\
+         example > grid { background-grid: 5mm; }\n",
+        &slide,
     );
 }

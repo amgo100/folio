@@ -4014,6 +4014,11 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
         lists: bool,
     ) {
+        // A part's own grid: a slide sets the text of an element's parts
+        // together, and no shape stands behind one alone.
+        if block.part.is_some() && block.backdrop.is_some() && self.hiding == 0 {
+            self.backdrop_left_out(block);
+        }
         // The template part that is the slide's title.
         if self
             .title_part
@@ -4133,11 +4138,6 @@ impl<'a> Cx<'a> {
                 return;
             }
             _ => {}
-        }
-        // A part's own grid: a slide sets the text of an element's parts
-        // together, and no shape stands behind one alone.
-        if block.part.is_some() && block.backdrop.is_some() && self.hiding == 0 {
-            self.backdrop_left_out(block);
         }
         // An element shown with a template of a header and a body: grouped
         // shapes (SPEC §5.3).
