@@ -1336,12 +1336,11 @@ fn resolve_in(
         marks: marks_area,
     };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
-    // What the shown legends stand over: lines, the edges of filled marks,
-    // such as a series' symbols, and other legends.
+    // What the shown legends stand over: lines, filled symbols, such as a
+    // series' points, and other legends. Text may stand on other fills.
     let mut coverable = obstacles.clone();
-    for (mark, _, role) in marks_of(&worked, false) {
-        let filled =
-            role == MarkRole::Fill || role == MarkRole::Symbol && mark.obstacles().is_empty();
+    for (mark, avoid, role) in marks_of(&worked, false) {
+        let filled = avoid && role == MarkRole::Symbol && mark.obstacles().is_empty();
         if filled && let Some(b) = mark.bounds() {
             let corners = [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)]
                 .map(|(x, y)| folio_draw::Point::new(x, y));

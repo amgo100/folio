@@ -281,9 +281,9 @@ fn a_legend_is_drawn_again_unless_it_covers_more_than_in_layout() {
     // It stands over a curve in layout already.
     let through = "    #path((0, 6.5), (10, 6.5))\n";
     assert!(deck(through, "top-left", "").is_empty());
-    // Filled marks without a line that it comes to cover.
-    let dot = "    #shape(rect((2.5, 5.5), (2.9, 5.9)), class: \"dot\")\n";
-    let filled = "shape.dot { stroke: none; fill: #000000; }\n";
+    // A filled point without a line that it comes to cover.
+    let dot = "    #path((2.7, 5.7), (2.9, 5.7), class: \"dots\")\n";
+    let filled = "path.dots { stroke: none; symbol: circle; }\n";
     assert_eq!(deck(dot, "top-left", filled), ["pptx-drawing-scaled"]);
     // One that is hidden covers nothing.
     let hidden = format!("{filled}group {{ display: hidden; }}\n");
