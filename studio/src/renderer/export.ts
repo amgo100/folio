@@ -85,6 +85,9 @@ export function reportLines(items: readonly ExportReportItem[]): string[] {
       case "fixed-lines":
         lines.push(`${text(item.element)} has a paragraph for each of its ruled lines, so its words do not wrap after edits in Word${times(item.count)}`);
         break;
+      case "grid":
+        lines.push(`A grid is written as shapes, not as a PowerPoint table${item.holds ? `, as a table cannot hold its ${text(item.holds)}` : ""}`);
+        break;
       case "font":
         if (item.embedded === false) lines.push(`The font ${text(item.family)} is not embedded: readers need it installed`);
         break;

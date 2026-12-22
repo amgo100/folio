@@ -71,6 +71,7 @@ use crate::eval::{self, Content, Element, Node};
 use crate::fonts::{Fonts, Request, fonts};
 use crate::image::{LoadedImage, load_image};
 use crate::locate::StyledChildren;
+use crate::pipeline::steps::ControlKind;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, UNRESOLVED};
 use crate::style::{
@@ -314,6 +315,32 @@ pub struct TextBlock {
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
     pub backdrop: Option<Arc<TextBackdrop>>,
+    /// For an element set at the start of the paragraph that follows it
+    /// (`display: run-in`, SPEC §7.2), where its text stands: its block
+    /// holds no paragraph of its own. `None` for any other block.
+    pub run_in: Option<Box<RunInText>>,
+}
+
+/// Where the text of a run-in element stands (SPEC §7.2).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct RunInText {
+    /// The paragraph it starts, as an index into [`Text::paragraphs`].
+    pub paragraph: usize,
+    /// The bytes of the paragraph's text that are the element's: its
+    /// marker and its content, without the separator after them.
+    pub range: Range<usize>,
+}
+
+/// The part of a paragraph that a run-in element takes (SPEC §7.2).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextRunIn {
+    /// The bytes of the paragraph's text it takes, its separator among
+    /// them.
+    pub range: Range<usize>,
+    /// Where its separator starts, the end of its own text.
+    pub separator: usize,
+    /// The element instance.
+    pub location: Location,
 }
 
 /// What a block is in a table (SPEC §7.4).
@@ -388,10 +415,17 @@ pub struct TextParagraph {
     /// §5.2): an `align-end` trailer, which the line it is on sets flush
     /// with the end of the line's slot.
     pub trailer: Option<usize>,
+    /// Where text that hangs past the end of its line starts: the gap
+    /// before a trailer with `trailer-position: margin` (D-1343-1).
+    pub hung_from: Option<usize>,
     /// The boxes of the inline elements in it that draw one (SPEC §7.2):
     /// a background, a border or padding around their text, outer boxes
     /// before the boxes inside them.
     pub boxes: EcoVec<TextBox>,
+    /// The run-in elements it starts with (`display: run-in`, SPEC §7.2),
+    /// in order: at the start of its text, but for the markers of the
+    /// elements around it.
+    pub run_ins: EcoVec<TextRunIn>,
     /// The markers it starts with that hang before its text (SPEC §4.5,
     /// `marker-position: hanging`), or `None` where it starts with none
     /// or they are set inside its first line.
@@ -560,6 +594,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         .iter()
         .zip(shaped)
         .map(|(p, shaped)| TextParagraph {
+            hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style.clone(),
             span: p.span,
@@ -570,6 +605,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             notes: p.notes.clone(),
             trailer: p.trailer,
             boxes: p.boxes.clone(),
+            run_ins: p.run_ins.clone(),
             hang: p.hang,
         })
         .collect();
@@ -582,6 +618,18 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         spaces: collected.spaces.clone(),
         pictures: collected.pictures.clone(),
     })
+}
+
+/// Whether text that starts at `from` can hang past the end of its line
+/// (`trailer-position: margin`): only after text that runs left to right,
+/// since the line's order puts it before a right-to-left end.
+pub(crate) fn hangs(shaped: &Shaped, from: usize) -> bool {
+    let before = shaped.items.partition_point(|item| item.range.start < from);
+    let level = match before.checked_sub(1).and_then(|i| shaped.items.get(i)) {
+        Some(item) => item.level.max(shaped.level),
+        None => shaped.level,
+    };
+    shaped.level.is_multiple_of(2) && level.is_multiple_of(2)
 }
 
 /// The paragraphs of a build before shaping, with the blocks that hold them.
@@ -625,8 +673,12 @@ pub struct CollectedParagraph {
     pub notes: EcoVec<TextAnchor>,
     /// As [`TextParagraph::trailer`].
     pub trailer: Option<usize>,
+    /// As [`TextParagraph::hung_from`].
+    pub hung_from: Option<usize>,
     /// As [`TextParagraph::boxes`].
     pub boxes: EcoVec<TextBox>,
+    /// As [`TextParagraph::run_ins`].
+    pub run_ins: EcoVec<TextRunIn>,
     /// As [`TextParagraph::hang`].
     pub hang: Option<crate::layout::Hang>,
     /// Where each `#pause` in it stands in its text, with the pause's
@@ -728,6 +780,7 @@ fn collector<'a>(
         measured: Vec::new(),
         pictures: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
+        run_ins: Vec::new(),
         animations: &styled.frames,
         states: None,
         in_state: false,
@@ -779,6 +832,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         .into_iter()
         .zip(shaped)
         .map(|(p, shaped)| TextParagraph {
+            hung_from: p.hung_from.filter(|&from| hangs(&shaped, from)),
             shaped,
             style: p.style,
             span: p.span,
@@ -789,6 +843,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             notes: p.notes,
             trailer: p.trailer,
             boxes: p.boxes,
+            run_ins: p.run_ins,
             hang: p.hang,
         })
         .collect();
@@ -906,6 +961,9 @@ struct Collector<'a> {
     /// visits, by span, and the primitives drawn from one of them, which
     /// take its style where they stand outside it (SPEC §3.2, #1255).
     drawn_from: draw::DrawnFrom,
+    /// The run-in elements whose blocks are collected, waiting for the
+    /// paragraph that follows them, whose text they start (SPEC §7.2).
+    run_ins: Vec<(Element, StyledNode)>,
 }
 
 /// An element anchored in a paragraph whose content is blocks, and for a
@@ -939,6 +997,9 @@ struct Builder {
     quoted_pauses: Vec<usize>,
     /// A quotation mark whose form waits for the character after it.
     quote: Option<Quote>,
+    /// Where the paragraph's own text starts, after the run-in elements
+    /// before it: a quotation mark there opens (SPEC §7.2).
+    fresh: usize,
     /// The innermost inline element instance that text appended now is
     /// in, or [`Location::DETACHED`] for the paragraph's own element.
     within: Location,
@@ -1016,6 +1077,7 @@ impl Collector<'_> {
         if part.is_none() && !self.laid_out {
             self.kept_by_kind(element, style);
         }
+        let backdrop = self.background_grid(element, style);
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -1028,7 +1090,8 @@ impl Collector<'_> {
             float,
             margin,
             note,
-            backdrop: None,
+            backdrop,
+            run_in: None,
         });
     }
 
@@ -1448,6 +1511,7 @@ impl Collector<'_> {
                 margin: false,
                 note: false,
                 backdrop: None,
+                run_in: None,
             });
             self.pieces(element, node, &header.items, &header.style);
             self.close();
@@ -1548,7 +1612,7 @@ impl Collector<'_> {
                     style,
                     span,
                 } => {
-                    let image = self.template_image(path, width, alt, *span);
+                    let image = self.template_image(path, width, alt, style, *span);
                     let b = builder.get_or_insert_with(|| self.builder());
                     b.object_with(style, element, element.location, None, image);
                 }
@@ -1632,19 +1696,7 @@ impl Collector<'_> {
     /// formatted number, or its values as `1.1` would show them where it
     /// has no `numbering`. `None` for an element without a counter.
     fn counter_text(&self, element: &Element) -> Option<EcoString> {
-        let number = self
-            .resolution
-            .number(crate::resolve::Target::element(element.location))?;
-        Some(match &number.number {
-            Some(text) => text.clone(),
-            None => number
-                .values
-                .iter()
-                .map(|v| v.to_string())
-                .collect::<Vec<_>>()
-                .join(".")
-                .into(),
-        })
+        self.resolution.counter_text(element.location)
     }
 
     /// Adds the pieces of an inline element's template to the paragraph
@@ -1716,7 +1768,7 @@ impl Collector<'_> {
                     style,
                     span,
                 } => {
-                    let image = self.template_image(path, width, alt, *span);
+                    let image = self.template_image(path, width, alt, style, *span);
                     out.object_with(style, element, element.location, None, image);
                 }
                 TemplatePiece::Drawing(drawing) => self.template_drawing(element, drawing, out),
@@ -1815,6 +1867,7 @@ impl Collector<'_> {
             margin: false,
             note: false,
             backdrop: None,
+            run_in: None,
         });
         self.pieces(element, node, &block.children, &block.style);
         self.close();
@@ -1828,6 +1881,7 @@ impl Collector<'_> {
         path: &str,
         width: &Value,
         alt: &Option<EcoString>,
+        style: &ComputedStyle,
         span: Span,
     ) -> Option<TextImage> {
         // Reported once per primitive, however many elements it shows in,
@@ -1872,7 +1926,7 @@ impl Collector<'_> {
         };
         match load_image(self.db, file) {
             Ok(loaded) => Some(TextImage {
-                loaded: loaded.clone(),
+                loaded: self.coloured(loaded, style),
                 width: width.clone(),
                 alt: alt.clone(),
                 // A template's image fills its box, at its own shape.
@@ -1979,7 +2033,7 @@ impl Collector<'_> {
                 return;
             }
             // An image where blocks stand is a paragraph of its own.
-            if is_builtin(&element.name, "image") {
+            if is_image(&element.name) {
                 let mut builder = self.builder();
                 let image = self.image(element, node);
                 builder.object_with(&node.style, element, node.location, None, image);
@@ -2097,13 +2151,20 @@ impl Collector<'_> {
             self.content(content, style, element, kids);
             new_paragraph(self, at)
         } else {
-            let elements: Vec<&Element> = content_elements(content).collect();
+            let elements: Vec<(&Element, &StyledNode)> = content_elements(content)
+                .filter_map(|element| Some((element, kids.element(element)?)))
+                .collect();
+            let runs_in: Vec<bool> = (0..elements.len())
+                .map(|i| self.runs_in(&elements, i))
+                .collect();
             // A body that starts with another block takes the trailer in a
             // paragraph of its own before it, collected first so that
             // paragraphs keep document order.
             if elements
-                .first()
-                .is_some_and(|first| !is_builtin(&first.name, "paragraph"))
+                .iter()
+                .zip(&runs_in)
+                .find(|(_, runs_in)| !**runs_in)
+                .is_some_and(|((first, _), _)| !is_builtin(&first.name, "paragraph"))
             {
                 self.set_trailer(None, element, node, &trailer);
                 self.content(content, style, element, kids);
@@ -2111,10 +2172,11 @@ impl Collector<'_> {
             }
             let mut host = None;
             let mut leading = true;
-            for child in elements {
-                let Some(child_node) = kids.element(child) else {
+            for ((child, child_node), runs_in) in elements.into_iter().zip(runs_in) {
+                if runs_in {
+                    self.run_in(child, child_node);
                     continue;
-                };
+                }
                 let before = self.blocks.last().map_or(0, |b| b.children.len());
                 self.element(child, child_node);
                 if !leading {
@@ -2186,6 +2248,11 @@ impl Collector<'_> {
             }
             other => (false, other),
         };
+        let hung = matches!(
+            node.style.value(self.props, builtin_id!("trailer-position")),
+            Some(Value::Keyword(k)) if k.as_str() == "margin"
+        );
+        let flush = flush || hung;
         let mut builder = Builder {
             within: element.location,
             ..Builder::default()
@@ -2195,16 +2262,6 @@ impl Collector<'_> {
         if builder.text.trim().is_empty() {
             return;
         }
-        let Some(host) = host.filter(|&h| h < self.pending.len()) else {
-            // A paragraph of its own, flush with the end of its line.
-            let before = self.pending.len();
-            builder.within = Location::DETACHED;
-            self.finish_as(builder, &node.style, element.span, element.location);
-            if self.pending.len() > before {
-                self.pending[before].trailer = flush.then_some(0);
-            }
-            return;
-        };
         let gap_style = first_style.unwrap_or_else(|| node.style.clone());
         // The trailer's text is its element's, in its host paragraph.
         let mut full = Builder {
@@ -2223,6 +2280,26 @@ impl Collector<'_> {
             let text = builder.text[piece.range.clone()].to_owned();
             full.push_part(&text, &piece.style, piece.span, TextSource::WHOLE, false);
         }
+        let Some(host) = host.filter(|&h| h < self.pending.len()) else {
+            // A paragraph of its own, flush with the end of its line, or
+            // past it after the gap.
+            let before = self.pending.len();
+            let (mut own, at) = if hung {
+                let pauses = builder.pauses.iter();
+                full.pauses
+                    .extend(pauses.map(|(at, pause)| (start + at, *pause)));
+                (full, start)
+            } else {
+                (builder, 0)
+            };
+            own.within = Location::DETACHED;
+            self.finish_as(own, &node.style, element.span, element.location);
+            if let Some(paragraph) = self.pending.get_mut(before) {
+                paragraph.trailer = flush.then_some(at);
+                paragraph.hung_from = hung.then_some(0);
+            }
+            return;
+        };
         let (segments, styles) = self.segments_of(&full);
         let paragraph = &mut self.pending[host];
         let base = paragraph.paragraph.text.len();
@@ -2252,8 +2329,9 @@ impl Collector<'_> {
                 .map(|(at, pause)| (base + start + at, *pause)),
         );
         // A paragraph that ends with two trailers sets the first flush,
-        // and the second after it.
+        // and the second after it; one after a hung one hangs with it.
         paragraph.trailer = paragraph.trailer.or(flush.then_some(base + start));
+        paragraph.hung_from = paragraph.hung_from.or(hung.then_some(base));
     }
 
     /// The text of a trailer's pieces, with spaces that do not break, into
@@ -2296,14 +2374,29 @@ impl Collector<'_> {
         kids: &mut StyledChildren<'a>,
     ) {
         if !is_inline(content) {
-            for element in content_elements(content) {
-                if let Some(node) = kids.element(element) {
+            let elements: Vec<(&Element, &StyledNode)> = content_elements(content)
+                .filter_map(|element| Some((element, kids.element(element)?)))
+                .collect();
+            for (i, (element, node)) in elements.iter().enumerate() {
+                if self.runs_in(&elements, i) {
+                    self.run_in(element, node);
+                } else {
                     self.element(element, node);
                 }
             }
             return;
         }
+        // A paragraph that only pauses shows nothing for them to start.
+        let run_ins = match only_pauses(owner) {
+            true => Vec::new(),
+            false => std::mem::take(&mut self.run_ins),
+        };
         let mut builder = self.builder();
+        let mut ahead = Vec::new();
+        let taken: EcoVec<TextRunIn> = run_ins
+            .iter()
+            .filter_map(|(element, node)| self.run_in_text(element, node, &mut builder, &mut ahead))
+            .collect();
         let mut anchored = Vec::new();
         self.inline(
             content,
@@ -2313,13 +2406,291 @@ impl Collector<'_> {
             &mut builder,
             &mut anchored,
         );
+        let index = self.pending.len();
         self.finish(builder, style, owner);
-        for (element, node, note) in anchored {
+        self.set_run_ins(index, taken);
+        for (element, node, note) in ahead.into_iter().chain(anchored) {
             match note {
                 Some(index) => self.note(element, node, index),
                 None => self.element(element, node),
             }
         }
+    }
+
+    /// Whether element `i` of the blocks `elements` is set at the start of
+    /// the paragraph that follows it (`display: run-in`, SPEC §7.2,
+    /// D-1643-1): it holds one paragraph's text, and what follows it, past
+    /// other run-in elements, is a paragraph. Warns of one that is not,
+    /// which is set as a block.
+    fn runs_in(&mut self, elements: &[(&Element, &StyledNode)], i: usize) -> bool {
+        let (element, node) = elements[i];
+        if !self.asks_run_in(node) {
+            return false;
+        }
+        // Word sets it in a paragraph of its own, in the element's style.
+        if self.build.target(self.db) == Target::Docx {
+            return false;
+        }
+        // The first element after it that shows something and does not run
+        // in itself.
+        let next = elements[i + 1..].iter().find(|(e, n)| {
+            let joins = || self.asks_run_in(n) && self.no_run_in(e, n).is_none();
+            !(only_pauses(e) || joins() && self.share_steps(element, e))
+        });
+        let hint = if let Some(hint) = self.no_run_in(element, node) {
+            hint
+        } else if next.is_some_and(|(e, n)| {
+            is_builtin(&e.name, "paragraph")
+                && n.template.is_none()
+                && self.one_line(e)
+                && layout_role(e, &n.style, self.props) == LayoutRole::Flow
+        }) {
+            // A slide's title or picture is taken out of its text (SPEC
+            // §11.3).
+            let taken = next.is_some_and(|(_, n)| {
+                !matches!(
+                    n.style.value(self.props, builtin_id!("slide-role")),
+                    None | Some(Value::None | Value::Auto)
+                )
+            });
+            if taken && self.on_slide() {
+                "the paragraph after it has a `slide-role`"
+            } else if next.is_none_or(|(e, _)| self.share_steps(element, e)) {
+                return true;
+            } else {
+                "the paragraph after it appears on other steps of the slide than it does"
+            }
+        } else {
+            "write the paragraph it starts right after it, or leave out `display: run-in` for it"
+        };
+        if self
+            .reported
+            .insert(eco_format!("run-in:{:?}", element.location))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    "this element cannot run in to a paragraph, so it is set as a block of its own",
+                )
+                .with_hint(hint),
+            );
+        }
+        false
+    }
+
+    /// Why an element cannot run in to any paragraph, whatever follows it:
+    /// what would have no place in a line.
+    fn no_run_in(&self, element: &Element, node: &StyledNode) -> Option<&'static str> {
+        let fields = element.fields.iter();
+        let mut content = fields.filter(|(key, v)| {
+            *key != BODY && matches!(v, eval::Value::Content(_)) && node.template.is_none()
+        });
+        if !self.one_line(element) || content.next().is_some() {
+            return Some(
+                "only a heading or another block whose content is text in one paragraph can run in",
+            );
+        }
+        if layout_role(element, &node.style, self.props) != LayoutRole::Flow {
+            return Some("its `placement` takes it out of the text");
+        }
+        if node.trailer.is_some() {
+            return Some("it has a `trailer`, which stands at the end of a block");
+        }
+        if let Some(expansion) = &node.template {
+            if expansion.backdrop.is_some() {
+                return Some("its template draws a backdrop, which stands behind a block");
+            }
+            let header = expansion.header.iter().flat_map(|h| h.items.iter());
+            let body = expansion.body.iter().flatten();
+            if !header.chain(body).all(|piece| in_line(piece, element)) {
+                return Some("its template places blocks, which cannot stand in a line");
+            }
+        }
+        if matches!(
+            crate::layout::BlockBox::of(
+                &node.style,
+                self.props,
+                element.span,
+                Abs::zero(),
+                Abs::zero()
+            )
+            .break_before,
+            crate::layout::BreakBefore::Named(_)
+        ) {
+            return Some("only a block starts the pages of a named master");
+        }
+        // A slide's title goes to the title's place, not to a paragraph
+        // (SPEC §11.3).
+        let title = matches!(
+            node.style.value(self.props, builtin_id!("slide-role")),
+            Some(Value::Keyword(k)) if k.as_str() == "title"
+        );
+        if title && self.on_slide() {
+            return Some("it is its slide's title (`slide-role: title`)");
+        }
+        None
+    }
+
+    /// The build's slides, if it is a deck.
+    fn slides(&self) -> Option<&crate::pipeline::slides::Slides> {
+        crate::pipeline::sequence(self.db, self.build)
+            .as_ref()?
+            .slides
+            .as_deref()
+    }
+
+    /// Whether what is collected now is on a slide: a `#slide`, or an
+    /// element its component makes one (SPEC §11.3).
+    fn on_slide(&self) -> bool {
+        self.slides().is_some_and(|slides| {
+            let mut starts = slides.slides.iter().map(|slide| slide.start);
+            starts.any(|start| self.blocks.iter().any(|b| b.location == start))
+        })
+    }
+
+    /// Whether the steps of a slide show `a` and `b`, siblings, alike
+    /// (SPEC §10.1), so that one paragraph can hold both.
+    fn share_steps(&self, a: &Element, b: &Element) -> bool {
+        let Some(slides) = self.slides().filter(|_| self.on_slide()) else {
+            return true;
+        };
+        let of = |element: &Element| -> Vec<_> {
+            let controls = slides.slides.iter().flat_map(|slide| &slide.controls);
+            controls
+                .filter(|control| {
+                    control.location == element.location
+                        && !matches!(control.kind, ControlKind::Alert | ControlKind::Pause)
+                })
+                .map(|control| &control.steps)
+                .collect()
+        };
+        of(a) == of(b)
+    }
+
+    /// Whether a style says `display: run-in`.
+    fn asks_run_in(&self, node: &StyledNode) -> bool {
+        matches!(
+            node.style.value(self.props, builtin_id!("display")),
+            Some(Value::Keyword(k)) if k.as_str() == "run-in"
+        )
+    }
+
+    /// Whether an element is a block whose body is one paragraph's text.
+    fn one_line(&self, element: &Element) -> bool {
+        element.kind == ElementKind::Block
+            && !is_builtin(&element.name, "raw")
+            && !self.is_generated(&element.name)
+            && !self.spaces.keys().any(|(at, _)| *at == element.location)
+            && matches!(element.field(BODY), Some(eval::Value::Content(c)) if is_inline(c))
+    }
+
+    /// Collects the block of a run-in element, which holds nothing: its
+    /// text waits for the paragraph after it ([`Self::run_in_text`]).
+    fn run_in(&mut self, element: &Element, node: &StyledNode) {
+        self.open(&node.style, element, None);
+        self.close();
+        self.run_ins.push((element.clone(), node.clone()));
+    }
+
+    /// Adds the text of a run-in element to the paragraph it starts (SPEC
+    /// §7.2): its marker, its content in its own style, and its separator.
+    /// `None` for one that shows nothing.
+    fn run_in_text<'a>(
+        &mut self,
+        element: &'a Element,
+        node: &'a StyledNode,
+        out: &mut Builder,
+        anchored: &mut Vec<Anchored<'a>>,
+    ) -> Option<TextRunIn> {
+        let style = &node.style;
+        let owner = self.own(element);
+        let outer = std::mem::replace(&mut out.within, element.location);
+        let start = out.text.len();
+        // An element shown with a template has no marker (SPEC §5.3).
+        if node.template.is_none()
+            && let Some(marker) = self.resolution.marker(element.location)
+            && marker.part.is_none()
+        {
+            out.push_part(&marker.text, style, element.span, TextSource::WHOLE, false);
+        }
+        let mut shown = false;
+        if let Some(expansion) = &node.template {
+            let placed = std::mem::take(&mut self.placed);
+            if let Some(header) = &expansion.header {
+                self.inline_pieces(element, node, &header.items, out, anchored);
+            }
+            if let Some(body) = &expansion.body {
+                self.inline_pieces(element, node, body, out, anchored);
+                shown = true;
+            }
+            self.placed = placed;
+        }
+        if !shown && let Some(eval::Value::Content(content)) = element.field(BODY) {
+            let mut kids = StyledChildren::new(node);
+            self.inline(content, style, element.span, &mut kids, out, anchored);
+        }
+        // A closing quotation mark takes its form here, not from the
+        // separator.
+        out.flush_quote(None);
+        // Not into the separator of the one before it.
+        if out.text.len() > start {
+            out.trim_space();
+            // Nor do the boxes in it hold the space that left.
+            let end = out.text.len();
+            for held in &mut out.boxes {
+                held.range = held.range.start.min(end)..held.range.end.min(end);
+            }
+        }
+        let separator = out.text.len();
+        let taken = (separator > start).then(|| {
+            if crate::layout::draws_box(style, self.props) {
+                out.boxes.push(TextBox {
+                    range: start..separator,
+                    span: element.span,
+                    location: element.location,
+                    element: element.name.clone(),
+                    style: style.clone(),
+                });
+            }
+            if let Some(Value::Str(text)) = style.value(self.props, builtin_id!("run-in-separator"))
+            {
+                out.push_part(text, style, element.span, TextSource::WHOLE, false);
+            }
+            TextRunIn {
+                range: start..out.text.len(),
+                separator,
+                location: element.location,
+            }
+        });
+        out.fresh = out.text.len();
+        out.within = outer;
+        self.owner = owner;
+        taken
+    }
+
+    /// Records the run-in elements that paragraph `index` starts with, in
+    /// it and in their blocks, the last that the open blocks hold.
+    fn set_run_ins(&mut self, index: usize, taken: EcoVec<TextRunIn>) {
+        if taken.is_empty() || index >= self.pending.len() {
+            return;
+        }
+        for run_in in &taken {
+            let block = self.blocks.iter_mut().rev().find_map(|block| {
+                let children = block.children.make_mut();
+                children.iter_mut().rev().find_map(|child| match child {
+                    TextFlow::Block(b) if b.location == run_in.location => Some(b),
+                    _ => None,
+                })
+            });
+            if let Some(block) = block {
+                block.run_in = Some(Box::new(RunInText {
+                    paragraph: index,
+                    range: run_in.range.start..run_in.separator,
+                }));
+            }
+        }
+        self.pending[index].run_ins = taken;
     }
 
     /// Collects the blocks of footnote `index` into a tree of their own,
@@ -2612,6 +2983,15 @@ impl Collector<'_> {
             Some(crate::resolve::QueryResult::Total(text)) => Some(text.as_str()),
             _ => None,
         };
+        // What an entry of a list shows of its instance (D-1328-1).
+        if is_builtin(&element.name, crate::model::listed::LIST_VALUE) {
+            let result = self.resolution.query(element.location);
+            if let Some(crate::resolve::QueryResult::Value(pieces)) = result.map(|q| &q.result) {
+                let pieces = pieces.clone();
+                self.title_pieces(&pieces, element, node, out);
+            }
+            return;
+        }
         let aggregate = || {
             element.name.namespace.as_ref().is_some_and(|namespace| {
                 crate::db::component_host(self.db, self.project)
@@ -2694,7 +3074,7 @@ impl Collector<'_> {
             return;
         }
         // An image: an object layout will size.
-        if is_builtin(&element.name, "image") {
+        if is_image(&element.name) {
             let image = self.image(element, node);
             out.object_with(style, element, node.location, None, image);
             return;
@@ -2736,28 +3116,43 @@ impl Collector<'_> {
                 builder.push_part(text, style, element.span, TextSource::WHOLE, false);
             };
             part(&mut builder, entry.marker.as_deref().unwrap_or(""));
-            for piece in &entry.title {
-                match piece {
-                    crate::resolve::TitlePiece::Text(text) => part(&mut builder, text),
-                    crate::resolve::TitlePiece::Formula { math, .. } => {
-                        if let Some(formula) = self.formula(math, node, false) {
-                            let chunks =
-                                folio_math::layout::inline_chunks(&self.maths[formula].formula);
-                            for chunk in 0..chunks {
-                                builder.object_with(
-                                    style,
-                                    math,
-                                    node.location,
-                                    Some(MathChunk { formula, chunk }),
-                                    None,
-                                );
-                            }
+            self.title_pieces(&entry.title, element, node, &mut builder);
+            part(&mut builder, &eco_format!(", {}", entry.page));
+            self.finish(builder, style, element);
+        }
+    }
+
+    /// Adds the text and formulas that a query took from another element,
+    /// in the style of the query's.
+    fn title_pieces(
+        &mut self,
+        pieces: &[crate::resolve::TitlePiece],
+        element: &Element,
+        node: &StyledNode,
+        out: &mut Builder,
+    ) {
+        let style = &node.style;
+        for piece in pieces {
+            match piece {
+                crate::resolve::TitlePiece::Text(text) => {
+                    out.push_part(text, style, element.span, TextSource::WHOLE, false);
+                }
+                crate::resolve::TitlePiece::Formula { math, .. } => {
+                    if let Some(formula) = self.formula(math, node, false) {
+                        let chunks =
+                            folio_math::layout::inline_chunks(&self.maths[formula].formula);
+                        for chunk in 0..chunks {
+                            out.object_with(
+                                style,
+                                math,
+                                node.location,
+                                Some(MathChunk { formula, chunk }),
+                                None,
+                            );
                         }
                     }
                 }
             }
-            part(&mut builder, &eco_format!(", {}", entry.page));
-            self.finish(builder, style, element);
         }
     }
 
@@ -2841,13 +3236,25 @@ impl Collector<'_> {
     /// An image read, as an object of its paragraph: with its element's
     /// `width` and `alt`.
     fn text_image(&self, loaded: &LoadedImage, element: &Element, node: &StyledNode) -> TextImage {
+        let width = node
+            .style
+            .value(self.props, builtin_id!("width"))
+            .cloned()
+            .unwrap_or(Value::Auto);
+        // A `height` above zero sizes an image whose `width` does not,
+        // keeping its shape: an icon is `1em` high (SPEC §7.2, #1642). A
+        // drawing takes no other `height` either.
+        let width = match (&width, node.style.value(self.props, builtin_id!("height"))) {
+            (Value::Auto, Some(Value::Length(height)))
+                if *height > Abs::zero() && loaded.size.height > Abs::zero() =>
+            {
+                Value::Length(loaded.size.width * (height.to_pt() / loaded.size.height.to_pt()))
+            }
+            _ => width,
+        };
         TextImage {
-            loaded: loaded.clone(),
-            width: node
-                .style
-                .value(self.props, builtin_id!("width"))
-                .cloned()
-                .unwrap_or(Value::Auto),
+            loaded: self.coloured(loaded, &node.style),
+            width,
             alt: match element.field("alt") {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
@@ -2864,6 +3271,26 @@ impl Collector<'_> {
                     .cloned()
                     .unwrap_or(Value::Auto)
             }),
+        }
+    }
+
+    /// An image read, in the colour of its text where it is an SVG drawing
+    /// that paints in `currentColor` (SPEC §7.2, #1642): the `color` its
+    /// style computes, as glyphs take it, so that it follows variants,
+    /// steps and parts as text does.
+    fn coloured(&self, loaded: &LoadedImage, style: &ComputedStyle) -> LoadedImage {
+        if !loaded.current_color {
+            return loaded.clone();
+        }
+        let Some(Value::Color(color)) = style.value(self.props, builtin_id!("color")) else {
+            return loaded.clone();
+        };
+        match crate::image::recolour(&loaded.image, *color) {
+            Some(image) => LoadedImage {
+                image,
+                ..loaded.clone()
+            },
+            None => loaded.clone(),
         }
     }
 
@@ -3261,8 +3688,10 @@ impl Collector<'_> {
             objects: builder.objects.into_iter().collect(),
             notes: builder.anchors.into_iter().collect(),
             trailer: None,
+            hung_from: None,
             pauses: builder.pauses.into_iter().collect(),
             boxes,
+            run_ins: EcoVec::new(),
             hang: builder.hang,
         });
     }
@@ -3658,7 +4087,10 @@ impl Builder {
         let Some(quote) = self.quote.take() else {
             return;
         };
-        let before = self.text.chars().next_back();
+        let before = match self.text.len() == self.fresh {
+            true => None,
+            false => self.text.chars().next_back(),
+        };
         let mark = quote.lang.quotes().mark(quote.double, before, after);
         let mut buf = [0; 4];
         self.push(mark.encode_utf8(&mut buf), &quote.style, quote.span);
@@ -3689,6 +4121,12 @@ fn raw_text(element: &Element) -> Option<&str> {
 }
 
 /// Whether an element is the built-in element of a name.
+/// Whether an element shows an image file: an `image`, or an `icon`
+/// (SPEC §7.2, #1642).
+fn is_image(name: &QualifiedName) -> bool {
+    is_builtin(name, "image") || is_builtin(name, "icon")
+}
+
 fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }
@@ -3702,6 +4140,45 @@ pub(crate) fn is_inline(content: &Content) -> bool {
         Node::Element(element) => matches!(element.kind, ElementKind::Inline | ElementKind::Note),
         _ => false,
     })
+}
+
+/// Whether `element` is a paragraph that holds pauses and nothing else
+/// (`#pause` on a line of its own, SPEC §10.1), which shows nothing.
+fn only_pauses(element: &Element) -> bool {
+    let Some(eval::Value::Content(content)) = element.field(BODY) else {
+        return false;
+    };
+    let mut pauses = false;
+    is_builtin(&element.name, "paragraph")
+        && content.nodes().iter().all(|node| match node {
+            Node::Space(_) => true,
+            Node::Element(e) if is_builtin(&e.name, "pause") => {
+                pauses = true;
+                true
+            }
+            _ => false,
+        })
+        && pauses
+}
+
+/// Whether what a template's piece places stands in a line of text, as the
+/// template of a run-in `element` places it (SPEC §7.2).
+fn in_line(piece: &TemplatePiece, element: &Element) -> bool {
+    let inline = |name: &Name| match element.field(name.as_str()) {
+        Some(eval::Value::Content(content)) => is_inline(content),
+        _ => true,
+    };
+    match piece {
+        TemplatePiece::Text { .. }
+        | TemplatePiece::Counter { .. }
+        | TemplatePiece::Image { .. }
+        | TemplatePiece::Drawing(_) => true,
+        TemplatePiece::Field { name, .. } => inline(name),
+        TemplatePiece::Slot {
+            name, only, except, ..
+        } => only.is_none() && except.is_empty() && inline(name),
+        TemplatePiece::Block(_) => false,
+    }
 }
 
 /// Where layout puts an element (SPEC §7.5): what its `placement` asks

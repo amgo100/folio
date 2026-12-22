@@ -2149,7 +2149,9 @@ pub fn export_report(
                         | ReportItem::Picture { first, .. }
                         | ReportItem::FromPages { first, .. }
                         | ReportItem::FixedLines { first, .. }
-                        | ReportItem::Placed { first, .. } => span_of(first),
+                        | ReportItem::Grid { first, .. }
+                        | ReportItem::Placed { first, .. }
+                        | ReportItem::OverText { first, .. } => span_of(first),
                         _ => None,
                     },
                     item: item.clone(),

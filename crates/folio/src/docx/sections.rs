@@ -257,7 +257,7 @@ fn column_width(width: Abs, columns: Option<Columns>) -> Abs {
 
 /// The columns the blocks being written now are in: the innermost set's
 /// or spanning block's, else the master's page's.
-fn current_columns(cx: &Cx<'_>) -> Option<Columns> {
+pub(super) fn current_columns(cx: &Cx<'_>) -> Option<Columns> {
     match cx.sections.sets.last() {
         Some((columns, _)) => *columns,
         None => page_columns(

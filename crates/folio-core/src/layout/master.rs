@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, Color, Dash, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
+    Abs, Color, Dash, GridLevel, LineCap, Paint, Point, Ratio, Rect, Scalar, Size, Stroke, Value,
 };
 use folio_syntax::Span;
 
@@ -384,6 +384,9 @@ pub struct BlockBox {
     /// (`display: overlay`, SPEC §6.3, D-1327-1): its ruled lines are drawn
     /// behind its content, not after it.
     pub overlay: bool,
+    /// How far apart the lines of the finest level of its
+    /// `background-grid` are (SPEC §7.2), if it has one.
+    pub squares: Option<Abs>,
     /// The margin column its extent takes in besides the body (`extend`,
     /// SPEC §7.1): the page builder widens it, and the blocks inside it,
     /// on each page whose master has a margin column on that side.
@@ -546,12 +549,24 @@ impl BlockBox {
 
     /// The lines of the space its content lies over (`display: overlay`,
     /// SPEC §6.3), as a baseline grid from the top of its content: its
-    /// ruled lines. `None` where it lies over none.
+    /// ruled lines, or, without any, those of the finest level of its
+    /// `background-grid`, which are counted from the top of its border box.
+    /// `None` where it lies over none.
     pub(super) fn lines(&self) -> Option<BaselineGrid> {
-        let rules = self.rules.as_ref().filter(|_| self.overlay)?;
+        if !self.overlay {
+            return None;
+        }
+        if let Some(rules) = &self.rules {
+            return Some(BaselineGrid {
+                step: rules.spacing,
+                offset: Abs::zero(),
+            });
+        }
+        let step = self.squares?;
+        let above = self.inset().top.to_pt();
         Some(BaselineGrid {
-            step: rules.spacing,
-            offset: Abs::zero(),
+            step,
+            offset: Abs::pt((-above).rem_euclid(step.to_pt())),
         })
     }
 
@@ -618,6 +633,9 @@ impl BlockBox {
                 value("display"),
                 Some(Value::Keyword(k)) if k.as_str() == "overlay"
             ),
+            squares: value("background-grid")
+                .and_then(|v| GridLevel::list(v).ok())
+                .and_then(|levels| levels.first().map(|level| level.spacing)),
             grid_snap: match value("grid-snap") {
                 Some(Value::None) => GridSnap::None,
                 Some(Value::Keyword(k)) if k.as_str() == "lines" => GridSnap::Lines,
@@ -953,10 +971,6 @@ fn gutter(mut sides: Sides<Abs>, gutter: Option<Abs>) -> Sides<Abs> {
     sides
 }
 
-/// A border from its value: a thickness, a style keyword (`solid`,
-/// `dashed`, `dotted`, `none`) and a colour, in any order and each
-/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
-/// colour or style alone is a point thick. `None` for no border.
 /// The word of a keyword or string.
 fn item_word(value: &Value) -> &str {
     match value {
@@ -966,7 +980,11 @@ fn item_word(value: &Value) -> &str {
     }
 }
 
-pub(super) fn stroke(value: &Value) -> Option<Stroke> {
+/// A border from its value: a thickness, a style keyword (`solid`,
+/// `dashed`, `dotted`, `none`) and a colour, in any order and each
+/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
+/// colour or style alone is a point thick. `None` for no border.
+pub fn stroke(value: &Value) -> Option<Stroke> {
     let items: &[Value] = match value {
         Value::Array(items) => items,
         Value::None | Value::Auto => return None,
@@ -1166,6 +1184,7 @@ mod tests {
             min_height: Abs::zero(),
             rules: None,
             overlay: false,
+            squares: None,
             extend: Extend::None,
             grid_snap: GridSnap::Auto,
             grid_align: GridAlign::Below,

@@ -1467,7 +1467,7 @@ impl<'a> Run<'a> {
         // Content over a space stands where the space has it, on its lines
         // where it has any: the block snaps as a whole, as the space alone
         // does (SPEC §6.3).
-        let over = item.stack.iter().rev().find(|(b, _)| b.overlay);
+        let over = item.stack.iter().find(|(b, _)| b.overlay);
         if let Some((b, _)) = over {
             return Some(match b.grid_snap {
                 GridSnap::None => Snapped::None,

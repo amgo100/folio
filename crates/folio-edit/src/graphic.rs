@@ -43,7 +43,7 @@ use crate::patch::check_range;
 use crate::transaction::Transaction;
 
 /// The graphic primitives whose calls write points (SPEC §9.1).
-pub const PRIMITIVES: [&str; 5] = ["shape", "path", "arrow", "label", "axis"];
+pub const PRIMITIVES: [&str; 6] = ["shape", "path", "arrow", "label", "axis", "grid-paper"];
 
 /// The most a coordinate may be, as evaluation checks it (SPEC §9.1).
 const MAX_COORDINATE: f64 = 1.0e6;
@@ -251,7 +251,7 @@ fn read_call(call: &LinkedNode<'_>) -> Option<PrimitiveSource> {
             None => positional.iter().map(point).collect(),
         },
         "label" => positional.first().map(point).into_iter().collect(),
-        "axis" => positional.iter().take(2).map(point).collect(),
+        "axis" | "grid-paper" => positional.iter().take(2).map(point).collect(),
         _ => return None,
     };
     Some(PrimitiveSource {
@@ -601,13 +601,7 @@ pub fn repeats(root: &SyntaxNode, range: Range<usize>) -> bool {
         return false;
     };
     loop {
-        if matches!(
-            node.kind(),
-            SyntaxKind::Closure
-                | SyntaxKind::ForLoop
-                | SyntaxKind::WhileLoop
-                | SyntaxKind::LetBinding
-        ) {
+        if crate::repeats(&node) {
             return true;
         }
         match node.parent() {

@@ -66,6 +66,7 @@ fn picture(id: u32) -> DeckPicture {
         height: 457_200,
         alt: "A blue bar".into(),
         provenance: ProvenanceId(id),
+        clip: None,
     }
 }
 
@@ -241,8 +242,10 @@ fn deck() -> Deck {
         fonts: Vec::new(),
         pictures: Vec::new(),
         placed: Vec::new(),
+        over_text: Vec::new(),
         unsupported: Vec::new(),
         direct: Vec::new(),
+        grids: Vec::new(),
         // The title slide in an unnamed section of its own, the others in
         // one of theirs (SPEC §11.3).
         sections: vec![Section {
@@ -1026,6 +1029,7 @@ fn a_group_of_panels_and_lines() {
         name: "example".into(),
         panels: vec![
             Panel {
+                master_text: false,
                 frame: frame(100, 200, 1000, 800),
                 fill: Some(Color::Rgb(Rgb(0xE8, 0xEE, 0xF7))),
                 outline: None,
@@ -1034,6 +1038,7 @@ fn a_group_of_panels_and_lines() {
                 body: body(&["The body."], 0),
             },
             Panel {
+                master_text: false,
                 frame: frame(100, 200, 1000, 250),
                 fill: Some(accent),
                 outline: Some(outline),
@@ -1118,6 +1123,7 @@ fn rounded_panels() {
         name: "field".into(),
         panels: vec![
             Panel {
+                master_text: false,
                 frame: frame(0, 0, 2000, 1000),
                 fill: Some(Color::Rgb(Rgb(0xE8, 0xEE, 0xF7))),
                 outline: None,
@@ -1126,6 +1132,7 @@ fn rounded_panels() {
                 body: body(&["The body."], 0),
             },
             Panel {
+                master_text: false,
                 frame: frame(0, 0, 2000, 250),
                 fill: Some(accent),
                 outline: None,
@@ -1167,4 +1174,54 @@ fn rounded_panels() {
     assert!(slide.contains("<a:cubicBezTo>"), "{slide}");
     assert!(slide.contains(r#"fill="none""#), "{slide}");
     assert_eq!(slide.matches("<p:cxnSp>").count(), 0, "{slide}");
+}
+
+#[test]
+fn a_panel_in_the_masters_styles_repeats_its_levels() {
+    // SPEC §11.3, #1639: a text box takes nothing from the master's body
+    // style, so a grid's cell repeats it as its own list styles.
+    use folio_ooxml::deck::{GridShapes, Panel, TextColumns};
+    let mut deck = deck();
+    let panel = |master_text: bool| Panel {
+        frame: frame(100, 200, 1000, 800),
+        fill: None,
+        outline: None,
+        radii: [0; 4],
+        insets: [0; 4],
+        body: TextBody {
+            columns: Some(TextColumns {
+                count: 2,
+                space: 360_000,
+            }),
+            ..body(&["A cell."], 0)
+        },
+        master_text,
+    };
+    deck.grids.push(GridShapes {
+        at: ProvenanceId(0),
+        holds: Some("image".into()),
+        ungrouped: false,
+    });
+    deck.slides[0].shapes.push(Shape::Group {
+        frame: frame(100, 200, 1000, 800),
+        name: "grid".into(),
+        panels: vec![panel(true), panel(false)],
+        lines: Vec::new(),
+        backdrop: None,
+    });
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    well_formed("ppt/slides/slide1.xml", slide.as_bytes());
+    let group = &slide[slide.find("<p:grpSp>").unwrap()..];
+    let boxes: Vec<&str> = group.split("<p:sp>").skip(1).take(2).collect();
+    assert!(boxes[0].contains("<a:lvl9pPr"), "{group}");
+    assert!(!boxes[1].contains("<a:lvl1pPr"), "{group}");
+    assert!(
+        boxes[0].contains(r#"numCol="2" spcCol="360000""#),
+        "{group}"
+    );
+    let grids = written.report.items().iter();
+    let grids = grids.filter(|i| matches!(i, folio_ooxml::report::ReportItem::Grid { .. }));
+    assert_eq!(grids.count(), 1);
 }

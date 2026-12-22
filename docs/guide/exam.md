@@ -21,9 +21,10 @@ in place of the lines.
 The component comes with Folio; a project that uses it declares it in
 `folio.toml`, as `folio new exam` does. The examples on this
 page are in [`examples/exam`](examples/exam/):
-[`paper`](examples/exam/paper/) (a paper and its mark scheme) and
+[`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
-table). The full rules are in
+table) and [`grid`](examples/exam/grid/) (a class test with a marks grid,
+and marks in the margin). The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
 ## A project for an exam
@@ -118,6 +119,35 @@ warning[exam.marks-sum]: the question has 3 marks, but its parts have 2.5 marks 
   = hint: set `marks: 2.5`, or leave `marks` out to count the parts' marks
 ```
 
+### Marks in the margin and totals in other words
+
+Exam boards print marks in their own ways. Edexcel sets a part's marks in
+the margin, in bold round brackets, and ends each question with *(Total for
+Question 1 = 3 marks)* above a rule. Your stylesheet can do the same:
+
+```fsty
+part {
+  trailer: align-end(strong("(" field(marks) ")")) if field(marks);
+  trailer-position: margin;
+}
+
+question > box { border-bottom: 0.4pt solid; padding: 0mm 0mm 1mm; }
+render question {
+    body: stack(grid(strong(counter()), slot(), columns: 8mm 1fr))
+          box(strong("(Total for " term() " " counter() " = " field(total) " "
+              if field(total) == 1 { word(mark) } else { word(marks) } ")")) if field(total);
+}
+```
+
+- `trailer` is what stands at the end of a part's text, and
+  `trailer-position: margin` hangs it past the end of the line, an em into
+  the margin. The text takes the full width, as if there were no marks.
+  Make sure the page's margin has room for them.
+- `render question` replaces the exam's own template for a question: its
+  number beside its text, and after it a box with the total. Write the total
+  in any words there. `term()` is *Question*, `counter()` its number and
+  `field(total)` its marks.
+
 ## The paper's total
 
 `#exam.total-marks()` prints the marks of the whole paper. Each mark is
@@ -130,6 +160,37 @@ Answer *all* questions. The total mark for this paper is #exam.total-marks().
 
 In the `paper` example this prints *8*, in the exam and the mark scheme
 alike.
+
+## A marks grid
+
+`#list-of(question)[...]` sets its body once for each question the variant
+shows. In a grid it makes a row for each, such as a table on the cover with
+a column for the marks awarded:
+
+```fol
+#grid(column-tracks: (14mm, 1fr, 1fr))[
+  | Q | Marks | Awarded |
+  |---|---|---|
+  #list-of(question)[
+    | #counter() | #field("total") | |
+  ]
+  | Total | #exam.total-marks() | |
+]
+```
+
+Inside the brackets, `#counter()` is the question's number, `#term()` its
+word (*Question*) and `#field("total")` one of its fields: `total` is its
+total, and `marks` only what its own `marks:` gives. Write the row on a line
+of its own, as every pipe row is. A question that a variant hides has no
+row there, though `#exam.total-marks()` still counts it.
+
+It works for any element and outside a grid too:
+
+```fol
+#list-of(figure)[
+  - #term() #counter(), #field("caption")
+]
+```
 
 ## Answers
 

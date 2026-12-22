@@ -26,3 +26,10 @@ draw.plot      { palette: $series; }
 path.points    { stroke: none; symbol: circle; symbol-size: 3.5pt; fill: $accent; }
 path.limit     { dash: dashed; stroke-width: 0.6pt; }
 shape.marker   { stroke-width: 0.8pt; label-side: right; }
+
+// Grids are defined here, as tokens (D-1337-1): the three-level graph paper
+// of exam papers, and squares behind working.
+$graph-paper: 2mm 0.3pt #c4c4c4, 10mm 0.5pt #a4a4a4, 20mm 0.8pt $friction;
+$squares: 5mm 0.3pt #c4c4c4;
+draw.paper { grid-levels: $graph-paper; }
+working { display: space; space-height: 40mm; background-grid: $squares; border: 0.5pt solid #808080; }
