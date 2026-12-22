@@ -56,3 +56,21 @@
 #aside(class: "fixed")[
   An aside 50 mm wide at the end of the line.
 ]
+
+#section(class: "two-col")[
+= In two columns
+
+#keypoint(label: "Impulse")[
+  The impulse of a force is its change of momentum: the force times the time it acts for.
+]
+
+#chip[Newton seconds]
+
+#chip(class: "end")[Vector]
+
+#chip(class: "centre")[A longer chip that breaks at the width of its column]
+
+#aside[
+  An aside six tenths of its column wide.
+]
+]

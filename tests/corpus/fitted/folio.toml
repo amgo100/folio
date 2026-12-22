@@ -10,6 +10,10 @@ styles = ["styles/fitted.fsty"]
 # a header row with a tab and a tag at its right, and chips and narrowed
 # blocks placed by `align`. In Word a fitted block's paragraphs are
 # indented to its box, and a tab is a cell or, with rounded corners, a
-# text box as wide as the tab.
+# text box as wide as the tab. The last section sets a tab and chips in
+# two columns, each placed in its own column (#1649).
 [variants.notes]
 targets = ["pdf", "docx"]
+
+[components]
+multicol = {}

@@ -120,10 +120,10 @@ page 1 419.53 × 595.28, 19 line(s)
           shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 23.63) stroke #1f5fa8ff 0.50 Butt Miter main.fol:48:2
           shape (0.00, 0.00) M(50.28, 0.00) L(50.28, 23.63) stroke #1f5fa8ff 0.50 Butt Miter main.fol:48:2
           text (6.17, 16.94) SourceSerif4-Regular 10.00 w 38.19 9 glyph(s) "Inelastic"
-page 2 419.53 × 595.28, 6 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 13.69..160.09
-    box (0.00, 0.00) 334.49 × 169.11 main.fol:1:2 baselines 13.69..160.09
-      box (0.00, 0.00) 334.49 × 169.11 main.fol:26:1 baselines 13.69..160.09
+page 2 419.53 × 595.28, 17 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 13.69..311.81
+    box (0.00, 0.00) 334.49 × 350.16 main.fol:1:2 baselines 13.69..311.81
+      box (0.00, 0.00) 334.49 × 175.36 main.fol:26:1 baselines 13.69..160.09
         box (0.00, 0.00) 334.49 × 43.84 main.fol:50:2 baselines 13.69..33.90
           shape (0.00, 0.00) M(0.00, 0.25) L(334.49, 0.25) stroke #1f5fa8ff 0.50 Butt Miter main.fol:50:2
           shape (0.00, 0.00) M(0.00, 43.59) L(334.49, 43.59) stroke #1f5fa8ff 0.50 Butt Miter main.fol:50:2
@@ -137,8 +137,51 @@ page 2 419.53 × 595.28, 6 line(s)
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 186.23 41 glyph(s) "An aside six tenths of the body wide, cen"
             text (186.23, 13.61) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
             text (21.30, 33.82) SourceSerif4-Regular 10.00 w 146.75 36 glyph(s) "tred: its text breaks at that width."
-        box (192.76, 115.60) 141.73 × 53.51 main.fol:56:2 baselines 24.28..44.49
-          shape (0.00, 0.00) M(0.00, 0.00) L(141.73, 0.00) L(141.73, 53.51) L(0.00, 53.51) Z fill #e8eef7ff NonZero main.fol:56:2
-          box (5.67, 10.67) 130.39 × 37.17 main.fol:57:3 baselines 13.61..33.82
+        box (192.76, 115.60) 141.73 × 59.76 main.fol:56:2 baselines 24.28..44.49
+          shape (0.00, 0.00) M(0.00, 0.00) L(141.73, 0.00) L(141.73, 59.76) L(0.00, 59.76) Z fill #e8eef7ff NonZero main.fol:56:2
+          box (5.67, 10.67) 130.39 × 40.42 main.fol:57:3 baselines 13.61..33.82
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 130.39 26 glyph(s) "An aside 50 mm wide at the"
             text (63.26, 33.82) SourceSerif4-Regular 10.00 w 67.13 16 glyph(s) "end of the line."
+      box (0.00, 183.36) 334.49 × 166.80 main.fol:60:2 baselines 16.72..128.46
+        box (0.00, 3.25) 334.49 × 163.55 main.fol:60:2 baselines 13.47..125.21
+          box (0.00, 0.00) 158.74 × 163.55 baselines 13.47..156.87
+            box (0.00, 0.00) 158.74 × 163.55 baselines 13.47..156.87
+              box (0.00, 0.00) 158.74 × 163.55 baselines 13.47..156.87
+                box (0.00, 0.00) 158.74 × 21.07 main.fol:61:1 baselines 13.47..13.47 keep penalty 10000
+                  text (0.00, 13.47) SourceSerif4-Bold 13.00 w 92.25 14 glyph(s) "In two columns"
+                box (0.00, 29.07) 158.74 × 102.85 main.fol:63:2 baselines 16.44..90.58
+                  box (0.00, 0.00) 54.95 × 25.88 main.fol:63:2 baselines 16.44..16.44
+                    shape (0.00, 0.00) M(0.00, 0.00) L(54.95, 0.00) L(54.95, 25.88) L(0.00, 25.88) Z fill #1f5fa8ff NonZero main.fol:63:2
+                    text (8.50, 16.44) SourceSerif4-Bold 10.00 w 37.94 7 glyph(s) fill #ffffffff "Impulse"
+                  box (0.00, 30.88) 158.74 × 71.97 main.fol:64:3 baselines 19.28..59.70
+                    shape (0.00, 0.00) M(0.00, 0.00) L(158.74, 0.00) L(158.74, 71.97) L(0.00, 71.97) Z fill #e8eef7ff NonZero main.fol:64:3
+                    text (8.50, 19.28) SourceSerif4-Regular 10.00 w 141.73 29 glyph(s) "The impulse of a force is its"
+                    text (8.50, 39.49) SourceSerif4-Regular 10.00 w 141.73 29 glyph(s) "change of momentum: the force"
+                    text (8.50, 59.70) SourceSerif4-Regular 10.00 w 110.02 27 glyph(s) "times the time it acts for."
+                box (0.00, 139.92) 85.32 × 23.63 main.fol:67:2 baselines 16.94..16.94
+                  shape (0.00, 0.00) M(0.00, 0.25) L(85.32, 0.25) stroke #1f5fa8ff 0.50 Butt Miter main.fol:67:2
+                  shape (0.00, 0.00) M(0.00, 23.38) L(85.32, 23.38) stroke #1f5fa8ff 0.50 Butt Miter main.fol:67:2
+                  shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 23.63) stroke #1f5fa8ff 0.50 Butt Miter main.fol:67:2
+                  shape (0.00, 0.00) M(85.07, 0.00) L(85.07, 23.63) stroke #1f5fa8ff 0.50 Butt Miter main.fol:67:2
+                  text (6.17, 16.94) SourceSerif4-Regular 10.00 w 72.98 14 glyph(s) "Newton seconds"
+          box (175.75, 0.00) 158.74 × 134.23 baselines 13.69..125.21
+            box (0.00, 0.00) 158.74 × 134.23 baselines 13.69..125.21
+              box (0.00, 0.00) 158.74 × 134.23 baselines 13.69..125.21
+                box (117.42, 0.00) 41.32 × 23.63 main.fol:69:2 baselines 13.69..13.69
+                  shape (0.00, 0.00) M(0.00, 0.25) L(41.32, 0.25) stroke #1f5fa8ff 0.50 Butt Miter main.fol:69:2
+                  shape (0.00, 0.00) M(0.00, 23.38) L(41.32, 23.38) stroke #1f5fa8ff 0.50 Butt Miter main.fol:69:2
+                  shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 23.63) stroke #1f5fa8ff 0.50 Butt Miter main.fol:69:2
+                  shape (0.00, 0.00) M(41.07, 0.00) L(41.07, 23.63) stroke #1f5fa8ff 0.50 Butt Miter main.fol:69:2
+                  text (6.17, 13.69) SourceSerif4-Regular 10.00 w 28.98 6 glyph(s) "Vector"
+                box (0.00, 27.63) 158.74 × 47.09 main.fol:71:2 baselines 16.94..37.15
+                  shape (0.00, 0.00) M(0.00, 0.25) L(158.74, 0.25) stroke #1f5fa8ff 0.50 Butt Miter main.fol:71:2
+                  shape (0.00, 0.00) M(0.00, 46.84) L(158.74, 46.84) stroke #1f5fa8ff 0.50 Butt Miter main.fol:71:2
+                  shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 47.09) stroke #1f5fa8ff 0.50 Butt Miter main.fol:71:2
+                  shape (0.00, 0.00) M(158.49, 0.00) L(158.49, 47.09) stroke #1f5fa8ff 0.50 Butt Miter main.fol:71:2
+                  text (9.85, 16.94) SourceSerif4-Regular 10.00 w 139.05 32 glyph(s) "A longer chip that breaks at the"
+                  text (36.28, 37.15) SourceSerif4-Regular 10.00 w 86.19 19 glyph(s) "width of its column"
+                box (31.75, 80.72) 95.24 × 53.51 main.fol:73:2 baselines 24.28..44.49
+                  shape (0.00, 0.00) M(0.00, 0.00) L(95.24, 0.00) L(95.24, 53.51) L(0.00, 53.51) Z fill #e8eef7ff NonZero main.fol:73:2
+                  box (5.67, 10.67) 83.91 × 37.17 main.fol:74:3 baselines 13.61..33.82
+                    text (0.00, 13.61) SourceSerif4-Regular 10.00 w 83.91 19 glyph(s) "An aside six tenths"
+                    text (0.00, 33.82) SourceSerif4-Regular 10.00 w 83.91 19 glyph(s) "of its column wide."

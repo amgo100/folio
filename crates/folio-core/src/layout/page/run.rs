@@ -132,6 +132,102 @@ impl Reach {
     }
 }
 
+/// How the blocks open on a page stand there against where the flow put
+/// them, for the blocks inside them (#1649): how much further right their
+/// content starts and how much wider it is. The body of a layout
+/// container's region is wider or narrower than the flow's (SPEC §3.3),
+/// and a block that takes in the page's margin column widens its content
+/// (§7.1); a block inside either is moved and widened with it, and one that
+/// `width` sizes is placed again in it.
+#[derive(Debug, Copy, Clone)]
+pub(in crate::layout) struct Placing {
+    /// How much further right the content starts.
+    dx: Abs,
+    /// How much wider it is.
+    dw: Abs,
+    /// How far the innermost block open that `width` sizes moved from
+    /// where the flow put it, if any: what the flow placed in it, such as
+    /// a grid's cells, moves with it.
+    fitted: Abs,
+    /// Whether a block open takes in the margin column.
+    pub(in crate::layout) extended: bool,
+}
+
+impl Placing {
+    /// The body of a page `widen` wider than the flow's.
+    pub(in crate::layout) fn body(widen: Abs) -> Self {
+        Self {
+            dx: Abs::zero(),
+            dw: widen,
+            fitted: Abs::zero(),
+            extended: false,
+        }
+    }
+
+    /// `block` as it stands in the content placed so, widened by `reach`
+    /// where `covers` says that it takes in the margin column and no block
+    /// around it does, with how the blocks inside it are placed.
+    pub(in crate::layout) fn place(
+        self,
+        block: &Arc<BlockBox>,
+        reach: Reach,
+        covers: impl FnOnce(&BlockBox) -> bool,
+    ) -> (Arc<BlockBox>, Self) {
+        let mut placed = block.moved(self.dx, self.dw);
+        let mut extended = self.extended;
+        if !extended && covers(block) {
+            placed = reach.widen(&placed);
+            extended = true;
+        }
+        let fitted = if block.fit.is_some() {
+            placed.x - block.x
+        } else {
+            self.fitted
+        };
+        let inside = Self {
+            dx: placed.x - block.x,
+            dw: placed.width - block.width,
+            fitted,
+            extended,
+        };
+        (placed, inside)
+    }
+
+    /// How much wider than in the flow it makes the content.
+    pub(in crate::layout) fn dw(self) -> Abs {
+        self.dw
+    }
+
+    /// How much further right than in the flow it moves the content.
+    pub(in crate::layout) fn dx(self) -> Abs {
+        self.dx
+    }
+
+    /// How much further right than in the flow the innermost block that
+    /// `width` sizes stands, placed again.
+    pub(in crate::layout) fn fitted(self) -> Abs {
+        self.fitted
+    }
+
+    /// The content of the innermost of the blocks `stack`, the last inside
+    /// the others, placed so, on a page `widen` wider than the flow's.
+    pub(in crate::layout) fn of<'s>(
+        stack: impl IntoIterator<Item = &'s Arc<BlockBox>>,
+        widen: Abs,
+        reach: Reach,
+        covers: impl Fn(&BlockBox) -> bool,
+    ) -> (Option<Arc<BlockBox>>, Self) {
+        let mut at = Self::body(widen);
+        let mut last = None;
+        for block in stack {
+            let (placed, inside) = at.place(block, reach, &covers);
+            last = Some(placed);
+            at = inside;
+        }
+        (last, at)
+    }
+}
+
 impl PageRequest<'_> {
     /// How far the blocks `stack` reach past the body on the page, the
     /// last inside the others: the margin column's gap and width where one
@@ -434,7 +530,8 @@ impl<'a> Run<'a> {
         };
         let reach = self.reach(k);
         let page = self.page;
-        let width = (leaf.width + (page.width - page.body) + reach.total()).max(Abs::zero());
+        // As wide as its innermost block's content on the page (#1649).
+        let width = (leaf.width + self.placing(k, reach).dw()).max(Abs::zero());
         // The leaves of cells and notes are read whole, with no space left
         // to measure: a container there has the height of its content as
         // one column, and is set as one column if it breaks in it.
@@ -955,14 +1052,15 @@ impl<'a> Run<'a> {
                 } else if leaf.item == from.item && from.line > 0 {
                     from.width
                 } else {
-                    // The paragraph keeps its extent on the next page.
+                    // The paragraph keeps its extent, and the width its
+                    // block has on this page, on the next (#1649).
                     let stack = self.flow.items[leaf.item].stack.iter().map(|(b, _)| b);
                     let reach = if self.main {
                         self.page.reach(stack).0
                     } else {
                         Reach::default()
                     };
-                    self.page.width + reach.total()
+                    self.page.body + self.placing(leaf.item, reach).dw()
                 };
                 // A paragraph wrapped around a float keeps the breaks of its
                 // lines in their slots (SPEC §7.7).
@@ -1028,19 +1126,33 @@ impl<'a> Run<'a> {
         reach
     }
 
+    /// How the page places the content of the innermost block of leaf `k`
+    /// of the flow against where the flow put it, its blocks reaching
+    /// `reach` into the margin column: moved and widened with the region
+    /// and the margin column, and placed again where `width` sizes it
+    /// (#1649).
+    fn placing(&self, k: usize, reach: Reach) -> Placing {
+        let page = self.page;
+        let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
+        let stack = self.flow.items[k].stack.iter().map(|(b, _)| b);
+        Placing::of(stack, page.width - page.body, reach, covers).1
+    }
+
     /// Adds the leaves of leaf `k` of the flow, from line `from` of its
     /// paragraph broken in a region `width` wide: the page's width, or for
     /// a paragraph that continues from the page before, the width it was
     /// broken at, its blocks' reach into the margin included.
     fn read(&mut self, k: usize, width: Abs, from: usize) {
         let reach = self.reach(k);
+        let page = self.page;
+        let item = &self.flow.items[k];
+        let at = self.placing(k, reach);
         let width = if from == 0 {
-            width + reach.total()
+            page.body + at.dw()
         } else {
             width
         };
-        let page = self.page;
-        let item = &self.flow.items[k];
+        let shift = at.dx();
         let empty = |before: &Boundary| Placed {
             before: before.clone(),
             item: k,
@@ -1093,7 +1205,7 @@ impl<'a> Run<'a> {
                     (info.with_slots(&slots, page.caches), true)
                 } else {
                     let (paragraph, rebroken) = info.at_width(body, width, page.caches);
-                    (shifted(paragraph, reach.left), rebroken)
+                    (shifted(paragraph, -shift), rebroken)
                 };
                 // A paragraph whose objects the test hook sized was broken
                 // again with them, so its lines are not those that `lines`
