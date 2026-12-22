@@ -361,6 +361,21 @@ own:
   which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
   slides 4, 5, 6 there.
 
+A grid whose cells hold only text becomes a PowerPoint table, in
+PowerPoint's table style. A grid that lays a slide out, with a picture, a
+drawing, a display formula or another grid in a cell, becomes shapes
+instead: a text box for each cell, with its background, borders and
+rounded corners, where the PDF slide has it. `pptx-grid` on a grid
+chooses:
+
+- `auto`, the default, decides as above;
+- `shapes` writes a grid of text as shapes too, so that it keeps its own
+  look and its cells can come in one by one;
+- `table` keeps a table, and leaves out what a table cannot hold, with a
+  warning.
+
+`folio build --report export` lists the grids written as shapes.
+
 Text too long for a slide's body is fitted in PowerPoint by
 `slide-overflow`. It is read on the `#slide`, and both
 it and `slide-fit-margin` are inherited, so a rule on `doc` sets them for

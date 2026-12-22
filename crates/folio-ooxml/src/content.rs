@@ -2,6 +2,7 @@
 
 use crate::media::Image;
 use crate::provenance::ProvenanceId;
+use crate::xml::XmlWriter;
 
 /// English Metric Units per point (DrawingML's unit: 914,400 per inch).
 pub const EMU_PER_PT: i64 = 12_700;
@@ -44,6 +45,107 @@ pub struct Picture {
     pub alt: String,
     /// Where the picture comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
+    /// How it is cropped and its corners rounded, if it is (#1633).
+    pub clip: Option<PictureClip>,
+}
+
+/// How a picture is cropped and clipped (SPEC §7.2, #1633): what its box
+/// cuts off each side of the image, as `a:srcRect` gives it, and the radii
+/// of its box's corners, resolved for the frame it is written at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PictureClip {
+    /// What is cut off the image's left, top, right and bottom, each in
+    /// thousandths of a percent of the image's side (`25000` a quarter).
+    pub crop: [i64; 4],
+    /// The radii of the box's corners: top left, top right, bottom right
+    /// and bottom left.
+    pub radii: [PictureRadius; 4],
+}
+
+/// A corner's radius as a stylesheet gives it: a length and a share of the
+/// box's shorter side, so that it is resolved for whatever frame the
+/// picture is written at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PictureRadius {
+    /// The length, in EMU.
+    pub length: i64,
+    /// The share of the shorter side, in thousandths of a percent.
+    pub share: i64,
+}
+
+impl PictureClip {
+    /// Whether it rounds no corner.
+    pub fn is_square(&self) -> bool {
+        self.radii.iter().all(|r| r.length <= 0 && r.share <= 0)
+    }
+
+    /// The radii in EMU for a frame `width` × `height`, scaled down
+    /// together where two corners of a side would be longer than it, as
+    /// CSS and Folio's layout scale them.
+    pub fn radii_at(&self, width: i64, height: i64) -> [i64; 4] {
+        let shorter = i128::from(width.min(height).max(0));
+        let mut radii = self.radii.map(|r| {
+            (i128::from(r.length.max(0)) + i128::from(r.share.max(0)) * shorter / 100_000).max(0)
+        });
+        let (w, h) = (i128::from(width.max(0)), i128::from(height.max(0)));
+        // The smallest side over the radii along it, as a fraction.
+        let mut fit: Option<(i128, i128)> = None;
+        for (side, a, b) in [(w, 0, 1), (h, 1, 2), (w, 2, 3), (h, 3, 0)] {
+            let sum = radii[a] + radii[b];
+            if sum > side && fit.is_none_or(|(n, d)| side * d < n * sum) {
+                fit = Some((side, sum));
+            }
+        }
+        if let Some((n, d)) = fit {
+            radii = radii.map(|r| r * n / d);
+        }
+        radii.map(|r| r as i64)
+    }
+}
+
+/// Writes a picture's `a:srcRect`, where it is cropped, between its
+/// `a:blip` and its `a:stretch`.
+pub(crate) fn write_src_rect(w: &mut XmlWriter, clip: Option<&PictureClip>) {
+    let Some(clip) = clip.filter(|clip| clip.crop != [0; 4]) else {
+        return;
+    };
+    let values = clip.crop.map(|value| value.to_string());
+    let attrs: Vec<(&str, &str)> = ["l", "t", "r", "b"]
+        .into_iter()
+        .zip(values.iter())
+        .filter(|(_, value)| value.as_str() != "0")
+        .map(|(name, value)| (name, value.as_str()))
+        .collect();
+    w.empty("a:srcRect", &attrs);
+}
+
+/// Writes a picture's geometry: a rectangle, a `roundRect` with its
+/// adjustment where every corner has one radius, so that it stays a corner
+/// handle the teacher can drag, and a custom path for unequal corners.
+pub(crate) fn write_picture_geometry(
+    w: &mut XmlWriter,
+    width: i64,
+    height: i64,
+    clip: Option<&PictureClip>,
+) {
+    let radii = clip.map_or([0; 4], |clip| clip.radii_at(width, height));
+    let shorter = width.min(height);
+    if radii == [0; 4] || shorter <= 0 {
+        w.start("a:prstGeom", &[("prst", "rect")]);
+        w.empty("a:avLst", &[]);
+        w.end("a:prstGeom");
+    } else if radii.iter().all(|r| *r == radii[0]) {
+        // The adjustment is the radius over the shorter side, in
+        // 100,000ths, half of it the most.
+        let adj = (i128::from(radii[0]) * 100_000 / i128::from(shorter)).clamp(0, 50_000);
+        w.start("a:prstGeom", &[("prst", "roundRect")]);
+        w.start("a:avLst", &[]);
+        w.empty("a:gd", &[("name", "adj"), ("fmla", &format!("val {adj}"))]);
+        w.end("a:avLst");
+        w.end("a:prstGeom");
+    } else {
+        crate::shapes::write_text_box_geometry(w, width, height, radii, 0);
+    }
 }
 
 /// Splits text at tabs and line feeds, for writers that write each as an

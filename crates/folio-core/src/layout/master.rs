@@ -998,10 +998,6 @@ fn gutter(mut sides: Sides<Abs>, gutter: Option<Abs>) -> Sides<Abs> {
     sides
 }
 
-/// A border from its value: a thickness, a style keyword (`solid`,
-/// `dashed`, `dotted`, `none`) and a colour, in any order and each
-/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
-/// colour or style alone is a point thick. `None` for no border.
 /// The word of a keyword or string.
 fn item_word(value: &Value) -> &str {
     match value {
@@ -1011,7 +1007,11 @@ fn item_word(value: &Value) -> &str {
     }
 }
 
-pub(super) fn stroke(value: &Value) -> Option<Stroke> {
+/// A border from its value: a thickness, a style keyword (`solid`,
+/// `dashed`, `dotted`, `none`) and a colour, in any order and each
+/// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
+/// colour or style alone is a point thick. `None` for no border.
+pub fn stroke(value: &Value) -> Option<Stroke> {
     let items: &[Value] = match value {
         Value::Array(items) => items,
         Value::None | Value::Auto => return None,
