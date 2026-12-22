@@ -149,6 +149,7 @@ impl DeckSections {
         page.clone()
             .with_sections(section, self.titles.clone())
             .with_slide(fields)
+            .with_deck(!self.slides.is_empty())
     }
 }
 

@@ -114,7 +114,8 @@ pub type FurnitureRuns = Vec<(EcoString, Option<EcoString>)>;
 /// `element` (qualified for a component's, `exam.question`), `text`,
 /// `number` (its counters' values joined by `.`, or `none`), `here`
 /// (whether it is set on the page, not carried into it) and `continues`
-/// (whether its element continues on the next page).
+/// (whether its element continues on the next page), and `deck`, whether
+/// it is a slide's page in a deck.
 fn page_value(page: &PageView) -> Value {
     let mut dict = Dict::new();
     dict.insert("number".into(), Value::Int(page.number as i64));
@@ -165,6 +166,8 @@ fn page_value(page: &PageView) -> Value {
         }
     }
     dict.insert("slide".into(), Value::Dict(slide));
+    // Whether the page is a slide's, in a deck.
+    dict.insert("deck".into(), Value::Bool(page.deck));
     Value::Dict(dict)
 }
 
