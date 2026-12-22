@@ -97,7 +97,7 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
 pub(crate) fn hanging_start<'b>(
     props: &Properties,
     blocks: impl Iterator<Item = &'b TextBlock>,
-) -> folio_component::Abs {
+) -> Abs {
     // A run-in element's box is an inline element's: it moves no paragraph.
     let blocks: Vec<&TextBlock> = blocks.filter(|b| b.run_in.is_none()).collect();
     // A block aligned in the body's box leaves the lists around it
@@ -134,7 +134,7 @@ pub(super) struct Place {
     within: bool,
     /// Where their text starts, from the start of the outermost.
     left: Abs,
-    /// The innermost block in it that has a border or a fill: where its box
+    /// The innermost block that has a border or a fill: where its box
     /// starts, and its border and padding there, which Word's frame adds to
     /// the indents of its paragraphs itself.
     frame: Option<(Abs, Abs)>,
@@ -155,11 +155,13 @@ impl Place {
             *self = Self::default();
         }
         self.within |= is_list(props, block);
-        if !self.within {
-            return;
-        }
         let boxed = super::body::block_box(props, block);
-        let inset = boxed.content().0;
+        // Outside a list, a component's item gives a level's indent, and
+        // the boxes in it move no text.
+        let inset = match self.within {
+            true => boxed.content().0,
+            false => Abs::zero(),
+        };
         if boxed.border != Default::default() || boxed.background.is_some() {
             self.frame = Some((self.left, inset));
         }
@@ -185,7 +187,7 @@ impl Place {
 
     /// How far the frame or fill around the paragraphs in it starts before
     /// their text, in twentieths of a point, as [`Self::indent`] counts it.
-    fn into_frame(&self) -> i32 {
+    fn past_frame(&self) -> i32 {
         let (edge, inset) = self.frame.unwrap_or_default();
         twips(self.left - inset - edge) as i32
     }
@@ -193,7 +195,7 @@ impl Place {
     /// Whether a label that hangs by `gutter` stands inside the frame or
     /// fill around the paragraphs in it, not at its edge.
     fn label_inside(&self, gutter: i32) -> bool {
-        self.into_frame() > gutter
+        self.past_frame() > gutter
     }
 
     /// Hangs the first line of an item whose label is `tabbed` from the
@@ -202,8 +204,8 @@ impl Place {
     /// only where theirs start together. The tab in the label takes it to
     /// its place, and one after the label its text to the indent.
     pub(super) fn hang(&self, format: &mut ParagraphFormat) {
-        let gutter = format.hanging.replace(self.into_frame()).unwrap_or(0);
-        format.label_tab = Some(self.into_frame() - gutter);
+        let gutter = format.hanging.replace(self.past_frame()).unwrap_or(0);
+        format.label_tab = Some(self.past_frame() - gutter);
     }
 }
 

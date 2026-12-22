@@ -475,3 +475,22 @@ fn a_hanging_item_in_a_frame_keeps_its_gutter() {
     assert!(p.contains("<w:tab w:val=\"left\" w:pos=\"400\"/>"), "{p}");
     assert!(!parts.numbering.contains("w:suff"), "{}", parts.numbering);
 }
+
+/// A framed block in an exam's part starts at the part's indent, and so do
+/// the items in it.
+#[test]
+fn items_in_a_frame_in_a_part_hang_from_its_edge() {
+    let text = "#element card() { kind: block }\n\n\
+                #question[Q.\n\n#part[P.\n\n#card[Need:\n\n- One\n]]]\n";
+    let styles = "list { padding-start: 20pt; }\n\
+                  card { padding: 5pt; border: 0.5pt solid; }\n";
+    let parts = compile(&world(styles, text), "markscheme");
+    let left = |p: &str| -> i32 {
+        let (_, rest) = p.split_once("w:left=\"").unwrap_or_else(|| panic!("{p}"));
+        rest.split('"').next().unwrap().parse().unwrap()
+    };
+    let item = paragraph(&parts.document, ">One<");
+    assert!(item.contains("w:hanging=\"400\""), "{item}");
+    let need = paragraph(&parts.document, ">Need:<");
+    assert_eq!(left(item) - 400, left(need), "{item}\n{need}");
+}
