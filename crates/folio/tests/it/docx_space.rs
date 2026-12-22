@@ -1208,3 +1208,30 @@ fn a_column_set_in_an_answer_leaves_the_lines_it_does_not_take() {
     // Three columns take a line more than the text does at full width.
     assert_eq!((empty(""), empty("columns: 3;")), (7, 6));
 }
+
+#[test]
+fn a_footnote_in_a_column_set_takes_no_lines_of_its_answer() {
+    let empty = |note: &str| {
+        let words = "word ".repeat(100);
+        let text = format!(
+            "Find it.\n\n#figure(class: \"answer\")[#section(class: \"set\")[{words}{note}]]\n"
+        );
+        let (_, key) = paper_and_key("rule-lines: 20; } .set { columns: 2;", &text);
+        exact_empty(&paragraphs(&compile(&key).0)).len()
+    };
+    let note = format!("#footnote[{}]", "note ".repeat(30));
+    assert_eq!(empty(&note), empty(""));
+}
+
+#[test]
+fn rows_in_a_cell_of_a_table_in_an_answer_keep_their_padding() {
+    let inner = "#grid(class: \"in\")[\n#cell[a]\n#cell[b]\n]";
+    let text =
+        format!("Find it.\n\n#figure(class: \"answer\")[#grid[\n#cell[{inner}]\n#cell[c]\n]]\n");
+    let style = "rule-lines: 8; } .in { grid-snap: rows; } cell { padding: 2mm;";
+    let (_, key) = paper_and_key(style, &text);
+    let (document, _) = compile(&key);
+    assert_eq!(document.matches("<w:tbl>").count(), 2, "{document}");
+    assert!(!document.contains("<w:trHeight"), "{document}");
+    assert!(!document.contains("<w:top w:w=\"0\""), "{document}");
+}

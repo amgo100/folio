@@ -259,7 +259,13 @@ fn lay_from(
 /// The whole of `leaf` in one region `width` wide, as tall as its content
 /// set as one column, where it is not set on the page itself: in a table
 /// cell or a note, or to know how tall it is.
-pub(in crate::layout) fn lay_alone(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs) -> Laid {
+/// `page_notes` where its notes go to the foot of the page, not into it.
+pub(in crate::layout) fn lay_alone(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    width: Abs,
+    page_notes: bool,
+) -> Laid {
     // Over the lines of a space, its lines may stand further apart.
     let lines = |item: &Item| match &item.leaf {
         Leaf::Paragraph(info) => info.layout.lines.len(),
@@ -276,7 +282,7 @@ pub(in crate::layout) fn lay_alone(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         room,
         true,
         None,
-        false,
+        page_notes,
         false,
         Limits::DEFAULT,
         leaf.over.and_then(|over| over.grid),
@@ -287,12 +293,19 @@ pub(in crate::layout) fn lay_alone(leaf: &ContainerLeaf, caches: Caches<'_>, wid
     // Its room is the height of the whole child flow.
     .map(|laid| Laid { read: None, ..laid })
     .unwrap_or_else(|| lay_whole(leaf, caches, width));
-    whole(laid, leaf.over)
+    whole(laid, leaf.over.filter(|_| leaf.alone.is_some()))
 }
 
-/// How tall `leaf` is laid out alone at the width it has in its flow.
-pub(in crate::layout) fn alone_height(leaf: &ContainerLeaf, caches: Caches<'_>) -> Abs {
-    lay_alone(leaf, caches, leaf.width).fragment.size.height
+/// How tall `leaf`, over the lines of a space, is laid out alone at the
+/// width it has in its flow, ending on a line where it has a grid.
+pub(in crate::layout) fn alone_height(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    page_notes: bool,
+) -> Abs {
+    let laid = lay_alone(leaf, caches, leaf.width, page_notes);
+    let over = leaf.over.filter(|over| over.grid.is_some());
+    whole(laid, over).fragment.size.height
 }
 
 /// `laid`, a part of a container, ending on a line of the space it lies
@@ -862,6 +875,11 @@ fn encode_into(state: &State, code: &mut EcoVec<u64>) {
             code.extend(inner.data.iter().map(|&d| d as u64));
         }
     }
+    code.push(state.sets.len() as u64);
+    for (back, height) in &state.sets {
+        code.push(*back as u64);
+        code.push(height.to_pt().to_bits());
+    }
 }
 
 /// A state of `flow` with the floats that wait for its next region, as a
@@ -962,6 +980,11 @@ fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
             Some(ContainerState::new(positions, data))
         }
     };
+    let mut sets = EcoVec::new();
+    for _ in 0..code.next()?.min(1 << 16) {
+        let back = usize::try_from(code.next()?).ok()?;
+        sets.push((back, Abs::pt(f64::from_bits(code.next()?))));
+    }
     (width.is_finite()).then_some(State {
         item,
         line,
@@ -969,7 +992,7 @@ fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
         band,
         container,
         slots: EcoVec::new(),
-        sets: EcoVec::new(),
+        sets,
     })
 }
 
@@ -1001,7 +1024,7 @@ mod tests {
             }]),
             container: None,
             slots: EcoVec::new(),
-            sets: EcoVec::new(),
+            sets: EcoVec::from([(2, Abs::pt(48.5))]),
         };
         assert_eq!(decode(&encode(&state), 9), state);
         assert_eq!(

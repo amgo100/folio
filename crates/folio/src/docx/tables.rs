@@ -304,10 +304,11 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     // With `grid-snap: rows` on a page with a baseline grid, each row is
     // whole grid lines tall in Folio's layout (SPEC §7.3, §7.4): in Word,
     // that height at least.
-    let on_lines = grid_box.grid_snap == GridSnap::Rows && cx.over_step().is_some();
+    let over_step = cx.over_step(block);
+    let on_lines = grid_box.grid_snap == GridSnap::Rows && over_step.is_some();
     let snapped = match grid_box.grid_snap {
         GridSnap::Rows => {
-            let step = match cx.over_step() {
+            let step = match over_step {
                 // Or whole ruled lines of the space it lies over (§6.3).
                 Some(step) => Some(step),
                 None => super::grid::row_step(cx),

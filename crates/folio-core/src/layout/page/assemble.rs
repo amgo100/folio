@@ -7,7 +7,7 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
-use super::super::flow::{Band, Item, KEEP, Leaf, Note, Part, Walk};
+use super::super::flow::{Item, KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
 use super::super::master::{BlockBox, MAX_RULE_LINES, Radius};
 use super::super::math::from_bez;
@@ -322,8 +322,9 @@ impl Assembler {
 
     /// Draws the ruled lines that leaf `leaf` of `item`, its top at `y`,
     /// lies over (`display: overlay`, SPEC §6.3), across the content of the
-    /// block they are of and behind what is in it.
-    fn rules(&mut self, item: &Item, leaf: &Placed, y: Abs) {
+    /// block they are of and behind what is in it; the page starts `lead`
+    /// below one ([`Run::lead`]).
+    fn rules(&mut self, item: &Item, leaf: &Placed, y: Abs, lead: Abs) {
         let over = item.stack.iter().rposition(|(b, _)| b.lines().is_some());
         let (Some(at), Some(over)) = (item.over, over) else {
             return;
@@ -373,7 +374,6 @@ impl Assembler {
                 .headers
                 .iter()
                 .take_while(|h| !Arc::ptr_eq(h, &piece.band));
-            let lead = Band::header_lead(&row.headers);
             Over::below_line(above.fold(lead, |sum, h| sum + h.height))
         } else if rest {
             Over::default()
@@ -737,7 +737,7 @@ pub(super) fn lay_with(
         let leaf = &run.leaves[k];
         // A leaf snapped to the baseline grid stands lower (SPEC §7.3).
         y += leaf.shift;
-        asm.rules(&run.flow.items[leaf.item], leaf, y);
+        asm.rules(&run.flow.items[leaf.item], leaf, y, run.lead);
         if run.is_main() {
             beside(run, k, y, false, asm);
         }

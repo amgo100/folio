@@ -151,10 +151,20 @@ impl<'a> Cx<'a> {
         true
     }
 
-    /// How far apart the lines are, in twips, that the content written now
-    /// lies over.
-    pub(super) fn over_step(&self) -> Option<u32> {
-        self.over.last().map(|over| twips(over.step))
+    /// How far apart the lines are, in twips, that table `table` lies
+    /// over; `None` in a cell of another table there, or in columns, where
+    /// layout sets it on no lines of the space.
+    pub(super) fn over_step(&self, table: &TextBlock) -> Option<u32> {
+        let over = self.over.last()?;
+        let apart = |b: &&TextBlock| {
+            b.location != table.location
+                && (matches!(b.table, Some(TableRole::Grid { .. }))
+                    || super::sections::columns_of(self.props, &b.style).is_some())
+        };
+        if self.enclosing.iter().skip(over.depth).any(apart) {
+            return None;
+        }
+        Some(twips(over.step))
     }
 
     /// Which of what layout sets over the open space the paragraph at

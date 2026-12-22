@@ -82,6 +82,14 @@ pub(super) fn whole_lines(height: Abs, step: Abs) -> Abs {
     step * (height.to_pt() / step.to_pt() - FUZZ).ceil().max(0.0)
 }
 
+/// How far `y` is past the last of the lines `step` apart, one of which is
+/// at zero.
+pub(super) fn past_line(y: Abs, step: Abs) -> Abs {
+    let lines = y.to_pt() / step.to_pt();
+    let rest = lines - (lines + FUZZ).floor();
+    Abs::pt(rest.max(0.0) * step.to_pt())
+}
+
 impl OnGrid {
     /// The lines of `layout` on the grid, one after another without
     /// leading: each stands, its descent just above a line of the grid, on
@@ -144,20 +152,53 @@ pub(super) struct SetOver {
     pub grid: Option<BaselineGrid>,
     step: Abs,
     top: Abs,
+    /// How far below a line its last part ends: on one with a grid, else
+    /// where its columns end in the flow, so that what follows it stands on
+    /// the lines wherever pages break it.
+    foot: Abs,
 }
 
 impl SetOver {
-    /// `height`, or as much more as has the container end on a line, so
-    /// that what follows stands on the lines wherever it ends.
-    pub(super) fn whole(self, height: Abs) -> Abs {
-        let lines = ((self.top + height).to_pt() / self.step.to_pt() - FUZZ).ceil();
-        self.step * lines.max(0.0) - self.top
+    /// It for a container `height` tall in the flow: that, or as much more
+    /// as has one with a grid end on a line.
+    pub(super) fn ending(self, height: Abs) -> Self {
+        match self.grid {
+            Some(_) => self,
+            None => Self {
+                foot: past_line(self.top + height, self.step),
+                ..self
+            },
+        }
     }
 
-    /// The most of `room` below its top that ends on a line.
+    /// `height`, the end of its last part, or as much more as has it end as
+    /// far below a line as in the flow.
+    pub(super) fn whole(self, height: Abs) -> Abs {
+        whole_lines(self.top + height - self.foot, self.step) + self.foot - self.top
+    }
+
+    /// The most of `room` below its top that ends so.
     pub(super) fn room(self, room: Abs) -> Abs {
-        let lines = ((self.top + room).to_pt() / self.step.to_pt() + FUZZ).floor();
-        (self.step * lines.max(0.0) - self.top).max(Abs::zero())
+        let lines = (self.top + room - self.foot).to_pt() / self.step.to_pt() + FUZZ;
+        (self.step * lines.floor().max(0.0) + self.foot - self.top).max(Abs::zero())
+    }
+
+    /// The same for a part that goes on in the next region, which ends on a
+    /// line; `None` where every part does.
+    pub(super) fn broken(self) -> Option<Self> {
+        (self.foot != Abs::zero()).then_some(Self {
+            foot: Abs::zero(),
+            ..self
+        })
+    }
+
+    /// It in a block that moved `by` down as a whole.
+    pub(super) fn lowered(self, by: Abs) -> Self {
+        Self {
+            top: past_line(self.top + by, self.step),
+            foot: past_line(self.foot + by, self.step),
+            ..self
+        }
     }
 
     /// How much more room `lines` lines of it take than at their own
@@ -368,8 +409,10 @@ impl Overlay {
     }
 
     /// The lines as they lie behind a cell of a table whose rows are whole
-    /// lines, which starts `top` below the top of the content.
-    pub(super) fn cell(&self, top: Abs) -> Self {
+    /// lines, which starts `top` below the top of the content, or on a line
+    /// for `None`.
+    pub(super) fn cell(&self, top: Option<Abs>) -> Self {
+        let top = top.unwrap_or(self.grid.offset);
         let step = self.grid.step;
         let offset = (self.grid.offset - top).to_pt().rem_euclid(step.to_pt());
         Self {
@@ -417,7 +460,8 @@ impl Overlay {
                 }
             }),
             step: self.grid.step,
-            top: Abs::pt(top.to_pt().rem_euclid(self.grid.step.to_pt())),
+            top: past_line(top - self.grid.offset, self.grid.step),
+            foot: Abs::zero(),
         }
     }
 
@@ -539,6 +583,11 @@ impl Over {
         lines
             .take(super::MAX_RULE_LINES)
             .map(move |line| step * line as f64 - self.top)
+    }
+
+    /// Where the leaf starts, below the top of the content.
+    pub(super) fn top(self) -> Abs {
+        self.top
     }
 
     /// How far below the leaf's top the content starts of the block around

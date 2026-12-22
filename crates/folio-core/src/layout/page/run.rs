@@ -18,7 +18,7 @@ use super::super::flow::{
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
 use super::super::master::{AlignContent, BaselineGrid, BlockBox, Extend, GridAlign, GridSnap};
-use super::super::overlay::{SetOver, whole_lines};
+use super::super::overlay::{SetOver, past_line, whole_lines};
 use super::super::paragraph::LineSlot;
 use super::assemble::assemble;
 use super::container::{Laid, lay_alone, lay_container, whole};
@@ -202,6 +202,27 @@ impl Reach {
             ..(**block).clone()
         })
     }
+}
+
+/// How far below the top of a page that starts at `state` its first leaf,
+/// `item` of the flow, stands: as far as it is below a line of the space it
+/// lies over, so that the page starts on a line as the space alone does
+/// (`display: overlay`, SPEC §6.3). Below header bands set again, those
+/// stand higher by their height.
+fn lead(item: &Item, state: &State) -> Abs {
+    let Some((_, step)) = item.over_lines().filter(|_| state.container.is_none()) else {
+        return Abs::zero();
+    };
+    // What is left of a row broken across pages starts on a line.
+    let below = match state.band.is_empty() {
+        true => item.below_line(),
+        false => Abs::zero(),
+    };
+    let headers = match &item.leaf {
+        Leaf::Band(band) => (band.headers.iter()).fold(Abs::zero(), |sum, h| sum + h.height),
+        _ => Abs::zero(),
+    };
+    past_line(below - headers, step)
 }
 
 /// How the blocks open on a page stand there against where the flow put
@@ -482,6 +503,9 @@ pub(in crate::layout) struct Run<'a> {
     /// the page builder sets as it reads: what a layout container read
     /// there may fill (SPEC §3.3).
     pub(super) room: Abs,
+    /// How far below a line of the space it lies over the first leaf
+    /// starts, which stands as far below the top of the page ([`lead`]).
+    pub(super) lead: Abs,
     /// How tall the parts of layout containers over the lines of a space
     /// were on the pages before, each by its leaf of the flow
     /// ([`State::sets`]).
@@ -542,8 +566,13 @@ impl<'a> Run<'a> {
         state: State,
         main: bool,
     ) -> Self {
+        let lead = match flow.items.get(state.item) {
+            Some(item) if main && state.line == 0 => lead(item, &state),
+            _ => Abs::zero(),
+        };
         let mut run = Self {
             page,
+            lead,
             flow,
             main,
             leaves: Vec::new(),
@@ -576,11 +605,6 @@ impl<'a> Run<'a> {
                 None => item.before.clone(),
                 Some(_) => Boundary::default(),
             };
-            // Over the lines of a space, the row after them starts on a line.
-            let lead = Band::header_lead(&band.headers);
-            if lead > Abs::zero() {
-                before.parts.push(Part::Solid(lead));
-            }
             for header in &band.headers {
                 run.read_band(state.item, header, None, before, true);
                 before = Boundary::default();
@@ -601,6 +625,16 @@ impl<'a> Run<'a> {
             run.resume = state.slots.clone();
             run.read(state.item, state.width, state.line);
             run.next += 1;
+            // Its lines may keep a spacing of their own.
+            let item = &flow.items[state.item];
+            let line = run.leaves.first().and_then(|leaf| leaf.line.as_ref());
+            if main
+                && let Some((paragraph, line)) = line
+                && let Some(line) = paragraph.layout.lines.get(*line)
+                && let Some((top, step)) = item.over_lines()
+            {
+                run.lead = past_line(top + line.baseline - line.ascent, step);
+            }
         }
         run
     }
@@ -620,7 +654,7 @@ impl<'a> Run<'a> {
         // to measure: a container there has the height of its content as
         // one column, and is set as one column if it breaks in it.
         if !self.main {
-            let laid = lay_alone(leaf, page.caches, width);
+            let laid = lay_alone(leaf, page.caches, width, false);
             self.leaves.push(Placed {
                 before,
                 item: k,
@@ -642,7 +676,7 @@ impl<'a> Run<'a> {
         let must = self.leaves.is_empty();
         // As the page builder measures the page's top.
         let top = if self.leaves.is_empty() && !self.first {
-            before.walk(Walk::Top, |_, _| {})
+            before.walk(Walk::Top, |_, _| {}) + self.lead
         } else {
             before.gap()
         };
@@ -668,25 +702,33 @@ impl<'a> Run<'a> {
         // Over the lines of a space, that of the space.
         let grid = over.map_or(grid, |over| over.grid);
         // Each part ends on one of its lines.
-        let ends = |room| over.map_or(room, |over| over.room(room));
-        let laid = lay_container(
-            leaf,
-            page.caches,
-            width,
-            ends(room),
-            over.map_or(page.region.height, |over| {
-                over.resumed().room(page.region.height)
-            }),
-            must,
-            resume,
-            true,
-            must && !self.first,
-            page.limits,
-            grid,
-            page.note_grid,
-        );
+        let first = must && !self.first;
+        let lay = |over: Option<SetOver>| {
+            lay_container(
+                leaf,
+                page.caches,
+                width,
+                over.map_or(room, |over| over.room(room)),
+                over.map_or(page.region.height, |over| {
+                    over.resumed().room(page.region.height)
+                }),
+                must,
+                resume,
+                true,
+                first,
+                page.limits,
+                grid,
+                page.note_grid,
+            )
+            .map(|laid| whole(laid, over))
+        };
+        let laid = match (lay(over), over.and_then(SetOver::broken)) {
+            // The last part alone ends where the flow has it end.
+            (Ok(laid), Some(over)) if laid.resume.is_some() => lay(Some(over)),
+            (laid, _) => laid,
+        };
         let (laid, blocked) = match laid {
-            Ok(laid) => (Some(whole(laid, over)), None),
+            Ok(laid) => (Some(laid), None),
             Err(read) => (None, Some(read)),
         };
         if let Some(resume) = laid.as_ref().and_then(|l| l.resume.clone()) {
@@ -787,9 +829,14 @@ impl<'a> Run<'a> {
             Some(grid) => grid.whole(full),
             None => full,
         };
-        // So is the rest of one over the lines of a space (SPEC §6.3).
-        let full = match band.step.filter(|_| !fresh) {
-            Some(step) => whole_lines(full, step),
+        // The rest of one over the lines of a space starts on a line, and
+        // ends as far below one as the band in the flow (SPEC §6.3).
+        let item = &self.flow.items[k];
+        let full = match item.over_lines().filter(|_| !fresh) {
+            Some((top, step)) => {
+                let foot = past_line(top + band.height, step);
+                whole_lines(full - foot, step) + foot
+            }
             None => full,
         };
         let mut cuts: Vec<Abs> = if repeat {
@@ -1054,6 +1101,17 @@ impl<'a> Run<'a> {
             .then(|| self.page.state.container.clone())
             .flatten();
         self.read_container(item, resume.as_ref(), before);
+        if k == 0 {
+            self.lower_first();
+        }
+    }
+
+    /// Lowers the first leaf by what it stands below a line of the space it
+    /// lies over ([`Self::lead`]).
+    fn lower_first(&mut self) {
+        if let Some(first) = self.leaves.first_mut() {
+            first.shift += self.lead;
+        }
     }
 
     /// Whether a layout container broke on the page: the run reads no leaf
@@ -1378,11 +1436,14 @@ impl<'a> Run<'a> {
         };
         let page = self.page;
         let content = spare.of.height(|back, leaf, blocks| {
+            // As the page places its blocks ([`Self::placing`]).
             let reach = match self.main {
-                true => page.reach(blocks.iter()).0.total(),
-                false => Abs::zero(),
+                true => page.reach(blocks.iter()).0,
+                false => Reach::default(),
             };
-            let width = page.width + reach;
+            let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
+            let placing = Placing::of(blocks, page.width - page.body, reach, covers).1;
+            let width = page.body + placing.dw();
             match leaf {
                 Leaf::Paragraph(info) => {
                     let info = info.at_width(page.body, width, page.caches).0;
@@ -1408,8 +1469,9 @@ impl<'a> Run<'a> {
                         (before, here) => before.or(here),
                     };
                     parts.unwrap_or_else(|| {
-                        let width = (leaf.width + (width - page.body)).max(Abs::zero());
-                        lay_alone(leaf, page.caches, width).fragment.size.height
+                        let width = (leaf.width + placing.dw()).max(Abs::zero());
+                        let laid = lay_alone(leaf, page.caches, width, self.main);
+                        laid.fragment.size.height
                     })
                 }
                 leaf => leaf_height(leaf),
@@ -1994,6 +2056,8 @@ pub(super) fn break_page<'a>(
     } else {
         run.leaves[0].before.walk(Walk::Top, |_, _| {})
     };
+    run.lower_first();
+    y += run.lead;
     let mut reserved = Abs::zero();
     let mut best: Option<(usize, f64, Placement, usize)> = None;
     // A page takes its first leaf, and the leaf after a grid's header

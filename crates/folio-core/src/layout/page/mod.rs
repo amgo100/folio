@@ -96,7 +96,7 @@ mod run;
 
 pub use self::cache::{PageCache, PageStats};
 pub(super) use self::container::alone_height;
-pub(super) use self::run::{PageRequest, Run};
+pub(super) use self::run::{PageRequest, Placing, Reach, Run};
 
 /// How much a page's emptiness costs: an empty page would cost this much.
 pub const FILL: f64 = 1_000.0;

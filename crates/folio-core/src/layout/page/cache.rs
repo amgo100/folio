@@ -360,7 +360,8 @@ impl Entry {
             && self.state.width == state.width
             && self.state.band == state.band
             && self.state.container == state.container
-            && self.state.slots == state.slots;
+            && self.state.slots == state.slots
+            && self.state.sets == state.sets;
         if !same
             || self.queue[..] != *page.queue
             || self.floats[..] != *page.floats

@@ -2055,3 +2055,141 @@ fn a_long_column_set_in_a_cell_leaves_its_row_as_tall_as_the_papers() {
     let (paper, key) = paper_and_key(style, &text);
     assert_same_end(&paper, &key);
 }
+
+#[test]
+fn a_sized_block_in_an_answer_in_a_column_leaves_the_papers_lines() {
+    let text = format!(
+        "#section(class: \"two\")[Find it.\n\n#figure(class: \"answer\")[\
+         #section(class: \"narrow\")[{}]]\n\nAfter.\n\n{}]\n",
+        prose(8),
+        prose(60)
+    );
+    let style = ".two { columns: 2; column-fill: auto; }\n.narrow { width: 40mm; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 9; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_rules(&paper, &key);
+    assert_ends_alike(&paper, &key);
+}
+
+#[test]
+fn a_column_set_broken_between_columns_leaves_the_papers_lines() {
+    // The inner set breaks from the first outer column to the second,
+    // where the answer's empty lines are.
+    let text = format!(
+        "#section(class: \"two\")[{}\n\n#figure(class: \"answer\")[\
+         #section(class: \"in\")[{}]]\n\nAfter.]\n",
+        prose(60),
+        prose(60)
+    );
+    let style = ".two { columns: 2; column-fill: auto; }\n.in { columns: 2; column-fill: auto; }\n\
+                 figure.answer { rule-spacing: 7mm; rule-lines: 34; rule-breakable: true; }\n";
+    let (paper, key) = paper_and_key(style, &text);
+    assert_same_rules(&paper, &key);
+    assert_ends_alike(&paper, &key);
+}
+
+#[test]
+fn a_column_set_that_snaps_as_a_block_is_placed_in_its_lines() {
+    let first = |align: &str, snap: &str| {
+        let text = format!(
+            "#figure(class: \"answer\")[#section(class: \"two\")[{}]\n\nLast.]\n\nAfter.\n",
+            prose(40)
+        );
+        let style = format!(
+            ".two {{ columns: 2; grid-snap: {snap}; grid-snap-align: {align}; }}\n\
+             figure.answer {{ rule-spacing: 9mm; rule-lines: 12; }}\n"
+        );
+        let (paper, key) = paper_and_key(&style, &text);
+        assert_same_rules(&paper, &key);
+        assert_same_end(&paper, &key);
+        page_baselines(&key.pages[0])[0]
+    };
+    let [below, centre, above] = ["below", "centre", "above"].map(|align| first(align, "block"));
+    assert!(above > below + Abs::pt(1.0), "{below:?} {above:?}");
+    assert!(
+        close(centre - below, above - centre),
+        "{below:?} {centre:?} {above:?}"
+    );
+}
+
+#[test]
+fn a_column_set_with_its_own_spacing_keeps_it_over_close_rules() {
+    let gap = |snap: &str| {
+        let text = format!(
+            "#figure(class: \"answer\")[#section(class: \"two\")[{}]]\n\nAfter.\n",
+            prose(60)
+        );
+        let style = format!(
+            ".two {{ columns: 2; grid-snap: {snap}; }}\n\
+             figure.answer {{ font-size: 11pt; leading: 1.3em; rule-spacing: 11pt; rule-lines: 20; }}\n"
+        );
+        let (_, key) = paper_and_key(&style, &text);
+        let lines = page_baselines(&key.pages[0]);
+        lines[1] - lines[0]
+    };
+    let alone = {
+        let text = format!("#section(class: \"two\")[{}]\n", prose(60));
+        let set = pages(&world(
+            ".two { columns: 2; font-size: 11pt; leading: 1.3em; }\n",
+            &text,
+        ));
+        let lines = page_baselines(&set.pages[0]);
+        lines[1] - lines[0]
+    };
+    assert!(close(gap("none"), alone), "{:?} {alone:?}", gap("none"));
+    assert!(close(gap("auto"), Abs::pt(11.0)), "{:?}", gap("auto"));
+}
+
+#[test]
+fn rows_over_graph_paper_with_padding_stand_on_its_squares() {
+    let rows: String = (0..5).map(|i| format!("| {i} | x |\n")).collect();
+    let text = format!(
+        "#figure(class: \"answer\")[#grid(column-tracks: (1fr, 1fr))[\n{rows}]\n\nLast.]\n"
+    );
+    let style = "figure.answer { rule-lines: 0; rule-spacing: 0pt; background-grid: 5mm 0.2pt solid #888888; \
+                 min-height: 80mm; padding: 2mm; display: overlay; }\n\
+                 grid { grid-snap: rows; border-top: none; border-bottom: none; }\n";
+    let set = pages(&world(style, &text));
+    let mut lines = page_baselines(&set.pages[0]);
+    lines.dedup_by(|a, b| close(*a, *b));
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    let step = Abs::mm(5.0).to_pt();
+    for pair in lines.windows(2) {
+        let steps = (pair[1] - pair[0]).to_pt() / step;
+        assert!(
+            (steps - steps.round()).abs() < 1e-3 && steps > 0.5,
+            "{lines:?}"
+        );
+    }
+}
+
+#[test]
+fn a_page_that_starts_between_two_lines_of_an_answer_has_the_papers_rules() {
+    // A table keeps its own spacing, so a page may start with a row that
+    // starts between two of the answer's lines.
+    let rows: String = (0..16).map(|i| format!("| {i} | x |\n")).collect();
+    for (header, words) in [
+        ("", 100),
+        ("| a | b |\n|---|---|\n", 100),
+        ("", 112),
+        ("", 124),
+    ] {
+        let text = format!(
+            "{}\n\n#figure(class: \"answer\")[#grid(column-tracks: (1fr, 1fr))[\n{header}{rows}]\n\n\
+             Last.]\n\nAfter.\n",
+            prose(words)
+        );
+        let style = "grid { border-top: none; border-bottom: none; header-rule: none; }\n\
+                     cell { padding: 1mm; }\n\
+                     figure.answer { rule-spacing: 7mm; rule-lines: 30; rule-breakable: true; }\n";
+        let (paper, key) = paper_and_key(style, &text);
+        assert_eq!((paper.pages.len(), key.pages.len()), (2, 2));
+        let (whole, drawn) = (wide_rules(&paper.pages[1]), wide_rules(&key.pages[1]));
+        for (a, b) in whole.iter().zip(&drawn) {
+            assert!(close(*a, *b), "{words} {whole:?} {drawn:?}");
+        }
+        for pair in drawn.windows(2) {
+            assert!(close(pair[1] - pair[0], Abs::mm(7.0)), "{words} {drawn:?}");
+        }
+    }
+}

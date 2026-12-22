@@ -63,8 +63,8 @@ use super::master::{
     Rules, Sides, length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
-use super::overlay::{OnGrid, Over, Overlay, Spare, Spares};
-use super::page::{MAX_ANSWER_SCALE, Overlaid, SizeBlock, SizeObject, SpaceHeight};
+use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
+use super::page::{MAX_ANSWER_SCALE, Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
     SegmentMetrics,
@@ -862,20 +862,6 @@ pub(super) struct Band {
     pub hash: u64,
 }
 
-impl Band {
-    /// How far below a line of the space its grid lies over (`step`) the
-    /// header bands `headers` start where they are set again on a page: as
-    /// far as they lack of whole lines, since the first of them starts
-    /// below the grid's border and padding in its own place.
-    pub(super) fn header_lead(headers: &[Arc<Self>]) -> Abs {
-        let Some(step) = headers.first().and_then(|h| h.step) else {
-            return Abs::zero();
-        };
-        let height = headers.iter().fold(Abs::zero(), |sum, h| sum + h.height);
-        (super::overlay::whole_lines(height, step) - height).max(Abs::zero())
-    }
-}
-
 /// A cell of a band: its flow, and where its box lies in the band.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(super) struct BandCell {
@@ -1150,6 +1136,35 @@ pub(super) struct Item {
 }
 
 impl Item {
+    /// Where it starts below the top of the content of the space it lies
+    /// over (`display: overlay`, SPEC §6.3), and how far apart the lines of
+    /// that space are.
+    pub(super) fn over_lines(&self) -> Option<(Abs, Abs)> {
+        let block = self.lined()?;
+        Some((self.over?.top(), block.lines()?.step))
+    }
+
+    /// The innermost block it is in whose content lies over lines.
+    fn lined(&self) -> Option<&Arc<BlockBox>> {
+        let block = self.stack.iter().rfind(|(b, _)| b.lines().is_some());
+        block.map(|(b, _)| b)
+    }
+
+    /// How far below one of those lines it starts at the top of a page, but
+    /// for the padding and borders of the blocks that start before it, so
+    /// that the space's lines go on from there; nothing where that space
+    /// starts with it.
+    pub(super) fn below_line(&self) -> Abs {
+        let (Some((top, step)), Some(block)) = (self.over_lines(), self.lined()) else {
+            return Abs::zero();
+        };
+        let mut parts = self.before.parts.iter();
+        if parts.any(|p| matches!(p, Part::Open(b, _) if Arc::ptr_eq(b, block))) {
+            return Abs::zero();
+        }
+        past_line(top - self.before.walk(Walk::Top, |_, _| {}), step)
+    }
+
     /// The named master of the leaf's pages (SPEC §7.1): that of the
     /// innermost block it is in with `break-before: page(name)`, or `None`
     /// for the master the document's pages have.
@@ -3948,6 +3963,11 @@ impl Builder<'_> {
         }
         leaves[0].before.parts.push(Part::Lead(above));
         for (i, item) in leaves.iter_mut().enumerate() {
+            if let Leaf::Container(leaf) = &mut item.leaf
+                && let Some(at) = leaf.over.filter(|_| !nested)
+            {
+                Arc::make_mut(leaf).over = Some(at.lowered(above));
+            }
             let own = item.stack[depth..].iter().all(|(b, _)| b.lines().is_none());
             match &mut item.over {
                 Some(at) if !nested => at.shift(above, i == 0),
@@ -3973,7 +3993,7 @@ impl Builder<'_> {
         // on them (`grid-snap: rows`).
         let over = match (self.reached(), &self.over) {
             (Some(top), Some(over)) if boxed.grid_snap == GridSnap::Rows => {
-                Some([over.cell(top), over.cell(Abs::zero())])
+                Some([over.cell(Some(top)), over.cell(None)])
             }
             _ => None,
         };
@@ -4421,7 +4441,15 @@ impl Builder<'_> {
             beside: EcoVec::new(),
             clears: Vec::new(),
             over: None,
-            regions_over: self.over.clone().or_else(|| self.regions_over.clone()),
+            // One that keeps its own spacing, or snaps as a block, has no
+            // grid to put its lines on.
+            regions_over: (self.over.as_ref())
+                .or(self.regions_over.as_ref())
+                .filter(|_| {
+                    let snap = self.stack.last().map(|(b, _)| b.grid_snap);
+                    !matches!(snap, Some(GridSnap::Block | GridSnap::None))
+                })
+                .cloned(),
             sized: self.sized,
             unextended: self.over_space(),
             narrower: Abs::zero(),
@@ -4551,7 +4579,9 @@ impl Builder<'_> {
                 None => (&[][..], length(&block.style, self.props, "font-size")),
             };
             let on = over.set(snap, top, metrics, size);
-            leaf.height = on.whole(leaf.height);
+            if on.grid.is_some() {
+                leaf.height = on.whole(leaf.height);
+            }
             leaf.over = Some(on);
             let caches = Caches {
                 cache: self.cache,
@@ -4559,7 +4589,11 @@ impl Builder<'_> {
                 now: self.now,
                 containers: self.containers,
             };
-            leaf.alone = Some(super::page::alone_height(&leaf, caches));
+            // Its notes go to the foot of the page, but in a cell or a note.
+            let notes = !self.in_cell && !self.in_note;
+            let alone = super::page::alone_height(&leaf, caches, notes);
+            leaf.alone = Some(alone);
+            leaf.over = Some(on.ending(alone));
         }
 
         let at = self.items.len();
@@ -5337,6 +5371,8 @@ impl Builder<'_> {
             height: (rules.spacing * rules.count as f64 - top).max(Abs::zero()),
             over: lying,
         });
+        // The first of them; a space in the content has its own.
+        let blanks = self.items.len() - first;
         if let Some(spares) = spares {
             let of = Arc::new(spares);
             for index in 0..=rules.count {
@@ -5388,7 +5424,15 @@ impl Builder<'_> {
                         let orphan = Constraint::RulesOrphan(boxed.span);
                         cost(&mut item.before, WIDOW, orphan);
                     }
-                    if total - above < 2 {
+                    // A blank line the page sizes is always as many from
+                    // the last, wherever the content ends there.
+                    let left = match &item.leaf {
+                        Leaf::Box(object) => (object.spare.as_ref())
+                            .filter(|spare| i >= blanks && spare.index > 0)
+                            .map(|spare| rules.count + 1 - spare.index),
+                        _ => None,
+                    };
+                    if left.unwrap_or(total - above) < 2 {
                         let widow = Constraint::RulesWidow(boxed.span);
                         cost(&mut item.before, WIDOW, widow);
                     }
@@ -5502,7 +5546,10 @@ impl Builder<'_> {
         // the flow's body, which a region breaks it again from, to the same
         // lines.
         let narrowed = if self.narrower > Abs::zero() && self.over_space() {
-            self.narrower.min(slot.width)
+            // A block that `width` sizes is placed again in the region.
+            let stack = self.stack.iter().map(|(b, _)| b);
+            let placing = Placing::of(stack, -self.narrower, Reach::default(), |_| false).1;
+            (-placing.dw()).max(Abs::zero()).min(slot.width)
         } else {
             Abs::zero()
         };
