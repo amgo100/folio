@@ -35,6 +35,7 @@ use folio_ooxml::content::EMU_PER_PT;
 use folio_ooxml::docx::drawing::BoxLook;
 
 use super::Cx;
+use super::styles::twips;
 
 /// How Word draws a block with rounded corners.
 #[derive(Debug, Clone, PartialEq)]
@@ -120,7 +121,8 @@ pub(super) struct Cap {
 
 /// How much deeper than its padding a corner may be for the rows above and
 /// below the text to grow to it: a corner in the row of the text would be
-/// square, as the row's shading is.
+/// square, as the row's shading is. A header's text is in the middle of its
+/// row, so its row grows by as much at both ends.
 const DEEPER: Abs = Abs::pt(12.0);
 
 /// The lowest row Word sets, as tall as a paragraph's lowest line.
@@ -383,11 +385,11 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
             if !cell_draws(&head) {
                 return None;
             }
+            let thick = |side: &Option<Stroke>| side.as_ref().map_or(Abs::zero(), |s| s.thickness);
             // Its side border and the block's would be one cell edge's.
             let right = width - at.x - part.size.width;
             let flush = |side: &Option<Stroke>, own: &Option<Stroke>, room: Abs| {
-                let around = side.as_ref().map_or(Abs::zero(), |s| s.thickness);
-                own.is_some() && room - around < Abs::pt(0.25)
+                side.is_some() && own.is_some() && room - thick(side) < Abs::pt(0.25)
             };
             if flush(&boxed.border.left, &head.border.left, at.x)
                 || flush(&boxed.border.right, &head.border.right, right)
@@ -395,7 +397,30 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
                 return None;
             }
             let inset = head.inset();
-            let thick = |side: &Option<Stroke>| side.as_ref().map_or(Abs::zero(), |s| s.thickness);
+            // One as wide as its line of text gets the room Word needs for
+            // it, from what is beside it in the block.
+            let (at, wide) = match header.style.value(cx.props, cx.props.builtin("width")) {
+                None | Some(folio_component::Value::Auto) => (at, part.size.width),
+                _ => {
+                    let align = super::styles::paragraph_format(cx.props, &header.style).align;
+                    let lacking = super::tables::line_room(part).map_or(0, |line| {
+                        let slack = part.size.width - inset.left - inset.right - line.text;
+                        line.wanted.saturating_sub(twips(slack.max(Abs::zero())))
+                    });
+                    let beside = |room: Abs, side| twips((room - thick(side)).max(Abs::zero()));
+                    let (start, end) = super::tables::take_beside(
+                        lacking,
+                        super::tables::room_sides(align),
+                        beside(at.x, &boxed.border.left),
+                        beside(right, &boxed.border.right),
+                    );
+                    let points = super::styles::points;
+                    (
+                        Point::new(at.x - points(start), at.y),
+                        part.size.width + points(start + end),
+                    )
+                }
+            };
             // How much of the header its top and its bottom cap hold: its
             // border and corners there, and the block's corners.
             let round = head.radii(part.size, true, true);
@@ -405,25 +430,31 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
                 .max(LOWEST - at.y);
             let lower = thick(&head.border.bottom).max(Abs::pt(round[2].max(round[3])));
             let margins = (inset.top - upper, inset.bottom - lower);
-            if margins.0 < -DEEPER || margins.1 < -DEEPER {
+            // What the corners take beyond the padding at one end is added
+            // at both, so that the text stays in the middle.
+            let over = (-margins.0).max(-margins.1).max(Abs::zero());
+            if over > DEEPER {
                 return None;
             }
+            let margins = (margins.0 + over, margins.1 + over);
+            let corners = |top: bool| {
+                let mut radii = round;
+                match top {
+                    true => (radii[2], radii[3]) = (0.0, 0.0),
+                    false => (radii[0], radii[1]) = (0.0, 0.0),
+                }
+                radii
+            };
             let row = at.y + upper;
             let size = Size::new(width, row + LAP);
-            let head_size = Size::new(part.size.width, upper + LAP);
+            let head_size = Size::new(wide, upper + LAP);
             let starts = (true, false);
             let top = Cap {
                 row,
                 above: Abs::zero(),
                 size,
                 shapes: slice(&boxed, size, radii(true), starts, Point::zero())
-                    .chain(slice(
-                        &head,
-                        head_size,
-                        head.radii(part.size, true, false),
-                        starts,
-                        at,
-                    ))
+                    .chain(slice(&head, head_size, corners(true), starts, at))
                     .collect(),
             };
             let space = (below - at.y - part.size.height).max(Abs::zero());
@@ -431,7 +462,7 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
             let lower = (row > Abs::pt(0.25)).then(|| {
                 let row = row.max(LOWEST);
                 let size = Size::new(width, LAP + row + LAP);
-                let head_size = Size::new(part.size.width, LAP + lower);
+                let head_size = Size::new(wide, LAP + lower);
                 let square = boxed.radii(tall, false, false);
                 Cap {
                     row,
@@ -441,7 +472,7 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
                         .chain(slice(
                             &head,
                             head_size,
-                            head.radii(part.size, false, true),
+                            corners(false),
                             (false, true),
                             Point::new(at.x, Abs::zero()),
                         ))
@@ -450,8 +481,8 @@ fn flowing(cx: &Cx<'_>, block: &TextBlock) -> Option<Flowing> {
             });
             let head = Head {
                 left: at.x,
-                width: part.size.width,
-                margins: (margins.0.max(Abs::zero()), margins.1.max(Abs::zero())),
+                width: wide,
+                margins,
                 lower,
                 below: below.max(at.y + part.size.height),
             };

@@ -1834,12 +1834,12 @@ fn strip(
     if start <= least(block.left) {
         margins.left += start;
         start = 0;
-        borders.left = block.left;
+        borders.left = block.left.flatten().map(Some).or(borders.left);
     }
     if width - end <= least(block.right) {
         margins.right += width - end;
         end = width;
-        borders.right = block.right;
+        borders.right = block.right.flatten().map(Some).or(borders.right);
     }
     cell.width = end.saturating_sub(start).max(20);
     cell.format.margins = Some(margins);
@@ -1878,6 +1878,10 @@ fn strip(
     row.cells.iter().map(|cell| cell.width).collect()
 }
 
+/// The most paragraphs a text starts with that are kept with the next in a
+/// row of their own: a heading or two and a line below them.
+const MOST_KEPT: usize = 3;
+
 /// Parts the row of a text whose background Word draws across pages: the
 /// paragraphs it starts with that are kept with the next, such as a heading,
 /// are a row of their own. Word keeps a row whose first paragraph is kept
@@ -1895,13 +1899,18 @@ fn part_flowing(rows: &mut Vec<Row>, mut row: Row, styles: &[ParagraphStyle]) {
         _ => false,
     };
     let content = &mut cell.content;
-    let mut first = content.iter().take_while(|block| kept(block)).count();
-    if first == content.len() {
-        // Nothing to keep it with.
-        first = first.saturating_sub(1);
-        if let Some(Block::Paragraph(last)) = content.last_mut() {
-            last.format.keep_next = Some(false);
+    let first = content.iter().take_while(|block| kept(block)).count();
+    // A long run, or a text that is kept with what follows it as a whole, is
+    // no heading: Word breaks it where the page ends.
+    let runs_in = first
+        .checked_sub(1)
+        .is_some_and(|last| matches!(&content[last], Block::Paragraph(p) if p.run_in));
+    if first == content.len() || first > MOST_KEPT || runs_in {
+        if let Some(Block::Paragraph(first)) = content.first_mut() {
+            first.format.keep_next = Some(false);
         }
+        rows.push(row);
+        return;
     }
     let rest = content.split_off(first);
     let mut lead = std::mem::replace(content, rest);

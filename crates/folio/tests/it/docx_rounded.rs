@@ -531,15 +531,83 @@ fn a_long_block_s_header_grows_with_its_text() {
     assert_eq!(placed(&document).len(), 3);
 }
 
+/// The edges of the header of a long block, styled so, and its row's.
+fn header_of(card: &str, header: &str) -> (Vec<String>, String) {
+    let w = world(
+        &format!(
+            "render card {{ header: strong(field(label)); body: slot(); }}\n\
+             card {{ background: #e8eef7; padding: 8pt; breakable: true; {card} }}\n\
+             card > header {{ background: #1f5fa8; padding: 2pt 6pt; {header} }}\n"
+        ),
+        &long("#card()"),
+    );
+    let (xml, _) = document(&w);
+    let rows = rows(&xml);
+    let edges = placed(&xml).into_iter().map(|p| p.xml).collect();
+    let row = rows.iter().find(|row| row.contains("Key idea")).unwrap();
+    (edges, (*row).to_owned())
+}
+
+/// A header with corners deeper than its padding is taller by as much at
+/// both ends, so that its text stays in the middle.
+#[test]
+fn a_header_s_deep_corners_keep_its_text_in_the_middle() {
+    let (edges, row) = header_of("border-radius: 6pt;", "border-radius: 5pt 5pt 0pt 0pt;");
+    assert_eq!(edges.len(), 3);
+    let cell = row
+        .split("<w:tc>")
+        .find(|c| c.contains("Key idea"))
+        .unwrap();
+    // 5pt of corner above the text, 2pt of padding and 3pt more below it.
+    let margins = between(cell, "<w:tcMar>", "</w:tcMar>");
+    assert!(margins.contains("<w:top w:w=\"0\""), "{margins}");
+    assert!(margins.contains("<w:bottom w:w=\"100\""), "{margins}");
+}
+
+/// A header as wide as its text takes the room Word needs for its line from
+/// what is beside it.
+#[test]
+fn a_header_as_wide_as_its_text_keeps_its_line() {
+    let width = |header: &str| {
+        let (_, row) = header_of("border-radius: 6pt;", header);
+        let cell = row
+            .split("<w:tc>")
+            .find(|c| c.contains("Key idea"))
+            .unwrap();
+        let width = between(cell, "<w:tcW w:w=\"", "\"");
+        width.parse::<u32>().unwrap()
+    };
+    let fitted = width("width: fit-content;");
+    // Bold 10pt text of 8 letters: 38pt or so, 12pt of padding, and room.
+    assert!((1040..1200).contains(&fitted), "{fitted}");
+    assert!(width("") > 6000);
+}
+
+/// A text all kept with the next, or that starts with many such paragraphs,
+/// is one row Word breaks, its first paragraph not kept.
+#[test]
+fn a_long_text_kept_with_the_next_still_breaks() {
+    let w = world(
+        &format!("{FIELD}field > paragraph {{ keep-with-next: true; }}\n"),
+        &format!("#field[\n{}]\n", "  One line of it.\n\n".repeat(60)),
+    );
+    let (xml, _) = document(&w);
+    let rows = rows(&xml);
+    assert_eq!(rows.len(), 4);
+    assert!(!rows[1].contains("cantSplit"));
+    let first = between(rows[1], "<w:p>", "</w:p>");
+    assert!(first.contains("<w:keepNext w:val=\"0\"/>"), "{first}");
+}
+
 /// Where a header's side border stands on the block's, one edge of a cell
 /// would be both: the block keeps the shapes drawn from Folio's layout.
 #[test]
 fn a_header_s_border_on_the_block_s_keeps_its_shapes() {
-    let rounded = |header: &str| {
+    let rounded = |border: &str, header: &str| {
         let w = world(
             &format!(
                 "render card {{ header: strong(field(label)); body: slot(); }}\n\
-                 card {{ background: #e8eef7; border: 1pt solid #1f5fa8; border-radius: 6pt; \
+                 card {{ background: #e8eef7; {border} border-radius: 6pt; \
                  breakable: true; }}\n\
                  card > header {{ background: #1f5fa8; padding: 2pt 6pt; {header} }}\n"
             ),
@@ -548,8 +616,9 @@ fn a_header_s_border_on_the_block_s_keeps_its_shapes() {
         let (xml, _) = document(&w);
         xml.contains("name=\"card edge\"")
     };
-    assert!(rounded(""));
-    assert!(!rounded("border: 1pt solid #a03020;"));
+    let (block, header) = ("border: 1pt solid #1f5fa8;", "border: 1pt solid #a03020;");
+    assert!(rounded(block, "") && rounded("", header));
+    assert!(!rounded(block, header));
 }
 
 /// A corner deeper than the padding makes its low row as tall as it, as the
