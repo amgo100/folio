@@ -636,3 +636,267 @@ fn a_formula_in_a_line_does_not_count_as_another() {
         );
     }
 }
+
+/// A slide on a layout with a picture area at 220–380pt across and 75–225pt
+/// down, with a figure of an image of 60 × 30pt.
+fn captioned(styles: &str, text: &str) -> World {
+    let layout = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); \
+                  body: area(5%, 25%, 45%, 65%); picture: area(55%, 25%, 40%, 50%); }\n\
+                  slide { slide-layout: \"P\"; }\nfigure { slide-role: picture; }\n";
+    let mut world = world(&format!("{layout}{styles}"), text);
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><rect width="60" height="30" fill="#c0392b"/></svg>"##;
+    world.set_file("a.svg", svg.as_bytes().to_vec()).unwrap();
+    world
+}
+
+const CAPTIONED: &str =
+    "  = Title\n\n  Text\n\n  #figure[#image(\"a.svg\", alt: \"A box\")][The box]\n\n  Below\n";
+
+/// The caption's frame and the picture's.
+fn caption_and_picture(slide: &str, caption: &str) -> ([f64; 4], [f64; 4]) {
+    let picture = slide.split("<p:pic>").nth(1).expect("a picture");
+    assert!(picture.contains("type=\"pic\""), "{picture}");
+    (frame(shape(slide, caption)), frame(picture))
+}
+
+/// The caption of a picture in its placeholder is a text box under it, in
+/// the placeholder's area, and the picture as large as the rest allows
+/// (D-1734-1).
+#[test]
+fn a_caption_stands_under_a_picture_in_its_placeholder() {
+    for (styles, left) in [("", 220.0), ("figure { align: start; }\n", 212.8)] {
+        let world = captioned(styles, CAPTIONED);
+        let slide = slides(&world).remove(0);
+        assert_eq!(slide.matches("The box").count(), 1, "{slide}");
+        assert_eq!(slide.matches("<p:pic>").count(), 1, "{slide}");
+        let (caption, picture) = caption_and_picture(&slide, "The box");
+        assert!((caption[0] - left).abs() < 0.1, "{caption:?}");
+        assert!((caption[1] - picture[1] - picture[3]).abs() < 0.1);
+        assert!(picture[1] >= 75.0 && caption[1] + caption[3] <= 225.1);
+        assert!((picture[2] / picture[3] - 2.0).abs() < 0.01, "{picture:?}");
+        // The body holds the text alone, at its size.
+        let body = shape(&slide, "Below");
+        assert!(
+            body.contains("Text") && !body.contains("fontScale"),
+            "{body}"
+        );
+    }
+}
+
+/// A picture as tall as its area makes room for the lines its caption takes
+/// there.
+#[test]
+fn a_picture_makes_room_for_a_long_caption() {
+    let tall = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); \
+                body: area(5%, 25%, 45%, 65%); picture: area(55%, 25%, 40%, 20%); }\n";
+    let height = |text: &str| {
+        let text = CAPTIONED.replace("The box", text);
+        let slide = slides(&captioned(tall, &text)).remove(0);
+        let (caption, picture) = caption_and_picture(&slide, &text_start(&text));
+        assert!(caption[1] + caption[3] <= 135.1, "{caption:?}");
+        (caption[3], picture[3])
+    };
+    let one = height("The box");
+    let two = height("The box is a red one, twice as wide as it is tall");
+    assert!(two.0 > one.0 && two.1 < one.1, "{one:?} {two:?}");
+    assert!(one.1 < 60.0, "{one:?}");
+}
+
+/// The start of the caption in `text`.
+fn text_start(text: &str) -> String {
+    let caption = text.split("][").nth(1).unwrap();
+    caption.chars().take(7).collect()
+}
+
+/// A figure that a step shows comes in whole, on one slide.
+#[test]
+fn a_caption_comes_in_with_its_picture() {
+    let text = CAPTIONED.replace("  #figure", "  #pause\n\n  #figure");
+    let world = captioned("", &text);
+    let slides = slides(&world);
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    let id = |xml: &str| {
+        let id = xml.split("<p:cNvPr id=\"").nth(1).unwrap();
+        id.split('"').next().unwrap().to_owned()
+    };
+    let picture = id(slide.split("<p:pic>").nth(1).unwrap());
+    for id in [picture, id(shape(slide, "The box"))] {
+        assert!(
+            slide.contains(&format!("<p:spTgt spid=\"{id}\"")),
+            "{slide}"
+        );
+    }
+}
+
+/// A caption that holds what layout places keeps to the text.
+#[test]
+fn a_caption_with_a_picture_of_its_own_stays_in_the_text() {
+    let text = CAPTIONED.replace(
+        "[The box]",
+        "[The box #image(\"a.svg\", alt: \"Again\", width: 10pt)]",
+    );
+    let slide = slides(&captioned("", &text)).remove(0);
+    assert!(shape(&slide, "The box").contains("Below"), "{slide}");
+}
+
+/// A caption beside a narrow picture's edge is measured at the width its box
+/// has there, one with forced breaks by its lines, and one too long for half
+/// the area is shrunk.
+#[test]
+fn a_long_caption_stays_in_its_pictures_area() {
+    let words = "The box is a red one and three times as tall as it is wide";
+    let one = "The box is red and tall";
+    for (styles, caption, shrunk) in [
+        ("figure { align: start; }\n", one.to_owned(), false),
+        ("figure { align: end; }\n", one.to_owned(), false),
+        ("", format!("{one} \\ Red \\ {one}"), false),
+        ("", [words; 9].join(", "), true),
+    ] {
+        let text = CAPTIONED.replace("The box", &caption);
+        let mut world = captioned(styles, &text);
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="90"><rect width="30" height="90" fill="#c0392b"/></svg>"##;
+        world.set_file("a.svg", svg.as_bytes().to_vec()).unwrap();
+        let slide = slides(&world).remove(0);
+        let (frame, picture) = caption_and_picture(&slide, "The box");
+        assert!(frame[1] + frame[3] <= 225.1, "{frame:?}");
+        assert!((frame[1] - picture[1] - picture[3]).abs() < 0.1);
+        let shape = shape(&slide, "The box");
+        assert_eq!(shape.contains("fontScale"), shrunk, "{shape}");
+        if styles.is_empty() {
+            assert!(frame[3] > 40.0, "{frame:?}");
+        } else {
+            // 23 letters of 11pt take more than one line of about 100pt.
+            assert!(frame[3] > 30.0, "{frame:?}");
+        }
+    }
+}
+
+/// Figures that take turns in one placeholder each have their caption there.
+#[test]
+fn captions_take_turns_with_their_pictures() {
+    let text = "  = Title\n\n  Text\n\n  \
+                #only(\"1\")[#figure[#image(\"a.svg\", alt: \"A\")][The box]]\n\n  \
+                #only(\"2\")[#figure[#image(\"a.svg\", alt: \"B\")][Another]]\n";
+    let slides = slides(&captioned("", text)).concat();
+    for caption in ["The box", "Another"] {
+        assert!(
+            shape(&slides, caption).contains("txBox"),
+            "{caption}: {slides}"
+        );
+    }
+}
+
+/// A caption with a margin note stays in the text, and its note on the slide.
+#[test]
+fn a_captions_margin_note_stays_on_the_slide() {
+    let text = CAPTIONED.replace("[The box]", "[The box #sidenote[Not to scale]]");
+    let world = captioned(
+        "slide-master \"M\" { margin-column: outer width 60pt gap 10pt; }\n",
+        &text,
+    );
+    let slide = slides(&world).remove(0);
+    assert!(slide.contains("Not to scale"), "{slide}");
+}
+
+/// A caption stays in the box its figure stands in.
+#[test]
+fn a_caption_in_a_box_stays_there() {
+    let text = "  = Title\n\n  Text\n\n  #card[\n    \
+                #figure[#image(\"a.svg\", alt: \"A box\")][The box]\n  ]\n\n  Below\n";
+    let slide = slides(&captioned(
+        "card { background: #dfe9f5; padding: 6pt; }\n",
+        text,
+    ))
+    .remove(0);
+    assert!(!shape(&slide, "The box").contains("txBox"), "{slide}");
+}
+
+/// A caption that is much shrunk is warned of, once for all its steps, and
+/// is an error where the slide's text may not shrink.
+#[test]
+fn a_caption_too_long_for_its_place_is_reported() {
+    let words = "The box is a red one and three times as tall as it is wide";
+    let text = CAPTIONED.replace("The box", &[words; 7].join(", ")) + "\n  #pause\n\n  Last\n";
+    let longer = CAPTIONED.replace("The box", &[words; 40].join(", "));
+    for (styles, text, code) in [
+        ("", &text, "pptx-slide-shrunk"),
+        (
+            "slide { slide-overflow: error; }\n",
+            &text,
+            "pptx-slide-overflow",
+        ),
+        ("", &longer, "pptx-slide-overflow"),
+    ] {
+        let world = captioned(styles, text);
+        let compiled = folio::compile(&world, Target::Pptx, Name::new("a").as_ref()).unwrap();
+        let found = compiled.diagnostics.iter();
+        let found =
+            found.filter(|d| d.code.as_deref() == Some(code) && d.message.contains("caption"));
+        assert_eq!(found.count(), 1, "{:#?}", compiled.diagnostics);
+    }
+}
+
+/// A caption that layout breaks at the narrower body's width takes the lines
+/// it needs in a wide picture area.
+#[test]
+fn a_caption_takes_fewer_lines_in_a_wider_area() {
+    let wide = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); \
+                body: area(5%, 25%, 20%, 65%); picture: area(30%, 25%, 65%, 50%); }\n\
+                figure { width: 80pt; }\n";
+    let long = "The box is a red one and wide";
+    let slide = slides(&captioned(wide, &CAPTIONED.replace("The box", long))).remove(0);
+    let (caption, _) = caption_and_picture(&slide, long);
+    assert!(caption[3] < 30.0, "{caption:?}");
+}
+
+/// A caption that is only a formula stands under its picture too. One of a
+/// figure that holds other text stays in the body.
+#[test]
+fn a_formula_is_a_caption_and_other_text_is_not() {
+    let slide = slides(&captioned("", &CAPTIONED.replace("The box", "$E = m c^2$"))).remove(0);
+    let (text, formula) = slide.split_once("txBox=\"1\"").expect("a text box");
+    assert!(!text.contains("<m:oMath"), "{slide}");
+    assert!(formula.contains("<m:oMath"), "{slide}");
+
+    let beside = CAPTIONED.replace("alt: \"A box\")", "alt: \"A box\") Beside it");
+    let slide = slides(&captioned("", &beside)).remove(0);
+    assert!(!slide.contains("txBox"), "{slide}");
+    assert_eq!(slide.matches("The box").count(), 1, "{slide}");
+}
+
+/// A caption shown on a step before its picture stays in the body on all.
+#[test]
+fn a_caption_shown_before_its_picture_stays_in_the_text() {
+    let image = "#image(\"a.svg\", alt: \"A box\")";
+    let text = CAPTIONED.replace(image, &format!("#uncover(\"2-\")[{image}]"));
+    for slide in slides(&captioned("", &text)) {
+        assert_eq!(slide.matches("The box").count(), 1, "{slide}");
+        assert!(!slide.contains("txBox"), "{slide}");
+    }
+    // Without a caption, nothing keeps the figure's room.
+    for slide in slides(&captioned("", &text.replace("[The box]", ""))) {
+        assert!(!shape(&slide, "Below").contains("spcPts"), "{slide}");
+    }
+}
+
+/// Text below a drawing that layout places stays below it, with the room of
+/// a figure above the drawing that is in the picture placeholder.
+#[test]
+fn text_below_a_drawing_keeps_a_held_figures_room() {
+    let wide = "slide-layout \"P\" { title: area(5%, 5%, 90%, 15%); \
+                body: area(5%, 25%, 90%, 65%); picture: area(55%, 70%, 40%, 25%); }\n";
+    let drawing = "#draw(unit: 1cm, alt: \"A line\")[#arrow((0, 0), (0, 1))]";
+    let figure = "#figure[#image(\"a.svg\", alt: \"A box\")][The box]\n\n";
+    let room = |figure: &str| {
+        let text = format!("  = Title\n\n  Text\n\n  {figure}  {drawing}\n\n  Below\n");
+        let slide = slides(&captioned(wide, &text)).remove(0);
+        let body = shape(&slide, "Below");
+        let room = body
+            .split("spcPts val=\"")
+            .nth(1)
+            .and_then(|r| r.split('"').next());
+        room.and_then(|r| r.parse::<u32>().ok()).expect("a room")
+    };
+    assert!(room(figure) > room("") + 3000);
+}
