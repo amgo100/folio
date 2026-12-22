@@ -49,6 +49,26 @@ test("the toolbar stands beside the caret's line, and Alt+F10 and Escape move th
   await window.waitForFunction(() => document.activeElement?.id === "editor");
 });
 
+test("a toolbar that grows clears the line in the frame it grows in", { skip }, async () => {
+  const { window, caretBefore } = studio;
+  await caretBefore("Calculate her speed");
+  await key("paragraph").waitFor();
+  await boxes();
+  // The frame after the one it grew in, before anything else is placed.
+  const [toolbar, line] = await window.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    const box = document.querySelector(".semantic");
+    await frame();
+    box.style.minHeight = "130px";
+    await frame();
+    const plain = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    const seen = [plain(box.getBoundingClientRect()), plain(document.getElementById("editor").selectionRect())];
+    box.style.minHeight = "";
+    return seen;
+  });
+  assert.ok(!overlap(toolbar, line), `the toolbar ${JSON.stringify(toolbar)} covers the line ${JSON.stringify(line)}`);
+});
+
 test("a part's marks are stepped from the toolbar, as one undo step", { skip }, async () => {
   const { window, until, caretBefore, state } = studio;
   const start = (await state()).text;

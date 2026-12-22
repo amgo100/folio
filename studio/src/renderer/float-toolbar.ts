@@ -65,14 +65,17 @@ export class FloatingToolbar {
     window.addEventListener("resize", schedule);
     const resized = new ResizeObserver(schedule);
     resized.observe(area);
-    resized.observe(box);
+    // Its own box at once, before the frame is painted: tools that wrap to
+    // another row would cover the line until the next one.
+    const grown = new ResizeObserver(() => this.update());
+    grown.observe(box);
     // The pages zoomed, which moves the caret's line without a scroll.
     for (const page of area.children) resized.observe(page);
     // Tools added to it or taken away (a drawing's, which keep it shown).
     const added = new MutationObserver(schedule);
     added.observe(box, { childList: true });
     this.stops.push(() => added.disconnect(), () => area.removeEventListener("scroll", schedule), () => window.removeEventListener("resize", schedule),
-      () => resized.disconnect());
+      () => resized.disconnect(), () => grown.disconnect());
   }
 
   /** Places it again at the next frame. */

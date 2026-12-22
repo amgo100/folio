@@ -91,6 +91,18 @@ impl ColorSlot {
         }
     }
 
+    /// The name a colour refers to it by (`a:schemeClr`): the colour map's
+    /// for the dark and light slots, which the master maps to them.
+    pub(crate) fn reference(self) -> &'static str {
+        match self {
+            Self::Dark1 => "tx1",
+            Self::Light1 => "bg1",
+            Self::Dark2 => "tx2",
+            Self::Light2 => "bg2",
+            other => other.name(),
+        }
+    }
+
     /// The slot a name gives, as [`ColorSlot::name`] writes it, without
     /// regard to ASCII case.
     pub fn from_name(name: &str) -> Option<Self> {

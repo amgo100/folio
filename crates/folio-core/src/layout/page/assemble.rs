@@ -40,6 +40,9 @@ pub(in crate::layout) struct Keepout {
 pub(in crate::layout) struct Slice {
     /// The element instance whose block it is.
     pub(in crate::layout) location: Location,
+    /// How many of the boxes around it are the same instance's: a part of
+    /// a template stands in its element's box, at the same location.
+    pub(in crate::layout) depth: usize,
     /// The block's backdrop.
     pub(in crate::layout) backdrop: Arc<TextBackdrop>,
     /// The size of the slice's border box.
@@ -297,6 +300,11 @@ impl Assembler {
         if waits && let (Some(slices), Some(backdrop)) = (&mut self.slices, &block.backdrop) {
             slices.push(Slice {
                 location: open.location,
+                depth: self
+                    .open
+                    .iter()
+                    .filter(|o| o.location == open.location)
+                    .count(),
                 backdrop: backdrop.clone(),
                 size,
                 starts,
@@ -323,8 +331,9 @@ impl Assembler {
 
     /// Draws the ruled lines that leaf `leaf` of `item`, its top at `y`,
     /// lies over (`display: overlay`, SPEC §6.3), across the content of the
-    /// block they are of and behind what is in it.
-    fn rules(&mut self, item: &Item, leaf: &Placed, y: Abs) {
+    /// block they are of and behind what is in it; the page starts `lead`
+    /// below one ([`Run::lead`]).
+    fn rules(&mut self, item: &Item, leaf: &Placed, y: Abs, lead: Abs) {
         let over = item.stack.iter().rposition(|(b, _)| b.lines().is_some());
         let (Some(at), Some(over)) = (item.over, over) else {
             return;
@@ -367,7 +376,19 @@ impl Assembler {
         else {
             return;
         };
-        let at = if rest { Over::default() } else { at };
+        // A header band set again starts where those before it end.
+        let again = leaf.piece.as_ref().filter(|piece| piece.repeat);
+        let at = if let (Some(piece), Leaf::Band(row)) = (again, &item.leaf) {
+            let above = row
+                .headers
+                .iter()
+                .take_while(|h| !Arc::ptr_eq(h, &piece.band));
+            Over::below_line(above.fold(lead, |sum, h| sum + h.height))
+        } else if rest {
+            Over::default()
+        } else {
+            at
+        };
         let (x, width) = block.content();
         let end = start + leaf.height();
         open.next_rule = Some(y + at.next(end, grid.step) - start);
@@ -725,7 +746,7 @@ pub(super) fn lay_with(
         let leaf = &run.leaves[k];
         // A leaf snapped to the baseline grid stands lower (SPEC §7.3).
         y += leaf.shift;
-        asm.rules(&run.flow.items[leaf.item], leaf, y);
+        asm.rules(&run.flow.items[leaf.item], leaf, y, run.lead);
         if run.is_main() {
             beside(run, k, y, false, asm);
         }
