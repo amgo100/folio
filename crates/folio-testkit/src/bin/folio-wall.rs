@@ -9,7 +9,7 @@
 //! It reports three tables:
 //!
 //! - the scenarios: each runs once to warm up, then `N` times (20 by
-//!   default), and its 95th percentile is compared with its bounds. The
+//!   default; fewer, at least five, once its runs have taken 20 s), and its 95th percentile is compared with its bounds. The
 //!   M1 exit check, the preview updated within 80 ms of an edit, is
 //!   `watch-edit`: the acceptance exam of the test corpus served by `folio watch`'s
 //!   preview ([`folio_preview`]), an edit written to disk, and the time
@@ -66,6 +66,21 @@
 //! padded to 80 slides, which a region's sub-pipeline, running on the
 //! region's slide alone, should render in the same time (#1396).
 //!
+//! `structural-question` and `structural-figure` time a structural edit
+//! made in the editor to everything the core answers it with (every page's
+//! display list, the caret map and the handles), `reflow-first` an edit
+//! that reflows every following page to its first visible one,
+//! `rebalance` the page stage after an edit in a balanced column set and
+//! `columns-edit` the same edit from its start. `cold-full` runs a build
+//! in a process of its own (this binary, run with `--child-cold DIR`),
+//! from its start to its exit. `docx-export` and `pptx-export` time the
+//! first Office export of a project that is open and laid out, and
+//! `docx-full` and `pptx-full` the same in a fresh world. `memory` runs an
+//! editing session on the reference document in a few processes of its own
+//! (`--child-memory`) and reports the most memory each held; it has a line
+//! of its own and runs on Linux only. The workloads are in
+//! [`folio_testkit::targets`] (#165).
+//!
 //! `--only SCENARIO`, which may be given more than once, runs only the
 //! scenarios named and reports them alone, without the reference document,
 //! the ratios, the stages or typing. Among them are `paper-preview`,
@@ -89,6 +104,7 @@ use folio_testkit::corpus;
 use folio_testkit::corpus::Project;
 use folio_testkit::live_budget::{self, AnimationFrames, RegionFrames, SliderFrames, StepFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
+use folio_testkit::targets::{self, Timed};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
 
 /// What a scenario is measured against.
@@ -149,6 +165,8 @@ enum Prepared {
     Step(Box<StepFrames>),
     /// The acceptance lesson's slider, dragged.
     Slider(Box<SliderFrames>),
+    /// A workload of [`targets`].
+    Timed(Timed),
 }
 
 /// A copy of a corpus project served by the preview and shown by its
@@ -1097,7 +1115,212 @@ fn compile_paper(prepared: Prepared) -> usize {
     size
 }
 
+/// Runs a workload of [`targets`]; what it leaves is dropped after its
+/// time is taken.
+fn run_timed(prepared: Prepared) -> usize {
+    let Prepared::Timed(timed) = prepared else {
+        unreachable!("set up as a workload")
+    };
+    defer_drop(timed());
+    1
+}
+
+/// The argument that runs this binary as the child of `cold-full`, followed
+/// by the project's directory ([`targets::build_from_disk`]).
+const CHILD_COLD: &str = "--child-cold";
+
+/// The reference document on disk, to be built by a process of its own.
+fn cold_process() -> Prepared {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    targets::write_project(&refdoc::generate(&Spec::REFERENCE), dir.path());
+    let exe = std::env::current_exe().expect("this binary's path");
+    Prepared::Timed(Box::new(move || {
+        let status = std::process::Command::new(exe)
+            .arg(CHILD_COLD)
+            .arg(dir.path())
+            .status()
+            .expect("the child starts");
+        assert!(status.success(), "the child failed: {status}");
+        Box::new(dir)
+    }))
+}
+
+/// The bounds of a structural edit (SPEC §14.1).
+const STRUCTURAL: Bounds = Bounds {
+    source: "structural visual edit (§14.1), in the core",
+    target: Some(Duration::from_millis(50)),
+    limit: Duration::from_millis(120),
+    gated: false,
+};
+
+/// The bounds of an Office export (SPEC §14.1).
+const EXPORT: Bounds = Bounds {
+    source: "DOCX or PPTX export, warm (§14.1)",
+    target: Some(Duration::from_millis(150)),
+    limit: Duration::from_millis(500),
+    gated: false,
+};
+
+/// The scenarios of [`targets`].
+fn target_scenarios() -> Vec<Scenario> {
+    let scenario = |name, what, bounds, setup| Scenario {
+        name,
+        what,
+        bounds,
+        setup,
+        run: run_timed,
+    };
+    vec![
+        scenario(
+            "structural-question",
+            "the acceptance exam in the editor, a question inserted, to its pages, carets and handles",
+            Some(STRUCTURAL),
+            || Prepared::Timed(targets::insert_question()),
+        ),
+        scenario(
+            "structural-figure",
+            "100 pages in the editor, a figure dragged past a paragraph, to their pages, carets and handles",
+            Some(STRUCTURAL),
+            || Prepared::Timed(targets::drag_figure()),
+        ),
+        scenario(
+            "reflow-first",
+            "100 pages, a paragraph inserted near the start, to the display list of its page",
+            Some(Bounds {
+                source: "edit that reflows, to the first visible page (§14.1)",
+                target: Some(Duration::from_millis(150)),
+                limit: Duration::from_millis(600),
+                gated: false,
+            }),
+            || Prepared::Timed(targets::reflow()),
+        ),
+        scenario(
+            "rebalance",
+            "a word added in a balanced column set, the page stage alone",
+            Some(Bounds {
+                source: "re-balance of one column set (§14.1)",
+                target: Some(Duration::from_millis(2)),
+                limit: Duration::from_millis(10),
+                gated: false,
+            }),
+            || Prepared::Timed(targets::rebalance()),
+        ),
+        scenario(
+            "columns-edit",
+            "the same word, every stage from the edit to the pages",
+            None,
+            || Prepared::Timed(targets::column_edit()),
+        ),
+        scenario(
+            "cold-full",
+            "100 pages from disk to a PDF on disk in a new process, from its start to its exit",
+            Some(Bounds {
+                source: "cold full compile (§14.1), fonts cached",
+                target: Some(Duration::from_millis(1500)),
+                limit: Duration::from_secs(4),
+                gated: false,
+            }),
+            cold_process,
+        ),
+        scenario(
+            "docx-export",
+            "100 pages, open and laid out, exported to Word for the first time",
+            Some(EXPORT),
+            || Prepared::Timed(targets::export_docx(true)),
+        ),
+        scenario(
+            "docx-full",
+            "100 pages to Word in a fresh world in a warm process",
+            None,
+            || Prepared::Timed(targets::export_docx(false)),
+        ),
+        scenario(
+            "pptx-export",
+            "a deck of 40 slides, open and laid out, exported to PowerPoint for the first time",
+            Some(EXPORT),
+            || Prepared::Timed(targets::export_pptx(true)),
+        ),
+        scenario(
+            "pptx-full",
+            "the same deck to PowerPoint in a fresh world in a warm process",
+            None,
+            || Prepared::Timed(targets::export_pptx(false)),
+        ),
+    ]
+}
+
+/// The name `--only` gives the measurement of peak memory.
+const MEMORY_NAME: &str = "memory";
+
+/// The argument that runs this binary as a child of `memory`: it goes
+/// through [`targets::editing_session`] and prints the most bytes the
+/// process has held after each part.
+const CHILD_MEMORY: &str = "--child-memory";
+
+/// The sessions `memory` measures, at most: their peaks differ little.
+const MEMORY_RUNS: usize = 5;
+
+/// The target and the limit of the core process's peak memory (SPEC
+/// §14.1), in megabytes.
+const MEMORY: (f64, f64) = (300.0, 600.0);
+
+/// Runs the editing session in `runs` processes, one after another, and
+/// prints the most memory they held after each part.
+fn report_memory(runs: usize) {
+    if targets::peak_memory().is_none() {
+        println!("peak memory: not run: needs Linux's /proc");
+        return;
+    }
+    let exe = std::env::current_exe().expect("this binary's path");
+    let mut parts: Vec<Vec<f64>> = vec![Vec::new(); targets::SESSION.len()];
+    for _ in 0..runs {
+        let out = std::process::Command::new(&exe)
+            .arg(CHILD_MEMORY)
+            .stderr(std::process::Stdio::inherit())
+            .output()
+            .expect("the child starts");
+        assert!(out.status.success(), "the child failed: {}", out.status);
+        let text = String::from_utf8(out.stdout).expect("numbers");
+        let peaks: Vec<f64> = text
+            .lines()
+            .map(|line| line.parse::<f64>().expect("a number of bytes") / 1e6)
+            .collect();
+        assert_eq!(peaks.len(), parts.len(), "a peak after each part");
+        for (part, peak) in parts.iter_mut().zip(peaks) {
+            part.push(peak);
+        }
+    }
+    let largest = |part: &[f64]| part.iter().copied().fold(0.0, f64::max);
+    let by_part: Vec<String> = targets::SESSION
+        .iter()
+        .zip(&parts)
+        .map(|(name, part)| format!("{name} {:.0} MB", largest(part)))
+        .collect();
+    let peak = largest(parts.last().expect("a part"));
+    let (target, limit) = MEMORY;
+    let status = if peak > limit {
+        "over limit (release criterion)"
+    } else if peak > target {
+        "over target"
+    } else {
+        "ok"
+    };
+    println!(
+        "peak memory of an editing session on the reference document, the largest of {runs} \
+         processes: {peak:.0} MB, target {target:.0} MB, limit {limit:.0} MB: {status}, core \
+         process (§14.1); after each part: {}",
+        by_part.join(", ")
+    );
+}
+
 fn scenarios() -> Vec<Scenario> {
+    let mut all = compile_scenarios();
+    all.extend(target_scenarios());
+    all
+}
+
+/// The scenarios of compiles, the preview and the live target.
+fn compile_scenarios() -> Vec<Scenario> {
     vec![
         Scenario {
             name: "m0-exit",
@@ -1345,7 +1568,8 @@ fn stage_times(prepared: Prepared) -> [Duration; STAGES.len()] {
         | Prepared::Animation(_)
         | Prepared::Region(_)
         | Prepared::Step(_)
-        | Prepared::Slider(_) => {
+        | Prepared::Slider(_)
+        | Prepared::Timed(_) => {
             unreachable!("stages are timed on worlds")
         }
     };
@@ -1361,6 +1585,13 @@ fn stage_times(prepared: Prepared) -> [Duration; STAGES.len()] {
         time(|| folio::compile(&world, target, None).expect("not cancelled")),
     ]
 }
+
+/// A scenario whose timed runs have taken this long stops before it has
+/// made all its iterations, once it has made [`FEWEST_RUNS`].
+const LONG_ENOUGH: Duration = Duration::from_secs(20);
+
+/// The runs a slow scenario makes at least ([`LONG_ENOUGH`]).
+const FEWEST_RUNS: usize = 5;
 
 /// The interval between keystrokes of the typing scenario.
 const KEYSTROKE: Duration = Duration::from_millis(100);
@@ -1520,6 +1751,16 @@ fn main() -> ExitCode {
     if args.get(1).map(String::as_str) == Some(CHILD_VARIANT) {
         child_variant(args.get(2).map_or("", String::as_str));
     }
+    if args.get(1).map(String::as_str) == Some(CHILD_COLD) {
+        targets::build_from_disk(Path::new(args.get(2).map_or("", String::as_str)));
+        return ExitCode::SUCCESS;
+    }
+    if args.get(1).map(String::as_str) == Some(CHILD_MEMORY) {
+        targets::editing_session(&Spec::REFERENCE, |_| {
+            println!("{}", targets::peak_memory().expect("Linux's /proc"));
+        });
+        return ExitCode::SUCCESS;
+    }
     let mut iterations = 20;
     let mut keystrokes = 40;
     let mut check = false;
@@ -1562,7 +1803,7 @@ fn main() -> ExitCode {
         eprintln!("warning: an unoptimised build; run with `cargo run --release`");
     }
     let mut known: Vec<&str> = scenarios().iter().map(|s| s.name).collect();
-    known.push(TYPING_FAST_NAME);
+    known.extend([TYPING_FAST_NAME, MEMORY_NAME]);
     if let Some(name) = only.iter().find(|name| !known.contains(&name.as_str())) {
         eprintln!(
             "no scenario `{name}`; the scenarios are {}",
@@ -1575,7 +1816,7 @@ fn main() -> ExitCode {
     }
 
     println!(
-        "\n{:<16} {:>10} {:>10} {:>10} {:>10}  status",
+        "\n{:<19} {:>10} {:>10} {:>10} {:>10}  status",
         "scenario", "median", "p95", "target", "limit"
     );
     let mut failed = false;
@@ -1588,23 +1829,26 @@ fn main() -> ExitCode {
         }
         if scenario.name == "watch-paint" && !painted {
             println!(
-                "{:<16} not run: needs Node.js with Playwright and its Chromium",
+                "{:<19} not run: needs Node.js with Playwright and its Chromium",
                 scenario.name
             );
             continue;
         }
         (scenario.run)((scenario.setup)());
         bury();
-        let mut times: Vec<Duration> = (0..iterations)
-            .map(|_| {
-                let prepared = (scenario.setup)();
-                let start = Instant::now();
-                std::hint::black_box((scenario.run)(prepared));
-                let took = start.elapsed();
-                bury();
-                took
-            })
-            .collect();
+        let mut times: Vec<Duration> = Vec::new();
+        while times.len() < iterations
+            && (times.len() < FEWEST_RUNS || times.iter().sum::<Duration>() < LONG_ENOUGH)
+        {
+            let prepared = (scenario.setup)();
+            let start = Instant::now();
+            std::hint::black_box((scenario.run)(prepared));
+            times.push(start.elapsed());
+            bury();
+        }
+        if times.len() < iterations {
+            println!("{}: slow, so run {} times", scenario.name, times.len());
+        }
         times.sort();
         let p95 = percentile(&times, 95);
         p95s.push((scenario.name, p95));
@@ -1618,10 +1862,10 @@ fn main() -> ExitCode {
                     bounds.source,
                 )
             }
-            None => ("-".into(), "-".into(), "reported", "a part of a ratio"),
+            None => ("-".into(), "-".into(), "reported", "no bounds of its own"),
         };
         println!(
-            "{:<16} {:>10} {:>10} {target:>10} {limit:>10}  {status}: {}, {source}",
+            "{:<19} {:>10} {:>10} {target:>10} {limit:>10}  {status}: {}, {source}",
             scenario.name,
             ms(percentile(&times, 50)),
             ms(p95),
@@ -1636,6 +1880,9 @@ fn main() -> ExitCode {
     if !only.is_empty() {
         if only.iter().any(|name| name == TYPING_FAST_NAME) {
             report_typing_fast(keystrokes);
+        }
+        if only.iter().any(|name| name == MEMORY_NAME) {
+            report_memory(iterations.min(MEMORY_RUNS));
         }
         return if check && failed {
             ExitCode::FAILURE
@@ -1725,6 +1972,7 @@ fn main() -> ExitCode {
     );
 
     report_typing_fast(keystrokes);
+    report_memory(iterations.min(MEMORY_RUNS));
 
     if check && failed {
         eprintln!("a gated scenario exceeded its limit");
