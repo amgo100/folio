@@ -585,6 +585,9 @@ pub enum TextAlign {
     End,
 }
 
+/// A twentieth of a point, the unit of Word's line spacing, in EMU.
+pub(crate) const TWIP: i64 = 635;
+
 /// A label: a box of text at a place in the drawing.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Label {
@@ -615,21 +618,55 @@ pub struct Label {
 }
 
 impl Label {
-    /// How tall a line Word must set, exactly, for the baseline of a label
-    /// on one line to stand where Folio's does, in EMU: Word sets the
-    /// baseline of an exactly spaced line four fifths of the spacing below
-    /// its top, in every font (measured, #1728). `own` text of a shape is
-    /// centred in it, and other labels start at their box's top.
-    pub(crate) fn word_line(&self, own: bool) -> i64 {
-        let line = match own {
-            true => (2 * self.baseline - self.height) * 5 / 3,
-            false => self.baseline * 5 / 4,
-        };
+    /// How tall a line Word must set, exactly, for the baseline of a
+    /// shape's own text, centred in the shape on one line, to stand where
+    /// Folio's does, in twentieths of a point; `None` where its line is not
+    /// known ([`Self::on_one_line`]). Word sets the baseline of an exactly
+    /// spaced line four fifths of the spacing below its top, in every font
+    /// (measured, #1728).
+    pub(crate) fn word_line(&self) -> Option<i64> {
+        let line = (2 * self.baseline - self.height) * 5 / 3;
         // Not so short that Word cuts its letters, nor taller than its box.
-        match self.baseline {
-            0 => self.height,
-            _ => line.clamp(self.height * 3 / 4, self.height),
+        self.on_one_line()
+            .then(|| line.clamp(self.height * 3 / 4, self.height) / TWIP)
+    }
+
+    /// Whether it is known where its one line stands: it does not wrap,
+    /// holds no line break, is not turned, and has its baseline.
+    fn on_one_line(&self) -> bool {
+        let breaks = |p: &Piece| matches!(p, Piece::Run { text, .. } if text.contains('\n'));
+        !self.wraps && self.turns % 4 == 0 && self.baseline > 0 && !self.pieces.iter().any(breaks)
+    }
+
+    /// The line Word sets a label that is no shape's own text on, exactly
+    /// spaced, in twentieths of a point, and the room its box needs below
+    /// that line's baseline, in EMU; `None` where its line is not known
+    /// ([`Self::on_one_line`]).
+    ///
+    /// Word cuts what reaches past the box of a label (#1900), and sets it
+    /// in fonts of its own: a formula in Cambria Math, whose fractions are
+    /// taller than Folio's, and text in another font where Folio's is
+    /// missing. So a formula has a quarter more room than Folio's, and a
+    /// quarter of its size besides, above its baseline and below it, and
+    /// text at least what common fonts reach.
+    pub(crate) fn word_room(&self) -> Option<(i64, i64)> {
+        if !self.on_one_line() {
+            return None;
         }
+        let look = |p: &Piece| match p {
+            Piece::Run { look, .. } | Piece::Math { look, .. } => look.size,
+        };
+        // From hundredths of a point.
+        let size = i64::from(self.pieces.iter().map(look).max().unwrap_or(0)) * 127;
+        let (above, below) = (self.baseline, (self.height - self.baseline).max(0));
+        let (above, below) = match self.has_math() {
+            true => (above * 5 / 4 + size / 4, below * 5 / 4 + size / 4),
+            false => (above.max(size * 9 / 10), below.max(size * 3 / 10)),
+        };
+        // The baseline is four fifths of the line below its top, as in
+        // `word_line`.
+        let line = (above * 5 / 4 + TWIP / 2) / TWIP;
+        Some((line.max(1), below))
     }
 
     /// Whether it holds a formula, which a slide writes in a shape of its
@@ -1331,10 +1368,12 @@ fn stands_in_box(label: &Label, flavour: Flavour) -> bool {
     flavour == Flavour::Word && !label.wraps && label.align != TextAlign::Start
 }
 
-/// A label's box as it is written: its own, and where Word would break the
+/// A label's box as it is written: its own, and in Word with room for what
+/// Word sets, as the box shows nothing itself. Where Word would break the
 /// one line that fills it ([`stands_in_box`]) as soon as it sets it wider
-/// than Folio, with room beside it, on the sides its text does not stand
-/// against: half its line's height on each.
+/// than Folio, there is room beside it, on the sides its text does not stand
+/// against: half its line's height on each. Above and below, the box holds
+/// Word's line with its baseline where Folio's is ([`Label::word_room`]).
 fn label_box(label: &Label, flavour: Flavour) -> (Pt, (i64, i64)) {
     let (mut at, mut size) = (label.at, (label.width.max(1), label.height.max(1)));
     if stands_in_box(label, flavour) {
@@ -1352,6 +1391,17 @@ fn label_box(label: &Label, flavour: Flavour) -> (Pt, (i64, i64)) {
             true => (at.1, size.1) = (at.1 - before, size.1 + both),
             false => (at.0, size.0) = (at.0 - before, size.0 + both),
         }
+    }
+    if flavour == Flavour::Word
+        && let Some((line, below)) = label.word_room()
+    {
+        let baseline = line * TWIP * 4 / 5;
+        // A line's spacing is whole twentieths of a point: less than one is
+        // no reason to move the box.
+        let up = baseline - label.baseline;
+        let up = if up.abs() < TWIP { 0 } else { up };
+        at.1 -= up;
+        size.1 = (size.1 + up).max(baseline + below).max(line * TWIP);
     }
     (at, size)
 }
@@ -1792,24 +1842,101 @@ mod tests {
         }
     }
 
+    /// A piece of 11pt text.
+    fn text(text: &str) -> Piece {
+        Piece::Run {
+            text: text.into(),
+            look: look(),
+            provenance: ProvenanceId(0),
+        }
+    }
+
+    fn look() -> Look {
+        Look {
+            font: "Source Serif 4".into(),
+            size: 1100,
+            color: Rgb(0, 0, 0),
+            bold: false,
+            italic: false,
+            caps: false,
+            baseline: 0,
+            spacing: 0,
+            hidden: false,
+        }
+    }
+
     #[test]
     fn a_line_in_word_puts_its_baseline_where_folio_does() {
-        // Folio's baseline 7,500 down a box of 10,000: Word's line is
-        // four fifths above the baseline.
-        let label = Label {
-            baseline: 7_500,
-            ..label(8_000, 10_000, TextAlign::Center)
+        // A shape's own text: Folio's baseline 11pt down a box of 15pt, so
+        // 3.5pt below the middle. Word's is four fifths of the line's
+        // height below its top.
+        let own = Label {
+            baseline: 139_700,
+            ..label(300_000, 190_500, TextAlign::Start)
         };
-        assert_eq!(label.word_line(false) * 4 / 5, 7_500);
-        // Centred in its shape, the baseline is 2,500 below the middle.
-        let line = label.word_line(true);
-        assert!((line * 4 / 5 - line / 2 - 2_500).abs() <= 2, "{line}");
-        // Unknown, its line is as tall as its box.
+        let line = own.word_line().unwrap() * TWIP;
+        assert!((line * 4 / 5 - line / 2 - 44_450).abs() <= TWIP, "{line}");
+        // Where its line is not known, or it has several, Word sets its own.
         let unknown = Label {
             baseline: 0,
-            ..label
+            ..own.clone()
         };
-        assert_eq!(unknown.word_line(true), 10_000);
+        let several = Label {
+            pieces: vec![text("one\ntwo")],
+            ..own
+        };
+        for label in [unknown, several] {
+            assert_eq!(label.word_line(), None);
+            assert_eq!(label.word_room(), None);
+        }
+    }
+
+    #[test]
+    fn a_label_in_word_has_room_for_what_word_sets() {
+        // Text whose font fits its box keeps the box.
+        let words = Label {
+            baseline: 144_780,
+            pieces: vec![text("gravity")],
+            ..label(300_000, 191_770, TextAlign::Start)
+        };
+        let ((_, y), (_, height)) = label_box(&words, Flavour::Word);
+        assert_eq!((y, height), (200_000, 191_770));
+        // A formula's box grows above and below, its baseline kept: 11pt
+        // `W = m g`, 8.8pt above its baseline and 2.3pt below it.
+        for align in [TextAlign::Start, TextAlign::Center, TextAlign::End] {
+            let formula = Label {
+                baseline: 111_760,
+                pieces: vec![Piece::Math {
+                    math: Math {
+                        formula: folio_math::Formula::default(),
+                        number: folio_math::NumberFormat::POINT,
+                        vector: folio_math::layout::VectorStyle::BoldUpright,
+                        line: None,
+                        display: false,
+                        paragraph: false,
+                        provenance: ProvenanceId(0),
+                    },
+                    look: look(),
+                    fallback: String::new(),
+                }],
+                ..label(500_000, 140_970, align)
+            };
+            let ((_, y), (_, height)) = label_box(&formula, Flavour::Word);
+            let (line, below) = formula.word_room().unwrap();
+            let baseline = y + line * TWIP * 4 / 5;
+            assert!((baseline - 311_760).abs() <= 1, "{baseline}");
+            // Cambria Math reaches 0.95 of its size above the baseline and
+            // 0.25 below it.
+            assert!(baseline - y > 11 * 12_700 * 95 / 100);
+            assert!(below > 11 * 12_700 / 4);
+            assert!(y + height >= baseline + below);
+            assert!(height >= line * TWIP);
+            // On a slide, which cuts nothing, it keeps its box.
+            assert_eq!(
+                label_box(&formula, Flavour::Slide),
+                ((100_000, 200_000), (500_000, 140_970))
+            );
+        }
     }
 
     #[test]

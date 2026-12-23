@@ -866,20 +866,18 @@ impl shapes::Host for WordHost<'_, '_> {
             shapes::TextAlign::Center => Some(super::styles::Align::Center),
             shapes::TextAlign::End => Some(super::styles::Align::End),
         };
-        if align == shapes::TextAlign::Center && !label.wraps {
-            // Its line exactly as tall as puts its baseline where Folio
-            // has it, so that Word centres the text and not the document's
-            // taller line (twentieths of a point, 635 EMU each). A label
-            // that is not centred itself is a shape's own text.
-            let own = label.align != shapes::TextAlign::Center;
-            // One with a formula, taller than its text, keeps all of its
-            // box, as Word cuts what is taller than an exact line.
-            let line = match label.has_math() {
-                true => label.height,
-                false => label.word_line(own),
-            } / 635;
-            paragraph.format.line_exact = u32::try_from(line).ok().filter(|h| *h > 0);
-        }
+        // Its line exactly as tall as puts its baseline where Folio has it,
+        // so that neither the document's taller line nor a font Word sets
+        // lower moves it. A label that is not centred itself is a shape's
+        // own text, which Word centres in the shape.
+        let own = align == shapes::TextAlign::Center && label.align != align;
+        let line = match own {
+            true => label.word_line(),
+            false => label.word_room().map(|(line, _)| line),
+        };
+        paragraph.format.line_exact = line
+            .and_then(|line| u32::try_from(line).ok())
+            .filter(|line| *line > 0);
         // A label's paragraph holds runs and formulas only, which cannot
         // fail to write.
         let _ = write_boxed_paragraph(w, &paragraph, self.parts);

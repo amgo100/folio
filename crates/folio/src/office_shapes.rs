@@ -259,24 +259,18 @@ pub(crate) fn item_shapes(
     made
 }
 
-/// Where the baseline of a label's text stands in its box: its largest
-/// run's, as a raised or lowered run is smaller; 0 for one without text.
+/// Where the baseline of a label's line stands in its box, that of the box
+/// layout sets it in, as a fraction's numerator stands above it; 0 for one
+/// without text.
 fn baseline(label: &ResolvedLabel) -> i64 {
-    type Run = Option<(Abs, Abs)>;
-    fn largest(items: &[(Point, FragmentItem)], y: Abs, found: &mut Run) {
-        for (at, item) in items {
-            match item {
-                FragmentItem::Text(run) if found.is_none_or(|(size, _)| run.size > size) => {
-                    *found = Some((run.size, y + at.y));
-                }
-                FragmentItem::Group(group) => largest(&group.items, y + at.y, found),
-                _ => {}
-            }
-        }
-    }
-    let mut found = None;
-    largest(&label.items, Abs::zero(), &mut found);
-    found.map_or(0, |(_, y)| emu(y))
+    label
+        .items
+        .iter()
+        .find_map(|(at, item)| match item {
+            FragmentItem::Group(own) => Some(emu(at.y + own.first_baseline)),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 /// Whether a label's box lies inside a preset's box with its middle at

@@ -158,6 +158,42 @@ fn a_drawings_label_that_is_a_formula_has_a_zero_width_space_beside_it() {
 }
 
 #[test]
+fn a_drawings_label_has_a_box_as_tall_as_word_sets_it() {
+    // Word cuts what reaches past a label's box, and its math font is
+    // taller than Folio's (D-1900-1, #1900).
+    let world = world(
+        "draw { export-as: native; font-size: 11pt; }\n",
+        "#draw(width: 6cm, alt: \"Two forces\")[\
+         #arrow((0, 0), (4, 0), label: $F / 2$)\
+         #arrow((0, 0), (0, 2), label: $W = m g$)\
+         ]\n",
+    );
+    let (document, _, _) = compile(&world);
+    let number = |text: &str, key: &str| -> f64 {
+        let at = text.find(key).expect(text) + key.len();
+        let rest = &text[at..];
+        rest[..rest.find('"').unwrap()].parse().unwrap()
+    };
+    let mut boxes = document.split("<wps:cNvSpPr txBox=\"1\"/>").skip(1);
+    for _ in 0..2 {
+        let label = boxes.next().expect(&document);
+        assert!(label.contains("w:lineRule=\"exact\""), "{label}");
+        let line = number(label, "w:line=\"") / 20.0;
+        let height = number(label, " cy=\"") / 12_700.0;
+        // The baseline is four fifths of the line down, that of the whole
+        // formula: 11pt Cambria Math reaches 12pt above that of `F / 2`,
+        // and 7.5pt below it.
+        assert!(line * 0.8 > 13.0, "{line}: {label}");
+        assert!(height - line * 0.8 > 5.5, "{height}: {label}");
+        if label.contains("m:den") {
+            assert!(line * 0.8 > 14.0, "{line}: {label}");
+            assert!(height - line * 0.8 > 7.0, "{height}: {label}");
+        }
+    }
+    assert!(boxes.next().is_none(), "{document}");
+}
+
+#[test]
 fn inline_formulas_take_the_format_of_their_text() {
     // A formula in coloured, larger, bold text has that colour, size and
     // weight on its runs, beside the math font, as the text's runs have
