@@ -1073,14 +1073,33 @@ pub(super) struct FormulaLine {
     /// The lines of the text around it.
     text: LineHeight,
     /// How much more room Word leaves above its first line, past `above`,
-    /// and below its last, in twentieths of a point.
-    more: (u32, u32),
+    /// and below that than Folio, in twentieths of a point, negative where
+    /// it leaves less.
+    more: (i32, i32),
 }
 
 /// How far Word's line of a display formula reaches above and below its
 /// baseline at least, as shares of its font size: as the text of its math
 /// font does (measured, #1941).
 const FORMULA_REACH: (f64, f64) = (0.95, 0.222);
+
+/// The same of lines that align, which Word sets as one array (measured).
+const ARRAY_REACH: (f64, f64) = (0.83, 0.0);
+
+/// How far a display formula reaches.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Reach {
+    /// Above its first baseline and below its last in Folio's layout.
+    pub(super) above: Abs,
+    pub(super) below: Abs,
+    /// How much further in Word ([`folio_ooxml::omml::past`]).
+    pub(super) past: (f64, f64),
+    /// Whether Word sets its lines as one array.
+    pub(super) array: bool,
+    /// From its first baseline to its last in Folio's layout, with how many
+    /// lines come after the first, where they are of text's height.
+    pub(super) span: Option<(Abs, usize)>,
+}
 
 impl FormulaLine {
     /// One in a computed style, whose text has lines of `height`; its first
@@ -1090,14 +1109,36 @@ impl FormulaLine {
         props: &Properties,
         style: &ComputedStyle,
         height: TextLine,
-        reach: Option<(Abs, Abs)>,
+        reach: Option<Reach>,
     ) -> Self {
         let size = font_size(props, style);
         let above = above_formula(props, style);
-        let past = |least: f64, reach: Abs| twips((size * least - reach).max(Abs::zero()));
-        let more = reach.map_or((0, 0), |(ascent, descent)| {
-            let first = past(FORMULA_REACH.0, ascent);
-            (first.saturating_sub(above), past(FORMULA_REACH.1, descent))
+        let signed = |length: Abs| (length.to_pt() * 20.0).round() as i32;
+        let more = reach.map_or((0, 0), |reach| {
+            let least = match reach.array {
+                true => ARRAY_REACH,
+                false => FORMULA_REACH,
+            };
+            // What Word's text needs, or as much further than Folio's as its
+            // kind reaches.
+            let past =
+                |least: f64, past: f64, own: Abs| signed((size * least - own).max(size * past));
+            let past = match reach.span {
+                // Lines of text need no more than that.
+                Some(_) => (
+                    past(least.0, 0.0, reach.above),
+                    past(least.1, 0.0, reach.below),
+                ),
+                None => (
+                    past(least.0, reach.past.0, reach.above),
+                    past(least.1, reach.past.1, reach.below),
+                ),
+            };
+            let line = size * (FORMULA_REACH.0 + FORMULA_REACH.1);
+            let lines = reach
+                .span
+                .map_or(0, |(span, lines)| signed(line * lines as f64 - span));
+            (past.0 - above as i32, past.1 + lines)
         });
         let leading = match style.value(props, props.builtin("leading")) {
             Some(Value::Length(leading)) => twips((*leading).max(Abs::zero())),
@@ -1133,6 +1174,9 @@ pub(super) struct Placed {
     pub(super) half: u32,
     /// Whether it is a paragraph, which can have a space before it.
     pub(super) spaced: bool,
+    /// How much more room Word leaves below it than Folio, where it is a
+    /// formula and no frame of its own holds it.
+    pub(super) past: u32,
 }
 
 /// The frame a paragraph is written in: of its innermost framed block, as
@@ -1184,8 +1228,9 @@ pub(super) struct FrameEdges {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Piece {
     /// Whether it is of formulas, which has no sides: Word draws those of a
-    /// formula past the text's, and shades one without as far as the cell's
-    /// text goes, which is where the fill ends.
+    /// formula past the text's, and shades one without 1.4 pt past the
+    /// cell's text on each side (measured), as far as it draws those of the
+    /// text's pieces.
     formula: bool,
     top: Edge,
     bottom: Edge,
@@ -1195,7 +1240,7 @@ struct Piece {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Edge {
     /// The frame's, this many points closer to what it holds.
-    Outer(u32),
+    Outer(i32),
     /// Against the next piece, with this many twentieths of a point of the
     /// fill between.
     Inner(u32),
@@ -1206,7 +1251,7 @@ impl Edge {
     fn side(self, outer: Option<FrameSide>, fill: Option<Rgb>, most: u32) -> Option<FrameSide> {
         match self {
             Self::Outer(closer) => outer.map(|side| FrameSide {
-                space: side.space.saturating_sub(closer),
+                space: side.space.saturating_add_signed(-closer).min(most),
                 ..side
             }),
             Self::Inner(space) => super::templates::padding_side(fill, points(space), most),
@@ -1262,7 +1307,9 @@ impl FrameEdges {
     pub(super) fn around(&self, borders: ParagraphBorders, fill: Option<Rgb>) -> ParagraphBorders {
         let most = borders.most_space();
         let bottom = widened(borders.bottom, fill, self.below, most).0;
-        let borders = match self.in_cell {
+        // Word shades a formula as far past the text as it draws a frame's
+        // sides, so a fill in pieces keeps them there (#1941).
+        let borders = match self.in_cell && self.piece.is_none() {
             true => borders.in_cell(),
             false => borders,
         };
@@ -2267,17 +2314,20 @@ fn part_formulas(
         let mut over = (room(whole.top) + room(whole.bottom)) as i32
             - (inset.0 + inset.1 + edges[first].above + edges[last].below) as i32
             - (raised - lowered);
-        // As many whole points off a side as it has.
+        // As many whole points off a side as it has, or onto it as Word sets.
         let closer = |over: &mut i32, side: Option<FrameSide>| {
-            let points = ((*over).max(0).unsigned_abs() + 10) / 20;
-            let points = points.min(side.map_or(0, |side| side.space));
-            *over -= points as i32 * 20;
+            let points = (*over as f64 / 20.0).round() as i32;
+            let points = side.map_or(0, |side| {
+                let space = side.space as i32;
+                points.clamp(space - most as i32, space)
+            });
+            *over -= points * 20;
             points
         };
         // Word's room above a formula that starts the box, off its top.
         let mut top = Edge::Outer(0);
         if let Some(line) = formula(first) {
-            let mut above = (line.above + line.more.0) as i32;
+            let mut above = line.above as i32 + line.more.0;
             top = Edge::Outer(closer(&mut above, whole.top));
             over += above;
         }
@@ -2315,8 +2365,8 @@ fn part_formulas(
             // What Word has too much so far comes off the space beside a
             // formula, as far as there is any.
             let mut wanted = space as i32;
-            over += formula(at).map_or(0, |line| line.more.1 as i32);
-            over += is.map_or(0, |line| line.more.0 as i32);
+            over += formula(at).map_or(0, |line| line.more.1);
+            over += is.map_or(0, |line| line.more.0);
             over += match (is, formula(at)) {
                 (Some(line), Some(_)) => line.above as i32,
                 (None, None) => 0,
@@ -2372,7 +2422,7 @@ fn part_formulas(
             ));
         }
         if let Some(line) = formula(last) {
-            over += line.more.1 as i32;
+            over += line.more.1;
         }
         if let Some((_, piece)) = pieces.last_mut() {
             piece.bottom = Edge::Outer(closer(&mut over, whole.bottom));
@@ -3001,6 +3051,12 @@ impl Styles {
             story: flow.story,
             half: if plain { flow.extra / 2 } else { 0 },
             spaced: !used.table,
+            past: match flow.lines {
+                Lines::Formula(line) if plain && line.more.1 >= LEAST_CHANGE as i32 => {
+                    line.more.1.unsigned_abs()
+                }
+                _ => 0,
+            },
         })
     }
 

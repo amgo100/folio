@@ -254,8 +254,10 @@ fn the_cells_of_a_row_share_the_smallest_top_margin() {
     let (formula, bottom) = margins(&document, "<m:oMathPara").unwrap();
     near(text, 160 - HALF);
     assert_eq!(text, formula);
-    // The formula has nothing beyond it to share: all its padding stays.
-    assert_eq!(bottom, 160);
+    // The formula has nothing beyond it to share, but its padding gives way
+    // to what Word leaves below it and Folio does not, at most 2.2 pt of
+    // 10 pt text (#1941).
+    assert!((116..150).contains(&bottom), "{bottom}");
     assert_eq!(
         text + twips(&document, &styles, "<m:oMathPara", "before"),
         160
@@ -540,7 +542,10 @@ fn a_fill_in_a_cell_is_as_wide_and_as_high_with_a_formula() {
     let [top, left, bottom, right] = sides(&document, &styles, "Plain.");
     assert!(left.is_some() && left == right);
 
-    // The formula's piece has no sides, and meets the text's.
+    // The formula's piece has no sides, and meets the text's, whose sides
+    // stand where Word draws them 1.4 pt past the cell's text, as far as it
+    // shades the formula.
+    let (left, right) = (left.map(|at| at + 2), right.map(|at| at + 2));
     let (document, styles) = compile("First.\n\n$ v = u + a t $");
     let first = sides(&document, &styles, "First.");
     assert_eq!(first, [top, left, None, right]);
@@ -574,6 +579,25 @@ fn a_fill_in_a_cell_is_as_wide_and_as_high_with_a_formula() {
         "{above:?} {foot:?}"
     );
     assert_eq!((start, end), (None, None));
+}
+
+/// Word sets the limits of a sum further out than Folio, and lines that
+/// align closer together, which the foot of their fill makes up for (#1941).
+#[test]
+fn a_fills_foot_makes_up_for_the_height_of_its_formula() {
+    let foot = |formula: &str| {
+        let (document, styles) = compile(
+            "frame { background: #dde8f5; padding: 25pt; }\n",
+            &format!("#grid(column-tracks: (1fr,))[\n#cell[#frame[First.\n\n{formula}]]\n]\n"),
+        );
+        side(&document, &styles, FORMULA, "bottom").unwrap()
+    };
+    let (sum, line) = (foot("$ v = sum_(k = 1)^n k $"), foot("$ v &= u + a t $"));
+    let lines = foot("$ v &= u + a t \\\n s &= u t $");
+    assert!(
+        sum < line && line < 25 && lines > line,
+        "{sum} {line} {lines}"
+    );
 }
 
 /// A border of the element's own stays one frame, which restyling its style

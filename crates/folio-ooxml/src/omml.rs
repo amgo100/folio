@@ -169,6 +169,11 @@ pub fn fits(formula: &Formula) -> bool {
 /// grow, such as a root's or a sum's. Scripts, but for those of a relation,
 /// which stand over and under it, accents and what stands in a row are not.
 pub fn tall(formula: &Formula) -> bool {
+    formula.lines().len() > 1 || high(formula)
+}
+
+/// Whether a line of a formula is higher than one of text, as [`tall`] says.
+pub fn high(formula: &Formula) -> bool {
     fn grows(node: &Node) -> bool {
         match node {
             Node::Frac(frac) => !frac.linear || node.rows().into_iter().any(high),
@@ -191,8 +196,39 @@ pub fn tall(formula: &Formula) -> bool {
     fn high(row: &Row) -> bool {
         row.nodes().iter().any(grows)
     }
-    let lines = formula.lines();
-    lines.len() > 1 || lines.iter().any(|line| high(&line.row))
+    formula.lines().iter().any(|line| high(&line.row))
+}
+
+/// How much further a display formula reaches above and below its baseline
+/// in Word than in Folio, as shares of its font size, by the highest thing in
+/// its row: Word's math font is always its own, and sets the limits of a sum
+/// and the bar of a root further out. Measured in Word (#1941), a stacked
+/// fraction's as the mean of low and high ones; the rest are taken to reach
+/// as fractions do.
+pub fn past(formula: &Formula) -> (f64, f64) {
+    const SUM: (f64, f64) = (0.455, 0.2);
+    const FRACTION: (f64, f64) = (0.24, 0.02);
+    const ROOT: (f64, f64) = (0.125, 0.075);
+    /// Whether a row holds a node that `is` asks for, not looking into
+    /// those that set their parts over one another.
+    fn holds(row: &Row, is: fn(&Node) -> bool) -> bool {
+        row.nodes().iter().any(|node| {
+            let stacked = matches!(node, Node::Frac(_) | Node::Root(_) | Node::Nary(_));
+            is(node) || !stacked && node.rows().into_iter().any(|row| holds(row, is))
+        })
+    }
+    let any = |is: fn(&Node) -> bool| formula.lines().iter().any(|line| holds(&line.row, is));
+    let sum = |node: &Node| {
+        matches!(node, Node::Nary(nary) if !folio_math::is_integral(nary.op)
+            && (nary.sub.is_some() || nary.sup.is_some()))
+    };
+    if any(sum) {
+        SUM
+    } else if !any(|node| matches!(node, Node::Frac(_))) && any(|n| matches!(n, Node::Root(_))) {
+        ROOT
+    } else {
+        FRACTION
+    }
 }
 
 /// Whether a formula's lines align: it has several and alignment points
