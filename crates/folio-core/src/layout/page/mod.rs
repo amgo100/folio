@@ -94,6 +94,7 @@ pub(super) mod container;
 pub(super) mod floats;
 mod margin;
 mod run;
+mod spread;
 
 pub use self::cache::{PageCache, PageStats};
 pub(super) use self::container::alone_height;
@@ -927,6 +928,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_code(codes::PAGE_OVERFLOW)
                 .with_hint("shorten the note, or widen the margin column"),
             );
+        }
+        if spread::in_spreads(&styled.page, props) {
+            report_spreads(db, &spread::crossings(text, props, &pages));
         }
         report_slide_overflow(db, build, &pages);
         for span in &placements.stuck {
@@ -3328,7 +3332,8 @@ fn build_pages(
     // mirrored on a left-hand page of a two-sided document (D-77-1).
     // Pages count from 1, so the first is a right-hand page.
     let page_value = |name: &str| styled.page.value(props, super::builtin(props, name));
-    let two_sided = matches!(page_value("sides"), Some(Value::Keyword(k)) if k.as_str() == "two");
+    let two_sided = spread::in_spreads(&styled.page, props);
+    let keeps_spreads = two_sided && spread::any_kept(text, props);
     let multiple = match page_value("page-count-multiple") {
         Some(Value::Int(n @ (2 | 4))) => *n as usize,
         _ => 1,
@@ -3599,6 +3604,7 @@ fn build_pages(
             sought: None,
             places_notes: true,
             outer_right: !page_master.inner_right,
+            ends_spread: keeps_spreads && spread::ends_spread(pages.len()),
             drops_start: false,
             container_floats: None,
             column_breaks: false,
@@ -4745,6 +4751,31 @@ fn first_namespace(host: Option<&ComponentHost>, name: &folio_component::Compone
         .map_or_else(|| name.namespace(), |c| c.manifest.namespace())
 }
 
+/// Reports the blocks with `keep-on-spread` set across spreads (SPEC §7.1,
+/// D-1340-1).
+fn report_spreads(db: &dyn Db, crossings: &[spread::Crossing]) {
+    for crossing in crossings {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                crossing.span,
+                eco_format!(
+                    "this block runs from page {} to page {}, which are not on one spread, \
+                     despite `keep-on-spread`",
+                    crossing.first + 1,
+                    crossing.last + 1
+                ),
+            )
+            .with_code(codes::CROSSES_SPREAD)
+            .with_hint(if crossing.starts_left {
+                "it does not fit on two facing pages: shorten it"
+            } else {
+                "start it on a left-hand page with `break-before: even-page`, or shorten it"
+            }),
+        );
+    }
+}
+
 fn report(db: &dyn Db, out: &PageOut) {
     for constraint in &out.relaxed {
         let (span, code, message, hint) = match *constraint {
@@ -4899,6 +4930,7 @@ mod tests {
             radius: Default::default(),
             keep_with_next: false,
             keep_together: false,
+            keep_on_spread: false,
             breakable: true,
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),

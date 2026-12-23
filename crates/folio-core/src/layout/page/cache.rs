@@ -88,6 +88,8 @@ pub(super) struct Entry {
     /// figure that reaches into the body. A page that does not is found
     /// on either side, so that a mirrored page keeps its body (§2.3).
     sided: Option<(bool, bool)>,
+    /// Whether it ends its spread ([`PageRequest::ends_spread`]).
+    ends_spread: bool,
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
@@ -255,6 +257,7 @@ impl PageCache {
             grid: page.grid,
             note_grid: page.note_grid,
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
+            ends_spread: page.ends_spread,
             body: page.body,
             align: page.align,
             area_tops: page.area_tops.clone(),
@@ -372,6 +375,7 @@ impl Entry {
             || self.margin != page.margin
             || self.margin_gap != page.margin_gap
             || self.margin_outer != page.margin_outer
+            || self.ends_spread != page.ends_spread
             || self.grid != page.grid
             || self.align != page.align
             || self.area_tops != page.area_tops
