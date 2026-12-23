@@ -1688,8 +1688,10 @@ impl Collector<'_> {
     }
 
     /// Collects paragraphs in a block of their own that joins no block of
-    /// the document, and returns the first: what only a drawing draws.
-    fn detached(
+    /// the document, and returns the first: what only a drawing, or the box
+    /// of a missing image, draws. Content may hold more such paragraphs, as
+    /// a label that shows a missing image does, which are not its own.
+    pub(super) fn detached(
         &mut self,
         style: &ComputedStyle,
         element: &Element,
@@ -1719,13 +1721,16 @@ impl Collector<'_> {
                 .with_hint("put the footnote in the text around the drawing"),
             );
         }
-        if self.pending.len() > before + 1 {
+        let own: Vec<usize> = (before..self.pending.len())
+            .filter(|index| self.apart.insert(*index))
+            .collect();
+        if own.len() > 1 {
             self.draw_warning(
                 element.span,
                 "a drawing's label is one paragraph, so only its first is drawn".into(),
             );
         }
-        (self.pending.len() > before).then_some(before)
+        own.first().copied()
     }
 
     /// The look of a primitive from its computed style ([`look`]), with the
@@ -1750,14 +1755,15 @@ impl Collector<'_> {
     /// animation (SPEC §10.3), which it has not seen, as far as its
     /// variant decides: not content for other variants.
     fn selects(&self, child: &Element) -> bool {
-        if is_variant_block(child)
-            && let Some(eval::Value::Str(name)) = child.field("variant")
-        {
-            let this = self.build.variant(self.db).as_ref().map(|v| v.as_str());
-            let inside = is_builtin(&child.name, "in-variant");
-            return (this == Some(name.as_str())) == inside;
-        }
-        true
+        crate::variants::condition::shows(
+            crate::variants::condition::values(
+                self.db,
+                self.build.project(self.db),
+                self.build.variant(self.db).clone(),
+            ),
+            self.build.variant(self.db).as_ref(),
+            child,
+        )
     }
 
     /// Whether Select would leave out an element of a sampled state of an

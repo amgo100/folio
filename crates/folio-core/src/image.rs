@@ -115,16 +115,24 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
             )
         }
         ImageFormat::Pdf => {
-            let pdf = hayro_syntax::Pdf::new(Arc::new(Shared(bytes.clone())))
-                .map_err(|e| broken(&format_args!("{e:?}")))?;
-            let Some(page) = pdf.pages().first() else {
+            // Within the reader's limits, and a panic in it is the file's
+            // fault, as in `pdf_page_fits`.
+            let pdf = std::panic::catch_unwind(|| {
+                hayro_syntax::Pdf::new_limited(Arc::new(Shared(bytes.clone())))
+            })
+            .map_err(|_| broken(&"the PDF reader failed on it"))?
+            .map_err(|e| broken(&format_args!("{e:?}")))?;
+            // Pages past a limit are missing.
+            let first = pdf.pages().first();
+            pdf_within_limits(&pdf).map_err(|e| broken(&e))?;
+            let Some(page) = first else {
                 return Err(broken(&"it has no pages"));
             };
             let (width, height) = page.render_dimensions();
             let (width, height) = (f64::from(width), f64::from(height));
             // The size is checked first, as reading the page takes longer.
             natural_size_fits(format, width, height)?;
-            pdf_page_fits(page).map_err(|e| broken(&e))?;
+            pdf_page_fits(&pdf, page).map_err(|e| broken(&e))?;
             (width, height)
         }
     };
@@ -304,11 +312,31 @@ fn too_large(total: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks that what was read of a PDF file so far took no more than a file
+/// may.
+fn pdf_within_limits(pdf: &hayro_syntax::Pdf) -> Result<(), String> {
+    match pdf.limit_reached() {
+        Some(hayro_syntax::Limit::Stream) => Err(format!(
+            "its streams take more than the {} decompressed that Folio reads",
+            megabytes(hayro_syntax::MAX_STREAM_BYTES)
+        )),
+        Some(hayro_syntax::Limit::Read) => {
+            Err("its page takes more work to draw than Folio does".into())
+        }
+        None => Ok(()),
+    }
+}
+
 /// Checks that a PDF figure's page can be drawn within the PDF reader's
 /// limits, by converting it to SVG as the PDF writer and the renderer do:
 /// no form XObject that draws itself, no more work than the reader does,
-/// and images that take at most [`MAX_IMAGE_BYTES`] decoded together.
-fn pdf_page_fits(page: &hayro_syntax::page::Page<'_>) -> Result<(), String> {
+/// images that take at most [`MAX_IMAGE_BYTES`] decoded together, and
+/// other streams that decompress to at most as much together, or to
+/// [`hayro_syntax::MAX_READ_BYTES`] counted as often as they are read.
+fn pdf_page_fits(
+    pdf: &hayro_syntax::Pdf,
+    page: &hayro_syntax::page::Page<'_>,
+) -> Result<(), String> {
     use hayro_svg::hayro_interpret::{InterpreterSettings, InterpreterWarning};
     use std::sync::Mutex;
     let warnings = Arc::new(Mutex::new(Vec::new()));
@@ -351,6 +379,7 @@ fn pdf_page_fits(page: &hayro_syntax::page::Page<'_>) -> Result<(), String> {
             _ => {}
         }
     }
+    pdf_within_limits(pdf)?;
     // The writers parse the page converted as an SVG drawing, which holds a
     // copy of an image for each time it is drawn: the drawing is checked as
     // an SVG file is, so that one the writers could not parse, or whose

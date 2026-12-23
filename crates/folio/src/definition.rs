@@ -98,7 +98,7 @@ fn definition_at(world: &World, path: &str, byte: usize) -> Vec<Target> {
 /// and its reference word. `None` where the project has no such element.
 pub fn schema_text(world: &World, name: &str) -> Option<String> {
     let name = QualifiedName::new(name)?;
-    let schema = folio_core::model::schema(world.db(), world.project(), &name)?;
+    let schema = folio_core::model::editing_schema(world.db(), world.project(), &name)?;
     let mut out = format!("# `{name}`\n\n");
     let kind = match schema.kind {
         ElementKind::Block => "A block element",

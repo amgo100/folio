@@ -305,6 +305,11 @@ fn compound_text(compound: &Compound, out: &mut EcoString) {
                 compound_text(inner, out);
                 out.push(')');
             }
+            Pseudo::Not(inner) => {
+                out.push_str(":not(");
+                compound_text(inner, out);
+                out.push(')');
+            }
             Pseudo::Left => out.push_str(":left"),
             Pseudo::Right => out.push_str(":right"),
         }

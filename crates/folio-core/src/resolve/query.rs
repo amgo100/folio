@@ -136,13 +136,19 @@ pub(super) enum Kind {
         drop_stop: bool,
         number: NumberFormat,
     },
-    /// What an element in the body of a `list-of` shows of an instance:
-    /// the instance's number in document order ([`crate::model::listed`]).
+    /// What an element in the body of a `list-of` or a `collected` shows of
+    /// an instance.
     Value {
-        instance: usize,
+        instance: Instance,
         show: ListValue,
         number: NumberFormat,
         lang: folio_text::Lang,
+    },
+    /// The word and full number of an entry of a collection (D-1335-1): the
+    /// numbered elements it is of, outermost first.
+    FullNumber {
+        word: Option<EcoString>,
+        links: EcoVec<crate::variants::collect::Link>,
     },
     /// A total of a field, shown with a decimal marker.
     Total { field: EcoString, marker: char },
@@ -152,6 +158,15 @@ pub(super) enum Kind {
         name: Name,
         marker: char,
     },
+}
+
+/// The instance an element of an entry shows something of.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Instance {
+    /// By its number in document order ([`crate::model::listed`]).
+    Number(usize),
+    /// By its location, for an entry of a collection.
+    At(Location),
 }
 
 /// What `counter()`, `term()` and `field(..)` show in the body of a

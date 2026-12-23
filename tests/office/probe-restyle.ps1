@@ -21,7 +21,11 @@
 #   and the changed one sets a colour of its own, or the paragraph's colour
 #   differed from its style's before the change (a run's own colour, from a
 #   content override, a character style or a formula, which is counted as
-#   partly coloured). Which styles set a colour or an underline is read
+#   partly coloured). A paragraph holding a run whose character style, or
+#   one that is based on short of the changed one, sets a colour may be of
+#   two colours, as the run rightly keeps its own (a run-in heading's
+#   separator, in a paragraph in Normal); so with an underline. Which
+#   styles set a colour or an underline is read
 #   from the package's styles.xml.
 # - Each style based on the changed one, as Word resolves it, must take
 #   each new value unless it or a style between them sets that property.
@@ -283,8 +287,9 @@ function Open-RestyleDoc($word, $path) {
 # the changed style's family. `between` is whether a style between them
 # sets a colour of its own, `ubetween` an underline; `own` the colour its
 # styles gave it before the change, which it had unless a run of it has a
-# colour of its own.
-function Test-RestyleItem($rec, $b, $a, $isOwn, $between, $ubetween, $own) {
+# colour of its own. `ckept` is whether it holds a run that keeps a colour
+# its character style sets, `ukept` an underline: it may then be mixed.
+function Test-RestyleItem($rec, $b, $a, $isOwn, $between, $ubetween, $own, $ckept = $false, $ukept = $false) {
   $what = "$($b.where) ($($b.style)): '$($b.text)'"
   if ($isOwn) { $rec.own += 1 } else { $rec.based_on_it += 1 }
   if ($a.colour -eq $script:RestyleColour) { $rec.coloured += 1 }
@@ -293,11 +298,11 @@ function Test-RestyleItem($rec, $b, $a, $isOwn, $between, $ubetween, $own) {
     if ($a.underline -ne 1) { $rec.notes += "formula not underlined throughout: $what" }
     return
   }
-  if ($a.underline -ne 1 -and -not $ubetween) {
+  if ($a.underline -ne 1 -and -not $ubetween -and -not ($ukept -and $a.underline -eq $script:Mixed)) {
     if ($isOwn) { $rec.failures += "not underlined throughout: $what" }
     else { $rec.failures += "not underlined throughout, though its style is based on it: $what" }
   }
-  if (-not $between -and $b.colour -eq $own -and $a.colour -ne $script:RestyleColour) {
+  if (-not $between -and $b.colour -eq $own -and $a.colour -ne $script:RestyleColour -and -not ($ckept -and $a.colour -eq $script:Mixed)) {
     $rec.failures += "colour $($a.colour), not the style's, though no style between sets one: $what"
   }
 }
@@ -428,13 +433,26 @@ function Test-Restyle($word, $path) {
           Test-RestyleItem $rec $b[$i] $a[$i] ($name -eq $style) (Test-Between $cchains[$name] $style $sets) (Test-Between $cchains[$name] $style $usets) (Get-RunColour $b[$i])
         }
       }
+      # Paragraphs holding a run that keeps a colour, or an underline, which
+      # its character style's chain sets short of the changed style.
+      $ckept = @{}; $ukept = @{}
+      foreach ($name in $runs.Keys) {
+        $c = Test-Between $cchains[$name] $style $sets
+        $u = Test-Between $cchains[$name] $style $usets
+        foreach ($run in $runs[$name]) {
+          foreach ($k in $run.keys) {
+            if ($c) { $ckept[$k] = $true }
+            if ($u) { $ukept[$k] = $true }
+          }
+        }
+      }
       if ($after.Count -ne $before.Count) {
         $rec.failures += "the document has $($after.Count) paragraphs after the change, $($before.Count) before"
       } else {
         for ($i = 0; $i -lt $before.Count; $i += 1) {
           $b = $before[$i]; $a = $after[$i]
           if ($kind -eq "paragraph" -and $chains[$b.style] -contains $style) {
-            Test-RestyleItem $rec $b $a ($b.style -eq $style) (Test-Between $chains[$b.style] $style $sets) (Test-Between $chains[$b.style] $style $usets) $colour[$b.style]
+            Test-RestyleItem $rec $b $a ($b.style -eq $style) (Test-Between $chains[$b.style] $style $sets) (Test-Between $chains[$b.style] $style $usets) $colour[$b.style] $ckept.ContainsKey($b.key) $ukept.ContainsKey($b.key)
           } elseif ($holding.ContainsKey($b.key)) {
             continue
           } elseif ($a.underline -ne $b.underline -or $a.colour -ne $b.colour) {

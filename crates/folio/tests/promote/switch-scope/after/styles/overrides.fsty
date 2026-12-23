@@ -1,0 +1,7 @@
+@variant[audience=teacher] {
+  @target pdf {
+    #{fig:ball} strong {
+      font-weight: 400;
+    }
+  }
+}

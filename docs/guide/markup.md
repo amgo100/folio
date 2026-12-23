@@ -345,6 +345,17 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
+A picture you have not made yet does not stop you: name its file, and PDF
+and the preview show a dashed box of its `width` with its `alt` text, and a
+warning, until the file is there. Word and PowerPoint files leave it out.
+With `--ci` or `--strict` a missing picture is an error, so a finished
+paper never has such a box. A stylesheet can restyle it, or give it the
+shape most of your pictures have:
+
+```fsty
+image > placeholder { aspect-ratio: 4 / 3; background: #f4f4f4; }
+```
+
 `#icon("path")` sets a small picture beside words, as tall as their font
 and standing on the line. An SVG icon that paints in `currentColor`, as
 most icon sets do, is drawn in the colour of the text around it, so one

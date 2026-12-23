@@ -34,6 +34,11 @@ pub struct ParagraphStyle {
     /// The markers that hang before its first line (SPEC §4.5), whose
     /// gutter replaces the first line's indent.
     pub hang: Option<Hang>,
+    /// Whether it is set a line longer than its best breaks set it, where
+    /// its spaces stretch far enough for that ([`linebreak::break_looser`]):
+    /// asked for by the layout of a container's region, never by a style
+    /// (SPEC §13.2, D-1344-2).
+    pub looser: bool,
 }
 
 /// Markers that hang in a gutter before a paragraph's first line (SPEC
@@ -287,6 +292,11 @@ pub fn layout_paragraph(
         protrusion: input.style.protrusion,
     };
     let widths: Vec<f64> = slots.iter().map(|s| s.width.to_pt()).collect();
+    if input.style.looser
+        && let Some(ends) = linebreak::break_looser(&prepared.breakable, &widths, &params, deadline)
+    {
+        return prepared.set(input, &ends, &widths, &params, true);
+    }
     let broken = linebreak::break_lines(&prepared.breakable, &widths, &params, deadline);
     prepared.set(input, &broken.ends, &widths, &params, broken.optimal)
 }
@@ -836,24 +846,23 @@ fn extent(segments: &[Segment], metrics: &[SegmentMetrics], range: Range<usize>)
 }
 
 /// How tall the capitals and the "x" of the text in a range are: those of
-/// the tallest of its segments, raised or lowered text counted only where
-/// there is no other. `None` where it holds only objects, such as a picture,
-/// and spaces.
+/// the tallest of its segments, of raised and lowered text where `raised`
+/// and of the rest where not. `None` where it holds no such text, but only
+/// objects, such as a picture, and spaces.
 pub(super) fn text_heights(
     text: &str,
     segments: &[Segment],
     metrics: &[SegmentMetrics],
     range: &Range<usize>,
+    raised: bool,
 ) -> Option<(Abs, Abs)> {
     let mut tallest: Option<&SegmentMetrics> = None;
     for (segment, m) in segments.iter().zip(metrics) {
         let part = segment.range.start.max(range.start)..segment.range.end.min(range.end);
         if !matches!(segment.kind, SegmentKind::Object)
             && text.get(part).is_some_and(|t| !t.trim().is_empty())
-            && tallest.is_none_or(|t| {
-                let level = |m: &SegmentMetrics| m.shift == Abs::zero();
-                (level(m), m.ascent) > (level(t), t.ascent)
-            })
+            && (m.shift != Abs::zero()) == raised
+            && tallest.is_none_or(|t| m.ascent > t.ascent)
         {
             tallest = Some(m);
         }

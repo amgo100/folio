@@ -36,7 +36,9 @@ mod sites;
 mod timed;
 
 pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
-pub use self::scenes::{Scene, SceneDrawing, Schedule, drawn, hidden_at_start, scene, schedule};
+pub use self::scenes::{
+    Scene, SceneDrawing, Schedule, clicks, drawn, hidden_at_start, scene, schedule,
+};
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
 pub(crate) use self::timed::moments;
 pub use self::timed::{follows, left_still, playable, restyled_by};

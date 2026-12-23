@@ -39,6 +39,7 @@ use crate::model::document;
 use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, master_name};
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
+use crate::variants::condition;
 
 mod frames;
 mod generate;
@@ -351,6 +352,11 @@ pub const TICK_PART: &str = "tick";
 /// minor ticks, as [`TICK_PART`] does its ticks; the base stylesheet hides
 /// them (`display: none`).
 pub const MINOR_TICK_PART: &str = "minor-tick";
+
+/// The name of the part of an `image` element whose file does not exist
+/// that holds the style of the box standing for it (SPEC §7.2, #1341),
+/// matched and found as [`TICK_PART`] is.
+pub const PLACEHOLDER_PART: &str = "placeholder";
 
 /// The name of the part of a `footnote` element that holds the style of
 /// its note (see [`StyledNode`]).
@@ -727,20 +733,27 @@ fn style_walk(
     walker.styler.set_root(Some(root.style.root_size()));
     let page = {
         let key = MatchKey::new(db, build, super::rules::page_view(), None);
-        let matched = match_node(db, key).clone();
+        // The rules of every page: `page:not(:first)` matches this view too.
+        let matched: EcoVec<u32> = match_node(db, key)
+            .iter()
+            .copied()
+            .filter(|&r| {
+                let subject = cascade.rules[r as usize].selector.steps.last();
+                subject.is_none_or(|(_, page)| !page.tells_pages_apart())
+            })
+            .collect();
         walker.compute(None, &matched, &EcoVec::new())
     };
-    // The masters the rules name, and `blank`, which pads the document
-    // (SPEC §7.1).
+    // The masters the rules name, `page:not(.landscape)` too, and `blank`,
+    // which pads the document (SPEC §7.1).
     let mut names: BTreeSet<EcoString> = cascade
         .rules
         .iter()
         .filter_map(|rule| {
             let (_, page) = rule.selector.steps.first()?;
-            (page.name == Some(NodeName::Page))
-                .then(|| page.classes.first().cloned())
-                .flatten()
+            (page.name == Some(NodeName::Page)).then(|| page.tested_classes().cloned())
         })
+        .flatten()
         .collect();
     names.insert("blank".into());
     let two_sided = matches!(
@@ -941,6 +954,8 @@ impl<'a> Walker<'a> {
                 if calls_component(content) {
                     let mut named: Vec<EcoString> = Vec::new();
                     let mut sets: Vec<EcoString> = Vec::new();
+                    // The classes a `:not(..)` of a rule leaves out.
+                    let mut left_out: BTreeSet<EcoString> = BTreeSet::new();
                     for rule in cascade.rules.iter() {
                         let steps = &rule.selector.steps;
                         if super::rules::is_furniture_piece(steps)
@@ -949,7 +964,13 @@ impl<'a> Walker<'a> {
                             let classes: Vec<&str> =
                                 piece.classes.iter().map(EcoString::as_str).collect();
                             sets.push(class_set(&classes.join(" ")));
-                            for class in &piece.classes {
+                            left_out.extend(
+                                piece
+                                    .negated()
+                                    .filter(|n| !n.classes.is_empty())
+                                    .map(|n| EcoString::from(n.classes.join(" "))),
+                            );
+                            for class in piece.tested_classes() {
                                 if !named.contains(class) {
                                     named.push(class.clone());
                                 }
@@ -969,6 +990,17 @@ impl<'a> Walker<'a> {
                                 EcoString::from(chosen.join(" "))
                             })
                             .collect();
+                    } else {
+                        // What one rule leaves out may be of the classes of
+                        // another, whose style alone would take the rule
+                        // (`piece:not(.stamp)`, `piece.num`).
+                        let named_sets = sets.clone();
+                        for out in &left_out {
+                            for own in &named_sets {
+                                sets.push(class_set(&format!("{own} {out}")));
+                            }
+                        }
+                        sets.extend(left_out.iter().map(|out| class_set(out)));
                     }
                     // And a piece of no class, or of classes no rule
                     // names, which `page footer piece` rules style.
@@ -1675,22 +1707,30 @@ impl<'a> Walker<'a> {
             let owner = (span, location);
             children.push(self.vector_node(siblings, i, context, &style, &own, owner));
         }
-        // An axis's ticks, as its parts (SPEC §9.1).
-        if let Child::Element(element) = child
-            && element.name.namespace.is_none()
-            && element.name.name.as_str() == "axis"
-        {
+        // An axis's ticks (SPEC §9.1) and what stands for a missing image
+        // (§7.2), as their parts.
+        let parts: &[&str] = match child {
+            Child::Element(element) if element.name.namespace.is_none() => {
+                match element.name.name.as_str() {
+                    "axis" => &[TICK_PART, MINOR_TICK_PART],
+                    "image" if element.field(crate::eval::MISSING).is_some() => &[PLACEHOLDER_PART],
+                    _ => &[],
+                }
+            }
+            _ => &[],
+        };
+        if !parts.is_empty() {
             let owner = (span, location);
             let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
             let context = Some(ContextKey::new(self.db, view, context));
-            // The axis stands in the chain the scoped rules of content
+            // The element stands in the chain the scoped rules of content
             // match its parts against, as it does for its children.
             let scoped = !self.scoped.is_empty();
             if scoped {
                 let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
                 self.scoped_chain.push(view);
             }
-            for part in [TICK_PART, MINOR_TICK_PART] {
+            for &part in parts {
                 children.push(self.virtual_part(part, context, &style, owner));
             }
             if scoped {
@@ -2485,7 +2525,9 @@ impl<'a> Walker<'a> {
         let applies = rule.scopes().all(|scope| {
             let mut names = scope.names().map(|n| n.get().clone());
             match scope.kind() {
-                "variant" => names.any(|n| self.variant.as_ref().is_some_and(|v| v.as_str() == n)),
+                "variant" => {
+                    condition::scope_applies(self.switches(), self.variant.as_ref(), scope)
+                }
                 "target" => {
                     names.any(|n| self.target.is_some() && Target::from_name(&n) == self.target)
                 }
@@ -2694,20 +2736,13 @@ impl<'a> Walker<'a> {
     /// conditions say: `#in-variant` of this variant, `#except-variant` of
     /// another (SPEC §6.2).
     fn kept(&self, element: &Element) -> bool {
-        let inside = match element.name.name.as_str() {
-            _ if element.name.namespace.is_some() => return true,
-            "in-variant" => true,
-            "except-variant" => false,
-            _ => return true,
-        };
-        let Some(Value::Str(name)) = element.field("variant") else {
-            return true;
-        };
-        let this = self
-            .variant
-            .as_ref()
-            .is_some_and(|v| v.as_str() == name.as_str());
-        this == inside
+        condition::shows(self.switches(), self.variant.as_ref(), element)
+    }
+
+    /// The value of each switch in the build's variant.
+    fn switches(&self) -> &'a condition::Values {
+        let project = self.build.project(self.db);
+        condition::values(self.db, project, self.variant.clone())
     }
 
     /// Whether child `i` of a grid, whose style is `parent`, computes

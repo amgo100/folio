@@ -1,0 +1,85 @@
+"""Writes the hostile PDF figures of #376 and #382 beside this script.
+
+    python3 crates/folio-core/tests/untrusted/make.py
+
+- flate-bomb.pdf: a page whose content stream is 1 GB of zeros, compressed
+  twice, which makes it a few kilobytes.
+- deep-functions.pdf: a shading whose stitching function stitches the next,
+  10,000 deep.
+- deep-colour-spaces.pdf: a colour space whose alternate is the next, 10,000
+  deep.
+"""
+
+import zlib
+from pathlib import Path
+
+HERE = Path(__file__).parent
+DEPTH = 10_000
+
+
+def stream(entries, data):
+    head = f"<< {entries} /Length {len(data)} >>\nstream\n"
+    return head.encode() + data + b"\nendstream"
+
+
+def pdf(page, content, packed=()):
+    """A PDF of one page, whose content stream is object 4; `packed` are
+    objects 6 onwards, in the object stream 5."""
+    head, body = [], b""
+    for i, item in enumerate(packed):
+        head.append(f"{6 + i} {len(body)}")
+        body += item.encode() + b" "
+    head = (" ".join(head) + " ").encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 4 0 R {page} >>".encode(),
+        content,
+        stream(
+            f"/Type /ObjStm /N {len(packed)} /First {len(head)} /Filter /FlateDecode",
+            zlib.compress(head + body, 9),
+        ),
+    ]
+    out, entries = b"%PDF-1.7\n", b"\0" * 7
+    for i, item in enumerate(objects):
+        entries += b"\1" + len(out).to_bytes(4, "big") + b"\0\0"
+        out += f"{i + 1} 0 obj\n".encode() + item + b"\nendobj\n"
+    for i in range(len(packed)):
+        entries += b"\2" + (5).to_bytes(4, "big") + i.to_bytes(2, "big")
+    number, start = 6 + len(packed), len(out)
+    entries += b"\1" + start.to_bytes(4, "big") + b"\0\0"
+    table = stream(
+        f"/Type /XRef /Size {number + 1} /W [1 4 2] /Root 1 0 R /Filter /FlateDecode",
+        zlib.compress(entries, 9),
+    )
+    out += f"{number} 0 obj\n".encode() + table + b"\nendobj\n"
+    return out + f"startxref\n{start}\n%%EOF\n".encode()
+
+
+def zeros(size):
+    pack = zlib.compressobj(9)
+    block = bytes(1 << 20)
+    return b"".join(pack.compress(block) for _ in range(size >> 20)) + pack.flush()
+
+
+bomb = stream("/Filter [/FlateDecode /FlateDecode]", zlib.compress(zeros(1 << 30), 9))
+(HERE / "flate-bomb.pdf").write_bytes(pdf("", bomb))
+
+functions = [
+    f"<</FunctionType 3/Functions[{7 + i} 0 R]/Domain[0 1]/Bounds[]/Encode[0 1]>>"
+    for i in range(DEPTH)
+] + ["<</FunctionType 2/Domain[0 1]/C0[0 0 0]/C1[1 0 0]/N 1>>"]
+shading = "/ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Function 6 0 R"
+(HERE / "deep-functions.pdf").write_bytes(
+    pdf(f"/Resources << /Shading << /S << {shading} >> >> >>", stream("", b"/S sh"), functions)
+)
+
+tint = "<</FunctionType 2/Domain[0 1]/C0[0]/C1[1]/N 1>>"
+spaces = [f"[/Separation/Ink {7 + i} 0 R {tint}]" for i in range(DEPTH)] + ["[/DeviceGray]"]
+(HERE / "deep-colour-spaces.pdf").write_bytes(
+    pdf(
+        "/Resources << /ColorSpace << /C 6 0 R >> >>",
+        stream("", b"/C cs 0 scn 0 0 50 50 re f"),
+        spaces,
+    )
+)

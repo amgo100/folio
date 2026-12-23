@@ -335,6 +335,36 @@ fn a_line_that_is_a_formula_alone_has_its_baseline() {
 }
 
 #[test]
+fn a_picture_beside_a_formula_leaves_its_line_one_of_text() {
+    let image = "#image(\"a.svg\", alt: \"A box.\")";
+    let text = format!("{BEFORE}$17 = (a/b)/c$ {image}#sidenote[Words.]\n");
+    let mut world = world("", &text);
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"80\">\
+               <rect width=\"60\" height=\"80\"/></svg>";
+    world.set_file("a.svg", svg.as_bytes()).unwrap();
+    let pages = pages(&world);
+    close(baseline(&pages, "Words"), baseline(&pages, "17"));
+}
+
+#[test]
+fn the_mark_of_a_note_does_not_make_a_pictures_line_one_of_text() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"60\" height=\"80\">\
+               <rect width=\"60\" height=\"80\"/></svg>";
+    let top = |numbering: &str| {
+        let style = format!(
+            "sidenote {{ align-point: top; baseline-shift: 0.35em; font-size: 0.7em; {numbering} }}\n"
+        );
+        let text = format!(
+            "{BEFORE}First. \\ #image(\"a.svg\", alt: \"A box.\")#sidenote[Words.] \\ Last.\n"
+        );
+        let mut world = world(&style, &text);
+        world.set_file("a.svg", svg.as_bytes()).unwrap();
+        note(&pages(&world)).0
+    };
+    close(top("numbering: \"1\";"), top(""));
+}
+
+#[test]
 fn a_figure_stays_below_the_wide_block_before_its_line() {
     let style = "wide { extend: outer; }\nmarginfigure { align-point: bottom; }\n";
     let text = format!(
