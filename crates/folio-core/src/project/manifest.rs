@@ -328,6 +328,33 @@ pub struct Output {
     /// fonts they use, where the fonts' licences allow (SPEC §2.5,
     /// D-113-1). `false` when not given.
     pub embed_fonts: Spanned<bool>,
+    /// `pdf-standard`: the accessibility standard PDF outputs are written
+    /// for (SPEC §11.1, D-162-1). PDF/UA-1 when not given.
+    pub pdf_standard: Spanned<PdfStandard>,
+}
+
+/// The accessibility standard of PDF outputs (SPEC §11.1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum PdfStandard {
+    /// PDF/UA-1, as PDF 1.7.
+    #[default]
+    Ua1,
+    /// PDF/UA-2, as PDF 2.0, with formulas as MathML.
+    Ua2,
+}
+
+impl PdfStandard {
+    /// The key of `[output]` that chooses it.
+    pub const KEY: &str = "pdf-standard";
+
+    fn parse(text: &str) -> Result<Self, Invalid> {
+        match text {
+            "ua-1" => Ok(Self::Ua1),
+            "ua-2" => Ok(Self::Ua2),
+            _ => Err(Invalid::new(eco_format!("unknown PDF standard `{text}`"))
+                .with_hint("the standards are `ua-1` and `ua-2`")),
+        }
+    }
 }
 
 impl Default for Output {
@@ -335,6 +362,7 @@ impl Default for Output {
         Self {
             path: Spanned::detached(OutputPattern::default()),
             embed_fonts: Spanned::detached(false),
+            pdf_standard: Spanned::detached(PdfStandard::default()),
         }
     }
 }
@@ -1235,13 +1263,18 @@ fn read_output(
     entry: Option<&ProjectPath>,
     components: &Components,
 ) -> Output {
-    table.check_keys(cx, &["embed-fonts", "path"]);
+    table.check_keys(cx, &["embed-fonts", "path", PdfStandard::KEY]);
     let embed_fonts = table
         .get("embed-fonts")
         .and_then(|v| v.bool(cx).map(|b| cx.spanned(b, v.span.clone())))
         .unwrap_or_else(|| Spanned::detached(false));
+    let pdf_standard = table
+        .get(PdfStandard::KEY)
+        .and_then(|v| v.parse(cx, PdfStandard::parse))
+        .unwrap_or_else(|| Spanned::detached(PdfStandard::default()));
     let fallback = || Output {
         embed_fonts,
+        pdf_standard,
         ..Output::default()
     };
     let Some(path) = table
@@ -1310,7 +1343,11 @@ fn read_output(
             .hint("rename a variant or version, or separate them in the path with `/`");
         }
     }
-    Output { path, embed_fonts }
+    Output {
+        path,
+        embed_fonts,
+        pdf_standard,
+    }
 }
 
 /// The file every build writes with an output pattern, with the version

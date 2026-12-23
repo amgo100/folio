@@ -23,6 +23,7 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
@@ -35,7 +36,7 @@ use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::pipeline::slides::Slides;
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
-use folio_core::project::ProjectPath;
+use folio_core::project::{PdfStandard, ProjectPath};
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
 use folio_core::style::{NodeName, Piece, StyledNode};
@@ -137,6 +138,8 @@ pub(crate) struct PdfInput {
     /// The fonts of text in SVG images.
     svg_fonts: folio_pdf::SvgFonts,
     navigation: Navigation,
+    /// The standard the project's PDF outputs are written for.
+    standard: folio_pdf::Standard,
     pub(crate) whole: DiagSpan,
 }
 
@@ -154,6 +157,7 @@ impl PdfInput {
             info: self.info.clone(),
             navigation: &self.navigation,
             svg_fonts: &self.svg_fonts,
+            standard: self.standard,
         }
     }
 
@@ -203,7 +207,18 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
                 .collect()
         })
         .unwrap_or_default();
-    let structure = structure(&text.root, text, &grids, resolution(db, build), &untitled);
+    let standard = match project.manifest(db).output.pdf_standard.v {
+        PdfStandard::Ua1 => folio_pdf::Standard::Ua1,
+        PdfStandard::Ua2 => folio_pdf::Standard::Ua2,
+    };
+    let structure = structure(
+        &text.root,
+        text,
+        &grids,
+        resolution(db, build),
+        &untitled,
+        standard == folio_pdf::Standard::Ua2,
+    );
     // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
         Some(Value::Content(content)) => Some(field_reading(db, build, content)),
@@ -257,17 +272,37 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         if let (Some(given), Some(source)) = (given, source.as_ref())
             && root.field("title") != Some(given)
         {
+            let name = standard.name();
             diag::report(
                 db,
                 Diagnostic::warning(
                     source.root.span,
-                    "the PDF does not claim PDF/UA-1, because the document's title is hidden, \
-                     and PDF/UA-1 asks for one",
+                    eco_format!(
+                        "the PDF does not claim {name}, because the document's title is hidden, \
+                         and {name} asks for one"
+                    ),
                 )
-                .with_hint(
+                .with_hint(eco_format!(
                     "the file takes its title only from what the variant shows: show the title, \
-                     styled as you wish, to claim PDF/UA-1",
-                ),
+                     styled as you wish, to claim {name}"
+                )),
+            );
+        } else if let asked = project.manifest(db).output.pdf_standard.span
+            && !asked.is_detached()
+        {
+            // A title is optional, so a document without one says nothing,
+            // unless the project asks for the standard by name (D-162-1).
+            let name = standard.name();
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    asked,
+                    eco_format!(
+                        "the PDF does not claim {name}, because the document has no title, and \
+                         {name} asks for one"
+                    ),
+                )
+                .with_hint("give it one with `#doc(title: [..])`"),
             );
         }
     }
@@ -310,6 +345,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         info,
         svg_fonts,
         navigation,
+        standard,
         whole,
     })
 }
@@ -683,24 +719,28 @@ pub(crate) fn pdf_check(db: &dyn Db, build: Build<'_>) -> Option<Preflight> {
     let check = &mut || db.unwind_if_revision_cancelled();
     // What drawing each image gives is kept across revisions, so an edit
     // that leaves an image alone does not decode it again.
+    let document = input.document(pages, &fonts);
+    let standard = document.standard;
     let prepare = &mut |image: &folio_component::Image, ua: bool| {
-        image_warning(db, PdfImage::new(db, image.clone(), ua)).clone()
+        image_warning(db, PdfImage::new(db, image.clone(), ua, standard)).clone()
     };
-    let checked = folio_pdf::preflight_with_images(&input.document(pages, &fonts), check, prepare);
+    let checked = folio_pdf::preflight_with_images(&document, check, prepare);
     for warning in &checked.warnings {
         input.warn(db, warning);
     }
     Some(checked)
 }
 
-/// An image as the PDF writer draws it, in a file that claims PDF/UA-1 or
-/// not.
+/// An image as the PDF writer draws it, in a file written for `standard`
+/// that claims it or not.
 #[salsa::interned(debug)]
 struct PdfImage<'db> {
     #[returns(ref)]
     image: folio_component::Image,
     #[returns(copy)]
     ua: bool,
+    #[returns(copy)]
+    standard: folio_pdf::Standard,
 }
 
 /// The warning drawing an image in a PDF gives
@@ -709,7 +749,7 @@ struct PdfImage<'db> {
 /// (SPEC §2.3).
 #[salsa::tracked(returns(ref))]
 fn image_warning<'db>(db: &'db dyn Db, image: PdfImage<'db>) -> Option<EcoString> {
-    folio_pdf::image_warning_message(image.image(db), image.ua(db))
+    folio_pdf::image_warning_message(image.image(db), image.ua(db), image.standard(db))
 }
 
 /// Emits a build (stage 9): the file its target writes, or `None` when the
@@ -1306,18 +1346,24 @@ fn entry_links(
 /// §11.1). Where a render template places the item's number instead, the
 /// marker is not set and the item has no `Lbl`, unless the template's own
 /// text starts with the marker's.
+///
+/// With `ua2`, as PDF/UA-2 asks, each formula is MathML too, a group with a
+/// caption is one of its own ([`Role::Captioned`]), and what the margin
+/// holds beside a paragraph's text is a note in it.
 pub(crate) fn structure(
     block: &TextBlock,
     text: &Text,
     grids: &[GridLayout],
     resolution: Option<&Resolution>,
     untitled: &HashSet<Location>,
+    ua2: bool,
 ) -> Tag {
     let s = Structure {
         text,
         grids,
         resolution,
         untitled,
+        ua2,
     };
     s.of(block, false)
 }
@@ -1332,9 +1378,30 @@ struct Structure<'a> {
     /// slides of a deck section whose heading is on no slide, which are
     /// groups, not sections (SPEC §11.1, §11.3).
     untitled: &'a HashSet<Location>,
+    /// Whether it is for PDF/UA-2: with formulas as MathML too, and with
+    /// elements only where ISO/TS 32005 allows them.
+    ua2: bool,
 }
 
 impl Structure<'_> {
+    /// A formula as MathML, where the structure has it: from the math tree
+    /// that layout sets, with its numbers and vectors as layout sets them.
+    fn math(&self, math: &TextMath) -> Option<Arc<folio_math::mathml::Element>> {
+        let settings = &math.settings;
+        self.ua2
+            .then(|| {
+                let mathml =
+                    math.formula
+                        .mathml(&settings.number, settings.vector, math.display)?;
+                Some(match math.display_style() {
+                    true => mathml.in_display_style(),
+                    false => mathml,
+                })
+            })
+            .flatten()
+            .map(Arc::new)
+    }
+
     fn of(&self, block: &TextBlock, in_note: bool) -> Tag {
         structure_of(block, self, in_note)
     }
@@ -1427,7 +1494,10 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         // A space shows no formula, though it shares its location with the
         // display measured for it (#564).
         Role::Formula if !is_space(block, text) => match display_math(block, text) {
-            Some(math) => tag.text = formula_alt(math),
+            Some(math) => {
+                tag.text = formula_alt(math);
+                tag.math = s.math(math);
+            }
             // A display whose formula a placeholder replaced shows the
             // placeholder's text, not a formula: it is a group, its text in
             // a paragraph, read as the text it shows (SPEC §6.3, §11.1). It
@@ -1476,6 +1546,9 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         let inside = held(paragraph, s, in_note, &|at| run_in.range.contains(&at));
         tag.children.extend(inside);
     }
+    if s.ua2 && tag.role == Role::Group && tag.children.iter().any(|c| c.role == Role::Caption) {
+        tag.role = Role::Captioned;
+    }
     tag
 }
 
@@ -1497,8 +1570,10 @@ fn held(
         .iter()
         .filter(|o| keep(o.at))
         .filter_map(|object| {
+            let mut mathml = None;
             let (role, description) = if let Some(m) = object.math.filter(|m| m.chunk == 0) {
                 let math = text.maths.get(m.formula);
+                mathml = math.and_then(|math| s.math(math));
                 (Role::Formula, math.and_then(formula_alt))
             } else if let Some(image) = &object.image {
                 (Role::Figure, image.alt.clone().and_then(clean))
@@ -1520,6 +1595,7 @@ fn held(
             };
             let mut child = Tag::new(role, located(object.span, object.location));
             child.text = description;
+            child.math = mathml;
             Some((object.at, child))
         });
     // A footnote's note, whose boxes the page builder draws
@@ -1533,6 +1609,10 @@ fn held(
             let mut note = s.of(&text.notes[anchor.note], true);
             // Drawn after its page's body (SPEC §7.8).
             note.foot = true;
+            note.margin = text.notes[anchor.note].margin;
+            if s.ua2 && matches!(note.role, Role::Group | Role::Captioned) {
+                note.role = Role::Note;
+            }
             (anchor.range.start, note)
         });
     let mut children: Vec<(usize, Tag)> = objects.chain(notes).collect();

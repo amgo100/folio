@@ -2,6 +2,9 @@
 //! Mathematical Alphanumeric Symbols of Unicode, which math fonts draw in
 //! each style.
 
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
 use crate::MathVariant;
 
 /// The style a character is set in.
@@ -127,6 +130,25 @@ pub(crate) fn map(c: char, alphabet: Alphabet) -> char {
         A::Monospace => latin(0x1D670, 0x1D68A).or_else(|| digits(0x1D7F6)),
     };
     mapped.and_then(char::from_u32).unwrap_or(c)
+}
+
+/// The character that [`map`] maps to `c` in some alphabet, or `c` itself:
+/// `x` for `𝑥`.
+pub(crate) fn unmap(c: char) -> char {
+    static PLAIN: LazyLock<HashMap<char, char>> = LazyLock::new(|| {
+        let letters = ('A'..='Z').chain('a'..='z').chain('0'..='9');
+        let greek = ('Α'..='ω').chain("ıȷϴ∇∂ϵϑϰϕϱϖ".chars());
+        letters
+            .chain(greek)
+            .flat_map(|plain| ALPHABETS.map(|alphabet| (map(plain, alphabet), plain)))
+            .filter(|(mapped, plain)| mapped != plain)
+            .collect()
+    });
+    // No letter below the letterlike symbols is mapped to.
+    if c < '\u{2100}' {
+        return c;
+    }
+    PLAIN.get(&c).copied().unwrap_or(c)
 }
 
 /// A Greek letter in a math alphabet whose capitals start at `upper` and
