@@ -12465,12 +12465,12 @@ pub(crate) fn export_box(
 }
 
 /// The most pixels of a fallback made ahead, a little more than an A4 page
-/// has at 300 dpi. A larger one, or one that shows an image, which may be
-/// decoded to far more pixels than its own, is made at once by the writer
-/// itself, so that such pixels are never in memory together and an image
-/// shown twice is decoded once. With one thread every fallback is, which
-/// also keeps the work on the thread that the instruction-count benchmarks
-/// measure.
+/// has at 300 dpi: larger ones are made at once by the writer itself, so
+/// that their pixels are never in memory together. So is one that shows an
+/// image, which may be decoded to far more pixels than its own: the writer
+/// keeps the images it decoded, so one shown twice is decoded once. With one
+/// thread every fallback is, which also keeps the work on the thread that
+/// the instruction-count benchmarks measure.
 const MAX_AHEAD: u64 = 10_000_000;
 
 /// Bytes made on another thread of the caller's `rayon` pool while the
