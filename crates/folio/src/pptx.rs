@@ -1473,13 +1473,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     );
     // Their drawings are drawn again at that size, their text at its own.
     refit::redraw(db, build, &smaller, (&mut boxes, &mut step_boxes), &before);
-    for (location, group, _) in smaller {
-        // A drawing written as shapes is its picture here.
+    for (location, group, share) in smaller {
+        // A drawing written as shapes is its picture here; the box of a
+        // missing image is made smaller, its words at their own size.
         let drafts = deck_slides.iter_mut().filter(|made| made.group == group);
         for item in drafts.flat_map(|made| &mut made.free) {
             if item.location == location
-                && let FreeKind::Native(native) = &item.kind
+                && let FreeKind::Native(native) = &mut item.kind
             {
+                if native.missing.is_some() {
+                    native.share = share;
+                    continue;
+                }
                 item.kind = FreeKind::Laid {
                     alt: native.alt.clone(),
                     provenance: native.id,
@@ -5745,6 +5750,9 @@ struct Native {
     /// For an image whose file does not exist, the box that stands for it
     /// (SPEC §7.2, #1341), which its laid-out box sizes.
     missing: Option<crate::missing::Missing>,
+    /// The share of its laid-out size that box keeps where its slide is too
+    /// full for its pictures (`tall`).
+    share: f64,
 }
 
 impl Native {
@@ -7540,6 +7548,7 @@ impl<'a> Cx<'a> {
             labels,
             unshown,
             missing: None,
+            share: 1.0,
         }
     }
 
@@ -7581,6 +7590,7 @@ impl<'a> Cx<'a> {
             labels: HashMap::new(),
             unshown: HashSet::new(),
             missing: Some(missing),
+            share: 1.0,
         })
     }
 
@@ -10323,24 +10333,26 @@ fn place(
                 // The drawing's own box: the innermost of its location, as
                 // its block may share it, measured in the whole box, scaled
                 // as the block's is.
+                // The box of a missing image on a slide too full for its
+                // pictures keeps a share of that.
+                let share = native.share;
                 let own = boxes.get(&location).map(|(origin, size, fragment)| {
                     let frame = frame_of(*origin, *size);
                     let (at, size) = innermost(fragment, location, folio_component::Point::zero())
                         .unwrap_or((folio_component::Point::zero(), fragment.size));
-                    Frame {
-                        x: frame.x + emu(at.x * scale.0),
-                        y: frame.y + emu(at.y * scale.1),
+                    let size = folio_component::Size::new(size.width * share, size.height * share);
+                    let frame = Frame {
+                        x: frame.x + emu(at.x * share * scale.0),
+                        y: frame.y + emu(at.y * share * scale.1),
                         width: emu(size.width * scale.0),
                         height: emu(size.height * scale.1),
-                    }
+                    };
+                    (frame, size)
                 });
                 let plain = drawings.get(&(location, 0));
                 let resolved = drawings.get(&(location, step)).or(plain);
                 let shapes = match &native.missing {
-                    Some(missing) => boxes.get(&location).map(|(_, _, fragment)| {
-                        let at = folio_component::Point::zero();
-                        let own = innermost(fragment, location, at);
-                        let size = own.map_or(fragment.size, |(_, size)| size);
+                    Some(missing) => own.map(|(_, size)| {
                         missing
                             .drawing(size, render.db.layout_cache())
                             .map(Box::new)
@@ -10350,7 +10362,7 @@ fn place(
                         .map(|(plain, resolved)| native.shapes(plain, resolved)),
                 };
                 match (own, shapes) {
-                    (Some(frame), Some(Ok(drawing))) => {
+                    (Some((frame, _)), Some(Ok(drawing))) => {
                         slide.shapes.push(Shape::Drawing { frame, drawing });
                         continue;
                     }

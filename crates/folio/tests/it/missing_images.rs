@@ -565,6 +565,33 @@ fn a_deck_embeds_the_letters_of_the_box() {
     assert!(font("Quartz & Jug @ §") > font("cab"));
 }
 
+/// On a slide too full for its pictures the box is smaller, and still a text
+/// box, its words at their own size.
+#[test]
+fn a_full_slide_makes_the_box_smaller() {
+    let slide = |above: &str| {
+        format!(
+            "#slide[\n  == Full\n  {above}\n\n  #image(\"a.png\", alt: \"one to come\", width: \
+             50%)\n\n  Words.\n]\n"
+        )
+    };
+    let shown = |main: &str| {
+        let xml = part(&world(main, ""), Target::Pptx, "ppt/slides/slide1.xml");
+        assert!(xml.contains("one to come</a:t>"), "{xml}");
+        let boxed = xml.split("<p:grpSp>").nth(1).expect("the box").to_owned();
+        let of = |name: &str| {
+            let rest = boxed.split(name).nth(1).expect("the attribute");
+            rest.split('"').next().unwrap().parse::<i64>().unwrap()
+        };
+        assert_eq!(of("<a:ext cx=\""), of("<a:chExt cx=\""), "{boxed}");
+        (of("<a:ext cx=\""), of(" sz=\""))
+    };
+    let (whole, words) = shown(&slide("Words."));
+    let (smaller, same) = shown(&slide(&"Words.\n\n  ".repeat(9)));
+    assert!(smaller < whole * 9 / 10, "{smaller} of {whole}");
+    assert_eq!(words, same);
+}
+
 /// An answer that a paper only measures is not in its file, nor is the text
 /// of a missing image in it.
 #[test]
