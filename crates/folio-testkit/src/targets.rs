@@ -391,10 +391,10 @@ pub fn build_from_disk(root: &Path) {
 }
 
 /// The parts of [`editing_session`], after each of which it reports.
-pub const SESSION: [&str; 4] = ["opened", "typed", "restyled", "exported"];
+pub const SESSION: [&str; 5] = ["compiled", "opened", "typed", "restyled", "exported"];
 
 /// An editing session on the reference document, as Studio's core process
-/// has one: the document opened and laid out for the editor, 40 letters
+/// has one: the document compiled, then laid out for the editor, 40 letters
 /// typed on the fast path, a figure dragged and the body's font size
 /// changed, each laid out again and checked, then exports to PDF and Word.
 /// Calls `after` with the name of each part ([`SESSION`]) once it is done.
@@ -416,9 +416,13 @@ pub fn editing_session(spec: &Spec, mut after: impl FnMut(&'static str)) {
         *shown = Some(editor_pages(world, None));
         folio::check(world, Target::Pdf, None).expect("not cancelled");
     };
+    let compiled = folio::compile(&world, Target::Pdf, None).expect("not cancelled");
+    assert!(compiled.output.is_some(), "the build has no errors");
+    drop(compiled);
+    after(SESSION[0]);
     let mut shown = None;
     show(&world, &mut shown);
-    after(SESSION[0]);
+    after(SESSION[1]);
 
     let word = Edit::word(&project);
     let clock = folio::layout::SystemClock::new();
@@ -436,7 +440,7 @@ pub fn editing_session(spec: &Spec, mut after: impl FnMut(&'static str)) {
         }
         typist.settle(&world).expect("not cancelled");
     }
-    after(SESSION[1]);
+    after(SESSION[2]);
 
     let mut editor = Editor::new();
     editor.open(&world, MAIN).expect("the entry file");
@@ -447,13 +451,13 @@ pub fn editing_session(spec: &Spec, mut after: impl FnMut(&'static str)) {
         .edit_source(&style.path, style.range, style.with)
         .expect("a valid edit");
     show(&world, &mut shown);
-    after(SESSION[2]);
+    after(SESSION[3]);
 
     for target in [Target::Pdf, Target::Docx] {
         let compiled = folio::compile(&world, target, None).expect("not cancelled");
         assert!(compiled.output.is_some(), "the build has no errors");
     }
-    after(SESSION[3]);
+    after(SESSION[4]);
     drop(shown);
 }
 

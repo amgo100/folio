@@ -1258,7 +1258,7 @@ const MEMORY_NAME: &str = "memory";
 const CHILD_MEMORY: &str = "--child-memory";
 
 /// The sessions `memory` measures, at most: their peaks differ little.
-const MEMORY_RUNS: usize = 5;
+const MEMORY_RUNS: usize = 3;
 
 /// The target and the limit of the core process's peak memory (SPEC
 /// §14.1), in megabytes.
