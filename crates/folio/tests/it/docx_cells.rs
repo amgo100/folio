@@ -160,6 +160,8 @@ fn a_cell_whose_text_has_a_fraction_keeps_its_lines() {
     let (top, bottom) = margins(&document, "First.").unwrap();
     assert_eq!(top, 0);
     near(bottom, 160 + HALF);
+    let (document, styles) = of("card { padding: 8pt; }\n", "$a =^\"def\" b$");
+    assert_eq!(spacing(&document, &styles, "First.", "lineRule"), "atLeast");
     // A header with a fill of its own keeps its height.
     let filled = "card { padding: 8pt; }\ncard header { background: #eee; }\n";
     let (document, styles) = of(filled, "$a = b / c$");
