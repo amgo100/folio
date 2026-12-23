@@ -192,6 +192,9 @@ impl Eq for ImageRepr {}
 
 /// A bitmap image.
 ///
+/// Folio: decoded where it is created, not on another thread, so that the raw
+/// pixels of several images are never in memory together (FOLIO.md).
+///
 /// This type is cheap to hash and clone, but expensive to create.
 #[derive(Debug, Hash, Eq, PartialEq, Clone)]
 pub struct Image(Arc<ImageRepr>);
@@ -203,7 +206,7 @@ impl Image {
         let metadata = png_metadata(data.as_ref())?;
 
         Ok(Self(Arc::new(ImageRepr {
-            inner: Deferred::new(move || decode_png(data.as_ref())),
+            inner: Deferred::now(decode_png(data.as_ref())),
             metadata,
             sip: hash,
             interpolate,
@@ -216,7 +219,7 @@ impl Image {
         let metadata = jpeg_metadata(data.as_ref())?;
 
         Ok(Self(Arc::new(ImageRepr {
-            inner: Deferred::new(move || decode_jpeg(data)),
+            inner: Deferred::now(decode_jpeg(data)),
             metadata,
             sip: hash,
             interpolate,
@@ -237,7 +240,7 @@ impl Image {
         metadata.icc = icc_profile;
 
         Ok(Self(Arc::new(ImageRepr {
-            inner: Deferred::new(move || decode_jpeg(data)),
+            inner: Deferred::now(decode_jpeg(data)),
             metadata,
             sip: hash,
             interpolate,
@@ -250,7 +253,7 @@ impl Image {
         let metadata = gif_metadata(data.as_ref())?;
 
         Ok(Self(Arc::new(ImageRepr {
-            inner: Deferred::new(move || decode_gif(data)),
+            inner: Deferred::now(decode_gif(data)),
             metadata,
             sip: hash,
             interpolate,
@@ -265,7 +268,7 @@ impl Image {
         let metadata = webp_metadata(data.as_ref())?;
 
         Ok(Self(Arc::new(ImageRepr {
-            inner: Deferred::new(move || decode_webp(data)),
+            inner: Deferred::now(decode_webp(data)),
             metadata,
             sip: hash,
             interpolate,
@@ -289,7 +292,7 @@ impl Image {
         };
 
         Ok(Self(Arc::new(ImageRepr {
-            inner: Deferred::new(move || {
+            inner: Deferred::now({
                 let bytes_per_component = (image.bits_per_component().as_u8() / 8) as u32;
                 let color_channel_len = bytes_per_component
                     * image.color_space().num_components() as u32
@@ -328,7 +331,7 @@ impl Image {
         };
 
         Self(Arc::new(ImageRepr {
-            inner: Deferred::new(move || {
+            inner: Deferred::now({
                 let (color_channel, alpha_channel, bits_per_component) =
                     handle_u8_image(&data, ColorSpace::RGBA);
 

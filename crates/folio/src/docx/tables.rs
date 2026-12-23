@@ -32,8 +32,11 @@ use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
 use folio_ooxml::docx::{
-    Block, BuiltinStyle, Cell, CellAlign, Inline, LineHeight, ParagraphStyle, Row, RowMerge, Table,
+    Block, BuiltinStyle, Cell, CellAlign, Direct, Inline, LineHeight, ParagraphStyle, Row,
+    RowMerge, Table,
 };
+use folio_ooxml::omml;
+use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
@@ -52,9 +55,26 @@ pub(super) struct Tables {
     /// The tables, in the order they start: a table's slot is taken when
     /// it starts and filled when its last cell is written.
     drafts: Vec<Option<TableDraft>>,
+    /// The margins above and beside the text of each cell with content, a
+    /// table's before those of the tables in it ([`share_leading`]).
+    insets: Vec<Inset>,
     /// The grids as the last layout pass lays them out, by instance,
     /// read when the first grid is met.
     grids: Option<HashMap<Location, GridLayout>>,
+}
+
+/// Where Word sets the text of a cell from the cell's edges, in twentieths
+/// of a point.
+#[derive(Debug)]
+struct Inset {
+    /// The cell's drafts.
+    content: Range<usize>,
+    /// The padding above it in Folio's layout.
+    padding: u32,
+    /// The top margin Word gives it.
+    top: u32,
+    /// Its left margin.
+    left: u32,
 }
 
 impl Tables {
@@ -75,10 +95,6 @@ impl Tables {
         self.items.len()
     }
 }
-
-/// The room Word leaves above a formula on a line of its own, in ems
-/// (measured).
-const ABOVE_FORMULA: f64 = 0.3;
 
 /// Where the row of an item that is a formula stands, in twentieths of a
 /// point: from the start of its column, before the column's end, and the
@@ -142,6 +158,8 @@ pub(super) fn fit_item(cx: &mut Cx<'_>, table: usize, indent: i32, right: i32) {
 /// A table before its cells' blocks are made: each cell names the drafts
 /// that hold its content.
 struct TableDraft {
+    /// The element it shows, and where it was met.
+    element: (String, ProvenanceId),
     /// The name of its style.
     name: String,
     /// Its look, which its style gives.
@@ -700,6 +718,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         widen_last(room, &mut widths, &mut rows_out, look.margins);
     }
     cx.tables.drafts[index] = Some(TableDraft {
+        element: (block.element.to_string(), cx.id(block.span, block.location)),
         name,
         look,
         indent: twips(at),
@@ -1231,7 +1250,7 @@ pub(super) fn formula_item<'a>(
     let single = step.is_none().then(|| {
         let size = block.style.value(cx.props, cx.props.builtin("font-size"));
         match size {
-            Some(Value::Length(size)) if tall => twips(*size * ABOVE_FORMULA),
+            Some(Value::Length(size)) if tall => twips(*size * super::styles::ABOVE_FORMULA),
             _ => 0,
         }
     });
@@ -1303,7 +1322,7 @@ pub(super) fn formula_item<'a>(
     };
     cell(cx, widths[1], centred, Default::default(), &|cx| {
         let from = cx.drafts.len();
-        cx.display_math(math, block);
+        cx.display_math(math, block, true);
         for draft in &mut cx.drafts[from..] {
             draft.format.line = single.map(|_| LineHeight::Multiple(240));
         }
@@ -1319,6 +1338,7 @@ pub(super) fn formula_item<'a>(
     };
     cx.tables.items.insert(index, row);
     cx.tables.drafts[index] = Some(TableDraft {
+        element: (block.element.to_string(), cx.id(block.span, block.location)),
         name: "Formula Item".into(),
         look: Look {
             borders: TableBorders::default(),
@@ -1377,7 +1397,8 @@ fn blocks(
         // The paragraph that starts a page before the table, if any,
         // which also parts it from a table before it; else an empty one
         // that does, as low as Word sets one, so that it adds no line
-        // Folio's layout does not have.
+        // Folio's layout does not have, with the rest of the space between
+        // the two after it (#1807).
         // Only in the body: Word ignores a page break in a cell.
         let breaks = made[i]
             .take()
@@ -1477,6 +1498,207 @@ fn blocks(
         i = draft.end.max(i + 1);
     }
     out
+}
+
+/// Moves half of what the lines of each cell's text have beyond it between
+/// the cell's top and bottom margins, before the styles are made: Folio puts
+/// half of it above a line's text and half below, Word all of it on one side
+/// (D-1780-1).
+///
+/// Where the top margin has room for it, the lines stay at least as high as
+/// Folio's, with it all above the text, and half goes from the top margin to
+/// the bottom one. Else, as in the body of a box with a header, the lines are
+/// a multiple of single spacing, with it all below, and half goes from the
+/// bottom margin to the top one. A multiple would make a line with a
+/// fraction or a picture higher than Folio's: text with one keeps its lines,
+/// and what the top margin has no room for comes off the foot of the row
+/// above, as far as that has it.
+pub(super) fn share_leading(cx: &mut Cx<'_>, drafts: &[Draft]) {
+    let Cx {
+        tables: Tables {
+            drafts: tables,
+            insets,
+            ..
+        },
+        styles,
+        notes,
+        direct,
+        ..
+    } = cx;
+    for table in tables.iter_mut().flatten() {
+        let common = table.look.margins;
+        let mut moved = false;
+        let ruled = table.look.borders.inside_h.is_some() || table.look.header_rule.is_some();
+        for at in 0..table.rows.len() {
+            let (before, rest) = table.rows.split_at_mut(at);
+            let row = &mut rest[0];
+            // The one cell above a row of one, with nothing drawn between.
+            let mut over = match (before.last_mut().map(|r| &mut r.cells[..]), &row.cells[..]) {
+                (Some([over]), [cell])
+                    if !ruled
+                        && over.format.borders.is_none()
+                        && cell.format.borders.is_none()
+                        && over.format.shading == cell.format.shading =>
+                {
+                    Some(&mut over.format.margins)
+                }
+                _ => None,
+            };
+            // The top margin each cell needs, and the first paragraph that
+            // can take the rest of one above its row's.
+            let mut tops: Vec<Option<(u32, Option<&str>)>> = Vec::new();
+            // The top margin of each cell with content, before, and what the
+            // row above gave it.
+            let mut paddings: Vec<(Range<usize>, u32)> = Vec::new();
+            for cell in &mut row.cells {
+                let content = (cell.content.clone())
+                    .filter(|&at| !notes.holds(at))
+                    .filter_map(|at| Some((at, drafts.get(at)?)));
+                let mut high = Vec::new();
+                let placed: Vec<_> = content
+                    .map(|(_, draft)| {
+                        let placed = styles.placed(&draft.style);
+                        high.extend(placed.filter(|_| high_line(draft)));
+                        (draft.style.as_str(), placed)
+                    })
+                    .collect();
+                let (Some(&(first, start)), Some(&(_, end))) = (placed.first(), placed.last())
+                else {
+                    tops.push(None);
+                    continue;
+                };
+                // What stands in the cell itself, not in a table or a float
+                // in it.
+                let story = start.map(|p| p.story);
+                // Whether the margins make up for all of it.
+                let whole;
+                let half = |p: Option<super::styles::Placed>| {
+                    p.filter(|p| Some(p.story) == story).map_or(0, |p| p.half)
+                };
+                let (above, below) = (half(start), half(end));
+                let mut margins = cell.format.margins.unwrap_or(common);
+                let (top, bottom) = (margins.top, margins.bottom);
+                // What the row above gives.
+                let mut given = 0;
+                let keeps = (high.iter()).any(|p| Some(p.story) == story && p.half > 0);
+                if keeps && let Some(over) = &mut over {
+                    let mut foot = over.unwrap_or(common);
+                    given = above.saturating_sub(top).min(foot.bottom);
+                    if given > 0 {
+                        foot.bottom -= given;
+                        **over = Some(foot);
+                    }
+                }
+                if keeps || top >= above || top >= bottom {
+                    let up = above.min(top + given);
+                    whole = up == above;
+                    margins.top -= up - given;
+                    margins.bottom += if up == above { below } else { below.min(up) };
+                } else {
+                    let down = below.min(bottom);
+                    whole = down == below;
+                    margins.bottom -= down;
+                    margins.top += if down == below {
+                        above
+                    } else {
+                        above.min(down)
+                    };
+                    for (id, _) in (placed.iter()).filter(|(_, p)| half(*p) > 0) {
+                        styles.multiply(id);
+                    }
+                }
+                let own = |p: &Option<super::styles::Placed>| p.map(|p| p.story) == story;
+                for (id, _) in (placed.iter()).filter(|(_, p)| whole && own(p)) {
+                    styles.share(id);
+                }
+                if margins != cell.format.margins.unwrap_or(common) {
+                    cell.format.margins = Some(margins);
+                    moved = true;
+                }
+                let carrier = start.filter(|p| p.spaced).map(|_| first);
+                tops.push(Some((margins.top, carrier)));
+                paddings.push((cell.content.clone(), top + given));
+            }
+            // Word gives every cell of a row the largest of their top
+            // margins, so all take the smallest that one needs, and the
+            // others the rest as space before their text.
+            let needs = || tops.iter().flatten();
+            let Some(least) = needs().map(|(top, _)| *top).min() else {
+                continue;
+            };
+            let fixed = needs().filter(|(_, carrier)| carrier.is_none());
+            let top = fixed.map(|(top, _)| *top).fold(least, u32::max);
+            for (cell, need) in row.cells.iter_mut().zip(&tops) {
+                let margins = cell.format.margins.unwrap_or(common);
+                if margins.top > top {
+                    cell.format.margins = Some(Margins { top, ..margins });
+                    moved = true;
+                    if let Some((own, Some(first))) = need {
+                        styles.lower(first, own - top);
+                    }
+                }
+            }
+            for (content, padding) in paddings {
+                let cell = row.cells.iter().find(|cell| cell.content == content);
+                let margins = cell.and_then(|c| c.format.margins).unwrap_or(common);
+                insets.push(Inset {
+                    content,
+                    padding,
+                    top: margins.top.max(top),
+                    left: margins.left,
+                });
+            }
+        }
+        // The table's style no longer gives those margins.
+        let (element, at) = &table.element;
+        let reported = |d: &Direct| d.property == "padding" && d.at == *at;
+        if moved && !direct.iter().any(reported) {
+            direct.push(Direct {
+                property: "padding".to_owned(),
+                element: element.clone(),
+                reason: DirectReason::NoStyleEquivalent,
+                at: *at,
+            });
+        }
+    }
+}
+
+/// Whether a paragraph has a line that a formula or a picture may make
+/// higher than its text.
+pub(super) fn high_line(draft: &Draft) -> bool {
+    draft.items.iter().any(|item| match item {
+        Item::Styled { math, .. } => (math.as_ref()).is_some_and(|m| omml::tall(&m.formula)),
+        Item::Inline(inline) => match inline {
+            Inline::Math(m) => omml::tall(&m.formula),
+            Inline::Picture(_) | Inline::FormattedPicture(..) | Inline::Drawing(_) => true,
+            _ => false,
+        },
+        Item::Laid { .. }
+        | Item::Native(_)
+        | Item::Missing(..)
+        | Item::Dynamic(..)
+        | Item::Slide { .. } => true,
+        Item::Space { .. } | Item::Line(_) | Item::Table(_) => false,
+    })
+}
+
+/// How far right and down of where an element's own padding sets its text
+/// Word sets draft `draft`, the first of the element of drafts `range`, by
+/// the margins of the cells it stands in: what [`share_leading`] moved in
+/// the element's own one-cell table (`own`), and all of those of the tables
+/// in the element. Word counts an anchor's place from above the space before
+/// its paragraph.
+pub(super) fn inset(cx: &Cx<'_>, range: &Range<usize>, own: bool, draft: usize) -> (Abs, Abs) {
+    let points = |twips: i64| Abs::pt(twips as f64 / 20.0);
+    let mut cells = (cx.tables.insets.iter()).filter(|i| {
+        i.content.contains(&draft) && i.content.start > range.start && i.content.end <= range.end
+    });
+    let own = (own.then(|| cells.next()).flatten())
+        .map_or(0, |i| i64::from(i.top) - i64::from(i.padding));
+    let (right, down) = cells.fold((0, own), |(right, down), i| {
+        (right + i64::from(i.left), down + i64::from(i.top))
+    });
+    (points(right), points(down))
 }
 
 /// The top margin of the cell in the last row of table `index`, an element's
@@ -2265,6 +2487,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         cx.report_direct("padding", block, DirectReason::NoStyleEquivalent, id);
     }
     cx.tables.drafts[index] = Some(TableDraft {
+        element: (block.element.to_string(), cx.id(block.span, block.location)),
         name,
         look,
         indent,
