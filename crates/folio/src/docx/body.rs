@@ -3354,6 +3354,15 @@ pub(super) fn finish(
     if let Some(pages) = pages {
         clear_wraps(cx, &floats, pages, &mut body);
         anchor_floats(cx, &floats, pages, &made.styles, template, &mut body);
+    }
+    // The mark of a float written in the flow, as its component's own
+    // output, a picture or a placeholder.
+    for block in &mut body {
+        if let Block::Paragraph(paragraph) = block {
+            (paragraph.content).retain(|i| !matches!(i, Inline::Anchored(a) if is_mark(a)));
+        }
+    }
+    if pages.is_some() {
         super::backdrop::settle(cx, &grid, &made.styles, template, &mut body);
     }
     (
@@ -3623,13 +3632,6 @@ fn anchor_floats(
         Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
     };
     if floats.list.is_empty() {
-        // The mark of a float written in the flow, as its component's own
-        // output or a picture.
-        for block in body.iter_mut() {
-            if let Block::Paragraph(paragraph) = block {
-                (paragraph.content).retain(|i| !matches!(i, Inline::Anchored(a) if is_mark(a)));
-            }
-        }
         return;
     }
     let emu = |abs: Abs| (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64;

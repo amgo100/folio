@@ -348,21 +348,39 @@ impl Component for Charts {
         let mut declarations = Declarations::new();
         let mut map = ElementSchema::new(Name::new("map").unwrap(), ElementKind::Float);
         map.body = Body::Content(ContentKind::Blocks);
-        declarations.elements = EcoVec::from([chart, map]);
-        declarations.mappings = ["chart", "map"]
-            .map(|name| {
-                MappingDecl::new(Name::new(name).unwrap(), []).with_fallback(Fallback::Picture)
-            })
-            .into_iter()
-            .collect();
+        // Without content, it has nothing to show in Word.
+        let plan = ElementSchema::new(Name::new("plan").unwrap(), ElementKind::Float);
+        declarations.elements = EcoVec::from([chart, map, plan]);
+        declarations.mappings = [
+            ("chart", Fallback::Picture),
+            ("map", Fallback::Picture),
+            ("plan", Fallback::Export),
+        ]
+        .map(|(name, fallback)| {
+            MappingDecl::new(Name::new(name).unwrap(), []).with_fallback(fallback)
+        })
+        .into_iter()
+        .collect();
         declarations
     }
 }
 
-/// A `wrap` float written in the flow, as its picture, leaves no mark in the
-/// text of its paragraph.
+/// A `wrap` float written in the flow, as its picture or a placeholder,
+/// leaves no mark in the text of its paragraph.
 #[test]
-fn a_wrap_float_written_as_a_picture_leaves_no_box() {
+fn a_wrap_float_written_in_the_flow_leaves_no_box() {
+    let picture = with_chart("map", "[A map.]");
+    assert!(picture.contains("<wp:inline"), "{picture}");
+    assert!(!picture.contains("<wp:anchor"), "{picture}");
+    // Nothing in this one needs the pages laid out.
+    let placeholder = with_chart("plan", "()");
+    assert!(runs(&placeholder).contains("and on."), "{placeholder}");
+    assert!(!placeholder.contains("<wp:anchor"), "{placeholder}");
+}
+
+/// The Word document of a paragraph with the element `name` of [`Charts`]
+/// written in it by `call`, placed `wrap` level with its line.
+fn with_chart(name: &str, call: &str) -> String {
     let mut registry = Registry::new();
     registry.register(Charts).unwrap();
     let manifest = format!("{MANIFEST}\n[components]\ncharts = {{ version = \"0.0.0\" }}\n");
@@ -370,13 +388,11 @@ fn a_wrap_float_written_as_a_picture_leaves_no_box() {
         .components(registry)
         .build(&manifest, None)
         .unwrap();
-    let styles = format!("{PAGE}charts.map {{ placement: wrap; wrap-align: anchor-line; }}\n");
+    let styles = format!("{PAGE}charts.{name} {{ placement: wrap; wrap-align: anchor-line; }}\n");
     world.set_source("styles/main.fsty", &styles).unwrap();
-    let text = format!("{FILLER} {FILLER} Here#charts.map[A map.] and on. {FILLER}\n");
+    let text = format!("{FILLER} {FILLER} Here#charts.{name}{call} and on. {FILLER}\n");
     world.set_source("main.fol", &text).unwrap();
-    let (xml, _) = compile(&world);
-    assert!(xml.contains("<wp:inline"), "{xml}");
-    assert!(!xml.contains("<wp:anchor"), "{xml}");
+    compile(&world).0
 }
 
 #[test]
