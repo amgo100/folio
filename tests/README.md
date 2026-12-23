@@ -484,6 +484,13 @@ with `cargo fuzz`, and runs each in turn. The targets' bodies are in
 | `lockfile` | Reading a `folio.lock` beside a fixed manifest finishes without a panic, and a valid one compiles. |
 | `wire` | Decoding a display list message of `folio-render`'s wire format finishes without a panic, and what decodes encodes to a message that decodes to the same. |
 | `tex` | Reading the body of a LaTeX equation (`$:tex …$`) into the math tree finishes without a panic, within the nesting limit, and every error of the build points into the file. |
+| `omml` | A LaTeX formula, in the line and as a display, is written to Word and PowerPoint as Office Math whose every part is well-formed XML. |
+| `image` | An image file of any bytes is read, written to PDF (embedded, or converted under PDF/UA) and rendered without a panic. |
+| `template` | A Word or PowerPoint template of any bytes is read, and a document written on a Word one, without a panic. |
+| `data` | A script reads a data file as text, JSON, TOML, CSV, YAML, BibTeX or CSL-JSON (the first byte chooses), and a bibliography is listed, without a panic. |
+| `font` | A document set in a project font of any bytes goes to PDF, to Word with its fonts embedded and to page images without a panic. |
+| `package` | A package's `folio-package.toml`, entry file and the document that uses it (separated by NUL bytes) check without a panic. |
+| `portable` | The zip of a portable project is read without a panic; what reads packs to the same files again and is imported, with every build and the leak check. |
 
 An input of `differential` is a project (by index, or `@name\0`) and up
 to six edits of five bytes, `[file, lo, hi, len, snippet]`
