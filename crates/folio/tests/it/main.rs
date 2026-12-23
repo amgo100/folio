@@ -137,6 +137,7 @@ mod page_backdrops_office;
 mod page_refs;
 mod pages;
 mod pdf;
+mod picture_points;
 mod pipeline;
 mod plot_legend;
 mod plot_points;

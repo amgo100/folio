@@ -28,10 +28,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 
+use ecow::EcoString;
 use folio_component::Name;
 use folio_syntax::Span;
 
-use crate::eval::{Element, LONG, Value};
+use crate::eval::{Element, LONG, Value, kept_hash, long_hash};
 use crate::span_map::source_ref;
 use crate::style::{NodeName, StyledNode};
 
@@ -343,16 +344,15 @@ impl ItemKeys {
         }
     }
 
-    fn text(&mut self, text: &str, hasher: &mut impl Hasher) {
+    fn text(&mut self, text: &EcoString, hasher: &mut impl Hasher) {
         if (text.len() as u64) < LONG {
             text.hash(hasher);
             return;
         }
         let at = (text.as_ptr() as usize, text.len());
         let hash = self.texts.entry(at).or_insert_with(|| {
-            let mut hasher = crate::hash::keyed();
-            text.hash(&mut hasher);
-            hasher.finish()
+            // A string that was passed to a call was read there.
+            kept_hash(text).unwrap_or_else(|| long_hash(text))
         });
         hash.hash(hasher);
     }

@@ -965,6 +965,7 @@ mod tests {
                 shift: Abs::zero(),
                 after: None,
                 binds: false,
+                place: None,
             }]),
             boxes: EcoVec::new(),
         }
@@ -1129,6 +1130,7 @@ mod tests {
                 shift: Abs::zero(),
                 after: None,
                 binds: false,
+                place: None,
             }]),
             boxes: EcoVec::new(),
         };

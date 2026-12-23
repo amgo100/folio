@@ -68,7 +68,7 @@ use super::overlay::{OnGrid, Over, Overlay, Spare, Spares, past_line};
 use super::page::{Overlaid, Placing, Reach, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
     BoxMetrics, LineSlot, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
-    SegmentMetrics, text_heights,
+    PicturePlace, SegmentMetrics, text_heights,
 };
 use super::set::set_line;
 use super::{FaceMetrics, Room, input_with, paragraph_style};
@@ -447,16 +447,16 @@ pub(super) struct ParagraphInfo {
 impl ParagraphInfo {
     /// Whether it holds a picture or drawing in `range` of its text.
     fn has_picture(&self, range: &Range<usize>) -> bool {
-        self.picture_height(range).is_some()
+        self.picture(range).is_some()
     }
 
-    /// How far the tallest picture or drawing in `range` rises above the
-    /// baseline, where there is one.
-    fn picture_height(&self, range: &Range<usize>) -> Option<Abs> {
+    /// The size of the tallest picture or drawing in `range`, where there
+    /// is one.
+    fn picture(&self, range: &Range<usize>) -> Option<ObjectMetrics> {
         (self.objects.iter())
             .filter(|o| o.is_picture() && range.contains(&o.at))
-            .map(|o| o.metrics.unwrap_or_default().ascent)
-            .reduce(Abs::max)
+            .map(|o| o.metrics.unwrap_or_default())
+            .max_by_key(|m| m.ascent)
     }
 
     /// Whether it holds a formula, or anything else but pictures and spaces
@@ -576,14 +576,21 @@ impl Level {
         let heights =
             |raised: bool| text_heights(&paragraph.text, segments, &info.metrics, &range, raised);
         let level = heights(false);
-        // A picture's line, whatever raised marks stand by it: its baseline
-        // is the picture's foot, and its top that of the tallest picture,
-        // which spaces beside it may rise above.
+        // A picture's line, whatever raised marks stand by it, has the edges
+        // of the tallest picture, which spaces beside it may rise above.
         if level.is_none()
             && !info.has_formula(&range)
-            && let Some(height) = info.picture_height(&range)
+            && let Some(picture) = info.picture(&range)
         {
-            return Self::boxed(baseline - height, height, None);
+            // Raised text is what the picture's own `align-point` goes by.
+            let picture = picture.beside(line.heights);
+            let top = baseline - picture.ascent - picture.shift;
+            return Self {
+                top,
+                middle: top + picture.ascent / 2.0,
+                baseline,
+                text: false,
+            };
         }
         // A line that is a formula alone, or empty, has the heights of the
         // text it stands in.
@@ -842,7 +849,7 @@ impl InlineObject {
         let Some(image) = &self.image else {
             return self.clone();
         };
-        let laid = laid_image(image, self.location, line, indent);
+        let laid = laid_image(image, self.location, line, indent, place_of(self));
         Self {
             metrics: Some(laid.metrics),
             content: Some(match &self.placeholder {
@@ -852,6 +859,11 @@ impl InlineObject {
             ..self.clone()
         }
     }
+}
+
+/// Where the own points of the picture `object` is are, whatever its size.
+fn place_of(object: &InlineObject) -> Option<PicturePlace> {
+    object.metrics?.place
 }
 
 /// The sizes of a paragraph's objects as the paragraph builder reads them:
@@ -1697,7 +1709,8 @@ fn starts_with_text(flow: &Flow) -> bool {
     flow.items.first().is_some_and(|item| match &item.leaf {
         Leaf::Paragraph(info) => {
             let text = info.shaped.text();
-            let words = text.len() - text.trim_start().len();
+            // Anchors before them draw nothing.
+            let words = (info.shaped.paragraph).after_anchors(text.len() - text.trim_start().len());
             let first = info.objects.iter().find(|o| o.at >= words);
             !first.is_some_and(|o| o.at == words && o.is_picture())
         }

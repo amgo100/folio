@@ -165,6 +165,20 @@ impl Paragraph {
         end
     }
 
+    /// Where what stands at `offset` starts, past the anchors that draw
+    /// nothing there ([`Segment::is_hidden`]).
+    pub fn after_anchors(&self, offset: usize) -> usize {
+        let mut start = offset;
+        let from = self.segments.partition_point(|s| s.range.end <= offset);
+        for segment in &self.segments[from..] {
+            if !segment.is_hidden() || segment.range.start != start {
+                break;
+            }
+            start = segment.range.end;
+        }
+        start
+    }
+
     /// Checks that the segments cover the text at character boundaries.
     fn check(&self) {
         let mut pos = 0;

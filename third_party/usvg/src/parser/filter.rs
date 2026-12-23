@@ -16,7 +16,7 @@ use crate::{
     filter::{self, *},
 };
 
-use super::OptionLog;
+use super::{OptionLog, folio_work};
 use super::converter::{self, SvgColorExt};
 use super::paint_server::{convert_units, resolve_number};
 use super::svgtree::{AId, EId, FromValue, SvgNode};
@@ -235,6 +235,11 @@ fn convert_url(
         Some(v) => v,
         None => return Err(()),
     };
+    // Folio: within limits (#1814), with all that is in it.
+    let _inside = folio_work::inside(folio_work::LINK).ok_or(())?;
+    if !folio_work::whole(&node_with_primitives) {
+        return Err(());
+    }
     let primitives = collect_children(
         &node_with_primitives,
         primitive_units,
@@ -320,6 +325,12 @@ fn collect_children(
             Some(v) => v,
             None => continue,
         };
+
+        // Folio: within limits, as its inputs are looked for in all before
+        // it (#1814).
+        if !folio_work::step(primitives.len() as u64) {
+            break;
+        }
 
         let filter_subregion = match resolve_primitive_region(
             child,

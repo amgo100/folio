@@ -62,7 +62,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Target, Value,
+    Abs, BODY, ElementKind, Location, Mapping, Name, QualifiedName, Scalar, Target, Value,
 };
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
@@ -700,6 +700,35 @@ pub struct Collected {
     pub spaces: EcoVec<TextSpace>,
     /// The blocks sized as pictures, as [`Text::pictures`].
     pub pictures: EcoVec<Location>,
+    /// The points of the pictures in the paragraphs that have some, by the
+    /// location of their objects (SPEC §7.1): only layout reads them.
+    pub points: EcoVec<(Location, PicturePoints)>,
+}
+
+/// Which point of a picture in a line is level with the line, and its own
+/// points (SPEC §7.1, D-965-2, D-965-3).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct PicturePoints {
+    /// Its own centre: for a drawing, in its coordinates; for an image,
+    /// shares of its width from the left and of its height from the top.
+    pub center: Option<(Scalar, Scalar)>,
+    /// Its own baseline, a height given as `center`'s is.
+    pub baseline: Option<Scalar>,
+    /// Its `align-point`.
+    pub align: PictureAlign,
+}
+
+/// The `align-point` of a picture in a line (SPEC §7.1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum PictureAlign {
+    /// Its own baseline, or else its foot, on the baseline.
+    Baseline,
+    /// Its top at the top of the text's capitals.
+    Top,
+    /// Its centre half the height of an "x" above the baseline.
+    Center,
+    /// Its foot on the baseline.
+    Bottom,
 }
 
 /// A paragraph of a build, split into segments set in their fonts, before
@@ -780,6 +809,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
         continued: collector.continued.into_iter().collect(),
         spaces: collector.measured.into_iter().collect(),
         pictures: collector.pictures.into_iter().collect(),
+        points: collector.points.into_iter().collect(),
     })
 }
 
@@ -838,6 +868,7 @@ fn collector<'a>(
         measuring: None,
         measured: Vec::new(),
         pictures: Vec::new(),
+        points: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
         run_ins: Vec::new(),
         animations: &styled.frames,
@@ -1023,6 +1054,8 @@ struct Collector<'a> {
     measured: Vec<TextSpace>,
     /// The blocks sized as pictures, as [`Text::pictures`].
     pictures: Vec<Location>,
+    /// As [`Collected::points`].
+    points: Vec<(Location, PicturePoints)>,
     /// While a generated drawing is collected: the instance's children it
     /// visits, by span, and the primitives drawn from one of them, which
     /// take its style where they stand outside it (SPEC §3.2, #1255).
@@ -3413,6 +3446,7 @@ impl Collector<'_> {
         node: &StyledNode,
         out: &mut Builder,
     ) {
+        self.picture_points(element, node);
         let missing = self.laid_out && element.field(eval::MISSING).is_some();
         let Some(part) = node.part(crate::style::PLACEHOLDER_PART).filter(|part| {
             let display = part.style.value(self.props, builtin_id!("display"));
@@ -3473,6 +3507,74 @@ impl Collector<'_> {
                 }
                 None
             }
+        }
+    }
+
+    /// Records the points of the picture `element`, an image, an icon or a
+    /// drawing, where it has some or an `align-point` (SPEC §7.1).
+    fn picture_points(&mut self, element: &Element, node: &StyledNode) {
+        let number = |value: &eval::Value| match value {
+            eval::Value::Int(n) => Some(Scalar::new(*n as f64)),
+            eval::Value::Float(n) => Some(*n),
+            eval::Value::Ratio(r) => Some(Scalar::new(r.get())),
+            _ => None,
+        };
+        let field = |own: &str, drawn: &str| element.field(own).or_else(|| element.field(drawn));
+        let generated = self.is_generated(&element.name);
+        let named = |own: &'static str| if generated { "" } else { own };
+        let center = match field(named("center"), eval::DRAWN_CENTER) {
+            Some(eval::Value::Array(xy)) => match xy.as_slice() {
+                [x, y] => number(x).zip(number(y)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let baseline = field(named("baseline"), eval::DRAWN_BASELINE).and_then(number);
+        // The `align-point` of a picture that is a margin note is the note's
+        // (SPEC §7.6), and that of a drawing with text wrapped around it the
+        // float's (§7.7): only an image can be in a line.
+        let image = !generated && element.field("path").is_some();
+        let own = match node.style.value(self.props, builtin_id!("placement")) {
+            Some(Value::Keyword(k)) => k.as_str() != "margin" && (image || k.as_str() != "wrap"),
+            _ => true,
+        };
+        let asked = node.style.value(self.props, builtin_id!("align-point"));
+        let asked = asked.filter(|_| own);
+        let align = match asked {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "top" => PictureAlign::Top,
+                "center" => PictureAlign::Center,
+                "bottom" => PictureAlign::Bottom,
+                _ => PictureAlign::Baseline,
+            },
+            Some(Value::Call(_, args)) => {
+                if self.laid_out
+                    && let [Value::Keyword(part)] = args.as_slice()
+                {
+                    self.report_once(
+                        eco_format!("align-point:{:?}", element.span),
+                        Diagnostic::warning(
+                            element.span,
+                            eco_format!(
+                                "a picture has no part `{part}`, which its `align-point` names, \
+                                 so it stands by its baseline"
+                            ),
+                        )
+                        .with_code(crate::layout::codes::ALIGN_POINT)
+                        .with_hint("give the picture a `baseline`, or set another `align-point`"),
+                    );
+                }
+                PictureAlign::Baseline
+            }
+            _ => PictureAlign::Baseline,
+        };
+        if center.is_some() || baseline.is_some() || align != PictureAlign::Baseline {
+            let points = PicturePoints {
+                center,
+                baseline,
+                align,
+            };
+            self.points.push((node.location, points));
         }
     }
 

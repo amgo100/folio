@@ -461,10 +461,12 @@ dependencies = [
  "ecow",
  "ed25519-dalek",
  "folio-component",
- "folio-component-exam",
+ "folio-component-citations",
  "folio-component-inputs",
  "folio-component-multicol",
+ "folio-component-physics",
  "folio-component-plot",
+ "folio-component-units",
  "folio-core",
  "folio-draw",
  "folio-edit",
@@ -474,9 +476,11 @@ dependencies = [
  "folio-pdf",
  "folio-render",
  "folio-runtime",
+ "folio-spell",
  "folio-syntax",
  "folio-text",
  "icu_segmenter",
+ "libm",
  "rayon",
  "salsa",
  "semver",
@@ -484,6 +488,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "toml_edit",
  "unicode-bidi",
  "zip",
 ]
@@ -498,12 +503,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "folio-component-exam"
+name = "folio-component-citations"
 version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+ "hayagriva",
  "semver",
+ "serde_json",
 ]
 
 [[package]]
@@ -525,12 +532,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-component-physics"
+version = "0.0.0"
+dependencies = [
+ "folio-component",
+ "semver",
+]
+
+[[package]]
 name = "folio-component-plot"
 version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
  "libm",
+ "semver",
+]
+
+[[package]]
+name = "folio-component-units"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
  "semver",
 ]
 
@@ -547,7 +571,6 @@ dependencies = [
  "folio-syntax",
  "folio-text",
  "gif",
- "hayagriva",
  "hayro-svg",
  "hayro-syntax",
  "image-webp",
@@ -555,6 +578,7 @@ dependencies = [
  "indexmap",
  "libm",
  "png",
+ "resvg",
  "roxmltree 0.21.2",
  "salsa",
  "saphyr-parser",
@@ -623,12 +647,14 @@ version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+ "folio-draw",
  "folio-fonts",
  "gif",
  "hayro-svg",
  "krilla",
  "krilla-svg",
  "kurbo",
+ "resvg",
  "usvg",
 ]
 
@@ -655,6 +681,16 @@ version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+]
+
+[[package]]
+name = "folio-spell"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "foldhash",
+ "icu_segmenter",
+ "spellbook",
 ]
 
 [[package]]
@@ -1930,8 +1966,6 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 [[package]]
 name = "simplecss"
 version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7a9c6883ca9c3c7c90e888de77b7a5c849c779d25d74a1269b0218b14e8b136c"
 dependencies = [
  "log",
 ]
@@ -1979,6 +2013,15 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "spellbook"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
+dependencies = [
+ "hashbrown",
+]
 
 [[package]]
 name = "stable_deref_trait"
@@ -2190,10 +2233,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "toml_parser"
-version = "1.1.6+spec-1.1.0"
+name = "toml_edit"
+version = "0.25.22+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6769c452d71ba30696c6b37770c439a9cc9110f47f7d5cdbeda79840ef5ea31"
+checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
+dependencies = [
+ "indexmap",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.7+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
 ]
@@ -2517,6 +2573,9 @@ name = "winnow"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
+dependencies = [
+ "memchr",
+]
 
 [[package]]
 name = "write-fonts"
